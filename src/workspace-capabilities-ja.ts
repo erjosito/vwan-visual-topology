@@ -1,4 +1,6 @@
 export const workspaceCapabilitiesJa: Record<string, string> = {
+  'Declared IPv4 P2S clients and independent remote-access reply paths': '指定済み IPv4 P2S クライアントと独立したリモート アクセス応答パス',
+  'P2S is limited to explicit connected hubs and split-tunnel IPv4 client routes. Authentication, automatic hub selection, client-to-client, protocol route limits and forced tunneling are not assessed.': 'P2S は明示的な接続先ハブとスプリット トンネル IPv4 クライアント ルートに限定します。認証、自動ハブ選択、クライアント間通信、プロトコル別ルート制限、強制トンネリングは評価しません。',
   'Virtual hubs, routing preference and routing intent': '仮想ハブ、ルーティング優先設定とルーティング インテント',
   'VNets, subnets, peerings and UDRs': 'VNet、サブネット、ピアリングと UDR',
   'Classic gateways, Azure Route Server and appliances': '従来のゲートウェイ、Azure Route Server とアプライアンス',

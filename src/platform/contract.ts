@@ -20,7 +20,7 @@ export const latestContractVersion = 2 as const
 export const supportedContractVersions = [contractVersion, latestContractVersion] as const
 export const platformModes = ['vwan', 'hub-spoke', 'full'] as const
 export const platformOperations = ['validate', 'simulate', 'evaluate', 'application'] as const
-export const engineVersion = '2026.11.25.1'
+export const engineVersion = '2026.11.30.1'
 export type PlatformMode = typeof platformModes[number]
 export type PlatformDocument =
   | { mode: 'vwan'; topology: Topology }
@@ -119,6 +119,14 @@ export const capabilities = {
   modes: platformModes,
   topologyVersions: { vwan: 1, 'hub-spoke': 2, full: 2 },
   operations: platformOperations,
+  p2s: {
+    modes: ['vwan'], topologyVersion: 1,
+    endpoints: ['p2sClient'], evidence: 'Declared representative IPv4 client with predicted, configured, observed or unknown client routes.',
+    routing: 'Gateway pools and hub table contexts, independent forward/reply paths and bounded directional static inter-WAN S2S exports. No negotiated managed-gateway BGP.',
+    collection: 'Opt-in selected-hub gateway configuration only; no authentication, session inventory or installed client route collection.',
+    unknown: ['packet delivery in Azure', 'authentication', 'geographic selection', 'gateway-instance distribution',
+      'client-to-client', 'IPv6', 'forced tunneling', 'protocol-specific route limits and OS metrics'],
+  },
   application: applicationCapabilities,
   bgpNeighbors: {
     evidence: 'bgpNeighbors', version: 1, provenance: 'simulation',

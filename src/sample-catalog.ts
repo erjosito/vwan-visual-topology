@@ -277,10 +277,4 @@ export const AZURE_NET_SAMPLE_GALLERY: readonly SampleGalleryEntry[] = [
   },
 ]
 
-const sampleAliases = new Map([...VWAN_SAMPLE_GALLERY, ...AZURE_NET_SAMPLE_GALLERY]
-  .flatMap((entry) => [entry.id, ...entry.aliases ?? []].map((id) => [id, entry.id] as const)))
-
-export function resolveSampleIdAlias(requestedId: string): string {
-  const normalized = requestedId.trim().toLowerCase()
-  return sampleAliases.get(normalized) ?? requestedId.trim()
-}
+export { resolveSampleIdAlias } from './sample-aliases'

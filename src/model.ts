@@ -213,6 +213,8 @@ export interface Topology {
   allowBranchToBranchTraffic?: boolean
   wans?: { id: string; name: string; allowBranchToBranchTraffic?: boolean }[]
   interWanVpns?: InterWanVpn[]
+  p2sGateways?: P2sGateway[]
+  p2sClients?: P2sClient[]
   hubs: Hub[]
   sites: Site[]
   spokes: Spoke[]
@@ -227,6 +229,25 @@ export interface Topology {
   application?: ApplicationInventory
 }
 
+export interface P2sGateway {
+  id: string
+  name: string
+  hubId: string
+  enabled: boolean
+  status: 'configured' | 'captured' | 'unknown'
+  configurations: { id: string; name: string; pools: string[]; hubRouting: HubRoutingConfiguration }[]
+}
+
+export interface P2sClient {
+  id: string
+  name: string
+  gatewayId: string
+  configurationId: string
+  address: string
+  connected: boolean
+  routes: { status: 'predicted' | 'configured' | 'observed' | 'unknown'; prefixes: string[]; capturedAt?: string }
+}
+
 /** Deliberately configured S2S connectivity, not inferred Azure/P2S state. */
 export interface InterWanVpn {
   id: string
@@ -239,15 +260,15 @@ export interface InterWanVpn {
   bToA: string[]
 }
 
-export type ObjectKind = 'hub' | 'spoke' | 'site' | 'connection' | 'siteLink' | 'erLocation' | 'erLink'
+export type ObjectKind = 'hub' | 'spoke' | 'site' | 'connection' | 'siteLink' | 'erLocation' | 'erLink' | 'p2sClient'
 export interface ObjectSelection { kind: ObjectKind; id: string }
 
 export const objectLabels: Record<ObjectKind, string> = {
-  hub: 'hub', spoke: 'spoke', site: 'site', connection: 'connection', siteLink: 'on-premises link', erLocation: 'ER location', erLink: 'ER connection',
+  hub: 'hub', spoke: 'spoke', site: 'site', connection: 'connection', siteLink: 'on-premises link', erLocation: 'ER location', erLink: 'ER connection', p2sClient: 'P2S client',
 }
 
 export function topologyObject(topology: Topology, selection: ObjectSelection) {
-  const collections = { hub: topology.hubs, spoke: topology.spokes, site: topology.sites, connection: topology.connections, siteLink: topology.siteLinks, erLocation: topology.erLocations ?? [], erLink: topology.erLinks ?? [] }
+  const collections = { hub: topology.hubs, spoke: topology.spokes, site: topology.sites, connection: topology.connections, siteLink: topology.siteLinks, erLocation: topology.erLocations ?? [], erLink: topology.erLinks ?? [], p2sClient: topology.p2sClients ?? [] }
   return collections[selection.kind].find((item) => item.id === selection.id)
 }
 

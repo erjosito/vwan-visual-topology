@@ -66,6 +66,9 @@ export function diagramLayout(topology: Topology, mode: LayoutMode) {
       })
     })
   }
+  const clients = topology.p2sClients ?? []
+  clients.forEach((client, index) => positions.set(client.id, { x: 150 + index % 6 * 260, y: height + 90 + Math.floor(index / 6) * 130 }))
+  if (clients.length) height += 150 + Math.ceil(clients.length / 6) * 130
   for (const [id, point] of Object.entries(topology.layout?.positions[mode] ?? {})) {
     if (positions.has(id)) positions.set(id, point)
   }

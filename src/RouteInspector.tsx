@@ -19,6 +19,7 @@ import { erExportHasMixedAsPath, erLocationBgpTable, neighborRoutes } from './ro
 import type { RouteMode, RouteStage } from './route-views'
 import { DEFAULT_HUB_TABLE, hubRouteTables, hubRoutingCoverageMessage } from './hub-routing'
 import { CompactBgpTable, modeledBgpLegend } from './CompactBgpTable'
+import { p2sClientRoutes, p2sLimitation } from './p2s'
 
 interface Row { key: string; asPath: number[]; localPreference?: number; preferred: boolean; nextHop?: string; via?: string; source: string; erExportUncertain?: boolean; evidence?: unknown }
 interface Group { prefix: string; candidates: Row[]; explanation: string[] }
@@ -61,7 +62,7 @@ export function RouteInspector({ topology, simulation, comparisonSession, router
     const link = [...topology.connections, ...topology.siteLinks, ...(topology.erLinks ?? [])].find((link) => link.id === peer.id)
     return link && !link.enabled ? peer.name.slice(0, -7) + t(' (down)') : peer.name
   }
-  const label = (route: Candidate) => `${route.remote ? t("Remote hub · ") : ''}${route.transport === 'VNet' ? t("VNet connection") : route.transport === 'Firewall' ? 'Azure Firewall' : route.transport === 'Internet' ? t('Internet') : transportLabels[route.transport]} · ${route.kind === 'system' ? t("System") : route.kind === 'policy' ? t("Routing intent") : route.kind === 'hub-static' ? t('Static hub route') : t(routeLabels[route.kind])}`
+  const label = (route: Candidate) => `${route.remote ? t("Remote hub · ") : ''}${route.transport === 'VNet' ? t("VNet connection") : route.transport === 'P2S' ? 'P2S VPN' : route.transport === 'Firewall' ? 'Azure Firewall' : route.transport === 'Internet' ? t('Internet') : transportLabels[route.transport]} · ${route.kind === 'system' ? t("System") : route.kind === 'policy' ? t("Routing intent") : route.kind === 'hub-static' ? t('Static hub route') : t(routeLabels[route.kind])}`
   const bgpGroups: Group[] = site ? [...new Set((siteRouting?.candidates[site.id] ?? []).map((r) => r.prefix))]
     .sort((a, b) => cidr(a)!.network - cidr(b)!.network || cidr(a)!.length - cidr(b)!.length)
     .map((prefix) => {
@@ -120,6 +121,19 @@ export function RouteInspector({ topology, simulation, comparisonSession, router
   const title = mode !== 'bgp' ? mode === 'learned' ? t("Learned routes") : t("Advertised routes")
     : hub && view === 'hub' ? t("Hub forwarding table") : hub && view === 'firewall' ? t("Firewall forwarding table") : t("BGP table")
   const compact = mode !== 'bgp' || !hub || view === 'bgp'
+  const client = router.kind === 'p2sClient' ? topology.p2sClients?.find(client => client.id === router.id) : undefined
+  if (client) {
+    const evidence = p2sClientRoutes(topology, simulation, client)
+    const gateway = topology.p2sGateways?.find(gateway => gateway.id === client.gatewayId)
+    return <CanvasOverlay title={`${t('Client routes')} · ${client.name}`} className="effective-routes" onClose={onClose}>
+      <p>{client.address} · {gateway?.name} · {t('Client route evidence')}: <strong>{t(client.routes.status)}</strong>{client.routes.capturedAt && <> · {client.routes.capturedAt}</>}</p>
+      <p className="muted">{t(p2sLimitation)}</p>
+      {!evidence.complete ? <p role="status">{t('P2S client routes or gateway routing are unknown.')}</p>
+        : <div className="table-scroll"><table aria-label={t('Client routes')}><thead><tr><th>{t('Address prefixes')}</th></tr></thead><tbody>
+          {evidence.prefixes.map(prefix => <tr key={prefix}><td><code>{prefix}</code></td></tr>)}
+        </tbody></table>{!evidence.prefixes.length && <p>{t('No client routes in the declared scope.')}</p>}</div>}
+    </CanvasOverlay>
+  }
   return <CanvasOverlay title={`${title} · ${site?.name ?? hub?.name ?? location?.name ?? t("Router")}`} className="effective-routes" onClose={onClose}>
     <div className="inspector-controls">
       <label className="field"><span>{t("Inspect router")}</span><select aria-label={t("Inspect router")} value={`${router.kind}:${router.id}`} onChange={(e) => {

@@ -17,6 +17,7 @@ import { useWorkspaceConfigurationPending } from './workspace-context'
 import { applyRoutingIntentEdit } from './native-routing-intent'
 import { RoutingIntentNotice } from './RoutingIntentNotice'
 const HubStaticRoutesEditor = lazy(() => import('./HubStaticRoutesEditor').then((module) => ({ default: module.HubStaticRoutesEditor })))
+const P2sGatewayEditor = lazy(() => import('./P2sGatewayEditor'))
 
 export interface EditorRequest { kind: ObjectKind; id?: string; hubId?: string; siteId?: string; locationId?: string; spokeId?: string; nvaSpokeId?: string; deleting?: boolean; focusFirewall?: boolean }
 
@@ -36,6 +37,11 @@ export function TopologyObjectEditor({ topology, request, onSave, onClose, onRou
   const hub = topology.hubs.find((h) => h.id === request.id)
   const [hubIntent, setHubIntent] = useState(hub?.routingIntent ?? { private: false, internet: false, privatePrefixes: [] })
   const [hubStatic, setHubStatic] = useState(() => ({ id: hub?.id ?? crypto.randomUUID(), firewall: hub?.firewall, routeTables: hub?.routeTables }))
+  const [p2sGateway, setP2sGateway] = useState(() => topology.p2sGateways?.find(gateway => gateway.hubId === hub?.id))
+  const p2sClient = topology.p2sClients?.find(client => client.id === request.id)
+  const [clientGatewayId, setClientGatewayId] = useState(p2sClient?.gatewayId ?? topology.p2sGateways?.find(gateway => gateway.hubId === request.hubId)?.id ?? topology.p2sGateways?.[0]?.id ?? '')
+  const clientGateway = topology.p2sGateways?.find(gateway => gateway.id === clientGatewayId)
+  const [clientRouteStatus, setClientRouteStatus] = useState(p2sClient?.routes.status ?? 'predicted')
   const spoke = topology.spokes.find((s) => s.id === request.id)
   const site = topology.sites.find((s) => s.id === request.id)
   const connection = topology.connections.find((c) => c.id === request.id)
@@ -98,9 +104,21 @@ export function TopologyObjectEditor({ topology, request, onSave, onClose, onRou
           }
           if (hub) next.hubs[next.hubs.findIndex((h) => h.id === id)] = value
           else next.hubs.push(value)
+          if (p2sGateway || next.p2sGateways?.some(gateway => gateway.hubId === id)) {
+            const oldIds = new Set(next.p2sGateways?.filter(gateway => gateway.hubId === id).map(gateway => gateway.id))
+            next.p2sGateways = [...(next.p2sGateways ?? []).filter(gateway => gateway.hubId !== id), ...(p2sGateway ? [{ ...p2sGateway, hubId: id }] : [])]
+            next.p2sClients = next.p2sClients?.filter(client => !oldIds.has(client.gatewayId)
+              || p2sGateway?.id === client.gatewayId && p2sGateway.configurations.some(config => config.id === client.configurationId))
+          }
           if (next.interWanVpns) next.interWanVpns = next.interWanVpns.map((vpn) => [vpn.aHubId, vpn.bHubId].includes(id)
             ? { ...vpn, enabled: data.has(`vpn-enabled-${vpn.id}`), status: text(`vpn-status-${vpn.id}`) as 'configured' | 'unknown',
               aToB: prefixes(text(`vpn-a-${vpn.id}`)), bToA: prefixes(text(`vpn-b-${vpn.id}`)) } : vpn)
+        } else if (request.kind === 'p2sClient') {
+          const value = { ...p2sClient, id, name, gatewayId: clientGatewayId, configurationId: text('p2sConfig'),
+            address: text('p2sAddress'), connected: data.has('p2sConnected'),
+            routes: { status: clientRouteStatus, prefixes: clientRouteStatus === 'predicted' ? [] : prefixes(text('p2sRoutes')),
+              ...(clientRouteStatus === 'observed' ? { capturedAt: text('p2sCapturedAt') } : {}) } }
+          next.p2sClients = [...(next.p2sClients ?? []).filter(client => client.id !== id), value]
         } else if (request.kind === 'spoke') {
           const hubIdValue = text('hub') || undefined
           const selectedNvaSpokes = data.getAll('nvaSpokeIds').map(String).filter(Boolean)
@@ -358,7 +376,20 @@ export function TopologyObjectEditor({ topology, request, onSave, onClose, onRou
             <p className="muted">{t("This attachment imports site advertisements from the location and exports selected Azure, VPN and NVA routes. ER-learned routes and default routes are not exported unless default-route propagation is enabled. Configure advertisements on site attachments and route maps on the hub/site.")}</p>
           </>}
         </>}
+        {request.kind === 'p2sClient' && <>
+          <Field title={t('P2S gateway')}><select aria-label={t('P2S gateway')} value={clientGatewayId} onChange={event => setClientGatewayId(event.target.value)} required>{topology.p2sGateways?.map(gateway => <option key={gateway.id} value={gateway.id}>{gateway.name}</option>)}</select></Field>
+          <Field title={t('P2S connection configuration')}><select key={clientGatewayId} name="p2sConfig" required defaultValue={p2sClient?.configurationId}>{clientGateway?.configurations.map(config => <option key={config.id} value={config.id}>{config.name}</option>)}</select></Field>
+          <Field title={t('Assigned client IPv4')}><input name="p2sAddress" required defaultValue={p2sClient?.address ?? ''} /></Field>
+          <label className="checkbox-field"><input name="p2sConnected" type="checkbox" defaultChecked={p2sClient?.connected ?? true} />{t('Declared connected client')}</label>
+          <Field title={t('Client route evidence')}><select value={clientRouteStatus} onChange={event => setClientRouteStatus(event.target.value as typeof clientRouteStatus)}>
+            <option value="predicted">{t('Predicted from hub routes (assumption)')}</option><option value="configured">{t('Manually declared installed routes')}</option><option value="observed">{t('Observed installed routes')}</option><option value="unknown">{t('Unknown / not assessed')}</option>
+          </select></Field>
+          {clientRouteStatus !== 'predicted' && <Field title={t('Client installed IPv4 routes')}><textarea name="p2sRoutes" defaultValue={p2sClient?.routes.prefixes.join(', ') ?? ''} /></Field>}
+          {clientRouteStatus === 'observed' && <Field title={t('Client route capture timestamp')}><input name="p2sCapturedAt" required defaultValue={p2sClient?.routes.capturedAt ?? ''} placeholder="2026-11-30T12:00:00Z" /></Field>}
+          <p className="muted">{t('Select the connected hub explicitly. Profiles, authentication, geographic selection and OS route metrics are not simulated.')}</p>
+        </>}
         {request.kind === 'hub' && <>
+          <Suspense fallback={null}><P2sGatewayEditor hubId={hub?.id ?? hubStatic.id} gateway={p2sGateway} onChange={gateway => { setDirty(true); setP2sGateway(gateway) }} /></Suspense>
           {topology.wans && <Field title="Virtual WAN scope"><select name="wan" aria-label="Virtual WAN scope" required defaultValue={hub?.wanId ?? topology.wans[0]?.id}>{topology.wans.map((wan) => <option key={wan.id} value={wan.id}>{wan.name}</option>)}</select></Field>}
           {topology.interWanVpns?.filter((vpn) => [vpn.aHubId, vpn.bHubId].includes(request.id ?? '')).map((vpn) => <fieldset key={vpn.id}>
             <legend>Inter-WAN S2S VPN: {vpn.name}</legend>
@@ -367,7 +398,7 @@ export function TopologyObjectEditor({ topology, request, onSave, onClose, onRou
             <Field title="VPN model provenance"><select name={`vpn-status-${vpn.id}`} aria-label="VPN model provenance" defaultValue={vpn.status}><option value="configured">Manually configured assumptions</option><option value="unknown">Unknown / not assessed</option></select></Field>
             <Field title="A to B IPv4 export prefixes"><input name={`vpn-a-${vpn.id}`} aria-label="A to B IPv4 export prefixes" defaultValue={vpn.aToB.join(', ')} /></Field>
             <Field title="B to A IPv4 export prefixes"><input name={`vpn-b-${vpn.id}`} aria-label="B to A IPv4 export prefixes" defaultValue={vpn.bToA.join(', ')} /></Field>
-            <p className="muted">Exports selected Default-table routes contained in these prefixes. Empty means no export. P2S clients, authentication and gateway BGP sessions are unsupported.</p>
+            <p className="muted">{t('Exports selected Default-table routes contained in these prefixes. Empty means no export. P2S forwarding requires explicit clients and client routes. Authentication and managed-gateway BGP sessions are not assessed.')}</p>
           </fieldset>)}
           <Field title={t("Region")}><AzureRegionSelect name="region" required={!hub} defaultValue={hub?.region ?? ''} /></Field>
           <Field title={t("Routing preference")}><select name="preference" defaultValue={hub?.preference ?? 'ExpressRoute'}>{Object.entries(preferenceLabels).map(([value, name]) => <option key={value} value={value}>{t(name)}</option>)}</select></Field>

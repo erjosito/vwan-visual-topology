@@ -289,6 +289,7 @@ function App() {
     ...topology.hubs.map((n) => ({ kind: 'hub' as const, id: n.id, name: n.name })),
     ...topology.spokes.map((n) => ({ kind: 'spoke' as const, id: n.id, name: n.name })),
     ...topology.sites.filter((n) => !nvaSiteIds.has(n.id)).map((n) => ({ kind: 'site' as const, id: n.id, name: n.name })),
+    ...(topology.p2sClients ?? []).map(n => ({ kind: 'p2sClient' as const, id: n.id, name: n.name })),
   ]
   const sourceNode = nodes.find((n) => nodeKey(n) === source)
   const sourceHub = sourceNode?.kind === 'hub' ? topology.hubs.find((hub) => hub.id === sourceNode.id) : undefined
@@ -528,6 +529,7 @@ function App() {
         },
       }] : []),
       { label: t("Edit configuration"), previewPrimary: true, selectionAction: 'configure', run: () => setEditorRequest(contextSelection) },
+      ...(contextSelection.kind === 'p2sClient' ? [{ label: t('Client routes'), previewPrimary: true, selectionAction: 'inspect' as const, run: () => showRoutes(contextSelection) }] : []),
       ...(contextSelection.kind === 'spoke' ? [{ label: t('Open VNet detail'), previewPrimary: true, run: () => setDetailOwner(contextSelection.id) }] : []),
       ...(['hub', 'site', 'erLocation'].includes(contextSelection.kind) ? [
         { label: t('BGP neighbors'), run: () => openBgpNeighbors(contextSelection) },
@@ -539,12 +541,15 @@ function App() {
       ...(['hub', 'site'].includes(contextSelection.kind) ? [{ label: t("Route maps"), run: () => openRouteMaps(contextSelection as RouterSelection) }] : []),
       ...(['hub', 'site'].includes(contextSelection.kind) ? [{ label: t("Show route map rules"), run: () => showRouteMapRules(contextSelection as RouterSelection) }] : []),
       ...(['hub', 'site'].includes(contextSelection.kind) ? [{ label: t("Static routing"), run: () => openStaticRouting(contextSelection as RouterSelection) }] : []),
-      ...(['hub', 'site', 'spoke'].includes(contextSelection.kind) ? [
+      ...(['hub', 'site', 'spoke', 'p2sClient'].includes(contextSelection.kind) ? [
         { label: t("Show path to"), disabled: !simulation.converged, children: pathActions(contextSelection as PathNode, 'to') },
         { label: t("Show path from"), disabled: !simulation.converged, children: pathActions(contextSelection as PathNode, 'from') },
         { label: t("Open path explorer"), previewPrimary: true, selectionAction: 'trace' as const, run: () => openPath(contextSelection as PathNode, 'to') },
       ] : []),
       ...(contextSelection.kind === 'hub' ? [
+        { label: t('Configure P2S gateway'), run: () => setEditorRequest(contextSelection) },
+        { label: t('Add P2S client'), disabled: !topology.p2sGateways?.some(gateway => gateway.hubId === contextSelection.id && gateway.configurations.length),
+          run: () => setEditorRequest({ kind: 'p2sClient', hubId: contextSelection.id }) },
         { label: t(topology.hubs.find((hub) => hub.id === contextSelection.id)?.firewall ? 'Configure Azure Firewall' : 'Add Azure Firewall'),
           run: () => setEditorRequest({ kind: 'hub', id: contextSelection.id, focusFirewall: true }) },
         { label: t('Gateway capabilities (modeled)'), run: () => setCapabilitiesHubId(contextSelection.id) },
