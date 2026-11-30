@@ -114,6 +114,7 @@ export function spokeExportBlocker(topology: Topology, spokeId: string): string 
 }
 
 export function generateBicep(input: Topology, settings: BicepSettings): BicepExport {
+  if (input.p2sGateways?.length || input.p2sClients?.length) throw new Error('P2S Bicep export is unsupported; preserve the native configuration rather than omit remote access.')
   if (input.wans || input.interWanVpns?.length) throw new Error('Federated WAN Bicep export is unsupported; exporting as one WAN would change connectivity.')
   const topology = validateTopology(input)
   const name = (value: string) => {

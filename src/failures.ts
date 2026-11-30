@@ -83,6 +83,8 @@ export function projectVwanFailures(baseline: Topology, faults: FailureDomain[] 
   for (const l of baseline.siteLinks) inherit(l.id, [l.a, l.b])
   for (const l of baseline.erLinks ?? []) inherit(l.id, [l.locationId, l.siteId, l.hubId])
   for (const vpn of baseline.interWanVpns ?? []) inherit(vpn.id, [vpn.aHubId, vpn.bHubId])
+  for (const gateway of baseline.p2sGateways ?? []) inherit(gateway.id, [gateway.hubId])
+  for (const client of baseline.p2sClients ?? []) inherit(client.id, [client.gatewayId])
   const alive = (item: { id: string }) => !affected[item.id]
   const active = structuredClone(baseline)
   active.hubs = active.hubs.filter(alive)
@@ -100,6 +102,8 @@ export function projectVwanFailures(baseline: Topology, faults: FailureDomain[] 
   })
   if (active.erLinks !== undefined) active.erLinks = active.erLinks.filter(alive)
   if (active.interWanVpns !== undefined) active.interWanVpns = active.interWanVpns.filter(alive)
+  if (active.p2sGateways !== undefined) active.p2sGateways = active.p2sGateways.filter(alive)
+  if (active.p2sClients !== undefined) active.p2sClients = active.p2sClients.filter(alive)
   return { active, affected, unassessed, domains: domainList([...regions.values()], baseline.sites.filter((s) => !embedded.has(s.id)), baseline.erLocations ?? []) }
 }
 

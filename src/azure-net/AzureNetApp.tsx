@@ -15,7 +15,8 @@ import { canAcknowledgeWarning, orderWarningFindings, setWarningAcknowledgement 
 import { measureAzWork, useMeasuredRender } from './performance'
 import { t, translate, useLanguage, documentTitles, localizeDiagnostic } from '../i18n'
 import { LearningTools } from '../learning/LearningTools'
-import { AZURE_NET_SAMPLE_GALLERY, resolveSampleIdAlias } from '../sample-catalog'
+import { AZURE_NET_SAMPLE_OPTIONS, resolveSampleIdAlias } from '../sample-aliases'
+import type { SampleGalleryEntry } from '../sample-catalog'
 import { guidanceAnchor, resolveGuidance } from '../learning/guidance'
 import type { SimulatorMode } from '../SimulatorModeSwitch'
 import { WorkspaceAccountStatus, WorkspaceMenu } from '../WorkspaceSession'
@@ -844,14 +845,28 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
     return null
   }, [routeSelection, topology, simulation, scenario.affected, hubTableInspection, language])
 
+  const [sampleCatalog, setSampleCatalog] = useState<readonly SampleGalleryEntry[]>([])
+  const [catalogRequested, setCatalogRequested] = useState(false)
+  useEffect(() => {
+    if (!catalogRequested && !sampleGalleryOpen && !sampleId) return
+    let cancelled = false
+    void import('../sample-catalog').then(module => {
+      if (!cancelled) setSampleCatalog(module.AZURE_NET_SAMPLE_GALLERY)
+    }).catch(error => {
+      if (!cancelled) setWorkspaceNotice(`Sample catalog unavailable: ${workspaceError(error)}`)
+    })
+    return () => { cancelled = true }
+  }, [catalogRequested, sampleGalleryOpen, sampleId])
   const visibleCatalogEntries = useMemo(
     () =>
       simulatorMode === 'hub-spoke'
-        ? AZURE_NET_SAMPLE_GALLERY.filter((s) => !s.fullHybridOnly)
-        : AZURE_NET_SAMPLE_GALLERY,
-    [simulatorMode],
+        ? sampleCatalog.filter((s) => !s.fullHybridOnly)
+        : sampleCatalog,
+    [simulatorMode, sampleCatalog],
   )
-  const currentSampleMeta = AZURE_NET_SAMPLE_GALLERY.find((s) => s.id === sampleId)
+  const currentSampleMeta = sampleCatalog.find((s) => s.id === sampleId)
+  const sampleOptions = simulatorMode === 'hub-spoke'
+    ? AZURE_NET_SAMPLE_OPTIONS.filter(entry => !entry.fullHybridOnly) : AZURE_NET_SAMPLE_OPTIONS
 
   const handleExportJson = () => {
     const blob = new Blob([JSON.stringify(topology, null, 2)], { type: 'application/json' })
@@ -2616,7 +2631,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
               setGuidanceRevision((revision) => revision + 1)
               setGuidanceNavigation(true)
             }} />
-          <PresentationGroup label={t('Explore')}>
+          <PresentationGroup label={t('Explore')} onOpen={() => setCatalogRequested(true)}>
           <button
             type="button"
             className="aznet-btn aznet-btn-gallery"
@@ -2650,6 +2665,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
           </label>
           <select
             id="aznet-sample-select"
+            onFocus={() => setCatalogRequested(true)}
             data-testid="aznet-sample-select"
             className="aznet-select aznet-sample-select"
             title={currentSampleMeta?.title ?? (sampleId === 'shared-topology' ? 'Shared URL Topology' : 'No sample loaded (Custom / Blank)')}
@@ -2662,7 +2678,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
             )}
             {(['flagship', 'validation'] as const).map((category) =>
               <optgroup key={category} label={t(category === 'flagship' ? 'Reference topologies' : 'Validation scenarios')}>
-                {visibleCatalogEntries.filter((s) => s.category === category).map((s) =>
+                {sampleOptions.filter((s) => s.category === category).map((s) =>
                   <option key={s.id} value={s.id}>{t(s.title)}</option>)}
               </optgroup>)}
           </select>

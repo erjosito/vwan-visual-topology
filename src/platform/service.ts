@@ -138,7 +138,7 @@ export function validateRequest(input: unknown): PlatformRequest {
       for (const endpoint of [requirement.source, requirement.target]) {
         if (request.document.mode === 'vwan') {
           keys(endpoint, ['kind', 'id'])
-          if (!['spoke', 'site', 'hub'].includes(endpoint.kind) || !('id' in endpoint) || typeof endpoint.id !== 'string') throw new Error('Invalid VWAN endpoint.')
+          if (!['spoke', 'site', 'hub', 'p2sClient'].includes(endpoint.kind) || !('id' in endpoint) || typeof endpoint.id !== 'string') throw new Error('Invalid VWAN endpoint.')
         } else {
           if (endpoint.kind === 'subnet') {
             keys(endpoint, ['kind', 'vnetId', 'subnetId'])
@@ -185,6 +185,7 @@ function normalize(document: PlatformDocument): PlatformDocument {
   if (document.mode === 'vwan') {
     const topology = validateTopology(document.topology)
     checkNodes(topology.hubs.length + topology.spokes.length + topology.sites.length
+      + (topology.p2sGateways?.length ?? 0) + (topology.p2sClients?.length ?? 0)
       + (topology.application?.services.length ?? 0) + (topology.application?.dnsProfiles.length ?? 0), topology.inventory)
     return { mode: 'vwan', topology }
   }

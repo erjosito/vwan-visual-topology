@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useState } from 'react'
 import { useWorkspaceSession, useWorkspaceStorage } from '../workspace-context'
-import { resolveSampleIdAlias } from '../sample-catalog'
+import { resolveSampleIdAlias } from '../sample-aliases'
 import { validateVpnNat } from '../vpn-nat'
 import { pruneDeletedInventory, validateInventory } from '../inventory'
 import { validateApplicationInventory } from '../application-inventory'

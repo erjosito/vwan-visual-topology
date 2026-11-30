@@ -1,5 +1,5 @@
 #requires -Version 7.0
-param([ValidateSet('All', 'Metadata', 'Contexts', 'Bounds', 'Scale')][string]$Suite = 'All')
+param([ValidateSet('All', 'Metadata', 'Contexts', 'Bounds', 'Scale', 'P2S')][string]$Suite = 'All')
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot
 $output = Join-Path $repo 'test-artifacts' 'azure-files' 'collector'
@@ -98,6 +98,28 @@ if ($env:MOCK_VNET_COUNT -and $env:MOCK_BULK) {
         exit 0
     }
 }
+$uri = $args[[Array]::IndexOf($args, '--url') + 1]
+$path = [uri]::UnescapeDataString(([uri]$uri).AbsolutePath)
+if ($env:MOCK_P2S_MODE -and $path -like '*/p2sVpnGateways/users') {
+    Add-Content -LiteralPath $env:MOCK_AZ_LOG -Value $uri
+    if ($env:MOCK_P2S_MODE -eq 'denied') { [Console]::Error.WriteLine('AuthorizationFailed 403 token=must-not-be-exported'); exit 1 }
+    $hub = $path.Replace('/p2sVpnGateways/users', '/virtualHubs/west')
+    $routing = @{ associatedRouteTable = @{ id = "$hub/hubRouteTables/defaultRouteTable" }
+        propagatedRouteTables = @{ ids = @(@{ id = "$hub/hubRouteTables/defaultRouteTable" }); labels = @('default') } }
+    if ($env:MOCK_P2S_MODE -eq 'route-map') { $routing.inboundRouteMap = @{ id = "$hub/routeMaps/unsupported" } }
+    $config = @{ id = "$path/p2sConnectionConfigurations/users"; name = 'Remote users'; properties = @{
+        routingConfiguration = $routing; enableInternetSecurity = $false
+        vpnClientAddressPool = @{ addressPrefixes = @('172.30.240.0/24') }; token = 'must-not-be-exported'
+    } }
+    if ($env:MOCK_P2S_MODE -eq 'malformed') { $config.Remove('id') }
+    if ($env:MOCK_P2S_MODE -eq 'malformed-pool') { $config.properties.vpnClientAddressPool.addressPrefixes = @('172.30.240.1/24') }
+    @{ id = $path; properties = @{
+        virtualHub = @{ id = $(if ($env:MOCK_P2S_MODE -eq 'ownership') { "$hub-other" } else { $hub }) }
+        provisioningState = 'Succeeded'; p2SConnectionConfigurations = @($config)
+        vpnServerConfiguration = @{ token = 'must-not-be-exported'; id = '/do-not-read-authentication' }
+    } } | ConvertTo-Json -Compress -Depth 20
+    exit 0
+}
 $result = & $env:MOCK_BASE_FIXTURE @args
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 $data = $result | ConvertFrom-Json -AsHashtable
@@ -140,6 +162,9 @@ if ($path -like '*/hubVirtualNetworkConnections') {
     }
 }
 if ($path -like '*/providers/Microsoft.Network/virtualHubs' -and $uri -notlike '*skipToken=*') {
+    if ($env:MOCK_P2S_MODE) {
+        $data.value[0].properties.p2SVpnGateway = @{ id = $data.value[0].id.Replace('/virtualHubs/west', '/p2sVpnGateways/users') }
+    }
     if ($env:MOCK_VNET_COUNT) {
         $first = $data.value[0]
         $data.value += @{ id = "$($first.id)2"; name = 'Synthetic second hub'; location = $first.location; properties = $first.properties }
@@ -182,6 +207,37 @@ try {
     Set-Content -LiteralPath $env:MOCK_METADATA_LOG -Value ''
     Set-Content -LiteralPath $env:MOCK_EFFECTIVE_LOG -Value ''
     Set-Content -LiteralPath $env:MOCK_AZ_LOG -Value ''
+    if ($Suite -in @('All', 'P2S')) {
+        $env:MOCK_AZ_MODE = 'vnet-only'
+        $env:MOCK_P2S_MODE = 'normal'
+        $file = Join-Path $output 'p2s-default.json'
+        $result = & $pwshPath -NoLogo -NoProfile -NonInteractive -File $collector -VirtualWanId $wanId -OutputFile $file -Force 2>&1 | Out-String
+        Assert ($LASTEXITCODE -eq 0) "Default collection failed: $result"
+        $capture = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
+        Assert ($null -eq $capture.hubs[0].p2sGateway -and $capture.hubs[0].branchRoutingStatus -eq 'unknown') 'Default collection must not invent P2S configuration.'
+        Assert (!(Get-Content $env:MOCK_AZ_LOG | Where-Object { $_ -like '*/p2sVpnGateways/*' })) 'P2S resource reads require opt-in.'
+        foreach ($mode in @('normal', 'denied', 'malformed', 'malformed-pool', 'ownership', 'route-map')) {
+            $env:MOCK_P2S_MODE = $mode
+            Set-Content -LiteralPath $env:MOCK_AZ_LOG -Value ''
+            $file = Join-Path $output "p2s-$mode.json"
+            $result = & $pwshPath -NoLogo -NoProfile -NonInteractive -File $collector -VirtualWanId $wanId -OutputFile $file -Force -IncludeP2s 2>&1 | Out-String
+            Assert ($LASTEXITCODE -eq 0) "P2S $mode capture failed: $result"
+            $json = Get-Content -LiteralPath $file -Raw
+            $capture = $json | ConvertFrom-Json
+            $gateway = $capture.hubs[0].p2sGateway
+            $expected = if ($mode -eq 'normal') { 'captured' } else { 'unknown' }
+            Assert ($gateway.status -eq $expected -and $capture.hubs[0].branchRoutingStatus -eq $expected) "P2S $mode expected $expected gateway and routing scope, got $($gateway.status) and $($capture.hubs[0].branchRoutingStatus)."
+            Assert ($json -notmatch 'must-not-be-exported|do-not-read-authentication') 'Authentication/server fields must never be exported.'
+            Assert (@(Get-Content $env:MOCK_AZ_LOG | Where-Object { $_ -like '*/p2sVpnGateways/*' }).Count -eq 1) 'Read only the selected-hub gateway, once.'
+            if ($mode -eq 'normal') {
+                Assert ($gateway.configurations[0].pools[0] -eq '172.30.240.0/24') 'Retain the configured address pool.'
+                Assert ($gateway.configurations[0].routingConfiguration.labels[0] -ceq 'default') 'Retain case-sensitive P2S propagation labels.'
+            }
+            Write-Host "Verified P2S $mode capture."
+        }
+        Remove-Item Env:MOCK_P2S_MODE
+        if ($Suite -eq 'P2S') { return }
+    }
     if ($Suite -in @('All', 'Bounds')) {
         Assert ((Get-FileHash $collector).Hash -eq (Get-FileHash (Join-Path $repo 'public' 'scripts' 'collect-azure-vwan.ps1')).Hash) 'Published and source collectors must match.'
         $tokens = $null
@@ -226,6 +282,7 @@ try {
     }
     if ($Suite -in @('All', 'Scale')) {
         Assert ((Get-FileHash $collector).Hash -eq (Get-FileHash (Join-Path $repo 'public' 'scripts' 'collect-azure-vwan.ps1')).Hash) 'Published and source collectors must match.'
+        Set-Content -LiteralPath $env:MOCK_AZ_LOG -Value ''
         $env:MOCK_VNET_COUNT = '501'
         $env:MOCK_BULK = '1'
         $env:MOCK_AZ_MODE = 'normal'

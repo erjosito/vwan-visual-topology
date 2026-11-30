@@ -23,6 +23,54 @@ function capture() {
 }
 
 describe('offline Azure capture import', () => {
+  const p2sCapture = () => {
+    const input = contextObservationFixture()
+    const id = `${base}/p2sVpnGateways/users`
+    return { ...input, version: 1, hubs: input.hubs.map(hub => ({ ...hub, gatewayTypes: ['P2S'],
+      p2sGateway: { id, name: 'User VPN', enabled: true, status: 'captured',
+        configurations: [{ id: `${id}/p2sConnectionConfigurations/users`, name: 'Remote users', pools: ['172.30.240.0/24'],
+          routingConfiguration: { status: 'captured', associatedTableId: `${hub.id}/hubRouteTables/defaultRouteTable`,
+            propagatedTableIds: [`${hub.id}/hubRouteTables/defaultRouteTable`], labels: ['default'] } }] } })) }
+  }
+  it('imports P2S pools and contexts without inventing clients, and keeps other managed gateways unknown', () => {
+    const input = p2sCapture(), topology = importAzureCapture(input)
+    expect(topology.p2sGateways?.[0]).toMatchObject({ hubId: topology.hubs[0].id, status: 'captured',
+      configurations: [{ pools: ['172.30.240.0/24'], hubRouting: { status: 'captured', associatedTableId: 'defaultRouteTable' } }] })
+    expect(topology.p2sClients).toBeUndefined()
+    expect(topology.azureImport?.hubs[0].routingScopeComplete).toBe(true)
+    expect(validateTopology(JSON.parse(JSON.stringify(topology)))).toEqual(topology)
+    input.hubs[0].gatewayTypes.push('VPN')
+    expect(importAzureCapture(input).azureImport?.hubs[0].routingScopeComplete).toBe(false)
+    input.hubs[0].gatewayTypes = ['P2S']
+    input.hubs[0].p2sGateway.configurations[0].routingConfiguration.propagatedTableIds = [`${base}/virtualHubs/another/hubRouteTables/defaultRouteTable`]
+    expect(importAzureCapture(input).p2sGateways?.[0].configurations[0].hubRouting.status).toBe('unknown')
+    expect(importAzureCapture(input).azureImport?.hubs[0].routingScopeComplete).toBe(false)
+  })
+  it('rejects P2S identity, provenance and hub-pool overlap without retaining extra capture fields', () => {
+    const input = p2sCapture()
+    Object.assign(input.hubs[0].p2sGateway, { authentication: 'must-not-be-exported' })
+    expect(JSON.stringify(importAzureCapture(input))).not.toContain('must-not-be-exported')
+    input.hubs[0].p2sGateway.configurations[0].pools = ['10.250.0.0/24']
+    expect(() => importAzureCapture(input)).toThrow(/P2S.*hub/)
+    input.hubs[0].p2sGateway.configurations[0].pools = ['172.30.240.0/24']
+    input.hubs[0].p2sGateway.configurations[0].id = `${base}/p2sVpnGateways/other/p2sConnectionConfigurations/users`
+    expect(() => importAzureCapture(input)).toThrow(/different gateway/)
+    input.hubs[0].p2sGateway.status = 'configured'
+    expect(() => importAzureCapture(input)).toThrow(/provenance/)
+  })
+  it('retains distinct captured P2S owners across WAN federation without manufacturing clients', () => {
+    const first = p2sCapture()
+    const second = JSON.parse(JSON.stringify(first).replaceAll('/resourceGroups/network/', '/resourceGroups/remote/')
+      .replaceAll('172.30.240.', '172.30.241.').replaceAll('10.20.', '10.21.').replaceAll('10.250.', '10.251.')) as typeof first
+    const topology = importAzureCapture({ kind: 'azure-vwan-federation', version: 1, name: 'Remote access federation',
+      captures: [first, second], interWanVpns: [] })
+    expect(topology.wans).toHaveLength(2)
+    expect(topology.p2sGateways).toHaveLength(2)
+    expect(new Set(topology.p2sGateways?.map(gateway => gateway.hubId)).size).toBe(2)
+    expect(topology.p2sGateways?.map(gateway => gateway.configurations[0].pools)).toEqual([['172.30.240.0/24'], ['172.30.241.0/24']])
+    expect(topology.p2sClients).toBeUndefined()
+    expect(validateTopology(JSON.parse(JSON.stringify(topology)))).toEqual(topology)
+  })
   it('preserves captured VNet custom and regional communities without enabling VWAN auto tagging', () => {
     const input = capture()
     const bgpCommunities = { virtualNetworkCommunity: '12076:20001', regionalCommunity: '12076:50004' }
