@@ -47,7 +47,14 @@ function MenuLevel({ x = 0, y = 0, title, actions, anchor, preferredSide = 'righ
   }
   const active = opened && actions[opened.index]
   return <>
-    <div ref={menu} className="topology-context-menu" role="menu" aria-label={title} style={{ left: x, top: y }} onScroll={() => { cancelHover(); setOpened(undefined) }} onKeyDown={(event) => {
+    <div ref={menu} className="topology-context-menu" role="menu" aria-label={title} style={{ left: x, top: y }} onScroll={event => {
+      cancelHover()
+      if (opened) {
+        const viewport = event.currentTarget.getBoundingClientRect()
+        const row = opened.anchor.getBoundingClientRect()
+        if (row.top < viewport.top || row.bottom > viewport.bottom) setOpened(undefined)
+      }
+    }} onKeyDown={(event) => {
       if (event.key === 'Escape' || event.key === 'ArrowLeft' || event.key === 'Tab') {
         if (event.key !== 'Tab') event.preventDefault()
         event.stopPropagation(); cancelHover()
