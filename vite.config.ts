@@ -18,14 +18,36 @@ export default defineConfig({
     },
   ],
   build: {
+    modulePreload: {
+      // Dynamic ESM imports load their JavaScript; preserve CSS preloads for first-open styles.
+      resolveDependencies: (_filename, dependencies, { hostType }) =>
+        hostType === 'html' ? dependencies : dependencies.filter(path => path.endsWith('.css')),
+    },
     rollupOptions: {
       input: { main: resolve('index.html'), 'auth-redirect': resolve('auth-redirect.html') },
       output: {
-        manualChunks(id) {
-          const normalized = id.replace(/\\/g, '/')
-          if (/\/node_modules\/@azure\/msal-/.test(normalized)) return 'microsoft-auth'
-          if (normalized.includes('/node_modules/gifenc/')) return 'flow-gif-codec'
-          if (normalized.includes('node_modules')) return 'vendor'
+        codeSplitting: {
+          groups: [{
+            name: 'azure-net-schema',
+            test: /[\\/]src[\\/]azure-net[\\/](?:model|admission|addressing|subnet-peering|ars-route-maps)\.ts$/,
+            // Shared dependencies must not pull the native schema into VWAN startup.
+            includeDependenciesRecursively: false,
+          }, {
+            name: 'shared-network-core',
+            test: /[\\/]src[\\/](?:model|er-locations-catalog|hub-route-selection|warning-acknowledgements|ipv4|routing-intent|hub-routing|inventory|application-inventory|topology-limits|validation|bgp|vnet-communities|random-id|workspace-capabilities|workspace-tabs|cloud[\\/](?:document-state|progress-status))\.ts$/,
+            // These shared modules already load in every mode; keep optional dependencies lazy.
+            includeDependenciesRecursively: false,
+          }, {
+            debugName: 'vendor-boundaries',
+            name(id) {
+              const normalized = id.replace(/\\/g, '/')
+              if (/\/node_modules\/@azure\/msal-/.test(normalized)) return 'microsoft-auth'
+              if (normalized.includes('/node_modules/gifenc/')) return 'flow-gif-codec'
+              if (normalized.includes('/node_modules/fflate/')) return 'discrepancy-codec'
+              if (normalized.includes('/node_modules/zod/')) return 'schema-validation'
+              if (normalized.includes('node_modules')) return 'vendor'
+            },
+          }],
         },
       },
     },

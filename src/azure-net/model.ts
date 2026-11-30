@@ -43,6 +43,7 @@ export interface AzSubnet {
   defaultOutboundAccess?: boolean
   internetEgressStatus?: 'unknown'
   privateEndpointNetworkPolicies?: AzPrivateEndpointPolicy
+  privateLinkServiceNetworkPolicies?: 'Disabled' | 'Enabled'
   privateEndpoints?: AzPrivateEndpoint[]
 }
 
@@ -73,6 +74,8 @@ export interface AzUdrTable {
 }
 
 export interface AzVnetGateway {
+  vpnInstances?: AzVpnInstance[]
+  capturedVpnConfiguration?: { source: string; bgpSettings: Record<string, unknown> }
   vpnNat?: ClassicVpnNatGateway
   id: string
   name: string
@@ -87,6 +90,60 @@ export interface AzVnetGateway {
   vpnGatewayGeneration?: 'Generation1' | 'Generation2'
   sku?: string
   enabled: boolean
+}
+
+export interface AzVpnProvenance {
+  kind: 'authored' | 'capture'
+  source: string
+}
+
+export interface AzVpnInstance {
+  id: string
+  ipConfigurationId: string
+  enabled: boolean
+  privateIpAddress?: string
+  publicIpAddress?: string
+  defaultBgpIpAddresses: string[]
+  customBgpIpAddresses: string[]
+  provenance: AzVpnProvenance
+}
+
+export interface AzVpnErUnderlay {
+  kind: 'express-route'
+  azureLinkId: string
+  siteLinkId: string
+  azureEndpoint: string
+  onPremEndpoint: string
+}
+
+export interface AzVpnTunnel {
+  id: string
+  gatewayInstanceId: string
+  enabled: boolean
+  transport: AzVpnErUnderlay | {
+    kind: 'internet'
+    azureEndpoint: string
+    onPremEndpoint: string
+    availability: 'available' | 'unavailable' | 'unknown'
+  }
+  /** Explicit abstract SA assumption, never a derived or observed IKE session. */
+  ipsec: 'available' | 'unavailable' | 'unknown'
+  bgp?: {
+    cpeLocalAddress: string
+    cpePeerAddress: string
+    cpeRemoteAsn: number
+    cpeInitiates: boolean
+    routingContextId: string
+  }
+  observations?: {
+    id: string
+    source: string
+    timestamp: string
+    azureAddress: string
+    cpeAddress: string
+    initiator: 'azure' | 'cpe'
+    state?: string
+  }[]
 }
 
 export type AzArsPreference = 'ExpressRoute' | 'VpnGateway' | 'ASPath'
@@ -204,7 +261,7 @@ export interface AzVwanHub {
   id: string
   name: string
   label?: string
-  region: string
+  region?: string
   prefix?: string
   preference: Preference
   routeTables?: HubRouteTable[]
@@ -220,6 +277,18 @@ export interface AzVwanHub {
 }
 
 export interface AzSite {
+  vpnRouting?: {
+    contextId: string
+    localAddresses: string[]
+    /** Static routes share the peer/workload FIB; omitted source means all sources. */
+    peerRoutes: {
+      id: string
+      prefix: string
+      sourceAddress?: string
+      enabled: boolean
+      nextHop: { kind: 'tunnel'; connectionId: string; tunnelId: string } | { kind: 'er-link'; linkId: string } | { kind: 'drop' }
+    }[]
+  }
   id: string
   name: string
   label?: string
@@ -261,7 +330,9 @@ export interface AzErLink {
   targetKind: 'vnet-gateway' | 'vwan-hub' | 'site'
   targetId: string
   enabled: boolean
+  /** Azure-side connection selection, integer 0-32000; not advertised to the site. */
   weight?: number
+  /** Site-to-Azure advertisement or VWAN hub inbound prepend; not classic gateway ingress. */
   prepend?: number[]
   hubRouting?: HubRoutingConfiguration
   learnSiteRoutes?: boolean
@@ -269,15 +340,18 @@ export interface AzErLink {
 }
 
 export interface AzVpnConnection {
+  staticAzurePrefixes?: string[]
+  tunnels?: AzVpnTunnel[]
+  bgpPeer?: { address: string; asn: number; provenance: AzVpnProvenance }
+  gatewayCustomBgpIpAddresses?: { ipConfigurationId: string; customBgpIpAddress: string }[]
+  capturedConfiguration?: {
+    source: string
+    localNetworkGateway: Record<string, unknown>
+    connection: Record<string, unknown>
+  }
   advertisedPrefixes?: string[]
   useLocalAzureIpAddress?: boolean
-  underlay?: {
-    kind: 'express-route'
-    azureLinkId: string
-    siteLinkId: string
-    azureEndpoint: string
-    onPremEndpoint: string
-  }
+  underlay?: AzVpnErUnderlay
   nat?: VpnNat
   id: string
   name: string
@@ -1392,6 +1466,14 @@ export function validateAzNetTopology(input: unknown): string[] {
         if (subnet && cidr(subnet.prefix) && !usableSubnetAddress(subnet.prefix, app.privateIp)) {
           errors.push(`Appliance "${app.name}" IP "${app.privateIp}" must be in subnet "${subnet.name}", excluding reserved addresses.`)
         }
+      }
+    }
+  }
+  for (const peering of candidate.vnetPeerings) {
+    for (const [vnetId, flags] of [[peering.vnetAId, peering.aToB], [peering.vnetBId, peering.bToA]] as const) {
+      const vnet = candidate.vnets.find((entry) => entry.id === vnetId)
+      if (flags.useRemoteGateways && vnet?.gateways.length) {
+        errors.push(`Peering "${peering.name}": VNet "${vnet.name}" has its own Virtual Network Gateway and cannot use remote gateways, even when the local gateway is disabled.`)
       }
     }
   }

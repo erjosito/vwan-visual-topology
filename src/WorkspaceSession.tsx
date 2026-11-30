@@ -5,30 +5,34 @@ import { t, useLanguage } from './i18n'
 import { lazy, Suspense, useState } from 'react'
 import { LearningStatus } from './learning/LearningStatus'
 import { CloudMenu } from './cloud/CloudMenu'
-import { PresentationGroup } from './WorkspacePresentation'
+import { PresentationGroup, PresentationToggle } from './WorkspacePresentation'
 import { CanvasStyleSettings, WorkspaceActionsToggle } from './CanvasPresentation'
 import { DocumentSaveStatus } from './cloud/DocumentSaveStatus'
 import { DocumentArtifactStatus } from './DocumentActions'
+import { PlatformLinks } from './PlatformLinks'
 
-const FeedbackDialog = lazy(() => import('./FeedbackDialog').then((module) => ({ default: module.FeedbackDialog })))
+const FeedbackDialog = lazy(() => import('./FeedbackDialog').then(module => ({ default: module.FeedbackDialog })))
 
 export function WorkspaceMenu() {
   const session = useWorkspaceSession()
   const language = useLanguage()
-  const [feedbackOpen, setFeedbackOpen] = useState(() => !window.desktopSimulator && new URLSearchParams(location.search).get('feedback') === '1')
+  const [feedbackOpen, setFeedbackOpen] = useState(() =>
+    !window.desktopSimulator && new URLSearchParams(location.search).get('feedback') === '1')
   return <>
     <WorkspaceActionsToggle />
     {session && <button type="button" data-testid="workspace-library-open" onClick={session.openLibrary}>{language === 'ja' ? 'ワークスペース' : 'Workspace'}</button>}
-    <DocumentSaveStatus />
+    {!session?.presentationPreview && <DocumentSaveStatus />}
     <DocumentArtifactStatus />
     <PresentationGroup label={t(session?.presentationPreview ? 'Settings' : 'Settings & help')}>
     <ThemeSelector />
     <LanguageSelector />
     {session?.presentationPreview && <CanvasStyleSettings />}
+    {session?.presentationPreview && <PresentationToggle />}
     </PresentationGroup>
-    <PresentationGroup label={t('Help & feedback')}>
+    <PresentationGroup label={t('Help')} title={t('Help & feedback')}>
       {session?.presentationPreview && <button onClick={() => window.open(language === 'ja' ? '/docs/index.html?lang=ja' : '/docs/index.html', '_blank', 'noopener,noreferrer')}>{t('Docs')}</button>}
       <button disabled={!!window.desktopSimulator} onClick={() => setFeedbackOpen(true)}>{t('Feedback')}</button>
+      <PlatformLinks />
       <small className="muted" data-testid="app-version">AzNetSim {import.meta.env.VITE_APP_VERSION}</small>
     </PresentationGroup>
     {!session?.presentationPreview && <LearningStatus />}

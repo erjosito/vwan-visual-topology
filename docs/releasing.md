@@ -137,6 +137,10 @@ about the others. Release them independently and inspect each run's result.
 MCP publication uses `mcp-v<version>` and a portable
 `Azure-Network-Simulator-MCP-<version>.zip` download, not Azure hosting or npm
 registry publication. It never replaces the latest Windows installer release.
+The web Help menu links the Windows app to its
+[Microsoft Store listing](https://apps.microsoft.com/detail/9P76BP1MXWZ2).
+Keep Windows as the only target that advances GitHub's latest release;
+MCP releases and promotion receipts must not replace that destination.
 The zip contains the Node bundles, workers, application/dependency licenses and
 a locked portable native-renderer dependency manifest. With Node 22+ installed,
 extract it into a new directory and run `npm ci --omit=dev --ignore-scripts`.

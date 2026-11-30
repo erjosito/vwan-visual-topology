@@ -10,8 +10,69 @@ The existing React UI, native JSON formats, validators and TypeScript engines
 remain the source of routing behavior. There is no separate desktop engine.
 #114 tracks P0, #115 P1, #116 P2A, and #106 desktop/P2B.
 #119/P3A and #120/P3B add on-demand explanations and local practice.
-Identity, cloud progress, verified awards and resource-deployment APIs remain
-outside this implementation.
+Identity and cloud progress are separate optional UI services, not part of the
+local simulation contract. Windows cloud sign-in is configured separately under
+[cloud accounts](docs/cloud-accounts.md#configure-windows-cloud-sign-in).
+Verified awards and resource-deployment APIs remain outside this implementation.
+
+## Living contracts and sources
+
+This page describes current source behavior, not proof of a deployed version or
+live Azure fidelity. Use this small contract map instead of copying mutable
+versions and capability lists into feature narratives:
+
+| Contract | Authoritative source and interpretation |
+| --- | --- |
+| Native documents, request versions, engine and execution budgets | [`src/platform/contract.ts`](src/platform/contract.ts), with admission in [`service.ts`](src/platform/service.ts). Native topology versions, platform contract versions and engine revisions are separate. Discover the installed build through MCP `get_capabilities` / `get_schema`, rather than copying an engine revision from a feature's introduction. |
+| Provider support | [`src/workspace-capabilities.ts`](src/workspace-capabilities.ts) and the platform capability response. [`applicationCapabilities`](src/application-inventory.ts) advertises identity-only application/DNS inventory with no implemented service providers; retaining a service name is not simulation support. |
+| Uncertainty and evidence authority | [Scoped routing evidence](#scoped-routing-evidence-386), [`routing-evidence.ts`](src/routing-evidence.ts) and platform request/result validation. Captured observations remain distinct from modeled results. Unknown, incomplete or stale evidence cannot earn a pass; warning severity and acknowledgement cannot authorize grading. |
+| Document ownership, recovery and artifact saving | [Document lifecycle](docs/document-lifecycle.md), including the implemented tabs/Save integration for #364/#374. Recovery storage, an acknowledged file/cloud save and routing/evidence revisions have different authority. |
+| Hosts and optional online services | [Clients and data flow](#clients-and-data-flow), [cloud accounts](docs/cloud-accounts.md) and [privacy](PRIVACY.md). Local execution does not imply an AI client keeps tool inputs/results offline. |
+| Quality evidence and release qualification | [Quality evaluation](docs/quality-evaluation.md), its executable manifests and [release gates](docs/releasing.md). Regression conformance is not usability, learning effectiveness, live Azure qualification or release approval. |
+
+The [2026-11-21 assessment](docs/software-architecture-analysis-2026-11-21.md)
+is a dated analysis pinned to its recorded commit. Its metrics and backlog
+statements are historical, not assertions about current source.
+
+## Scoped routing evidence (#386)
+
+Mixed-provider exact-route assessments carry additive `coverage`: provider,
+engine version, admitted-document `revision`, original-request `requestRevision`,
+original subnet ID or hub/table IDs, completeness and blocking limitation IDs.
+Native route arrays remain the assessment evidence. These revision hashes bind
+transport snapshots, not cryptographic signatures or proof of Azure behavior.
+
+`routingLimitations` records retain a stable machine code, original owner/scope,
+affected operations, completeness and native evidence-reference paths. Paths
+start at the native simulation; a `document` prefix instead selects the admitted
+platform document. Severity, warning acknowledgement and localized explanations
+are not grading authority. Undescribed warnings remain document-wide unknowns.
+
+An exact table must exist and have complete modeled scope. Relevant unknown
+dependencies block assessment; an unrelated disconnected component can retain
+both satisfied and violated assertions. Dependency components intentionally
+include disabled relationships and conservatively connect all virtual hubs and
+ER locations. Existing native hub-table completeness remains mandatory. Community
+metadata uncertainty affects BGP inspection, not exact route presence; a modeled
+policy-filter notification is not an unknown. ARS-to-NVA gateway-summary export
+remains explicitly unqualified.
+
+For `evaluate`, a complete result means every **requested assertion** was
+assessed, not that the entire simulation or topology was complete. Relevant or
+global unknowns and nonconvergence remain unassessed; native directional flow and
+packet gates, independent forward/return Firewall owners and trace references
+are unchanged. Consumers validate revisions, original scope and outcome/coverage
+consistency; incomplete or stale results cannot earn practice credit.
+
+Future repair suggestions must identify an explicit candidate change set
+(original owners, fields and old/new values), base and candidate revisions, the
+same uniquely identified requirements, and separate before/after evaluations
+with their limitations and native witnesses. A definite failure may motivate a
+candidate, but unknown evidence cannot certify its repair. Suggestions never
+apply edits silently; importing/applying a reviewed candidate is a separate user
+action. No speculative repair engine is introduced.
+
+## Workspace compatibility
 
 Both websites and Windows start with an empty mixed-network topology when there
 is no saved workspace; explicit samples/imports and saved work still load normally.
@@ -25,12 +86,20 @@ v1 Virtual WAN editor/provider as an explicit compatibility path rather than
 converting unsupported semantics to v2. Both native engines, existing links/files
 and independent practice remain supported.
 
+Normal designs now have document-owned tabs, histories and recovery payloads.
+[`workspace-tabs.ts`](src/workspace-tabs.ts) defines the tab index and per-document
+storage mapping; [`workspace-documents.ts`](src/workspace-documents.ts) enforces
+active-writer ownership. [Document lifecycle](docs/document-lifecycle.md) is the
+shared tabs/Save contract. Profile recovery does not confirm an explicitly saved
+file or cloud artifact, and a restored destination hint grants no file permission.
+
 **Workspace** opens the saved-design/recovery library or starts an empty mixed
-design. `network-simulator:workspace:v1` stores only the active native provider;
-the existing `vwan-visual-topology:v1` and `aznet-visual-topology:v1` payloads stay
-authoritative for their own families. Without a selection, two legacy saves
-require an explicit choice. A single legacy save resumes in its compatible
-editor. Legacy architecture aliases are consumed once; H&S aliases never delete
+design. For legacy startup/migration, `network-simulator:workspace:v1` selects
+the native provider, and `vwan-visual-topology:v1` / `aznet-visual-topology:v1`
+retain the original family payloads. Normal tab storage maps those family keys
+to document-owned payloads, not one global editable topology. Without a legacy
+selection, two legacy saves require an explicit choice; a single legacy save
+resumes in its compatible editor. Legacy architecture aliases are consumed once; H&S aliases never delete
 mixed virtual hubs or branch connections. Native imports/captures and v2 shared
 snapshots select the appropriate provider, retaining native capture review and
 comparison behavior. Explicit sample URLs are consumed after load.
@@ -148,13 +217,15 @@ mapping or filtering cannot certify either connectivity or isolation. Supported
 repairs are open-ended; no guest/listener or live-session readiness is certified.
 
 The lazy, non-modal learning sidebar runs the **Routing foundations** track's
-six sequential missions through black belt (40 tasks, 1,325 first-earned points) from `course-examples.ts`,
-`course-routing.ts` and `course-wan.ts`. They cover direct peering, equal-prefix
-UDR preference, longest-prefix diagnosis, shared-gateway return routing, secured
-Virtual WAN and a two-fault hybrid capstone. `runner.ts` is the single progression authority: scoped
+revised Azure networking journey from `curriculum-v2.ts`: twelve linear chapters,
+72 assessed tasks and 1,345 XP, with mixed/full belt checkpoints through black.
+Topics progress from peering, Firewall/UDRs and Standard/secured Virtual WAN
+through static VPN, BGP, ExpressRoute resilience, VPN backup, NVA HA and
+multi-hub handover. The original and scenario editions remain playable archives.
+`runner.ts` is the single progression authority: scoped
 setup, observation, direct-peering configuration plus engine outcome, open-design
 requirements, and quizzes unlock the next task only after a passing current
-check and explicit **Complete task & continue**. The root keeps task/completion
+check and explicit **Next**. Loading/preparation earns no XP. The root keeps task/completion
 and pause/resume state across native editor switches. Compatible completion and
 linear position restore after reload from the bounded browser-local ledger.
 Raw JSON, raw requirements,
@@ -203,13 +274,13 @@ that today's canvas is still valid. Explicit lesson replay preserves history
 and cannot emit duplicate completion events. Newly inserted/revised unmet
 tasks gate the next uncompleted task even if later historical records exist.
 
-Routing foundations has separately versioned original and scenario editions.
-New learners start the seven-scenario edition. Existing completion history
-keeps the original edition until explicit, confirmed enrollment; old points
+Routing foundations has separately versioned revised, original and scenario editions.
+New learners start `azure-routing-v2`. Existing completion history
+keeps its archived edition until explicit, confirmed enrollment; old points
 and belts remain historical achievements, not credit in the new edition.
 Enrollment is an optional field in the existing v1 progress ledger and uses
 the same writer ownership and optimistic conflict checks as completion writes.
-Changing editions does not replace the current practice canvas. Each scenario
+Changing editions does not replace the current practice canvas. Each chapter
 still requires the existing explicit starter/replacement confirmation.
 
 Mixed flow requirements can declare
@@ -304,9 +375,11 @@ The sidebar does not write or reset this legacy ledger. Retained
 progress is per browser origin or Electron profile, **not encrypted,
 account-backed or synchronized**. The status panel provides an original-byte
 legacy backup; legacy attempts/drafts grant no guided-course credit. Guided
-reset never changes those bytes or the visual workspace. No exercises/results are uploaded, no Azure
-resources are created and basic help/grading requires no AI subscription.
-Account-backed progress and server-verified awards remain P4.
+reset never changes those bytes or the visual workspace. This legacy ledger is
+not uploaded. Optional signed-in curriculum history synchronization is a
+separate service described in [cloud accounts](docs/cloud-accounts.md); it does
+not verify awards. No Azure resources are created and basic help/grading requires
+no AI subscription. Server-verified awards remain outside this implementation.
 
 ### Small-corpus authoring rules
 
@@ -433,8 +506,8 @@ References: [components](https://learn.microsoft.com/en-us/azure/load-balancer/c
 
 ### Bounded internal HA-ports NVA forwarding (#245)
 
-Engine `2026.11.17.3`, native topology v2, contract 1 flow/route checks and
-contract 2 packet predicates support one internal Standard LB/frontend/pool
+Native topology v2 and the platform's flow/route checks and packet predicates
+support one internal Standard LB/frontend/pool
 and one floating HA-ports rule. Use the existing frontend's private IP as a
 subnet UDR `VirtualAppliance` next hop. The rule declares `haPorts: true`,
 `floatingIp: true`, protocol `all`, frontend/backend ports `0`, and
@@ -476,9 +549,27 @@ Reference: [HA ports and configuration-specific symmetry](https://learn.microsof
 
 | Client | Execution and persistence | Network / privilege boundary |
 | --- | --- | --- |
-| Web | Existing UI/engines and diagnostics workers remain browser-local. `src/platform/browser.ts` adds a separately tested worker contract adapter for new consumers; the existing UI is not wholesale migrated to that facade. Native saves remain per browser origin. | Static-site loading and deliberately selected existing web integrations retain their current behavior. No Azure credentials or new backend. |
+| Web | Existing UI/engines and diagnostics workers remain browser-local. `src/platform/browser.ts` adds a separately tested worker contract adapter for new consumers; the existing UI is not wholesale migrated to that facade. Recovery stays per browser origin; explicit file saves use browser capabilities or downloads. | Website loading needs connectivity; this is not offline fresh-navigation support. Optional configured cloud accounts provide explicit topology storage/sharing and signed-in curriculum synchronization. They are not simulation backends. Azure captures are imported files, not direct browser CLI access. |
 | Local MCP | `platform-dist/mcp.cjs`, Node workers, process-local jobs/evidence. No file, Azure, shell or UI mutation tools. | Stdio only; no HTTP listener. Your selected AI provider can receive tool inputs/results. Local MCP does **not** make hosted Copilot offline. |
-| Windows desktop | Packaged React UI/assets in Electron; isolated Node workers and deliberate file dialogs. Same native JSON and existing capture review. | Renderer has no Node, filesystem or generic IPC/process API. No automatic HTTP(S) requests, updates, telemetry or crash uploads. Feedback and share-link features are disabled. Deliberate Azure collection alone invokes the local read-only CLI broker. |
+| Windows desktop | Packaged React UI/assets in Electron; isolated Node workers and deliberate file dialogs. Same native JSON and existing capture review. | Renderer has no Node, filesystem or generic IPC/process API. Anonymous startup/local modeling make no automatic HTTP(S) requests. Optional signed-in cloud access uses the main-process API broker; the renderer stays network-locked. No updates, telemetry or crash uploads. Feedback/share-link features are disabled. Azure collection uses its separate local read-only CLI broker. |
+
+File operations use the [document lifecycle contract](docs/document-lifecycle.md):
+desktop paths stay behind document-bound main-process tokens, and browser
+overwrite authority stays with the original private handle and file revision.
+Neither exposes arbitrary renderer paths or a generic shell capability.
+
+Simulation remains local in all three clients. Browser/desktop flow exports
+render locally on demand; MCP rendering uses bounded, process-local jobs and
+expiring artifact chunks, not file writes or uploads. Execution budgets are
+defined in `platformLimits`; render budgets in `capabilities.rendering.limits`,
+both in [`contract.ts`](src/platform/contract.ts). Job retention is enforced by
+[`platform/jobs.ts`](platform/jobs.ts) and
+[`platform/render-jobs.ts`](platform/render-jobs.ts).
+Cloud consent, account isolation and conditional ETags remain separate from
+these local jobs. Cloud sharing scale and restore assumptions are documented
+under [cloud operations](docs/cloud-accounts.md#operational-evidence-and-follow-ups).
+Signed distribution remains #146, subject to its publisher, cost and
+exact-artifact approval gates; it is not enabled by these contracts.
 
 Core/Node bundle import guards reject React, browser locale state and browser
 worker dependencies. Presentation helpers accept a renderer rather than reading
@@ -488,8 +579,10 @@ contract locale does not mutate global locale or change routing decisions.
 
 ## Contract v1
 
-`src/platform/contract.ts` defines the schema. Discover engine version,
-capabilities and limits at runtime; an explicit incompatible version is rejected.
+[`src/platform/contract.ts`](src/platform/contract.ts) defines supported versions,
+capabilities and limits. This example uses the retained v1 envelope; newer
+application/DNS declarations require the separately described v2 contract.
+Discover capabilities at runtime; an explicit incompatible version is rejected.
 
 ```json
 {
@@ -753,18 +846,58 @@ References: [NSG processing and statefulness](https://learn.microsoft.com/en-us/
 
 ## Local MCP / Copilot skill
 
-Prerequisites: Node 22 and a trusted checkout; dependencies are restored with
-`npm ci`, then `npm run build:platform`. `npm run mcp` starts the standalone
-stdio server. `.github/mcp.json` declares the repository-local server, launched
-from this repository root after building. Review/enable it through your client's
-trust flow; the configuration does not grant blanket permissions.
+Prerequisites: **Node 22+** and an MCP-compatible AI client. Choose one installation:
 
-The [independent release pipeline](docs/releasing.md) can also publish a portable
-`mcp-v<version>` download without building the web app or Windows installer.
+- **Portable package:** download a published **Local MCP server** release
+  (`mcp-v<version>`) from [GitHub releases](https://github.com/erjosito/vwan-visual-topology/releases?q=mcp-v).
+  This is the MCP package, not the Windows installer or a promotion receipt.
+- **Source checkout:** use a trusted checkout, restore dependencies with `npm ci`,
+  then run `npm run build:platform`. `npm run mcp` starts the standalone stdio
+  server from the repository root. `.github/mcp.json` declares that local server.
+
+The [independent release pipeline](docs/releasing.md) publishes the portable
+package without building the web app or Windows installer.
 Extract into a new directory, run `npm ci --omit=dev --ignore-scripts`, and
 configure the client to launch `node` with the absolute path to `mcp.cjs`.
+For example, merge this entry into your client's MCP-server configuration
+(the surrounding property name can differ by client):
+
+```json
+{
+  "mcpServers": {
+    "azure-network-simulator": {
+      "command": "node",
+      "args": ["C:\\Tools\\AzNetSim-MCP\\mcp.cjs"]
+    }
+  }
+}
+```
+
+For source builds, use the absolute path to `platform-dist/mcp.cjs` instead.
+Review/enable the server through your client's trust flow; configuration does
+not grant blanket permissions. Node must be on the client's PATH, or `command`
+must be the absolute path to its executable. The server uses stdio, not a URL
+or hosted endpoint.
+
 Restart the client/server to use the new package; web and Windows releases do
-not replace an already-running MCP process.
+not replace an already-running MCP process. To update, extract the new package
+into a separate directory, restore its dependencies, update the configured path
+and restart. Do not mix files from different versions.
+
+For a first simulation, ask the connected client to:
+
+1. Read `get_capabilities` and `get_schema` for the intended topology mode, using
+   the schema's native example rather than inventing fields.
+2. Run `start_simulation` with `operation: "validate"`, then read `get_job`.
+   Correct admission errors before interpreting routing results.
+3. Run `operation: "evaluate"` with explicit supported flow or exact-route
+   assertions. Read the job and bounded evidence, distinguishing pass, fail
+   and unassessed requirements. Results model steady-state configuration, not
+   live Azure delivery or convergence.
+
+The tools do not deploy Azure resources or edit an open canvas. Although the
+server runs locally, tool inputs and results may reach your selected AI provider;
+local MCP does not make hosted Copilot offline. Follow your data policy.
 
 The simulation tools are `get_capabilities`, `get_schema`, `start_simulation`,
 `get_job`, `get_evidence`, `cancel_job`. They provide native examples,
@@ -863,8 +996,18 @@ Documentation windows have no preload/bridge. External navigation/windows,
 webviews and renderer HTTP(S) fetches are blocked. Local docs, samples,
 JSON/Bicep/collector exports and existing diagnostics remain available.
 
-The five renderer methods are `openTopology`, `accounts`, `targets`,
-`collect`, `simulate`; there is no generic invoke, shell string or event bus.
+Configured Windows builds support optional personal Microsoft cloud accounts:
+MSAL Node opens only a validated Microsoft sign-in URL in the system browser,
+uses PKCE and a bounded loopback callback, and encrypts the credential cache
+with Windows DPAPI. Access/refresh tokens stay in the main process. Cloud library
+and learning-progress requests use fixed, schema-checked IPC operations and
+the embedded HTTPS API endpoint, not renderer networking. Configuration,
+account switching, sign-out and live interoperability qualification are documented
+in [cloud accounts](docs/cloud-accounts.md#configure-windows-cloud-sign-in).
+
+The renderer bridge exposes fixed local-file, Azure collection, simulation and
+cloud methods declared in `src/platform/desktop.ts`; there is no generic invoke,
+shell string or event bus.
 CLI reads use a fixed PowerShell wrapper with explicit tenant/subscription.
 Collection requires a native confirmation (default Cancel), chosen WAN or
 resource group, and read-only existing collectors. Authentication/scope/cloud

@@ -1,8 +1,8 @@
-import { lazy, Suspense, useId, useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { t } from '../i18n'
 import { registerJapaneseMessages } from '../messages'
 import { InspectorSection } from '../WorkspacePresentation'
-import { ALL_KNOWN_AZURE_REGIONS } from '../er-locations-catalog'
+import { AzureRegionSelect } from '../AzureRegionSelect'
 import { validateAdvertisedGatewayPrefixes, type AzArsPreference, type AzNetTopology, type AzVNet, type AzVnetGateway } from './model'
 import { addNva, nvaSubnetError } from './subnet-allocation'
 
@@ -10,6 +10,7 @@ const VnetPrefixEditor = lazy(() => import('./AddressPrefixEditors').then((modul
 const VnetCommunityEditor = lazy(() => import('../VnetCommunityEditor'))
 
 registerJapaneseMessages({
+  'Virtual WAN VNet connection enabled': 'Virtual WAN VNet 接続を有効化',
   'The subnet has no available usable IPv4 addresses.': 'サブネットに使用可能な空き IPv4 アドレスがありません。',
   'VNet no longer exists.': 'VNet は存在しません。',
   'Select a non-service, non-delegated subnet for the NVA.': 'NVA 用にサービス専用でも委任済みでもないサブネットを選択してください。',
@@ -112,14 +113,15 @@ export function VpnGatewaySettings({ gateway, routeExchange, coexisting, onMode,
   onMode: (mode: boolean | undefined) => void
   onConfiguration: (configuration: Pick<AzVnetGateway, 'sku' | 'vpnType' | 'vpnGatewayGeneration'>) => void
 }) {
-  const skuListId = useId()
+  const skus = gateway.kind === 'Vpn'
+    ? ['VpnGw1AZ', 'VpnGw2AZ', 'VpnGw3AZ', 'VpnGw4AZ', 'VpnGw5AZ', 'VpnGw1', 'VpnGw2', 'VpnGw3', 'VpnGw4', 'VpnGw5', 'Basic', 'Standard', 'HighPerformance']
+    : ['ErGw1AZ', 'ErGw2AZ', 'ErGw3AZ', 'ErGwScale', 'Standard', 'HighPerformance', 'UltraPerformance', 'Basic']
   const unsupportedSku = coexisting && gateway.sku?.trim().toLowerCase() === 'basic'
   const unsupportedType = coexisting && gateway.vpnType === 'PolicyBased'
   return <fieldset data-testid={`vpn-gateway-settings-${gateway.id}`}>
     <legend>{gateway.name}</legend>
     <label className="field"><span>{t('Gateway SKU')}</span>
-      <input aria-label={t('Gateway SKU')} placeholder={t('Unspecified (not captured)')}
-        value={gateway.sku ?? ''} maxLength={120} list={skuListId}
+      <select aria-label={t('Gateway SKU')} value={gateway.sku ?? ''}
         aria-invalid={unsupportedSku}
         style={unsupportedSku ? { borderColor: 'var(--error)', color: 'var(--error)' } : undefined}
         onChange={(event) => {
@@ -127,13 +129,11 @@ export function VpnGatewaySettings({ gateway, routeExchange, coexisting, onMode,
           onConfiguration({ sku, ...(/^VpnGw1(AZ)?$/.test(sku ?? '')
             ? { vpnGatewayGeneration: 'Generation1' }
             : /^VpnGw[45](AZ)?$/.test(sku ?? '') ? { vpnGatewayGeneration: 'Generation2' } : {}) })
-        }} />
-      <datalist id={skuListId}>
-        {(gateway.kind === 'Vpn'
-          ? ['VpnGw1AZ', 'VpnGw2AZ', 'VpnGw3AZ', 'VpnGw4AZ', 'VpnGw5AZ', 'VpnGw1', 'VpnGw2', 'VpnGw3', 'VpnGw4', 'VpnGw5', 'Basic', 'Standard', 'HighPerformance']
-          : ['ErGw1AZ', 'ErGw2AZ', 'ErGw3AZ', 'ErGwScale', 'Standard', 'HighPerformance', 'UltraPerformance', 'Basic'])
-          .map((sku) => <option key={sku} value={sku} />)}
-      </datalist>
+        }}>
+        <option value="">{t('Unspecified (not captured)')}</option>
+        {!!gateway.sku && !skus.includes(gateway.sku) && <option value={gateway.sku}>{gateway.sku}</option>}
+        {skus.map((sku) => <option key={sku} value={sku}>{sku}</option>)}
+      </select>
     </label>
     {gateway.kind === 'Vpn' && <>
     <label className="field"><span>{t('VPN gateway routing type')}</span>
@@ -213,7 +213,7 @@ export default function VnetRoutingSettings({ topology, vnet, preview, usesRemot
             }} style={{ fontWeight: 700, width: 145 }} />
         </label>
         <label className="presentation-vnet-field"><span hidden={!preview}>{t('VNet region')}</span>
-          <input type="text" className="aznet-input" list={`aznet-region-datalist-${vnet.id}`} data-testid={`aznet-vnet-region-${vnet.id}`}
+          <AzureRegionSelect className="aznet-select" data-testid={`aznet-vnet-region-${vnet.id}`}
             aria-label={t('VNet region {0}', vnet.name)} title="Azure Region / Location (e.g. westeurope, eastus)"
             value={vnet.region} onChange={(event) => {
               const value = event.target.value
@@ -226,9 +226,6 @@ export default function VnetRoutingSettings({ topology, vnet, preview, usesRemot
               })
             }} style={{ width: 130, fontSize: 11.5 }} />
         </label>
-        <datalist id={`aznet-region-datalist-${vnet.id}`}>
-          {ALL_KNOWN_AZURE_REGIONS.map((region) => <option key={region} value={region} />)}
-        </datalist>
         <Suspense fallback={null}><VnetPrefixEditor topology={topology} vnet={vnet} preview={preview} onChange={onTopologyChange} /></Suspense>
         <Suspense fallback={null}><VnetCommunityEditor key={vnet.id} value={vnet.bgpCommunities} onChange={(value) => onChange((target) => {
           if (value) target.bgpCommunities = value
@@ -280,6 +277,14 @@ export default function VnetRoutingSettings({ topology, vnet, preview, usesRemot
       style={{ marginBottom: 8, padding: '5px 8px', background: 'var(--surface-muted)', border: '1px solid var(--warning)', borderRadius: 6, fontSize: 11, color: 'var(--warning)' }}>
       ⚠️ This VNet has <strong>Use Remote Gateways</strong> enabled on a peering. Local VNet Gateways and Route Server cannot be deployed unless <code>useRemoteGateways</code> is disabled first.
     </div>}
+    {vnet.vwanHubAttachment && <label className="aznet-checkbox-row">
+      <input type="checkbox" data-testid={`aznet-vwan-connection-enabled-${vnet.id}`}
+        checked={vnet.vwanHubAttachment.enabled} onChange={(event) => {
+          const enabled = event.target.checked
+          onChange((target) => { if (target.vwanHubAttachment) target.vwanHubAttachment.enabled = enabled })
+        }} />
+      <span>{t('Virtual WAN VNet connection enabled')}</span>
+    </label>}
     <InspectorSection title={t('Add or remove routing devices')}
       summary={t('Gateways: {0}; appliances: {1}; Route Server: {2}', vnet.gateways.length, vnet.appliances.length, vnet.routeServer ? 1 : 0)}
       initialOpen={!!(vnet.gateways.length || vnet.appliances.length || vnet.routeServer)}>

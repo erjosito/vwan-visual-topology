@@ -1,19 +1,24 @@
 import { cidr, contains, ipv4 } from '../validation'
 import { vnetCommunityHelp, vnetCommunityValues } from '../vnet-communities'
+import { routingLimitation, unscopedRoutingLimitations, type RoutingLimitation } from '../routing-evidence'
 import { mappedVpnAddress, translateVpnRoutes, validateVpnNat } from '../vpn-nat'
 import { loadBalancerOutboundCandidates, namedEndpoints, natGatewayForSubnet } from '../inventory'
 import { resolveHaPortsNextHop, type HaPortsAssessment } from '../ha-ports'
-import { chooseVwanHubRoutes, RFC1918_PREFIXES, type Candidate } from '../routing'
+import { chooseVwanHubRoutes, RFC1918_PREFIXES } from '../hub-route-selection'
+import type { Candidate } from '../routing'
 import { evaluateErSkuRegionalCompatibility, type ErSkuCompatibilityResult } from '../er-locations-catalog'
 import { applyAzHubRouteMap, applyAzSiteRouteMap } from './route-maps'
 import { peeringPrefixes, peeringSubnetIds, subnetPeeringLimitations, validateSubnetPeeringScopes } from './subnet-peering'
 import { ARS_MAX_BGP_PEERS, applyAzArsRouteMap, azArsPeers, azArsPolicyLinks, azArsSpokes, gatewayArsExchange } from './ars-route-maps'
 import { DEFAULT_HUB_TABLE, hubRouteTables, hubStaticPrefixes, propagatesLocally, propagatesRemotely } from '../hub-routing'
+import { routingIntentForwarding } from '../routing-intent'
 import { azHubAssociation, azHubAttachments, azHubRouting, azHubTableCoverage, azHubVnetExports, azInterHubId } from './hub-routing'
 import { connectionStaticRoutes } from './vnet-connection-routes'
 import type { RouteMapDirection, Transport } from '../model'
 import { udrAssociationError, udrAssociationFindings } from './udr-regions'
 import { assessVpnEr, selectedAdvertisements, type VpnErAssessment } from './vpn-er'
+import { assessVpnTunnel, vpnConnectionEligible, vpnTunnelKey, type VpnTunnelAssessment } from './vpn-sessions'
+import { lookupCpeRoutes, type CpeRouteLookup } from './cpe-routing'
 import type {
   AzAppliance,
   AzArsPreference,
@@ -28,7 +33,7 @@ import type {
 
 export function checkErLocationAzureRegionAccess(
   loc: AzErLocation,
-  azureRegion: string,
+  azureRegion: string | undefined,
 ): ErSkuCompatibilityResult {
   return evaluateErSkuRegionalCompatibility(
     loc.sku ?? 'Standard',
@@ -62,9 +67,13 @@ export interface AzEffectiveRoute {
   suppressedReason?: string
   privateEndpointRouteTableEnabled?: boolean
   weight?: number
+  /** Original Azure-side ER connection, distinct from the gateway next hop. */
+  connectionId?: string
 }
 
 export interface AzBgpRibEntry {
+  vpnTunnelId?: string
+  vpnGatewayInstanceId?: string
   natOriginalPrefix?: string
   natRuleId?: string
   id: string
@@ -91,6 +100,7 @@ export interface AzBgpRibEntry {
   hubPath?: string[]
   vpnStatic?: boolean
   hubTransport?: Transport | 'VNet'
+  erVwanVnetOrigin?: boolean
   secureOrigin?: boolean
   localPreference?: number
   staticRouteName?: string
@@ -111,9 +121,21 @@ export interface AzSubnetRouteTableResult {
   suppressedPeeringRoutes: AzEffectiveRoute[]
 }
 
-export type AzNvaReceivedRoute = Omit<AzBgpRibEntry, 'preferred'> & { selectedByArs: boolean }
+// Wire metadata only; this projection never feeds subnet or packet forwarding.
+export type AzNvaReceivedRoute = Omit<AzBgpRibEntry, 'preferred' | 'asPath' | 'nextHopKind'> & {
+  selectedByArs: boolean
+  asPath?: number[]
+  nextHopKind: 'route-server'
+  wireAttributes: { asPath: 'modeled' | 'not-assessed'; nextHop: 'not-assessed' }
+  sourceRoute: AzBgpRibEntry
+}
 
 export interface AzNvaBgpPeer {
+  nvaReflection?: {
+    branchToBranch: boolean
+    scope: 'different-vnets'
+    sameVnet: 'not-assessed'
+  }
   gatewaySummaryAssessment?: {
     status: 'not-assessed'
     configuredPrefixes: string[]
@@ -133,6 +155,9 @@ export interface AzNvaBgpPeer {
 }
 
 export interface AzSimulationResult {
+  vpnTunnels?: Record<string, VpnTunnelAssessment>
+  vpnTransitionAssessment?: { state: 'not-assessed'; reason: string }
+  routingLimitations?: RoutingLimitation[]
   vpnUnderlays?: Record<string, VpnErAssessment>
   controlPlaneComplete?: boolean
   subnetTables: Record<string, AzSubnetRouteTableResult>
@@ -158,6 +183,8 @@ export type AzEndpointRef =
   | { kind: 'internet'; ip?: string }
 
 export interface AzTraceHop {
+  cpeLookup?: CpeRouteLookup
+  vpnTunnelIds?: string[]
   index: number
   nodeKind: 'subnet' | 'vnet-gateway' | 'route-server' | 'appliance' | 'vwan-hub' | 'er-location' | 'site' | 'internet'
   nodeId: string
@@ -187,6 +214,7 @@ export interface AzTraceHop {
 
 export type AzTraceStatus =
   | 'delivered'
+  | 'proxy-intercepted'
   | 'dropped-blackhole'
   | 'dropped-no-route'
   | 'dropped-no-outbound-access'
@@ -198,6 +226,7 @@ export type AzTraceStatus =
   | 'not-assessed'
 
 export interface AzFlowTrace {
+  vpnTunnelPaths?: { connectionId: string; tunnelIds: string[]; protection: 'intended-ipsec' | 'direct-er-without-ipsec' | 'not-assessed' }[]
   vpnProtection?: { connectionId: string; protection: 'intended-ipsec' | 'direct-er-without-ipsec' | 'not-assessed'; underlay: VpnErAssessment }[]
   source: AzEndpointRef
   destinationIp: string
@@ -243,16 +272,14 @@ export function firstUsableIp(prefix: string): string {
   ].join('.')
 }
 
-export function findApplianceByIp(topology: AzNetTopology, ip?: string): { vnet: AzVNet; appliance: AzAppliance } | undefined {
+export function findApplianceByIp(topology: AzNetTopology, ip?: string, fromVnetId?: string): { vnet: AzVNet; appliance: AzAppliance } | undefined {
   if (!ip) return undefined
-  for (const vnet of topology.vnets) {
-    for (const appliance of vnet.appliances) {
-      if (appliance.privateIp === ip) {
-        return { vnet, appliance }
-      }
-    }
-  }
-  return undefined
+  const candidates = topology.vnets.flatMap((vnet) => vnet.appliances
+    .filter((appliance) => appliance.privateIp === ip).map((appliance) => ({ vnet, appliance })))
+  const local = candidates.filter(({ vnet }) => vnet.id === fromVnetId)
+  if (local.length) return local.length === 1 ? local[0] : undefined
+  const reachable = fromVnetId ? candidates.filter(({ vnet }) => getActivePeeringBetween(topology, fromVnetId, vnet.id)) : candidates
+  return reachable.length === 1 ? reachable[0] : undefined
 }
 
 export function getActivePeeringBetween(
@@ -271,6 +298,8 @@ export function getActivePeeringBetween(
   }
   return undefined
 }
+
+const ER_ECMP_LIMIT = 'ECMP eligible; deterministic representative trace, not packet distribution.'
 
 function chooseBgpWinners(
   entries: AzBgpRibEntry[],
@@ -304,7 +333,8 @@ function chooseBgpWinners(
 
   const output: AzBgpRibEntry[] = []
   for (const [, candidates] of byPrefix) {
-    const rank = (route: AzBgpRibEntry) => siteSelection && route.nextHopKind === 'local' ? -1 : protocolRank(route)
+    const rank = (route: AzBgpRibEntry) => siteSelection && route.nextHopKind === 'local' ? -2
+      : siteSelection && route.originProtocol === 'Static' && route.vpnTunnelId ? -1 : protocolRank(route)
     const minProto = Math.min(...candidates.map(rank))
     const protoFiltered = candidates.filter((c) => rank(c) === minProto)
     const maxLocalPreference = Math.max(...protoFiltered.map((route) => siteSelection ? route.localPreference ?? 100 : 100))
@@ -335,14 +365,16 @@ function chooseBgpWinners(
             ? `Won via shortest AS path (${minAsLen} hops)`
             : `Won via ${normalizedPref} routing preference (AS path len ${minAsLen})`
       }
+      if (isWinner && winners.size > 1 && c.originProtocol === 'ExpressRoute') explanation += `. ${ER_ECMP_LIMIT}`
       if (c.advertisedSummaryFrom) explanation += ` · Advertised gateway summary from ${c.advertisedSummaryFrom}; not a local forwarding route`
       if (c.routeMapTrace?.length) explanation += ` · ${c.routeMapTrace.join('; ')}`
       output.push({ ...c, preferred: isWinner, explanation })
     }
   }
+  const ranges = new Map(output.map(route => [route.prefix, cidr(route.prefix)]))
   return output.sort((a, b) => {
-    const ca = cidr(a.prefix)
-    const cb = cidr(b.prefix)
+    const ca = ranges.get(a.prefix)
+    const cb = ranges.get(b.prefix)
     if (ca && cb && ca.network !== cb.network) return ca.network - cb.network
     if (ca && cb && ca.length !== cb.length) return ca.length - cb.length
     return Number(b.preferred) - Number(a.preferred)
@@ -398,18 +430,47 @@ function hubAdvertisements(
 }
 
 export function simulateAzNet(topology: AzNetTopology): AzSimulationResult {
-  const overlays = topology.vpnConnections.filter((connection) => connection.underlay || connection.useLocalAzureIpAddress)
-  if (!overlays.length) return simulateAzNetSettled(topology)
+  const overlays = topology.vpnConnections.filter((connection) => connection.tunnels === undefined && (connection.underlay || connection.useLocalAzureIpAddress))
+  const bound = topology.vpnConnections.filter((connection) => connection.tunnels !== undefined)
+  if (!overlays.length && !bound.length) return simulateAzNetSettled(topology)
   // Resolve outer routes with every private overlay withdrawn, never from their own learned routes.
-  const underlay = simulateAzNetSettled({ ...topology, vpnConnections: topology.vpnConnections.filter((connection) => !connection.underlay && !connection.useLocalAzureIpAddress) })
+  const underlay = simulateAzNetSettled({ ...topology, vpnConnections: topology.vpnConnections.filter((connection) =>
+    connection.tunnels === undefined && !connection.underlay && !connection.useLocalAzureIpAddress) })
   const vpnUnderlays = Object.fromEntries(overlays.map((connection) => [connection.id, assessVpnEr(topology, connection, underlay)]))
-  const result = simulateAzNetSettled({ ...topology, vpnConnections: topology.vpnConnections.filter((connection) =>
-    (!connection.underlay && !connection.useLocalAzureIpAddress) || vpnUnderlays[connection.id].state === 'available') })
+  const assessTunnels = (peers?: AzSimulationResult) => Object.fromEntries(bound.flatMap((connection) => connection.tunnels!.map((tunnel) =>
+    [vpnTunnelKey(connection.id, tunnel.id), assessVpnTunnel(topology, connection, tunnel, underlay, peers)])))
+  const eligibleTopology = (tunnels: Record<string, VpnTunnelAssessment>): AzNetTopology => ({
+    ...topology, vpnConnections: topology.vpnConnections.filter((connection) => connection.tunnels !== undefined
+      ? vpnConnectionEligible(connection, tunnels)
+      : (!connection.underlay && !connection.useLocalAzureIpAddress) || vpnUnderlays[connection.id].state === 'available')
+      .map((connection) => connection.tunnels === undefined ? connection : {
+        ...connection, tunnels: connection.tunnels.filter((tunnel) => tunnels[vpnTunnelKey(connection.id, tunnel.id)].state === 'available'),
+      }),
+  })
+  const preliminary = assessTunnels()
+  const vpnTunnels = bound.length ? assessTunnels(simulateAzNetSettled(eligibleTopology(preliminary))) : {}
+  const result = simulateAzNetSettled(eligibleTopology(vpnTunnels))
+  for (const assessment of Object.values(vpnTunnels)) {
+    assessment.routeProvenance = {
+      gateway: (result.gatewayRibs[assessment.azureResourceId] ?? []).filter((route) =>
+        route.connectionId === assessment.connectionId && route.vpnTunnelId === assessment.tunnelId),
+      cpe: (result.siteRibs[assessment.cpeResourceId] ?? []).filter((route) =>
+        route.connectionId === assessment.connectionId && route.vpnTunnelId === assessment.tunnelId),
+    }
+  }
+  const unmappedCaptures = bound.filter((connection) => !connection.tunnels!.length && connection.capturedConfiguration)
+  const warnings = [...result.warnings, ...overlays.filter(connection => vpnUnderlays[connection.id].state === 'not-assessed').map(connection =>
+    `VPN over ER "${connection.name}": not assessed. ${vpnUnderlays[connection.id].reason}`),
+    ...Object.values(vpnTunnels).filter((assessment) => assessment.state === 'not-assessed').map((assessment) =>
+      `VPN tunnel "${assessment.connectionId}/${assessment.tunnelId}": not assessed. ${assessment.reason}`),
+    ...unmappedCaptures.map((connection) => `VPN "${connection.name}": captured configuration has no explicitly mapped CPE tunnel membership; fan-out is not assessed.`)]
   return {
-    ...result, vpnUnderlays,
-    controlPlaneComplete: result.controlPlaneComplete !== false && !Object.values(vpnUnderlays).some((assessment) => assessment.state === 'not-assessed'),
-    warnings: [...result.warnings, ...overlays.filter((connection) => vpnUnderlays[connection.id].state === 'not-assessed').map((connection) =>
-      `VPN over ER "${connection.name}": not assessed. ${vpnUnderlays[connection.id].reason}`)],
+    ...result, ...(overlays.length ? { vpnUnderlays } : {}),
+    ...(bound.length ? { vpnTunnels, vpnTransitionAssessment: { state: 'not-assessed' as const,
+      reason: 'Clean steady-state recomputation does not assess in-place transition history, SA persistence or live TCP/BGP changes. Preserve source snapshots and explicit events separately.' } } : {}),
+    controlPlaneComplete: result.controlPlaneComplete !== false && !unmappedCaptures.length
+      && ![...Object.values(vpnUnderlays), ...Object.values(vpnTunnels)].some((assessment) => assessment.state === 'not-assessed'),
+    warnings, routingLimitations: unscopedRoutingLimitations(warnings, result.routingLimitations),
   }
 }
 
@@ -435,22 +496,45 @@ function simulateAzNetSettled(topology: AzNetTopology): AzSimulationResult {
     coverage.complete = false
     coverage.limitations = [...coverage.limitations, reason]
   }
-  return { ...result, controlPlaneComplete: false, warnings: [...result.warnings, reason] }
+  return { ...result, controlPlaneComplete: false, warnings: [...result.warnings, reason],
+    routingLimitations: [...(result.routingLimitations ?? []), routingLimitation(reason, {
+      code: 'CONTROL_PLANE_NOT_CONVERGED', owner: { kind: 'document', id: 'azure-net' },
+      scope: { kind: 'document' }, operations: ['route', 'flow', 'packet', 'bgp'],
+      completeness: 'not-assessed', evidenceReferences: [['controlPlaneComplete']],
+    })] }
 }
 
 function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResult): AzSimulationResult {
   const peeringLimitations = [...validateSubnetPeeringScopes(topology), ...subnetPeeringLimitations(topology)]
+  const routingLimitations: RoutingLimitation[] = []
   const gatewayLimitations = topology.vnets.flatMap((vnet) =>
     vnet.routeServer?.enabled && vnet.routeServer.branchToBranchTraffic
       ? vnet.gateways.filter((gateway) => gateway.enabled && !gatewayArsExchange(gateway)).map((gateway) =>
-        `ARS gateway exchange for "${gateway.name}" in "${vnet.name}" is not assessed: VPN integration requires explicit active/active, ASN 65515 and a supported RouteBased non-Basic gateway. VPN BGP enablement is not required.`)
+        {
+          const message = `ARS gateway exchange for "${gateway.name}" in "${vnet.name}" is not assessed: VPN integration requires explicit active/active, ASN 65515 and a supported RouteBased non-Basic gateway. VPN BGP enablement is not required.`
+          routingLimitations.push(routingLimitation(message, {
+            code: 'ARS_GATEWAY_EXCHANGE_UNQUALIFIED', owner: { kind: 'gateway', id: gateway.id },
+            scope: { kind: 'component', vnetId: vnet.id }, operations: ['route', 'flow', 'packet', 'bgp'],
+            completeness: 'not-assessed', evidenceReferences: [['gatewayRibs', gateway.id]],
+          }))
+          return message
+        })
       : [])
   const regionLimitations = udrAssociationFindings(topology).map((finding) => finding.summary)
   const warnings: string[] = [...peeringLimitations, ...gatewayLimitations, ...regionLimitations]
   if (topology.vnets.some((vnet) => vnet.bgpCommunities)) {
     warnings.push(vnetCommunityHelp)
+    for (const vnet of topology.vnets.filter(vnet => vnet.bgpCommunities)) routingLimitations.push(routingLimitation(vnetCommunityHelp, {
+      code: 'VNET_COMMUNITY_METADATA', owner: { kind: 'vnet', id: vnet.id }, scope: { kind: 'component', vnetId: vnet.id },
+      operations: ['bgp'], completeness: 'not-assessed', evidenceReferences: [['erLocationRibs']],
+    }))
     if (topology.vnets.some((vnet) => vnet.summarizedGatewayPrefixes?.length)) {
-      warnings.push('VNet community tagging of gateway summaries is not assessed; only original VNet address-space advertisements receive VNet community metadata.')
+      const message = 'VNet community tagging of gateway summaries is not assessed; only original VNet address-space advertisements receive VNet community metadata.'
+      warnings.push(message)
+      routingLimitations.push(routingLimitation(message, {
+        code: 'GATEWAY_SUMMARY_COMMUNITY_UNQUALIFIED', owner: { kind: 'document', id: 'azure-net' },
+        scope: { kind: 'document' }, operations: ['bgp'], completeness: 'not-assessed', evidenceReferences: [['erLocationRibs']],
+      }))
     }
   }
   const siteRibs: Record<string, AzBgpRibEntry[]> = {}
@@ -472,6 +556,13 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
       const name = topology.sites.find((site) => site.id === siteId)?.name ?? siteId
       const warning = `Site route map (${direction}) at ${name} on ${connectionId} filtered: ${[...new Set(filtered.map((route) => route.prefix))].join(', ')}.`
       if (!warnings.includes(warning)) warnings.push(warning)
+      routingLimitations.push(routingLimitation(warning, {
+        code: 'SITE_ROUTE_MAP_FILTERED', owner: { kind: 'site', id: siteId }, scope: { kind: 'document' },
+        operations: ['route', 'flow', 'packet', 'bgp'], completeness: 'complete',
+        evidenceReferences: [['siteRibs', siteId], ...topology.sites.flatMap((site, siteIndex) => site.id === siteId
+          ? (site.routeMapAssignments ?? []).flatMap((assignment, assignmentIndex) => assignment.connectionId === connectionId
+            ? [['document', 'topology', 'sites', String(siteIndex), 'routeMapAssignments', String(assignmentIndex), `${direction}MapId`]] : []) : [])],
+      }))
     }
     return result
   }
@@ -614,7 +705,7 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
         rel.reverseFlags.useRemoteGateways
       ) {
         const spokeHasLocalGatewayOrArs =
-          other.gateways.some((g) => g.enabled) || Boolean(other.routeServer?.enabled)
+          other.gateways.length > 0 || Boolean(other.routeServer?.enabled)
         if (!hubHasGatewayOrArs) {
           warnings.push(
             `Peering "${rel.peering.name}": "${vnet.name}" sets allowGatewayTransit=true, but "${vnet.name}" has no enabled Virtual Network Gateway or Route Server.`,
@@ -686,21 +777,18 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
         if (!site) continue
         const siteRoutes = sitePolicy(site.id, link.id, 'outbound', selectedAdvertisements((siteRibs[site.id] ?? []).filter((r) => r.preferred), link.advertisedPrefixes))
         for (const sr of siteRoutes) {
-          const stripped = stripPrivateAsnsForMsee(sr.asPath)
-          const prepended = stripPrivateAsnsForMsee(link.prepend ?? [])
           entries.push({
             ...sr,
             id: `erloc:${loc.id}:site:${link.id}:${sr.prefix}`,
             connectionId: link.id,
             prefix: sr.prefix,
-            asPath: [12076, ...prepended, ...(stripped.length ? stripped : [site.asn])],
+            asPath: [12076, ...(link.prepend ?? []), ...sr.asPath],
             nextHopName: `${site.name} (${link.name})`,
             nextHopKind: 'site',
             nextHopId: site.id,
             originProtocol: 'ExpressRoute',
             preferred: true,
             weight: link.weight ?? 0,
-            explanation: `Advertised by on-premises site ${site.name} to MSEE ${loc.name} (private ASNs stripped by MSEE)`,
           })
         }
       } else if (link.targetKind === 'vnet-gateway') {
@@ -762,6 +850,8 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
               id: `erloc:${loc.id}:vhub:${link.id}:${route.nextHopId}:${route.prefix}`,
               connectionId: link.id,
               asPath: [12076, ...stripPrivateAsnsForMsee(route.asPath)],
+              erVwanVnetOrigin: route.erVwanVnetOrigin || route.originProtocol === 'VNet'
+                || route.originProtocol === 'InterHub' && route.hubTransport === 'VNet',
               hubPath: [...new Set([...(route.hubPath ?? []), hub.id])],
               nextHopName: `${hub.name} (${link.name})`,
               nextHopKind: 'vwan-hub',
@@ -871,39 +961,45 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
         for (const conn of vpnConns) {
           const site = topology.sites.find((s) => s.id === conn.siteId)
           if (!site) continue
-          if (conn.bgpEnabled && gw.bgpEnabled) {
-            const siteRoutes = translateVpnRoutes(topology, conn,
-              sitePolicy(site.id, conn.id, 'outbound', selectedAdvertisements((siteRibs[site.id] ?? []).filter((r) => r.preferred), conn.advertisedPrefixes)), 'IngressSNAT')
-            for (const sr of siteRoutes) {
-              entries.push({
-                ...sr,
-                id: `gw:${gw.id}:vpn:${conn.id}:${sr.prefix}`,
-                connectionId: conn.id,
-                prefix: sr.prefix,
-                asPath: [...(conn.inboundPrepend ?? []), ...sr.asPath],
-                nextHopName: `${site.name} (${conn.name})`,
-                nextHopKind: 'site',
-                nextHopId: site.id,
-                originProtocol: 'VPN',
-                preferred: true,
-                explanation: `Learned via BGP over S2S VPN ${conn.name} from ${site.name}${sr.natOriginalPrefix ? `. ${sr.explanation}` : ''}`,
-              })
-            }
-          } else {
-            const statics = conn.staticPrefixes?.length ? conn.staticPrefixes : site.prefixes
-            for (const prefix of statics) {
-              entries.push({
-                id: `gw:${gw.id}:vpn-static:${conn.id}:${prefix}`,
-                connectionId: conn.id,
-                prefix,
-                asPath: [],
-                nextHopName: `${site.name} (${conn.name})`,
-                nextHopKind: 'site',
-                nextHopId: site.id,
-                originProtocol: 'VPN',
-                preferred: true,
-                explanation: `Static S2S VPN route via ${conn.name} to ${site.name}`,
-              })
+          for (const tunnel of conn.tunnels ?? [undefined]) {
+            const provenance = tunnel ? { vpnTunnelId: tunnel.id, vpnGatewayInstanceId: tunnel.gatewayInstanceId } : {}
+            const suffix = tunnel ? `:${tunnel.id}` : ''
+            if (conn.bgpEnabled && gw.bgpEnabled) {
+              const siteRoutes = translateVpnRoutes(topology, conn,
+                sitePolicy(site.id, conn.id, 'outbound', selectedAdvertisements((siteRibs[site.id] ?? []).filter((r) => r.preferred), conn.advertisedPrefixes)), 'IngressSNAT')
+              for (const sr of siteRoutes) {
+                entries.push({
+                  ...sr,
+                  ...provenance,
+                  id: `gw:${gw.id}:vpn:${conn.id}${suffix}:${sr.prefix}`,
+                  connectionId: conn.id,
+                  prefix: sr.prefix,
+                  asPath: [...(conn.inboundPrepend ?? []), ...sr.asPath],
+                  nextHopName: `${site.name} (${conn.name})`,
+                  nextHopKind: 'site',
+                  nextHopId: site.id,
+                  originProtocol: 'VPN',
+                  preferred: true,
+                  explanation: `Learned via BGP over S2S VPN ${conn.name} from ${site.name}${sr.natOriginalPrefix ? `. ${sr.explanation}` : ''}`,
+                })
+              }
+            } else {
+              const statics = conn.tunnels !== undefined ? conn.staticPrefixes ?? [] : conn.staticPrefixes?.length ? conn.staticPrefixes : site.prefixes
+              for (const prefix of statics) {
+                entries.push({
+                  ...provenance,
+                  id: `gw:${gw.id}:vpn-static:${conn.id}${suffix}:${prefix}`,
+                  connectionId: conn.id,
+                  prefix,
+                  asPath: [],
+                  nextHopName: `${site.name} (${conn.name})`,
+                  nextHopKind: 'site',
+                  nextHopId: site.id,
+                  originProtocol: 'VPN',
+                  preferred: true,
+                  explanation: `Static S2S VPN route via ${conn.name} to ${site.name}`,
+                })
+              }
             }
           }
         }
@@ -934,6 +1030,7 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
         applianceId: id, applianceVnetId: owner.id, routeServerId: ars.id, routeServerVnetId: vnet.id,
         connectionId, ...(policyLinks.some((link) => link.id === connectionId) ? { policyConnectionId: connectionId } : {}),
         state, routes: [],
+        nvaReflection: { branchToBranch: ars.branchToBranchTraffic, scope: 'different-vnets', sameVnet: 'not-assessed' },
         ...(vnet.summarizedGatewayPrefixes?.length ? { gatewaySummaryAssessment: {
           status: 'not-assessed' as const,
           configuredPrefixes: [...vnet.summarizedGatewayPrefixes],
@@ -943,6 +1040,14 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
         } } : {}),
       }
       ;(nvaBgpPeers[id] ??= []).push(view)
+      if (view.state === 'available' && view.gatewaySummaryAssessment) {
+        routingLimitations.push(routingLimitation('Automatic ARS-to-NVA gateway summary export is not assessed.', {
+          code: 'ARS_NVA_GATEWAY_SUMMARY_UNQUALIFIED', owner: { kind: 'vnet', id: vnet.id },
+          scope: { kind: 'component', vnetId: vnet.id }, operations: ['route', 'flow', 'packet', 'bgp'],
+          completeness: 'not-assessed',
+          evidenceReferences: [['nvaBgpPeers', id, String(nvaBgpPeers[id].length - 1), 'gatewaySummaryAssessment']],
+        }))
+      }
       peerViews.push(view)
     }
     if (!ars.enabled) continue
@@ -999,13 +1104,26 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
       const { peer, host } = resolvedPeers.find(({ peer }) => peer.id === view.applianceId)!
       const candidates = [
         ...connected.filter((route) => host.id === vnet.id || !host.prefixes.includes(route.prefix)),
-        ...routeServerRibs[ars.id].filter((route) => route.preferred && route.originProtocol !== 'VNet' && route.nextHopId !== peer.id),
+        ...routeServerRibs[ars.id].filter((route) => route.preferred && route.originProtocol !== 'VNet' && route.nextHopId !== peer.id &&
+          (route.originProtocol !== 'BGP-NVA' || route.sourceVnetId === host.id || ars.branchToBranchTraffic)),
       ]
       // BGP eligibility does not grant a new policy-assignment scope or inject subnet routes.
       const exported = view.policyConnectionId
         ? applyAzArsRouteMap(ars, view.policyConnectionId, 'outbound', candidates) : candidates
       view.routes = exported.filter((route) => !route.asPath.includes(peer.asn ?? 65501))
-        .map(({ preferred, ...route }) => ({ ...route, selectedByArs: preferred }))
+        .map(({ preferred, asPath, nextHopIp: _sourceIp, ...route }) => {
+          const modeledPath = route.originProtocol === 'VNet' ||
+            route.originProtocol === 'BGP-NVA' && route.sourceVnetId !== host.id
+          return {
+            ...route, selectedByArs: preferred,
+            ...(modeledPath ? { asPath: route.originProtocol === 'VNet' ? [...asPath] : [65515, ...asPath] } : {}),
+            nextHopKind: 'route-server', nextHopId: ars.id, nextHopName: ars.name,
+            wireAttributes: { asPath: modeledPath ? 'modeled' : 'not-assessed', nextHop: 'not-assessed' },
+            sourceRoute: structuredClone(candidates.find((candidate) => candidate.id === route.id) ??
+              { ...route, asPath, nextHopIp: _sourceIp, preferred }),
+            explanation: `Advertised by ${ars.name}; managed wire next-hop IP is not assessed. Source learning is recorded separately.`,
+          }
+        })
     }
     for (const link of policyLinks) {
       const isGateway = link.id.startsWith('gateway:')
@@ -1015,6 +1133,7 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
       if (isGateway && (!ars.branchToBranchTraffic || !targetGateway)) continue
       if (isSpoke ? !link.bgp : !isGateway && (!peer?.bgpEnabled || !peer.enableIpForwarding || peer.asn === 65515 || peer.asn === 12076)) continue
       const candidates = routeServerRibs[ars.id].filter((route) => route.preferred && route.originProtocol !== 'VNet' && route.nextHopId !== link.targetId && (!isSpoke || route.sourceVnetId !== link.targetId) &&
+        (isSpoke || isGateway || route.originProtocol !== 'BGP-NVA' || route.sourceVnetId === vnet.id || ars.branchToBranchTraffic) &&
         (!isGateway || route.nextHopKind === 'appliance' || route.nextHopKind === 'vnet-gateway' &&
           vnet.gateways.some((source) => source.id === route.nextHopId && source.kind !== targetGateway!.kind && gatewayArsExchange(source))))
       const advertised = applyAzArsRouteMap(ars, link.id, 'outbound', [...connected.filter((route) => !isSpoke || !topology.vnets.find((spoke) => spoke.id === link.targetId)?.prefixes.includes(route.prefix)), ...candidates])
@@ -1091,12 +1210,17 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
           !(r.nextHopKind === 'vwan-hub' && r.nextHopId === hub.id) &&
           r.nextHopKind !== 'er-location',
       )) {
+        let asPath = mseeAdvertisedAsPath(lr)
+        if (lr.nextHopKind === 'vwan-hub' && lr.erVwanVnetOrigin) {
+          // Learned-hub path hypothesis from Azure calibration; see ROUTING-LOGIC.md.
+          asPath = [...(hub.preference === 'ASPath' ? [12076, 12076] : [12076]), ...asPath]
+        }
         entries.push({
           ...lr,
           id: `vhub:${hub.id}:er:${link.id}:${lr.prefix}:${lr.nextHopId}`,
           connectionId: link.id,
           prefix: lr.prefix,
-          asPath: [...(link.prepend ?? []), ...mseeAdvertisedAsPath(lr)],
+          asPath: [...(link.prepend ?? []), ...asPath],
           nextHopName: `${loc.name} → ${lr.nextHopName}`,
           nextHopKind: lr.nextHopKind,
           nextHopId: lr.nextHopId,
@@ -1169,7 +1293,7 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
     vwanFirewallRibs[hub.id] = chooseHubWinners(hub, imported)
     vwanHubTables[hub.id] = Object.fromEntries(hubRouteTables(hub).map((table) => [
       table.id, chooseHubWinners(hub, imported.filter((route) =>
-        propagatesLocally(azHubRouting(attachments.find((attachment) => attachment.id === route.connectionId)?.hubRouting), table))),
+        propagatesLocally(routingIntentForwarding(hub, azHubRouting(attachments.find((attachment) => attachment.id === route.connectionId)?.hubRouting)), table))),
     ]))
   }
 
@@ -1181,7 +1305,7 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
         const originTables = hubRouteTables(origin)
         return originTables.flatMap((originTable) => (localHubTables[origin.id][originTable.id] ?? [])
           .filter((route) => route.preferred && !route.hubPath?.includes(hub.id) && route.prefix !== '0.0.0.0/0'
-            && propagatesRemotely(azHubRouting(attachments.find((attachment) => attachment.id === route.connectionId)?.hubRouting), originTable, table, originTables))
+            && propagatesRemotely(routingIntentForwarding(origin, azHubRouting(attachments.find((attachment) => attachment.id === route.connectionId)?.hubRouting)), originTable, table, originTables))
           .map((route): AzBgpRibEntry => ({
             ...route, id: JSON.stringify(['inter-hub', hub.id, table.id, origin.id, originTable.id, route.id]),
             originHubTableId: originTable.id, originHubRouteId: route.id, connectionId: undefined,
@@ -1221,7 +1345,15 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
         coverage.complete = false
         coverage.limitations = ['Remote table forwarding does not have a unique stable origin decision.']
       }
-      if (!coverage.complete) warnings.push(`Virtual hub ${hubId} table ${tableId}: ${coverage.limitations.join(' ')}`)
+      if (!coverage.complete) {
+        const message = `Virtual hub ${hubId} table ${tableId}: ${coverage.limitations.join(' ')}`
+        warnings.push(message)
+        routingLimitations.push(routingLimitation(message, {
+          code: 'HUB_TABLE_INCOMPLETE', owner: { kind: 'vwan-hub', id: hubId },
+          scope: { kind: 'hub-table', hubId, tableId }, operations: ['route', 'flow', 'packet', 'bgp'],
+          completeness: 'not-assessed', evidenceReferences: [['vwanHubTableCoverage', hubId, tableId]],
+        }))
+      }
     }
   }
 
@@ -1251,6 +1383,7 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
           originProtocol: 'ExpressRoute',
           preferred: false,
           explanation: `Learned from Azure over ExpressRoute circuit at ${loc.name}. ${lr.explanation}`,
+          weight: undefined,
           advertisedSummaryFrom: lr.advertisedSummaryFrom,
       }))
       learnedFromAzure.push(...sitePolicy(site.id, link.id, 'inbound', received))
@@ -1260,22 +1393,31 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
         const ownerVnet = topology.vnets.find((v) => v.gateways.some((g) => g.id === conn.targetId && g.enabled))
         const gw = ownerVnet?.gateways.find((g) => g.id === conn.targetId)
         if (!ownerVnet || !gw) continue
-        const received = (conn.nat && !conn.bgpEnabled ? [] : advertisedVnetPrefixes(ownerVnet, `gateway:${gw.id}`)).map((adv): AzBgpRibEntry => ({
-            id: `site:${site.id}:vpn:${conn.id}:${adv.prefix}`,
+        for (const tunnel of conn.tunnels ?? [undefined]) {
+          const staticTunnel = !!tunnel && !conn.bgpEnabled
+          const advertisements: VnetAdvertisement[] = staticTunnel
+            ? (conn.staticAzurePrefixes ?? []).map((prefix) => ({ prefix, asPath: [], sourceName: gw.name }))
+            : conn.nat && !conn.bgpEnabled ? [] : advertisedVnetPrefixes(ownerVnet, `gateway:${gw.id}`)
+          const received = advertisements.map((adv): AzBgpRibEntry => ({
+            ...(tunnel ? { vpnTunnelId: tunnel.id, vpnGatewayInstanceId: tunnel.gatewayInstanceId } : {}),
+            id: `site:${site.id}:vpn:${conn.id}${tunnel ? `:${tunnel.id}` : ''}:${adv.prefix}`,
             connectionId: conn.id,
             prefix: adv.prefix,
-            asPath: [...(conn.outboundPrepend ?? []), ...adv.asPath],
+            asPath: staticTunnel ? [] : [...(conn.outboundPrepend ?? []), ...adv.asPath],
             nextHopName: `${gw.name} (${conn.name})`,
             nextHopKind: 'vnet-gateway',
             nextHopId: gw.id,
-            originProtocol: 'VPN',
+            originProtocol: staticTunnel ? 'Static' : 'VPN',
+            ...(staticTunnel ? { vpnStatic: true } : {}),
             preferred: false,
-            explanation: `Learned from ${gw.name} over S2S VPN ${conn.name} from ${adv.sourceName}`,
+            explanation: staticTunnel ? `Explicit CPE static route over ${conn.name} to ${adv.prefix}; not BGP learning.`
+              : `Learned from ${gw.name} over S2S VPN ${conn.name} from ${adv.sourceName}`,
             advertisedSummaryFrom: adv.advertisedSummaryFrom,
             routeMapTrace: adv.routeMapTrace,
             communities: adv.communities,
-        }))
-        learnedFromAzure.push(...sitePolicy(site.id, conn.id, 'inbound', translateVpnRoutes(topology, conn, received, 'EgressSNAT')))
+          }))
+          learnedFromAzure.push(...(staticTunnel ? received : sitePolicy(site.id, conn.id, 'inbound', translateVpnRoutes(topology, conn, received, 'EgressSNAT'))))
+        }
       } else if (conn.bgpEnabled && conn.targetKind === 'appliance') {
         const ownerVnet = topology.vnets.find((vnet) => vnet.appliances.some((app) => app.id === conn.targetId))
         const app = ownerVnet?.appliances.find((app) => app.id === conn.targetId && app.bgpEnabled && app.enableIpForwarding)
@@ -1333,6 +1475,7 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
 
   // 7. Compile Subnet Effective Route Tables for every Subnet in every VNet
   const subnetTables: Record<string, AzSubnetRouteTableResult> = {}
+  const prefixRanges = new Map<string, ReturnType<typeof cidr>>()
   for (const vnet of topology.vnets) {
     for (const subnet of vnet.subnets) {
       subnetTables[subnet.id] = compileSingleSubnetEffectiveRoutes(
@@ -1343,11 +1486,13 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
         routeServerRibs,
         routeServerOutbound,
         vwanHubTables,
+        prefixRanges,
       )
     }
   }
 
   return {
+    routingLimitations: unscopedRoutingLimitations(warnings, routingLimitations),
     controlPlaneComplete: peeringLimitations.length === 0 && gatewayLimitations.length === 0 && regionLimitations.length === 0,
     subnetTables,
     gatewayRibs,
@@ -1374,7 +1519,12 @@ function compileSingleSubnetEffectiveRoutes(
   routeServerRibs: Record<string, AzBgpRibEntry[]>,
   routeServerOutbound: Record<string, Record<string, AzBgpRibEntry[]>>,
   vwanHubTables: Record<string, Record<string, AzBgpRibEntry[]>>,
+  prefixRanges: Map<string, ReturnType<typeof cidr>>,
 ): AzSubnetRouteTableResult {
+  const rangeFor = (prefix: string) => {
+    if (!prefixRanges.has(prefix)) prefixRanges.set(prefix, cidr(prefix))
+    return prefixRanges.get(prefix)
+  }
   const associatedTable = subnet.routeTableId
     ? topology.udrTables.find((t) => t.id === subnet.routeTableId)
     : undefined
@@ -1520,10 +1670,11 @@ function compileSingleSubnetEffectiveRoutes(
           continue
         }
         // Avoid duplicating if ARS already injected a preferred route for the same gateway & prefix
-        if (rawBgpRoutes.some((existing) => existing.prefix === r.prefix && existing.nextHopResourceId === gw.id)) {
+        if (rawBgpRoutes.some((existing) => existing.prefix === r.prefix && existing.nextHopResourceId === gw.id && !existing.connectionId)) {
           continue
         }
         const id = `bgp:gw:${subnet.id}:${gw.id}:${r.id}`
+        const erConnection = topology.erLinks.find((link) => link.id === r.connectionId)
         // Without ARS, coexisting ER wins identical prefixes before comparing AS-path lengths.
         if (!ars && gw.kind === 'Vpn' && erPrefixes.has(r.prefix)) vpnCoexistenceBackups.add(id)
         rawBgpRoutes.push({
@@ -1533,9 +1684,10 @@ function compileSingleSubnetEffectiveRoutes(
           nextHopType: 'VirtualNetworkGateway',
           nextHopResourceId: gw.id,
           nextHopName: `${gw.name} (${controlVnet.name})`,
-          originLabel: `BGP · ${scopeLabel} ${gw.kind} Gateway (${gw.name})`,
+          originLabel: `BGP · ${scopeLabel} ${gw.kind} Gateway (${gw.name})${erConnection ? ` via ${erConnection.name}` : ''}`,
           asPath: r.asPath,
           weight: r.weight,
+          connectionId: erConnection?.id,
           active: true,
         })
       }
@@ -1547,7 +1699,7 @@ function compileSingleSubnetEffectiveRoutes(
   // Remote Gateways / ARS via VNet Peering (`useRemoteGateways` on this VNet + `allowGatewayTransit` on peer)
   // Azure prohibits `useRemoteGateways=true` if this VNet already has a local Gateway or Route Server.
   const localHasGatewayOrArs =
-    vnet.gateways.some((g) => g.enabled) || Boolean(vnet.routeServer?.enabled)
+    vnet.gateways.length > 0 || Boolean(vnet.routeServer?.enabled)
   if (!localHasGatewayOrArs) {
     for (const peerVnet of topology.vnets) {
       if (peerVnet.id === vnet.id) continue
@@ -1611,7 +1763,7 @@ function compileSingleSubnetEffectiveRoutes(
     for (const udr of udrTable.routes) {
       if (!udr.enabled) continue
       const targetAppliance =
-        udr.nextHopType === 'VirtualAppliance' ? findApplianceByIp(topology, udr.nextHopIp) : undefined
+        udr.nextHopType === 'VirtualAppliance' ? findApplianceByIp(topology, udr.nextHopIp, vnet.id) : undefined
       candidates.push({
         id: `udr:${subnet.id}:${udr.id}`,
         prefix: udr.prefix,
@@ -1667,10 +1819,10 @@ function compileSingleSubnetEffectiveRoutes(
   }
   const protectedRoutes = candidates.filter((route) => route.source === 'System' &&
     (route.nextHopType === 'VnetLocal' || route.nextHopType === 'VNetPeering'))
-    .map((route) => ({ route, range: cidr(route.prefix) }))
+    .map((route) => ({ route, range: rangeFor(route.prefix) }))
   for (const [prefix, entries] of byPrefix) {
-    const range = cidr(prefix)
-    const protection = range && protectedRoutes.find((entry) => entry.range &&
+    const range = rangeFor(prefix)
+    const protection = range && entries.some(route => sourceRank(route) === 2) && protectedRoutes.find((entry) => entry.range &&
       entry.range.length <= range.length &&
       range.network >= entry.range.network && range.network < entry.range.network + 2 ** (32 - entry.range.length))
     // Exclude contained BGP routes before exact-prefix selection and later LPM; UDRs remain eligible.
@@ -1682,22 +1834,24 @@ function compileSingleSubnetEffectiveRoutes(
     })
     if (!group.length) continue
     if (group.length === 1) {
-      resolved.push({ ...group[0], active: true })
+      resolved.push(group[0].active ? group[0] : { ...group[0], active: true })
       continue
     }
     const minRank = Math.min(...group.map(sourceRank))
     const topRanked = group.filter((r) => sourceRank(r) === minRank && !vpnCoexistenceBackups.has(r.id))
     const minAsPath = Math.min(...topRanked.map((r) => r.asPath.length || 999))
     const shortest = topRanked.filter((r) => (r.asPath.length || 999) === minAsPath)
-    // ARS installs all equal-cost NVA next hops; retain other sources' existing tie handling.
+    // Keep eligible ER circuits distinct even when they share one gateway next hop.
     const winners = shortest[0]?.source === 'RouteServer' && shortest[0].nextHopType === 'VirtualAppliance'
       ? shortest.filter((r) => r.source === 'RouteServer' && r.nextHopType === 'VirtualAppliance')
-      : shortest.slice(0, 1)
+      : shortest[0]?.connectionId
+        ? shortest.filter((r) => r.connectionId && r.nextHopResourceId === shortest[0].nextHopResourceId)
+        : shortest.slice(0, 1)
     const winnerIds = new Set(winners.map((r) => r.id))
     const winner = group.find((r) => winnerIds.has(r.id))!
     for (const r of group) {
       if (winnerIds.has(r.id)) {
-        resolved.push({ ...r, active: true })
+        resolved.push(r.active ? r : { ...r, active: true })
       } else {
         resolved.push({
           ...r,
@@ -1757,9 +1911,10 @@ function compileSingleSubnetEffectiveRoutes(
     }
   }
 
+  for (const route of resolved) rangeFor(route.prefix)
   resolved.sort((a, b) => {
-    const ca = cidr(a.prefix)
-    const cb = cidr(b.prefix)
+    const ca = prefixRanges.get(a.prefix)
+    const cb = prefixRanges.get(b.prefix)
     if (ca && cb && ca.length !== cb.length) return cb.length - ca.length
     if (ca && cb && ca.network !== cb.network) return ca.network - cb.network
     return Number(b.active) - Number(a.active)
@@ -1807,41 +1962,47 @@ export function lookupSubnetEffectiveRoute(
   const ipNum = ipv4(destinationIp)
   if (ipNum === undefined) return undefined
 
-  // Also check if a Private Endpoint /32 route is present even if a broader UDR exists
-  const matchingActive = table.routes.filter((r) => {
-    if (!r.active) return false
-    const parsed = cidr(r.prefix)
-    return parsed ? contains(r.prefix, ipNum) : false
-  })
-  if (!matchingActive.length) return undefined
-
-  const maxPrefixLen = Math.max(...matchingActive.map((r) => cidr(r.prefix)!.length))
-  const longestMatches = matchingActive.filter((r) => cidr(r.prefix)!.length === maxPrefixLen)
-
-  // If multiple active routes share the longest prefix, User > BGP > System
   const rank = (r: AzEffectiveRoute) => {
     if (r.nextHopType === 'InterfaceEndpoint' && !r.privateEndpointRouteTableEnabled) return 0
     if (r.source === 'User') return 1
     if (r.source === 'RouteServer' || r.source === 'VirtualNetworkGateway') return 2
     return 3
   }
-  return [...longestMatches].sort((a, b) => rank(a) - rank(b))[0]
+  let winner: AzEffectiveRoute | undefined, length = -1, priority = Infinity
+  for (const route of table.routes) {
+    if (!route.active) continue
+    const range = cidr(route.prefix)
+    if (!range || range.length < length || ipNum < range.network || ipNum >= range.network + 2 ** (32 - range.length)) continue
+    const routeRank = rank(route)
+    if (range.length > length || routeRank < priority) {
+      winner = route; length = range.length; priority = routeRank
+    }
+  }
+  return winner
 }
 
 export function locateDestinationIp(
   topology: AzNetTopology,
   destinationIp: string,
+  contextVnetId?: string,
 ): {
   label: string
   endpoint?: AzEndpointRef
   vnet?: AzVNet
   subnet?: AzSubnet
   site?: AzNetTopology['sites'][number]
+  ambiguousVnetIds?: string[]
 } {
   const ipNum = ipv4(destinationIp)
   if (ipNum === undefined) return { label: destinationIp }
 
-  for (const vnet of topology.vnets) {
+  const candidates = topology.vnets.filter((vnet) => vnet.prefixes.some((prefix) => cidr(prefix) && contains(prefix, ipNum)))
+  const local = candidates.find((vnet) => vnet.id === contextVnetId)
+  if (!local && candidates.length > 1) return {
+    label: `Overlapping destination ${destinationIp}: ${candidates.map((vnet) => `${vnet.name} [${vnet.id}]`).join(', ')}`,
+    ambiguousVnetIds: candidates.map((vnet) => vnet.id),
+  }
+  for (const vnet of local ? [local] : candidates) {
     for (const subnet of vnet.subnets) {
       for (const pe of subnet.privateEndpoints ?? []) {
         if (pe.ipAddress === destinationIp) {
@@ -1911,11 +2072,31 @@ export function locateDestinationIp(
  */
 export function traceAzNetFlow(...args: Parameters<typeof traceAzNetFlowCore>): AzFlowTrace {
   const [topology, simulation, source, destinationIp, options] = args
-  const effective = simulation.vpnUnderlays ? {
+  const effective = simulation.vpnUnderlays || simulation.vpnTunnels ? {
     ...topology, vpnConnections: topology.vpnConnections.filter((connection) =>
-      (!connection.underlay && !connection.useLocalAzureIpAddress) || simulation.vpnUnderlays?.[connection.id]?.state === 'available'),
+      connection.tunnels !== undefined ? vpnConnectionEligible(connection, simulation.vpnTunnels)
+        : (!connection.underlay && !connection.useLocalAzureIpAddress) || simulation.vpnUnderlays?.[connection.id]?.state === 'available'),
   } : topology
   const trace = traceAzNetFlowCore(effective, simulation, source, destinationIp, options)
+  for (const connection of topology.vpnConnections.filter((connection) => connection.tunnels !== undefined)) {
+    const site = topology.sites.find((site) => site.id === connection.siteId)
+    if (!trace.traversedEdgeIds.includes(connection.id) && !(source.kind === 'site' && source.siteId === site?.id)
+      && !site?.prefixes.some((prefix) => contains(prefix, ipv4(destinationIp) ?? -1))) continue
+    const ribs = source.kind === 'site' ? simulation.siteRibs[connection.siteId] : simulation.gatewayRibs[connection.targetId]
+    const candidates = (ribs ?? []).filter((route) => route.preferred && contains(route.prefix, ipv4(destinationIp) ?? -1))
+    const length = Math.max(...candidates.map((route) => cidr(route.prefix)?.length ?? -1))
+    const selectedTunnels = trace.hops.filter((hop) => hop.edgeId === connection.id).flatMap((hop) => hop.vpnTunnelIds ?? [])
+    const tunnelIds = selectedTunnels.length ? selectedTunnels
+      : candidates.filter((route) => cidr(route.prefix)?.length === length && route.connectionId === connection.id)
+        .flatMap((route) => route.vpnTunnelId ? [route.vpnTunnelId] : [])
+    const protection = trace.traversedEdgeIds.includes(connection.id) && tunnelIds.length ? 'intended-ipsec'
+      : trace.traversedEdgeIds.some((id) => topology.erLinks.some((link) => link.id === id)) ? 'direct-er-without-ipsec' : 'not-assessed'
+    ;(trace.vpnTunnelPaths ??= []).push({ connectionId: connection.id, tunnelIds, protection })
+    for (const hop of trace.hops.filter((hop) => hop.edgeId === connection.id)) {
+      hop.detail += ` Configured eligible tunnel candidates: ${tunnelIds.join(', ')}. Intended IPsec under explicit assumptions; no measured session or packet delivery.`
+    }
+    if (protection === 'direct-er-without-ipsec') trace.summaryReason += ' Direct ExpressRoute without IPsec: this direction bypasses the instance-bound VPN overlay.'
+  }
   for (const [connectionId, assessment] of Object.entries(simulation.vpnUnderlays ?? {})) {
     const connection = topology.vpnConnections.find((connection) => connection.id === connectionId)!
     const site = topology.sites.find((site) => site.id === connection.siteId)
@@ -1937,11 +2118,11 @@ function traceAzNetFlowCore(
   simulation: AzSimulationResult,
   source: AzEndpointRef,
   destinationIp: string,
-  options?: { sourceAddress?: string; sourceApplianceId?: string
+  options?: { sourceAddress?: string; sourceApplianceId?: string; applicationProxyId?: string
     vpnTranslation?: (connectionId: string, direction: 'ingress' | 'egress', destinationAddress: string) =>
       { destinationAddress: string; detail: string; blocked?: string } },
 ): AzFlowTrace {
-  let targetInfo = locateDestinationIp(topology, destinationIp)
+  let targetInfo = locateDestinationIp(topology, destinationIp, source.kind === 'subnet' ? source.vnetId : undefined)
   const hops: AzTraceHop[] = []
   const traversedApplianceIds: string[] = []
   const traversedEdgeIds: string[] = []
@@ -2174,6 +2355,37 @@ function traceAzNetFlowCore(
 
   for (let step = 0; step < 24; step++) {
     const stepCursor = cursor as Cursor
+    if (stepCursor.kind !== 'site' || stepCursor.siteId !== vpnSiteDelivery?.siteId) {
+      targetInfo = locateDestinationIp(topology, destinationIp, 'vnetId' in stepCursor ? stepCursor.vnetId : undefined)
+    }
+    if (stepCursor.kind === 'appliance' && options?.applicationProxyId === stepCursor.applianceId) {
+      const owner = topology.vnets.find((entry) => entry.id === stepCursor.vnetId)!
+      const appliance = owner.appliances.find((entry) => entry.id === stepCursor.applianceId)!
+      if (appliance.kind === 'azure-firewall' && appliance.enableIpForwarding) {
+        const reason = 'Original Firewall reached through native forwarding. Client routing stops at the application proxy; no onward backend delivery is inferred.'
+        pushHop({ nodeKind: 'appliance', nodeId: appliance.id, nodeName: appliance.name, vnetId: owner.id,
+          subnetId: appliance.subnetId, action: 'inspect-firewall', detail: reason })
+        traversedApplianceIds.push(appliance.id)
+        return { source, destinationIp, destinationLabel: targetInfo.label, status: 'proxy-intercepted',
+          hops, traversedApplianceIds, traversedEdgeIds, traversedVnetIds, summaryReason: reason }
+      }
+    }
+    if (targetInfo.ambiguousVnetIds && stepCursor.kind === 'appliance' && options?.sourceApplianceId === stepCursor.applianceId) {
+      const appliance = topology.vnets.find((vnet) => vnet.id === stepCursor.vnetId)?.appliances.find((entry) => entry.id === stepCursor.applianceId)
+      const table = appliance && simulation.subnetTables[appliance.subnetId]
+      const route = table && lookupSubnetEffectiveRoute(table, destinationIp)
+      const candidates = new Set(table?.routes.filter((entry) => entry.nextHopType === 'VNetPeering'
+        && entry.nextHopResourceId && targetInfo.ambiguousVnetIds!.includes(entry.nextHopResourceId)
+        && cidr(entry.prefix) && contains(entry.prefix, ipNum)).map((entry) => entry.nextHopResourceId))
+      if (route?.nextHopType === 'VNetPeering' && route.nextHopResourceId && candidates.size === 1 && candidates.has(route.nextHopResourceId)) {
+        targetInfo = locateDestinationIp(topology, destinationIp, route.nextHopResourceId)
+      }
+    }
+    if (targetInfo.ambiguousVnetIds && stepCursor.kind !== 'subnet') {
+      const reason = `${targetInfo.label}. This shared-transit destination is ambiguous; no network owner is inferred from topology order.`
+      return { source, destinationIp, destinationLabel: targetInfo.label, status: 'not-assessed',
+        hops, traversedApplianceIds, traversedEdgeIds, traversedVnetIds, summaryReason: reason }
+    }
     const stateKey = JSON.stringify(stepCursor)
     if (visitedStates.has(stateKey)) {
       pushHop({
@@ -2267,6 +2479,15 @@ function traceAzNetFlowCore(
       // Look up the Effective Route Table for this subnet
       const table = simulation.subnetTables[subnet.id]
       const matched = table ? lookupSubnetEffectiveRoute(table, destinationIp) : undefined
+      const ambiguousVnetIds = targetInfo.ambiguousVnetIds
+      if (ambiguousVnetIds && matched?.nextHopType === 'VNetPeering'
+        && new Set(table?.routes.filter((route) => route.nextHopType === 'VNetPeering'
+          && route.nextHopResourceId && ambiguousVnetIds.includes(route.nextHopResourceId)
+          && cidr(route.prefix) && contains(route.prefix, ipNum)).map((route) => route.nextHopResourceId)).size > 1) {
+        return { source, destinationIp, destinationLabel: targetInfo.label, status: 'not-assessed',
+          hops, traversedApplianceIds, traversedEdgeIds, traversedVnetIds,
+          summaryReason: `${targetInfo.label}. Overlapping remote peering destinations require an unambiguous routing context; no first-match owner is selected.` }
+      }
       if (!matched) {
         pushHop({
           nodeKind: 'subnet',
@@ -2361,7 +2582,7 @@ function traceAzNetFlowCore(
         // Private Endpoint /32 system route!
         for (const candidateVnet of topology.vnets) {
           for (const candidateSub of candidateVnet.subnets) {
-            const pe = (candidateSub.privateEndpoints ?? []).find((p) => p.id === matched.nextHopResourceId || p.ipAddress === destinationIp)
+            const pe = (candidateSub.privateEndpoints ?? []).find((p) => p.id === matched.nextHopResourceId && p.ipAddress === destinationIp)
             if (pe) {
               if (candidateVnet.id !== vnet.id) {
                 const check = validatePeeringTransition(vnet, candidateVnet, stepCursor.fromExternalVnet, stepCursor.viaVnra)
@@ -2489,7 +2710,7 @@ function traceAzNetFlowCore(
             status: assessment.status === 'blocked' ? 'dropped-no-route' : 'not-assessed',
             hops, traversedApplianceIds, traversedEdgeIds, traversedVnetIds, summaryReason: reason }
         }
-        const found = findApplianceByIp(topology, haPorts?.backendAddress ?? matched.nextHopIp)
+        const found = findApplianceByIp(topology, haPorts?.backendAddress ?? matched.nextHopIp, vnet.id)
         if (!found) {
           pushHop({
             nodeKind: 'subnet',
@@ -2518,7 +2739,7 @@ function traceAzNetFlowCore(
         // If appliance is in another VNet, it MUST be directly peered (1-hop rule) and pass peering gates
         if (found.vnet.id !== vnet.id) {
           const involvesVnra = stepCursor.viaVnra || found.appliance.kind === 'vnra'
-          const check = validatePeeringTransition(vnet, found.vnet, true, involvesVnra)
+          const check = validatePeeringTransition(vnet, found.vnet, originVnetId !== vnet.id, involvesVnra)
           if (!check.ok) {
             pushHop({
               nodeKind: 'subnet',
@@ -2824,7 +3045,7 @@ function traceAzNetFlowCore(
         return { source, destinationIp, destinationLabel: targetInfo.label, status: dropped ? 'dropped-blackhole' : 'not-assessed',
           hops, traversedApplianceIds, traversedEdgeIds, traversedVnetIds, summaryReason: reason }
       }
-      if (conditionalStatic?.nextHopKind === 'appliance' && !findApplianceByIp(topology, conditionalStatic.nextHopIp)) {
+      if (conditionalStatic?.nextHopKind === 'appliance' && !findApplianceByIp(topology, conditionalStatic.nextHopIp, vnet.id)) {
         return { source, destinationIp, destinationLabel: targetInfo.label, status: 'not-assessed',
           hops, traversedApplianceIds, traversedEdgeIds, traversedVnetIds, summaryReason: 'Conditional return static next-hop appliance is unknown.' }
       }
@@ -2883,7 +3104,7 @@ function traceAzNetFlowCore(
       if (!explicitSubnetPolicy && conditionalStatic?.nextHopKind !== 'appliance' && targetInfo.vnet && targetInfo.subnet) {
         const directRel = getActivePeeringBetween(topology, vnet.id, targetInfo.vnet.id)
         if (directRel) {
-          const check = validatePeeringTransition(vnet, targetInfo.vnet, true, app.kind === 'vnra')
+          const check = validatePeeringTransition(vnet, targetInfo.vnet, options?.sourceApplianceId !== app.id, app.kind === 'vnra')
           if (!check.ok) {
             pushHop({
               nodeKind: 'appliance',
@@ -2990,7 +3211,7 @@ function traceAzNetFlowCore(
         .sort((a, b) => (cidr(b.prefix)?.length ?? 0) - (cidr(a.prefix)?.length ?? 0))
       if (matchingStaticRoutes.length > 0) {
         const sr = matchingStaticRoutes[0]
-        const staticTargetApp = findApplianceByIp(topology, sr.nextHopIp)
+        const staticTargetApp = findApplianceByIp(topology, sr.nextHopIp, vnet.id)
         if (staticTargetApp && staticTargetApp.appliance.id !== app.id) {
           if (staticTargetApp.vnet.id !== vnet.id) {
             const check = validatePeeringTransition(
@@ -3102,7 +3323,7 @@ function traceAzNetFlowCore(
       if (nextRoute?.nextHopType === 'VirtualAppliance') {
         const unsupportedHa = unsupportedNvaHaHop(vnet, app, nextRoute.nextHopIp)
         if (unsupportedHa) return unsupportedHa
-        const target = findApplianceByIp(topology, nextRoute.nextHopIp)
+        const target = findApplianceByIp(topology, nextRoute.nextHopIp, vnet.id)
         const transition = target && target.vnet.id !== vnet.id
           ? validatePeeringTransition(vnet, target.vnet, true, app.kind === 'vnra' || target.appliance.kind === 'vnra') : undefined
         if (target && (!transition || transition.ok)) {
@@ -3283,6 +3504,7 @@ function traceAzNetFlowCore(
           )
           if (erLink) {
             const loc = topology.erLocations.find((l) => l.id === erLink.locationId)
+            const equalCost = gwRibMatches.some((route) => route.prefix === selectedGatewayRoute?.prefix && route.connectionId !== erLink.id)
             pushHop({
               nodeKind: 'vnet-gateway',
               nodeId: gw.id,
@@ -3290,7 +3512,8 @@ function traceAzNetFlowCore(
               nodeName: gw.name,
               action: 'gateway-transit',
               edgeId: erLink.id,
-              detail: `${gw.name} transmits over ExpressRoute connection "${erLink.name}" to ${loc?.name ?? erLink.locationId}`,
+              detail: `${gw.name} transmits over ExpressRoute connection "${erLink.name}" to ${loc?.name ?? erLink.locationId}${equalCost
+                ? `. ${ER_ECMP_LIMIT}` : ''}`,
             })
             cursor = { kind: 'er-location', locationId: erLink.locationId, fromTargetId: gw.id }
             continue
@@ -3302,7 +3525,7 @@ function traceAzNetFlowCore(
             if (selectedGatewayRoute?.connectionId) return c.id === selectedGatewayRoute.connectionId
             if (c.bgpEnabled && gw.bgpEnabled) return false
             const site = topology.sites.find((s) => s.id === c.siteId)
-            const prefixes = c.staticPrefixes?.length ? c.staticPrefixes : (site?.prefixes ?? [])
+            const prefixes = c.tunnels !== undefined ? c.staticPrefixes ?? site?.prefixes ?? [] : c.staticPrefixes?.length ? c.staticPrefixes : (site?.prefixes ?? [])
             return prefixes.some((p) => cidr(p) && contains(p, ipNum))
           })
           if (vpnConn) {
@@ -3672,6 +3895,48 @@ function traceAzNetFlowCore(
         }
       }
 
+      const cpeLookup = site.vpnRouting ? lookupCpeRoutes(site, simulation, destinationIp, options?.sourceAddress) : undefined
+      const configured = cpeLookup?.routes.filter((route) => route.provenance.startsWith('configured-peer-route:')) ?? []
+      const stopAtSite = (status: AzTraceStatus, reason: string): AzFlowTrace => {
+        pushHop({ nodeKind: 'site', nodeId: site.id, nodeName: site.name, action: 'dropped', detail: reason, cpeLookup })
+        return { source, destinationIp, destinationLabel: targetInfo.label, status, hops,
+          traversedApplianceIds, traversedEdgeIds, traversedVnetIds, summaryReason: reason }
+      }
+      if (cpeLookup?.sourceRequired) return stopAtSite('not-assessed',
+        `Shared CPE FIB ${cpeLookup.contextId} has source-qualified routes to ${destinationIp}; an explicit packet source address is required.`)
+      if (configured.length > 1) return stopAtSite('not-assessed',
+        `Shared CPE FIB ${cpeLookup!.contextId} has multiple equal-prefix configured next hops to ${destinationIp}; no unique forwarding path is inferred.`)
+      if (configured.length === 1) {
+        const selected = configured[0]
+        if (selected.kind === 'drop') return stopAtSite('dropped-blackhole',
+          `Shared CPE FIB ${cpeLookup!.contextId} selects explicit drop route ${selected.prefix} (${selected.provenance}).`)
+        if (selected.kind === 'er-link') {
+          const link = topology.erLinks.find((link) => link.id === selected.erLinkId && link.enabled
+            && link.targetKind === 'site' && link.targetId === site.id)
+          if (!link) return stopAtSite('dropped-no-route', `Configured CPE route ${selected.prefix} selects an unavailable ER link; no dynamic fallback is inferred.`)
+          pushHop({ nodeKind: 'site', nodeId: site.id, nodeName: site.name, action: 'er-transit', edgeId: link.id, cpeLookup,
+            detail: `${site.name} selects configured route ${selected.prefix} over ExpressRoute "${link.name}" in ${cpeLookup!.contextId}.` })
+          cursor = { kind: 'er-location', locationId: link.locationId, fromTargetId: site.id }
+          continue
+        }
+        if (selected.kind === 'tunnel') {
+          const assessment = simulation.vpnTunnels?.[vpnTunnelKey(selected.connectionId!, selected.tunnelId!)]
+          const connection = topology.vpnConnections.find((connection) => connection.id === selected.connectionId && connection.enabled
+            && connection.siteId === site.id && connection.targetKind === 'vnet-gateway'
+            && connection.tunnels?.some((tunnel) => tunnel.id === selected.tunnelId && tunnel.enabled))
+          const owner = topology.vnets.find((vnet) => vnet.gateways.some((gateway) => gateway.id === connection?.targetId))
+          if (!assessment || assessment.state === 'not-assessed') return stopAtSite('not-assessed',
+            `Configured CPE route ${selected.prefix} selects tunnel ${selected.connectionId}/${selected.tunnelId} with unknown eligibility; no fallback is inferred.`)
+          if (assessment.state !== 'available' || !connection || !owner) return stopAtSite('dropped-no-route',
+            `Configured CPE route ${selected.prefix} selects unavailable tunnel ${selected.connectionId}/${selected.tunnelId}; no dynamic fallback is inferred.`)
+          pushHop({ nodeKind: 'site', nodeId: site.id, nodeName: site.name, action: 'gateway-transit', edgeId: connection.id,
+            cpeLookup, vpnTunnelIds: [selected.tunnelId!],
+            detail: `${site.name} selects configured route ${selected.prefix} over tunnel ${connection.id}/${selected.tunnelId} in ${cpeLookup!.contextId}.` })
+          cursor = { kind: 'vnet-gateway', vnetId: owner.id, gatewayId: connection.targetId, direction: 'ingress' }
+          continue
+        }
+      }
+
       // Site is originating or transiting toward Azure / another site
       const siteRoutes = (simulation.siteRibs[site.id] ?? []).filter(
         (r) => r.preferred && cidr(r.prefix) && contains(r.prefix, ipNum),
@@ -3799,8 +4064,8 @@ export function traceAzNetPair(
   destination: AzEndpointRef,
   destinationIp: string,
 ): AzPairFlowAnalysis {
-  const forward = traceAzNetFlow(topology, simulation, source, destinationIp)
-  const reverse = traceAzNetFlow(topology, simulation, destination, sourceIp)
+  const forward = traceAzNetFlow(topology, simulation, source, destinationIp, { sourceAddress: sourceIp })
+  const reverse = traceAzNetFlow(topology, simulation, destination, sourceIp, { sourceAddress: destinationIp })
 
   const statefulIds = new Set<string>()
   const applianceNames = new Map<string, string>()

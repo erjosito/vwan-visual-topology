@@ -9,6 +9,75 @@ import '../src/route-map-messages-ja'
 
 const styleKey = 'aznet-canvas-style:v1'
 
+for (const mode of ['vwan', 'hub-spoke', 'full']) for (const width of [1366, 1024, 800, 390]) for (const language of ['en', 'ja']) {
+  test(`${mode}: ${language} menu and zoom controls remain in the main-app viewport at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 768 })
+    await page.addInitScript(({ mode, language, classic, native }) => {
+      localStorage.setItem('aznet-ui-preview:v1', 'true')
+      localStorage.setItem('vwan-visual-topology:language:v1', language)
+      localStorage.setItem(mode === 'vwan' ? 'vwan-visual-topology:v1' : 'aznet-visual-topology:v1',
+        JSON.stringify(mode === 'vwan' ? classic : { sampleId: '', topology: native }))
+    }, { mode, language, classic: example, native: sampleHybridVwanAndHubSpoke })
+    await page.goto(`/?mode=${mode}`)
+    await expect(page.locator('.document-artifact-status')).toBeVisible()
+    const key = mode === 'vwan' ? 'vwan-visual-topology:v1' : 'aznet-visual-topology:v1'
+    const original = await page.evaluate(key => localStorage.getItem(key), key)
+    for (const selector of ['header.unified-topbar, header.aznet-topbar', '.canvas-controls']) {
+      const box = await page.locator(selector).boundingBox()
+      expect(box).not.toBeNull()
+      expect(box!.y).toBeGreaterThanOrEqual(0)
+      expect(box!.y + box!.height).toBeLessThanOrEqual(768)
+      expect(await page.locator(selector).evaluate(element => {
+        const r = element.getBoundingClientRect()
+        const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+        return !!hit && element.contains(hit)
+      })).toBe(true)
+    }
+    const canvas = await page.locator(mode === 'vwan' ? '.diagram-scroll' : '[data-testid="aznet-diagram-svg"]').boundingBox()
+    expect(canvas!.height).toBeGreaterThan(100)
+    if (mode === 'vwan' && width === 390) {
+      const legend = page.locator('.legend')
+      await legend.focus()
+      await page.keyboard.press('End')
+      await expect.poll(() => legend.evaluate(element => element.scrollTop)).toBeGreaterThan(0)
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight && scrollY === 0)).toBe(true)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe(original)
+  })
+}
+
+test('native manual zoom reaches the fitted dense overview without requiring Fit view', async ({ page }) => {
+  await page.addInitScript(topology => {
+    localStorage.setItem('aznet-ui-preview:v1', 'true')
+    localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
+  }, denseVisualizationTopology())
+  await page.goto('/?mode=full')
+  const zoom = page.getByRole('combobox', { name: 'Canvas zoom', exact: true })
+  await expect(zoom).toBeVisible()
+  const original = await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))
+  const minimum = Math.min(...await zoom.locator('option').evaluateAll(options => options.map(option => Number((option as HTMLOptionElement).value))))
+  expect(minimum).toBeLessThan(0.65)
+  for (let i = 0; i < 8 && await page.getByRole('button', { name: 'Zoom out', exact: true }).isEnabled(); i++) {
+    await page.getByRole('button', { name: 'Zoom out', exact: true }).click()
+  }
+  await expect(zoom).toHaveValue(String(minimum))
+  await page.getByRole('button', { name: 'Fit view', exact: true }).click()
+  await expect(zoom).toHaveValue(String(minimum))
+  await page.getByRole('button', { name: 'Reset view', exact: true }).click()
+  const svg = page.getByTestId('aznet-diagram-svg')
+  await svg.focus()
+  for (let i = 0; i < 6; i++) await page.keyboard.press('Control+-')
+  await expect(zoom).toHaveValue(String(minimum))
+  await page.getByRole('button', { name: 'Zoom in', exact: true }).click()
+  await zoom.selectOption(String(minimum))
+  const box = await svg.boundingBox()
+  await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2)
+  await page.mouse.wheel(0, 240)
+  await expect(zoom).toHaveValue(String(minimum))
+  expect(await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(original)
+})
+
 for (const mode of ['vwan', 'hub-spoke', 'full']) for (const language of ['en', 'ja'] as const) {
   for (const [width, height] of [[1366, 768], [1920, 1080], [390, 844]]) {
     test(`${mode}: ${language} compact header preserves the document and reclaims usable canvas at ${width}px`, async ({ page }, info) => {
@@ -27,7 +96,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) for (const language of ['en', 
       const key = mode === 'vwan' ? 'vwan-visual-topology:v1' : 'aznet-visual-topology:v1'
       const original = await page.evaluate(key => localStorage.getItem(key), key)
       const svg = page.locator(mode === 'vwan' ? 'svg.diagram' : '[data-testid="aznet-diagram-svg"]')
-      const node = svg.locator('g[role="button"]').first()
+      const node = svg.locator(mode === 'vwan' ? 'g.hub-node[role="button"]' : '[data-testid^="aznet-select-vnet-"]').first()
       await node.click()
       const selection = await node.getAttribute('aria-pressed')
       await page.getByRole('combobox', { name: text('Canvas zoom'), exact: true }).selectOption('1.25')
@@ -39,7 +108,31 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) for (const language of ['en', 
           height: Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0)) }
       }, mode === 'vwan' ? '.diagram-scroll' : '[data-testid="aznet-diagram-svg"]')
       const normal = await bounds()
-      expect(normal.headerHeight).toBeLessThan(width < 760 ? 220 : 110)
+      expect(normal.headerHeight).toBeLessThanOrEqual(width < 760 ? 160 : 56)
+      if (width >= 1366) {
+        const row = await page.locator('header').evaluate(header => {
+          const controls = [...header.querySelectorAll('button, summary, .account-status-unavailable')]
+            .filter(element => element.checkVisibility({ checkVisibilityCSS: true })
+              && !element.closest('.workspace-tools-panel, .presentation-group-content'))
+            .map(element => {
+              const { left, right, top, bottom } = element.getBoundingClientRect()
+              return { left, right, top, bottom }
+            })
+          return {
+            tops: controls.map(control => Math.round(control.top)),
+            contained: controls.every(control => control.left >= 0 && control.right <= innerWidth),
+            overlaps: controls.some((control, index) => controls.slice(index + 1).some(other =>
+              control.left < other.right && control.right > other.left && control.top < other.bottom && control.bottom > other.top)),
+          }
+        })
+        expect(new Set(row.tops).size).toBe(1)
+        expect(row.contained).toBe(true)
+        expect(row.overlaps).toBe(false)
+        await expect(page.getByTitle(text('Workspace controls'), { exact: true })).toHaveAccessibleName(text('Tools'))
+        await expect(page.getByTestId('learning-status').locator('svg')).toBeVisible()
+        await expect(page.getByTestId('learning-status')).not.toContainText(/belt|帯/)
+        await info.attach('single-row-header', { body: await page.locator('header').screenshot(), contentType: 'image/png' })
+      }
       await page.getByRole('button', { name: text('Maximize canvas'), exact: true }).click()
       const restore = page.getByRole('button', { name: text('Restore panels'), exact: true })
       await expect(restore.locator('.canvas-maximize-label')).toBeVisible()
@@ -373,7 +466,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
     await page.goto(`/?mode=${mode}${mode === 'vwan' ? '' : '&sample=hub-spoke-firewall-udr'}`)
     if (mode !== 'vwan') await waitForWorkspaceSample(page, 'azure-net', 'hub-spoke-firewall-udr')
     await expect(page.getByRole('complementary', { name: 'Workspace controls' })).toBeVisible()
-    await page.getByRole('button', { name: 'Workspace controls', exact: true }).click()
+    await page.getByTitle('Workspace controls', { exact: true }).click()
     const shell = page.locator('.simulator-shell')
     const canvas = mode === 'vwan' ? page.locator('.canvas-stage') : page.getByTestId('aznet-canvas-shell')
     const svg = mode === 'vwan' ? page.locator('svg.diagram') : page.getByTestId('aznet-diagram-svg')

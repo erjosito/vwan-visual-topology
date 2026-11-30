@@ -53,6 +53,11 @@ export function generateAzNetBicep(
   const includeRouteServers = options.includeRouteServers ?? true
 
   const warnings: string[] = []
+  if (topology.vpnConnections.some((connection) => connection.tunnels !== undefined || connection.bgpPeer || connection.gatewayCustomBgpIpAddresses)
+    || topology.sites.some((site) => site.vpnRouting !== undefined)
+    || topology.vnets.some((vnet) => vnet.gateways.some((gateway) => gateway.vpnInstances !== undefined))) {
+    throw new Error('Instance-bound VPN tunnels, BGP peer bindings and CPE routing contexts are not deployed by this Bicep starter. Preserve native JSON; dropping these fields would not be equivalent.')
+  }
   if (topology.vpnConnections.some((connection) => connection.underlay || connection.useLocalAzureIpAddress)) {
     throw new Error('VPN over ER private endpoints and underlay dependencies are not deployed by this Bicep starter. Preserve native JSON; exporting an ordinary public VPN would not be equivalent.')
   }
@@ -80,6 +85,9 @@ export function generateAzNetBicep(
   if (topology.vwanHubs.some((hub) => hub.firewall)) warnings.push('Declared local hub Firewall identities and static inspection are not deployed by this Bicep starter; preserve native JSON. This is not an equivalent inspection deployment.')
   if (topology.vpnConnections.some((connection) => connection.nat)) warnings.push('VPN overlap NAT rules, gateway capabilities, instance associations and BGP translation are not deployed by this Bicep starter. Preserve native JSON; generated gateways/connections are not an equivalent NAT deployment.')
   if (topology.inventory?.routerSnatPolicies?.length) warnings.push('Firewall network-rule SNAT/private ranges and NVA guest SNAT are simulation declarations, not deployed by this Bicep starter. Preserve native JSON and configure original device policies separately.')
+  if (topology.inventory?.privateLinkServices?.length || topology.inventory?.privateEndpointConnections?.length) warnings.push('Private Link Service NAT configurations and Private Endpoint approval/bindings are not deployed by this Bicep starter. Preserve native JSON; this is not an equivalent private-service deployment.')
+  if (topology.application?.services.some((service) => service.tcpProxy)) warnings.push('Application Gateway TCP listeners, serving instances, backend settings and health declarations are not deployed by this Bicep starter. Preserve native JSON; this is not an equivalent proxy deployment.')
+  if (topology.application?.services.some((service) => service.firewallProxy)) warnings.push('Firewall proxy listeners, original application/network policy rules and declared DNS bindings are not deployed by this Bicep starter. Preserve native JSON; this is not an equivalent Firewall policy deployment.')
   if (topology.vnets.some((vnet) => vnet.subnets.some((subnet) => subnet.defaultOutboundAccess === undefined))) {
     warnings.push('Legacy unspecified defaultOutboundAccess is preserved as unspecified; Azure deployment defaults can differ. Set it explicitly for a reproducible outbound posture.')
   }
@@ -290,6 +298,7 @@ export function generateAzNetBicep(
       ) {
         lines.push(`          privateEndpointNetworkPolicies: '${sub.privateEndpointNetworkPolicies}'`)
       }
+      if (sub.privateLinkServiceNetworkPolicies) lines.push(`          privateLinkServiceNetworkPolicies: '${sub.privateLinkServiceNetworkPolicies}'`)
       lines.push(`        }`)
       lines.push(`      }`)
     }

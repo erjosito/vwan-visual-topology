@@ -14,6 +14,7 @@ import type { FormEvent } from 'react'
 import { example, objectLabels, topologyObject } from './model'
 import type { LayoutMode, ObjectSelection, RouteMapDirection, RouterSelection, Topology } from './model'
 import { simulate } from './routing'
+import { vwanDisplayResult, vwanDisplaySimulation, vwanRoutingInput } from './vwan-routing-input'
 import { ipv4, validateTopology } from './validation'
 import { TopologyDiagram } from './TopologyDiagram'
 import type { DiagramContextMenu } from './TopologyDiagram'
@@ -23,13 +24,13 @@ import type { ErCircuitSku } from './er-locations-catalog'
 import { CanvasOverlay } from './CanvasOverlay'
 import { hubGatewayConnections } from './hub-gateways'
 import { WorkspaceTools } from './WorkspaceTools'
+import { CanvasStartActions } from './CanvasPresentation'
 import { vwanWorkspaceIdentity, vwanWorkspaceObjects } from './workspace-objects'
 import { RouteInspector } from './RouteInspector'
 import { RouteMapInspector } from './RouteMapInspector'
 import { StaticRoutingPanel } from './StaticRoutingPanel'
 import type { RouteMode } from './route-views'
 import { erLocationBgpTable } from './route-views'
-import { AzureComparisonPanel } from './AzureComparisonPanel'
 import type { ComparisonSession } from './AzureComparisonPanel'
 import { DiagnosticsPanel } from './DiagnosticsPanel'
 import { RoutingIssuesPanel } from './RoutingIssuesPanel'
@@ -39,20 +40,24 @@ import { importAzureCapture } from './azure-import'
 import { vpnRoutingMode } from './vpn-routing'
 import type { VpnRoutingMode } from './vpn-routing'
 import { azureRoutesAtSites, nodePrefixes, traceGroupedPaths, traceNodePath } from './paths'
-import { DEFAULT_HUB_TABLE, hubRouteTables } from './hub-routing'
+import { DEFAULT_HUB_TABLE, attachmentHubRouting, hubRouteTables } from './hub-routing'
 import type { GroupPath, NodePath, PathDirection, PathGroup, PathNode } from './paths'
 import { embeddedSpokeNvaSiteIds } from './topology-graph'
 import { assignSitePrefixes } from './topology-mutations'
 import { useTopologyHistory } from './useTopologyHistory'
+import { routingIntentConfiguration, routingIntentManaged } from './routing-intent'
+import { applyRoutingIntentEdit } from './native-routing-intent'
 import { useDeleteShortcut } from './useDeleteShortcut'
 import './App.css'
-import { projectVwanFailures, regionKey, failureKey, failureLabel, type FailureDomain } from './failures'
-import { analyzeVwanResilience, resilienceMarkers, type ResilienceReport } from './failure-analysis'
+import { projectVwanFailures, regionKey, failureKey, failureLabel, resilienceMarkers, type FailureDomain } from './failures'
+import type { ResilienceReport } from './failure-analysis'
 import { FailurePanel } from './FailurePanel'
 import { pruneDeletedInventory } from './inventory'
 import { measureAzWork, useMeasuredRender } from './azure-net/performance'
 
 const NetworkDetail = lazy(() => import('./NetworkDetail').then((module) => ({ default: module.NetworkDetail })))
+const CanvasSelectionActions = lazy(() => import('./CanvasSelectionActions').then(module => ({ default: module.CanvasSelectionActions })))
+const VwanVnetConnectionPanel = lazy(() => import('./VwanVnetConnectionPanel'))
 const VpnRoutingWizard = lazy(() => import('./VpnRoutingWizard').then((module) => ({ default: module.VpnRoutingWizard })))
 const RouteMapsPanel = lazy(() => import('./RouteMapsPanel').then((module) => ({ default: module.RouteMapsPanel })))
 const BgpNeighborsPanel = lazy(() => import('./BgpNeighborsPanel'))
@@ -93,16 +98,25 @@ function App() {
   const [selection, setSelection] = useWorkspaceEditorState<ObjectSelection>('vwan.selection')
   const [detailOwner, setDetailOwner] = useWorkspaceEditorState<string>('vwan.detail')
   const [inventorySelection, setInventorySelection] = useWorkspaceEditorState<string>('vwan.inventory')
+  const [vnetConnectionId, setVnetConnectionId] = useWorkspaceEditorState<string>('vwan.vnetConnection')
   const [routerState, setRouter] = useWorkspaceEditorState<ObjectSelection>('vwan.router')
   const [contextMenu, setContextMenu] = useState<DiagramContextMenu>()
   const [editorRequest, setEditorRequestState] = useState<EditorRequest>()
   const setEditorRequest = (request?: EditorRequest) => {
+    if (request && vnetConnectionId && !confirmConfigurationSwitch('.app.mode-vwan .object-editor')) return false
     if (editorRequest && request && (editorRequest.kind !== request.kind || editorRequest.id !== request.id || !!editorRequest.deleting !== !!request.deleting)
       && !confirmConfigurationSwitch('.app.mode-vwan .object-editor')) return false
     setEditorRequestState(request)
+    if (request) setVnetConnectionId(undefined)
     return true
   }
   const [snatHubId, setSnatHubId] = useState<string>()
+  const openVnetConnection = (spokeId: string) => {
+    if (!confirmConfigurationSwitch('.app.mode-vwan .object-editor')) return
+    setEditorRequestState(undefined)
+    setVnetConnectionId(spokeId)
+    setSelection({ kind: 'spoke', id: spokeId })
+  }
   const [bgpInspection, setBgpInspection] = useState<{ resource?: import('./bgp-neighbors').BgpResourceRef; revision: number }>()
   const [clearRequested, setClearRequested] = useState(false)
   const [cloneVnetId, setCloneVnetId] = useState<string>()
@@ -265,7 +279,11 @@ function App() {
     mounted.current = true
     return () => { mounted.current = false }
   }, [])
-  const simulation = useMemo(() => measureAzWork('simulation', () => simulate(activeTopology)), [activeTopology])
+  const routingInput = useMemo(() => measureAzWork('routing-projection', () => vwanRoutingInput(activeTopology)), [activeTopology])
+  const routingTopology = useMemo(() => JSON.parse(routingInput.revision) as Topology, [routingInput.revision])
+  const displayNames = useMemo(() => JSON.parse(routingInput.nameRevision) as string[], [routingInput.nameRevision])
+  const rawSimulation = useMemo(() => measureAzWork('simulation', () => simulate(routingTopology)), [routingTopology])
+  const simulation = useMemo(() => measureAzWork('display-binding', () => vwanDisplaySimulation(rawSimulation, displayNames)), [rawSimulation, displayNames])
   const nvaSiteIds = useMemo(() => embeddedSpokeNvaSiteIds(topology), [topology])
   const nodes: (PathNode & { name: string })[] = [
     ...topology.hubs.map((n) => ({ kind: 'hub' as const, id: n.id, name: n.name })),
@@ -277,13 +295,18 @@ function App() {
   const sourceTables = sourceHub ? hubRouteTables(sourceHub).filter((table) => table.id !== 'noneRouteTable') : []
   const sourceContextId = sourceTables.some((table) => table.id === sourceTableId) ? sourceTableId : DEFAULT_HUB_TABLE
   const targetNode = nodes.find((n) => nodeKey(n) === target)
-  const paths: (NodePath | GroupPath)[] = useMemo(() => {
-    if (!tracing) return []
-    return measureAzWork('trace', () => {
-      if (groupTrace) return traceGroupedPaths(activeTopology, simulation, parseNode(groupTrace.direction === 'to' ? source : target), groupTrace.direction, groupTrace.group)
-      return source && topologyObject(activeTopology, parseNode(source)) ? traceNodePath(activeTopology, simulation, parseNode(source), destination, undefined, sourceContextId) : []
-    })
-  }, [tracing, source, target, activeTopology, simulation, destination, groupTrace, sourceContextId])
+  const rawPaths = useMemo(() => {
+    if (!tracing || groupTrace) return []
+    return measureAzWork('trace', () => source && topologyObject(routingTopology, parseNode(source))
+      ? traceNodePath(routingTopology, rawSimulation, parseNode(source), destination, undefined, sourceContextId) : [])
+  }, [tracing, source, routingTopology, rawSimulation, destination, groupTrace, sourceContextId])
+  const groupedPaths = useMemo(() => {
+    if (!tracing || !groupTrace) return []
+    return measureAzWork('trace', () => traceGroupedPaths(activeTopology, simulation,
+      parseNode(groupTrace.direction === 'to' ? source : target), groupTrace.direction, groupTrace.group))
+  }, [tracing, groupTrace, activeTopology, simulation, source, target])
+  const paths: (NodePath | GroupPath)[] = useMemo(() => groupTrace ? groupedPaths : vwanDisplayResult(rawPaths, displayNames),
+    [groupTrace, groupedPaths, rawPaths, displayNames])
   const inspected = topologyObject(topology, router)
   const hub = router.kind === 'hub' ? topology.hubs.find((h) => h.id === router.id) : undefined
   const activeView = routeView === 'firewall' && !hub?.firewall && !hub?.routingIntent.private && !hub?.routingIntent.internet ? 'bgp' : routeView
@@ -319,6 +342,7 @@ function App() {
         const draft = structuredClone(topology)
         mutate(draft)
         pruneDeletedInventory(draft, topology)
+        applyRoutingIntentEdit(topology, draft)
         return validateTopology(draft)
       })
       save(next)
@@ -503,11 +527,11 @@ function App() {
           })
         },
       }] : []),
-      { label: t("Edit configuration"), previewPrimary: true, run: () => setEditorRequest(contextSelection) },
+      { label: t("Edit configuration"), previewPrimary: true, selectionAction: 'configure', run: () => setEditorRequest(contextSelection) },
       ...(contextSelection.kind === 'spoke' ? [{ label: t('Open VNet detail'), previewPrimary: true, run: () => setDetailOwner(contextSelection.id) }] : []),
       ...(['hub', 'site', 'erLocation'].includes(contextSelection.kind) ? [
         { label: t('BGP neighbors'), run: () => openBgpNeighbors(contextSelection) },
-        { label: t("BGP table"), run: () => showRoutes(contextSelection) },
+        { label: t("BGP table"), selectionAction: 'inspect' as const, run: () => showRoutes(contextSelection) },
         { label: t("Learned routes"), run: () => showRoutes(contextSelection, false, 'learned') },
         { label: t("Advertised routes"), run: () => showRoutes(contextSelection, false, 'advertised') },
         { label: t('Highlight preferred routes'), run: () => { selectRouter(contextSelection); setDiagnosticHighlight(undefined); setHighlighting(true); setTracing(false) } },
@@ -518,7 +542,7 @@ function App() {
       ...(['hub', 'site', 'spoke'].includes(contextSelection.kind) ? [
         { label: t("Show path to"), disabled: !simulation.converged, children: pathActions(contextSelection as PathNode, 'to') },
         { label: t("Show path from"), disabled: !simulation.converged, children: pathActions(contextSelection as PathNode, 'from') },
-        { label: t("Open path explorer"), previewPrimary: true, run: () => openPath(contextSelection as PathNode, 'to') },
+        { label: t("Open path explorer"), previewPrimary: true, selectionAction: 'trace' as const, run: () => openPath(contextSelection as PathNode, 'to') },
       ] : []),
       ...(contextSelection.kind === 'hub' ? [
         { label: t(topology.hubs.find((hub) => hub.id === contextSelection.id)?.firewall ? 'Configure Azure Firewall' : 'Add Azure Firewall'),
@@ -556,9 +580,10 @@ function App() {
       ...(contextSelection.kind === 'spoke' ? [
         { label: t('Clone VNet...'), previewPrimary: true, run: () => setCloneVnetId(contextSelection.id) },
         ...(spokeObj?.hubId || spokeObj?.nvaSpokeIds?.length ? [{
-          label: t('Configure virtual hub connection'), previewPrimary: true, run: () => setEditorRequest(contextSelection),
+          label: t('Configure virtual hub connection'), previewPrimary: true, selectionAction: 'connect' as const, run: () => spokeObj?.hubId
+            ? openVnetConnection(spokeObj.id) : setEditorRequest(contextSelection),
         }] : [{
-          label: t('Connect to virtual hub'), previewPrimary: true, allowDisabledChildren: true,
+          label: t('Connect to virtual hub'), previewPrimary: true, selectionAction: 'connect' as const, allowDisabledChildren: true,
           children: topology.hubs.length ? topology.hubs.map((hub) => ({
             label: hub.name,
             run: () => {
@@ -700,7 +725,8 @@ function App() {
         destination, evidence: path.steps.join(' '), subnetIds: [] }))}
       onClose={() => setDetailOwner(undefined)} /></Suspense>}
     <FailurePanel faults={faults} unassessed={scenario.unassessed} onRestore={restoreFault} onRestoreAll={() => restoreFault()}
-      revision={baselineRevision} onReport={(report) => setResilience({ revision: baselineRevision, report })} focusEndpoint={resilience?.revision === baselineRevision ? resilienceEndpoint : undefined} onSimulate={addFault} analyze={() => {
+      revision={baselineRevision} onReport={(report) => setResilience({ revision: baselineRevision, report })} focusEndpoint={resilience?.revision === baselineRevision ? resilienceEndpoint : undefined} onSimulate={addFault} analyze={async () => {
+        const { analyzeVwanResilience } = await import('./failure-analysis')
         let intents: ReturnType<typeof validateDiagnosticsProfile>['intents'] = []
         try { const saved = workspaceStorage.getItem('vwan-visual-topology:diagnostics:v1'); if (saved) intents = validateDiagnosticsProfile(JSON.parse(saved)).intents }
         catch { const report = analyzeVwanResilience(topology, [], { maxPairs: 0 }); report.complete = false; report.limitations.push('Saved connectivity requirements could not be read; intent coverage is unassessed.'); return report }
@@ -713,6 +739,7 @@ function App() {
           <h1>Azure Network Simulator</h1>
         </div>
         <WorkspaceMenu />
+        <button type="button" data-testid="workspace-azure-button" onClick={() => setPanel('azure')}>{t('Azure')}</button>
       </div>
       <div className="actions unified-topbar-controls">
         <WorkspaceTools openRequest={toolsOpenRequest} creationActions={[
@@ -728,7 +755,6 @@ function App() {
           selected: selection ? vwanWorkspaceIdentity(selection) : undefined,
           onSelect: selectObject,
         }} />
-        <button type="button" onClick={() => openBgpNeighbors(selection)}>{t('BGP neighbors')}</button>
         <LearningTools document={{ mode: 'vwan', topology }} />
         {selection?.kind === 'spoke' && <button type="button" onClick={() => setDetailOwner(selection.id)}>{t('VNet detail')}</button>}
         {selection?.kind === 'hub' && <button type="button" onClick={() => setSnatHubId(selection.id)}>{t('Firewall SNAT')}</button>}
@@ -738,7 +764,7 @@ function App() {
           <button onClick={() => setPanel('samples')}>{t("Sample topologies")}</button>
           {!workspaceSession?.presentationPreview && <button onClick={() => window.open(language === 'ja' ? '/docs/index.html?lang=ja' : '/docs/index.html', '_blank', 'noopener,noreferrer')}>{t("Docs")}</button>}
         </PresentationGroup>
-        {workspaceSession?.presentationPreview && <PresentationGroup label={t('Routing checks')}>
+        {workspaceSession?.presentationPreview && <PresentationGroup label={t('Checks')} title={t('Routing checks')}>
           <button disabled={currentCheck?.status === 'running'} onClick={checkRouting}
             title={t('Check connectivity across the modeled landscape')}>{t('Check routing')}</button>
           <button onClick={openDiagnostics} title={t('Inspect findings and assess declared connectivity requirements')}>{t('Advanced checks')}</button>
@@ -748,7 +774,7 @@ function App() {
           <button onClick={() => setPanel('azure')}>{t("Azure files")}</button>
           <button onClick={() => setClearRequested(true)}>{t("Clear topology")}</button>
         </PresentationGroup>
-        <PresentationToggle />
+        {!workspaceSession?.presentationPreview && <PresentationToggle />}
         <input data-desktop-import ref={importer} hidden type="file" accept=".json,application/json" aria-label={t("Import topology file")} onChange={(e) => { void importTopology(e.target.files?.[0]); e.target.value = '' }} /></div>
       <WorkspaceAccountStatus />
     </header>
@@ -817,9 +843,18 @@ function App() {
             onClose={() => setBgpInspection(undefined)} /></Suspense>}
           {panel === 'diagnostics' && <DiagnosticsPanel topology={activeTopology} isAcknowledged={isAcknowledged} onAcknowledge={acknowledgeWarning} onRestoreAll={restoreWarningAttention} onFinding={showDiagnostic} onInspect={(node) => showRoutes(node)} onEditObject={editCoveredObject} onOpenStaticRouting={(router) => { setEditorRequest(undefined); openStaticRouting(router) }} onAssignPrefixToSite={assignPrefixToSite} onClearHighlight={() => setDiagnosticHighlight(undefined)} onProfileChange={cancelRoutingCheck} onClose={closePanel} />}
           {panel === 'issues' && currentCheck?.report && <RoutingIssuesPanel key={`${routingKey}:${routingIssueId ?? ''}:${reviewCoverage}`} topology={topology} report={currentCheck.report} isAcknowledged={isAcknowledged} onAcknowledge={acknowledgeWarning} onRestoreAll={restoreWarningAttention} findingId={routingIssueId} coverageOpen={reviewCoverage} selectedFindingId={diagnosticPaths ? diagnosticHighlight?.findingId : undefined} onFinding={showDiagnostic} onShowAll={() => setRoutingIssueId(undefined)} onInspect={showRoutes} onEditObject={editCoveredObject} onOpenStaticRouting={(router) => { setEditorRequest(undefined); openStaticRouting(router) }} onAssignPrefixToSite={assignPrefixToSite} onClose={closePanel} />}
-          {panel === 'comparison' && <AzureComparisonPanel topology={topology} session={comparisonSession} onSession={setComparisonSession} onSelect={setSelection} onClose={closePanel} />}
-          {panel === 'azure' && <Suspense fallback={<p role="status">{t('Loading workspace…')}</p>}><AzureFilesPanel key={pendingAzureImport?.revision ?? 'workspace'} topology={topology} pendingImport={pendingAzureImport?.topology} onImportFile={() => importer.current?.click()} onCompare={() => { finishCaptureImport(); setHighlighting(false); setTracing(false); setPanel('comparison') }} onConfirmImport={() => { if (pendingAzureImport) { reset(validateTopology(pendingAzureImport.topology)); finishCaptureImport() } }} onCancelImport={() => { finishCaptureImport(); setPanel(undefined) }} onClose={() => { finishCaptureImport(); closePanel() }} /></Suspense>}
+          {(panel === 'azure' || panel === 'comparison') && <Suspense fallback={<p role="status">{t('Loading workspace…')}</p>}><AzureFilesPanel key={pendingAzureImport?.revision ?? 'workspace'} topology={topology} pendingImport={pendingAzureImport?.topology} comparing={panel === 'comparison'} onFiles={() => setPanel('azure')} session={comparisonSession} onSession={setComparisonSession} onSelect={setSelection} onCapture={(session) => {
+            setComparisonSession(session)
+            finishCaptureImport(); setHighlighting(false); setTracing(false); setPanel('comparison')
+          }} onBundleImport={({ source }) => {
+            if (source.mode !== 'vwan') throw new Error('Expected a VWAN issue bundle.')
+            reset(source.topology); setComparisonSession(source.session); setPanel('comparison')
+          }} onImportFile={() => importer.current?.click()} onCompare={() => { finishCaptureImport(); setHighlighting(false); setTracing(false); setPanel('comparison') }} onConfirmImport={() => { if (pendingAzureImport) { reset(validateTopology(pendingAzureImport.topology)); finishCaptureImport() } }} onCancelImport={() => { finishCaptureImport(); setPanel(undefined) }} onClose={() => { finishCaptureImport(); closePanel() }} /></Suspense>}
           <TopologyDiagram topology={topology} faults={scenario.affected} risks={risks} onRisk={setResilienceEndpoint} onClearSelection={() => setSelection(undefined)}
+            selectionActions={selection && selectedObject && <Suspense fallback={null}><CanvasSelectionActions key={`${selection.kind}:${selection.id}`}
+              title={selectedObject.name} actions={getContextActions(selection, undefined, true)}
+              onRun={() => setContextMenu(undefined)} onAll={() => setToolsOpenRequest(request => request + 1)} /></Suspense>}
+            emptyActions={<CanvasStartActions onAdd={() => setToolsOpenRequest(request => request + 1)} onExamples={() => setPanel('samples')} />}
             canvasStatus={(highlighting || tracing || !!diagnosticPaths?.length || routingIssues.length > 0) && <div className="highlight-status" role="status">{(highlighting || tracing || !!diagnosticPaths?.length) ? (diagnosticPaths?.length ? t('Diagnostic path evidence') : tracing ? groupTrace ? `${groupSummary} · ${paths.length ? pathStatus : t("No matching sources or destination prefixes configured")}` : t('Path: {0} → {1} · {2} · {3}', sourceNode?.name ?? t('source'), targetNode?.name ?? destination, destinationPrefix || destination, pathStatus) : prefix ? t("Preferred routes to {0}", prefix) : t("Preferred routes · {0}", inspected?.name ?? t('Router'))) : t('{0} routing issues', routingIssues.length)}{tracing && <button onClick={() => setPanel('paths')}>{t("Path details")}</button>}{(highlighting || tracing || !!diagnosticPaths?.length) && <button onClick={() => { setDiagnosticHighlight(undefined); setHighlighting(false); setTracing(false); setPrefix('') }}>{t("Clear highlighting")}</button>}{routingIssues.length > 0 && <button onClick={clearHighlightsAndIcons}>{t("Clear highlights & icons")}</button>}</div>}
             onZoom={setZoom} layoutControls={<>
               <select aria-label={t("Visualization mode")} value={layout} onChange={(e) => update((next) => { next.layout ??= { mode: 'layered', positions: {} }; next.layout.mode = e.target.value as LayoutMode })}>
@@ -827,7 +862,7 @@ function App() {
               </select>
               <button disabled={!Object.keys(topology.layout?.positions[layout] ?? {}).length} title={t("Restore automatic positions in the current visualization only")} onClick={() => update((next) => { if (next.layout) delete next.layout.positions[layout] })}>{t("Reset layout")}</button>
             </>}
-            issues={routingIssues} onShowIssues={(finding) => { setRoutingIssueId(finding.id); setReviewCoverage(false); setPanel('issues'); showDiagnostic(finding) }} hubId={highlighting && router.kind === 'hub' ? router.id : ''} erLocationId={highlighting && router.kind === 'erLocation' ? router.id : undefined} selected={selectedRoutes} selectedSiteRoutes={highlighting && router.kind === 'site' ? simulation.siteTables[router.id]?.filter((r) => !prefix || r.prefix === prefix) : undefined} sourceConnectionIds={diagramPaths.flatMap((p) => p.sourceConnectionId ? [p.sourceConnectionId] : [])} sourceSiteLinkIds={diagramPaths.flatMap((p) => p.sourceSiteLinkIds ?? [])} sourceErLinkIds={diagramPaths.flatMap((path) => path.sourceErLinkIds ?? [])} paths={diagramPaths} sourceSpokeIds={diagramPaths.flatMap((path) => path.sourceSpokeId ? [path.sourceSpokeId] : [])} tracing={tracing || siteHighlight.length > 0 || !!diagnosticPaths?.length} layout={layout} zoom={zoom} selection={selection} onObjectClick={selectObject} onShowRouteMapRules={showRouteMapRules} onNodeMove={(id, position) => update((next) => { next.layout ??= { mode: layout, positions: {} }; next.layout.positions[layout] ??= {}; next.layout.positions[layout]![id] = position })} onObjectContextMenu={(value) => { if (value.selection) selectObject(value.selection); setContextMenu(value) }} />
+            issues={routingIssues} onShowIssues={(finding) => { setRoutingIssueId(finding.id); setReviewCoverage(false); setPanel('issues'); showDiagnostic(finding) }} hubId={highlighting && router.kind === 'hub' ? router.id : ''} erLocationId={highlighting && router.kind === 'erLocation' ? router.id : undefined} selected={selectedRoutes} selectedSiteRoutes={highlighting && router.kind === 'site' ? simulation.siteTables[router.id]?.filter((r) => !prefix || r.prefix === prefix) : undefined} sourceConnectionIds={diagramPaths.flatMap((p) => p.sourceConnectionId ? [p.sourceConnectionId] : [])} sourceSiteLinkIds={diagramPaths.flatMap((p) => p.sourceSiteLinkIds ?? [])} sourceErLinkIds={diagramPaths.flatMap((path) => path.sourceErLinkIds ?? [])} paths={diagramPaths} sourceSpokeIds={diagramPaths.flatMap((path) => path.sourceSpokeId ? [path.sourceSpokeId] : [])} tracing={tracing || siteHighlight.length > 0 || !!diagnosticPaths?.length} layout={layout} zoom={zoom} selection={selection} onObjectClick={selectObject} onVnetConnectionClick={openVnetConnection} onShowRouteMapRules={showRouteMapRules} onNodeMove={(id, position) => update((next) => { next.layout ??= { mode: layout, positions: {} }; next.layout.positions[layout] ??= {}; next.layout.positions[layout]![id] = position })} onObjectContextMenu={(value) => { if (value.selection) selectObject(value.selection); setContextMenu(value) }} />
           {panel === 'routes' && inspected && !scenario.affected[router.id] && <RouteInspector key={`${router.kind}:${router.id}:${routeMode}`} topology={activeTopology} simulation={simulation} comparisonSession={comparisonSession} router={router} view={activeView} mode={routeMode} onRouter={selectRouter} onView={(view) => { setRouteView(view); setPrefix(''); setHighlighting(false) }} onPreference={(preference) => update((next) => { next.hubs.find((h) => h.id === router.id)!.preference = preference })} onPrefix={(value, tableId) => { setPrefix(value); setHighlightTableId(tableId ?? DEFAULT_HUB_TABLE); setHighlighting(true); setTracing(false) }} onClose={closePanel} />}
           {panel === 'maps' && <Suspense fallback={null}><RouteMapsPanel key={mapRouter ? nodeKey(mapRouter) : 'resources'} topology={topology} simulation={simulation} router={mapRouter} connectionId={mapConnectionId} onRouter={(value) => { setMapRouter(value); setMapConnectionId(undefined) }} onSave={save} onClose={closePanel} /></Suspense>}
           {panel === 'rules' && mapRouter && <RouteMapInspector topology={topology} router={mapRouter} direction={mapDirection} connectionId={mapConnectionId} onDirection={setMapDirection} onConnection={setMapConnectionId} onConfigure={openRouteMaps} onClose={closePanel} />}
@@ -854,6 +889,18 @@ function App() {
             <p><a href="https://learn.microsoft.com/azure/virtual-wan/about-virtual-hub-routing-preference" target="_blank" rel="noreferrer">{t("Microsoft hub routing preference")}</a></p><p><a href="https://learn.microsoft.com/azure/virtual-wan/route-maps-about" target="_blank" rel="noreferrer">{t("Microsoft route-map behavior and limitations")}</a></p>
             <button onClick={() => reset(validateTopology(structuredClone(example)))}>{t("Load example (replaces workspace)")}</button>
           </CanvasOverlay>}
+          {vnetConnectionId && (() => {
+            const spoke = topology.spokes.find((entry) => entry.id === vnetConnectionId)
+            const hub = topology.hubs.find((entry) => entry.id === spoke?.hubId)
+            if (!spoke || !hub) return null
+            return <Suspense fallback={null}><VwanVnetConnectionPanel key={spoke.id}
+              vnetName={spoke.name} hubName={hub.name} tables={hubRouteTables(hub)}
+              managedConfig={routingIntentManaged(hub) ? routingIntentConfiguration(hub) : undefined}
+              config={attachmentHubRouting(topology, spoke.id)} propagateDefaultRoute={spoke.propagateDefaultRoute === true}
+              onRoutingChange={(config) => update((next) => { next.spokes.find((entry) => entry.id === spoke.id)!.hubRouting = config })}
+              onDefaultRouteChange={(enabled) => update((next) => { next.spokes.find((entry) => entry.id === spoke.id)!.propagateDefaultRoute = enabled })}
+              onClose={() => setVnetConnectionId(undefined)} /></Suspense>
+          })()}
           {editorRequest && <Suspense fallback={<p role="status">{t('Loading workspace…')}</p>}><TopologyObjectEditor key={`${editorRequest.kind}:${editorRequest.id ?? 'new'}:${!!editorRequest.deleting}`} topology={topology} request={editorRequest} onClose={() => setEditorRequest(undefined)} onRouteMaps={openRouteMaps} onStaticRouting={openStaticRouting} onOpenErLocationInfo={(peeringLocation, sku, hubRegion, erLocationId) => setErLocationModal({ open: true, hasOpened: true, peeringLocation, sku, targetAzureRegion: hubRegion, erLocationId })} onAddNva={(spokeId) => {
             const existing = topology.connections.find((c) => c.transport === 'SpokeNVA' && c.spokeId === spokeId)
             setEditorRequest({ kind: 'site', id: existing?.siteId, spokeId })
@@ -880,7 +927,7 @@ function App() {
               setSelection({ kind: 'spoke', id: copy.id })
             }} /></Suspense>}
         </div>
-        <div className="legend"><span><i className="legend-line er" />ExpressRoute</span><span><i className="legend-line vpn" />VPN</span><span><i className="legend-line sdwan" />SD-WAN</span><span><i className="legend-line preferred" />{t("Preferred / flow path")}</span><span><b className="policy-tag inbound">{t("IN")}</b><b className="policy-tag outbound">{t("OUT")}</b>{t("Per-connection maps · near owning router · click for rules")}</span><span className="live-dot">{simulation.converged ? t("Routes calculated") : t("Provisional routes")}</span></div>
+        <div className="legend" tabIndex={0}><span><i className="legend-line er" />ExpressRoute</span><span><i className="legend-line vpn" />VPN</span><span><i className="legend-line sdwan" />SD-WAN</span><span><i className="legend-line preferred" />{t("Preferred / flow path")}</span><span><b className="policy-tag inbound">{t("IN")}</b><b className="policy-tag outbound">{t("OUT")}</b>{t("Per-connection maps · near owning router · click for rules")}</span><span className="live-dot">{simulation.converged ? t("Routes calculated") : t("Provisional routes")}</span></div>
       </section>
     </WorkspaceTabPanel>
     </main>

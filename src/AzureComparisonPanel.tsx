@@ -5,15 +5,17 @@ import type { ObjectSelection, Topology } from './model'
 import { routingRevision } from './diagnostics'
 import { armKey, parseAzureObservation } from './azure-observation'
 import type { AzureObservation } from './azure-observation'
+import type { ReactNode } from 'react'
 import { compareAzure, comparisonHopChoices, comparisonProfileKey, comparisonStatuses, defaultComparisonProfile } from './azure-comparison'
 import type { ComparisonProfile, ComparisonReport, ComparisonRow } from './azure-comparison'
 import collectorUrl from './collect-azure-vwan.ps1?url'
 import { DEFAULT_HUB_TABLE } from './hub-routing'
 
-export interface ComparisonSession { observation: AzureObservation; profile: ComparisonProfile; report?: ComparisonReport }
-export function AzureComparisonPanel({ topology, session, onSession, onSelect, onClose }: {
+export interface ComparisonSession { observation: AzureObservation; profile: ComparisonProfile; report?: ComparisonReport; replayAt?: string; capture?: unknown }
+export function AzureComparisonPanel({ topology, session, onSession, onSelect, onClose, embedded = false }: {
   topology: Topology; session?: ComparisonSession; onSession: (session?: ComparisonSession) => void
   onSelect: (selection?: ObjectSelection) => void; onClose: () => void
+  embedded?: boolean
 }) {
   const [error, setError] = useState('')
   const [view, setView] = useState('differences')
@@ -27,7 +29,7 @@ export function AzureComparisonPanel({ topology, session, onSession, onSelect, o
   const change = (profile: ComparisonProfile) => {
     if (!session) return
     if (comparisonProfileKey(profile) === comparisonProfileKey(session.profile)) return
-    request.current++; onSession({ ...session, profile, report: undefined }); setError('')
+    request.current++; onSession({ ...session, profile, report: undefined, replayAt: undefined }); setError('')
   }
   const bind = (kind: 'hubs' | 'spokes', resourceId: string, value: string) => {
     if (!profile) return
@@ -76,7 +78,7 @@ export function AzureComparisonPanel({ topology, session, onSession, onSelect, o
       </>}
     </details>
   </article>
-  return <CanvasOverlay title={t('Compare with Azure capture')} className="azure-comparison" onClose={onClose}>
+  const contents: ReactNode = <>
     <p className="muted">{t('Attach an offline observation without replacing the design. This browser never reads your Azure CLI credentials or calls Azure.')}</p>
     <p><a className="button-link" href={collectorUrl} download="collect-azure-vwan.ps1">{t('Download Azure collector')}</a> <a className="button-link" href="https://github.com/erjosito/vwan-visual-topology/blob/main/public/scripts/collect-azure-vwan.ps1" target="_blank" rel="noopener noreferrer">{t('View script on GitHub')}</a> <button onClick={() => input.current?.click()}>{t('Load comparison capture')}</button></p>
     <pre className="azure-code">{`Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/erjosito/vwan-visual-topology/main/public/scripts/collect-azure-vwan.ps1' -OutFile ./collect-azure-vwan.ps1\n./collect-azure-vwan.ps1 -VirtualWanId '/subscriptions/SUB/resourceGroups/RG/providers/Microsoft.Network/virtualWans/WAN' -IncludeEffectiveRoutes -OutputFile ./vwan-observation.json`}</pre>
@@ -87,8 +89,8 @@ export function AzureComparisonPanel({ topology, session, onSession, onSelect, o
       const id = ++request.current
       try {
         if (file.size > 8_000_000) throw new Error('size')
-        const observation = parseAzureObservation(JSON.parse(await file.text()))
-        if (id === request.current) { onSession({ observation, profile: defaultComparisonProfile(topology, observation) }); setError('') }
+        const capture: unknown = JSON.parse(await file.text()), observation = parseAzureObservation(capture)
+        if (id === request.current) { onSession({ observation, profile: defaultComparisonProfile(topology, observation), capture }); setError('') }
       } catch { if (id === request.current) setError('Invalid Azure observation capture or 8 MB size limit exceeded. The previous observation and design were preserved.') }
     }} />
     {error && <p className="notice error" role="alert">{t(error)}</p>}
@@ -122,11 +124,12 @@ export function AzureComparisonPanel({ topology, session, onSession, onSelect, o
       <label className="checkbox-field"><input type="checkbox" checked={profile.completeDesign} onChange={(event) => change({ ...profile, completeDesign: event.target.checked })} />{t('I have modeled all expected routes for these exact prefixes. A structure-only import is not a complete route baseline.')}</label>
       <label className="checkbox-field"><input type="checkbox" checked={profile.compareAsPaths} onChange={(event) => change({ ...profile, compareAsPaths: event.target.checked })} />{t('Also compare learned AS paths at the selected table boundary (including provider and inter-hub ASNs).')}</label>
       <div className="row dialog-actions"><button className="primary" onClick={() => {
-        try { const report = compareAzure(topology, observation, profile); onSession({ ...session, report }); setError('') }
+        try { const report = compareAzure(topology, observation, profile); onSession({ ...session, report, replayAt: undefined }); setError('') }
         catch (error) { setError(error instanceof Error ? error.message : 'Comparison could not be completed.') }
       }}>{t('Compare captured fields')}</button><button onClick={() => { request.current++; onSession(undefined); onSelect(undefined); setError('') }}>{t('Remove comparison capture')}</button></div>
       {session.report && !currentReport && <p className="notice" role="status">{t('The design or mappings changed. Compare again; previous results are stale.')}</p>}
       {currentReport && <section aria-label={t('Azure comparison results')}>
+        {session.replayAt && <p className="notice" role="status">{t('Historical comparison replay at {0} using the current engine; not live Azure validation.', session.replayAt)}</p>}
         <p role="status">{t('{0} compared · {1} not compared', currentReport.compared, currentReport.notCompared)}</p>
         {currentReport.limitations.map((limitation) => <p className="notice" key={limitation}>{t(limitation)}</p>)}
         <div className="form-grid">
@@ -140,5 +143,7 @@ export function AzureComparisonPanel({ topology, session, onSession, onSelect, o
         <button onClick={exportReport}>{t('Export local comparison report')}</button>
       </section>}
     </>}
-  </CanvasOverlay>
+  </>
+  return embedded ? <section className="azure-comparison">{contents}</section>
+    : <CanvasOverlay title={t('Compare with Azure capture')} className="azure-comparison" onClose={onClose}>{contents}</CanvasOverlay>
 }

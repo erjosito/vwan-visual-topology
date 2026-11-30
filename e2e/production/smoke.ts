@@ -1,6 +1,6 @@
 import { expect, test as base, type Page } from '@playwright/test'
 import { openLearning } from '../learning-helpers'
-import { downloadTopologyCopy } from '../document-action-helpers'
+import { downloadTopologyCopy, togglePresentation } from '../document-action-helpers'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { assetGraph } from '../../scripts/production-assets.mjs'
@@ -45,18 +45,18 @@ test.describe('default presentation', () => {
       await settings.getByRole('combobox', { name: 'Canvas style', exact: true }).selectOption('dots')
       await settings.getByRole('combobox', { name: 'Connection style', exact: true }).selectOption('curved')
       await page.keyboard.press('Escape')
-      const checks = page.locator('.presentation-group').filter({ has: page.locator('summary', { hasText: /^Routing checks$/ }) })
+      const checks = page.locator('.presentation-group').filter({ has: page.locator('summary', { hasText: /^Checks$/ }) })
       await checks.locator('summary').click()
       await checks.getByRole('button', { name: 'Check routing', exact: true }).click()
       await expect(page.locator('.routing-check-status')).toBeVisible()
-      const help = page.locator('.presentation-group').filter({ has: page.locator('summary', { hasText: /^Help & feedback$/ }) })
+      const help = page.locator('.presentation-group').filter({ has: page.locator('summary', { hasText: /^Help$/ }) })
       await help.locator('summary').click()
       const pendingDocs = page.context().waitForEvent('page')
       await help.getByRole('button', { name: 'Docs', exact: true }).click()
       const docs = await pendingDocs
       await expect(docs.getByRole('heading', { level: 1 })).toBeVisible()
       await docs.close()
-      await toggle.click()
+      await togglePresentation(page)
       await expect(toggle).toHaveText('Use new UI')
       await page.reload()
       await expect(toggle).toHaveAttribute('aria-pressed', 'false')
@@ -146,18 +146,21 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
       .map(({ path }) => readFile(resolve('dist', `.${path}`), 'utf8')))
     expect(startupCss.some((css) => /\.learning-belt-progress\b|\.belt-achievement-dialog\b/.test(css)),
       'Optional belt styles must stay out of normal startup').toBe(false)
+    expect(startupCss.some(css => /\.canvas-selection-actions\b/.test(css)),
+      'Selection-only styles must stay out of normal startup').toBe(false)
     expect(graph.localGzipBytes).toBeLessThanOrEqual(300_000)
     expect(graph.rawBytes).toBeLessThanOrEqual(1_200_000)
     expect(graph.files.some(({ path }: { path: string }) => /\/packet-flow-/.test(path))).toBe(false)
     expect(graph.files.some(({ path }: { path: string }) => /\/(?:japanese-catalog|vnet-community-messages-ja)-/.test(path))).toBe(false)
     expect(graph.files.some(({ path }: { path: string }) => /\/(?:practice-session|PracticeWorkspaceBar)-/.test(path))).toBe(false)
     expect(graph.files.some(({ path }: { path: string }) => /\/flow-gif-codec-/.test(path))).toBe(false)
-    expect(graph.files.some(({ path }: { path: string }) => /\/(?:BgpNeighborsPanel|bgp-neighbors|ResilienceResults)-/.test(path))).toBe(false)
-    expect(graph.files.some(({ path }: { path: string }) => /\/ConfigurationEditStatus-/.test(path))).toBe(false)
+    expect(graph.files.some(({ path }: { path: string }) => /\/(?:discrepancy-codec|schema-validation|DiscrepancyTools)-/.test(path))).toBe(false)
+    expect(graph.files.some(({ path }: { path: string }) => /\/(?:CanvasSelectionActions|AzureComparisonPanel|BgpNeighborsPanel|bgp-neighbors|ResilienceResults|failure-analysis)-/.test(path))).toBe(false)
+    expect(graph.files.some(({ path }: { path: string }) => /\/(?:ConfigurationEditStatus|VwanVnetConnectionPanel|VnetConnectionEditor|GatewayCoexistenceAutoFix)-/.test(path))).toBe(false)
     expect(graph.files.some(({ path }: { path: string }) => /\/RouteMapsPanel-/.test(path))).toBe(false)
     expect(graph.files.some(({ path }: { path: string }) => /\/VpnRoutingWizard-/.test(path))).toBe(false)
     expect(graph.files.some(({ path }: { path: string }) => /\/(?:UdrTableManager|UdrTableEditor)-/.test(path))).toBe(false)
-    expect(graph.files.some(({ path }: { path: string }) => /\/(?:microsoft-auth|CloudPanel)-/.test(path))).toBe(false)
+    expect(graph.files.some(({ path }: { path: string }) => /\/(?:microsoft-auth|CloudPanel|DesktopCloudProvider)-/.test(path))).toBe(false)
     expect(graph.files.some(({ path }: { path: string }) => /\/(?:progress-sync|FlowExportControls|CloneVnetDialog|AddressPrefixEditors|subnet-allocation|VnetRoutingSettings)-/.test(path))).toBe(false)
     if (mode !== 'vwan') expect(graph.files.some(({ path }: { path: string }) => /\/(?:VnetCommunityEditor|LearningInspection)-/.test(path))).toBe(false)
     if (mode !== 'vwan') expect(graph.files.some(({ path }: { path: string }) => /\/(?:warning-triage|warning-evidence|WarningAcknowledgement|Explain)-/.test(path))).toBe(false)
@@ -165,7 +168,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
       expect(graph.files.some(({ path }: { path: string }) => /\/CloudDocumentSaveStatus-/.test(path))).toBe(false)
     }
     expect(graph.files.some(({ path }: { path: string }) => /\/(?:LearningDialog|task-guidance|LearningStatusDetails|TrackOverview|tracks|concept-bodies|belt-stages)-/.test(path))).toBe(false)
-    expect(graph.files.some(({ path }: { path: string }) => mode === 'vwan' ? /\/AzureNetApp-/.test(path) : /\/App-/.test(path))).toBe(false)
+    expect(graph.files.some(({ path }: { path: string }) => mode === 'vwan' ? /\/(?:AzureNetApp|azure-net-schema)-/.test(path) : /\/App-/.test(path))).toBe(false)
     await page.getByTestId('learning-status').click()
     await expect(page.getByTestId('learning-status-details')).toContainText('Saved locally')
     const trackOverview = page.getByTestId('learning-status-details').getByTestId('learning-tracks')
@@ -178,7 +181,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
     const canvas = page.locator(mode === 'vwan' ? '.canvas-stage' : '.aznet-canvas-shell')
     const toolsBounds = (await tools.boundingBox())!
     expect((await canvas.boundingBox())!.x).toBeGreaterThanOrEqual(toolsBounds.x + toolsBounds.width)
-    const toolsOpener = page.getByRole('button', { name: 'Workspace controls', exact: true })
+    const toolsOpener = page.getByTitle('Workspace controls', { exact: true })
     await toolsOpener.click()
     await expect(tools).toHaveCount(0)
     await toolsOpener.click()
@@ -228,7 +231,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
     await page.locator('input[data-desktop-import]').setInputFiles({ name: 'compatible.json', mimeType: 'application/json', buffer: await readFile(file) })
     await ready(page, nextMode)
     await page.getByTestId('workspace-library-open').click()
-    await page.getByRole('dialog', { name: 'Workspace', exact: true }).getByRole('button', { name: /^Open saved design:/ }).filter({
+    await page.getByRole('dialog', { name: 'Workspace', exact: true }).getByRole('button', { name: /^Open saved topology:/ }).filter({
       hasText: mode === 'vwan' ? 'Preserved production design' : 'Empty Topology',
     }).click()
     await ready(page, mode)
@@ -362,7 +365,7 @@ test('a delayed or failed inactive workspace retains loading/recovery controls a
   await expect(page.getByRole('button', { name: 'Reload workspace', exact: true })).toBeVisible()
   expect(await page.evaluate(() => localStorage.getItem('vwan-visual-topology:v1'))).toBe(saved)
   await page.getByRole('button', { name: 'Workspace', exact: true }).click()
-  await page.getByRole('button', { name: 'Open saved design: Saved recovery design', exact: true }).click()
+  await page.getByRole('button', { name: 'Open saved topology: Saved recovery design', exact: true }).click()
   await ready(page, 'vwan')
   await expect(page.getByLabel('Topology name', { exact: true })).toHaveValue('Saved recovery design')
 })

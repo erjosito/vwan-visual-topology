@@ -1,8 +1,9 @@
-import { downloadTopologyCopy, openWorkspaceActions } from './document-action-helpers'
+import { downloadTopologyCopy, openWorkspaceActions, togglePresentation } from './document-action-helpers'
 import { expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { createEmptyAzNetTopology, sampleHubSpokeFirewallUdr, type AzNetTopology } from '../src/azure-net/model'
 import { vpnGatewayModeTopology } from '../tests/fixtures/vpn-gateway-mode'
+import type { Topology } from '../src/model'
 import { readFileSync } from 'node:fs'
 import { waitForWorkspaceSample } from './workspace-storage-helpers'
 
@@ -51,6 +52,284 @@ for (const [mode, preview] of [['hub-spoke', true], ['full', true], ['full', fal
     await expect(routes).toHaveJSProperty('open', !preview)
   })
 }
+
+for (const width of [1440, 390]) {
+  test(`${width}px: current UI task audit creates, connects, inspects, checks and exports without a new mode`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 1000 })
+    await page.addInitScript(width => {
+      localStorage.setItem('aznet-theme', width === 390 ? 'dark' : 'light')
+    }, width)
+    await page.goto('/?mode=full')
+    await expect(page.locator('.document-artifact-status')).toBeVisible()
+    const measurements = await page.locator('header.aznet-topbar').evaluate(header => ({
+      height: header.getBoundingClientRect().height,
+      visibleControls: [...header.querySelectorAll('button, select, summary')].filter(element => {
+        if (!element.checkVisibility({ checkVisibilityCSS: true }) || element.closest('.workspace-tools-panel')) return false
+        const box = element.getBoundingClientRect()
+        return box.width > 0 && box.height > 0 && box.bottom > 0 && box.top < innerHeight && box.right > 0 && box.left < innerWidth
+      }).length,
+    }))
+    await info.attach('current-ui-before', { body: await page.screenshot(), contentType: 'image/png' })
+    const tools = page.getByRole('complementary', { name: 'Workspace controls', exact: true })
+    let paletteOpenActions = 0
+    let headerDisclosureActions = 0
+    for (let i = 0; i < 2; i++) {
+      if (!await tools.isVisible()) {
+        if (!await page.getByTitle('Workspace controls', { exact: true }).isVisible()) {
+          await page.getByRole('button', { name: 'Workspace actions', exact: true }).click()
+          headerDisclosureActions++
+        }
+        await page.getByTitle('Workspace controls', { exact: true }).click()
+        paletteOpenActions++
+      }
+      await tools.getByRole('searchbox').fill('+ VNet')
+      await page.getByTestId('aznet-add-vnet-btn').click()
+    }
+    if (await tools.isVisible()) await tools.press('Escape')
+    const node = page.getByTestId('aznet-select-vnet-vnet-custom-1')
+    await node.focus()
+    await node.press('Shift+F10')
+    await page.getByRole('menuitem', { name: 'Peer with VNet', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Spoke-VNet-2 (West Europe)', exact: true }).click()
+    await node.focus()
+    await node.press('Shift+F10')
+    await page.getByRole('menuitem', { name: 'Inspect Effective Routes', exact: true }).click()
+    await expect(page.getByTestId('aznet-effective-route-table')).toBeVisible()
+    const routes = await page.getByTestId('aznet-effective-route-table').textContent()
+    const checks = page.locator('.presentation-group').filter({ has: page.getByTestId('aznet-check-routing-btn') })
+    await checks.locator('summary').click()
+    await page.getByTestId('aznet-check-routing-btn').click()
+    await expect(page.getByTestId('aznet-routing-check-status')).toBeVisible()
+    const original = await page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology)
+    await page.keyboard.press('Control+Shift+s')
+    const dialog = page.getByRole('dialog', { name: 'Save As', exact: true })
+    await dialog.getByRole('combobox', { name: 'Destination', exact: true }).selectOption('download')
+    const download = page.waitForEvent('download')
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+    const file = await download
+    expect(JSON.parse(readFileSync((await file.path())!, 'utf8'))).toMatchObject(original)
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology)).toEqual(original)
+    await info.attach('current-ui-task-audit', { body: JSON.stringify({ width, ...measurements, paletteOpenActions, headerDisclosureActions,
+      scriptedActions: { create: 'two palette searches plus two create clicks; palette openings counted separately',
+        connect: 'context menu, Peer with VNet, target (three activations)',
+        inspect: 'context menu, Inspect Effective Routes (two activations)',
+        check: 'Checks, Check routing (two activations)',
+        export: 'Save As shortcut, destination change, Save (three activations)' },
+      observedRouteTable: routes, humanParticipants: 0, timing: 'No human discovery/completion time measured' }, null, 2), contentType: 'application/json' })
+  })
+}
+
+for (const language of ['en', 'ja']) for (const theme of ['light', 'dark']) {
+  test(`${language} ${theme}: Help directly exposes Windows and MCP without changing the design`, async ({ page, context }, info) => {
+    const text = (en: string, ja: string) => language === 'ja' ? ja : en
+    const requests: string[] = [], downloads: string[] = []
+    await context.route('https://github.com/**', route => route.fulfill({ contentType: 'text/html', body: 'Platform destination' }))
+    await context.route('https://apps.microsoft.com/**', route => route.fulfill({ contentType: 'text/html', body: 'Microsoft Store destination' }))
+    page.on('request', request => requests.push(request.url()))
+    page.on('download', download => downloads.push(download.suggestedFilename()))
+    await page.setViewportSize({ width: language === 'ja' ? 390 : 1440, height: 900 })
+    await page.addInitScript(({ language, theme, topology }) => {
+      localStorage.setItem('vwan-visual-topology:language:v1', language)
+      localStorage.setItem('aznet-theme', theme)
+      localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
+    }, { language, theme, topology: sampleHubSpokeFirewallUdr })
+    await page.goto('/?mode=full')
+    await expect(page.getByTestId('aznet-app')).toBeVisible()
+    const original = await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))
+    const url = page.url()
+    await openWorkspaceActions(page)
+    const help = page.locator('.presentation-group').filter({
+      has: page.locator('summary', { hasText: language === 'ja' ? /^ヘルプ$/ : /^Help$/ }),
+    })
+    await help.locator('summary').focus()
+    await page.keyboard.press('Enter')
+    expect(requests.some(url => url.includes('FeedbackDialog'))).toBe(false)
+    await expect(help.getByRole('link', { name: text('Windows app', 'Windows アプリ'), exact: true })).toBeVisible()
+    await expect(help.getByRole('link', { name: text('Windows app', 'Windows アプリ'), exact: true })).toHaveAttribute(
+      'title', text('Get the Windows app from the Microsoft Store', 'Microsoft Store から Windows アプリを入手'))
+    await expect(help.getByRole('link', { name: text('MCP server', 'MCP サーバー'), exact: true })).toBeVisible()
+    await help.getByRole('button', { name: text('Feedback', 'フィードバック'), exact: true }).press('Enter')
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await help.locator('summary').focus()
+    await page.keyboard.press('Enter')
+    expect(downloads).toEqual([])
+    expect(requests.some(url => url.startsWith('https://github.com/'))).toBe(false)
+    expect(requests.some(url => url.startsWith('https://apps.microsoft.com/'))).toBe(false)
+    expect((await new AxeBuilder({ page }).include('.presentation-group[open]').analyze()).violations).toEqual([])
+    await help.screenshot({ path: info.outputPath(`platform-links-${language}-${theme}.png`) })
+    for (const [label, target] of [
+      [text('Windows app', 'Windows アプリ'), 'https://apps.microsoft.com/detail/9P76BP1MXWZ2'],
+      [text('MCP server', 'MCP サーバー'), new URL(`/docs/index.html${language === 'ja' ? '?lang=ja' : ''}#mcp-server`, page.url()).href],
+    ]) {
+      if (!await help.getByRole('link', { name: label, exact: true }).isVisible()) await help.locator('summary').press('Enter')
+      const link = help.getByRole('link', { name: label, exact: true })
+      await expect(link).toHaveAttribute('target', '_blank')
+      await expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+      const popup = page.waitForEvent('popup')
+      await link.press('Enter')
+      const opened = await popup
+      await expect(opened).toHaveURL(target)
+      if (target.includes('#mcp-server')) {
+        await expect(opened.locator('html')).toHaveAttribute('lang', language)
+        await expect(opened.locator(`#mcp-server > [data-i18n-lang="${language}"]`).first()).toBeVisible()
+        await expect(opened.locator(`#mcp-server > [data-i18n-lang="${language}"]`).first()).toContainText('Node')
+      }
+      await opened.close()
+      await expect(help.locator('summary')).toBeFocused()
+    }
+    expect(page.url()).toBe(url)
+    expect(await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(original)
+    expect(downloads).toEqual([])
+  })
+}
+
+for (const mode of ['vwan', 'hub-spoke', 'full']) for (const language of ['en', 'ja']) {
+  test(`${mode} ${language}: platform downloads stay in Help without occupying the empty canvas`, async ({ page }) => {
+    const text = (en: string, ja: string) => language === 'ja' ? ja : en
+    await page.setViewportSize({ width: language === 'ja' ? 390 : 1440, height: 900 })
+    await page.addInitScript(language => {
+      localStorage.setItem('vwan-visual-topology:language:v1', language)
+      localStorage.setItem('aznet-theme', language === 'ja' ? 'dark' : 'light')
+    }, language)
+    await page.goto(`/?mode=${mode}`)
+    await expect(page.getByTestId(mode === 'vwan' ? 'vwan-app' : 'aznet-app')).toBeVisible()
+    const platforms = page.locator('.empty-workspace-platforms')
+    await expect(platforms).toHaveCount(0)
+    await expect(page.locator('.platform-link:visible')).toHaveCount(0)
+    await openWorkspaceActions(page)
+    const help = page.locator('.presentation-group').filter({
+      has: page.locator('summary', { hasText: language === 'ja' ? /^ヘルプ$/ : /^Help$/ }),
+    })
+    await help.locator('summary').click()
+    await expect(help.getByRole('link', { name: text('Windows app', 'Windows アプリ'), exact: true })).toBeVisible()
+    await expect(help.getByRole('link', { name: text('MCP server', 'MCP サーバー'), exact: true })).toBeVisible()
+    await help.getByRole('button', { name: text('Close', '閉じる'), exact: true }).click()
+    await expect(page.locator('.platform-link:visible')).toHaveCount(0)
+    if (mode === 'full' && language === 'en') {
+      await openWorkspaceActions(page)
+      if (!await page.getByRole('complementary', { name: 'Workspace controls', exact: true }).isVisible()) {
+        await page.getByTitle('Workspace controls', { exact: true }).click()
+      }
+      await page.getByTestId('aznet-add-vnet-btn').click()
+      await expect(platforms).toHaveCount(0)
+      await page.keyboard.press('Escape')
+      await page.getByRole('button', { name: /Undo/ }).click()
+      await expect(platforms).toHaveCount(0)
+    }
+  })
+}
+
+for (const mode of ['vwan', 'full']) for (const language of ['en', 'ja']) {
+  test(`${mode} ${language}: empty canvas shortcuts reuse existing workflows without reserving space`, async ({ page }) => {
+    const text = (en: string, ja: string) => language === 'ja' ? ja : en
+    await page.setViewportSize({ width: language === 'ja' ? 390 : 1440, height: 900 })
+    await page.addInitScript(language => {
+      localStorage.setItem('vwan-visual-topology:language:v1', language)
+      localStorage.setItem('aznet-workspace-tools:v1', 'closed')
+    }, language)
+    await page.goto(`/?mode=${mode}`)
+    const start = page.getByRole('navigation', { name: text('Start your design', 'デザインを開始'), exact: true })
+    await expect(start).toBeInViewport()
+    const svg = page.locator(mode === 'vwan' ? '.diagram-scroll > svg' : '.aznet-diagram-svg')
+    await start.getByRole('button', { name: text('Open a design', 'デザインを開く'), exact: true }).click()
+    const library = page.getByRole('dialog', { name: text('Workspace', 'ワークスペース'), exact: true })
+    await expect(library).toBeVisible()
+    await page.keyboard.press('Escape')
+    await start.getByRole('button', { name: text('Load an example', 'サンプルを開く'), exact: true }).click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await start.getByRole('button', { name: text('Add a resource', 'リソースを追加'), exact: true }).click()
+    const tools = page.getByRole('complementary', { name: text('Workspace controls', 'ワークスペースの操作'), exact: true })
+    await expect(tools).toBeVisible()
+    await tools.getByRole('button', { name: '+ VNet', exact: true }).click()
+    if (mode === 'vwan') {
+      await expect(page.getByRole('dialog')).toBeVisible()
+      await page.keyboard.press('Escape')
+    } else {
+      await expect(start).toHaveCount(0)
+      await openWorkspaceActions(page)
+      await page.getByRole('button', { name: text('Undo', '元に戻す'), exact: true }).click()
+      await expect(start).toBeVisible()
+    }
+    if (await tools.isVisible()) await tools.getByRole('button', { name: text('Close workspace controls', 'ワークスペースの操作を閉じる'), exact: true }).click()
+    const before = await svg.boundingBox()
+    await start.getByRole('button', { name: text('Hide start actions', '開始アクションを非表示'), exact: true }).click()
+    await expect(start).toHaveCount(0)
+    await expect(svg).toBeFocused()
+    expect(await svg.boundingBox()).toEqual(before)
+  })
+}
+
+for (const mode of ['vwan', 'full']) for (const language of ['en', 'ja']) {
+  test(`${mode} ${language}: selection exposes common actions without a context click`, async ({ page }) => {
+    const text = (en: string, ja: string) => language === 'ja' ? ja : en
+    await page.setViewportSize({ width: language === 'ja' ? 390 : 1440, height: 1000 })
+    await page.addInitScript(language => {
+      localStorage.setItem('vwan-visual-topology:language:v1', language)
+      localStorage.setItem('aznet-workspace-tools:v1', 'closed')
+      localStorage.setItem('aznet-ui-preview:v1', 'true')
+    }, language)
+    await page.goto(`/?mode=${mode}&sample=${mode === 'vwan' ? 'hub-routing-preferences' : 'hub-spoke-firewall-udr'}`)
+    const node = page.getByRole('button', { name: mode === 'vwan' ? /^(Select hub |ハブ )/ : /^VNet / }).first()
+    await node.focus()
+    await node.press('Enter')
+    const actions = page.getByRole('navigation', { name: text('Selected object actions', '選択したオブジェクトの操作'), exact: true })
+    await expect(actions).toBeInViewport()
+    expect(await actions.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
+    await actions.getByRole('button', { name: text('Minimize selection actions', '選択アクションを最小化'), exact: true }).click()
+    await expect(actions.getByRole('button', { name: text('Inspect routes', '経路を確認'), exact: true })).toHaveCount(0)
+    await actions.getByRole('button', { name: text('Expand selection actions', '選択アクションを展開'), exact: true }).click()
+    const key = mode === 'vwan' ? 'vwan-visual-topology:v1' : 'aznet-visual-topology:v1'
+    const original = await page.evaluate(key => localStorage.getItem(key), key)
+    await actions.getByRole('button', { name: text('Inspect routes', '経路を確認'), exact: true }).click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await actions.getByRole('button', { name: text('Trace path', 'パスを追跡'), exact: true }).click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await page.keyboard.press('Escape')
+    expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe(original)
+    expect((await new AxeBuilder({ page }).include('.canvas-selection-actions').analyze()).violations).toEqual([])
+    await actions.getByRole('button', { name: text('All actions', 'すべての操作'), exact: true }).click()
+    await expect(page.getByRole('complementary', { name: text('Workspace controls', 'ワークスペースの操作'), exact: true })).toBeVisible()
+  })
+}
+
+test('selected VNet peering uses the existing target menu and excludes already-connected peers', async ({ page }) => {
+  await page.addInitScript(topology => {
+    localStorage.setItem('aznet-workspace-tools:v1', 'closed')
+    localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology: { ...topology, vnetPeerings: [] } }))
+  }, sampleHubSpokeFirewallUdr)
+  await page.goto('/?mode=full')
+  const node = page.getByRole('button', { name: /^VNet / }).first()
+  await node.focus()
+  await node.press('Enter')
+  const actions = page.getByRole('navigation', { name: 'Selected object actions', exact: true })
+  await actions.getByRole('button', { name: 'Peer', exact: true }).click()
+  await expect(page.getByRole('menu')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(actions.getByRole('button', { name: 'Peer', exact: true })).toBeFocused()
+  await actions.getByRole('button', { name: 'Peer', exact: true }).click()
+  const targets = await page.getByRole('menuitem').count()
+  const chosen = await page.getByRole('menuitem').first().textContent()
+  await page.getByRole('menuitem').first().click()
+  await expect.poll(async () => JSON.parse((await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1')))!).topology.vnetPeerings.length).toBe(1)
+  if (targets === 1) await expect(actions.getByRole('button', { name: 'Peer', exact: true })).toBeDisabled()
+  else {
+    await actions.getByRole('button', { name: 'Peer', exact: true }).click()
+    await expect(page.getByRole('menuitem')).toHaveCount(targets - 1)
+    await expect(page.getByRole('menuitem', { name: chosen!, exact: true })).toHaveCount(0)
+    await page.keyboard.press('Escape')
+  }
+})
+
+test('desktop does not promote the Windows download or MCP client', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(window, 'desktopSimulator', { value: {} }))
+  await page.goto('/?mode=full')
+  await expect(page.getByTestId('aznet-app')).toBeVisible()
+  await expect(page.locator('.platform-link, .empty-workspace-platforms')).toHaveCount(0)
+})
 
 for (const mode of ['vwan', 'hub-spoke', 'full']) {
   test(`${mode}: AzNetSim brand fits wide and narrow headers`, async ({ page }) => {
@@ -151,7 +430,7 @@ test.describe('subnet and gateway menu disclosure', () => {
       await policies.getByRole('menuitem', { name: 'Enable GWroutes Propagation on Route Table', exact: true }).tap()
       await expect.poll(async () => (await read()).udrTables[0].disableBgpRoutePropagation).toBe(false)
       await openWorkspaceActions(page)
-      await page.getByRole('button', { name: '↶ Undo', exact: true }).click()
+      await page.getByRole('button', { name: /Undo|元に戻す/ }).click()
       expect(await read()).toEqual(before)
       await open()
       await root.getByRole('menuitem', { name: 'Route Table (Imported table)', exact: true }).click()
@@ -175,9 +454,9 @@ test.describe('subnet and gateway menu disclosure', () => {
       await detail.getByRole('menuitem', { name: 'Enable GWroutes Propagation on Route Table', exact: true }).click()
       await expect(detail).toHaveCount(0)
       await expect.poll(async () => (await read()).udrTables[0].disableBgpRoutePropagation).toBe(false)
-      await page.getByRole('button', { name: '↶ Undo', exact: true }).click()
+      await page.getByRole('button', { name: /Undo|元に戻す/ }).click()
       expect(await read()).toEqual(before)
-      await page.getByTestId('ui-preview-toggle').click()
+      await togglePresentation(page)
       await open()
       await expect(page.getByRole('menuitem', { name: groupName, exact: true })).toHaveCount(0)
       await expect(page.getByRole('menuitem', { name: 'Enable GWroutes Propagation on Route Table', exact: true })).toBeVisible()
@@ -186,7 +465,7 @@ test.describe('subnet and gateway menu disclosure', () => {
       await info.attach('subnet-menu-root-counts', { body: JSON.stringify({ mode, language, previewCount, legacyCount }), contentType: 'application/json' })
       await info.attach('legacy-subnet-menu', { body: await page.screenshot({ path: info.outputPath('legacy-subnet-menu.png') }), contentType: 'image/png' })
       await page.keyboard.press('Escape')
-      await page.getByTestId('ui-preview-toggle').click()
+      await togglePresentation(page)
       await open()
       await page.getByRole('menuitem', { name: 'Configure Subnet (Name, Prefix, Route Table, PE Policies)...', exact: true }).click()
       const row = page.getByTestId('aznet-subnet-row-app')
@@ -198,7 +477,7 @@ test.describe('subnet and gateway menu disclosure', () => {
       await page.keyboard.press('Escape')
       // Visible Workspace controls still use the full, ungrouped source catalog.
       await subnet.click()
-      await page.getByRole('button', { name: language === 'ja' ? 'ワークスペースの操作' : 'Workspace controls', exact: true }).click()
+      await page.getByTitle(language === 'ja' ? 'ワークスペースの操作' : 'Workspace controls', { exact: true }).click()
       const tools = page.getByRole('complementary')
       await tools.getByRole('searchbox').fill('Enable GWroutes')
       await expect(tools.getByRole('button', { name: 'Enable GWroutes Propagation on Route Table', exact: true })).toBeVisible()
@@ -257,12 +536,12 @@ test.describe('subnet and gateway menu disclosure', () => {
       await expect(settings).toContainText(language === 'ja' ? 'モデル化しません' : 'does not model instance failure')
       await page.keyboard.press('Escape')
       await openWorkspaceActions(page)
-      await page.getByTestId('ui-preview-toggle').click()
+      await togglePresentation(page)
       await open()
       await expect(page.getByRole('menuitem', { name: detailLabel, exact: true })).toHaveCount(0)
       await expect(page.getByRole('menuitem', { name: 'Configure Gateway & Peerings', exact: true })).toBeVisible()
       await page.keyboard.press('Escape')
-      await page.getByTestId('ui-preview-toggle').click()
+      await togglePresentation(page)
       await page.getByTestId('aznet-vnet-hub').locator(':scope > .network-node').focus()
       await page.keyboard.press('Shift+F10')
       await page.getByRole('menuitem', { name: 'Simulate failure of Azure region West Europe', exact: true }).click()
@@ -280,6 +559,135 @@ test.describe('subnet and gateway menu disclosure', () => {
     })
   }
 })
+
+function disclosureTopology(configured: boolean): Topology {
+  return {
+    version: 1, name: 'Editor disclosure', hubs: [{ id: 'hub', name: 'Hub', region: 'West Europe', preference: 'ExpressRoute',
+      routingIntent: { private: false, internet: false, privatePrefixes: [] } }],
+    spokes: [
+      { id: 'app', name: 'Application', hubId: 'hub', region: 'West Europe', prefixes: ['10.0.0.0/16'],
+        ...(configured ? { label: 'Existing label', propagateDefaultRoute: true, nvaSpokeIds: ['nva'],
+          bgpCommunities: { virtualNetworkCommunity: '12076:20001', regionalCommunity: '12076:50004' } } : {}) },
+      { id: 'nva', name: 'Transit', hubId: 'hub', prefixes: ['10.1.0.0/16'] },
+    ],
+    sites: [{ id: 'peer', name: 'NVA', asn: 65001, prefixes: [], role: 'spoke-nva' }],
+    connections: [{ id: 'peer-link', name: 'BGP peering', spokeId: 'nva', hubId: 'hub', siteId: 'peer',
+      peerIp: '10.1.0.4', transport: 'SpokeNVA', enabled: true, learnSiteRoutes: true, inbound: [], outbound: [] }],
+    siteLinks: [],
+  }
+}
+
+for (const language of ['en', 'ja']) for (const configured of [false, true]) {
+  test(`vwan ${language}: spoke disclosure preserves ${configured ? 'configured settings' : 'defaults'} and collapsed drafts`, async ({ page }) => {
+    const text = (en: string, ja: string) => language === 'ja' ? ja : en
+    await page.setViewportSize({ width: language === 'ja' ? 390 : 1440, height: 1000 })
+    await page.addInitScript(({ language, topology }) => {
+      localStorage.setItem('vwan-visual-topology:language:v1', language)
+      localStorage.setItem('aznet-theme', language === 'ja' ? 'dark' : 'light')
+      localStorage.setItem('aznet-ui-preview:v1', 'true')
+      localStorage.setItem('vwan-visual-topology:v1', JSON.stringify(topology))
+    }, { language, topology: disclosureTopology(configured) })
+    await page.goto('/?mode=vwan')
+    const node = page.locator('[data-node-id="app"]')
+    await node.focus()
+    await page.keyboard.press('Shift+F10')
+    await page.getByRole('menuitem', { name: text('Edit configuration', '構成を編集'), exact: true }).click()
+    const editor = page.locator('.object-editor')
+    const sections = editor.locator('.presentation-inspector-section')
+    const labels = sections.nth(0), routing = sections.nth(1)
+    const before = await page.evaluate(() => localStorage.getItem('vwan-visual-topology:v1'))
+    await expect(sections).toHaveCount(3)
+    await expect(editor.getByRole('textbox', { name: text('Name', '名前'), exact: true })).toBeVisible()
+    await expect(editor.locator('[name="hub"]')).toBeVisible()
+    await expect(editor.locator('[name="region"]')).toBeVisible()
+    await expect(editor.locator('[name="prefixes"]')).toBeVisible()
+    await expect(sections.locator(':scope > summary')).toContainText(configured
+      ? ['Existing label', '12076:20001', '1']
+      : [text('Optional diagram labels', '省略可能な図のラベル'), text('No optional routing settings', '省略可能なルーティング設定はありません'), '0'])
+    if (configured) {
+      await expect(editor.locator('.presentation-inspector-section[open]')).toHaveCount(3)
+      await expect(editor.locator('[name="propagateDefaultRoute"]')).toBeChecked()
+      await expect(editor.locator('[name="nvaSpokeIds"]')).toBeChecked()
+    } else {
+      await expect(editor.locator('.presentation-inspector-section[open]')).toHaveCount(0)
+      await labels.locator(':scope > summary').click()
+      await routing.locator(':scope > summary').focus()
+      await page.keyboard.press('Enter')
+    }
+    await editor.locator('[name="label"]').fill('Draft label')
+    const community = editor.getByRole('textbox', { name: text('VNet BGP community', 'VNet BGP コミュニティ'), exact: true })
+    await community.fill('invalid')
+    await routing.locator(':scope > summary').click()
+    await expect(routing.locator(':scope > summary')).toContainText(text('Check configuration input.', '構成の入力内容を確認してください。'))
+    await expect(editor.getByText(text('Virtual WAN stores VNet communities but does not propagate them.', 'Virtual WAN は VNet コミュニティを保存しますが、伝達はしません。'), { exact: true })).toBeVisible()
+    await routing.locator(':scope > summary').click()
+    await community.fill('12076:281')
+    for (const section of await sections.all()) {
+      if (await section.getAttribute('open') !== null) await section.locator(':scope > summary').click()
+    }
+    const compactCount = await editor.locator('input:visible, select:visible, button:visible').count()
+    await page.getByTestId('ui-preview-toggle').dispatchEvent('click')
+    await expect(community).toBeVisible()
+    await expect(community).toHaveValue('12076:281')
+    await expect(editor.locator('[name="label"]')).toHaveValue('Draft label')
+    expect(await editor.locator('input:visible, select:visible, button:visible').count()).toBeGreaterThan(compactCount)
+    await page.getByTestId('ui-preview-toggle').dispatchEvent('click')
+    await expect(community).not.toBeVisible()
+    expect(await page.evaluate(() => localStorage.getItem('vwan-visual-topology:v1'))).toBe(before)
+    expect((await new AxeBuilder({ page }).include('.object-editor').analyze()).violations).toEqual([])
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await editor.getByRole('button', { name: text('Save changes', '変更を保存'), exact: true }).click()
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('vwan-visual-topology:v1')!) as Topology)
+    expect(saved.spokes[0]).toMatchObject({ label: 'Draft label', prefixes: ['10.0.0.0/16'], hubId: 'hub',
+      bgpCommunities: { virtualNetworkCommunity: '12076:281', ...(configured ? { regionalCommunity: '12076:50004' } : {}) } })
+    expect(saved.spokes[0].propagateDefaultRoute).toBe(configured ? true : undefined)
+    expect(saved.spokes[0].nvaSpokeIds).toEqual(configured ? ['nva'] : undefined)
+    expect(saved.connections).toEqual(JSON.parse(before!).connections)
+  })
+}
+
+for (const language of ['en', 'ja']) {
+  test(`vwan ${language}: hub disclosure preserves routing intent and keeps model warnings visible`, async ({ page }) => {
+    const configured = language === 'ja'
+    const topology = disclosureTopology(false)
+    if (configured) {
+      topology.hubs[0].routingIntent = { private: true, internet: true, privatePrefixes: ['100.64.0.0/10'] }
+      topology.hubs[0].routeTables = [{ id: 'custom', name: 'Custom table', labels: [], staticRoutes: [] }]
+    }
+    await page.addInitScript(({ language, topology }) => {
+      localStorage.setItem('vwan-visual-topology:language:v1', language)
+      localStorage.setItem('aznet-ui-preview:v1', 'true')
+      localStorage.setItem('vwan-visual-topology:v1', JSON.stringify(topology))
+    }, { language, topology })
+    await page.goto('/?mode=vwan')
+    await page.getByLabel(language === 'ja' ? 'ハブ Hub を選択' : 'Select hub Hub', { exact: true }).focus()
+    await page.keyboard.press('Shift+F10')
+    await page.getByRole('menuitem', { name: language === 'ja' ? '構成を編集' : 'Edit configuration', exact: true }).click()
+    const editor = page.locator('.object-editor')
+    const intent = editor.locator('.presentation-inspector-section').nth(1)
+    const before = await page.evaluate(() => localStorage.getItem('vwan-visual-topology:v1'))
+    if (configured) {
+      await expect(intent).toHaveAttribute('open')
+      await expect(editor.locator('[name="privateIntent"]')).toBeChecked()
+      await expect(editor.locator('[name="internetIntent"]')).toBeChecked()
+      await expect(editor.locator('[name="privatePrefixes"]')).toHaveValue('100.64.0.0/10')
+      await intent.locator(':scope > summary').click()
+      await expect(editor.getByRole('alert')).toBeVisible()
+    } else {
+      await expect(intent).not.toHaveAttribute('open')
+      await intent.locator(':scope > summary').click()
+      await editor.locator('[name="privatePrefixes"]').fill('100.64.0.0/10')
+      await intent.locator(':scope > summary').click()
+      await editor.getByRole('button', { name: 'Save changes', exact: true }).click()
+      await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('vwan-visual-topology:v1')!).hubs[0].routingIntent))
+        .toEqual({ private: false, internet: false, privatePrefixes: ['100.64.0.0/10'] })
+    }
+    if (configured) {
+      await expect(editor.getByText(/Azure は以前の設定を復元しません/)).toBeVisible()
+      expect(await page.evaluate(() => localStorage.getItem('vwan-visual-topology:v1'))).toBe(before)
+    }
+  })
+}
 
 async function openVnetConfiguration(page: Page, mode: string, topology: AzNetTopology, section: 'vnet' | 'subnet' | false = 'vnet') {
   await page.goto(`/?mode=${mode}`)
@@ -339,7 +747,7 @@ for (const mode of ['hub-spoke', 'full']) {
       await peerings.locator(':scope > summary').click()
       await expect(enabled).not.toBeChecked()
       await openWorkspaceActions(page)
-      await page.getByRole('button', { name: /Undo/ }).click()
+      await page.getByRole('button', { name: /Undo|元に戻す/ }).click()
       await expect.poll(() => page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(before)
       expect((await new AxeBuilder({ page }).include('.presentation-inspector-section').analyze()).violations).toEqual([])
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
@@ -399,13 +807,13 @@ for (const mode of ['hub-spoke', 'full']) {
       await draft.press('Tab')
       await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.vnets[0].summarizedGatewayPrefixes)).toEqual(['10.0.0.0/8'])
       await openWorkspaceActions(page)
-      await page.getByRole('button', { name: /Undo/ }).click()
+      await page.getByRole('button', { name: /Undo|元に戻す/ }).click()
       await expect.poll(() => page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(before)
       await devices.locator('summary').focus()
       await page.keyboard.press('Enter')
       await card.getByTestId('aznet-add-fw-hub').click()
       await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.vnets[0].appliances.length)).toBe(1)
-      await page.getByRole('button', { name: /Undo/ }).click()
+      await page.getByRole('button', { name: /Undo|元に戻す/ }).click()
       await expect.poll(() => page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(before)
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     })
@@ -467,10 +875,10 @@ for (const mode of ['hub-spoke', 'full']) for (const language of ['en', 'ja']) {
         await expect(row.getByTestId('aznet-subnet-rt-select-app')).toHaveValue('existing')
         await expect(row.getByRole('status')).toContainText(language === 'ja' ? '評価されていません' : 'Internet access is not assessed')
         await openWorkspaceActions(page)
-        await page.getByTestId('ui-preview-toggle').click()
+        await togglePresentation(page)
         await expect(row.getByTestId('aznet-subnet-outbound-app')).toBeVisible()
         await expect(row.getByTestId('aznet-subnet-pe-policy-app')).toHaveValue('Enabled')
-        await page.getByTestId('ui-preview-toggle').click()
+        await togglePresentation(page)
       } else {
         await expect(section).not.toHaveAttribute('open')
         await expect(section.locator('summary')).toContainText(language === 'ja' ? '未指定' : 'Not specified')
@@ -488,17 +896,17 @@ for (const mode of ['hub-spoke', 'full']) for (const language of ['en', 'ja']) {
         await prefix.press('Tab')
         await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.vnets[0].subnets[0].prefix)).toBe('10.0.2.0/24')
         await openWorkspaceActions(page)
-        await page.getByRole('button', { name: /Undo/ }).click()
+        await page.getByRole('button', { name: /Undo|元に戻す/ }).click()
         await expect.poll(() => page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(before)
         await section.locator('summary').focus()
         await page.keyboard.press('Enter')
         await row.getByTestId('aznet-subnet-pe-policy-app').selectOption('RouteTableEnabled')
         await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.vnets[0].subnets[0].privateEndpointNetworkPolicies)).toBe('RouteTableEnabled')
-        await page.getByRole('button', { name: /Undo/ }).click()
+        await page.getByRole('button', { name: /Undo|元に戻す/ }).click()
         await row.getByTestId('aznet-subnet-add-pe-app').click()
         await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.vnets[0].subnets[0].privateEndpoints.length)).toBe(1)
         expect((await new AxeBuilder({ page }).include('[data-testid="aznet-subnet-row-app"]').analyze()).violations).toEqual([])
-        await page.getByRole('button', { name: /Undo/ }).click()
+        await page.getByRole('button', { name: /Undo|元に戻す/ }).click()
       }
       await expect.poll(() => page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(before)
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
@@ -515,7 +923,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
       const status = page.getByTestId('learning-status')
       await expect(page.getByTestId('account-belt-status')).toContainText('Not signed in')
       await expect(page.getByTestId('account-belt-status')).toContainText('Sign-in unavailable')
-      await expect(status).toContainText('White belt')
+      await expect(status).toHaveAccessibleName(/White belt/)
       await expect(status).toHaveAttribute('aria-description', /Highest belt across tracks: White belt.*Tracks at this belt: 1/)
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
       const bounds = (await page.locator('.workspace-account-status').boundingBox())!
@@ -562,7 +970,7 @@ for (const mode of ['vwan', 'full'] as const) {
     const originalActions = await menu.getByRole('menuitem').allTextContents()
     await page.keyboard.press('Escape')
     const toggle = page.getByTestId('ui-preview-toggle')
-    await toggle.click()
+    await togglePresentation(page)
     await expect(toggle).toHaveAttribute('aria-pressed', 'true')
     expect(await node.getAttribute('aria-pressed')).toBe(selected)
     expect(await page.getByRole('button', { name: /Undo/ }).isEnabled()).toBe(history)
@@ -590,9 +998,9 @@ for (const mode of ['vwan', 'full'] as const) {
     await search.fill(mode === 'vwan' ? 'Edit configuration' : 'Configure VNet & Elements')
     await tools.getByRole('button', { name: mode === 'vwan' ? 'Edit configuration' : 'Configure VNet & Elements', exact: true }).click()
     await expect(page.getByRole('dialog')).toBeVisible()
-    await toggle.click()
+    await togglePresentation(page)
     await expect(page.getByRole('dialog')).toBeVisible()
-    await toggle.click()
+    await togglePresentation(page)
     await expect(page.getByRole('dialog')).toBeVisible()
     await page.getByRole('dialog').getByRole('button', { name: /Close/ }).first().click()
     await page.keyboard.press('Escape')
@@ -605,12 +1013,12 @@ for (const mode of ['vwan', 'full'] as const) {
     await expect(file.locator('summary')).toBeFocused()
     expect(await page.evaluate((key) => localStorage.getItem(key), key)).toBe(original)
     if (mode === 'full') {
-      const checks = page.locator('.presentation-group').filter({ has: page.locator('summary', { hasText: /^Routing checks$/ }) })
+      const checks = page.locator('.presentation-group').filter({ has: page.locator('summary', { hasText: /^Checks$/ }) })
       await checks.locator('summary').click()
       await expect(checks.getByRole('button', { name: /Advanced checks/ })).toBeVisible()
       await page.keyboard.press('Escape')
     } else await expect(page.getByRole('button', { name: 'Open model notes and warnings' })).toBeVisible()
-    await toggle.click()
+    await togglePresentation(page)
     await expect(toggle).toHaveAttribute('aria-pressed', 'false')
     expect(await node.getAttribute('aria-pressed')).toBe(selected)
     expect(await page.evaluate((key) => localStorage.getItem(key), key)).toBe(original)
@@ -618,7 +1026,7 @@ for (const mode of ['vwan', 'full'] as const) {
     await node.press('Alt+ArrowRight')
     await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), key)).not.toBe(original)
     const moved = await page.evaluate((key) => localStorage.getItem(key), key)
-    await toggle.click()
+    await togglePresentation(page)
     await page.getByRole('button', { name: /Undo/ }).click()
     await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), key)).toBe(original)
     await page.getByRole('button', { name: /Redo/ }).click()
@@ -687,10 +1095,10 @@ test('Japanese preview and unavailable preference storage remain usable in-sessi
   await page.goto('/?mode=full')
   const toggle = page.getByTestId('ui-preview-toggle')
   await expect(toggle).toHaveText('従来の UI を使用')
-  await toggle.click()
+  await togglePresentation(page)
   await expect(toggle).toHaveAttribute('aria-pressed', 'false')
   await expect(toggle).toHaveText('新しい UI を使用')
-  await toggle.click()
+  await togglePresentation(page)
   await expect(toggle).toHaveAttribute('aria-pressed', 'true')
   await expect(page.locator('.presentation-group > summary').filter({ hasText: 'ファイル' })).toBeVisible()
 })
@@ -717,13 +1125,16 @@ test('default UI can switch to legacy with keyboard and persist across reload', 
   await openWorkspaceActions(page)
   const toggle = page.getByTestId('ui-preview-toggle')
   await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  await page.locator('.presentation-group:has([data-language-selector]) > summary').click()
   await toggle.focus()
   await page.keyboard.press('Enter')
   await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  await expect(toggle).toBeFocused()
   await page.reload()
   await expect(toggle).toHaveAttribute('aria-pressed', 'false')
-  await toggle.click()
+  await togglePresentation(page)
   await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.workspace-header-toggle')).toBeFocused()
   await page.reload()
   await openWorkspaceActions(page)
   await expect(toggle).toHaveAttribute('aria-pressed', 'true')
@@ -743,7 +1154,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
         has: page.locator('summary', { hasText: language === 'ja' ? /^設定$/ : /^Settings$/ }),
       })
       const help = page.locator('.presentation-group').filter({
-        has: page.locator('summary', { hasText: language === 'ja' ? /^ヘルプとフィードバック$/ : /^Help & feedback$/ }),
+        has: page.locator('summary', { hasText: language === 'ja' ? /^ヘルプ$/ : /^Help$/ }),
       })
       const key = mode === 'vwan' ? 'vwan-visual-topology:v1' : 'aznet-visual-topology:v1'
       await expect.poll(() => page.evaluate(key => {
@@ -789,7 +1200,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
       await expect(page.getByRole('dialog')).toBeVisible()
       await page.keyboard.press('Escape')
       expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe(before)
-      await page.getByTestId('ui-preview-toggle').click()
+      await togglePresentation(page)
       await expect(page.getByTestId('app-version')).toHaveText(`AzNetSim ${version}`)
       await expect(page.getByRole('combobox', { name: language === 'ja' ? 'キャンバスのスタイル' : 'Canvas style', exact: true })).toHaveValue('dots')
       await expect(page.getByRole('combobox', { name: language === 'ja' ? '接続線のスタイル' : 'Connection style', exact: true })).toHaveValue('straight')
@@ -802,7 +1213,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
       await page.goto(`/?mode=${mode}&sample=${sample}`)
       await openWorkspaceActions(page)
       const checks = page.locator('.presentation-group').filter({
-        has: page.locator('summary', { hasText: language === 'ja' ? /^ルーティングの確認$/ : /^Routing checks$/ }),
+        has: page.locator('summary', { hasText: language === 'ja' ? /^確認$/ : /^Checks$/ }),
       })
       const summary = checks.locator('summary')
       await summary.focus()

@@ -29,6 +29,22 @@ async function loadTopology(page: Page, topology: AzNetTopology, mode = 'hub-spo
   await page.goto(`/?mode=${mode}`)
 }
 
+test('loads Azure capture tools only on request without changing the open design', async ({ page }) => {
+  const requests: string[] = []
+  page.on('request', request => requests.push(request.url()))
+  await page.goto('/?mode=full')
+  await expect(page.getByTestId('aznet-app')).toBeVisible()
+  await page.waitForLoadState('networkidle')
+  expect(requests.some(url => url.includes('AzurePanel'))).toBe(false)
+  const saved = await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))
+  await page.getByTestId('workspace-azure-button').click()
+  await expect(page.getByTestId('aznet-azure-capture-card')).toBeVisible()
+  expect(requests.some(url => url.includes('AzurePanel'))).toBe(true)
+  await expect(page.getByRole('link', { name: '⬇ Download Collector Script (.ps1)', exact: true })).toHaveAttribute('download', 'collect-azure-network.ps1')
+  await expect(page.getByRole('button', { name: '🔍 Compare Capture Against Current Topology', exact: true })).toBeVisible()
+  expect(await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(saved)
+})
+
 test('shows routing-intent policy routes, default precedence and withdrawal in the spoke inspector', async ({ page }) => {
   const topology = createEmptyAzNetTopology()
   topology.vwanHubs = [{ id: 'wan', name: 'Secured WAN', region: 'westeurope', preference: 'ExpressRoute',
@@ -60,6 +76,34 @@ test('shows routing-intent policy routes, default precedence and withdrawal in t
 })
 
 for (const mode of ['hub-spoke', 'full']) {
+  for (const profile of [{ preview: true, language: 'en' }, { preview: false, language: 'en' }, { preview: true, language: 'ja' }]) {
+    test(`uses neutral VNet canvas creation wording in ${mode} (${profile.preview}, ${profile.language})`, async ({ page }) => {
+      await page.addInitScript(({ preview, language }) => {
+        localStorage.setItem('aznet-ui-preview:v1', String(preview))
+        localStorage.setItem('vwan-visual-topology:language:v1', language)
+        localStorage.setItem('aznet-workspace-tools:v1', 'closed')
+      }, profile)
+      await loadTopology(page, createEmptyAzNetTopology(), mode)
+      const canvas = page.getByTestId('aznet-diagram-svg')
+      const bounds = await canvas.boundingBox()
+      if (!bounds) throw new Error('The topology canvas is not visible.')
+      const point = { x: Math.round(bounds.x + 400), y: Math.round(bounds.y + 80) }
+      const expected = await canvas.evaluate((svg: SVGSVGElement, point) => ({
+        x: Math.round(svg.viewBox.baseVal.x + (point.x - svg.getBoundingClientRect().left) * svg.viewBox.baseVal.width / svg.getBoundingClientRect().width),
+        y: Math.round(svg.viewBox.baseVal.y + (point.y - svg.getBoundingClientRect().top) * svg.viewBox.baseVal.height / svg.getBoundingClientRect().height),
+      }), point)
+      await page.mouse.click(point.x, point.y, { button: 'right' })
+      await expect(page.getByRole('menuitem', { name: 'Add Spoke VNet here', exact: true })).toHaveCount(0)
+      await page.getByRole('menuitem', { name: profile.language === 'ja' ? 'ここに VNet を追加' : 'Add VNet here', exact: true }).click()
+      await expect(page.getByTestId('aznet-vnet-vnet-custom-1')).toBeVisible()
+      const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology)
+      expect(saved.vnets).toHaveLength(1)
+      expect(saved.vnets[0]).toMatchObject({ ...expected, role: 'spoke', prefixes: ['10.51.0.0/16'],
+        subnets: [{ prefix: '10.51.1.0/24' }], gateways: [], appliances: [] })
+      expect(saved.vwanHubs).toEqual([])
+    })
+  }
+
   test(`separates Firewall and NVA creation, subnet selection, HA ownership and history in ${mode}`, async ({ page }) => {
     const topology = structuredClone(AZURE_NET_SAMPLES.find((sample) => sample.id === 'hub-spoke-firewall-udr')!.topology)
     topology.vnets[0].appliances[0].enableIpForwarding = false
@@ -133,6 +177,7 @@ for (const mode of ['hub-spoke', 'full']) {
     const subnet = page.getByTestId('aznet-subnet-prefix-sub-hub-fw')
     await prefixes.fill('10.30.0.0/24')
     await expect(prefixes).toHaveAttribute('aria-invalid', 'true')
+    await prefixes.blur()
     await expect(subnet).toHaveAttribute('aria-invalid', 'true')
     const errorColor = await prefixes.evaluate((element) => getComputedStyle(element).color)
     await expect(page.getByTestId('aznet-vnet-vnet-hub-weu').locator('.aznet-vnet-prefix')).toHaveCSS('fill', errorColor)
@@ -470,8 +515,9 @@ test.describe('AzNet bounded workspace and durable gestures', () => {
       }
     })
     await page.getByTestId('aznet-add-vnet-btn').click()
-    await expect(page.getByTestId('aznet-save-error')).toContainText('Save As')
-    await expect(page.getByTestId('document-local-state')).toHaveText('Local save not confirmed')
+    await expect(page.getByTestId('aznet-save-error')).toHaveCount(0)
+    await expect(page.getByTestId('document-local-state')).toHaveText('Not saved')
+    await expect(page.getByTestId('document-save-state')).toHaveAttribute('title', /Profile recovery unavailable/)
     expect(await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(retained)
     const node = page.getByTestId('aznet-vnet-vnet-hub-weu')
     const input = page.locator('input[type=file]').first()
@@ -619,7 +665,7 @@ test.describe('AzNet bounded workspace and durable gestures', () => {
     }
     await expect.poll(async () => (await counts(page)).simulation).toBeGreaterThan(beforeDissociation.simulation)
     const beforeRegion = await counts(page)
-    await page.getByTestId('aznet-vnet-region-vnet-spoke-data').fill('eastus')
+    await page.getByTestId('aznet-vnet-region-vnet-spoke-data').selectOption('East US')
     await expect.poll(async () => (await counts(page)).simulation).toBeGreaterThan(beforeRegion.simulation)
     await expect.poll(async () => (await counts(page)).connectivity).toBeGreaterThan(beforeRegion.connectivity)
   })
@@ -648,7 +694,7 @@ test.describe('AzNet bounded workspace and durable gestures', () => {
         if (!localStorage.getItem('aznet-visual-topology:v1')) localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ topology: value }))
       }, topology)
       await page.goto(`/?mode=${mode}`)
-      await page.getByRole('button', { name: 'Workspace controls', exact: true }).click()
+      await page.getByTitle('Workspace controls', { exact: true }).click()
       await page.getByTestId('aznet-check-routing-btn').click()
       await expect(page.getByTestId('aznet-routing-check-status')).toBeVisible({ timeout: 30_000 })
       const node = page.getByTestId('aznet-vnet-bench-vnet-0')
@@ -940,7 +986,7 @@ test.describe('AzNetSim native workspace compatibility', () => {
     // Switch to vWAN-Only mode and set a custom diagram label on Europe hub
     await page.getByRole('button', { name: 'Close Configure selected object', exact: true }).click()
     await page.getByTestId('workspace-library-open').click()
-    await page.getByRole('button', { name: 'Open saved design: Global branch network', exact: true }).click()
+    await page.getByRole('button', { name: 'Open saved topology: Global branch network', exact: true }).click()
     await page.getByLabel('Select hub Europe hub', { exact: true }).focus()
     await page.keyboard.press('Shift+F10')
     await page.getByRole('menu').getByRole('menuitem', { name: 'Edit configuration', exact: true }).click()
@@ -959,7 +1005,7 @@ test.describe('AzNetSim native workspace compatibility', () => {
 
     await expect(page.getByTestId('aznet-app')).toBeVisible()
     await page.getByTestId('workspace-library-open').click()
-    await expect(page.getByRole('dialog', { name: 'Workspace', exact: true })).toContainText('Open designs in separate tabs')
+    await expect(page.getByRole('dialog', { name: 'Workspace', exact: true })).toContainText('Open topologies in separate tabs')
     await page.getByRole('dialog', { name: 'Workspace', exact: true }).getByRole('button', { name: 'Close', exact: true }).click()
 
     await expect(page.getByTestId('aznet-subnet-sub-app-web')).not.toContainText('GWroutes:OFF')
@@ -1030,7 +1076,7 @@ test.describe('AzNetSim native workspace compatibility', () => {
     await openNodeMenu(page, 'aznet-vnet-vnet-custom-1')
     await page.getByRole('menuitem', { name: 'Configure VNet & Elements', exact: true }).click()
     await expect(page.getByTestId('aznet-editor-scope-banner')).toContainText('Spoke-VNet-1')
-    await page.getByTestId('aznet-vnet-region-vnet-custom-1').fill('Sweden Central')
+    await page.getByTestId('aznet-vnet-region-vnet-custom-1').selectOption('Sweden Central')
     await expect(page.getByTestId('aznet-vnet-vnet-custom-1')).toContainText('Sweden Central')
 
     // #49: Subnet CRUD (create, rename, delete)
@@ -1045,7 +1091,7 @@ test.describe('AzNetSim native workspace compatibility', () => {
 
   test('opens movable inspectors only on request, preserves edits when closed, and uses the full canvas', async ({ page }) => {
     await page.goto('/?mode=hub-spoke&sample=hub-spoke-firewall-udr')
-    await page.getByRole('button', { name: 'Workspace controls', exact: true }).click()
+    await page.getByTitle('Workspace controls', { exact: true }).click()
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await page.getByTestId('aznet-subnet-sub-app-web').click()
     await expect(page.getByRole('dialog')).toHaveCount(0)
@@ -1165,6 +1211,52 @@ test.describe('AzNetSim native workspace compatibility', () => {
 })
 
 for (const mode of ['hub-spoke', 'full']) {
+  test(`blocks remote gateways while local gateway resources remain and diagnoses imported conflicts in ${mode}`, async ({ page }) => {
+    const topology = createEmptyAzNetTopology()
+    topology.vnets = [
+      { id: 'local', name: 'Local VNet', role: 'hub', region: 'westeurope', prefixes: ['10.90.0.0/16'],
+        subnets: [{ id: 'local-gw', name: 'GatewaySubnet', prefix: '10.90.255.0/27' }],
+        gateways: [{ id: 'local-er', name: 'Disabled local ER', kind: 'ExpressRoute', asn: 65515, enabled: false, bgpEnabled: true }], appliances: [] },
+      { id: 'remote', name: 'Remote VNet', role: 'hub', region: 'westeurope', prefixes: ['10.91.0.0/16'],
+        subnets: [{ id: 'remote-gw', name: 'GatewaySubnet', prefix: '10.91.255.0/27' }],
+        gateways: [{ id: 'remote-vpn', name: 'Remote VPN', kind: 'Vpn', asn: 65515, enabled: true, bgpEnabled: true }], appliances: [] },
+    ]
+    const flags = { allowVirtualNetworkAccess: true, allowForwardedTraffic: true, allowGatewayTransit: true, useRemoteGateways: false }
+    topology.vnetPeerings = [{ id: 'gateway-peer', name: 'Gateway peering', vnetAId: 'local', vnetBId: 'remote', enabled: true,
+      aToB: { ...flags }, bToA: { ...flags } }]
+    await loadTopology(page, topology, mode)
+    await page.getByTestId('aznet-peering-pill-gateway-peer').hover({ force: true })
+    const popover = page.getByTestId('aznet-peering-hover-card')
+    await expect(popover).toBeVisible()
+    await expect(popover.getByLabel('Use Remote GW', { exact: true })).toHaveCount(2)
+    for (const checkbox of await popover.getByLabel('Use Remote GW', { exact: true }).all()) {
+      await expect(checkbox).toBeDisabled()
+    }
+    await popover.getByRole('button', { name: /^Configure Peering/ }).click()
+    const editor = page.getByTestId('aznet-peering-card-gateway-peer')
+    await expect(editor.getByLabel('Use Remote Gateways', { exact: true })).toHaveCount(2)
+    for (const checkbox of await editor.getByLabel('Use Remote Gateways', { exact: true }).all()) await expect(checkbox).toBeDisabled()
+
+    topology.vnetPeerings[0].aToB.useRemoteGateways = true
+    topology.vnetPeerings[0].bToA.useRemoteGateways = true
+    await loadTopology(page, topology, mode)
+    await page.getByTestId('aznet-peering-pill-gateway-peer').hover({ force: true })
+    await popover.getByRole('button', { name: /^Configure Peering/ }).click()
+    await page.getByTestId('aznet-tab-diagnostics').click()
+    await expect(page.getByText(/has its own Virtual Network Gateway and cannot use remote gateways/)).toHaveCount(2)
+    await page.getByTestId('aznet-tab-editor').click()
+    for (const checkbox of await editor.getByLabel('Use Remote Gateways', { exact: true }).all()) {
+      await expect(checkbox).toBeChecked()
+      await checkbox.uncheck()
+    }
+    await page.getByTestId('aznet-tab-diagnostics').click()
+    await expect(page.getByText(/has its own Virtual Network Gateway and cannot use remote gateways/)).toHaveCount(0)
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology)
+    expect(saved.vnetPeerings[0].aToB.useRemoteGateways).toBe(false)
+    expect(saved.vnetPeerings[0].bToA.useRemoteGateways).toBe(false)
+    expect(saved.vnets[0].gateways[0].enabled).toBe(false)
+  })
+
   test(`keeps protected peering routes active and BGP conflicts invalid in effective-route and LPM views in ${mode}`, async ({ page }) => {
     const topology = createEmptyAzNetTopology()
     topology.vnets = [

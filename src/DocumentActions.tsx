@@ -1,8 +1,10 @@
 import { Component, lazy, Suspense, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { useLanguage } from './i18n'
-import { useWorkspaceSession } from './workspace-context'
+import { t, useLanguage } from './i18n'
+import { documentSaveLabel, useDocumentSaveState, useWorkspaceSession } from './workspace-context'
 import { DocumentSaveStatus } from './cloud/DocumentSaveStatus'
+import { cloudDocumentStatusMessage } from './cloud/document-state'
+import { useCloudSession } from './cloud/useCloudSession'
 import './document-actions.css'
 
 const CloudPanel = lazy(() => import('./cloud/CloudPanel').then(module => ({ default: module.CloudPanel })))
@@ -35,21 +37,24 @@ export class DocumentDialogBoundary extends Component<{
 
 export function DocumentArtifactStatus() {
   const commands = useWorkspaceSession()?.artifactCommands, language = useLanguage()
+  const cloud = useCloudSession()
+  const saveState = useDocumentSaveState()
   const text = (en: string, ja: string) => language === 'ja' ? ja : en
   const state = useSyncExternalStore(commands?.subscribe ?? noSubscribe, commands?.getSnapshot ?? noSnapshot)
   if (!state) return null
-  const label = state.operation === 'saving' ? text('Saving…', '保存中…')
+  const detailLabel = state.operation === 'saving' ? text('Saving…', '保存中…')
     : state.operation === 'failed' ? text('Save failed', '保存に失敗')
       : state.revision === 'matches' ? text('Saved', '保存済み') : text('Unsaved changes', '未保存の変更')
   const destination = state.destination?.kind === 'file' ? state.destination.location : state.destination?.name
+  const label = t(documentSaveLabel(saveState, state))
+  const cloudStatus = cloud?.configured && saveState ? t(cloudDocumentStatusMessage(saveState, cloud.account?.id)) : undefined
+  const tooltip = `${detailLabel}${destination ? ` · ${destination}` : ''}${state.notice?.kind === 'downloaded' ? ` · ${text('Download unconfirmed', 'ダウンロード未確認')}` : ''}${state.error ? ` · ${state.error}` : ''}${saveState?.local === 'unavailable' ? ` · ${t('Profile recovery unavailable. Confirmed file and cloud saves are unaffected.')}` : ''}${cloudStatus ? ` · ${cloudStatus}` : ''}`
   return <details className="presentation-group document-artifact-details">
-    <summary title={destination} aria-label={`${text('Document save status', 'ドキュメントの保存状態')}: ${label}${state.destination ? ` · ${state.destination.name}` : ''}`}>
-      <span className="document-artifact-status" aria-live="polite">{label}
-      {state.destination && ` · ${state.destination.name}`}
-      {state.notice?.kind === 'downloaded' && ` · ${text('Download unconfirmed', 'ダウンロード未確認')}`}</span></summary>
+    <summary title={tooltip} aria-label={`${text('Document save status', 'ドキュメントの保存状態')}: ${label}`} aria-description={cloudStatus}>
+      <span className="document-artifact-status" aria-live="polite">{label}</span></summary>
     <div className="presentation-group-content">
       <DocumentSaveStatus detail />
-      <p>{label}{state.destination
+      <p>{detailLabel}{state.destination
         && ` · ${state.destination.kind === 'cloud' ? text('Cloud', 'クラウド') : text('File', 'ファイル')}: ${destination}`}</p>
       <p>{text('Profile recovery is separate from an explicitly saved file or cloud artifact.',
         'プロファイルの復元用コピーと、ファイルやクラウドへの明示的な保存は異なります。')}</p>
@@ -59,6 +64,33 @@ export function DocumentArtifactStatus() {
       {state.error && <p role="alert">{state.error}</p>}
     </div>
   </details>
+}
+
+export function DocumentRecoveryNotice({ blocked }: { blocked: boolean }) {
+  const session = useWorkspaceSession(), language = useLanguage(), cloud = useCloudSession()
+  const text = (en: string, ja: string) => language === 'ja' ? ja : en
+  const commands = session?.artifactCommands
+  const state = useSyncExternalStore(commands?.subscribe ?? noSubscribe, commands?.getSnapshot ?? noSnapshot)
+  const [target, setTarget] = useState<'file' | 'cloud'>()
+  return <section className="document-recovery-notice" aria-label={text('Workspace recovery', 'ワークスペースの復元')} data-testid="workspace-recovery-notice">
+    <p role="status">{blocked
+      ? text('Another window owns profile storage. Changes in this window are temporary.',
+        '別のウィンドウがプロファイルを使用中です。このウィンドウでの変更は一時的です。')
+      : text('Profile recovery is unavailable. Changes in this window are temporary.',
+        'プロファイルの復元用コピーを利用できません。このウィンドウでの変更は一時的です。')}
+      {' '}{text('Save each changed tab before closing. Confirmed file and cloud saves are unaffected.',
+        '閉じる前に変更した各タブを保存してください。確認済みのファイルとクラウドの保存には影響しません。')}</p>
+    <div>
+      <button type="button" disabled={!commands || state?.operation === 'saving'} onClick={() => setTarget('file')}>{text('Save a file', 'ファイルに保存')}</button>
+      <button type="button" disabled={!commands || state?.operation === 'saving' || !cloud?.configured}
+        title={!cloud?.configured ? text('Cloud saving is not configured in this environment.', 'この環境ではクラウド保存を利用できません。') : undefined}
+        onClick={() => setTarget('cloud')}>{text('Save to cloud', 'クラウドに保存')}</button>
+    </div>
+    {target && commands && <DocumentDialogBoundary onClose={() => setTarget(undefined)} language={language}>
+      <Suspense fallback={null}><DestinationDialog commands={commands} initialTarget={target}
+        name={session?.getEditorHistory?.()?.topology.name ?? 'Topology'} onClose={() => setTarget(undefined)} /></Suspense>
+    </DocumentDialogBoundary>}
+  </section>
 }
 
 export function DocumentActions() {

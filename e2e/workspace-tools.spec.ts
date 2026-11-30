@@ -9,6 +9,47 @@ for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
   const sample = mode === 'vwan' ? 'hub-routing-preferences' : 'hub-spoke-firewall-udr'
   const rootId = mode === 'vwan' ? 'vwan-app' : 'aznet-app'
 
+  test(`${mode}: collapsing compact header tools reclaims their canvas space`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 1000 })
+    await page.addInitScript(() => {
+      localStorage.setItem('aznet-ui-preview:v1', 'true')
+      localStorage.setItem('aznet-workspace-tools:v1', 'open')
+    })
+    await page.goto(`/?mode=${mode}&sample=${sample}`)
+    await expect(page.getByTestId(rootId)).toBeVisible()
+    const tools = page.getByRole('complementary', { name: 'Workspace controls', exact: true })
+    const canvas = page.locator(mode === 'vwan' ? '.canvas-stage' : '.aznet-canvas-shell')
+    const bounds = () => canvas.evaluate(element => {
+      const { x, width } = element.getBoundingClientRect()
+      return { x, width }
+    })
+    await expect(tools).toBeVisible()
+    await expect.poll(bounds).toEqual({ x: 280, width: 1160 })
+    const original = await page.evaluate(key => localStorage.getItem(key), key)
+    const actions = page.getByRole('button', { name: 'Workspace actions', exact: true })
+    for (const width of [1250, 1024, 901]) {
+      await page.setViewportSize({ width, height: 1000 })
+      await expect(tools).toBeHidden()
+      await expect.poll(bounds).toEqual({ x: 0, width })
+      await actions.click()
+      await expect(tools).toBeVisible()
+      await expect.poll(bounds).toEqual({ x: 280, width: width - 280 })
+      await actions.click()
+      await expect(tools).toBeHidden()
+      await expect.poll(bounds).toEqual({ x: 0, width })
+    }
+    await page.setViewportSize({ width: 900, height: 1000 })
+    await expect(tools).toBeHidden()
+    await expect.poll(bounds).toEqual({ x: 0, width: 900 })
+    await page.setViewportSize({ width: 1440, height: 1000 })
+    await expect(tools).toBeVisible()
+    await expect.poll(bounds).toEqual({ x: 280, width: 1160 })
+    await page.getByTitle('Workspace controls', { exact: true }).click()
+    await expect(tools).toHaveCount(0)
+    await expect.poll(bounds).toEqual({ x: 0, width: 1440 })
+    expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe(original)
+  })
+
   test(`${mode}: searchable controls reserve space and collapse without changing saved design or coordinates`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 1000 })
     await page.goto(`/?mode=${mode}&sample=${sample}`)
@@ -16,7 +57,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
     await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), key)).not.toBeNull()
     const original = await page.evaluate((key) => localStorage.getItem(key), key)
     const tools = page.getByRole('complementary', { name: 'Workspace controls', exact: true })
-    const opener = page.getByRole('button', { name: 'Workspace controls', exact: true })
+    const opener = page.getByTitle('Workspace controls', { exact: true })
     await expect(tools).toBeVisible()
     const canvas = page.locator(mode === 'vwan' ? '.canvas-stage' : '.aznet-canvas-shell')
     const toolsBounds = (await tools.boundingBox())!
@@ -61,7 +102,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
     const original = await page.evaluate((key) => localStorage.getItem(key), key)
     const tools = page.getByRole('complementary', { name: 'Workspace controls', exact: true })
     await expect(tools).toHaveCount(0)
-    await page.getByRole('button', { name: 'Workspace controls', exact: true }).click()
+    await page.getByTitle('Workspace controls', { exact: true }).click()
     const search = tools.getByRole('searchbox', { name: 'Search workspace controls', exact: true })
     await expect(search).toBeFocused()
     const bounds = (await tools.boundingBox())!
@@ -72,7 +113,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
     await page.keyboard.press('Escape')
     await expect(tools).toHaveCount(0)
     expect(await page.evaluate((key) => localStorage.getItem(key), key)).toBe(original)
-    await page.getByRole('button', { name: 'Workspace controls', exact: true }).click()
+    await page.getByTitle('Workspace controls', { exact: true }).click()
     await search.fill('VNet')
     await tools.getByRole('button', { name: '+ VNet', exact: true }).click()
     await expect(tools).toHaveCount(0)
@@ -81,7 +122,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
       expect(await page.evaluate((key) => localStorage.getItem(key), key)).toBe(original)
     } else {
       await expect.poll(async () => JSON.parse((await page.evaluate((key) => localStorage.getItem(key), key))!).topology.vnets.length).toBe(1)
-      await expect(page.getByRole('button', { name: 'Workspace controls', exact: true })).toBeFocused()
+      await expect(page.getByTitle('Workspace controls', { exact: true })).toBeFocused()
     }
   })
 }
@@ -121,10 +162,14 @@ test('the wide palette leaves native desktop file and read-only collection contr
   await page.addInitScript(() => Object.defineProperty(window, 'desktopSimulator', { value: {} }))
   await page.goto('/?mode=full')
   await expect(page.getByTestId('aznet-app')).toBeVisible()
-  const native = page.getByRole('region', { name: 'Local desktop tools', exact: true })
-  await native.getByRole('button', { name: 'Load file', exact: true }).click({ trial: true })
-  await native.getByText('Read-only local Azure collection', { exact: true }).click()
-  await native.getByRole('button', { name: 'Read existing Azure session', exact: true }).click({ trial: true })
+  await expect(page.getByRole('region', { name: 'Local desktop tools', exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Load', exact: true }).click()
+  const load = page.getByRole('dialog', { name: 'Load topology', exact: true })
+  await load.getByRole('button', { name: 'Load file', exact: true }).click({ trial: true })
+  await load.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await page.getByTestId('workspace-azure-button').click()
+  await page.getByRole('region', { name: 'Read-only local Azure collection', exact: true })
+    .getByRole('button', { name: 'Read existing Azure session', exact: true }).click({ trial: true })
 })
 
 test('nested capability controls mount on demand and dispatch to the selected VNet', async ({ page }) => {
@@ -183,7 +228,7 @@ test.describe('VNet structure cloning', () => {
       const controlsName = ja ? 'ワークスペースの操作' : 'Workspace controls'
       const cloneAction = ja ? 'VNet を複製...' : 'Clone VNet...'
       const tools = page.getByRole('complementary', { name: controlsName, exact: true })
-      const opener = page.getByRole('button', { name: controlsName, exact: true })
+      const opener = page.getByTitle(controlsName, { exact: true })
       const node = mode === 'vwan' ? page.locator('[data-node-id="hub"]')
         : page.getByTestId('aznet-vnet-hub').getByRole('button', { name: /^VNet / })
       await node.focus()
@@ -246,9 +291,9 @@ test.describe('VNet structure cloning', () => {
           defaultOutboundAccess: false, privateEndpointNetworkPolicies: 'Enabled' })
       }
       expect({ ...after, [mode === 'vwan' ? 'spokes' : 'vnets']: vnets.slice(0, 1) }).toEqual(before)
-      await page.getByRole('button', { name: ja && mode === 'vwan' ? /元に戻す/ : /Undo/ }).click()
+      await page.getByRole('button', { name: ja ? /元に戻す/ : /Undo/ }).click()
       await expect.poll(read).toEqual(before)
-      await page.getByRole('button', { name: ja && mode === 'vwan' ? /やり直す/ : /Redo/ }).click()
+      await page.getByRole('button', { name: ja ? /やり直す/ : /Redo/ }).click()
       await expect.poll(read).toEqual(after)
       await page.reload()
       await expect(page.getByTestId(mode === 'vwan' ? 'vwan-app' : 'aznet-app')).toBeVisible()

@@ -1,13 +1,16 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
 import { useLanguage } from '../i18n'
 import { useDocumentSaveState, useWorkspaceSession } from '../workspace-context'
-import { parseCloudTopology, type CloudEntry } from './contracts'
-import { CloudHttpError } from './client'
+import { cloudLimits, parseCloudTopology, type CloudEntry } from './contracts'
+import { CloudHttpError, type CloudClient } from './client'
 import { useCloudSession } from './useCloudSession'
 import './cloud-panel.css'
 import { CloudSharing } from './CloudSharing'
 import { DocumentSaveStatus } from './DocumentSaveStatus'
 import { progressStatusLabel } from './progress-status'
+import { CloudLibraryButton, CloudLibraryIcon } from './CloudLibraryButton'
+import { CloudMetadataEditor } from './CloudMetadataEditor'
+const CloudLibraryBackup = lazy(() => import('./CloudLibraryBackup'))
 const noSubscribe = () => () => {}
 const noSnapshot = () => undefined
 
@@ -26,6 +29,11 @@ export function CloudPanel({ onClose, returnFocus }: { onClose: () => void; retu
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState('updated')
   const [sharing, setSharing] = useState<{ entry?: CloudEntry }>()
+  const [editing, setEditing] = useState<CloudEntry>()
+  const [backup, setBackup] = useState<CloudClient>()
+  const [listedApi, setListedApi] = useState<CloudClient>()
+  const [description, setDescription] = useState('')
+  const desktop = !!window.desktopSimulator
   const search = useRef<HTMLInputElement>(null)
   const refreshButton = useRef<HTMLButtonElement>(null)
   const restoreFocus = useRef(false)
@@ -58,7 +66,7 @@ export function CloudPanel({ onClose, returnFocus }: { onClose: () => void; retu
     const ticket = documentSave?.scope(cloud.account?.id)
     try {
       const entries = await api.listTopologies()
-      setEntries(entries); setListed(true); setListError('')
+      setEntries(entries); setListed(true); setListedApi(api); setListError('')
       documentSave?.listed(entries, ticket)
     }
     catch (error) { documentSave?.listUnavailable(ticket); setListed(false); setListError(failure(error)) }
@@ -69,7 +77,7 @@ export function CloudPanel({ onClose, returnFocus }: { onClose: () => void; retu
     let active = true
     const ticket = documentSave?.scope(cloud.account?.id)
     void api.listTopologies().then(values => {
-      if (active) { documentSave?.listed(values, ticket); setEntries(values); setListed(true); setListError('') }
+      if (active) { documentSave?.listed(values, ticket); setEntries(values); setListed(true); setListedApi(api); setListError('') }
     })
       .catch(error => { if (active) { documentSave?.listUnavailable(ticket); setListed(false); setListError(failure(error)) } })
       .finally(() => { if (active) setBusy(false) })
@@ -88,7 +96,7 @@ export function CloudPanel({ onClose, returnFocus }: { onClose: () => void; retu
     if (session.artifactCommands) {
       const result = await session.artifactCommands.saveAs(entry
         ? { kind: 'cloud', accountId: cloud.account.id, id: entry.id, name: name.trim() || history.topology.name, etag: entry.etag }
-        : { kind: 'choose-cloud', accountId: cloud.account.id, name: name.trim() || history.topology.name })
+        : { kind: 'choose-cloud', accountId: cloud.account.id, name: name.trim() || history.topology.name, description })
       if (result === 'failed' || result === 'busy' || result === 'revoked') throw new Error(session.artifactCommands.getSnapshot().error ?? 'Cloud save did not complete.')
       if (result === 'saved') {
         const destination = session.artifactCommands.getSnapshot().destination
@@ -100,7 +108,7 @@ export function CloudPanel({ onClose, returnFocus }: { onClose: () => void; retu
       }
       return
     }
-    const value = parseCloudTopology({ version: 1, name: name.trim() || history.topology.name, topology: history.topology })
+    let value = parseCloudTopology({ version: 1, name: name.trim() || history.topology.name, description, topology: history.topology })
     if (!window.confirm(text('Upload this topology to your private cloud library? It may contain network configuration. Do not upload secrets or confidential data without approval.',
       'このトポロジを自分のクラウドにアップロードしますか。ネットワーク構成が含まれる場合があります。許可のない機密データや秘密情報を保存しないでください。'))) return
     const id = entry?.id ?? documentSave.newCopyId()
@@ -108,6 +116,11 @@ export function CloudPanel({ onClose, returnFocus }: { onClose: () => void; retu
     if (!ticket) throw new Error('Cloud selection changed or another upload is pending.')
     let etag: string
     try {
+      if (entry) {
+        const current = await api.getTopology(entry.id)
+        if (!current || current.etag !== entry.etag) throw new CloudHttpError(412, 'Cloud data changed.')
+        value = parseCloudTopology({ ...value, name: current.value.name, description: current.value.description })
+      }
       try { etag = await api.saveTopology(id, value, entry?.etag ?? null) }
       catch (error) {
         if (entry || !(error instanceof CloudHttpError) || error.status !== 412) throw error
@@ -163,6 +176,11 @@ export function CloudPanel({ onClose, returnFocus }: { onClose: () => void; retu
     <button type="button" disabled={busy || cloud.status === 'connecting' || !!session?.practice} onClick={() => { void cloud.connect() }}>
       {cloud.account ? text('Sign in again / switch account', '再サインイン / アカウントの切り替え') : text('Sign in with Microsoft', 'Microsoft でサインイン')}
     </button>
+    {desktop && cloud.status === 'connecting' && <button type="button" onClick={() => { void cloud.disconnect() }}>
+      {text('Cancel sign-in', 'サインインをキャンセル')}
+    </button>}
+    {desktop && <p>{text('Sign-in opens your system browser. Credentials stay in Windows-protected storage, not in this canvas.',
+      'サインインはシステム ブラウザーで行います。資格情報はキャンバスではなく Windows で保護されたストレージに保持します。')}</p>}
     {cloud.account && <button type="button" disabled={!!session?.practice} onClick={() => { void cloud.disconnect() }}>
       {text('Sign out of this app', 'このアプリからサインアウト')}
     </button>}
@@ -175,6 +193,10 @@ export function CloudPanel({ onClose, returnFocus }: { onClose: () => void; retu
           {text('Update linked cloud save', '関連するクラウドの保存を更新')}
         </button>}
         <label>{text('Cloud topology name', 'クラウドのトポロジ名')}<input maxLength={120} value={name} onChange={event => setName(event.target.value)} /></label>
+        <details><summary>{text('New copy description (optional)', '新しいコピーの説明 (省略可)')}</summary>
+          <label>{text('Cloud save description', 'クラウドの保存の説明')}<textarea value={description} rows={3}
+            maxLength={cloudLimits.description} onChange={event => setDescription(event.target.value)} /></label>
+        </details>
         <button type="button" disabled={saving || !!session?.practice || !session?.getEditorHistory?.()} onClick={() => { void run(() => save()) }}>
           {text('Save as new cloud copy', '新しいクラウドのコピーとして保存')}
         </button>
@@ -217,6 +239,9 @@ export function CloudPanel({ onClose, returnFocus }: { onClose: () => void; retu
         <p id="cloud-library-help">{text('Load in new tab opens a cloud save without replacing your current design. Overwrite cloud save uploads your current design to that save. Delete removes only the cloud save. Nothing is deployed to Azure.',
           '新しいタブに読み込むと、現在のデザインを置き換えずに保存内容を開きます。クラウドの保存を上書きすると、現在のデザインをアップロードします。削除はクラウドの保存だけを削除します。Azure へのデプロイは行いません。')}</p>
         <button ref={refreshButton} type="button" disabled={busy} onClick={() => { setBusy(true); setNotice(''); void refresh() }}>{text('Refresh cloud topologies', 'クラウドの一覧を更新')}</button>
+        <button type="button" disabled={saving || listedApi !== api || !!session?.practice} onClick={() => setBackup(api)}>
+          {text('Library backup and import', 'ライブラリのバックアップと取込')}
+        </button>
         {listError && <p role="alert">{listError}</p>}
         {busy && <p role="status">{text('Cloud operation in progress…', 'クラウドの操作中…')}</p>}
         {!busy && listed && !entries.length && <p>{text('No saved cloud topologies.', 'クラウドに保存されたトポロジはありません。')}</p>}
@@ -234,31 +259,58 @@ export function CloudPanel({ onClose, returnFocus }: { onClose: () => void; retu
             <table className="cloud-library" role="table"><caption>{text('Saved configurations', '保存済みの構成')}</caption>
               <thead><tr role="row"><th scope="col" role="columnheader">{text('Configuration', '構成')}</th><th scope="col" role="columnheader">{text('Last updated', '最終更新')}</th><th scope="col" role="columnheader">{text('Actions', '操作')}</th></tr></thead>
               <tbody>{matching.map(entry => <tr role="row" key={entry.id} data-cloud-save-id={entry.id}>
-                <th scope="row" role="rowheader"><h4>{entry.name}</h4><small>{text('Save ID', '保存 ID')}: {entry.id}</small></th>
+                <th scope="row" role="rowheader"><h4 aria-label={entry.name}><CloudLibraryButton className="cloud-entry-name"
+                  aria-label={`${text('Cloud save details', 'クラウドの保存の詳細')} ${entry.name} (${entry.id})`}
+                  hint={`${entry.name}\n${entry.description || text('No description', '説明なし')}`}>{entry.name}</CloudLibraryButton></h4>
+                  <small>{text('Save ID', '保存 ID')}: {entry.id}</small></th>
                 <td role="cell"><time dateTime={entry.updatedAt || undefined}>{updated(entry.updatedAt)}</time></td>
                 <td role="cell"><div className="cloud-library-actions">
-                  <button type="button" aria-label={`${text('Load in new tab', '新しいタブに読み込む')} ${entry.name} (${entry.id})`} disabled={busy || !!session?.practice}
-                    onClick={() => { void run(() => load(entry)) }}>{text('Load in new tab', '新しいタブに読み込む')}</button>
-                  <button type="button" aria-label={`${text('Overwrite cloud save', 'クラウドの保存を上書き')} ${entry.name} (${entry.id})`} disabled={saving || !!session?.practice}
-                    onClick={() => overwrite(entry)}>{text('Overwrite cloud save', 'クラウドの保存を上書き')}</button>
-                  <button type="button" aria-label={`${text('Share saved version', '保存したバージョンを共有')} ${entry.name} (${entry.id})`} disabled={busy || !!session?.practice}
-                    onClick={() => setSharing({ entry })}>{text('Share saved version', '保存したバージョンを共有')}</button>
-                  <button type="button" aria-label={`${text('Delete', '削除')} ${entry.name} (${entry.id})`} disabled={busy || !!session?.practice} onClick={() => {
+                  <CloudLibraryButton aria-label={`${text('Load in new tab', '新しいタブに読み込む')} ${entry.name} (${entry.id})`} disabled={busy || !!session?.practice}
+                    hint={text('Open this cloud save in a new local tab. The saved cloud copy is unchanged.', '新しいローカル タブに読み込みます。クラウドの保存は変更しません。')}
+                    onClick={() => { void run(() => load(entry)) }}><CloudLibraryIcon action="open" /></CloudLibraryButton>
+                  <CloudLibraryButton aria-label={`${text('Overwrite cloud save', 'クラウドの保存を上書き')} ${entry.name} (${entry.id})`} disabled={saving || !!session?.practice}
+                    hint={text('Upload the current design to overwrite this cloud save. Its saved name and description are kept.', '現在のデザインでクラウドを上書きします。保存名と説明は保持します。')}
+                    onClick={() => overwrite(entry)}><CloudLibraryIcon action="overwrite" /></CloudLibraryButton>
+                  <CloudLibraryButton aria-label={`${text('Edit cloud save', 'クラウドの保存を編集')} ${entry.name} (${entry.id})`} disabled={saving || !!session?.practice}
+                    hint={text('Edit only the saved name and description. No topology is loaded or replaced.', '保存名と説明だけを編集します。トポロジの読み込みや置き換えは行いません。')}
+                    onClick={() => setEditing(entry)}><CloudLibraryIcon action="edit" /></CloudLibraryButton>
+                  <CloudLibraryButton aria-label={`${text('Share saved version', '保存したバージョンを共有')} ${entry.name} (${entry.id})`} disabled={desktop || busy || !!session?.practice}
+                    hint={text('Manage a sharing link to the saved cloud version, not unsaved local edits.', '保存済みのクラウド バージョンの共有リンクを管理します。未保存のローカル編集は含みません。')}
+                    onClick={() => setSharing({ entry })}><CloudLibraryIcon action="share" /></CloudLibraryButton>
+                  <CloudLibraryButton aria-label={`${text('Delete', '削除')} ${entry.name} (${entry.id})`} disabled={busy || !!session?.practice}
+                    hint={text('Delete only this cloud copy. The current local design is kept.', 'このクラウドのコピーだけを削除します。現在のローカル デザインは保持します。')} onClick={() => {
                     if (window.confirm(text(`Permanently delete cloud save "${entry.name}" (${entry.id})? Your current local design is kept.`,
                       `クラウドの保存「${entry.name}」(${entry.id}) を完全に削除しますか。現在のローカル デザインは保持します。`))) {
                       restoreFocus.current = true
                       void run(async () => { await api.deleteTopology(entry.id, entry.etag); await refresh() })
                     }
-                  }}>{text('Delete', '削除')}</button>
+                  }}><CloudLibraryIcon action="delete" /></CloudLibraryButton>
                 </div></td>
               </tr>)}</tbody>
             </table>
           </div>}
         </>}
       </section>
-      <button type="button" disabled={busy || !!session?.practice} onClick={() => setSharing({})}>{text('Manage shared links', '共有リンクを管理')}</button>
-      {sharing && <CloudSharing api={api} entries={entries} entry={sharing.entry && entries.find(value => value.id === sharing.entry!.id)} refreshed={refresh} />}
+      <button type="button" disabled={desktop || busy || !!session?.practice} onClick={() => setSharing({})}>{text('Manage shared links', '共有リンクを管理')}</button>
+      {desktop && <p>{text('Create and manage sharing links in the web app. Cloud saves and learning progress are available here.',
+        '共有リンクの作成と管理には Web アプリを使用してください。クラウドの保存と学習の進捗はこのアプリでも使用できます。')}</p>}
+      {!desktop && sharing && <CloudSharing api={api} entries={entries} entry={sharing.entry && entries.find(value => value.id === sharing.entry!.id)} refreshed={refresh} />}
     </>}
     {notice && <p role="status">{notice}</p>}
+    {backup === api && api && cloud.account && <Suspense fallback={<p role="status">{text('Loading backup tools...', 'バックアップを読み込み中...')}</p>}>
+      <CloudLibraryBackup api={api} accountName={cloud.account.name} entries={entries}
+        onClose={() => setBackup(undefined)} onChanged={() => { void refresh() }} />
+    </Suspense>}
+    {editing && api && <CloudMetadataEditor entry={editing} api={api} onClose={() => setEditing(undefined)}
+      onSaved={async (metadata, etag) => {
+        const owner = cloud.account?.id
+        if (!owner) return
+        session?.artifactCommands?.cloudMetadataUpdated(owner, editing.id, editing.etag, metadata.name, etag)
+        documentSave?.metadataUpdated(owner, editing.id, editing.etag, metadata.name, etag)
+        setEntries(values => values.map(value => value.id === editing.id ? { ...value, ...metadata, description: metadata.description, etag } : value))
+        setNotice(text('Cloud save name and description updated. Topology content is unchanged.',
+          'クラウドの保存名と説明を更新しました。トポロジの内容は変更していません。'))
+        await refresh()
+      }} />}
   </dialog>
 }

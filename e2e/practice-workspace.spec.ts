@@ -2,7 +2,10 @@ import { expect, test, type Page } from '@playwright/test'
 import { exercises } from '../src/learning/exercises'
 import { practiceWorkspaceKey, type PracticeWorkspace } from '../src/learning/practice-workspace'
 import { progressKey } from '../src/learning/progress'
-import { openLearning, learningOptions } from './learning-helpers'
+import { archivedScenarioStorageState, openLearning, learningOptions } from './learning-helpers'
+import { hubFirewallTopology, azHubFirewallTopology } from '../tests/fixtures/hub-firewall'
+
+test.use({ storageState: archivedScenarioStorageState() })
 
 const normalKeys = ['vwan-visual-topology:v1', 'aznet-visual-topology:v1']
 const stored = (page: Page) => page.evaluate((keys) => keys.map((key) => localStorage.getItem(key)), normalKeys)
@@ -51,6 +54,65 @@ async function move(page: Page, vwan: boolean) {
   await (vwan ? node(page, vwan) : page.getByTestId('aznet-select-vnet-a')).focus()
   await page.keyboard.press(vwan ? 'Alt+ArrowRight' : 'ArrowRight')
   await expect(undo(page)).toBeEnabled()
+}
+
+for (const vwan of [true, false]) {
+  test(`${vwan ? 'VWAN' : 'mixed'} final design closure preserves protected practice and its independent return document`, async ({ page }) => {
+    await seed(page, vwan)
+    const original = await page.evaluate(() => {
+      const id = JSON.parse(localStorage.getItem('network-simulator:workspace-tabs:v1')!).activeId
+      return { id, raw: localStorage.getItem(`network-simulator:workspace-tab:v1:${id}:topology`) }
+    })
+    await confirmStart(page, vwan ? 'vwan-connect' : 'peering-connect')
+    await move(page, vwan)
+    await bar(page).getByRole('button', { name: 'Return to my design', exact: true }).click()
+    const protectedCopy = await practice(page)
+    await page.getByRole('button', { name: 'Close topology: My original design', exact: true }).click()
+    await page.getByRole('dialog', { name: 'Save changes before closing?', exact: true }).getByRole('button', { name: 'Discard and close', exact: true }).click()
+    await expect(page.getByRole('tab')).toHaveCount(1)
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('network-simulator:workspace-tabs:v1')!).activeId)).not.toBe(original.id)
+    const replacementId = await page.evaluate(() => JSON.parse(localStorage.getItem('network-simulator:workspace-tabs:v1')!).activeId)
+    expect(await practice(page)).toEqual(protectedCopy)
+    await bar(page).getByRole('button', { name: 'Resume practice', exact: true }).click()
+    await expect(bar(page)).toContainText('your normal design is kept separately')
+    expect((await practice(page)).document).toEqual(protectedCopy.document)
+    await page.reload()
+    await expect(bar(page)).toContainText('your normal design is kept separately')
+    await bar(page).getByRole('button', { name: 'Return to my design', exact: true }).click()
+    await expect(node(page, vwan)).toHaveCount(0)
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('network-simulator:workspace-tabs:v1')!).activeId)).toBe(replacementId)
+    expect(await page.evaluate(id => localStorage.getItem(`network-simulator:workspace-tab:v1:${id}:topology`), original.id)).toBe(original.raw)
+  })
+
+  test(`${vwan ? 'VWAN' : 'mixed'} connection edits and undo remain in the protected practice document`, async ({ page }) => {
+    await seed(page, vwan)
+    const original = await stored(page)
+    await confirmStart(page, vwan ? 'vwan-connect' : 'peering-connect')
+    await page.locator('input[type="file"]').first().setInputFiles({
+      name: 'practice-connections.json', mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(vwan ? hubFirewallTopology() : azHubFirewallTopology())),
+    })
+    const edge = page.getByTestId(`${vwan ? 'spoke' : 'aznet-vnet'}-connection-trusted-a`)
+    await edge.focus()
+    await page.keyboard.press('Enter')
+    const panel = page.getByTestId('vwan-vnet-connection-panel')
+    const flag = panel.getByLabel('Propagate default route (0.0.0.0/0)', { exact: true })
+    await flag.check()
+    const document = (await practice(page)).document
+    expect(document.mode === 'vwan' ? document.topology.spokes[0].propagateDefaultRoute
+      : document.topology.vnets[0].vwanHubAttachment!.propagateDefaultRoute).toBe(true)
+    expect(await stored(page)).toEqual(original)
+    await undo(page).click()
+    await expect(flag).not.toBeChecked()
+    await redo(page).click()
+    await expect(flag).toBeChecked()
+    await bar(page).getByRole('button', { name: 'Return to my design', exact: true }).click()
+    await expect(panel).toHaveCount(0)
+    expect(await stored(page)).toEqual(original)
+    await bar(page).getByRole('button', { name: 'Resume practice', exact: true }).click()
+    await expect(flag).toBeChecked()
+    expect(await stored(page)).toEqual(original)
+  })
 }
 
 for (const vwan of [true, false]) {
@@ -335,12 +397,12 @@ test('practice can resume from an ambiguous design library and return to a safe 
   }, { saved, normal: exercises[1].starter })
   await page.goto('/')
   const library = page.getByRole('dialog', { name: 'Workspace', exact: true })
-  await expect(library).toContainText('Neither saved family has been selected')
+  await expect(library).toContainText('Saved topologies are not opened or overwritten automatically')
   const originals = await stored(page)
   await library.getByRole('button', { name: 'Resume practice', exact: true }).click()
   await expect(node(page, true)).toBeVisible()
   await bar(page).getByRole('button', { name: 'Return to my design', exact: true }).click()
-  await expect(library).toContainText('Neither saved family has been selected')
+  await expect(library).toContainText('Saved topologies are not opened or overwritten automatically')
   expect(await stored(page)).toEqual(originals)
 })
 
@@ -350,7 +412,7 @@ test('resuming after a normal provider change remembers the current return desig
   await bar(page).getByRole('button', { name: 'Return to my design', exact: true }).click()
   await page.getByTestId('workspace-library-open').click()
   await page.getByRole('dialog', { name: 'Workspace', exact: true })
-    .getByRole('button', { name: 'New mixed-network workspace', exact: true }).click()
+    .getByRole('button', { name: 'New topology', exact: true }).click()
   await expect(page.getByTestId('aznet-app')).toBeVisible()
   const originals = await stored(page)
   await bar(page).getByRole('button', { name: 'Resume practice', exact: true }).click()
@@ -376,11 +438,13 @@ test('returning to an unsaved normal VWAN design retains its edit and storage wa
   })
   await move(page, true)
   const editedPosition = await position(page, true)
-  const warning = page.getByText('Browser storage is unavailable or full. Use Save As to preserve your topology.', { exact: true })
-  await expect(warning).toBeVisible()
+  const warning = page.getByTestId('document-save-state')
+  await expect(warning).toHaveText('Not saved')
+  await expect(warning).toHaveAttribute('title', /Profile recovery unavailable/)
   await confirmStart(page, 'vwan-connect')
   await bar(page).getByRole('button', { name: 'Return to my design', exact: true }).click()
-  await expect(warning).toBeVisible()
+  await expect(warning).toHaveText('Not saved')
+  await expect(warning).toHaveAttribute('title', /Profile recovery unavailable/)
   expect(await position(page, true)).toBe(editedPosition)
   expect(await stored(page)).toEqual(originals)
 })

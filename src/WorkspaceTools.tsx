@@ -88,8 +88,6 @@ export function WorkspaceTools<Selection>({ creationActions, resourceActions = [
     const update = () => setTop(Math.max(0, header.getBoundingClientRect().bottom))
     const observer = new ResizeObserver(update)
     observer.observe(header)
-    const native = document.querySelector('.desktop-tools')
-    if (native) observer.observe(native)
     window.addEventListener('resize', update)
     window.addEventListener('scroll', update, true)
     update()
@@ -164,7 +162,8 @@ export function WorkspaceTools<Selection>({ creationActions, resourceActions = [
   </section>)
   return <>
     <button type="button" ref={opener} aria-expanded={open} aria-controls={id}
-      onClick={() => changeOpen(!open)}>{t('Workspace controls')}</button>
+      aria-label={t(preview ? 'Tools' : 'Workspace controls')} title={t('Workspace controls')}
+      onClick={() => changeOpen(!open)}>{t(preview ? 'Tools' : 'Workspace controls')}</button>
     {open && <>
       <button type="button" className="workspace-tools-backdrop" aria-label={t('Close workspace controls')}
         onClick={() => changeOpen(false, true)} />

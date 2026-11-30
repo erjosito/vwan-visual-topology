@@ -14,6 +14,19 @@ export interface DocumentSaveSnapshot {
   cloud?: CloudDocumentSource & { state: 'checking' | 'matches' | 'modified' | 'changed' | 'missing' | 'unavailable' | 'unknown' }
 }
 
+export function cloudDocumentStatusMessage(state: DocumentSaveSnapshot, accountId?: string) {
+  const linked = state.cloud?.accountId === accountId ? state.cloud : undefined
+  return state.operation === 'saving' ? 'Uploading a snapshot…'
+    : linked?.state === 'changed' ? 'Cloud save changed: review first'
+      : linked?.state === 'missing' ? 'Linked cloud save unavailable'
+        : state.operation === 'failed' || linked?.state === 'unavailable' ? 'Cloud operation not confirmed'
+          : linked?.state === 'matches' ? 'Matches last confirmed cloud save'
+            : linked?.state === 'modified' ? 'Local changes not saved to cloud'
+              : linked?.state === 'checking' ? 'Checking saved revision…'
+                : linked?.state === 'unknown' ? 'Cloud saved; comparison unavailable'
+                  : 'No cloud save linked in this tab'
+}
+
 export async function fingerprint(value: unknown) {
   const raw = JSON.stringify(value, (_key, item) => item && typeof item === 'object' && !Array.isArray(item)
     ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]])) : item)
@@ -44,6 +57,11 @@ export function createDocumentSaveState(storage: () => Pick<Storage, 'getItem' |
       && /^[0-9a-f]{64}$/.test(value.digest)) restored = value
   } catch { /* Association recovery must never prevent access to the local design. */ }
   const remove = () => { try { storage().removeItem(cloudDocumentKey) } catch {} }
+  const persist = () => {
+    retained = false; remove()
+    if (!binding?.digest) return
+    try { storage().setItem(cloudDocumentKey, JSON.stringify(binding)); retained = true } catch { remove() }
+  }
   const publish = () => {
     const cloud = (active || documentOwned) && binding?.accountId === accountId && binding ? {
       accountId: binding.accountId, id: binding.id, name: binding.name, etag: binding.etag,
@@ -133,10 +151,7 @@ export function createDocumentSaveState(storage: () => Pick<Storage, 'getItem' |
       binding = { ...source, version: 1, provider: kind, digest: hash }
       restored = undefined; verification = 'confirmed'; operation = 'idle'; pending = undefined
       if (source.id === draftId) draftId = randomUUID()
-      retained = false; remove()
-      if (hash) {
-        try { storage().setItem(cloudDocumentKey, JSON.stringify(binding)); retained = true } catch { remove() }
-      }
+      persist()
       check()
       return true
     },
@@ -149,6 +164,15 @@ export function createDocumentSaveState(storage: () => Pick<Storage, 'getItem' |
       if (revoked || !documentOwned || source.accountId !== accountId) return
       const ticket = { epoch, sequence: ++sequence }
       void this.confirmed(ticket, source, value, kind)
+    },
+    metadataUpdated(owner: string, id: string, previousEtag: string, name: string, etag: string) {
+      if (revoked || pending || owner !== accountId || binding?.accountId !== owner
+        || binding.id !== id || binding.etag !== previousEtag) return false
+      binding = { ...binding, name, etag }
+      verification = 'confirmed'
+      persist()
+      publish()
+      return true
     },
     failed(ticket: { epoch: number; sequence: number; id: string }, conflict: boolean) {
       if (!valid(ticket)) return

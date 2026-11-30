@@ -39,7 +39,7 @@ jobs:
       - run: npm ci
       - run: npm ci --prefix functions/user-cloud
       - run: npm run build:user-cloud
-      - run: node --test scripts/release-candidate.test.mjs scripts/ci-qualification.test.mjs scripts/benchmark-interactive.test.mjs scripts/collect-github-statistics.test.mjs scripts/github-statistics-function.test.mjs scripts/github-statistics-dashboard.test.mjs scripts/github-statistics-swa.test.mjs scripts/external-reports.test.mjs
+      - run: node --test scripts/dependency-boundaries.test.mjs scripts/release-candidate.test.mjs scripts/ci-qualification.test.mjs scripts/benchmark-interactive.test.mjs scripts/collect-github-statistics.test.mjs scripts/github-statistics-function.test.mjs scripts/github-statistics-dashboard.test.mjs scripts/github-statistics-swa.test.mjs scripts/github-statistics-cloud.test.mjs scripts/external-reports.test.mjs
       - run: npm run lint
       - run: npm run test:evaluation
       - run: npm test
@@ -317,6 +317,9 @@ jobs:
       - run: npm run build:desktop
         env:
           VITE_APP_REVISION: ${{ github.sha }}
+          AZNET_DESKTOP_CLOUD_CLIENT_ID: ${{ vars.AZNET_DESKTOP_CLOUD_CLIENT_ID }}
+          AZNET_DESKTOP_CLOUD_API_SCOPE: ${{ vars.VITE_CLOUD_API_SCOPE }}
+          AZNET_DESKTOP_CLOUD_API_BASE_URL: ${{ vars.AZNET_DESKTOP_CLOUD_API_BASE_URL }}
       - run: npm run test:desktop
       - run: npm run test:desktop-network
       - name: Smoke packaged offline application

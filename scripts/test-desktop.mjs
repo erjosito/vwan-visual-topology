@@ -13,6 +13,8 @@ await build({ entryPoints: [resolve('tests', 'fixtures', 'nva-bgp.ts')], bundle:
   format: 'cjs', outfile: join(artifacts, 'nva-bgp-fixture.cjs') })
 await build({ entryPoints: [resolve('tests', 'fixtures', 'vpn-gateway-mode.ts')], bundle: true, platform: 'node',
   format: 'cjs', outfile: join(artifacts, 'vpn-gateway-mode-fixture.cjs') })
+await build({ entryPoints: [resolve('src', 'learning', 'curriculum-v2.ts')], bundle: true, platform: 'node',
+  format: 'cjs', outfile: join(artifacts, 'curriculum-v2-fixture.cjs') })
 const executablePath = process.env.DESKTOP_EXECUTABLE
 let brandedWindowsResources = false
 if (executablePath) {
@@ -33,6 +35,7 @@ const { executePlatform } = require('../platform-dist/service.cjs')
 const { hubFirewallTopology, azHubFirewallTopology } = require(join(artifacts, 'hub-firewall-fixture.cjs'))
 const { nvaBgpTopology } = require(join(artifacts, 'nva-bgp-fixture.cjs'))
 const { vpnGatewayModeTopology } = require(join(artifacts, 'vpn-gateway-mode-fixture.cjs'))
+const { curriculumV2Bundle } = require(join(artifacts, 'curriculum-v2-fixture.cjs'))
 const outbound = [], failures = []
 try {
   const page = await application.firstWindow()
@@ -44,12 +47,15 @@ try {
   page.on('request', (request) => { if (/^https?:/.test(request.url())) outbound.push(request.url()) })
   page.on('pageerror', (error) => failures.push(error.message))
   await page.locator('[data-testid="vwan-app"], [data-testid="aznet-app"], dialog[aria-labelledby="workspace-library-title"]').waitFor()
+  await expect(page.locator('.desktop-tools')).toHaveCount(0)
   await page.evaluate(() => {
     for (const key of ['aznet-ui-preview:v1', 'network-simulator:workspace:v1', 'network-simulator:workspace-tabs:v1', 'network-simulator:originals:v1', 'network-simulator:practice-workspace:v1', 'network-simulator:learning-progress:v1', 'vwan-visual-topology:v1', 'aznet-visual-topology:v1']) localStorage.removeItem(key)
   })
   await page.reload()
   await page.getByTestId('aznet-app').waitFor()
-  const emptyToolsOpener = page.getByRole('button', { name: 'Workspace controls', exact: true })
+  const workspaceActions = page.getByRole('button', { name: 'Workspace actions', exact: true })
+  if (await workspaceActions.isVisible() && await workspaceActions.getAttribute('aria-expanded') === 'false') await workspaceActions.click()
+  const emptyToolsOpener = page.getByTitle('Workspace controls', { exact: true })
   if (await emptyToolsOpener.getAttribute('aria-expanded') !== 'true') await emptyToolsOpener.click()
   await expect(page.getByTestId('aznet-add-vwan-hub-btn')).toBeEnabled()
   await expect(page.getByTestId('aznet-add-vnet-btn')).toBeEnabled()
@@ -65,12 +71,13 @@ try {
   await displaySettings.getByRole('combobox', { name: 'Canvas style', exact: true }).selectOption('grid')
   await displaySettings.getByRole('combobox', { name: 'Connection style', exact: true }).selectOption('default')
   await page.keyboard.press('Escape')
-  const previewSettings = page.locator('.presentation-group').filter({ has: page.locator('summary', { hasText: 'Help & feedback' }) })
+  const previewSettings = page.locator('.presentation-group').filter({ has: page.locator('summary', { hasText: /^Help$/ }) })
   await previewSettings.locator('summary').click()
   await expect(previewSettings.getByTestId('app-version')).toHaveText(`AzNetSim ${version}`)
   await expect(previewSettings.getByRole('button', { name: 'Feedback', exact: true })).toBeDisabled()
   await page.keyboard.press('Escape')
   await expect(page.getByTestId('aznet-add-vnet-btn')).toBeEnabled()
+  await displaySettings.locator('summary').click()
   await page.getByTestId('ui-preview-toggle').click()
   await expect(page.getByTestId('ui-preview-toggle')).toHaveAttribute('aria-pressed', 'false')
   expect(await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(beforePreview)
@@ -78,7 +85,7 @@ try {
   await page.getByTestId('vwan-app').waitFor()
   await expect(page.getByRole('button', { name: 'Feedback', exact: true })).toBeDisabled()
   await expect(page.locator('.diagram [data-node-id]')).toHaveCount(0)
-  const initialToolsOpener = page.getByRole('button', { name: 'Workspace controls', exact: true })
+  const initialToolsOpener = page.getByTitle('Workspace controls', { exact: true })
   if (await initialToolsOpener.getAttribute('aria-expanded') !== 'true') await initialToolsOpener.click()
   await expect(page.getByRole('button', { name: '+ Hub', exact: true })).toBeEnabled()
   await page.getByRole('button', { name: 'Sample topologies', exact: true }).click()
@@ -109,8 +116,30 @@ try {
   await page.reload()
   await page.evaluate(() => localStorage.removeItem('aznet-simulator:practice:v1'))
   expect(await page.evaluate(() => ({ node: typeof window.require, ipc: Object.keys(window.desktopSimulator) }))).toEqual({
-    node: 'undefined', ipc: ['openTopology', 'accounts', 'targets', 'collect', 'simulate', 'openDocument', 'saveDocument', 'releaseDocument'],
+    node: 'undefined', ipc: ['openTopology', 'accounts', 'targets', 'collect', 'simulate', 'openDocument', 'saveDocument', 'releaseDocument',
+      'cloudStatus', 'cloudSignIn', 'cloudSignOut', 'cloudRequest'],
   })
+  const cloudStatus = await page.evaluate(() => window.desktopSimulator.cloudStatus())
+  await expect(page.getByRole('button', { name: 'Use AzNetSim elsewhere', exact: true })).toHaveCount(0)
+  expect(cloudStatus.ok).toBe(true)
+  expect(cloudStatus.value).toEqual({ configured: expect.any(Boolean) })
+  if (cloudStatus.value.configured) {
+    await page.getByTestId('cloud-account-open').first().click()
+    const accountDialog = page.getByRole('dialog', { name: 'Cloud account', exact: true })
+    await expect(accountDialog.getByRole('button', { name: 'Sign in with Microsoft', exact: true })).toBeEnabled()
+    await expect(accountDialog.getByText('Sign-in opens your system browser.', { exact: false })).toBeVisible()
+    await accountDialog.getByRole('button', { name: 'Close', exact: true }).click()
+  } else {
+    await expect(page.getByTestId('cloud-account-open')).toHaveCount(0)
+  }
+  const protectedCredentials = await application.evaluate(({ safeStorage }) => {
+    if (process.platform !== 'win32') return true
+    if (!safeStorage.isEncryptionAvailable()) return false
+    const synthetic = 'aznetsim-synthetic-credential-check'
+    const encrypted = safeStorage.encryptString(synthetic)
+    return !encrypted.includes(Buffer.from(synthetic)) && safeStorage.decryptString(encrypted) === synthetic
+  })
+  expect(protectedCredentials).toBe(true)
   for (const [mode, file] of [
     ['vwan', 'hub-routing-preferences.json'],
     ['hub-spoke', 'azure-net/hub-spoke-firewall-udr.json'],
@@ -177,8 +206,10 @@ try {
     await application.evaluate(({ dialog }, filePath) => {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [filePath] })
     }, localFile)
-    await page.getByRole('button', { name: 'Load file', exact: true }).click()
-    await expect(page.locator('.document-artifact-status')).toContainText(`Saved · roundtrip-${mode}.json`)
+    await page.getByRole('button', { name: 'Load', exact: true }).click()
+    await page.getByRole('dialog', { name: 'Load topology', exact: true }).getByRole('button', { name: 'Load file', exact: true }).click()
+    await expect(page.locator('.document-artifact-status')).toHaveText('Locally saved')
+    await expect(page.locator('.document-artifact-details summary')).toHaveAttribute('title', new RegExp(`^Saved .*roundtrip-${mode}\\.json(?: · No cloud save linked in this tab)?$`))
     const readSaved = () => page.evaluate((mode) => {
       const value = JSON.parse(localStorage.getItem(mode === 'vwan' ? 'vwan-visual-topology:v1' : 'aznet-visual-topology:v1'))
       return mode === 'vwan' ? value : value.topology
@@ -245,7 +276,7 @@ try {
       window.setContentSize(1024, 640)
       return size
     })
-    const toolsOpener = page.getByRole('button', { name: 'Workspace controls', exact: true })
+    const toolsOpener = page.getByTitle('Workspace controls', { exact: true })
     const tools = page.getByRole('complementary', { name: 'Workspace controls', exact: true })
     if (await toolsOpener.getAttribute('aria-expanded') !== 'true') await toolsOpener.click()
     const beforeDiscovery = await readSaved()
@@ -276,6 +307,48 @@ try {
     await saveDialog.getByRole('button', { name: 'Save', exact: true }).click()
     expect(await application.evaluate(() => globalThis.__desktopDownloadDone)).toBe('completed')
     expect(JSON.parse(await readFile(exportFile, 'utf8'))).toEqual(await readSaved())
+    await page.getByTestId('workspace-azure-button').click()
+    await page.getByText('Report a discrepancy', { exact: true }).click()
+    await page.getByLabel('Summary', { exact: true }).fill('Desktop offline reproduction')
+    await page.getByLabel('Expected result', { exact: true }).fill('Preserve the desktop design.')
+    await page.getByLabel('Actual result', { exact: true }).fill('Investigate an Azure discrepancy offline.')
+    await expect(page.getByRole('button', { name: 'Download issue bundle', exact: true })).toBeDisabled()
+    await page.getByRole('checkbox', { name: /I reviewed the contents and understand/ }).check()
+    const bundleFile = join(artifacts, `discrepancy-${mode}.zip`)
+    await application.evaluate(({ session }, destination) => {
+      globalThis.__desktopBundleDone = new Promise((resolve) => {
+        session.defaultSession.once('will-download', (_event, item) => {
+          item.setSavePath(destination)
+          item.once('done', (_event, state) => resolve(state))
+        })
+      })
+    }, bundleFile)
+    await page.getByRole('button', { name: 'Download issue bundle', exact: true }).click()
+    expect(await application.evaluate(() => globalThis.__desktopBundleDone)).toBe('completed')
+    expect((await readFile(bundleFile)).subarray(0, 2).toString()).toBe('PK')
+    await application.evaluate(({ shell }) => {
+      globalThis.__originalOpenExternal = shell.openExternal
+      globalThis.__openedIssue = ''
+      shell.openExternal = async url => { globalThis.__openedIssue = url }
+    })
+    try {
+      await page.getByRole('link', { name: 'Open GitHub issue and attach ZIP manually', exact: true }).click()
+      await expect.poll(() => application.evaluate(() => globalThis.__openedIssue)).toContain('https://github.com/erjosito/vwan-visual-topology/issues/new?')
+      const allowedIssue = await application.evaluate(() => globalThis.__openedIssue)
+      expect(allowedIssue).not.toContain('Desktop offline reproduction')
+      await page.evaluate(() => window.open('https://example.com/not-allowed', '_blank'))
+      expect(await application.evaluate(() => globalThis.__openedIssue)).toBe(allowedIssue)
+    } finally {
+      await application.evaluate(({ shell }) => { shell.openExternal = globalThis.__originalOpenExternal })
+    }
+    const beforeBundle = await readSaved()
+    await page.getByLabel('Issue bundle ZIP file', { exact: true }).setInputFiles(bundleFile)
+    await expect(page.getByRole('button', { name: 'Replace workspace and replay bundle', exact: true })).toBeDisabled()
+    expect(await readSaved()).toEqual(beforeBundle)
+    await page.getByRole('checkbox', { name: /I understand this replaces the current workspace/ }).check()
+    await page.getByRole('button', { name: 'Replace workspace and replay bundle', exact: true }).click()
+    expect(await readSaved()).toEqual(beforeBundle)
+    await page.getByRole('button', { name: mode === 'vwan' ? 'Close Azure files' : 'Close Azure & Bicep', exact: true }).click()
     if (mode === 'full') {
       await detailNode.focus()
       await page.keyboard.press('Shift+F10')
@@ -315,8 +388,11 @@ try {
     await page.getByTestId('learning-open').click()
     await page.getByTestId('learning-start').click()
     const learning = page.getByTestId('learning-sidebar')
+    const [firstTask, quizTask, nextTask] = curriculumV2Bundle.lessons[0].tasks
+    const quiz = curriculumV2Bundle.checks.find((check) => check.id === quizTask.checkId)
+    const correct = quiz.params.choices.find((choice) => choice.id === quiz.params.correctChoiceId)
     await expect(learning.locator('textarea,select,pre')).toHaveCount(0)
-    await expect(learning.getByTestId('learning-active-track')).toHaveText('Routing foundations · Scenario edition')
+    await expect(learning.getByTestId('learning-active-track')).toHaveText(`${curriculumV2Bundle.course.title.en} · Guided curriculum v2`)
     await learning.getByText('Progress, review & options', { exact: true }).click()
     const trackOverview = learning.getByTestId('learning-tracks')
     await trackOverview.locator('summary').click()
@@ -339,19 +415,19 @@ try {
     await page.waitForTimeout(2200)
     await expect(page.getByTestId('learning-status')).toContainText('0 points')
     await expect(learning.getByTestId('learning-debrief')).toHaveCount(0)
-    await learning.getByTestId('learning-guide-private-link.local-guide').click()
-    await expect(learning.getByTestId('learning-debrief')).toContainText('VnetLocal')
-    await expect(page.getByTestId('learning-status')).toContainText('5 points')
+    await learning.getByTestId(`learning-guide-${firstTask.guidanceIds[0]}`).click()
+    await expect(learning.getByTestId('learning-debrief')).toContainText(firstTask.debrief.paragraphs[0].en)
+    await expect(page.getByTestId('learning-status')).toContainText(`${firstTask.points} points`)
     await learning.getByRole('button', { name: 'Next', exact: true }).click()
-    await expect(page.getByTestId('learning-status')).toContainText('Scenario edition - White belt')
-    await learning.getByRole('button', { name: 'Show me where', exact: true }).click()
-    await expect(page.getByTestId('aznet-subnet-selector')).toHaveValue('a-work')
-    await expect(page.locator('.learning-cue')).toHaveCount(1)
+    await expect(page.getByTestId('learning-status')).toContainText('Guided curriculum v2 - White belt')
+    await expect(learning.getByTestId('learning-task')).toHaveAttribute('data-task-id', quizTask.id)
+    await learning.getByRole('radio', { name: correct.text.en, exact: true }).check()
+    await learning.getByRole('button', { name: 'Submit answer', exact: true }).click()
     await expect(page.getByTestId('learning-record-inspection')).toHaveCount(0)
-    await expect(page.getByTestId('learning-status')).toContainText('10 points')
-    await expect(learning.getByTestId('learning-debrief')).toContainText('Next hop')
+    await expect(page.getByTestId('learning-status')).toContainText(`${firstTask.points + quizTask.points} points`)
+    await expect(learning.getByTestId('learning-debrief')).toContainText(quizTask.debrief.paragraphs[0].en)
     await learning.getByRole('button', { name: 'Next', exact: true }).click()
-    await expect(learning.getByTestId('learning-task')).toHaveAttribute('data-task-id', 'private-link.address-range')
+    await expect(learning.getByTestId('learning-task')).toHaveAttribute('data-task-id', nextTask.id)
     const practice = await page.evaluate(() => JSON.parse(localStorage.getItem('network-simulator:practice-workspace:v1')).document)
     expect(await readSaved()).toEqual(retainedWorkspace)
     await learning.getByRole('button', { name: 'Pause learning', exact: true }).click()
@@ -361,8 +437,8 @@ try {
     await page.getByTestId('learning-open').click()
     await page.getByTestId('learning-start').click()
     await expect(learning.getByText('Navigation help never costs points and never changes configuration or answers questions.', { exact: true })).toBeHidden()
-    await expect(page.getByTestId('learning-status')).toContainText('10 points')
-    await expect(learning.getByTestId('learning-task')).toHaveAttribute('data-task-id', 'private-link.address-range')
+    await expect(page.getByTestId('learning-status')).toContainText(`${firstTask.points + quizTask.points} points`)
+    await expect(learning.getByTestId('learning-task')).toHaveAttribute('data-task-id', nextTask.id)
     await learning.getByRole('button', { name: 'Pause learning', exact: true }).click()
     await page.getByRole('button', { name: 'Return to my design', exact: true }).click()
     await expect(page.getByTestId(mode === 'vwan' ? 'vwan-app' : 'aznet-app')).toBeVisible()

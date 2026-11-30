@@ -45,12 +45,15 @@ interface Props {
   sourceConnectionIds?: string[]; sourceSiteLinkIds?: string[]; sourceErLinkIds?: string[]; layout?: LayoutMode; zoom?: number
   paths: (NodePath | GroupPath)[]; tracing: boolean; sourceSpokeIds?: string[]; selection?: ObjectSelection
   onObjectClick: (selection: ObjectSelection) => void; onObjectContextMenu: (menu: DiagramContextMenu) => void
+  onVnetConnectionClick?: (spokeId: string) => void
   onNodeMove: (id: string, position: NodePosition) => void
   onShowRouteMapRules: (router: RouterSelection, direction: RouteMapDirection, connectionId: string) => void
   onZoom: (zoom: number) => void
   onClearSelection: () => void
   layoutControls?: ReactNode
   canvasStatus?: ReactNode
+  emptyActions?: ReactNode
+  selectionActions?: ReactNode
 }
 
 function SpokeNvaIcon({ spokeId }: { spokeId: string }) {
@@ -60,7 +63,7 @@ function SpokeNvaIcon({ spokeId }: { spokeId: string }) {
   </g>
 }
 
-export function TopologyDiagram({ readOnly = false, topology, faults = {}, risks = {}, onRisk, issues = [], onShowIssues, hubId, erLocationId, selected, selectedSiteRoutes, sourceSiteLinkIds = [], sourceConnectionIds = [], sourceErLinkIds = [], layout = 'layered', zoom = 1, paths, sourceSpokeIds = [], tracing, selection, onObjectClick, onObjectContextMenu, onNodeMove, onShowRouteMapRules, onZoom, onClearSelection, layoutControls, canvasStatus }: Props) {
+export function TopologyDiagram({ readOnly = false, topology, faults = {}, risks = {}, onRisk, issues = [], onShowIssues, hubId, erLocationId, selected, selectedSiteRoutes, sourceSiteLinkIds = [], sourceConnectionIds = [], sourceErLinkIds = [], layout = 'layered', zoom = 1, paths, sourceSpokeIds = [], tracing, selection, onObjectClick, onVnetConnectionClick, onObjectContextMenu, onNodeMove, onShowRouteMapRules, onZoom, onClearSelection, layoutControls, canvasStatus, emptyActions, selectionActions }: Props) {
   const language = useLanguage()
   const { connectionStyle } = useCanvasPresentation()
   const diagramCurve = (a: NodePosition, b: NodePosition, aSize: NodePosition, bSize: NodePosition, bend = 0, index = 0, count = 1, reversed = false) =>
@@ -364,7 +367,10 @@ export function TopologyDiagram({ readOnly = false, topology, faults = {}, risks
     if (event.type === 'pointerup' && !panDrag.current.moved && Math.hypot(event.clientX - panDrag.current.start.x, event.clientY - panDrag.current.start.y) < 4) onClearSelection()
     panDrag.current = undefined; setPanning(false)
   }
-  return <><div ref={scroll} className={`diagram-scroll ${moving ? 'is-repositioning' : ''} ${panning ? 'is-panning' : ''}`} onScroll={closePreview}><svg ref={svg} className={`diagram layout-${layout}`} viewBox={`${pan.x + (fitted?.x ?? 0)} ${pan.y + (fitted?.y ?? 0)} ${width} ${height}`} style={{ width: (fitted ? viewport.width : pixelWidth) * zoom, height: (fitted ? viewport.height : pixelHeight) * zoom }} role="group" tabIndex={0} aria-label={readOnly ? language === 'ja' ? '読み取り専用の Virtual WAN トポロジ' : 'Read-only Virtual WAN topology' : t("Interactive Virtual WAN topology. Drag blank canvas to pan; drag nodes to arrange; right-click for actions. Home resets the view. Alt+Arrow keys move a focused node.")} aria-description={t('Canvas zoom shortcuts: Ctrl+plus/minus or mouse wheel. Gestures apply only inside the canvas.')} onPointerDownCapture={closePreview}
+  return <>
+    {!readOnly && selectionActions}
+    {!readOnly && !topology.hubs.length && !topology.spokes.length && !topology.sites.length && !topology.erLocations?.length && emptyActions}
+    <div ref={scroll} className={`diagram-scroll ${moving ? 'is-repositioning' : ''} ${panning ? 'is-panning' : ''}`} onScroll={closePreview}><svg ref={svg} className={`diagram layout-${layout}`} viewBox={`${pan.x + (fitted?.x ?? 0)} ${pan.y + (fitted?.y ?? 0)} ${width} ${height}`} style={{ width: (fitted ? viewport.width : pixelWidth) * zoom, height: (fitted ? viewport.height : pixelHeight) * zoom }} role="group" tabIndex={0} aria-label={readOnly ? language === 'ja' ? '読み取り専用の Virtual WAN トポロジ' : 'Read-only Virtual WAN topology' : t("Interactive Virtual WAN topology. Drag blank canvas to pan; drag nodes to arrange; right-click for actions. Home resets the view. Alt+Arrow keys move a focused node.")} aria-description={t('Canvas zoom shortcuts: Ctrl+plus/minus or mouse wheel. Gestures apply only inside the canvas.')} onPointerDownCapture={closePreview}
     onPointerDown={(event) => {
       if (event.pointerType !== 'mouse' || event.button !== 0 || !event.isPrimary
         || (event.target as Element).closest('g[role="button"], .network-link, .edge-badge, .policy-guide, .routing-path-stop')) return
@@ -430,7 +436,14 @@ export function TopologyDiagram({ readOnly = false, topology, faults = {}, risks
         || (!tracing && spoke.hubId === hubId)
       const edge = diagramCurve(point(spoke.id), point(spoke.hubId), nodeSize, hubSize, 12)
       const nvaDown = nvas.length > 0 && nvas.every((connection) => !connection.enabled)
-      return <g key={spoke.id} className="clickable" {...selectable('spoke', spoke.id, t("Edit spoke connection {0}", spoke.name))}><path className="link-hitbox" d={edge.d} /><path data-testid={`spoke-link-${spoke.id}`} className={`network-link spoke-link ${nvas.length ? 'SpokeNVA' : ''} ${active ? 'preferred-link' : ''} ${nvaDown ? 'disabled-link' : ''}`} d={edge.d} />{nvas.length > 0 && badge(`NVA BGP${nvaDown ? t(' (down)') : ''}`, edge.label)}</g>
+      const nvaLabel = `NVA BGP${nvaDown ? t(' (down)') : ''}`
+      const connectionLabel = `${t('VNet connection')}${nvas.length ? ` ${nvaLabel}` : ''}`
+      return <g key={spoke.id} data-testid={`spoke-connection-${spoke.id}`} className="clickable"
+        {...selectable('spoke', spoke.id, t("Edit spoke connection {0}", spoke.name),
+          () => !readOnly && onVnetConnectionClick ? onVnetConnectionClick(spoke.id) : onObjectClick({ kind: 'spoke', id: spoke.id }))}
+        aria-label={`${t(readOnly ? 'View {0}' : 'Edit spoke connection {0}', spoke.name)} · ${connectionLabel}`}>
+        <path className="link-hitbox" d={edge.d} /><path data-testid={`spoke-link-${spoke.id}`} className={`network-link spoke-link ${nvas.length ? 'SpokeNVA' : ''} ${active ? 'preferred-link' : ''} ${nvaDown ? 'disabled-link' : ''}`} d={edge.d} />
+        {badge(t('VNet connection'), edge.label)}{nvas.length > 0 && badge(nvaLabel, { ...edge.label, y: edge.label.y + 22 })}</g>
     })}
     {topology.spokes.flatMap((spoke) => (spoke.nvaSpokeIds ?? []).map((nvaSpokeId) => {
       if (!positions.has(spoke.id) || !positions.has(nvaSpokeId)) return null
@@ -494,11 +507,11 @@ export function TopologyDiagram({ readOnly = false, topology, faults = {}, risks
       const gatewayLabel = hubGatewayLabel(hubGatewayConnections(topology, hub.id))
       const ownerName = topology.wans?.find((wan) => wan.id === hub.wanId)?.name
       return <DiagramButton key={hub.id} data-node-id={hub.id} {...destinationProps(hub.id)} transform={`translate(${p.x}, ${p.y})`} {...selectable('hub', hub.id, t("Select hub {0}", hub.name))} {...movable('hub', hub.id)} className={`hub-node draggable-node ${hub.id === hubId ? 'active' : ''} ${firewallActive ? 'firewall-active' : ''}`}
-        description={<g role="group" aria-label={`${hub.region}. ${gatewayLabel}. ${t('Enabled/defined modeled connections')}`}>
-          <DiagramNodeText text={ownerName ? `${ownerName} · ${hub.region}` : hub.region} x={0} y={26} width={200} fontSize={10.5} anchor="middle" className="node-detail" weight={400} />
+        description={<g role="group" aria-label={`${hub.region || t('Unknown region')}. ${gatewayLabel}. ${t('Enabled/defined modeled connections')}`}>
+          <DiagramNodeText text={ownerName ? `${ownerName} · ${hub.region || t('Unknown region')}` : hub.region || t('Unknown region')} x={0} y={26} width={200} fontSize={10.5} anchor="middle" className="node-detail" weight={400} />
           <DiagramNodeText text={gatewayLabel} title={t('Enabled/defined modeled connections')} x={0} y={42} width={200} fontSize={9} anchor="middle" className="node-detail" weight={400} />
         </g>}>
-        <title>{hub.name} · {hub.region}{ownerName ? ` · WAN: ${ownerName}` : ''}{hub.label ? ` · ${hub.label}` : ''}{secured && t(" · Secured virtual hub · Azure Firewall ({0})", [hub.routingIntent.private && t('private traffic'), hub.routingIntent.internet && t('Internet traffic'), !hub.routingIntent.private && !hub.routingIntent.internet && hub.firewall?.name].filter(Boolean).join(', '))}{tracing && firewallActive && t(" · Active path traverses Azure Firewall")}</title>
+        <title>{hub.name} · {hub.region || t('Unknown region')}{ownerName ? ` · WAN: ${ownerName}` : ''}{hub.label ? ` · ${hub.label}` : ''}{secured && t(" · Secured virtual hub · Azure Firewall ({0})", [hub.routingIntent.private && t('private traffic'), hub.routingIntent.internet && t('Internet traffic'), !hub.routingIntent.private && !hub.routingIntent.internet && hub.firewall?.name].filter(Boolean).join(', '))}{tracing && firewallActive && t(" · Active path traverses Azure Firewall")}</title>
         <rect x="-112" y="-48" width="224" height="96" rx="12" /><NodeIcon kind="hub" secured={secured} />
         <DiagramNodeBadge label={secured ? t("SECURED VIRTUAL HUB") : t("VIRTUAL HUB")} x={-54} y={-34} width={152} tone={secured ? 'warning' : 'info'} />
         <DiagramNodeText text={hub.name} x={0} y={6} width={200} fontSize={15} anchor="middle" className="node-name" />

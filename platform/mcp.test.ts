@@ -13,8 +13,50 @@ import { haBackend, haPacket, haPortsTopology } from '../tests/fixtures/ha-ports
 import { nvaBgpTopology } from '../tests/fixtures/nva-bgp'
 import { readFileSync } from 'node:fs'
 import { vpnErTopology } from '../tests/fixtures/vpn-er'
+import { vpnInstanceTopology, vpnMigrationSnapshots } from '../tests/fixtures/vpn-instance'
+import { privateLinkTopology, privateLinkRequest } from '../tests/fixtures/private-link'
 
 const serverPath = resolve(process.env.MCP_PACKAGE_DIR ?? 'platform-dist', 'mcp.cjs')
+
+it('retains explicit Private Link connection identity and complete translated evidence through stdio', async () => {
+  const client = new Client({ name: 'private-link-contract-test', version: '1' })
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [serverPath], stderr: 'pipe' }))
+  const call = async (name: string, args: Record<string, unknown> = {}) => {
+    const response = await client.callTool({ name, arguments: args })
+    const data = response.structuredContent
+    if (response.isError || !data || typeof data !== 'object' || Array.isArray(data)) throw new Error(JSON.stringify(response.content))
+    return data as Record<string, unknown>
+  }
+  try {
+    const schema = await call('get_schema', { mode: 'full' })
+    expect(schema.packetDestinationShapes).toContainEqual({ kind: 'private-endpoint', privateEndpointId: 'original consumer Private Endpoint ID' })
+    const topology = privateLinkTopology()
+    const request = { contractVersion: 1 as const, operation: 'simulate' as const, document: { mode: 'full' as const, topology },
+      packet: privateLinkRequest('b') }
+    const { handle } = await call('start_simulation', { request })
+    let status: unknown
+    for (let attempt = 0; attempt < 100; attempt++) {
+      status = (await call('get_job', { handle })).status
+      if (status === 'finished') break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    expect(status).toBe('finished')
+    const chunks: string[] = []
+    let complete = false
+    for (let offset = 0; offset < 1_000_000;) {
+      const chunk = await call('get_evidence', { handle, section: 'packet', offset, limit: 4000 })
+      if (typeof chunk.jsonText !== 'string' || !chunk.jsonText.length) throw new Error('Missing Private Link evidence chunk.')
+      chunks.push(chunk.jsonText)
+      if (chunk.complete) { complete = true; break }
+      offset += chunk.jsonText.length
+    }
+    expect(complete).toBe(true)
+    const packet: unknown = JSON.parse(chunks.join(''))
+    expect(packet).toEqual(executePlatform(request).packet)
+    expect(packet).toMatchObject({ ingress: 'configured', reply: { session: 'conditional-response' },
+      forward: { steps: expect.arrayContaining([expect.objectContaining({ entity: { kind: 'private-endpoint', id: 'b-pe' }, routeId: 'b-connection' })]) } })
+  } finally { await client.close() }
+}, 20000)
 
 it('exposes private VPN ER dependencies and directional protection through the actual stdio worker', async () => {
   const client = new Client({ name: 'vpn-over-er-contract-test', version: '1' })
@@ -57,6 +99,32 @@ it('exposes private VPN ER dependencies and directional protection through the a
     expect(assessments[0].outcome).toBe('satisfied')
     expect(assessments[0].evidence.forward.vpnProtection[0].protection).toBe('intended-ipsec')
     expect(assessments[0].evidence.reverse.vpnProtection[0].underlay.onPremEndpoint).toBe('172.16.0.4')
+    for (const failEr of [false, true]) {
+      const topology = vpnInstanceTopology()
+      topology.erLinks[0].enabled = !failEr
+      const bindingRequest = { contractVersion: 1, operation: 'evaluate', document: { mode: 'full', topology },
+        vpnTransition: { previousTopology: vpnMigrationSnapshots()[2].topology, event: { id: failEr ? 'fail-er' : 'enable-bgp', description: 'Synthetic authored snapshot change; no live SA event' } },
+        requirements: [
+          ...['private-west', 'private-east'].map((tunnelId) => ({ id: tunnelId, kind: 'vpn-tunnel', connectionId: 'private', tunnelId,
+            expectation: failEr ? 'ineligible' : 'eligible', underlayState: failEr ? 'unavailable' : 'available' })),
+          { id: 'public-backup', kind: 'vpn-tunnel', connectionId: 'backup', tunnelId: 'internet-west', expectation: 'eligible',
+            binding: { azureAddress: '169.254.21.2', cpeAddress: '169.254.21.1', gatewayInstanceId: 'instance-west' } },
+        ] }
+      const job = await call('start_simulation', { request: bindingRequest })
+      let state
+      for (let attempt = 0; attempt < 100; attempt++) {
+        state = await call('get_job', { handle: job.handle })
+        if (state.status === 'finished') break
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      }
+      expect(state?.status).toBe('finished')
+      expect(state?.resultStatus).toBe('complete')
+      expect(state?.assessments.map((assessment: { outcome: string }) => assessment.outcome)).toEqual(['satisfied', 'satisfied', 'satisfied'])
+      const expected = executePlatform(bindingRequest)
+      expect(await read(job.handle, 'simulation')).toEqual(expected.simulation)
+      expect(await read(job.handle, 'bgpNeighbors')).toEqual(expected.bgpNeighbors)
+      expect(await read(job.handle, 'vpnTransition')).toEqual(expected.vpnTransition)
+    }
   } finally { await client.close() }
 }, 20000)
 
@@ -113,7 +181,7 @@ it('exposes original per-NVA received-route evidence through the freshly built s
     if (response.isError) throw new Error(JSON.stringify(response.content))
     return response.structuredContent as Record<string, any>
   }
-  const run = async (request: unknown) => {
+  const run = async (request: unknown, expectedStatus = 'complete') => {
     const { handle } = await call('start_simulation', { request })
     let state
     for (let attempt = 0; attempt < 100; attempt++) {
@@ -122,7 +190,7 @@ it('exposes original per-NVA received-route evidence through the freshly built s
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
     expect(state?.status).toBe('finished')
-    expect(state?.resultStatus).toBe('complete')
+    expect(state?.resultStatus).toBe(expectedStatus)
     return handle
   }
   try {
@@ -136,7 +204,7 @@ it('exposes original per-NVA received-route evidence through the freshly built s
     const request = { ...base, operation: 'evaluate' as const, requirements: [
       { id: 'bgp-reception-does-not-inject-host-subnet', kind: 'route' as const, table: 'reader-subnet', prefix: '198.18.0.0/24', expectation: 'absent' as const },
     ] }
-    const handle = await run(request)
+    const handle = await run(request, 'not assessed')
     const neighborChunks: string[] = []
     for (let offset = 0; offset < 1_000_000;) {
       const chunk = await call('get_evidence', { handle, section: 'bgpNeighbors', offset, limit: 16000 })
@@ -160,13 +228,38 @@ it('exposes original per-NVA received-route evidence through the freshly built s
     expect(simulation).toEqual(executePlatform(request).simulation)
     expect(simulation.nvaBgpPeers.reader).toHaveLength(2)
     expect(simulation.nvaBgpPeers.reader[0].gatewaySummaryAssessment).toMatchObject({
-      status: 'not-assessed', configuredPrefixes: ['10.0.0.0/12', '203.0.113.0/24'], gatewayIds: [], branchToBranch: false,
+      status: 'not-assessed', configuredPrefixes: ['10.0.0.0/12', '203.0.113.0/24'], gatewayIds: [], branchToBranch: true,
     })
     expect(simulation.nvaBgpPeers.reader[1].gatewaySummaryAssessment).toBeUndefined()
     expect(simulation.nvaBgpPeers.reader.flatMap((peer: any) => peer.routes.filter((route: any) => route.prefix === '198.18.0.0/24'))).toHaveLength(2)
+    expect(simulation.nvaBgpPeers.reader[0].routes.find((route: any) => route.prefix === '198.18.0.0/24')).toMatchObject({
+      asPath: [65515, 65020], nextHopId: 'west-ars', wireAttributes: { nextHop: 'not-assessed' },
+      sourceRoute: { nextHopId: 'west-source', nextHopIp: '10.10.1.4', asPath: [65020] },
+    })
     const assessments = await call('get_evidence', { handle, section: 'assessments', limit: 16000 })
     expect(assessments.complete).toBe(true)
-    expect(JSON.parse(assessments.jsonText)[0].outcome).toBe('satisfied')
+    expect(JSON.parse(assessments.jsonText)[0]).toMatchObject({ outcome: 'not assessed', coverage: { complete: false } })
+    expect(simulation.subnetTables['reader-subnet'].routes.filter((route: any) => route.prefix === '198.18.0.0/24' && route.active)).toHaveLength(0)
+    topology.vnets[0].routeServer!.branchToBranchTraffic = false
+    const offRequest = { ...base, operation: 'simulate' }
+    const offHandle = await run(offRequest)
+    const offChunks: string[] = []
+    for (let offset = 0; offset < 1_000_000;) {
+      const chunk = await call('get_evidence', { handle: offHandle, section: 'bgpNeighbors', offset, limit: 16000 })
+      offChunks.push(chunk.jsonText)
+      if (chunk.complete) break
+      expect(chunk.jsonText.length).toBeGreaterThan(0)
+      offset += chunk.jsonText.length
+    }
+    const directOff = executePlatform(offRequest).bgpNeighbors!
+    expect(JSON.parse(offChunks.join(''))).toEqual(directOff)
+    const readerNeighbors = directOff.neighbors.filter((neighbor) => neighbor.localResourceKey === JSON.stringify(['appliance', 'reader']))
+    expect(readerNeighbors).toHaveLength(4)
+    expect(readerNeighbors.every((neighbor) => neighbor.availability === 'available')).toBe(true)
+    expect(readerNeighbors.filter((neighbor) => neighbor.remoteResourceKey === JSON.stringify(['route-server', 'west-ars']))
+      .map((neighbor) => neighbor.received!.routes.length)).toEqual([1, 1])
+    expect(readerNeighbors.filter((neighbor) => neighbor.remoteResourceKey === JSON.stringify(['route-server', 'east-ars']))
+      .map((neighbor) => neighbor.received!.routes.length)).toEqual([3, 3])
   } finally { await client.close() }
 }, 20000)
 

@@ -24,6 +24,38 @@ async function action(page: Page, object: string, command: string) {
   await page.getByRole('menu').getByRole('menuitem', { name: command, exact: true }).click()
 }
 const dialog = (page: Page, name: string) => page.getByRole('dialog', { name, exact: true })
+test('VWAN rename and Undo retain routing caches while refreshing native path prose', async ({ page }) => {
+  await page.addInitScript(() => { window.__AZNET_METRICS__ = { counts: {}, durations: {} } })
+  await page.goto('/?mode=vwan&ui=new')
+  const original = await readTopology(page)
+  const source = original.spokes[0], destination = original.spokes.at(-1)!, hub = original.hubs.find(entry => entry.id === source.hubId)!
+  const trace = async () => {
+    await action(page, `Select spoke ${source.name}`, 'Open path explorer')
+    await page.getByLabel('Destination node', { exact: true }).selectOption(`spoke:${destination.id}`)
+    await page.getByLabel('Destination prefix', { exact: true }).selectOption(destination.prefixes[0])
+    await page.getByRole('button', { name: 'Show preferred path', exact: true }).click()
+  }
+  await trace()
+  await action(page, `Select hub ${hub.name}`, 'Edit configuration')
+  const editor = dialog(page, 'Edit hub')
+  const renamed = `${hub.name} renamed`
+  await editor.getByLabel('Name', { exact: true }).fill(renamed)
+  await page.evaluate(() => { window.__AZNET_METRICS__ = { counts: {}, durations: {} } })
+  await editor.getByRole('button', { name: 'Save changes', exact: true }).click()
+  expect((await readTopology(page)).hubs.find(entry => entry.id === hub.id)!.name).toBe(renamed)
+  expect(await page.evaluate(() => window.__AZNET_METRICS__!.counts.simulation ?? 0)).toBe(0)
+  expect(await page.evaluate(() => window.__AZNET_METRICS__!.counts.trace ?? 0)).toBe(0)
+  await trace()
+  await expect(page.locator('.flow-results ol').first()).toContainText(renamed)
+  await page.evaluate(() => { window.__AZNET_METRICS__ = { counts: {}, durations: {} } })
+  await page.getByRole('button', { name: /Undo$/, exact: false }).click()
+  expect(await readTopology(page)).toEqual(original)
+  expect(await page.evaluate(() => window.__AZNET_METRICS__!.counts.simulation ?? 0)).toBe(0)
+  expect(await page.evaluate(() => window.__AZNET_METRICS__!.counts.trace ?? 0)).toBe(0)
+  await expect(page.locator('.flow-results ol').first()).toContainText(hub.name)
+  await expect(page.locator('.flow-results ol').first()).not.toContainText(renamed)
+})
+
 async function showRoutes(page: Page, hub = 'Europe hub') { await action(page, `Select hub ${hub}`, 'BGP table') }
 function spokeNvaTopology(): Topology {
   return {
@@ -952,7 +984,7 @@ test('dragging updates links live, saves per-view positions and round-trips the 
 for (const mode of ['layered', 'constellation'] as const) {
   test(`blank-canvas dragging pans ${mode} without changing saved nodes and preserves node dragging at zoom`, async ({ page }) => {
     await page.goto('/')
-    await page.getByRole('button', { name: 'Workspace controls', exact: true }).click()
+    await page.getByTitle('Workspace controls', { exact: true }).click()
     await page.getByLabel('Visualization mode').selectOption(mode)
     await page.getByLabel('Canvas zoom').selectOption('1.5')
     await page.locator('.diagram-scroll').evaluate((element) => element.scrollTo(70, 40))
@@ -1086,7 +1118,7 @@ test('canvas is the workspace, with layouts, zoom and keyboard background action
 
 test('BGP overlay preserves all candidates, colors, preference changes and topology comparison', async ({ page }) => {
   await page.goto('/')
-  await page.getByRole('button', { name: 'Workspace controls', exact: true }).click()
+  await page.getByTitle('Workspace controls', { exact: true }).click()
   await showRoutes(page)
   const inspector = dialog(page, 'BGP table · Europe hub')
   const rows = inspector.locator('tr[data-prefix="10.20.0.0/16"]')
@@ -1299,10 +1331,11 @@ for (const fromHub of [true, false]) {
     await editor.getByRole('button', { name: 'Save changes', exact: true }).click()
     expect((await readTopology(page)).spokes.find((entry) => entry.id === 'loose')).toMatchObject({ hubId: 'eu', propagateDefaultRoute: true })
     await action(page, 'Select spoke Unattached VNet', 'Configure virtual hub connection')
-    await flag.uncheck()
-    await editor.getByRole('button', { name: 'Save changes', exact: true }).click()
+    const connection = dialog(page, 'Virtual WAN VNet connection')
+    await connection.getByLabel('Propagate default route (0.0.0.0/0)', { exact: true }).uncheck()
+    await page.keyboard.press('Escape')
     await action(page, 'Select spoke Unattached VNet', 'Configure virtual hub connection')
-    await expect(flag).not.toBeChecked()
+    await expect(connection.getByLabel('Propagate default route (0.0.0.0/0)', { exact: true })).not.toBeChecked()
     expect((await readTopology(page)).spokes.filter((entry) => entry.id !== 'loose')).toEqual(topology.spokes.filter((entry) => entry.id !== 'loose'))
   })
 }
@@ -1313,7 +1346,7 @@ test('creates nodes through canvas menus, validates prefixes and confirms cascad
   await page.locator('.diagram').focus(); await page.keyboard.press('Shift+F10')
   await page.getByRole('menuitem', { name: 'Add hub', exact: true }).click()
   await dialog(page, 'Add hub').getByLabel('Name', { exact: true }).fill('Lab hub')
-  await dialog(page, 'Add hub').getByLabel('Region', { exact: true }).fill('West Europe')
+  await dialog(page, 'Add hub').getByRole('combobox', { name: 'Region', exact: true }).selectOption('West Europe')
   await dialog(page, 'Add hub').getByRole('button', { name: 'Create object', exact: true }).click()
   await action(page, 'Select hub Lab hub', 'Add spoke')
   const spoke = dialog(page, 'Add spoke')
@@ -2323,7 +2356,7 @@ test('clearing requires confirmation, persists an empty workspace and allows sta
   await expect(page.locator('.empty-diagram')).toBeVisible()
   await page.getByRole('button', { name: '+ Hub', exact: true }).click()
   await dialog(page, 'Add hub').getByLabel('Name', { exact: true }).fill('Fresh hub')
-  await dialog(page, 'Add hub').getByLabel('Region', { exact: true }).fill('West Europe')
+  await dialog(page, 'Add hub').getByRole('combobox', { name: 'Region', exact: true }).selectOption('West Europe')
   await dialog(page, 'Add hub').getByRole('button', { name: 'Create object', exact: true }).click()
   expect((await readTopology(page)).hubs).toHaveLength(1)
   await importTopology(page, original)
