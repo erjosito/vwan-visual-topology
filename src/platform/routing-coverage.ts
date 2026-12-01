@@ -21,6 +21,9 @@ function component(topology: AzNetTopology, owner: { kind: 'vnet' | 'hub'; id: s
     return vnet ? key('vnet', vnet.id) : key(kind, id)
   }
   for (const peering of topology.vnetPeerings) connect(key('vnet', peering.vnetAId), key('vnet', peering.vnetBId))
+  for (const group of topology.connectedGroups ?? []) {
+    for (const member of group.memberVnetIds.slice(1)) connect(key('vnet', group.memberVnetIds[0]), key('vnet', member))
+  }
   for (const vnet of topology.vnets) {
     if (vnet.vwanHubAttachment) connect(key('vnet', vnet.id), key('hub', vnet.vwanHubAttachment.hubId))
     for (const id of vnet.routeServer?.peerApplianceIds ?? []) connect(key('vnet', vnet.id), target('appliance', id))

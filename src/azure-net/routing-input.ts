@@ -24,6 +24,7 @@ export function azRoutingInput(topology: AzNetTopology) {
   delete routing.layout
   delete routing.warningAcknowledgements
   routing.wans?.forEach(name)
+  routing.connectedGroups?.forEach(name)
   for (const vnet of routing.vnets) {
     node(vnet)
     for (const subnet of vnet.subnets) {

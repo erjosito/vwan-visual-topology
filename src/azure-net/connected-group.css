@@ -1,0 +1,4 @@
+.connected-group-editor { min-width: 0; overflow-wrap: anywhere; }
+.connected-group-editor fieldset { min-width: 0; margin: 12px 0; display: grid; gap: 8px; }
+.connected-group-member { display: flex; align-items: flex-start; gap: 8px; }
+.connected-group-member input[type=checkbox] { width: auto; flex: none; margin-top: 3px; }

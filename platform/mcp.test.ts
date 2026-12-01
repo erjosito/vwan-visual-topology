@@ -15,8 +15,58 @@ import { readFileSync } from 'node:fs'
 import { vpnErTopology } from '../tests/fixtures/vpn-er'
 import { vpnInstanceTopology, vpnMigrationSnapshots } from '../tests/fixtures/vpn-instance'
 import { privateLinkTopology, privateLinkRequest } from '../tests/fixtures/private-link'
+import { connectedGroupTopology } from '../tests/fixtures/connected-groups'
 
 const serverPath = resolve(process.env.MCP_PACKAGE_DIR ?? 'platform-dist', 'mcp.cjs')
+
+it('validates, evaluates and round-trips original connected groups through real MCP worker evidence', async () => {
+  const client = new Client({ name: 'connected-group-contract-test', version: '1' })
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [serverPath], stderr: 'pipe' }))
+  const call = async (name: string, args: Record<string, unknown> = {}) => {
+    const response = await client.callTool({ name, arguments: args })
+    const data = response.structuredContent
+    if (response.isError || !data || typeof data !== 'object' || Array.isArray(data)) throw new Error(JSON.stringify(response.content))
+    return data as Record<string, unknown>
+  }
+  try {
+    expect((await call('get_schema', { mode: 'full' })).optionalConnectedGroups).toMatchObject({
+      connectedGroups: [{ scope: 'regional' }], boundary: { modes: ['hub-spoke', 'full'] },
+    })
+    expect((await call('get_schema', { mode: 'vwan' })).optionalConnectedGroups).toBeUndefined()
+    const topology = connectedGroupTopology()
+    for (const operation of ['validate', 'evaluate'] as const) {
+      const request = { contractVersion: 2 as const, operation, document: { mode: 'full' as const, topology },
+        ...(operation === 'evaluate' ? { requirements: [
+          { id: 'direct', kind: 'flow' as const, source: { kind: 'subnet' as const, vnetId: 'a', subnetId: 'a-subnet' },
+            target: { kind: 'subnet' as const, vnetId: 'b', subnetId: 'b-subnet' },
+            sourceAddress: '10.1.1.4', destinationAddress: '10.2.1.4', expectation: 'allow' as const },
+        ] } : {}) }
+      const { handle } = await call('start_simulation', { request })
+      let state
+      for (let attempt = 0; attempt < 100; attempt++) {
+        state = await call('get_job', { handle })
+        if (state.status === 'finished') break
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      }
+      expect(state?.status).toBe('finished')
+      expect(state?.resultStatus).toBe('complete')
+      const expected = executePlatform(request)
+      for (const section of ['document', 'assessments'] as const) {
+        const chunks: string[] = []
+        let complete = false
+        for (let offset = 0; offset < 1_000_000;) {
+          const chunk = await call('get_evidence', { handle, section, offset, limit: 4000 })
+          if (typeof chunk.jsonText !== 'string' || !chunk.jsonText.length) throw new Error('Missing connected-group evidence chunk.')
+          chunks.push(chunk.jsonText)
+          if (chunk.complete) { complete = true; break }
+          offset += chunk.jsonText.length
+        }
+        expect(complete).toBe(true)
+        expect(JSON.parse(chunks.join(''))).toEqual(expected[section])
+      }
+    }
+  } finally { await client.close() }
+}, 20000)
 
 it('retains explicit Private Link connection identity and complete translated evidence through stdio', async () => {
   const client = new Client({ name: 'private-link-contract-test', version: '1' })
