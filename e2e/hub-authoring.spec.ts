@@ -20,6 +20,49 @@ async function openRegionEditor(page: Page, mode: string, text: (value: string) 
   return mode === 'vwan' ? page.locator('.object-editor') : page.getByTestId('aznet-vwanhub-config-hub-local')
 }
 
+for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
+  test(`${mode}: Metro ER locations can be selected, reopened and applied from the catalog`, async ({ page }) => {
+    const native = hubFirewallTopology()
+    native.erLocations = [{ id: 'er-metro', name: 'Metro circuit' }]
+    const mixed = azHubFirewallTopology()
+    mixed.erLocations = [{ id: 'er-metro', name: 'Metro circuit', globalReachEnabled: false }]
+    await page.addInitScript(({ mode, native, mixed }) => {
+      localStorage.setItem('aznet-ui-preview:v1', 'true')
+      const key = mode === 'vwan' ? 'vwan-visual-topology:v1' : 'aznet-visual-topology:v1'
+      if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(mode === 'vwan' ? native : { sampleId: '', topology: mixed }))
+    }, { mode, native, mixed })
+    await page.goto(`/?mode=${mode}`)
+    const openEditor = async () => {
+      const node = mode === 'vwan' ? page.locator('[data-node-id="er-metro"]') : page.getByTestId('aznet-erloc-er-metro')
+      await node.focus()
+      await node.press('Shift+F10')
+      await page.getByRole('menuitem', { name: mode === 'vwan' ? 'Edit configuration' : 'Configure ER Location & Labels', exact: true }).click()
+      const editor = mode === 'vwan' ? page.locator('.object-editor') : page.getByTestId('aznet-erloc-config-er-metro')
+      if (mode !== 'vwan') {
+        await editor.locator('xpath=ancestor::details[1]').locator(':scope > summary').click()
+      }
+      return editor
+    }
+    let editor = await openEditor()
+    const location = () => mode === 'vwan' ? editor.locator('select[name="peeringLocation"]') : editor.getByTestId('aznet-erloc-peering-location-er-metro')
+    await location().selectOption('London Metro')
+    if (mode === 'vwan') await editor.getByRole('button', { name: 'Save changes', exact: true }).click()
+    await expect.poll(async () => (await saved(page, mode)).erLocations[0].peeringLocation).toBe('London Metro')
+    await page.reload()
+    editor = await openEditor()
+    await expect(location()).toHaveValue('London Metro')
+    await editor.getByRole('button', { name: /Show ER Location Info/ }).click()
+    const catalog = page.getByTestId('er-location-info-modal')
+    await expect(catalog.getByTestId('er-location-detail-name')).toHaveText('London Metro')
+    await catalog.getByTestId('er-catalog-search').fill('Metro')
+    await expect(catalog.locator('[data-testid^="er-catalog-item-"]').filter({ has: page.getByText('Metro', { exact: true }) })).toHaveCount(39)
+    await catalog.getByTestId('er-catalog-item-hong-kong-metro').click()
+    await expect(catalog.getByTestId('er-location-detail-name')).toHaveText('Hong Kong Metro')
+    await catalog.getByTestId('er-catalog-apply-location-btn').click()
+    await expect.poll(async () => (await saved(page, mode)).erLocations[0].peeringLocation).toBe('Hong Kong Metro')
+  })
+}
+
 for (const mode of ['vwan', 'full'] as const) for (const language of ['en', 'ja'] as const) {
   test(`${mode} ${language}: hub region selection preserves aliases and updates saved regional failure domains`, async ({ page }) => {
     await loadLanguage(language)
