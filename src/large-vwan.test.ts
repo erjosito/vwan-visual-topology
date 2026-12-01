@@ -25,7 +25,7 @@ describe('bounded large Virtual WAN import (synthetic captures)', () => {
     const topology = importAzureCapture(largeVwanCapture(200, hubCount))
     for (const mode of ['layered', 'constellation'] as const) {
       const layout = diagramLayout(topology, mode)
-      expect(layout.positions.size).toBe(200 + hubCount)
+      expect(layout.positions.size).toBe(201 + hubCount)
       expect(layout.width).toBeLessThan(20000)
       expect(layout.height).toBeLessThan(20000)
       topology.layout = { mode, positions: { [mode]: Object.fromEntries(layout.positions) } }

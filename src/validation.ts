@@ -86,7 +86,6 @@ export function validateTopology(input: unknown): Topology {
     return { ...wan, id: id(wan.id), name: text(wan.name, 'WAN name'),
       ...(wan.allowBranchToBranchTraffic === undefined ? {} : { allowBranchToBranchTraffic: wan.allowBranchToBranchTraffic as boolean }) }
   })
-  if (wans && wans.length !== 2) fail('Explicit federation requires exactly two WAN scopes.')
   for (const entity of [...(Array.isArray(root.hubs) ? root.hubs : []), ...(Array.isArray(root.connections) ? root.connections : [])]) {
     if (entity && typeof entity === 'object' && ('vpnNat' in entity || 'nat' in entity)) {
       fail('VPN NAT requires the Azure/Full Hybrid native provider; legacy VWAN NAT configuration cannot be silently discarded.')
@@ -549,7 +548,12 @@ export function validateTopology(input: unknown): Topology {
     if (!['layered', 'constellation'].includes(value.mode as string)) fail('Invalid visualization mode.')
     const positions = record(value.positions ?? {})
     if (Object.keys(positions).some((key) => !['layered', 'constellation'].includes(key))) fail('Invalid position layout.')
-    const nodeIds = new Set([...hubs, ...sites, ...spokes, ...erLocations, ...(p2s.p2sClients ?? [])].map((node) => node.id))
+    const nodeIds = new Set([...hubs, ...sites, ...spokes, ...erLocations, ...(p2s.p2sClients ?? []), ...(wans ?? [])].map((node) => node.id))
+    if (!wans && hubs.length) {
+      let implicitId = 'default-wan'
+      while (ids.has(implicitId)) implicitId += '-wan'
+      nodeIds.add(implicitId)
+    }
     layout = { mode: value.mode as LayoutMode, positions: {} }
     for (const mode of ['layered', 'constellation'] as const) {
       if (positions[mode] === undefined) continue

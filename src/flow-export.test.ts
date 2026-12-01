@@ -4,6 +4,24 @@ import type { FirewallEndpoint } from '../tests/fixtures/hub-firewall'
 import { executePlatform } from './platform/service'
 import { createFlowExportScene, flowSceneSvg } from './flow-export'
 import type { FlowRequirement, PlatformMode } from './platform/contract'
+import { example } from './model'
+import { materializeWans } from './wan-mutations'
+
+it('keeps explicit VWAN fabric owners and membership out of exported packet lanes', () => {
+  const topology = structuredClone(example)
+  materializeWans(topology)
+  const result = executePlatform({
+    contractVersion: 1, operation: 'evaluate', document: { mode: 'vwan', topology },
+    requirements: [{ id: 'backbone', kind: 'flow', source: { kind: 'spoke', id: 'eu-apps' }, target: { kind: 'spoke', id: 'us-apps' },
+      sourceAddress: '10.1.0.4', destinationAddress: '10.2.0.4', expectation: 'allow' }],
+  })
+  expect(result.assessments[0].outcome).toBe('satisfied')
+  const scene = createFlowExportScene(result, 'backbone')
+  for (const lane of scene.lanes) {
+    expect(lane.nodes.filter(node => node.kind === 'hub').map(node => node.id)).toEqual(lane.direction === 'forward' ? ['eu', 'us'] : ['us', 'eu'])
+    expect(lane.nodes.some(node => node.id === topology.wans![0].id)).toBe(false)
+  }
+})
 
 function evaluate(mode: PlatformMode, source: FirewallEndpoint, target: FirewallEndpoint, published = false) {
   const endpoint = (id: FirewallEndpoint) => mode === 'vwan'

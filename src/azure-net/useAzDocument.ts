@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useState } from 'react'
+import { normalizeAzWans } from './wan-ownership'
 import { useWorkspaceSession, useWorkspaceStorage } from '../workspace-context'
 import { resolveSampleIdAlias } from '../sample-aliases'
 import { validateVpnNat } from '../vpn-nat'
@@ -98,6 +99,7 @@ export function useAzDocument(onError: (message: string) => void, onChange: (nex
       next = measureAzWork('commit', () => {
         const draft = cloneAzNetTopology(topology)
         updater(draft)
+        if (draft.wans === undefined && JSON.stringify(draft.vwanHubs) !== JSON.stringify(topology.vwanHubs)) normalizeAzWans(draft)
         applyAzRoutingIntentEdit(topology, draft)
         validateUdrRegionEdit(topology, draft)
         pruneAzSiteRouteMaps(draft)
@@ -106,6 +108,10 @@ export function useAzDocument(onError: (message: string) => void, onChange: (nex
         validateInventory(draft)
         validateApplicationInventory(draft)
         validateVpnNat(draft)
+        if (JSON.stringify(draft.wans) !== JSON.stringify(topology.wans)
+          || draft.vwanHubs.some((hub) => hub.wanId !== topology.vwanHubs.find((previous) => previous.id === hub.id)?.wanId)) {
+          parseAzNetTopology(draft)
+        }
         return draft
       })
     } catch (error) {

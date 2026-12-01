@@ -115,6 +115,10 @@ export const platformLimits = {
 }
 
 export const capabilities = {
+  wanFabrics: { modes: ['vwan', 'full'], sku: 'Standard', maxScopes: 2,
+    ownership: 'Optional wans array with 0-2 scopes. Explicit scopes require wanId on every hub; absent scopes preserve legacy single-WAN routing.',
+    routing: 'Automatic backbone is limited to hubs in the same scope. Fabric nodes and membership links are not flow endpoints or forwarding hops.',
+    transit: 'Only native v1 VWAN supports the separately declared bounded interWanVpns route exports. Full Hybrid does not infer inter-WAN transit.' },
   contractVersion: latestContractVersion, supportedContractVersions, engineVersion,
   modes: platformModes,
   topologyVersions: { vwan: 1, 'hub-spoke': 2, full: 2 },

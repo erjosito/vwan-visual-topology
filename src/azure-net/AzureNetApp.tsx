@@ -10,6 +10,8 @@ import { useAzDocument } from './useAzDocument'
 import { useAzTraceSession } from './useAzTraceSession'
 import { useAzDiagnosisSession } from './useAzDiagnosisSession'
 import { defaultSelected, useAzSelection } from './useAzSelection'
+import { resolvedWans } from '../wan-scopes'
+import { normalizeAzWans } from './wan-ownership'
 import { azDisplayResult, azRoutingInput } from './routing-input'
 import { canAcknowledgeWarning, orderWarningFindings, setWarningAcknowledgement } from '../warning-acknowledgements'
 import { measureAzWork, useMeasuredRender } from './performance'
@@ -101,6 +103,8 @@ const RouterSnatDialog = lazy(() => import('../RouterSnatEditor').then((module) 
 const VnetConnectionEditor = lazy(() => import('./VnetConnectionEditor'))
 const GatewayCoexistenceAutoFix = lazy(() => import('./GatewayCoexistenceAutoFix'))
 const HubConfiguration = lazy(() => import('./HubConfiguration').then((module) => ({ default: module.HubConfiguration })))
+const WanFabricEditor = lazy(() => import('./WanFabricEditor').then((module) => ({ default: module.WanFabricEditor })))
+const WanHubChooser = lazy(() => import('./WanFabricEditor').then((module) => ({ default: module.WanHubChooser })))
 const HubCapabilitiesDialog = lazy(() => import('../HubCapabilitiesDialog'))
 const ClearTopologyDialog = lazy(() => import('../ClearTopologyDialog').then((module) => ({ default: module.ClearTopologyDialog })))
 const CloneVnetDialog = lazy(() => import('../CloneVnetDialog').then((module) => ({ default: module.CloneVnetDialog })))
@@ -143,6 +147,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
   const [toolsOpenRequest, setToolsOpenRequest] = useState(0)
   const [toolsDismissRequest, setToolsDismissRequest] = useState(0)
   const [workspaceNotice, setWorkspaceNotice] = useState('')
+  const [pendingWanHub, setPendingWanHub] = useState<{ x?: number; y?: number } | null>(null)
   const {
     topology, sampleId, history, future, recoveryEntries, recoveryAcknowledged, setRecoveryAcknowledged,
     saveError, pendingUrlSample, setPendingUrlSample, commitTopology, handleUndo, handleRedo, replaceTopology,
@@ -1208,19 +1213,23 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
     })
     setSelected({ kind: 'vnet', vnetId: newId })
   }
-  const addVwanHub = (x?: number, y?: number) => {
-    const id = `vhub-custom-${topology.vwanHubs.length + 1}`
+  const addWan = async () => {
+    const { createAzWan } = await import('./wan-fabric')
+    let id = ''
+    const created = commitTopology((draft) => { id = createAzWan(draft).id })
+    if (created && setSelected({ kind: 'wan', wanId: id })) setActiveTab('editor')
+  }
+  const removeWan = async (wanId: string) => {
+    const { deleteAzWan } = await import('./wan-fabric')
+    commitTopology((draft) => deleteAzWan(draft, wanId))
+  }
+  const addVwanHub = async (x?: number, y?: number, ownerId?: string) => {
+    const scopes = resolvedWans(topology.wans, topology.vwanHubs)
+    if (!ownerId && scopes.length > 1) { setPendingWanHub({ x, y }); return }
+    const { createAzHub } = await import('./wan-fabric')
+    let id = ''
     const created = commitTopology((draft) => {
-      const idx = draft.vwanHubs.length + 1
-      draft.vwanHubs.push({
-        id,
-        name: `vWAN-Hub-${idx}`,
-        region: 'West Europe',
-        prefix: `10.${190 + idx}.0.0/23`,
-        preference: 'ExpressRoute',
-        routingIntent: { private: false, internet: false },
-        ...(x === undefined || y === undefined ? {} : { x, y }),
-      })
+      id = createAzHub(draft, x, y, ownerId)
     })
     if (created && setSelected({ kind: 'vwan-hub', hubId: id })) setActiveTab('editor')
   }
@@ -1247,6 +1256,15 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
     target: AzSelectedEntity | { kind: 'canvas'; svgX: number; svgY: number },
   ): { title: string; actions: ContextAction[] } | null => {
 
+    if (target.kind === 'wan') {
+      const wan = resolvedWans(topology.wans, topology.vwanHubs).find((entry) => entry.id === target.wanId)
+      if (!wan) return null
+      return { title: wan.name, actions: [
+        { label: t('Configure Virtual WAN'), onSelect: () => { if (setSelected(target)) setActiveTab('editor') } },
+        { label: t('Add hub to this WAN'), onSelect: () => addVwanHub(undefined, undefined, wan.id) },
+        { label: t('Delete Virtual WAN'), danger: true, onSelect: () => removeWan(wan.id) },
+      ] }
+    }
     if (target.kind === 'canvas') {
       return {
         title: 'Canvas Actions',
@@ -1257,6 +1275,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
           },
           ...(simulatorMode === 'full'
             ? [
+                { label: t('+ Virtual WAN'), disabled: resolvedWans(topology.wans, topology.vwanHubs).length >= 2, onSelect: addWan },
                 {
                   label: 'Add Virtual WAN Hub here',
                   onSelect: () => addVwanHub(target.svgX, target.svgY),
@@ -2412,7 +2431,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
 
     return null
   }
-  const entityId = (target: AzSelectedEntity) => 'vnetId' in target ? target.vnetId
+  const entityId = (target: AzSelectedEntity) => 'wanId' in target ? target.wanId : 'vnetId' in target ? target.vnetId
     : 'siteId' in target ? target.siteId : 'hubId' in target ? target.hubId
       : 'locationId' in target ? target.locationId : 'linkId' in target ? target.linkId
         : 'peeringId' in target ? target.peeringId : 'connectionId' in target ? target.connectionId : target.siteLinkId
@@ -2488,6 +2507,9 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
   }
   return (
     <div ref={guidanceRoot} className="aznet-app" data-testid="aznet-app" data-learning-scope="azure-net" data-inventory-selection={inventorySelection}>
+      {pendingWanHub && <Suspense fallback={null}><WanHubChooser topology={topology}
+        onChoose={(wanId) => { addVwanHub(pendingWanHub.x, pendingWanHub.y, wanId); setPendingWanHub(null) }}
+        onClose={() => setPendingWanHub(null)} /></Suspense>}
       {snatHubId && <Suspense fallback={null}><RouterSnatDialog topology={topology} owner={{ kind: 'hub', id: snatHubId }}
         name={topology.vwanHubs.find((hub) => hub.id === snatHubId)?.name ?? snatHubId}
         commit={(mutate) => commitTopology((next) => mutate(next))} onClose={() => setSnatHubId(undefined)} /></Suspense>}
@@ -2569,7 +2591,10 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
             { label: t('+ Site'), testId: 'aznet-add-site-btn', run: () => addSiteNode() },
             { label: t('+ ER location'), testId: 'aznet-add-erloc-btn', run: () => addErLocationNode() },
             { label: t('+ Route Table'), testId: 'aznet-add-rt-topbar-btn', run: () => createAndAssociateRouteTable() },
-            ...(simulatorMode === 'full' ? [{ label: t('+ Virtual WAN hub'), testId: 'aznet-add-vwan-hub-btn', run: () => addVwanHub() }] : []),
+            ...(simulatorMode === 'full' ? [
+              { label: t('+ Virtual WAN'), testId: 'aznet-add-wan-btn', disabled: resolvedWans(topology.wans, topology.vwanHubs).length >= 2, run: addWan },
+              { label: t('+ Virtual WAN hub'), testId: 'aznet-add-vwan-hub-btn', run: () => addVwanHub() },
+            ] : []),
           ]} getSelection={() => {
             if (!canvasSelection) return
             const spec = getContextMenuSpec(canvasSelection, true)
@@ -2901,6 +2926,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
             topology={topology}
             vpnUnderlays={simulation.vpnUnderlays}
             onResetLayout={() => commitTopology((next) => {
+              if (next.layout) next.layout.positions = {}
               for (const node of [...next.vnets, ...next.vwanHubs, ...next.erLocations, ...next.sites]) {
                 delete node.x; delete node.y
               }
@@ -2914,7 +2940,13 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
             onClearSelection={() => setCanvasSelection(undefined)}
             onMoveNode={(nodeKind, nodeId, x, y) => {
               commitTopology((next) => {
-                if (nodeKind === 'vnet') {
+                if (nodeKind === 'wan') {
+                  const legacy = next.wans === undefined
+                  const wans = normalizeAzWans(next)
+                  next.layout ??= { mode: 'layered', positions: {} }
+                  const positions = next.layout.positions[next.layout.mode] ??= {}
+                  positions[legacy ? wans[0].id : nodeId] = { x, y }
+                } else if (nodeKind === 'vnet') {
                   const v = next.vnets.find((n) => n.id === nodeId)
                   if (v) {
                     v.x = x
@@ -4868,6 +4900,9 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                 </InspectorSection>
                 )}
 
+                {selected.kind === 'wan' && <Suspense fallback={null}><WanFabricEditor topology={topology}
+                  wanId={selected.wanId} commit={commitTopology} onAddHub={() => addVwanHub(undefined, undefined, selected.wanId)}
+                  onDelete={() => removeWan(selected.wanId)} /></Suspense>}
                 {showVwanHubEditor &&
                   topology.vwanHubs
                     .filter((h) => selected.kind !== 'vwan-hub' || h.id === selected.hubId)
