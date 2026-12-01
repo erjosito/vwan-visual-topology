@@ -11,6 +11,7 @@ import { validateVpnNat } from '../vpn-nat'
 import { validateSubnetPeeringScopes } from './subnet-peering'
 import { parseVnetBgpCommunities } from '../vnet-communities'
 import { parseWarningAcknowledgements } from '../warning-acknowledgements'
+import { connectedGroupErrors } from './connected-groups'
 
 export const AZNET_MAX_JSON_LENGTH = 4_000_000
 const MAX_ITEMS = 4096
@@ -156,6 +157,7 @@ const schema = object({
 }, {
   subtitle: text, routeMaps: maps, allowBranchToBranchTraffic: bool,
   wans: array(object(named, { allowBranchToBranchTraffic: bool })),
+  connectedGroups: array(object({ ...named, memberVnetIds: array(id) }, { scope: choice('regional', 'global') })),
   warningAcknowledgements: (value) => { parseWarningAcknowledgements(value) },
   erGlobalReachLinks: array(object({ ...named, locationAId: id, locationBId: id, enabled: bool })),
   layout: object({ mode: choice('layered', 'constellation'), positions: (v, p) => {
@@ -234,7 +236,7 @@ export function parseAzNetTopology(input: unknown): AzNetTopology {
   }
   const allAppliances = topology.vnets.flatMap((vnet) => vnet.appliances)
   const gateways = topology.vnets.flatMap((vnet) => vnet.gateways)
-  unique([...(topology.wans ?? []), ...topology.vnets, ...topology.vwanHubs, ...topology.erLocations, ...topology.sites, ...topology.udrTables,
+  unique([...(topology.connectedGroups ?? []), ...(topology.wans ?? []), ...topology.vnets, ...topology.vwanHubs, ...topology.erLocations, ...topology.sites, ...topology.udrTables,
     ...topology.vnetPeerings, ...topology.erLinks, ...(topology.erGlobalReachLinks ?? []), ...topology.vpnConnections, ...topology.siteLinks,
     ...topology.vwanHubs.flatMap((hub) => hub.firewall ? [hub.firewall] : [])])
   for (const hub of topology.vwanHubs) unique(hub.routeTables ?? [], new Set())
@@ -402,6 +404,8 @@ export function parseAzNetTopology(input: unknown): AzNetTopology {
   for (const l of topology.siteLinks) { ref(l.siteAId, topology.sites, 'Site link A'); ref(l.siteBId, topology.sites, 'Site link B') }
   for (const l of topology.erGlobalReachLinks ?? []) { ref(l.locationAId, topology.erLocations, 'Global Reach A'); ref(l.locationBId, topology.erLocations, 'Global Reach B') }
   validateInventory(topology)
+  const groupErrors = connectedGroupErrors(topology)
+  if (groupErrors.length) fail('Connected groups', groupErrors.join(' '))
   validateApplicationInventory(topology)
   return topology
 }

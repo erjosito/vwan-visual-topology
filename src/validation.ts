@@ -80,6 +80,7 @@ export function validateTopology(input: unknown): Topology {
     return result
   }
   const root = record(input)
+  if (root.connectedGroups !== undefined) fail('Connected groups require the Hub-and-Spoke or Full Hybrid native provider; standalone VWAN cannot preserve this connectivity.')
   const wans = root.wans === undefined ? undefined : array(root.wans, 2, 'WAN scopes').map((value) => {
     const wan = record(value)
     if (wan.allowBranchToBranchTraffic !== undefined && typeof wan.allowBranchToBranchTraffic !== 'boolean') fail('WAN branch-to-branch traffic must be a boolean.')

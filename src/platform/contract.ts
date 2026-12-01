@@ -20,7 +20,7 @@ export const latestContractVersion = 2 as const
 export const supportedContractVersions = [contractVersion, latestContractVersion] as const
 export const platformModes = ['vwan', 'hub-spoke', 'full'] as const
 export const platformOperations = ['validate', 'simulate', 'evaluate', 'application'] as const
-export const engineVersion = '2026.11.30.1'
+export const engineVersion = '2026.12.01.1'
 export type PlatformMode = typeof platformModes[number]
 export type PlatformDocument =
   | { mode: 'vwan'; topology: Topology }
@@ -115,6 +115,17 @@ export const platformLimits = {
 }
 
 export const capabilities = {
+  connectedGroups: {
+    modes: ['hub-spoke', 'full'], topologyVersion: 2,
+    field: 'connectedGroups[]: {id,name,scope?:regional|global,memberVnetIds:originalVnetIds[]}',
+    scope: 'Applied whole-VNet IPv4 ConnectedGroup connectivity; regional by default with known matching regions, global only when explicit. At most two memberships per VNet.',
+    routing: 'Native System ConnectedGroup routes with original destination VNet and all eligible group IDs. Direct member-to-member traversal, independent replies, ordinary UDR selection; overlapping address spaces are withdrawn. No synthetic peerings, BGP, gateway sharing or transitive bridging.',
+    limits: { maxGroups: 32, maxMembersPerGroup: 64, maxDerivedRoutes: 16384 },
+    excluded: ['IPv6', 'subnet membership', 'AVNM discovery/deployment', 'same-pair explicit peering priority',
+      'partial address-space overlap', 'overlapping destinations across groups', 'more-specific BGP precedence',
+      'Private Endpoint/high-scale options', 'appliance/gateway transit', 'live Azure delivery'],
+    export: 'Native JSON preserves membership. Bicep and standalone VWAN conversion reject rather than flattening groups into peerings.',
+  },
   wanFabrics: { modes: ['vwan', 'full'], sku: 'Standard', maxScopes: 2,
     ownership: 'Optional wans array with 0-2 scopes. Explicit scopes require wanId on every hub; absent scopes preserve legacy single-WAN routing.',
     routing: 'Automatic backbone is limited to hubs in the same scope. Fabric nodes and membership links are not flow endpoints or forwarding hops.',

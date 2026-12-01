@@ -42,6 +42,38 @@ async function load(page: Page, mode: string, topology = bgpTopology()) {
   await page.goto(`/?mode=${mode}`)
 }
 
+for (const module of ['AzureNetPolicyScene', 'RouteMapPreview']) {
+  test(`optional ${module} load failure preserves routing, policy configuration and reload recovery`, async ({ page }) => {
+    const topology = bgpTopology()
+    topology.routeMaps = [{
+      id: 'site-filter', name: 'Site A filter', siteId: 'a',
+      rules: [{ id: 'filter', prefixes: ['192.168.10.0/24'], match: 'equals', action: 'drop',
+        summaryPrefixes: [], prepend: [], nextStep: 'terminate' }],
+    }]
+    topology.sites[0].routeMapAssignments = [{ connectionId: 'primary', inboundMapId: 'site-filter' }]
+    const blockedModule = `**/${module}*`
+    await page.route(blockedModule, (route) => route.abort())
+    await load(page, 'full', topology)
+    await expect(page.getByTestId('aznet-app')).toBeVisible()
+    const saved = await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))
+    const marker = page.locator('.policy-marker')
+    if (module === 'RouteMapPreview') await marker.focus()
+    await expect(page.getByRole('status').filter({ hasText: 'Optional canvas visual unavailable.' })).toBeVisible()
+    await expect(marker).toHaveCount(module === 'RouteMapPreview' ? 1 : 0)
+    await page.getByTestId('aznet-site-a').focus()
+    await page.keyboard.press('Shift+F10')
+    await page.getByRole('menuitem', { name: 'Inspect Site BGP Route Table', exact: true }).click()
+    await expect(page.getByTestId('aznet-control-rib-card')).toContainText('10.0.0.0/16')
+    expect(await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(saved)
+    await page.unroute(blockedModule)
+    await page.reload()
+    await expect(marker).toHaveCount(1)
+    await marker.focus()
+    await expect(page.getByRole('tooltip')).toContainText('Site A filter')
+    await expect(page.getByRole('status').filter({ hasText: 'Optional canvas visual unavailable.' })).toHaveCount(0)
+  })
+}
+
 test('Full Hybrid defaults new VWAN VNet, VPN and SDWAN attachments on, keeps ER off and leaves classic connections unchanged', async ({ page }) => {
   const topology = bgpTopology()
   topology.vnets.push({
@@ -400,6 +432,12 @@ for (const mode of ['hub-spoke', 'full']) {
     await inbound.hover()
     await expect(page.getByRole('tooltip')).toContainText('Site A · Primary VPN')
     await expect(page.getByRole('tooltip')).toContainText('Site A filter')
+    const previewHeading = page.getByRole('tooltip').getByRole('heading', { name: /Site A filter$/ })
+    await previewHeading.click()
+    await expect(page.getByRole('tooltip')).toBeVisible()
+    await previewHeading.click({ button: 'right' })
+    await expect(page.getByRole('menu')).toHaveCount(0)
+    await expect(page.getByRole('tooltip')).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(page.getByRole('tooltip')).toHaveCount(0)
     await inbound.focus()

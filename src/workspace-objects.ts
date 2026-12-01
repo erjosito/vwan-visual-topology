@@ -33,6 +33,7 @@ export function vwanWorkspaceIdentity(selection: ObjectSelection): WorkspaceIden
 export function azWorkspaceIdentity(selection: AzSelectedEntity): WorkspaceIdentity {
   let id: string
   switch (selection.kind) {
+    case 'connected-group': id = selection.groupId; break
     case 'wan': id = selection.wanId; break
     case 'subnet': id = selection.subnetId; break
     case 'vnet': id = selection.vnetId; break
@@ -84,6 +85,7 @@ export function vwanWorkspaceObjects(topology: Topology): readonly WorkspaceObje
 
 export function azWorkspaceObjects(topology: AzNetTopology): readonly WorkspaceObject<AzSelectedEntity>[] {
   const { objects, add } = inventoryBuilder(azWorkspaceIdentity)
+  for (const group of topology.connectedGroups ?? []) add(group, { kind: 'connected-group', groupId: group.id }, 'Connected group', [], [group.scope ?? 'regional'])
   for (const wan of resolvedWans(topology.wans, topology.vwanHubs)) add(wan, { kind: 'wan', wanId: wan.id }, 'VWAN')
   const nodeNames = new Map([...topology.vnets, ...topology.vwanHubs, ...topology.sites, ...topology.erLocations]
     .map((node) => [node.id, node.label ?? node.name]))

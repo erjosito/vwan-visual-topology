@@ -11,6 +11,8 @@ import { useAzTraceSession } from './useAzTraceSession'
 import { useAzDiagnosisSession } from './useAzDiagnosisSession'
 import { defaultSelected, useAzSelection } from './useAzSelection'
 import { resolvedWans } from '../wan-scopes'
+import { MAX_CONNECTED_GROUPS } from './connected-groups'
+import type { ConnectedGroupAction } from './connected-group-actions'
 import type { AzWanAction } from './wan-fabric'
 import { azDisplayResult, azRoutingInput } from './routing-input'
 import { canAcknowledgeWarning, orderWarningFindings, setWarningAcknowledgement } from '../warning-acknowledgements'
@@ -106,6 +108,7 @@ const VnetConnectionEditor = lazy(() => import('./VnetConnectionEditor'))
 const GatewayCoexistenceAutoFix = lazy(() => import('./GatewayCoexistenceAutoFix'))
 const HubConfiguration = lazy(() => import('./HubConfiguration').then((module) => ({ default: module.HubConfiguration })))
 const WanFabricEditor = lazy(() => import('./WanFabricEditor').then((module) => ({ default: module.WanFabricEditor })))
+const ConnectedGroupEditor = lazy(() => import('./ConnectedGroupEditor'))
 const HubCapabilitiesDialog = lazy(() => import('../HubCapabilitiesDialog'))
 const ClearTopologyDialog = lazy(() => import('../ClearTopologyDialog').then((module) => ({ default: module.ClearTopologyDialog })))
 const CloneVnetDialog = lazy(() => import('../CloneVnetDialog').then((module) => ({ default: module.CloneVnetDialog })))
@@ -1035,6 +1038,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
       const target = draft.vnets.find((v) => v.id === vnetId)
       const gwIds = new Set((target?.gateways ?? []).map((g) => g.id))
       draft.vnets = draft.vnets.filter((v) => v.id !== vnetId)
+      for (const group of draft.connectedGroups ?? []) group.memberVnetIds = group.memberVnetIds.filter((id) => id !== vnetId)
       draft.vnetPeerings = draft.vnetPeerings.filter(
         (p) => p.vnetAId !== vnetId && p.vnetBId !== vnetId,
       )
@@ -1233,6 +1237,18 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
     }, setPendingWanHub)
   }
   const addWan = () => editWan({ kind: 'add-wan' })
+  const commitConnectedGroup = (update: (draft: AzNetTopology) => void) => commitTopology((draft) => {
+    update(draft)
+    parseAzNetTopology(draft)
+  })
+  const editConnectedGroup = async (action: ConnectedGroupAction) => {
+    const { applyConnectedGroupAction } = await import('./connected-group-actions')
+    const result = applyConnectedGroupAction(action, topology, commitTopology)
+    if (result?.deleted) { setSelected(defaultSelected(topology)); setActiveTab(null); setCanvasSelection(undefined) }
+    else if (result && setSelected({ kind: 'connected-group', groupId: result.groupId })) setActiveTab('editor')
+  }
+  const addConnectedGroup = (x?: number, y?: number, memberVnetId?: string) => editConnectedGroup({ kind: 'create', x, y, memberVnetId })
+  const deleteConnectedGroup = (groupId: string) => editConnectedGroup({ kind: 'delete', groupId })
   const removeWan = (wanId: string) => editWan({ kind: 'delete-wan', wanId })
   const addVwanHub = (x?: number, y?: number, wanId?: string) => editWan({ kind: 'add-hub', x, y, wanId })
   const wanScopes = resolvedWans(topology.wans, topology.vwanHubs)
@@ -1252,6 +1268,14 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
     target: AzSelectedEntity | { kind: 'canvas'; svgX: number; svgY: number },
     deferred = fabricActions,
   ): { title: string; actions: ContextAction[] } | null => {
+    if (target.kind === 'connected-group') {
+      const group = topology.connectedGroups?.find((entry) => entry.id === target.groupId)
+      if (!group) return null
+      return { title: group.name, actions: [
+        { label: t('Configure connected group'), onSelect: () => { if (setSelected(target)) setActiveTab('editor') } },
+        { label: t('Delete connected group'), danger: true, onSelect: () => deleteConnectedGroup(group.id) },
+      ] }
+    }
     if (fabricContextKinds.includes(target.kind)) {
       return deferred?.fabricContextMenuSpec({
         topology, wanScopes, setSelected, setActiveTab, addVwanHub, removeWan, openHubConnections,
@@ -1264,6 +1288,8 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
       return {
         title: 'Canvas Actions',
         actions: [
+          { label: t('Add connected group here'), disabled: (topology.connectedGroups?.length ?? 0) >= MAX_CONNECTED_GROUPS,
+            onSelect: () => addConnectedGroup(target.svgX, target.svgY) },
           {
             label: t('Add VNet here'),
             onSelect: () => addSpokeVnet(target.svgX, target.svgY),
@@ -1334,6 +1360,8 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
         actions: [
           { label: t('Open VNet detail'), previewPrimary: true, onSelect: () => openDetail(vnet.id) },
           { label: t('Clone VNet...'), previewPrimary: true, onSelect: () => setCloneVnetId(vnet.id) },
+          { label: t('Connected group memberships'), previewPrimary: true,
+            onSelect: () => { if (setSelected({ kind: 'vnet', vnetId: vnet.id })) setActiveTab('editor') } },
           ...(vnet.vwanHubAttachment ? [{
             label: t('Configure virtual hub connection'),
             previewPrimary: true,
@@ -1855,7 +1883,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
 
     return null
   }
-  const entityId = (target: AzSelectedEntity) => 'wanId' in target ? target.wanId : 'vnetId' in target ? target.vnetId
+  const entityId = (target: AzSelectedEntity) => 'groupId' in target ? target.groupId : 'wanId' in target ? target.wanId : 'vnetId' in target ? target.vnetId
     : 'siteId' in target ? target.siteId : 'hubId' in target ? target.hubId
       : 'locationId' in target ? target.locationId : 'linkId' in target ? target.linkId
         : 'peeringId' in target ? target.peeringId : 'connectionId' in target ? target.connectionId : target.siteLinkId
@@ -2026,6 +2054,8 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
               setToolsDismissRequest((request) => request + 1); setUdrManager({})
             } }]} creationActions={[
             { label: t('+ VNet'), testId: 'aznet-add-vnet-btn', run: addDefaultVnet },
+            { label: t('+ Connected group'), testId: 'aznet-add-connected-group-btn',
+              disabled: (topology.connectedGroups?.length ?? 0) >= MAX_CONNECTED_GROUPS, run: () => addConnectedGroup() },
             { label: t('+ Site'), testId: 'aznet-add-site-btn', run: () => addSiteNode() },
             { label: t('+ ER location'), testId: 'aznet-add-erloc-btn', run: () => addErLocationNode() },
             { label: t('+ Route Table'), testId: 'aznet-add-rt-topbar-btn', run: () => createAndAssociateRouteTable() },
@@ -2374,7 +2404,10 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
             selected={canvasSelection}
             onSelect={selectCanvasObject}
             onClearSelection={() => setCanvasSelection(undefined)}
-            onMoveNode={(nodeKind, nodeId, x, y) => { void editWan({ kind: 'move-node', nodeKind, nodeId, x, y }) }}
+            onMoveNode={(nodeKind, nodeId, x, y) => {
+              if (nodeKind === 'connected-group') void editConnectedGroup({ kind: 'move', groupId: nodeId, x, y })
+              else void editWan({ kind: 'move-node', nodeKind, nodeId, x, y })
+            }}
             forwardTrace={singleFlowForCustomIp ?? pairAnalysis?.forward ?? null}
             reverseTrace={singleFlowForCustomIp ? null : (pairAnalysis?.reverse ?? null)}
             additionalForwardTraces={groupedPaths?.paths.map((path) => path.pair.forward)}
@@ -2458,15 +2491,17 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
             }} /></Suspense>}
           {deletionSpec && deletionAction && (
             <CanvasOverlay title={deletionAction.label} className="object-editor" onClose={() => setDeleteTarget(null)}>
-              <p>Delete <strong>{deletionSpec.title}</strong>? Associated elements and connections may also be removed. Other endpoint nodes are kept.</p>
+              {deleteTarget?.kind === 'connected-group'
+                ? <p>{t('Deleting a group preserves its VNets, peerings and hub attachments.')}</p>
+                : <p>Delete <strong>{deletionSpec.title}</strong>? Associated elements and connections may also be removed. Other endpoint nodes are kept.</p>}
               <div className="row dialog-actions">
-                <button autoFocus onClick={() => setDeleteTarget(null)}>Cancel</button>
+                <button autoFocus onClick={() => setDeleteTarget(null)}>{t('Cancel')}</button>
                 <button className="danger" onClick={() => {
                   deletionAction.onSelect?.()
                   setDeleteTarget(null)
                   setCanvasSelection(undefined)
                   setActiveTab(activeTab === 'routes' && inspectedControlRib ? 'routes' : null)
-                }}>Confirm deletion</button>
+                }}>{t('Confirm deletion')}</button>
               </div>
             </CanvasOverlay>
           )}
@@ -3208,6 +3243,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                               finding.category !== 'connectivity-failure' &&
                               finding.category !== 'private-endpoint-udr-bypass' &&
                               finding.category !== 'peering-non-transitive-next-hop' &&
+                              finding.category !== 'udr-next-hop-unresolved' &&
                               finding.category !== 'asymmetric-firewall-bypass' && (
                                 <button
                                   type="button"
@@ -3293,6 +3329,8 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                 >
                   <div style={{ fontSize: 12, color: 'var(--text)' }}>
                     <strong>Scoped Configuration:</strong>{' '}
+                    {selected.kind === 'connected-group' &&
+                      topology.connectedGroups?.find((group) => group.id === selected.groupId)?.name}
                     {selected.kind === 'vnet' &&
                       `VNet ${topology.vnets.find((v) => v.id === selected.vnetId)?.name ?? selected.vnetId}`}
                     {selected.kind === 'subnet' &&
@@ -4302,6 +4340,10 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                 </InspectorSection>
                 )}
 
+                {selected.kind === 'vnet' && <Suspense fallback={null}><ConnectedGroupEditor topology={topology}
+                  vnetId={selected.vnetId} commit={commitConnectedGroup} onCreate={() => addConnectedGroup(undefined, undefined, selected.vnetId)} /></Suspense>}
+                {selected.kind === 'connected-group' && <Suspense fallback={null}><ConnectedGroupEditor topology={topology}
+                  groupId={selected.groupId} commit={commitConnectedGroup} onDelete={() => setDeleteTarget(selected)} /></Suspense>}
                 {selected.kind === 'wan' && <Suspense fallback={null}><WanFabricEditor topology={topology}
                   wanId={selected.wanId} commit={commitTopology} onAddHub={() => addVwanHub(undefined, undefined, selected.wanId)}
                   onDelete={() => removeWan(selected.wanId)} /></Suspense>}

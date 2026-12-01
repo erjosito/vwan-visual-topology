@@ -340,6 +340,7 @@ for (const mode of ['hub-spoke', 'full']) {
 test('authors Managed VNRA transit with original ownership, scoped inspection, history and JSON round trips', async ({ page }) => {
   test.slow()
   const topology = structuredClone(sampleDualHubVnraGlobalPeering)
+  topology.udrTables.find((table) => table.id === 'rt-r1-vnra')!.region = topology.vnets[0].region
   topology.vnets[0].appliances = []
   topology.vnets[0].subnets = []
   const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology as AzNetTopology)
@@ -395,6 +396,11 @@ test('authors Managed VNRA transit with original ownership, scoped inspection, h
   await device.getByRole('button', { name: 'Inspect Appliance Subnet Effective Routes', exact: true }).click()
   await expect(page.getByTestId('aznet-effective-route-table')).toBeVisible()
   await expect(page.getByTestId('aznet-editor-scope-banner')).toHaveCount(0)
+
+  await openNodeMenu(page, `aznet-subnet-${app.subnetId}`)
+  await page.getByRole('menuitem', { name: 'Associate Route Table', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'RT-WEU-VNRA-To-NEU', exact: true }).click()
+  await expect.poll(async () => (await saved()).vnets[0].subnets.find((subnet) => subnet.id === app.subnetId)?.routeTableId).toBe('rt-r1-vnra')
 
   await openNodeMenu(page, 'aznet-subnet-sub-r1a-work')
   await page.getByRole('menuitem', { name: 'Open path explorer', exact: true }).click()

@@ -6,6 +6,26 @@ import { createFlowExportScene, flowSceneSvg } from './flow-export'
 import type { FlowRequirement, PlatformMode } from './platform/contract'
 import { example } from './model'
 import { materializeWans } from './wan-mutations'
+import { connectedGroupTopology } from '../tests/fixtures/connected-groups'
+
+it.each(['hub-spoke', 'full'] as const)('exports ConnectedGroup as direct member traversal without fabric hops (%s)', (mode) => {
+  const topology = connectedGroupTopology()
+  const result = executePlatform({
+    contractVersion: 2, operation: 'evaluate', document: { mode, topology },
+    requirements: [{ id: 'mesh', kind: 'flow', source: { kind: 'subnet', vnetId: 'a', subnetId: 'a-subnet' },
+      target: { kind: 'subnet', vnetId: 'b', subnetId: 'b-subnet' },
+      sourceAddress: '10.1.1.4', destinationAddress: '10.2.1.4', expectation: 'allow' }],
+  })
+  expect(result.assessments[0].outcome).toBe('satisfied')
+  const scene = createFlowExportScene(result, 'mesh')
+  for (const lane of scene.lanes) {
+    expect(lane.nodes.map((node) => node.id)).toEqual(lane.direction === 'forward'
+      ? ['subnet:a-subnet', 'subnet:b-subnet'] : ['subnet:b-subnet', 'subnet:a-subnet'])
+    expect(lane.nodes.some((node) => node.id.includes('group'))).toBe(false)
+    expect(lane.details.some((detail) => detail.includes('ConnectedGroup'))).toBe(true)
+  }
+  expect(flowSceneSvg(scene, 0, true)).toContain('animateMotion')
+})
 
 it('keeps explicit VWAN fabric owners and membership out of exported packet lanes', () => {
   const topology = structuredClone(example)
