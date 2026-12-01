@@ -4674,6 +4674,8 @@ export const ER_PEERING_LOCATIONS_CATALOG: ErPeeringLocationEntry[] = [
   }
 ]
 
+ER_PEERING_LOCATIONS_CATALOG.sort((a, b) => a.name.localeCompare(b.name, 'en'))
+
 export const ER_SATELLITE_OPERATORS = ['Intelsat', 'SES', 'Viasat', 'Marlink'] as const
 
 const REGION_CANONICAL_ALIASES: Record<string, string> = {
