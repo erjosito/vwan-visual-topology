@@ -1,4 +1,5 @@
 import type { AzNetTopology } from './model'
+import { sameWan } from '../wan-scopes'
 import { azArsPolicyLinks } from './ars-route-maps'
 import { DEFAULT_HUB_TABLE, hubRouteTables, propagatesLocally, propagationLabels } from '../hub-routing'
 import type { HubRoutingConfiguration } from '../model'
@@ -126,7 +127,7 @@ const schema = object({
   }, { region: text, disablePeeringRoutePropagation: bool })),
   vwanHubs: array(object({
     ...named, preference: choice('ExpressRoute', 'VPN', 'ASPath'), routingIntent: object({ private: bool, internet: bool }, { privatePrefixes: strings }),
-  }, { ...positioned, region: text, prefix: text, firewall: object({ id: (v, p) => {
+  }, { ...positioned, wanId: id, region: text, prefix: text, firewall: object({ id: (v, p) => {
     text(v, p)
     if (!(v as string).trim() || (v as string).length > 2048) fail(p, 'expected a nonempty local Firewall ID of at most 2048 characters')
   }, name: text }), routeTables: hubTables, routeTablesStatus: choice('captured', 'unknown'), routeMapAssignments: array(assignment) })),
@@ -154,6 +155,7 @@ const schema = object({
   siteLinks: array(object({ ...named, siteAId: id, siteBId: id, enabled: bool })),
 }, {
   subtitle: text, routeMaps: maps, allowBranchToBranchTraffic: bool,
+  wans: array(object(named, { allowBranchToBranchTraffic: bool })),
   warningAcknowledgements: (value) => { parseWarningAcknowledgements(value) },
   erGlobalReachLinks: array(object({ ...named, locationAId: id, locationBId: id, enabled: bool })),
   layout: object({ mode: choice('layered', 'constellation'), positions: (v, p) => {
@@ -232,10 +234,17 @@ export function parseAzNetTopology(input: unknown): AzNetTopology {
   }
   const allAppliances = topology.vnets.flatMap((vnet) => vnet.appliances)
   const gateways = topology.vnets.flatMap((vnet) => vnet.gateways)
-  unique([...topology.vnets, ...topology.vwanHubs, ...topology.erLocations, ...topology.sites, ...topology.udrTables,
+  unique([...(topology.wans ?? []), ...topology.vnets, ...topology.vwanHubs, ...topology.erLocations, ...topology.sites, ...topology.udrTables,
     ...topology.vnetPeerings, ...topology.erLinks, ...(topology.erGlobalReachLinks ?? []), ...topology.vpnConnections, ...topology.siteLinks,
     ...topology.vwanHubs.flatMap((hub) => hub.firewall ? [hub.firewall] : [])])
   for (const hub of topology.vwanHubs) unique(hub.routeTables ?? [], new Set())
+  if ((topology.wans?.length ?? 0) > 2) fail('wans', 'A maximum of two Virtual WANs is supported.')
+  for (const hub of topology.vwanHubs) {
+    if (topology.wans !== undefined) {
+      if (!hub.wanId) fail(hub.id, 'Every hub must reference a Virtual WAN when wans is present.')
+      ref(hub.wanId, topology.wans, 'Virtual WAN ownership')
+    } else if (hub.wanId !== undefined) fail(hub.id, 'Scoped hubs require an explicit wans collection.')
+  }
   const policies = (owner: { routeMaps?: AzNetTopology['routeMaps']; routeMapAssignments?: { connectionId: string; inboundMapId?: string; outboundMapId?: string }[] }, links: { id: string }[]) => {
     unique(owner.routeMaps ?? [])
     for (const map of owner.routeMaps ?? []) {
@@ -383,7 +392,7 @@ export function parseAzNetTopology(input: unknown): AzNetTopology {
     }
     const signatures = branches.filter((branch) => branch.hubRouting?.status !== 'unknown').map((branch) => {
       const config = branch.hubRouting ?? { status: 'configured', associatedTableId: DEFAULT_HUB_TABLE, propagatedTableIds: [DEFAULT_HUB_TABLE], labels: ['default'] }
-      return JSON.stringify(topology.vwanHubs.flatMap((destination) => hubRouteTables(destination)
+      return JSON.stringify(topology.vwanHubs.filter((destination) => sameWan(hub, destination)).flatMap((destination) => hubRouteTables(destination)
         .filter((table) => destination.id === hub.id ? propagatesLocally(config, table)
           : table.id !== 'noneRouteTable' && propagationLabels(config).some((label) => table.labels.includes(label)))
         .map((table) => [destination.id, table.id])))

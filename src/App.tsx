@@ -46,6 +46,7 @@ import { DEFAULT_HUB_TABLE, attachmentHubRouting, hubRouteTables } from './hub-r
 import type { GroupPath, NodePath, PathDirection, PathGroup, PathNode } from './paths'
 import { embeddedSpokeNvaSiteIds } from './topology-graph'
 import { assignSitePrefixes } from './topology-mutations'
+import { nativeWans, nativeWanId } from './wan-scopes'
 import { useTopologyHistory } from './useTopologyHistory'
 import { routingIntentConfiguration, routingIntentManaged } from './routing-intent'
 import { applyRoutingIntentEdit } from './native-routing-intent'
@@ -492,6 +493,7 @@ function App() {
     : t("Paths from {0} to {1}", groupLabel, targetNode?.name ?? t('destination')))
   const canvasActions: ContextAction[] = [
     { label: t("Add hub"), run: () => setEditorRequest({ kind: 'hub' }) },
+    { label: t('Add VWAN'), disabled: nativeWans(topology).length >= 2, run: () => setEditorRequest({ kind: 'wan' }) },
     { label: t("Add Azure VNet"), run: () => setEditorRequest({ kind: 'spoke' }) },
     { label: t("Add site"), run: () => setEditorRequest({ kind: 'site' }) },
     { label: t("Add ER location"), run: () => setEditorRequest({ kind: 'erLocation' }) },
@@ -507,6 +509,14 @@ function App() {
     resource: bgpResourceFor(target), revision: (previous?.revision ?? 0) + 1,
   }))
   const getContextActions = (contextSelection?: ObjectSelection, routeMap?: DiagramContextMenu['routeMap'], fullActions = false): ContextAction[] => {
+    if (contextSelection?.kind === 'wan') return [
+      { label: t('Edit configuration'), run: () => setEditorRequest(contextSelection) },
+      { label: t('Add hub'), run: () => setEditorRequest({ kind: 'hub', wanId: contextSelection.id }) },
+      { label: t('Add existing hub'), children: topology.hubs.filter(hub => nativeWanId(topology, hub) !== contextSelection.id).map(hub => ({
+        label: hub.name, run: () => setEditorRequest({ kind: 'hub', id: hub.id, wanId: contextSelection.id }),
+      })) },
+      { label: t('Delete VWAN'), danger: true, run: () => setEditorRequest({ ...contextSelection, deleting: true }) },
+    ]
     const contextConnection = contextSelection?.kind === 'connection' ? topology.connections.find((connection) => connection.id === contextSelection.id) : undefined
     const vpnActions: ContextAction[] = contextConnection?.transport === 'VPN'
       ? (['static', 'bgp'] as const).map((mode) => ({
@@ -550,6 +560,7 @@ function App() {
         { label: t("Open path explorer"), previewPrimary: true, selectionAction: 'trace' as const, run: () => openPath(contextSelection as PathNode, 'to') },
       ] : []),
       ...(contextSelection.kind === 'hub' ? [
+        { label: t('Move to VWAN'), run: () => setEditorRequest(contextSelection) },
         { label: t('Configure P2S gateway'), run: () => setEditorRequest(contextSelection) },
         { label: t('Add P2S client'), disabled: !topology.p2sGateways?.some(gateway => gateway.hubId === contextSelection.id && gateway.configurations.length),
           run: () => setEditorRequest({ kind: 'p2sClient', hubId: contextSelection.id }) },
@@ -755,7 +766,8 @@ function App() {
           ...(selection?.kind === 'spoke' ? [{ label: t('VNet detail'), run: () => setDetailOwner(selection.id) }] : []),
           ...(selection?.kind === 'hub' ? [{ label: t('Firewall SNAT'), run: () => setSnatHubId(selection.id) }] : []),
         ] : []} creationActions={[
-          { label: t('+ Hub'), run: () => setEditorRequest({ kind: 'hub' }) },
+          { label: t('+ Hub'), run: () => setEditorRequest({ kind: 'hub', ...(selection?.kind === 'wan' ? { wanId: selection.id } : {}) }) },
+          { label: t('+ VWAN'), disabled: nativeWans(topology).length >= 2, run: () => setEditorRequest({ kind: 'wan' }) },
           { label: t('+ VNet'), run: () => setEditorRequest({ kind: 'spoke' }) },
           { label: t('+ Site'), run: () => setEditorRequest({ kind: 'site' }) },
           { label: t('+ ER location'), run: () => setEditorRequest({ kind: 'erLocation' }) },
@@ -801,7 +813,7 @@ function App() {
       <WorkspaceAccountStatus />
     </header>
     {panel === 'samples' && <Suspense fallback={null}><SampleGallery testIdPrefix="vwan"
-      hasWorkspace={topology.name !== 'New topology' || !!(topology.hubs.length || topology.spokes.length || topology.sites.length || topology.connections.length || topology.routeMaps?.length || topology.erLocations?.length)}
+      hasWorkspace={topology.name !== 'New topology' || !!(topology.wans?.length || topology.hubs.length || topology.spokes.length || topology.sites.length || topology.connections.length || topology.routeMaps?.length || topology.erLocations?.length)}
       onLoad={loadGallerySample} onExport={() => exportTopology()}
       onOpenCurriculum={workspaceSession?.setLearningView ? () => workspaceSession.setLearningView?.({ open: true }) : undefined}
       onClose={closePanel} /></Suspense>}
@@ -830,7 +842,12 @@ function App() {
       {topology.azureImport && <div className="notice" role="status">{t("Azure structure-only import · simulated routes are not verified Azure effective routes.")} <button onClick={() => setPanel('azure')}>{t("Review import limitations")}</button></div>}
       <section className="canvas-workspace panel" aria-label={t("Topology workspace")}>
         <div className="canvas-toolbar"><div><h2>{t("Network topology")}</h2><p className="muted">{t("Drag blank canvas to pan; drag nodes to arrange. Right-click for actions. Alt+Arrow moves a focused node.")}</p></div>
-          <div className="canvas-tools"><label className="checkbox-field"><input type="checkbox" checked={topology.allowBranchToBranchTraffic !== false} onChange={(event) => update((next) => { next.allowBranchToBranchTraffic = event.target.checked })} />{t('Allow branch-to-branch traffic (WAN-wide)')}</label>
+          <div className="canvas-tools">{(topology.wans?.length ?? 0) <= 1
+            ? <label className="checkbox-field"><input type="checkbox" checked={(topology.wans?.[0]?.allowBranchToBranchTraffic ?? topology.allowBranchToBranchTraffic) !== false} onChange={(event) => update((next) => {
+              if (next.wans?.length === 1) next.wans[0].allowBranchToBranchTraffic = event.target.checked
+              else next.allowBranchToBranchTraffic = event.target.checked
+            })} />{t('Allow branch-to-branch traffic (WAN-wide)')}</label>
+            : <span>{t('Select a VWAN to configure branch transit.')}</span>}
             <button disabled={!canUndo} title={t("Undo last topology change (Ctrl+Z)")} onClick={undo}>{t("Undo")}</button><button disabled={!canRedo} title={t("Redo topology change (Ctrl+Y)")} onClick={redo}>{t("Redo")}</button>
             <button onClick={() => openRouteMaps()}>{t("Route maps")}</button>{!workspaceSession?.presentationPreview && <button disabled={currentCheck?.status === 'running'} onClick={checkRouting}>{t("Check routing")}</button>}<button aria-label={t("Open model notes and warnings")} onClick={() => setPanel('notes')}>{t("Notes")}{simulation.warnings.length ? ` (${simulation.warnings.length})` : ''}</button></div>
         </div>

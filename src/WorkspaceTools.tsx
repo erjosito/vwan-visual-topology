@@ -111,6 +111,8 @@ export function WorkspaceTools<Selection>({ creationActions, resourceActions = [
     lastOpenRequest.current = openRequest
   }, [open, openRequest])
   useEffect(() => {
+    if (focusSelection.current && document.activeElement !== input.current) focusSelection.current = false
+    if (focusSelection.current && !selectionHeading.current) return
     if (focusSelection.current || selectionHeading.current === document.activeElement) {
       focusSelection.current = false
       const target = selectionHeading.current ?? input.current
@@ -178,7 +180,10 @@ export function WorkspaceTools<Selection>({ creationActions, resourceActions = [
           <button type="button" aria-label={t('Close workspace controls')} onClick={() => changeOpen(false, true)}>x</button>
         </div>
         <label className="workspace-tools-search">{t('Search workspace controls')}
-          <input ref={input} type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
+          <input ref={input} type="search" value={search} onChange={(event) => {
+            focusSelection.current = false
+            setSearch(event.target.value)
+          }} />
         </label>
         {preview && actionSections}
         {(!query || capabilityMatches.length > 0) && <details className="workspace-tools-objects" data-testid="workspace-capabilities" open={query ? true : undefined}>

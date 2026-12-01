@@ -13,7 +13,7 @@ describe('existing workspace object projections', () => {
     const before = JSON.stringify(topology)
     const objects = vwanWorkspaceObjects(topology)
     expect(objects).toHaveLength(topology.hubs.length + topology.spokes.length + topology.sites.length
-      + topology.connections.length + topology.siteLinks.length + (topology.erLocations?.length ?? 0) + (topology.erLinks?.length ?? 0))
+      + topology.connections.length + topology.siteLinks.length + (topology.erLocations?.length ?? 0) + (topology.erLinks?.length ?? 0) + 1)
     for (const object of objects) {
       expect(topologyObject(topology, object.selection)?.name).toBe(object.name)
       expect(object.identity.id).toBe(object.selection.id)

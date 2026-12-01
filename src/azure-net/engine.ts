@@ -1,4 +1,6 @@
 import { cidr, contains, ipv4 } from '../validation'
+import { sameWan } from '../wan-scopes'
+import { azWanBranchTransit } from './wan-ownership'
 import { vnetCommunityHelp, vnetCommunityValues } from '../vnet-communities'
 import { routingLimitation, unscopedRoutingLimitations, type RoutingLimitation } from '../routing-evidence'
 import { mappedVpnAddress, translateVpnRoutes, validateVpnNat } from '../vpn-nat'
@@ -406,7 +408,7 @@ function hubAdvertisements(
 ): AzBgpRibEntry[] {
   const hub = topology.vwanHubs.find((hub) => hub.id === hubId)!
   const selected = routes.filter((route) => route.preferred && (propagateDefault || route.prefix !== '0.0.0.0/0')
-    && (!branch || topology.allowBranchToBranchTraffic !== false || route.originProtocol === 'VNet' || route.hubTransport === 'VNet' || route.nextHopKind === 'hub-firewall'))
+    && (!branch || azWanBranchTransit(topology, hubId) || route.originProtocol === 'VNet' || route.hubTransport === 'VNet' || route.nextHopKind === 'hub-firewall'))
   const privatePolicy = !branch && hub.routingIntent.private
   const policyPrefixes = privatePolicy
     ? [...RFC1918_PREFIXES, ...(hub.routingIntent.privatePrefixes ?? [])] : []
@@ -1300,7 +1302,7 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
   const localHubTables = structuredClone(vwanHubTables)
   for (const hub of topology.vwanHubs) {
     for (const table of hubRouteTables(hub)) {
-      const remote = topology.vwanHubs.filter((origin) => origin.id !== hub.id).flatMap((origin) => {
+      const remote = topology.vwanHubs.filter((origin) => origin.id !== hub.id && sameWan(origin, hub)).flatMap((origin) => {
         const attachments = azHubAttachments(topology, origin.id)
         const originTables = hubRouteTables(origin)
         return originTables.flatMap((originTable) => (localHubTables[origin.id][originTable.id] ?? [])
@@ -1323,7 +1325,7 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
   }
 
   for (const hub of topology.vwanHubs) for (const table of hubRouteTables(hub)) {
-    const statics = hubStaticPrefixes(hub, table, topology.vwanHubs.length).map(({ prefix, name, index }): AzBgpRibEntry => ({
+    const statics = hubStaticPrefixes(hub, table, topology.vwanHubs.filter((other) => sameWan(hub, other)).length).map(({ prefix, name, index }): AzBgpRibEntry => ({
       id: JSON.stringify(['hub-static', hub.id, table.id, index, prefix]), prefix, asPath: [],
       nextHopKind: 'hub-firewall', nextHopId: hub.firewall!.id, nextHopName: hub.firewall!.name,
       originProtocol: 'Static', preferred: true, explanation: `Static hub route ${name}`,
@@ -1336,7 +1338,7 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
   for (const [hubId, tables] of Object.entries(vwanHubTableCoverage)) {
     for (const [tableId, coverage] of Object.entries(tables)) {
       const routes = vwanHubTables[hubId][tableId]
-      const remote = routes.filter((route) => route.preferred && route.originHubTableId)
+      const remote = routes.filter((route) => route.preferred && route.originProtocol === 'InterHub' && route.originHubTableId)
       const ambiguous = remote.some((route) => !(vwanHubTables[route.nextHopId]?.[route.originHubTableId!] ?? [])
         .some((origin) => origin.id === route.originHubRouteId && origin.preferred))
         || remote.some((route) => remote.some((other) => other.nextHopId === route.nextHopId && other.prefix === route.prefix
@@ -1373,7 +1375,7 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
           (r.nextHopKind !== 'site' || Boolean(loc.globalReachEnabled)),
       ).map((lr): AzBgpRibEntry => ({
           ...lr,
-          id: `site:${site.id}:er:${link.id}:${lr.prefix}`,
+          id: `site:${site.id}:er:${link.id}:${lr.id}`,
           connectionId: link.id,
           prefix: lr.prefix,
           asPath: mseeAdvertisedAsPath(lr),
@@ -3711,8 +3713,11 @@ function traceAzNetFlowCore(
         }
       }
 
-      if (selectedHubRoute?.nextHopKind === 'vwan-hub' && selectedHubRoute.originHubTableId) {
-        const remoteHub = topology.vwanHubs.find((candidate) => candidate.id === selectedHubRoute.nextHopId)!
+      if (selectedHubRoute?.nextHopKind === 'vwan-hub' && selectedHubRoute.originProtocol === 'InterHub' && selectedHubRoute.originHubTableId) {
+        const remoteHub = topology.vwanHubs.find((candidate) => candidate.id === selectedHubRoute.nextHopId && sameWan(candidate, hub))
+        if (!remoteHub) return { source, destinationIp, destinationLabel: targetInfo.label, status: 'not-assessed',
+          hops, traversedApplianceIds, traversedEdgeIds, traversedVnetIds,
+          summaryReason: 'Automatic inter-hub transit requires both hubs to belong to the same Virtual WAN.' }
         pushHop({
           nodeKind: 'vwan-hub', nodeId: hub.id, nodeName: hub.name, action: 'vwan-transit',
           hubTableId: tableId, edgeId: azInterHubId(hub.id, remoteHub.id),

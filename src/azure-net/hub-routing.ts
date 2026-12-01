@@ -3,6 +3,7 @@ import type { HubRoutingConfiguration, Topology } from '../model'
 import type { AzNetTopology, AzVwanHub } from './model'
 import { connectionStaticLimitations, connectionStaticRoutes } from './vnet-connection-routes'
 import { routingIntentForwarding } from '../routing-intent'
+import { resolvedWanId, sameWan } from '../wan-scopes'
 
 export const legacyAzHubRouting: HubRoutingConfiguration = {
   status: 'configured', associatedTableId: DEFAULT_HUB_TABLE,
@@ -18,7 +19,7 @@ export function azInterHubId(a: string, b: string): string {
 }
 
 export function azInterHubLinks(topology: AzNetTopology) {
-  return topology.vwanHubs.flatMap((hub, index) => topology.vwanHubs.slice(index + 1).map((other) => ({
+  return topology.vwanHubs.flatMap((hub, index) => topology.vwanHubs.slice(index + 1).filter((other) => sameWan(hub, other)).map((other) => ({
     id: azInterHubId(hub.id, other.id), from: `vwan-hub:${hub.id}`, to: `vwan-hub:${other.id}`,
   })))
 }
@@ -47,6 +48,7 @@ export function azHubVnetExports(topology: AzNetTopology, hub: AzVwanHub, config
 export function azHubTableCoverage(topology: AzNetTopology) {
   const projection: Topology = {
     version: 1, name: topology.name,
+    wans: topology.wans,
     hubs: topology.vwanHubs.map((hub) => ({
       ...hub, routingIntent: { ...hub.routingIntent, privatePrefixes: hub.routingIntent.privatePrefixes ?? [] },
     })),
@@ -55,23 +57,36 @@ export function azHubTableCoverage(topology: AzNetTopology) {
     }))),
     sites: [], connections: [], siteLinks: [],
   }
-  const coverage = hubTableCoverage(projection)
-  const staticLimitations = topology.vnets.flatMap((vnet) => connectionStaticLimitations(topology, vnet))
+  const coverage = Object.assign({}, ...[...new Set(topology.vwanHubs.map(resolvedWanId))].map((wanId) => {
+    const hubs = projection.hubs.filter((hub) => resolvedWanId(hub) === wanId)
+    return hubTableCoverage({ ...projection, hubs, spokes: projection.spokes.filter((spoke) => hubs.some((hub) => hub.id === spoke.hubId)) })
+  })) as ReturnType<typeof hubTableCoverage>
+  const limitationsByWan = new Map<string, string[]>()
+  for (const vnet of topology.vnets) {
+    const hub = topology.vwanHubs.find((hub) => hub.id === vnet.vwanHubAttachment?.hubId)
+    if (!hub) continue
+    const wanId = resolvedWanId(hub)
+    limitationsByWan.set(wanId, [...(limitationsByWan.get(wanId) ?? []), ...connectionStaticLimitations(topology, vnet)])
+  }
   for (const hub of topology.vwanHubs) {
     const statics = topology.vnets.filter((vnet) => vnet.vwanHubAttachment?.enabled && vnet.vwanHubAttachment.hubId === hub.id)
       .flatMap((vnet) => connectionStaticRoutes(topology, vnet))
     const nextHops = new Map<string, string>()
     for (const route of statics) {
       if (nextHops.has(route.prefix) && nextHops.get(route.prefix) !== route.appliance.id) {
-        staticLimitations.push('Multiple next hops for the same connection static prefix require exhaustive assessment.')
+        const wanId = resolvedWanId(hub)
+        limitationsByWan.set(wanId, [...(limitationsByWan.get(wanId) ?? []), 'Multiple next hops for the same connection static prefix require exhaustive assessment.'])
         break
       }
       nextHops.set(route.prefix, route.appliance.id)
     }
   }
-  if (staticLimitations.length) for (const tables of Object.values(coverage)) for (const entry of Object.values(tables)) {
-    entry.complete = false
-    entry.limitations = [...entry.limitations, ...new Set(staticLimitations)]
+  for (const hub of topology.vwanHubs) for (const entry of Object.values(coverage[hub.id])) {
+    const limitations = limitationsByWan.get(resolvedWanId(hub)) ?? []
+    if (limitations.length) {
+      entry.complete = false
+      entry.limitations = [...entry.limitations, ...new Set(limitations)]
+    }
   }
   if (topology.vnets.some((vnet) => vnet.vwanHubAttachment?.enabled && 'hubRouting' in vnet)) {
     for (const tables of Object.values(coverage)) for (const entry of Object.values(tables)) {

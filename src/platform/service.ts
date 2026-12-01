@@ -184,7 +184,7 @@ function normalize(document: PlatformDocument): PlatformDocument {
   }
   if (document.mode === 'vwan') {
     const topology = validateTopology(document.topology)
-    checkNodes(topology.hubs.length + topology.spokes.length + topology.sites.length
+    checkNodes((topology.wans?.length ?? 0) + topology.hubs.length + topology.spokes.length + topology.sites.length
       + (topology.p2sGateways?.length ?? 0) + (topology.p2sClients?.length ?? 0)
       + (topology.application?.services.length ?? 0) + (topology.application?.dnsProfiles.length ?? 0), topology.inventory)
     return { mode: 'vwan', topology }
@@ -192,7 +192,7 @@ function normalize(document: PlatformDocument): PlatformDocument {
   const topology = parseAzNetTopology(document.topology)
   const errors = validateAzNetTopology(topology)
   if (errors.length) throw new Error(errors.slice(0, 20).join('\n'))
-  checkNodes(topology.vnets.length + topology.sites.length + topology.vwanHubs.length
+  checkNodes((topology.wans?.length ?? 0) + topology.vnets.length + topology.sites.length + topology.vwanHubs.length
     + (topology.application?.services.length ?? 0) + (topology.application?.dnsProfiles.length ?? 0), topology.inventory)
   return { mode: document.mode, topology }
 }

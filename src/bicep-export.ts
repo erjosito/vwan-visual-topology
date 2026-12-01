@@ -39,7 +39,7 @@ export function bicepDefaults(topology: Topology): BicepSettings {
   const used = new Set<string>()
   const usedSpokesByHub = new Map<string, Set<string>>()
   return {
-    wanName: suggestName(topology.name), location: canonicalLocation(topology.hubs[0]?.region ?? ''),
+    wanName: suggestName(topology.wans?.length === 1 ? topology.wans[0].name : topology.name), location: canonicalLocation(topology.hubs[0]?.region ?? ''),
     hubs: topology.hubs.map((hub) => {
       const base = suggestName(hub.name)
       let name = base, suffix = 2
@@ -115,7 +115,7 @@ export function spokeExportBlocker(topology: Topology, spokeId: string): string 
 
 export function generateBicep(input: Topology, settings: BicepSettings): BicepExport {
   if (input.p2sGateways?.length || input.p2sClients?.length) throw new Error('P2S Bicep export is unsupported; preserve the native configuration rather than omit remote access.')
-  if (input.wans || input.interWanVpns?.length) throw new Error('Federated WAN Bicep export is unsupported; exporting as one WAN would change connectivity.')
+  if ((input.wans?.length ?? 0) > 1 || input.interWanVpns?.length) throw new Error('Federated WAN Bicep export is unsupported; exporting as one WAN would change connectivity.')
   const topology = validateTopology(input)
   const name = (value: string) => {
     if (!/^[a-zA-Z0-9](?:[a-zA-Z0-9_-]{0,48}[a-zA-Z0-9])?$/.test(value)) throw new Error('Resource names must be 1-50 letters/digits/hyphens/underscores, starting and ending with a letter or digit.')
@@ -355,7 +355,7 @@ resource wan 'Microsoft.Network/virtualWans@${apiVersion}' = {
   location: wanLocation
   properties: {
     type: 'Standard'
-    allowBranchToBranchTraffic: ${topology.allowBranchToBranchTraffic !== false}
+    allowBranchToBranchTraffic: ${(topology.wans?.[0]?.allowBranchToBranchTraffic ?? topology.allowBranchToBranchTraffic) !== false}
     allowVnetToVnetTraffic: true
     disableVpnEncryption: false
   }
