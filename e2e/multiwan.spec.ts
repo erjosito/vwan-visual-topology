@@ -12,7 +12,7 @@ test('two-capture import retains WAN scopes and only draws explicit inter-WAN VP
   })
   const panel = page.getByRole('dialog', { name: 'Azure files', exact: true })
   await expect(panel.getByText(/4 hubs · 4 IPv4 spokes/)).toBeVisible()
-  await expect(panel.getByText(/P2S clients, authentication/)).toBeVisible()
+  await expect(panel.getByText(/Captures do not establish client routes, authentication or packet delivery/)).toBeVisible()
   await panel.getByLabel('I understand this is a structure-only import, not verified Azure routing.').check()
   await panel.getByRole('button', { name: 'Replace workspace with Azure capture' }).click()
   await expect(page.getByLabel('Topology name')).toHaveValue('Two synthetic WANs')

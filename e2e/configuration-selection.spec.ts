@@ -3,6 +3,7 @@ import { createEmptyAzNetTopology } from '../src/azure-net/model'
 import type { Topology } from '../src/model'
 import { vpnGatewayModeTopology } from '../tests/fixtures/vpn-gateway-mode'
 import { dualExpressRouteTopology } from '../tests/fixtures/dual-expressroute'
+import { p2sTopology } from '../tests/fixtures/p2s'
 
 test.use({ storageState: { cookies: [], origins: [] } })
 
@@ -43,6 +44,65 @@ async function prepare(page: Page, mode: string, topology: Topology | ReturnType
   await page.goto(`/?mode=${mode}`)
   await expect(page.getByTestId(mode === 'vwan' ? 'vwan-app' : 'aznet-app')).toBeVisible()
 }
+
+for (const profile of profiles) test(`vwan: P2S pools, clients and route evidence persist (${profile.preview}, ${profile.language})`, async ({ page }) => {
+  test.setTimeout(90_000)
+  const ja = profile.language === 'ja'
+  const topology = p2sTopology()
+  delete topology.p2sGateways
+  delete topology.p2sClients
+  await prepare(page, 'vwan', topology, profile)
+  const open = async (id: string, action: string) => {
+    const node = page.locator(`[data-node-id="${id}"]`)
+    await node.focus()
+    await node.press('Shift+F10')
+    await page.getByRole('menuitem', { name: action, exact: true }).click()
+  }
+  const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('vwan-visual-topology:v1')!))
+  const editor = page.locator('.object-editor')
+  const save = () => editor.getByRole('button', { name: ja ? '変更を保存' : 'Save changes', exact: true }).click()
+  await open('access', ja ? 'P2S ゲートウェイを構成' : 'Configure P2S gateway')
+  await editor.getByRole('button', { name: ja ? 'P2S ゲートウェイを追加' : 'Add P2S gateway', exact: true }).click()
+  const pools = editor.getByRole('textbox', { name: ja ? 'クライアント アドレス プール' : 'Client address pools', exact: true })
+  await pools.fill('10.1.0.0/24')
+  await save()
+  await expect(editor.getByRole('alert')).toContainText('P2S')
+  expect((await read()).p2sGateways).toBeUndefined()
+  await pools.fill('172.30.240.0/24')
+  await pools.press('End')
+  await pools.pressSequentially(', 172.30.241.0/24')
+  await expect(pools).toHaveValue('172.30.240.0/24, 172.30.241.0/24')
+  await expect(pools).toBeFocused()
+  await save()
+  await expect(editor).toHaveCount(0)
+  expect((await read()).p2sGateways[0].configurations[0].pools).toEqual(['172.30.240.0/24', '172.30.241.0/24'])
+  await open('access', ja ? 'P2S クライアントを追加' : 'Add P2S client')
+  await editor.locator('[name="name"]').fill('Remote worker')
+  const address = editor.getByRole('textbox', { name: ja ? '割り当て済みクライアント IPv4' : 'Assigned client IPv4', exact: true })
+  await address.fill('192.0.2.4')
+  await editor.getByRole('button', { name: ja ? 'オブジェクトを作成' : 'Create object', exact: true }).click()
+  await expect(editor.getByRole('alert')).toContainText('P2S')
+  await address.fill('172.30.240.4')
+  await editor.getByRole('button', { name: ja ? 'オブジェクトを作成' : 'Create object', exact: true }).click()
+  await expect(editor).toHaveCount(0)
+  const clientId = (await read()).p2sClients[0].id
+  await open(clientId, ja ? 'クライアント ルート' : 'Client routes')
+  await expect(page.getByRole('table', { name: ja ? 'クライアント ルート' : 'Client routes', exact: true })).toContainText('10.3.0.0/24')
+  await page.keyboard.press('Escape')
+  await open(clientId, ja ? '構成を編集' : 'Edit configuration')
+  await editor.getByRole('combobox', { name: ja ? 'クライアント ルートの根拠' : 'Client route evidence', exact: true }).selectOption('observed')
+  await editor.locator('[name="p2sRoutes"]').fill('10.3.0.0/24')
+  await editor.locator('[name="p2sCapturedAt"]').fill('2026-11-30T12:00:00Z')
+  await save()
+  await expect(editor).toHaveCount(0)
+  await page.reload()
+  expect((await read()).p2sClients[0]).toMatchObject({ id: clientId, address: '172.30.240.4',
+    routes: { status: 'observed', prefixes: ['10.3.0.0/24'], capturedAt: '2026-11-30T12:00:00Z' } })
+  await open(clientId, ja ? 'パス エクスプローラーを開く' : 'Open path explorer')
+  await page.getByRole('combobox', { name: ja ? '宛先ノード' : 'Destination node', exact: true }).selectOption('spoke:remote-work')
+  await page.getByRole('button', { name: ja ? '優先パスを表示' : 'Show preferred path', exact: true }).click()
+  await expect(page.locator('.flow-result').first()).toContainText(ja ? '到達可能' : 'Reachable')
+})
 
 for (const mode of ['hub-spoke', 'full']) for (const preview of [true, false]) {
   for (const width of [1440, 390]) test(`${mode}: site controls retain mouse focus and character-by-character edits (${preview}, ${width})`, async ({ page }) => {

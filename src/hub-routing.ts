@@ -10,6 +10,13 @@ const legacyRouting: HubRoutingConfiguration = {
   status: 'configured', associatedTableId: DEFAULT_HUB_TABLE, propagatedTableIds: [DEFAULT_HUB_TABLE], labels: ['default'],
 }
 
+export function p2sAttachments(topology: Topology) {
+  return (topology.p2sGateways ?? []).flatMap(gateway => gateway.configurations.map(config => ({
+    ...config, hubId: gateway.hubId, enabled: gateway.enabled, gatewayId: gateway.id,
+    hubRouting: gateway.status === 'unknown' ? { ...config.hubRouting, status: 'unknown' as const } : config.hubRouting,
+  })))
+}
+
 export function hubRouteTables(hub: Pick<Hub, 'routeTables'>): HubRouteTable[] {
   const tables: HubRouteTable[] = [
     { id: DEFAULT_HUB_TABLE, name: 'Default', labels: ['default'] },
@@ -42,7 +49,8 @@ export function attachmentHubRouting(topology: Topology, attachmentId: string): 
   const connection = topology.connections.find((entry) => entry.id === attachmentId)
   const hostId = connection?.transport === 'SpokeNVA' ? connection.spokeId : attachmentId
   return topology.spokes.find((entry) => entry.id === hostId)?.hubRouting
-    ?? connection?.hubRouting ?? topology.erLinks?.find((entry) => entry.id === attachmentId)?.hubRouting ?? legacyRouting
+    ?? connection?.hubRouting ?? topology.erLinks?.find((entry) => entry.id === attachmentId)?.hubRouting
+    ?? p2sAttachments(topology).find(entry => entry.id === attachmentId)?.hubRouting ?? legacyRouting
 }
 
 export function propagationLabels(config: HubRoutingConfiguration): string[] {
@@ -65,7 +73,7 @@ export function propagatesRemotely(config: HubRoutingConfiguration, origin: HubR
 }
 
 export function hubTableCoverage(topology: Topology): Record<string, Record<string, { complete: boolean; limitations: string[] }>> {
-  const attachments = [...topology.spokes, ...topology.connections, ...(topology.erLinks ?? [])]
+  const attachments = [...topology.spokes, ...topology.connections, ...(topology.erLinks ?? []), ...p2sAttachments(topology)]
     .filter((entry) => !('enabled' in entry) || entry.enabled)
   const unknownPropagation = topology.hubs.some((hub) => hub.routeTablesStatus === 'unknown')
     || attachments.some((entry) => {

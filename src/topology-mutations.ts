@@ -7,12 +7,17 @@ export function deleteTopologyObject(topology: Topology, selection: ObjectSelect
   const existingNvaConn = kind === 'site' ? spokeNvaConnectionForSite(next, id) : undefined
 
   if (kind === 'hub') {
+    const gateways = new Set(next.p2sGateways?.filter(gateway => gateway.hubId === id).map(gateway => gateway.id))
+    if (next.p2sClients) next.p2sClients = next.p2sClients.filter(client => !gateways.has(client.gatewayId))
+    if (next.p2sGateways) next.p2sGateways = next.p2sGateways.filter(gateway => gateway.hubId !== id)
     if (next.interWanVpns) next.interWanVpns = next.interWanVpns.filter((vpn) => vpn.aHubId !== id && vpn.bHubId !== id)
     next.hubs = next.hubs.filter((h) => h.id !== id)
     next.spokes = next.spokes.filter((s) => s.hubId !== id)
     next.connections = next.connections.filter((c) => c.hubId !== id)
     next.erLinks = next.erLinks?.filter((link) => link.hubId !== id)
     next.routeMaps = next.routeMaps?.filter((m) => m.hubId !== id)
+  } else if (kind === 'p2sClient') {
+    next.p2sClients = next.p2sClients?.filter(client => client.id !== id)
   } else if (kind === 'site') {
     next.sites = next.sites.filter((s) => s.id !== id)
     next.connections = next.connections.filter((c) => c.siteId !== id)

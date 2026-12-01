@@ -162,6 +162,12 @@ export function TopologyDiagram({ readOnly = false, topology, faults = {}, risks
   else selected.filter((r) => r.remote).forEach((r) => activeHubEdges.add(edgeKey(hubId, r.originHubId)))
   const exactSiteLinks = new Set(tracing ? [...paths.filter(exitsHub).flatMap((p) => p.siteLinkIds ?? []), ...sourceSiteLinkIds] : (selectedSiteRoutes ?? selected).flatMap((r) => r.siteLinkIds ?? []))
   const motionEdges = new Map<string, { a: string; b: string; curve: ReturnType<typeof diagramCurve> }>()
+  for (const client of topology.p2sClients ?? []) {
+    const gateway = topology.p2sGateways?.find(gateway => gateway.id === client.gatewayId)
+    if (gateway?.enabled && client.connected) motionEdges.set(`p2s:${client.id}`, {
+      a: client.id, b: gateway.hubId, curve: diagramCurve(point(client.id), point(gateway.hubId), nodeSize, hubSize, 16),
+    })
+  }
   topology.connections.filter((link) => link.enabled && link.transport !== 'SpokeNVA').forEach((link) => motionEdges.set(link.id, { a: link.hubId, b: link.siteId, curve: curves.get(link.id)! }))
   topology.siteLinks.filter((link) => link.enabled).forEach((link) => motionEdges.set(link.id, { a: visualId(link.a), b: visualId(link.b), curve: curves.get(link.id)! }))
   topology.erLinks?.filter((link) => link.enabled).forEach((link) => motionEdges.set(link.id, { a: link.hubId ?? visualId(link.siteId!), b: link.locationId, curve: curves.get(link.id)! }))
@@ -209,6 +215,7 @@ export function TopologyDiagram({ readOnly = false, topology, faults = {}, risks
     for (const path of paths) {
       const diagnostic = 'direction' in path ? path : undefined
       destinationId = diagnostic?.targetNode?.id ? visualId(diagnostic.targetNode.id) : undefined; direction = diagnostic?.direction
+      if (path.sourceP2sClientId) direct(`p2s:${path.sourceP2sClientId}`, path.sourceP2sClientId)
       if (path.sourceSpokeId && path.sourceNvaSpokeId) {
         direct(`vnet-nva:${path.sourceSpokeId}:${path.sourceNvaSpokeId}`, path.sourceSpokeId)
       } else {
@@ -219,6 +226,7 @@ export function TopologyDiagram({ readOnly = false, topology, faults = {}, risks
       else attachmentTravel(path.sourceConnectionId, true)
       path.hubs.slice(1).forEach((id, i) => direct(`interhub:${edgeKey(path.hubs[i], id)}`, path.hubs[i]))
       if (exitsHub(path)) {
+        if (path.terminalKind === 'p2sClient' && path.siteId) direct(`p2s:${path.siteId}`, path.hubs.at(-1))
         if (path.erLinkIds?.length) path.erLinkIds.forEach((id) => attachmentTravel(id))
         else attachmentTravel(path.connectionId)
         siteTravel(path.siteLinkIds, path.siteHops)
@@ -485,6 +493,12 @@ export function TopologyDiagram({ readOnly = false, topology, faults = {}, risks
         )
       })
     )}
+    {(topology.p2sClients ?? []).map(client => {
+      const gateway = topology.p2sGateways?.find(gateway => gateway.id === client.gatewayId)
+      if (!gateway) return null
+      const edge = diagramCurve(point(client.id), point(gateway.hubId), nodeSize, hubSize, 16)
+      return <g key={`p2s-edge:${client.id}`} aria-hidden="true"><path d={edge.d} className={`network-link VPN ${gateway.enabled && client.connected ? '' : 'disabled-link'}`} />{badge(`P2S: ${gateway.name}`, edge.label)}</g>
+    })}
     <PathMotion flows={flows} pixelsPerUnit={scale * zoom} colors={destinationColors} />
     {(() => {
       const renderCustomLabel = (nodeId: string, label: string | undefined, yOffset: number) => {
@@ -500,6 +514,16 @@ export function TopologyDiagram({ readOnly = false, topology, faults = {}, risks
         )
       }
       return <>
+    {(topology.p2sClients ?? []).map(client => {
+      const p = point(client.id)
+      return <DiagramButton key={client.id} data-node-id={client.id} transform={`translate(${p.x}, ${p.y})`}
+        {...selectable('p2sClient', client.id, t('Select P2S client {0}', client.name))} className="site-node">
+        <rect x="-100" y="-40" width="200" height="80" rx="12" />
+        <DiagramNodeBadge label="P2S CLIENT" x={-75} y={-26} width={150} tone="info" />
+        <DiagramNodeText text={client.name} x={0} y={0} width={180} fontSize={14} anchor="middle" className="node-name" />
+        <DiagramNodeText text={`${client.address} (${client.connected ? t('Connected') : t('Disconnected')})`} x={0} y={23} width={180} fontSize={10} anchor="middle" className="node-detail" />
+      </DiagramButton>
+    })}
     {topology.hubs.map((hub) => {
       const p = point(hub.id)
       const secured = Boolean(hub.firewall) || hub.routingIntent.private || hub.routingIntent.internet

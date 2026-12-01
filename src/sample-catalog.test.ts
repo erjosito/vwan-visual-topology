@@ -10,6 +10,7 @@ import { parseAzNetTopology } from './azure-net/admission'
 import { simulateAzNet } from './azure-net/engine'
 import { exampleCourse } from './learning/course-examples'
 import { ja } from './i18n-ja'
+import { AZURE_NET_SAMPLE_OPTIONS } from './sample-aliases'
 
 const entries = [...VWAN_SAMPLE_GALLERY, ...AZURE_NET_SAMPLE_GALLERY]
 const json = (path: string) => JSON.parse(readFileSync(path, 'utf8'))
@@ -21,6 +22,9 @@ describe('curated sample catalog integration', () => {
       .toEqual(['default-example', ...files(resolve('public', 'docs', 'samples'))].sort())
     expect(AZURE_NET_SAMPLE_GALLERY.map((entry) => entry.id).sort())
       .toEqual(files(resolve('public', 'docs', 'samples', 'azure-net')).sort())
+    expect(AZURE_NET_SAMPLE_OPTIONS).toEqual(AZURE_NET_SAMPLE_GALLERY.map(({ id, title, category, fullHybridOnly }) => ({
+      id, title, category, ...(fullHybridOnly ? { fullHybridOnly } : {}),
+    })))
     const identifiers = entries.flatMap((entry) => [entry.id, ...entry.aliases ?? []])
     expect(new Set(identifiers).size).toBe(identifiers.length)
     for (const entry of entries) {

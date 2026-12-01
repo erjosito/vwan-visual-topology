@@ -166,9 +166,59 @@ Use `status: 'unknown'` when those assumptions cannot be declared; forwarding an
 isolation then remain unknown. Unknown/incomplete imported routing is never
 cleared by this declaration.
 
-In particular, **P2S / remote-access clients, client address pools, authentication,
-client route download and P2S-to-S2S transit are unsupported**. A P2S gateway flag
-does not create simulated clients or prove remote-access delivery. Captures with
-uncaptured gateway advertisements retain their original uncertainty. Use a
-separately authored native model only for a deliberate S2S/VNet routing experiment,
-not as a production replica. Issue #282 remains open for that remote-access scope.
+## Bounded P2S remote access
+
+The native VWAN model supports explicit P2S gateways, connection configurations,
+IPv4 pools and representative connected clients. Open a hub's context menu,
+choose **Configure P2S gateway**, save the configuration, then **Add P2S client**.
+Pools must not overlap other pools, VNet/site prefixes or captured hub
+infrastructure prefixes. Each client belongs to one configuration and has one
+exact pool address. Budgets are 20 gateways (one per hub), 8 configurations per
+gateway, 16 pools per configuration, 64 pools total and 64 representative clients.
+
+**Client routes** shows one of four explicitly declared evidence modes:
+**predicted** derives non-default destination prefixes from the connected hub's
+Default routing domain before routing-intent redirection; **configured** supplies
+manually declared installed routes; **observed** supplies installed routes with a
+capture timestamp; **unknown** does not certify forwarding. Prediction is an
+assumption, not a downloaded profile or proof of routes installed on a device.
+Supplied routes have a 1000-entry application budget, not a protocol quota.
+
+Flow tracing and headless `p2sClient` endpoints evaluate hub/VNet/S2S forwarding
+and the reply independently. Existing directional inter-WAN static exports must
+carry the destination routes one way and the P2S pool back the other way. Missing
+reply exports break remote access even when the forward path succeeds. Unknown
+gateway/connection contexts remain unknown. Disabled gateways withdraw pools;
+disconnected or undeclared pool addresses cannot certify delivery. Private routing
+intent manages the connection context and uses separate Firewall onward routes.
+Automatic landscape diagnostics still enumerate spokes/sites; use explicit flow
+requirements for P2S clients. Bicep export blocks P2S rather than silently omitting
+it. Native JSON/share/restore retains the declarations; other workspace modes do
+not silently convert them.
+
+Opt into bounded configuration collection with:
+
+```powershell
+.\collect-azure-vwan.ps1 -VirtualWanId $wanId -IncludeP2s `
+  -OutputFile .\wan-p2s.json
+```
+
+Only gateways referenced by selected hubs are read. Identity, pool prefixes and
+hub association/propagation are allowlisted; authentication/server configuration,
+certificates, tokens and client sessions are not requested or exported. The
+existing request/time/byte limits still apply. Denied, malformed or unsupported
+configuration remains unknown; uncaptured VPN/ER advertisements remain incomplete.
+Default collection still records only gateway presence. Federation retains captured
+P2S configurations but does not manufacture clients or installed client routes.
+
+The initial scope is explicitly connected-hub, split-tunnel IPv4 routing.
+Authentication, profile download, automatic geographic hub selection,
+gateway-instance distribution, client-to-client, IPv6, forced tunneling,
+IKEv2/OpenVPN route-limit enforcement and OS metrics are not assessed. Neither
+configuration capture nor modeled success certifies Azure packet delivery.
+Issue #282 remains open for separate live-client route and packet qualification.
+
+References: [P2S concepts](https://learn.microsoft.com/azure/virtual-wan/point-to-site-concepts),
+[client address pools](https://learn.microsoft.com/azure/virtual-wan/about-client-address-pools),
+[P2S gateway ARM schema](https://learn.microsoft.com/azure/templates/microsoft.network/2024-10-01/p2svpngateways),
+and [WAN-to-WAN connectivity](https://learn.microsoft.com/azure/virtual-wan/virtual-wan-connectivity).

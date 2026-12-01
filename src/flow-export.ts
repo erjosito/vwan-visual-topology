@@ -50,13 +50,17 @@ export function createFlowExportScene(result: PlatformResult, assessmentId: stri
     const report = assessment.evidence as DiagnosticsReport
     if (!Array.isArray(report.findings)) throw new Error('The selected assessment is not a flow.')
     const node = (id: string, kind: FlowExportNode['kind'] = 'transit', detail = ''): FlowExportNode => {
-      const owner = [...topology.hubs, ...topology.spokes, ...topology.sites, ...(topology.erLocations ?? [])].find(owner => owner.id === id)
+      const owner = [...topology.hubs, ...topology.spokes, ...topology.sites, ...(topology.erLocations ?? []), ...(topology.p2sClients ?? []), ...(topology.p2sGateways ?? [])].find(owner => owner.id === id)
       return { id, label: owner?.name ?? id, detail, kind }
     }
     const convert = (finding: DiagnosticsFinding, path: NodePath, direction: FlowExportLane['direction']) => {
       const source = direction === 'forward' ? finding.source : finding.target
       if (!source) return
       const nodes = [node(source.id, 'endpoint', direction === 'forward' ? finding.sourceAddress : finding.destinationAddress)]
+      if (path.sourceP2sClientId) {
+        const gatewayId = topology.p2sClients?.find(client => client.id === path.sourceP2sClientId)?.gatewayId
+        if (gatewayId) nodes.push(node(gatewayId, 'transit', 'Declared P2S connection'))
+      }
       for (const id of path.sourceSiteHops ?? []) nodes.push(node(id))
       if (path.sourceNvaSpokeId) nodes.push(node(path.sourceNvaSpokeId))
       for (const id of path.sourceErLinkIds ?? []) {
@@ -77,6 +81,10 @@ export function createFlowExportScene(result: PlatformResult, assessmentId: stri
       }
       for (const id of path.siteHops ?? []) nodes.push(node(id))
       if (path.status === 'delivered' && path.siteId) {
+        if (path.terminalKind === 'p2sClient') {
+          const gatewayId = topology.p2sClients?.find(client => client.id === path.siteId)?.gatewayId
+          if (gatewayId) nodes.push(node(gatewayId, 'transit', 'Declared P2S connection'))
+        }
         nodes.push(node(path.siteId, 'endpoint', direction === 'forward' ? finding.destinationAddress : finding.sourceAddress))
       }
       add({
