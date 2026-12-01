@@ -192,6 +192,39 @@ test('failed peering crossings never animate an untraversed link', async ({ page
   expect(segments.some((segment) => segment.id === 'peer')).toBe(false)
 })
 
+test('flags a bad default next hop even when BGP bypasses it, and stops the trace when it wins', async ({ page }) => {
+  const design = topology()
+  design.vnets[1].subnets[0].routeTableId = 'bad-default'
+  design.udrTables = [{
+    id: 'bad-default', name: 'Spoke default', region: 'West Europe', disableBgpRoutePropagation: false,
+    routes: [{ id: 'default', name: 'default', prefix: '0.0.0.0/0',
+      nextHopType: 'VirtualAppliance', nextHopIp: '10.0.1.69', enabled: true }],
+  }]
+  await page.addInitScript((value) => {
+    localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology: value }))
+  }, design)
+  await page.goto('/?mode=full')
+  await openMenu(page, 'aznet-subnet-workload')
+  await page.getByRole('menuitem', { name: 'Open path explorer', exact: true }).click()
+  await page.getByTestId('aznet-trace-dest-select').selectOption('site:dc:172.16.0.0/24')
+  await page.getByTestId('aznet-run-trace-btn').click()
+  await expect(page.getByTestId('aznet-symmetry-verdict')).toContainText('Symmetric Path')
+  await expect(page.locator('.path-flow[data-direction="forward"]')).toHaveAttribute('data-segments', /er-gateway/)
+  await page.getByTestId('aznet-tab-diagnostics').click()
+  const finding = page.getByTestId('aznet-finding-udr-next-hop-unresolved')
+  await expect(finding).toContainText('10.0.1.69')
+  await expect(finding).toContainText('more-specific route can still succeed')
+  await expect(page.getByTestId('aznet-autofix-udr-next-hop-unresolved')).toHaveCount(0)
+  await openMenu(page, 'aznet-subnet-workload')
+  await page.getByRole('menuitem', { name: 'Configure Subnet (Name, Prefix, Route Table, PE Policies)...', exact: true }).click()
+  await page.getByTestId('aznet-rt-disable-bgp-bad-default').check()
+  await page.getByTestId('aznet-tab-tracer').click()
+  await expect(page.getByTestId('aznet-symmetry-verdict')).toContainText('Flow Blocked')
+  await expect(page.locator('.path-flow[data-direction="forward"]')).toHaveCount(0)
+  await expect(page.locator('.path-flow[data-direction="return"]')).toHaveCount(1)
+  await expect(page.getByTestId('aznet-forward-hops')).toContainText('10.0.1.69')
+})
+
 for (const preview of [false, true]) {
   test(`${preview ? 'default' : 'legacy'} presentation preserves native path motion in protected practice`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 1000 })

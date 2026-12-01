@@ -3446,6 +3446,17 @@ function traceAzNetFlowCore(
           cursor = { kind: 'appliance', vnetId: target.vnet.id, applianceId: target.appliance.id }
           continue
         }
+        const reason = transition && !transition.ok ? transition.reason
+          : `NextHop VirtualAppliance IP ${nextRoute.nextHopIp} does not match any appliance in the topology.`
+        pushHop({
+          nodeKind: 'appliance', nodeId: app.id, vnetId: vnet.id, nodeName: app.name,
+          subnetId: app.subnetId, action: 'dropped', matchedRoute: nextRoute, detail: reason,
+        })
+        return {
+          source, destinationIp, destinationLabel: targetInfo.label,
+          status: transition && !transition.ok ? transition.status : 'dropped-no-route',
+          hops, traversedApplianceIds, traversedEdgeIds, traversedVnetIds, summaryReason: reason,
+        }
       }
       if (nextRoute?.nextHopType === 'VirtualNetworkGateway' && nextRoute.nextHopResourceId) {
         const hub = topology.vwanHubs.find((hub) => hub.id === nextRoute.nextHopResourceId
