@@ -79,6 +79,7 @@ test('Full Hybrid creates the first WAN automatically and requires a choice once
   await page.waitForLoadState('networkidle')
   expect(requests.some((url) => url.includes('WanFabricScene'))).toBe(false)
   expect(requests.some((url) => url.includes('/wan-fabric.'))).toBe(false)
+  expect(requests.some((url) => url.includes('/fabric-context-actions'))).toBe(false)
   const openCanvasMenu = async () => {
     await page.keyboard.press('Escape')
     await canvas.click({ position: { x: 900, y: 80 }, button: 'right' })
@@ -99,6 +100,44 @@ test('Full Hybrid creates the first WAN automatically and requires a choice once
   await chooser.getByRole('button', { name: 'Virtual WAN 2', exact: true }).click()
   await expect(page.getByTestId('aznet-vwanhub-vhub-custom-2')).toBeVisible()
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.vwanHubs[1].wanId)).toBe('wan-2')
+})
+
+for (const key of ['Delete', 'Shift+F10']) test(`Full Hybrid keeps the first ${key} interaction while fabric actions are loading`, async ({ page }) => {
+  const topology = createEmptyAzNetTopology()
+  topology.wans = [{ id: 'wan-a', name: 'WAN A' }]
+  await page.addInitScript((value) => {
+    localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology: value }))
+  }, topology)
+  let release = () => {}
+  const held = new Promise<void>((resolve) => { release = resolve })
+  let requested = false
+  await page.route('**/fabric-context-actions*', async (route) => {
+    requested = true
+    await held
+    await route.continue()
+  })
+  try {
+    await page.goto('/?mode=full')
+    const wan = page.getByTestId('aznet-wan-wan-a')
+    await wan.focus()
+    await page.keyboard.press('Enter')
+    await expect.poll(() => requested).toBe(true)
+    await page.keyboard.press(key)
+    await expect(page.getByRole('button', { name: 'Confirm deletion', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('menu')).toHaveCount(0)
+    release()
+    if (key === 'Shift+F10') {
+      await expect(page.getByRole('menuitem', { name: 'Configure Virtual WAN', exact: true })).toBeFocused()
+      await page.keyboard.press('Escape')
+      await expect(wan).toBeFocused()
+      return
+    }
+    await page.getByRole('button', { name: 'Confirm deletion', exact: true }).click()
+    await expect(wan).toHaveCount(0)
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.wans)).toEqual([])
+  } finally {
+    release()
+  }
 })
 
 test('Full Hybrid separates an implicit WAN from an existing default-wan hub ID and materializes safely', async ({ page }) => {
