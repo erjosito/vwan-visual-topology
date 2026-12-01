@@ -20,6 +20,7 @@ import type { SampleGalleryEntry } from '../sample-catalog'
 import { guidanceAnchor, resolveGuidance } from '../learning/guidance'
 import type { SimulatorMode } from '../SimulatorModeSwitch'
 import { WorkspaceAccountStatus, WorkspaceMenu } from '../WorkspaceSession'
+import { SelectionEditActions, WorkspaceCommandBar } from '../WorkspaceCommandBar'
 import { ConfigurationEditStatus, InspectorSection, PresentationGroup, PresentationToggle } from '../WorkspacePresentation'
 import { previewSubnetActions, previewVnetActions } from '../context-actions'
 import { useWorkspaceEditorState, useWorkspaceSession } from '../workspace-context'
@@ -2486,6 +2487,11 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
             : target.kind === 'site' ? { kind: 'site', siteId: target.id }
               : { kind: 'route-server', vnetId, routeServerId: target.id }
   }
+  const openErLocations = () => setErLocationModalState({
+    open: true, hasOpened: true,
+    locationName: topology.erLocations[0]?.peeringLocation ?? topology.erLocations[0]?.name,
+    sku: topology.erLocations[0]?.sku ?? 'Standard', targetLocationId: topology.erLocations[0]?.id,
+  })
   return (
     <div ref={guidanceRoot} className="aznet-app" data-testid="aznet-app" data-learning-scope="azure-net" data-inventory-selection={inventorySelection}>
       {snatHubId && <Suspense fallback={null}><RouterSnatDialog topology={topology} owner={{ kind: 'hub', id: snatHubId }}
@@ -2555,14 +2561,17 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
           </div>
 
           <WorkspaceMenu />
-          <button type="button" className="aznet-btn" data-testid="workspace-azure-button" onClick={() => setActiveTab('azure')}>{t('Azure')}</button>
+          {!workspaceSession?.presentationPreview && <button type="button" className="aznet-btn" data-testid="workspace-azure-button" onClick={() => setActiveTab('azure')}>{t('Azure')}</button>}
         </div>
 
         <div className="aznet-topbar-controls">
-          {canvasSelection && 'vnetId' in canvasSelection && <button type="button" className="aznet-btn"
-            onClick={() => openDetail(canvasSelection.vnetId)}>{t('VNet detail')}</button>}
-          <WorkspaceTools openRequest={toolsOpenRequest} dismissRequest={guidanceRevision + toolsDismissRequest}
-            resourceActions={[{ label: t('Route-table library'), testId: 'aznet-route-table-library-btn', run: () => {
+          <WorkspaceCommandBar tools={<WorkspaceTools openRequest={toolsOpenRequest} dismissRequest={guidanceRevision + toolsDismissRequest}
+            resourceActions={[
+            ...(workspaceSession?.presentationPreview ? [{ label: t('ER Locations'), testId: 'aznet-open-er-locations-btn', run: openErLocations }] : []),
+            ...(workspaceSession?.presentationPreview && canvasSelection && 'vnetId' in canvasSelection ? [{ label: t('VNet detail'), run: () => {
+              if (canvasSelection && 'vnetId' in canvasSelection) openDetail(canvasSelection.vnetId)
+            } }] : []),
+            { label: t('Route-table library'), testId: 'aznet-route-table-library-btn', run: () => {
               setToolsDismissRequest((request) => request + 1); setUdrManager({})
             } }]} creationActions={[
             { label: t('+ VNet'), testId: 'aznet-add-vnet-btn', run: addDefaultVnet },
@@ -2580,7 +2589,15 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
             getObjects: () => azWorkspaceObjects(topology),
             selected: canvasSelection ? azWorkspaceIdentity(canvasSelection) : undefined,
             onSelect: selectCanvasObject,
-          }} />
+          }} />} onLearnOpen={() => setCatalogRequested(true)}
+          learn={<>
+          {!workspaceSession?.presentationPreview && <>
+            {canvasSelection && 'vnetId' in canvasSelection && <button type="button" className="aznet-btn"
+              onClick={() => openDetail(canvasSelection.vnetId)}>{t('VNet detail')}</button>}
+            <button type="button" className="aznet-btn" data-testid="aznet-open-er-locations-btn"
+              title="Inspect Microsoft ExpressRoute Peering Locations, Providers & SKU Regional Reachability"
+              onClick={openErLocations}>🌍 ER Locations</button>
+          </>}
           <LearningTools key={simulatorMode} document={{ mode: simulatorMode === 'hub-spoke' ? 'hub-spoke' : 'full', topology }}
             onGuide={(cue) => {
               if (resolveGuidance({ mode: 'full', topology }, cue).reason) return
@@ -2631,7 +2648,6 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
               setGuidanceRevision((revision) => revision + 1)
               setGuidanceNavigation(true)
             }} />
-          <PresentationGroup label={t('Explore')} onOpen={() => setCatalogRequested(true)}>
           <button
             type="button"
             className="aznet-btn aznet-btn-gallery"
@@ -2640,24 +2656,6 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
             title="Browse built-in Azure VNet & Hybrid sample topologies"
           >
             {t('Sample topologies')}
-          </button>
-
-          <button
-            type="button"
-            className="aznet-btn"
-            data-testid="aznet-open-er-locations-btn"
-            onClick={() =>
-              setErLocationModalState({
-                open: true,
-                hasOpened: true,
-                locationName: topology.erLocations[0]?.peeringLocation ?? topology.erLocations[0]?.name,
-                sku: topology.erLocations[0]?.sku ?? 'Standard',
-                targetLocationId: topology.erLocations[0]?.id,
-              })
-            }
-            title="Inspect Microsoft ExpressRoute Peering Locations, Providers & SKU Regional Reachability"
-          >
-            🌍 ER Locations
           </button>
 
           <label style={{ fontSize: 12, color: 'var(--text-muted)' }} htmlFor="aznet-sample-select">
@@ -2682,8 +2680,8 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                   <option key={s.id} value={s.id}>{t(s.title)}</option>)}
               </optgroup>)}
           </select>
-          </PresentationGroup>
-
+          </>}
+          history={<>
           <button
             type="button"
             onClick={handleUndo}
@@ -2704,8 +2702,8 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
           >
             <span aria-hidden="true">↷</span><span className="workspace-history-label"> {workspaceSession?.presentationPreview ? t('Redo') : 'Redo'}</span>
           </button>
-
-          <PresentationGroup label={t('Checks')} title={t('Routing checks')}>
+          </>}
+          checks={<PresentationGroup label={t('Checks')} title={t('Routing checks')}>
           <button
             type="button"
             className={`aznet-btn${workspaceSession?.presentationPreview ? '' : ' aznet-btn-primary'}`}
@@ -2728,13 +2726,13 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
           >
             {t('Advanced checks')} ({actionableCount})
           </button>
-          </PresentationGroup>
-
-          <PresentationGroup label={t('File')}>
+          </PresentationGroup>}
+          file={<>
+          <DocumentActions />
           <button
             type="button"
             className="aznet-btn"
-            data-testid="aznet-open-azure-tab-btn"
+            data-testid={workspaceSession?.presentationPreview ? 'workspace-azure-button' : 'aznet-open-azure-tab-btn'}
             onClick={() => setActiveTab('azure')}
           >
             ☁ Azure & Bicep
@@ -2751,10 +2749,19 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
             {language === 'ja' ? 'クラウドの保存を共有' : 'Share cloud save'}
           </button>
 
-          <DocumentActions />
+          </>}
+          edit={<>
+          {workspaceSession?.presentationPreview && <>
+            <button type="button" disabled={!history.length} onClick={handleUndo}>{t('Undo')}</button>
+            <button type="button" disabled={!future.length} onClick={handleRedo}>{t('Redo')}</button>
+          </>}
+          <SelectionEditActions actions={canvasSelection ? (getContextMenuSpec(canvasSelection, true)?.actions ?? []).map(action =>
+            action.danger ? { ...action, onSelect: () => setDeleteTarget(canvasSelection) } : action) : []}
+            onRun={() => setContextMenu(null)} />
           <button type="button" className="aznet-btn" data-testid="aznet-clear-topology-btn"
             onClick={() => setClearRequested(true)} title={t('Clear canvas to an empty topology')}>{t('Clear')}</button>
-          </PresentationGroup>
+          </>}
+          />
           {!workspaceSession?.presentationPreview && <PresentationToggle />}
           <input
             data-desktop-import

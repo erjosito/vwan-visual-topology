@@ -28,9 +28,13 @@ The worked examples below focus on **Virtual WAN**, one part of AzNetSim. For cl
 
 ## 1. Step-by-Step Instructions
 
-The compact interface is the default, with one primary row: **Tools**, **Learn**,
-**Explore**, **Checks**, **File**, **Azure**, **Settings** and **Help**. Account
-and belt controls have separate targets. **Settings** holds theme, language,
+The compact interface is the default, with one primary row: **File**, **Edit**,
+**View**, **Tools**, **Checks**, **Learn** and **Help**. **File** contains New,
+Workspace, Load, Save, Save As and Azure files (plus sharing where available).
+**Edit** contains Undo, Redo, selected-resource configuration/deletion and Clear.
+**Tools** contains resource creation, search, specialized actions and ER locations.
+**Learn** groups sample topologies and learning/practice. Account
+and belt controls have separate targets. **View** holds theme, language,
 canvas styles and **Use legacy UI**. **Help** opens **Docs** and **Feedback**;
 desktop Docs opens the bundled offline guide and feedback stays disabled.
 **Checks** groups **Check routing** and **Advanced checks**. Zoom, view and

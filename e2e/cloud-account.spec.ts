@@ -1211,7 +1211,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) for (const language of ['en', 
     await expect(belt).toHaveAttribute('title', new RegExp(text('White belt', '白帯')))
     await expect(belt).not.toContainText(text('White belt', '白帯'))
     if (language === 'en') {
-      const positions = await Promise.all([account, belt, page.getByTestId('workspace-azure-button')].map(locator => locator.boundingBox()))
+      const positions = await Promise.all([account, belt, page.locator('.presentation-group > summary').filter({ hasText: /^File$/ })].map(locator => locator.boundingBox()))
       expect(new Set(positions.map(box => Math.round(box!.y))).size).toBe(1)
     }
     if (mode === 'full' && language === 'en') await expect(dialog.getByRole('alert')).toContainText('Check the backend deployment')

@@ -7,6 +7,12 @@ export async function openWorkspaceActions(page: Page) {
   if (await overflow.isVisible() && await overflow.getAttribute('aria-expanded') === 'false') await overflow.click()
 }
 
+export async function openFileMenu(page: Page) {
+  await openWorkspaceActions(page)
+  const file = page.locator('.presentation-group').filter({ has: page.getByTestId('workspace-library-open') })
+  if (await file.count() && await file.getAttribute('open') === null) await file.locator(':scope > summary').click()
+}
+
 export async function togglePresentation(page: Page) {
   const toggle = page.getByTestId('ui-preview-toggle')
   if (!await toggle.isVisible()) {
