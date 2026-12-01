@@ -2517,6 +2517,14 @@ function traceAzNetFlowCore(
         const remote = topology.vnets.find((entry) => entry.id === intended.vnetId)
         const available = connectedGroupRoutesBetween(topology, vnet.id, intended.vnetId).some((route) => contains(route.prefix, ipNum))
         const selected = simulation.subnetTables[subnet.id] && lookupSubnetEffectiveRoute(simulation.subnetTables[subnet.id], destinationIp)
+        if (remote?.subnets.some((entry) => entry.privateEndpoints?.some((endpoint) => endpoint.ipAddress === destinationIp)) &&
+          !(selected?.source === 'User' && selected.nextHopType === 'None')) {
+          const reason = 'Private Endpoint access with ConnectedGroup membership is not assessed; an explicit peering /32 does not qualify mesh coexistence.'
+          pushHop({ nodeKind: 'subnet', nodeId: subnet.id, vnetId: vnet.id, nodeName: vnet.name,
+            subnetId: subnet.id, action: 'dropped', detail: reason })
+          return { source, destinationIp, destinationLabel: targetInfo.label, status: 'not-assessed',
+            hops, traversedApplianceIds, traversedEdgeIds, traversedVnetIds, summaryReason: reason }
+        }
         if (remote?.prefixes.some((prefix) => contains(prefix, ipNum)) && !available && selected?.source !== 'User') {
           const partial = connectedGroupPartialOverlap(topology, vnet.id, intended.vnetId, ipNum)
           const reason = partial ? 'ConnectedGroup partially overlapping address-space withdrawal is not assessed; no prefix subdivision or delivery is inferred.'

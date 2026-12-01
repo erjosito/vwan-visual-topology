@@ -130,6 +130,10 @@ describe('applied connected VNet groups', () => {
     topology.vnets[1].subnets[0].privateEndpoints = [{ id: 'pe', name: 'PE', serviceName: 'Storage', ipAddress: '10.2.1.10' }]
     expect(trace(topology, 'b', '10.2.1.10').status).toBe('not-assessed')
     expect(simulateAzNet(topology).subnetTables['a-subnet'].routes.some((route) => route.nextHopType === 'InterfaceEndpoint')).toBe(false)
+    const flags = { allowVirtualNetworkAccess: true, allowForwardedTraffic: true, allowGatewayTransit: false, useRemoteGateways: false }
+    topology.vnetPeerings = [{ id: 'peer', name: 'Independent peering', vnetAId: 'a', vnetBId: 'b', enabled: true, aToB: flags, bToA: flags }]
+    expect(simulateAzNet(topology).subnetTables['a-subnet'].routes.some((route) => route.nextHopType === 'InterfaceEndpoint')).toBe(true)
+    expect(trace(topology, 'b', '10.2.1.10').status).toBe('not-assessed')
   })
 
   it('does not certify more-specific BGP precedence, while unrelated mesh addresses remain assessed', () => {
