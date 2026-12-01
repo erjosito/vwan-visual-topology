@@ -7,6 +7,7 @@ import { capabilities, engineVersion, platformLimits, platformModes, platformOpe
 import vwanExample from '../public/docs/samples/hub-routing-preferences.json'
 import hubSpokeExample from '../public/docs/samples/azure-net/hub-spoke-firewall-udr.json'
 import fullExample from '../public/docs/samples/azure-net/hybrid-vwan-and-hub-spoke.json'
+import connectedGroupExample from '../public/docs/samples/azure-net/connected-vnet-groups.json'
 
 const server = new McpServer({ name: 'azure-network-simulator', version: engineVersion })
 const jobs = new PlatformJobs()
@@ -47,6 +48,7 @@ server.registerTool('get_schema', {
   ...(mode === 'vwan' ? {} : { optionalConnectedGroups: {
     connectedGroups: [{ id: 'group', name: 'Applied mesh', scope: 'regional', memberVnetIds: ['original-vnet-a', 'original-vnet-b'] }],
     boundary: capabilities.connectedGroups,
+    example: connectedGroupExample,
   } }),
   ...(mode !== 'hub-spoke' ? { optionalWanScopes: {
     wans: [{ id: 'wan-a', name: 'WAN A', allowBranchToBranchTraffic: true }],

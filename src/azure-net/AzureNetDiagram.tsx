@@ -12,7 +12,6 @@ import { azHubGatewayConnections, hubGatewayLabel } from '../hub-gateways'
 import { useCanvasPresentation } from '../useCanvasPresentation'
 import { useCanvasZoom } from '../useCanvasZoom'
 import type { RouteMap, RouteMapAssignment, RouteMapDirection } from '../model'
-import type { MotionFlow, MotionSegment } from '../PathMotion'
 import { azArsPolicyLinks } from './ars-route-maps'
 import { azHubPolicyLinks, azSitePolicyLinks } from './route-maps'
 import { azInterHubLinks } from './hub-routing'
@@ -21,13 +20,13 @@ import { azFindingFlows, type AzDiagnosticFinding } from './diagnostics'
 import { subnetAddressError, vnetAddressError } from './addressing'
 import type { AzFlowTrace, AzSimulationResult } from './engine'
 import type { AzNetTopology, AzPeeringDirectionFlags, AzUdrTable, AzVNet } from './model'
-import { peeringFlagUnavailableReason } from './model'
 import { resolvedWans } from '../wan-scopes'
 
 const zoomLimits = { minZoom: 0.65, maxZoom: 1.6, zoomStep: 0.15 }
 const WanFabricScene = lazy(() => import('./WanFabricScene').then((module) => ({ default: module.WanFabricScene })))
 const ConnectedGroupScene = lazy(() => import('./ConnectedGroupScene'))
-const PathMotion = lazy(() => import('../PathMotion').then((module) => ({ default: module.PathMotion })))
+const AzureNetPathMotion = lazy(() => import('./AzureNetPathMotion'))
+const AzureNetHoverEditor = lazy(() => import('./AzureNetHoverEditor'))
 const RouteMapPreview = lazy(() => import('../RouteMapPreview').then((module) => ({ default: module.RouteMapPreview })))
 
 class CanvasVisualBoundary extends Component<{ children: ReactNode; fallback: ReactNode }, { failed: boolean }> {
@@ -752,59 +751,6 @@ export function AzureNetDiagram({
       </DiagramButton>
     </Fragment>
   }
-  const motionEdges = new Map<string, MotionSegment>()
-  const addMotionEdge = (id: string, from: string | undefined, to: string | undefined) => {
-    const edge = connectionCurves.get(id)
-    if (!edge || !from || !to) return
-    const curve = edge.from === from ? edge.curve : reverseCurve(edge.curve)
-    motionEdges.set(id, { id, from, to, start: curve.start, end: curve.end, control: curve.control })
-  }
-  for (const link of azInterHubLinks(topology)) addMotionEdge(link.id, link.from, link.to)
-  for (const link of groupLinks) addMotionEdge(link.id, link.from, link.to)
-  for (const peering of topology.vnetPeerings) {
-    if (peering.enabled) addMotionEdge(peering.id, `vnet:${peering.vnetAId}`, `vnet:${peering.vnetBId}`)
-  }
-  for (const vnet of topology.vnets) {
-    const attachment = vnet.vwanHubAttachment
-    if (attachment?.enabled) addMotionEdge(`vhub-attach:${vnet.id}:${attachment.hubId}`, `vnet:${vnet.id}`, `vwan-hub:${attachment.hubId}`)
-  }
-  for (const link of topology.erLinks) {
-    if (link.enabled) addMotionEdge(link.id, `er-location:${link.locationId}`, targetKey(link.targetKind, link.targetId))
-  }
-  for (const link of topology.erGlobalReachLinks ?? []) {
-    if (link.enabled) addMotionEdge(link.id, `er-location:${link.locationAId}`, `er-location:${link.locationBId}`)
-  }
-  for (const connection of topology.vpnConnections) {
-    if (connection.enabled) addMotionEdge(connection.id, `site:${connection.siteId}`, targetKey(connection.targetKind, connection.targetId))
-  }
-  for (const link of topology.siteLinks) {
-    if (link.enabled) addMotionEdge(link.id, `site:${link.siteAId}`, `site:${link.siteBId}`)
-  }
-  const motionFlows: MotionFlow[] = []
-  const motionColors = new Map<string, string>()
-  for (const [direction, traces] of [['forward', forwardTraces], ['return', reverseTraces]] as const) {
-    for (const trace of traces) {
-      const destinationId = `${direction}:${trace.destinationIp}`
-      motionColors.set(destinationId, direction === 'forward' ? 'var(--forward)' : 'var(--return)')
-      let segments: MotionSegment[] = []
-      const finish = (stopped = false) => {
-        if (segments.length) motionFlows.push({ segments, destinationId, direction, stopped })
-        segments = []
-      }
-      for (const hop of trace.hops) {
-        if (hop.action === 'dropped' || hop.action === 'loop') break
-        if (!hop.edgeId) continue
-        const edge = motionEdges.get(hop.edgeId)
-        const from = hop.vnetId ? `vnet:${hop.vnetId}` : `${hop.nodeKind}:${hop.nodeId}`
-        if (!edge || (from !== edge.from && from !== edge.to)) { finish(); continue }
-        const segment = from === edge.from ? edge : { ...edge, from, to: edge.from, start: edge.end, end: edge.start }
-        if (segments.length && segments.at(-1)!.to !== from) finish()
-        segments.push(segment)
-      }
-      finish(trace.status !== 'delivered')
-    }
-  }
-
   const viewW = 1180 / zoom
   const viewH = 790 / zoom
   const unavailableVisual = t('Optional canvas visual unavailable. Reconnect and reload to retry; routing results remain available.')
@@ -1409,9 +1355,10 @@ export function AzureNetDiagram({
           )
         })}
 
-        {!!motionFlows.length && <CanvasVisualBoundary fallback={<text role="status" x={pan.x + 12} y={pan.y + 24}
+        {!!(forwardTraces.length || reverseTraces.length) && <CanvasVisualBoundary fallback={<text role="status" x={pan.x + 12} y={pan.y + 24}
           fill="var(--warning)" fontSize={12}>{unavailableVisual}</text>}>
-          <Suspense fallback={null}><PathMotion flows={motionFlows} pixelsPerUnit={pixelsPerUnit} colors={motionColors} /></Suspense>
+          <Suspense fallback={null}><AzureNetPathMotion topology={topology} groupLinks={groupLinks} connectionCurves={connectionCurves}
+            targetKey={targetKey} forwardTraces={forwardTraces} reverseTraces={reverseTraces} pixelsPerUnit={pixelsPerUnit} /></Suspense>
         </CanvasVisualBoundary>}
 
         {/* 6. Compound VNet Cards */}
@@ -2174,224 +2121,15 @@ export function AzureNetDiagram({
         </div>
       })()}
 
-      {/* Interactive Peering Hover Popover (#38, #48) */}
-      {hoverPopover?.kind === 'peering' && !faults[hoverPopover.peeringId] && (() => {
-        const peering = topology.vnetPeerings.find((p) => p.id === hoverPopover.peeringId)
-        if (!peering) return null
-        const vnetA = topology.vnets.find((v) => v.id === peering.vnetAId)
-        const vnetB = topology.vnets.find((v) => v.id === peering.vnetBId)
-        return (
-          <div
-            className="aznet-hover-popover"
-            data-testid="aznet-peering-hover-card"
-            style={{ left: hoverPopover.x, top: hoverPopover.y }}
-            onMouseEnter={clearHoverTimer}
-            onMouseLeave={scheduleClosePopover}
-          >
-            <div className="aznet-hover-popover-header">
-              <strong>🔗 {peering.name}</strong>
-              <label className="aznet-hover-toggle">
-                <input
-                  type="checkbox"
-                  checked={peering.enabled}
-                  disabled={!onTogglePeeringEnabled}
-                  onChange={(e) => onTogglePeeringEnabled?.(peering.id, e.target.checked)}
-                />
-                Enabled
-              </label>
-            </div>
-            <div className="aznet-hover-popover-grid">
-              <div className="aznet-hover-popover-col">
-                <div className="aznet-hover-col-title">
-                  {vnetA?.name ?? peering.vnetAId} → {vnetB?.name ?? peering.vnetBId}
-                </div>
-                {(
-                  [
-                    ['allowVirtualNetworkAccess', 'VNet Access'],
-                    ['allowForwardedTraffic', 'Forwarded Traffic'],
-                    ['allowGatewayTransit', 'Allow GW Transit'],
-                    ['useRemoteGateways', 'Use Remote GW'],
-                  ] as const
-                ).map(([flag, label]) => {
-                  const disabledReason = peeringFlagUnavailableReason(vnetA, vnetB, peering.bToA, flag, topology.vnetPeerings, peering.id)
-                  return (
-                    <label
-                      key={flag}
-                      className="aznet-hover-check"
-                      title={disabledReason}
-                      style={disabledReason ? { opacity: 0.55 } : undefined}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={peering.aToB[flag]}
-                        disabled={!onUpdatePeeringFlag || Boolean(disabledReason && !peering.aToB[flag])}
-                        onChange={(e) =>
-                          onUpdatePeeringFlag?.(peering.id, 'aToB', flag, e.target.checked)
-                        }
-                      />
-                      {label}
-                    </label>
-                  )
-                })}
-              </div>
-              <div className="aznet-hover-popover-col">
-                <div className="aznet-hover-col-title">
-                  {vnetB?.name ?? peering.vnetBId} → {vnetA?.name ?? peering.vnetAId}
-                </div>
-                {(
-                  [
-                    ['allowVirtualNetworkAccess', 'VNet Access'],
-                    ['allowForwardedTraffic', 'Forwarded Traffic'],
-                    ['allowGatewayTransit', 'Allow GW Transit'],
-                    ['useRemoteGateways', 'Use Remote GW'],
-                  ] as const
-                ).map(([flag, label]) => {
-                  const disabledReason = peeringFlagUnavailableReason(vnetB, vnetA, peering.aToB, flag, topology.vnetPeerings, peering.id)
-                  return (
-                    <label
-                      key={flag}
-                      className="aznet-hover-check"
-                      title={disabledReason}
-                      style={disabledReason ? { opacity: 0.55 } : undefined}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={peering.bToA[flag]}
-                        disabled={!onUpdatePeeringFlag || Boolean(disabledReason && !peering.bToA[flag])}
-                        onChange={(e) =>
-                          onUpdatePeeringFlag?.(peering.id, 'bToA', flag, e.target.checked)
-                        }
-                      />
-                      {label}
-                    </label>
-                  )
-                })}
-              </div>
-            </div>
-            <div className="aznet-hover-popover-footer">
-              <button
-                type="button"
-                className="aznet-mini-btn"
-                disabled={!onOpenEditorForEntity}
-                onClick={() => {
-                  const entity: AzSelectedEntity = { kind: 'peering', peeringId: peering.id }
-                  onSelect(entity)
-                  onOpenEditorForEntity?.(entity)
-                  setHoverPopover(null)
-                }}
-              >
-                Configure Peering…
-              </button>
-              <button
-                type="button"
-                className="aznet-mini-btn"
-                onClick={() => setHoverPopover(null)}
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        )
-      })()}
-
-      {/* Interactive Subnet Route Table Hover Popover (#41) */}
-      {hoverPopover?.kind === 'route-table' && !faults[hoverPopover.vnetId] && (() => {
-        const rt = topology.udrTables.find((t) => t.id === hoverPopover.routeTableId)
-        const vnet = topology.vnets.find((v) => v.id === hoverPopover.vnetId)
-        const subnet = vnet?.subnets.find((s) => s.id === hoverPopover.subnetId)
-        if (!rt || !vnet || !subnet) return null
-        return (
-          <div
-            className="aznet-hover-popover"
-            data-testid="aznet-rt-hover-card"
-            style={{ left: hoverPopover.x, top: hoverPopover.y }}
-            onMouseEnter={clearHoverTimer}
-            onMouseLeave={scheduleClosePopover}
-          >
-            <div className="aznet-hover-popover-header">
-              <strong>🗂️ {rt.name}</strong>
-              <span className="aznet-hover-subtitle">
-                {vnet.name} / {subnet.name}
-              </span>
-            </div>
-            <div className="aznet-hover-checks-stack">
-              <label className="aznet-hover-check">
-                <input
-                  type="checkbox"
-                  checked={!rt.disableBgpRoutePropagation}
-                  disabled={!onUpdateRouteTable}
-                  onChange={(e) =>
-                    onUpdateRouteTable?.(rt.id, {
-                      disableBgpRoutePropagation: !e.target.checked,
-                    })
-                  }
-                />
-                Propagate Gateway Routes (GWroutes)
-              </label>
-              <label className="aznet-hover-check">
-                <input
-                  type="checkbox"
-                  checked={!rt.disablePeeringRoutePropagation}
-                  disabled={!onUpdateRouteTable}
-                  onChange={(e) =>
-                    onUpdateRouteTable?.(rt.id, {
-                      disablePeeringRoutePropagation: !e.target.checked,
-                    })
-                  }
-                />
-                Propagate Peering Routes
-              </label>
-            </div>
-            <div className="aznet-hover-routes-list">
-              <div className="aznet-hover-col-title">
-                UDR Routes ({rt.routes.length})
-              </div>
-              {rt.routes.length === 0 ? (
-                <div className="aznet-hover-empty">No static UDR routes configured.</div>
-              ) : (
-                rt.routes.slice(0, 5).map((r) => (
-                  <div key={r.id} className="aznet-hover-route-row">
-                    <code>{r.prefix}</code>
-                    <span>
-                      → {r.nextHopType}
-                      {r.nextHopIp ? ` (${r.nextHopIp})` : ''}
-                    </span>
-                  </div>
-                ))
-              )}
-            </div>
-            <div className="aznet-hover-popover-footer">
-              <button
-                type="button"
-                className="aznet-mini-btn"
-                disabled={!onOpenEditorForEntity}
-                onClick={() => {
-                  const entity: AzSelectedEntity = {
-                    kind: 'subnet',
-                    vnetId: vnet.id,
-                    subnetId: subnet.id,
-                  }
-                  onOpenEditorForEntity?.(entity, 'routes')
-                  setHoverPopover(null)
-                }}
-              >
-                Edit Route Table…
-              </button>
-              <button
-                type="button"
-                className="aznet-mini-btn aznet-danger-btn"
-                disabled={!onAssociateSubnetRouteTable}
-                onClick={() => {
-                  onAssociateSubnetRouteTable?.(vnet.id, subnet.id, undefined)
-                  setHoverPopover(null)
-                }}
-              >
-                Detach
-              </button>
-            </div>
-          </div>
-        )
-      })()}
+      {hoverPopover && hoverPopover.kind !== 'subnet' &&
+        !faults[hoverPopover.kind === 'peering' ? hoverPopover.peeringId : hoverPopover.vnetId] &&
+        <CanvasVisualBoundary fallback={<p role="status">{unavailableVisual}</p>}>
+          <Suspense fallback={null}><AzureNetHoverEditor topology={topology} hoverPopover={hoverPopover}
+            onSelect={onSelect} onTogglePeeringEnabled={onTogglePeeringEnabled} onUpdatePeeringFlag={onUpdatePeeringFlag}
+            onOpenEditorForEntity={onOpenEditorForEntity} onUpdateRouteTable={onUpdateRouteTable}
+            onAssociateSubnetRouteTable={onAssociateSubnetRouteTable} clearHoverTimer={clearHoverTimer}
+            scheduleClosePopover={scheduleClosePopover} onClose={() => setHoverPopover(null)} /></Suspense>
+        </CanvasVisualBoundary>}
 
       <CanvasControls zoom={zoom} onZoom={setZoom} {...availableZoomLimits}
         status={focusSelection && <div className="connection-focus-status" role="status" data-testid="connection-focus-status">

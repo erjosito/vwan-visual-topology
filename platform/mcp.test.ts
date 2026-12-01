@@ -29,9 +29,18 @@ it('validates, evaluates and round-trips original connected groups through real 
     return data as Record<string, unknown>
   }
   try {
-    expect((await call('get_schema', { mode: 'full' })).optionalConnectedGroups).toMatchObject({
+    const schema = await call('get_schema', { mode: 'full' })
+    expect(schema.optionalConnectedGroups).toMatchObject({
       connectedGroups: [{ scope: 'regional' }], boundary: { modes: ['hub-spoke', 'full'] },
     })
+    const example = schema.optionalConnectedGroups
+    if (!example || typeof example !== 'object' || !('example' in example)) throw new Error('Missing native connected-group example.')
+    const sample = executePlatform({ contractVersion: 2, operation: 'evaluate', document: { mode: 'full', topology: example.example }, requirements: [
+      { id: 'regional', kind: 'route', table: 'apps-workload', prefix: '10.81.0.0/16', expectation: 'present' },
+      { id: 'global', kind: 'route', table: 'services-workload', prefix: '10.82.0.0/16', expectation: 'present' },
+      { id: 'no-bridging', kind: 'route', table: 'apps-workload', prefix: '10.82.0.0/16', expectation: 'absent' },
+    ] })
+    expect(sample.assessments.map((assessment) => assessment.outcome)).toEqual(['satisfied', 'satisfied', 'satisfied'])
     expect((await call('get_schema', { mode: 'vwan' })).optionalConnectedGroups).toBeUndefined()
     const topology = connectedGroupTopology()
     for (const operation of ['validate', 'evaluate'] as const) {

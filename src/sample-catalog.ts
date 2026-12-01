@@ -127,6 +127,16 @@ export const AZURE_NET_SAMPLE_GALLERY: readonly SampleGalleryEntry[] = [
     suggestedExperiment: 'Trace Participating A and Unselected A to Participating B, then edit the participating subnet sets.',
   },
   {
+    id: 'connected-vnet-groups', title: 'Regional and global connected VNet groups',
+    summary: 'Applications and shared services share a regional group; shared services and analytics share a global group.',
+    category: 'flagship', track: 'multi-region-coexistence', difficulty: 'intermediate', disposition: 'kept',
+    purpose: 'Compare same-region and cross-region direct connectivity without treating shared membership as transit.',
+    prerequisites: 'VNet and subnet address spaces.', concepts: ['Regional connected groups', 'Global connected groups', 'Non-transitive membership'],
+    capabilities: ['Subnet effective routes', 'Path and symmetry tracing'],
+    limitations: [routingLimits, 'Applied connectivity only; AVNM deployment and live Azure behavior are not qualified.'],
+    suggestedExperiment: 'Trace Applications to Shared services and Shared services to Analytics, then verify Applications cannot transit to Analytics.',
+  },
+  {
     id: 'hub-spoke-firewall-udr', aliases: ['hub-spoke-firewall', 'azfw-hub-spoke'],
     title: 'Hub-and-Spoke + AzFW + GatewaySubnet UDR',
     summary: 'Classic hub-and-spoke inspection with spoke UDRs, gateway return routes and a private endpoint.',

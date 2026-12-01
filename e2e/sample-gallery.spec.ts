@@ -126,7 +126,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
     const gallery = page.getByTestId(`${prefix}-sample-gallery-modal`)
     const collection = gallery.getByRole('combobox', { name: 'Collection', exact: true })
     await expect(collection).toHaveValue('flagship')
-    await expect(gallery.locator('article')).toHaveCount(mode === 'vwan' ? 4 : 5)
+    await expect(gallery.locator('article')).toHaveCount(mode === 'vwan' ? 4 : 6)
     if (mode !== 'vwan') await expect(gallery.getByRole('heading', { name: 'Virtual WAN indirect spoke through Azure Firewall', exact: true })).toBeVisible()
     await expect(gallery).toContainText('not assessed practice')
     await collection.selectOption('validation')
@@ -186,6 +186,44 @@ test('Japanese gallery localizes filters, metadata and expanded limitations', as
   await gallery.getByRole('button', { name: '学習ガイドと対象範囲', exact: true }).click()
   await expect(gallery).toContainText('プレフィックス長が異なる場合の例です。')
 })
+
+for (const profile of [{ mode: 'hub-spoke', language: 'en', preview: false }, { mode: 'full', language: 'ja', preview: true }]) {
+  test(`${profile.mode}: connected VNet groups gallery localizes its non-transitive study guide and loads the native example`, async ({ page }) => {
+    await page.addInitScript(({ language, preview }) => {
+      localStorage.setItem('vwan-visual-topology:language:v1', language)
+      localStorage.setItem('aznet-ui-preview:v1', String(preview))
+    }, profile)
+    await page.goto(`/?mode=${profile.mode}`)
+    if (profile.preview) await page.locator('.presentation-group > summary').filter({ hasText: '学習' }).click()
+    await page.getByTestId('aznet-open-sample-gallery-btn').click()
+    const gallery = page.getByTestId('aznet-sample-gallery-modal')
+    await gallery.getByRole('searchbox').fill('connected-vnet-groups')
+    const card = gallery.getByTestId('aznet-gallery-card-connected-vnet-groups')
+    await expect(card.getByRole('heading', { level: 4 })).toHaveText(profile.language === 'en'
+      ? 'Regional and global connected VNet groups' : 'リージョン内とグローバルの VNet 接続グループ')
+    await card.getByTestId('aznet-gallery-details-connected-vnet-groups').click()
+    const guide = card.getByTestId('aznet-gallery-guide-connected-vnet-groups')
+    await expect(guide).toContainText(profile.language === 'en'
+      ? 'Applications cannot transit to Analytics.' : 'アプリケーションから分析へは中継できないことを確認します。')
+    await expect(guide).toContainText(profile.language === 'en'
+      ? 'AVNM deployment and live Azure behavior are not qualified.' : 'AVNM のデプロイと実際の Azure の動作は検証していません。')
+    await card.getByTestId('aznet-gallery-load-connected-vnet-groups').click()
+    await expect(gallery).toHaveCount(0)
+    await expect(page.getByTestId('aznet-connected-group-regional-mesh')).toBeVisible()
+    await expect(page.getByTestId('aznet-connected-group-global-mesh')).toBeVisible()
+    await expect(page.getByTestId('aznet-connected-group-membership')).toHaveCount(4)
+    await expect.poll(() => page.evaluate(() => {
+      const { topology } = JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!)
+      return { vnets: topology.vnets.map((vnet: { id: string }) => vnet.id), groups: topology.connectedGroups }
+    })).toEqual({
+      vnets: ['apps', 'services', 'analytics'],
+      groups: [
+        { id: 'regional-mesh', name: 'Regional application mesh', scope: 'regional', memberVnetIds: ['apps', 'services'] },
+        { id: 'global-mesh', name: 'Global services mesh', scope: 'global', memberVnetIds: ['services', 'analytics'] },
+      ],
+    })
+  })
+}
 
 for (const theme of ['light', 'dark']) {
   for (const language of ['en', 'ja']) {

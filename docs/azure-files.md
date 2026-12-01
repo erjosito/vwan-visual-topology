@@ -26,6 +26,13 @@ independent hub attachments or peerings. Regional scope is the default and needs
 explicit matching member regions; only `global` permits cross-region direct
 connectivity. Missing regional evidence cannot establish isolation.
 
+The [complete native example](../public/docs/samples/azure-net/connected-vnet-groups.json)
+has a regional application/services mesh and a global services/analytics mesh.
+Import it into H&S or Full Hybrid. Applications can reach services, and services
+can reach analytics; applications do not gain transit to analytics through the
+common services VNet. MCP `get_schema` includes the same complete example under
+`optionalConnectedGroups.example`.
+
 Effective routes retain the original remote VNet and connected-group IDs.
 Forwarding uses a direct member-to-member edge, not the group node or membership
 links. Duplicate shared groups produce one edge and route with combined
