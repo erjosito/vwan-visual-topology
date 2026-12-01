@@ -10,7 +10,7 @@ import {
 import { generateAzNetBicep } from './bicep-export'
 import { applyAzArsRouteMap, azArsPeers, validateAzArsRouteMaps } from './ars-route-maps'
 import type { RouteMapAdvertisement } from '../bgp'
-import { analyzeAzNetConnectivity, createAzNetConnectivityAnalysis, azFindingFlows, azFindingImpact, groupAzNetFindings, runAzNetDiagnostics } from './diagnostics'
+import { analyzeAzNetConnectivity, createAzNetConnectivityAnalysis, azFindingFlows, azFindingImpact, groupAzNetFindings, runAzNetDiagnostics, runAzNetStaticDiagnostics } from './diagnostics'
 import { getAzNetEndpoints } from './endpoints'
 import {
   lookupSubnetEffectiveRoute,
@@ -222,6 +222,62 @@ describe('classic cross-hub ExpressRoute forwarding', () => {
     }
     expect(pair.forward.traversedApplianceIds).toEqual(['fw-a', 'fw-b'])
     expect(pair.reverse.traversedApplianceIds).toEqual(['fw-b', 'fw-a'])
+  })
+
+  it('drops at an unresolved firewall-subnet next hop without falling back to ER', () => {
+    const topology = crossHubTopology('exact')
+    topology.udrTables.find((table) => table.id === 'fw-rt-a')!.routes[0].nextHopIp = '10.200.2.69'
+    const { simulation, pair } = trace(topology)
+    expect(pair.forward.status).toBe('dropped-no-route')
+    expect(pair.forward.summaryReason).toContain('10.200.2.69')
+    expect(pair.forward.hops.at(-1)).toMatchObject({
+      action: 'dropped', matchedRoute: { source: 'User', nextHopIp: '10.200.2.69' },
+    })
+    expect(pair.forward.traversedEdgeIds).not.toContain('peer-hubs')
+    expect(pair.forward.hops.some((hop) => hop.nodeKind === 'er-location')).toBe(false)
+    expect(pair.reverse.status).toBe('delivered')
+    expect(runAzNetStaticDiagnostics(topology, simulation)).toContainEqual(expect.objectContaining({
+      category: 'udr-next-hop-unresolved', severity: 'error', subnetId: 'fw-sub-a',
+      summary: expect.stringContaining('10.200.2.69'),
+    }))
+  })
+
+  it('warns about a bad spoke default even when more-specific BGP bypasses it and the firewall', () => {
+    const topology = crossHubTopology('exact')
+    const table = topology.udrTables.find((table) => table.id === 'spoke-rt-b')!
+    table.disableBgpRoutePropagation = false
+    table.routes[0].prefix = '0.0.0.0/0'
+    table.routes[0].nextHopIp = '10.200.2.69'
+    let result = trace(topology)
+    expect(result.pair.reverse.status).toBe('delivered')
+    expect(result.pair.reverse.traversedApplianceIds).not.toContain('fw-b')
+    expect(result.pair.reverse.hops.some((hop) => hop.nodeKind === 'er-location')).toBe(true)
+    expect(runAzNetStaticDiagnostics(topology, result.simulation)).toContainEqual(expect.objectContaining({
+      category: 'udr-next-hop-unresolved', subnetId: 'sub-spoke-b-work',
+    }))
+    table.disableBgpRoutePropagation = true
+    result = trace(topology)
+    expect(result.pair.reverse.status).toBe('dropped-no-route')
+    expect(result.pair.reverse.summaryReason).toContain('10.200.2.69')
+    expect(result.pair.reverse.traversedEdgeIds).toEqual([])
+    table.routes[0].enabled = false
+    expect(runAzNetStaticDiagnostics(topology, simulateAzNet(topology))
+      .some((finding) => finding.category === 'udr-next-hop-unresolved')).toBe(false)
+  })
+
+  it('groups a shared-table next-hop error while retaining each affected subnet', () => {
+    const topology = crossHubTopology('exact')
+    const spoke = topology.vnets.find((vnet) => vnet.id === 'vnet-spoke-a')!
+    spoke.subnets.push({ id: 'second-work', name: 'Second workload', prefix: '10.101.2.0/24', routeTableId: 'spoke-rt-a' })
+    const table = topology.udrTables.find((table) => table.id === 'spoke-rt-a')!
+    table.routes[0].nextHopIp = '10.100.2.69'
+    const findings = groupAzNetFindings(runAzNetStaticDiagnostics(topology, simulateAzNet(topology)))
+      .filter((finding) => finding.category === 'udr-next-hop-unresolved')
+    expect(findings).toHaveLength(1)
+    expect(findings[0].occurrences?.map((entry) => entry.subnetId)).toEqual(['sub-spoke-a-work', 'second-work'])
+    table.routes[0].nextHopIp = '10.100.2.4'
+    expect(runAzNetStaticDiagnostics(topology, simulateAzNet(topology))
+      .some((finding) => finding.category === 'udr-next-hop-unresolved')).toBe(false)
   })
 
   it('does not invent cross-hub transit when no remote-spoke route is learned', () => {

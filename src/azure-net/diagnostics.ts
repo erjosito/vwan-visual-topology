@@ -15,6 +15,7 @@ import { azEndpointKey, getAzNetEndpoints, type AzEndpointOption } from './endpo
 import { coexistenceFindings } from './coexistence'
 import { udrAssociationFindings } from './udr-regions'
 import { inspectionEvidence, type InspectionEvidence } from './inspection-evidence'
+import { resolveHaPortsNextHop } from '../ha-ports'
 
 export type AzDiagnosticSeverity = 'error' | 'warning' | 'info'
 
@@ -35,6 +36,7 @@ export type AzDiagnosticCategory =
   | 'peering-forwarded-traffic-blocked'
   | 'vnra-peering-access-disabled'
   | 'peering-non-transitive-next-hop'
+  | 'udr-next-hop-unresolved'
   | 'remote-gateway-transit-mismatch'
   | 'peering-use-remote-gateways-conflict'
   | 'multiple-remote-gateway-peerings'
@@ -510,6 +512,20 @@ export function runAzNetStaticDiagnostics(
       for (const udr of rt.routes) {
         if (!udr.enabled || udr.nextHopType !== 'VirtualAppliance' || !udr.nextHopIp) continue
         const target = findApplianceByIp(topology, udr.nextHopIp, vnet.id) ?? findApplianceByIp(topology, udr.nextHopIp)
+        if (!target && !resolveHaPortsNextHop(topology, simulation, udr.nextHopIp)) {
+          findings.push({
+            id: `unresolved-udr:${subnet.id}:${udr.id}`,
+            severity: 'error',
+            category: 'udr-next-hop-unresolved',
+            title: `Unresolved UDR next hop ${udr.nextHopIp}`,
+            summary: `UDR "${udr.name}" (${udr.prefix}) in "${rt.name}", associated with ${vnet.name}/${subnet.name}, points to ${udr.nextHopIp}, which matches no appliance or load-balancer frontend in this topology. Traffic selecting this route is dropped; flows selecting a more-specific route can still succeed.`,
+            remediation: `Set the next hop to the intended firewall/NVA private IP, or model the missing next-hop appliance. An active effective route does not establish next-hop reachability.`,
+            vnetId: vnet.id,
+            subnetId: subnet.id,
+            causeKey: `unresolved-udr:${rt.id}:${udr.id}`,
+          })
+          continue
+        }
         if (target && target.vnet.id !== vnet.id) {
           const directPeering = getActivePeeringBetween(topology, vnet.id, target.vnet.id)
           if (!directPeering) {
