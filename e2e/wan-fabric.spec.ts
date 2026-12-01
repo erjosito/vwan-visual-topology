@@ -172,6 +172,33 @@ test('Connected groups retain membership links when overlapping VNet spaces with
     .not.toContain(connectedGroupEdgeId('b', 'c'))
 })
 
+test('Connected groups keep routing and the saved design usable when optional trace animation cannot load', async ({ page }) => {
+  const topology = connectedGroupTopology()
+  topology.connectedGroups = [{ id: 'group', name: 'Application group', scope: 'global', memberVnetIds: ['a', 'b'] }]
+  await page.addInitScript((value) => {
+    localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology: value }))
+  }, topology)
+  await page.route('**/PathMotion*', (route) => route.abort())
+  await page.goto('/?mode=full')
+  const saved = await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))
+  const runTrace = async () => {
+    await menu(page, 'aznet-select-vnet-a')
+    await page.getByRole('menuitem', { name: 'Open path explorer', exact: true }).click()
+    await page.getByTestId('aznet-trace-dest-select').selectOption('subnet:b:b-work')
+    await page.getByTestId('aznet-run-trace-btn').click()
+    await expect(page.getByTestId('aznet-symmetry-verdict')).toBeVisible()
+  }
+  await runTrace()
+  await expect(page.getByRole('status').filter({ hasText: 'Optional canvas visual unavailable.' })).toBeVisible()
+  await expect(page.getByTestId('aznet-connected-group-direct')).toHaveAttribute('stroke', 'var(--forward)')
+  expect(await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(saved)
+  await page.unroute('**/PathMotion*')
+  await page.reload()
+  await runTrace()
+  await expect(page.locator('.path-flow[data-direction="forward"]')).toHaveCount(1)
+  await expect(page.getByRole('status').filter({ hasText: 'Optional canvas visual unavailable.' })).toHaveCount(0)
+})
+
 test('Full Hybrid owns hubs through editable WAN fabrics without putting membership in packet paths', async ({ page }) => {
   const topology = createEmptyAzNetTopology()
   topology.wans = [{ id: 'wan-a', name: 'WAN A' }, { id: 'wan-b', name: 'WAN B' }]

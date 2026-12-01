@@ -1,4 +1,4 @@
-import { Fragment, lazy, Suspense, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { Component, Fragment, lazy, Suspense, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useWorkspaceEditorState } from '../workspace-context'
 import { diagramCurve } from '../diagram-layout'
 import { t } from '../i18n'
@@ -29,6 +29,12 @@ const WanFabricScene = lazy(() => import('./WanFabricScene').then((module) => ({
 const ConnectedGroupScene = lazy(() => import('./ConnectedGroupScene'))
 const PathMotion = lazy(() => import('../PathMotion').then((module) => ({ default: module.PathMotion })))
 const RouteMapPreview = lazy(() => import('../RouteMapPreview').then((module) => ({ default: module.RouteMapPreview })))
+
+class CanvasVisualBoundary extends Component<{ children: ReactNode; fallback: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError() { return { failed: true } }
+  render() { return this.state.failed ? this.props.fallback : this.props.children }
+}
 
 export type AzSelectedEntity =
   | { kind: 'connected-group'; groupId: string }
@@ -801,6 +807,7 @@ export function AzureNetDiagram({
 
   const viewW = 1180 / zoom
   const viewH = 790 / zoom
+  const unavailableVisual = t('Optional canvas visual unavailable. Reconnect and reload to retry; routing results remain available.')
 
   return (
     <div ref={shellRef} className="aznet-canvas-shell" data-testid="aznet-canvas-shell">
@@ -1402,7 +1409,10 @@ export function AzureNetDiagram({
           )
         })}
 
-        {!!motionFlows.length && <Suspense fallback={null}><PathMotion flows={motionFlows} pixelsPerUnit={pixelsPerUnit} colors={motionColors} /></Suspense>}
+        {!!motionFlows.length && <CanvasVisualBoundary fallback={<text role="status" x={pan.x + 12} y={pan.y + 24}
+          fill="var(--warning)" fontSize={12}>{unavailableVisual}</text>}>
+          <Suspense fallback={null}><PathMotion flows={motionFlows} pixelsPerUnit={pixelsPerUnit} colors={motionColors} /></Suspense>
+        </CanvasVisualBoundary>}
 
         {/* 6. Compound VNet Cards */}
         {topology.vnets.map((vnet, vnetIndex) => {
@@ -2144,11 +2154,13 @@ export function AzureNetDiagram({
         {policyMarkers.map(renderPolicyMarker)}
       </svg>
 
-      {policyPreview && previewMarker && <Suspense fallback={null}><RouteMapPreview id={policyPreviewId} anchor={policyPreview.anchor}
+      {policyPreview && previewMarker && <CanvasVisualBoundary fallback={<p role="status">{unavailableVisual}</p>}>
+        <Suspense fallback={null}><RouteMapPreview id={policyPreviewId} anchor={policyPreview.anchor}
         map={previewMarker.map} owner={previewMarker.ownerName} connection={previewMarker.connectionName}
         direction={previewMarker.selection.direction} enabled={previewMarker.enabled}
         inactiveReason="BGP exchange inactive (connection, peer, gateway, Branch-to-Branch or simulated failure); policy remains configured."
-        onEnter={cancelPolicyClose} onLeave={leavePolicyPreview} onClose={closePolicyPreview} /></Suspense>}
+        onEnter={cancelPolicyClose} onLeave={leavePolicyPreview} onClose={closePolicyPreview} /></Suspense>
+      </CanvasVisualBoundary>}
 
       {hoverPopover?.kind === 'subnet' && (() => {
         const vnet = topology.vnets.find((entry) => entry.id === hoverPopover.vnetId)

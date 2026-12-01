@@ -26,6 +26,7 @@ export const ja: Record<string, string> = {
   '{0} member VNets': 'メンバー VNet 数: {0}',
   'Configure connected group': '接続グループを構成',
   'Add connected group here': 'ここに接続グループを追加',
+  'Optional canvas visual unavailable. Reconnect and reload to retry; routing results remain available.': 'キャンバスの追加表示を読み込めません。再接続して再読み込みすると再試行できます。ルーティング結果は引き続き利用できます。',
   'Overlapping VNet address spaces withdraw affected mesh routes, even when member subnets do not overlap.': 'メンバーのサブネットが重複していなくても、VNet アドレス空間が重複すると該当するメッシュ ルートは除外されます。',
   'VWAN': 'VWAN',
   'Add VWAN': 'VWAN を追加',
