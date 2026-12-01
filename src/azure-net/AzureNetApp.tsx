@@ -32,6 +32,7 @@ import type { ContextAction } from '../TopologyContextMenu'
 import type { DetailTarget } from '../network-detail-projection'
 import { WorkspaceTools } from '../WorkspaceTools'
 import { CanvasStartActions } from '../CanvasPresentation'
+import { useCanvasPresentation } from '../useCanvasPresentation'
 import { azWorkspaceIdentity, azWorkspaceObjects, workspaceIdentityKey } from '../workspace-objects'
 import { udrAssociationError } from './udr-regions'
 import type { UdrManagerRequest } from './UdrTableManager'
@@ -145,6 +146,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
   useMeasuredRender()
   const language = useLanguage()
   const workspaceSession = useWorkspaceSession()
+  const { selectionActionsVisible } = useCanvasPresentation()
   const [toolsOpenRequest, setToolsOpenRequest] = useState(0)
   const [toolsDismissRequest, setToolsDismissRequest] = useState(0)
   const [workspaceNotice, setWorkspaceNotice] = useState('')
@@ -2349,7 +2351,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
 
           <WorkspaceCanvasTabs />
           <AzureNetDiagram
-            selectionActions={canvasSelection && (() => {
+            selectionActions={selectionActionsVisible && canvasSelection && (() => {
               const spec = getContextMenuSpec(canvasSelection, true)
               return spec && <Suspense fallback={null}><CanvasSelectionActions key={JSON.stringify(canvasSelection)} title={spec.title} actions={spec.actions}
                 onRun={() => { setContextMenu(null); setToolsDismissRequest(request => request + 1) }}

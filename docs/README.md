@@ -45,6 +45,11 @@ Secondary commands adapt to the available width. Empty-canvas **Add a resource**
 **Open a design** and **Load an example** shortcuts can be dismissed and disappear
 when resources are added. Selected-resource configuration, route inspection,
 trace and connection shortcuts can be minimized without losing selection.
+Drag the selection panel's title to move it, or focus the title and use arrow keys
+(Home resets its position). It stays inside the canvas and keeps its position
+when selection changes during the session. Use its **x** button to hide it;
+**View > Show selection actions** restores it. Visibility is remembered locally
+across reloads, without changing the saved design.
 **All actions** opens the searchable Tools drawer; right-click remains available.
 
 In the mixed-network inspector, on-premises advertised prefixes, site ASNs and
