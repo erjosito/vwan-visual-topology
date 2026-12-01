@@ -224,6 +224,33 @@ function fixture(scoped = false): AzNetTopology {
 }
 
 describe('Full Hybrid Virtual WAN fabrics', () => {
+  it.each([1, 2])('rejects lossy Bicep for %i explicit WAN scopes without changing native ownership', (count) => {
+    const topology = fixture(true)
+    if (count === 1) {
+      topology.wans = [topology.wans![0]]
+      topology.wans[0].allowBranchToBranchTraffic = false
+      for (const hub of topology.vwanHubs) hub.wanId = topology.wans[0].id
+    }
+    const saved = JSON.stringify(topology)
+    expect(() => generateAzNetBicep(topology)).toThrow('Explicit Virtual WAN ownership and isolation')
+    expect(JSON.stringify(topology)).toBe(saved)
+    expect(parseAzNetTopology(JSON.parse(saved))).toMatchObject({
+      wans: topology.wans, vwanHubs: topology.vwanHubs,
+    })
+  })
+
+  it('keeps legacy Bicep behavior but refuses an explicit empty fabric or dangling owner', () => {
+    const topology = fixture()
+    const legacy = generateAzNetBicep(topology)
+    topology.wans = []
+    expect(generateAzNetBicep(topology)).toEqual(legacy)
+    topology.wans.push({ id: 'empty-wan', name: 'Empty WAN', allowBranchToBranchTraffic: false })
+    expect(() => generateAzNetBicep(topology)).toThrow('Preserve native JSON')
+    topology.wans = undefined
+    topology.vwanHubs[0].wanId = 'missing-wan'
+    expect(() => generateAzNetBicep(topology)).toThrow('Explicit Virtual WAN ownership')
+  })
+
   it('defers ownership materialization until moving the fabric, not its member hubs', () => {
     const topology = fixture()
     const commit = (mutate: (draft: AzNetTopology) => void) => { mutate(topology); return true }

@@ -228,14 +228,19 @@ flow scenes use direct hub-to-hub traversal, never membership links.
 Legacy files display an implicit WAN without rewriting their JSON just to render.
 These controls are also available for Full Hybrid virtual hubs, with isolated
 WAN routing but no inferred or authored Full Hybrid inter-WAN VPN support.
-Connected VNet groups are planned separately in #508.
+Applied connected VNet groups are available in H&S and Full Hybrid; see the
+[supported contract and boundaries](#applied-connected-vnet-groups).
 
 Edit either endpoint hub to change **S2S tunnel enabled**, **VPN model provenance**
 and **A to B / B to A IPv4 export prefixes**. WAN ownership is shown on hubs and
 editable in the hub dialog. Export/reload native JSON to retain these assumptions.
-Deleting an endpoint removes its VPN. Multi-WAN Bicep export is blocked rather
-than creating one fictitious WAN; single-WAN export retains its branch-transit
-setting. Full Hybrid conversion does not automatically add federation.
+Deleting an endpoint removes its VPN. Native VWAN multi-WAN Bicep export is blocked
+rather than creating one fictitious WAN; native single-WAN export retains its
+branch-transit setting. The Full Hybrid Bicep starter does not deploy explicit
+WAN fabrics or ownership, so it rejects even one explicitly declared WAN,
+including an empty fabric, rather than dropping its scoped settings or isolation.
+Preserve native JSON for these designs. Legacy/classic Bicep behavior is unchanged.
+Full Hybrid does not automatically add federation.
 
 ## What this does not establish
 
