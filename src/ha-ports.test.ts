@@ -6,6 +6,7 @@ import { lookupSubnetEffectiveRoute, simulateAzNet, traceAzNetFlow } from './azu
 import { tracePacket } from './packet-flow'
 import { executePlatform } from './platform/service'
 import type { Requirement } from './platform/contract'
+import { runAzNetStaticDiagnostics } from './azure-net/diagnostics'
 
 function assess(topology = haPortsTopology(), backend: 'primary' | 'standby' = 'primary') {
   const requirements: Requirement[] = [{ id: 'original-workload-conversation', kind: 'packet', packet: haPacket,
@@ -15,6 +16,12 @@ function assess(topology = haPortsTopology(), backend: 'primary' | 'standby' = '
   return executePlatform({ contractVersion: 2, operation: 'evaluate', document: { mode: 'full', topology }, requirements })
 }
 describe('owned internal HA-ports NVA forwarding', () => {
+  it('does not report a modeled HA-ports frontend as a missing UDR appliance', () => {
+    const topology = haPortsTopology()
+    expect(runAzNetStaticDiagnostics(topology, simulateAzNet(topology))
+      .some((finding) => finding.category === 'udr-next-hop-unresolved')).toBe(false)
+  })
+
   it.each(['tcp', 'udp'] as const)('preserves the original %s tuple and VIP route while independently traversing the original NVA in both legs', (protocol) => {
     const topology = parseAzNetTopology(haPortsTopology()), simulation = simulateAzNet(topology)
     const request = { ...haPacket, protocol, sourcePort: 41000, destinationPort: 65000 }

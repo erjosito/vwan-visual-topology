@@ -256,6 +256,14 @@ BGP route. Configure both directions independently, including GatewaySubnet
 inspection routes where needed. This is separate from Virtual WAN inter-hub
 routing. See [Azure's multi-region firewall guidance](https://learn.microsoft.com/azure/firewall/firewall-multi-hub-spoke#multi-region-hub-and-spoke-architecture).
 
+**UDR next-hop errors:** diagnostics flag enabled, associated appliance UDRs
+whose next-hop IP matches no modeled appliance or load-balancer frontend.
+Selecting such a route drops traffic; an active route is not proof of next-hop
+reachability. A more-specific BGP route can bypass a bad default UDR and the
+firewall entirely. Inspect the source subnet's winning route for each direction,
+not only the firewall subnet's table. Animation shows independently evaluated
+forward and return paths, including the traversed portion of a blocked path.
+
 **Packet/application models are bounded:** original NIC/subnet policies and return
 paths are separate from effective routes. Native v2 composed private SNAT supports
 up to four declared NVA interfaces, with later rules matching translated tuples
