@@ -100,6 +100,34 @@ test('hover sharing requires the remote provider and transit; disabling transit 
   await expect(remote).toBeChecked()
 })
 
+test('a second gateway peering cannot select remote gateways until the original selection is cleared', async ({ page }) => {
+  const topology = peeringTopology()
+  topology.vnetPeerings[0].bToA.useRemoteGateways = true
+  const second = structuredClone(topology.vnets[0])
+  Object.assign(second, { id: 'second', name: 'Second hub', prefixes: ['10.2.0.0/16'], subnets: [],
+    gateways: [{ ...second.gateways[0], id: 'second-gateway' }], x: 700, y: 200 })
+  topology.vnets.push(second)
+  await load(page, topology)
+  await page.getByTestId('aznet-select-vnet-second').focus()
+  await page.keyboard.press('Shift+F10')
+  await page.getByRole('menuitem', { name: 'Peer with VNet', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Spoke (West Europe)', exact: true }).click()
+  const hover = page.getByTestId('aznet-peering-hover-card')
+  const remote = hover.getByLabel('Use Remote GW', { exact: true }).last()
+  await page.getByTestId('aznet-peering-pill-peer-second-spoke').hover({ force: true })
+  await expect(remote).not.toBeChecked()
+  await expect(remote).toBeDisabled()
+  await expect(remote.locator('..')).toHaveAttribute('title', /only one peering/)
+  await page.getByTestId('aznet-peering-pill-peer').hover({ force: true })
+  await remote.uncheck()
+  await page.getByTestId('aznet-peering-pill-peer-second-spoke').hover({ force: true })
+  await expect(remote).toBeEnabled()
+  await remote.check()
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology)
+  expect(saved.vnetPeerings.map((peer: { bToA: { useRemoteGateways: boolean } }) => peer.bToA.useRemoteGateways))
+    .toEqual([false, true])
+})
+
 test('invalid imported gateway flags remain visible and can be cleared without enabling new invalid flags', async ({ page }) => {
   const topology = peeringTopology()
   topology.vnets[0].gateways = []
