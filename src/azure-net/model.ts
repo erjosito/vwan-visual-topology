@@ -1,4 +1,4 @@
-import type { HubRouteTable, HubRoutingConfiguration, LayoutMode, NodePosition, Preference, RouteMap, RouteMapAssignment } from '../model'
+import type { HubRouteTable, HubRoutingConfiguration, LayoutMode, NodePosition, Preference, RouteMap, RouteMapAssignment, VirtualWan } from '../model'
 import type { NetworkInventory } from '../inventory'
 import type { ApplicationInventory } from '../application'
 import { cidr, contains, ipv4 } from '../validation'
@@ -256,6 +256,7 @@ export function peeringFlagUnavailableReason(local: AzVNet | undefined, remote: 
 }
 
 export interface AzVwanHub {
+  wanId?: string
   vpnNat?: VwanVpnNatGateway
   firewall?: { id: string; name: string }
   id: string
@@ -387,6 +388,7 @@ export interface AzNetTopology {
   vnetPeerings: AzVnetPeering[]
   udrTables: AzUdrTable[]
   vwanHubs: AzVwanHub[]
+  wans?: VirtualWan[]
   erLocations: AzErLocation[]
   erLinks: AzErLink[]
   erGlobalReachLinks?: AzErGlobalReachLink[]

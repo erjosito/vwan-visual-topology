@@ -150,11 +150,34 @@ WAN branch-to-branch controls are retained independently. A WAN with branch
 transit disabled does not export its branch-origin routes to the inter-WAN VPN
 or other branches; VNet-to-VPN traffic remains enabled.
 
+## Authoring VWAN fabrics
+
+Use the canvas **Add VWAN** action to create an empty Standard VWAN. The simulator
+supports at most two scopes, not an Azure quota. Creating the first hub creates a
+VWAN automatically. Further hubs join the only existing WAN; with two WANs,
+choose an owner in the hub editor or use **Add hub** on a selected WAN.
+
+Select a WAN to rename it, edit branch-to-branch transit, add hubs or move an
+existing hub into it. The hub editor previews previous and new backbone peers
+and requires confirmation for a move. This edits the simulator design; it does
+not perform an Azure in-place resource move. Moves that invalidate an explicit
+inter-WAN VPN are rejected. Move every member hub before deleting a WAN.
+All edits participate in Undo/Redo and native JSON persistence.
+
+WAN fabric capsules and dashed membership links are not forwarding hops.
+Select a WAN or hub to reveal its direct backbone links. Traces and exported
+flow scenes use direct hub-to-hub traversal, never membership links.
+Legacy files display an implicit WAN without rewriting their JSON just to render.
+These controls are also available for Full Hybrid virtual hubs, with isolated
+WAN routing but no inferred or authored Full Hybrid inter-WAN VPN support.
+Connected VNet groups are planned separately in #508.
+
 Edit either endpoint hub to change **S2S tunnel enabled**, **VPN model provenance**
 and **A to B / B to A IPv4 export prefixes**. WAN ownership is shown on hubs and
 editable in the hub dialog. Export/reload native JSON to retain these assumptions.
-Deleting an endpoint removes its VPN. Bicep export is blocked rather than creating
-one fictitious WAN; Full Hybrid conversion does not automatically add federation.
+Deleting an endpoint removes its VPN. Multi-WAN Bicep export is blocked rather
+than creating one fictitious WAN; single-WAN export retains its branch-transit
+setting. Full Hybrid conversion does not automatically add federation.
 
 ## What this does not establish
 

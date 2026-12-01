@@ -9,6 +9,10 @@ import { executePlatform } from './platform/service'
 import { diagramLayout } from './diagram-layout'
 import { projectVwanFailures } from './failures'
 import type { Topology } from './model'
+import { example, topologyObject } from './model'
+import { nativeWans } from './wan-scopes'
+import { materializeWans, moveHubToWan } from './wan-mutations'
+import { deleteTopologyObject } from './topology-mutations'
 
 function native() {
   return importAzureCapture(federationFixture())
@@ -120,12 +124,13 @@ describe.each([501, 1000])('greater than 500 VNet envelope (%i references)', (co
     expect(topology.spokes).toHaveLength(count)
     for (const mode of ['layered', 'constellation'] as const) {
       const layout = diagramLayout(topology, mode)
-      expect(layout.positions.size).toBe(count + 4)
+      expect(layout.positions.size).toBe(count + 5)
       expect(Math.max(layout.width, layout.height)).toBeLessThan(20000)
       topology.layout = { mode, positions: { [mode]: Object.fromEntries(layout.positions) } }
       expect(validateTopology(JSON.parse(JSON.stringify(topology)))).toEqual(topology)
     }
   })
+
   it('respects the independent unchanged headless node admission', () => {
     const validation = executePlatform({ contractVersion: 1, operation: 'validate', document: { mode: 'vwan', topology } })
     if (count === 501) {
@@ -142,3 +147,81 @@ describe.each([501, 1000])('greater than 500 VNet envelope (%i references)', (co
     expect(traceFlow(topology, simulation, topology.hubs[0].id, '172.20.1.4')[0].status).toBe('delivered')
   })
 })
+
+describe('editable VWAN ownership', () => {
+    it('resolves a legacy fabric without mutation and materializes equivalent routing', () => {
+      const topology = structuredClone(example)
+      const before = structuredClone(topology)
+      const previous = simulate(topology)
+      expect(nativeWans(topology)).toMatchObject([{ id: 'default-wan' }])
+      expect(topologyObject(topology, { kind: 'wan', id: 'default-wan' })?.name).toBe('Virtual WAN')
+      expect(topology).toEqual(before)
+      materializeWans(topology)
+      expect(validateTopology(topology).hubs.every(hub => hub.wanId === 'default-wan')).toBe(true)
+      expect(simulate(topology).tables).toEqual(previous.tables)
+    })
+
+    it('admits empty/single fabrics and rejects missing, mixed and duplicate ownership', () => {
+      const empty = { ...structuredClone(example), hubs: [], spokes: [], sites: [], connections: [], wans: [] }
+      expect(validateTopology(empty).wans).toEqual([])
+      expect(validateTopology({ ...empty, wans: [{ id: 'empty-wan', name: 'Empty' }] }).wans).toHaveLength(1)
+      expect(() => validateTopology({ ...example, wans: [] })).toThrow(/scoped hub/)
+      const topology = structuredClone(example)
+      materializeWans(topology)
+      expect(() => validateTopology({ ...topology, hubs: topology.hubs.map((hub, i) => i ? hub : { ...hub, wanId: undefined }) })).toThrow(/scoped hub/)
+      expect(() => validateTopology({ ...topology, wans: [{ id: 'eu', name: 'Collision' }], hubs: topology.hubs.map(hub => ({ ...hub, wanId: 'eu' })) })).toThrow(/Duplicate ID/)
+      expect(() => validateTopology({ ...empty, wans: ['a', 'b', 'c'].map(id => ({ id, name: id })) })).toThrow(/at most 2/)
+      expect(executePlatform({ contractVersion: 1, operation: 'evaluate', document: { mode: 'vwan', topology }, requirements: [{
+        id: 'invalid-fabric-endpoint', kind: 'flow', source: { kind: 'wan', id: 'default-wan' }, target: { kind: 'spoke', id: 'us-apps' },
+        sourceAddress: '10.1.0.4', destinationAddress: '10.2.0.4', expectation: 'allow',
+      }] }).status).toBe('invalid')
+    })
+
+    it('isolates moved hubs and refuses invalid explicit VPN moves without mutation', () => {
+      const topology = structuredClone(example)
+      materializeWans(topology)
+      topology.wans!.push({ id: 'other-wan', name: 'Other' })
+      expect(traceFlow(topology, simulate(topology), 'eu', '10.2.0.4')[0].status).toBe('delivered')
+      moveHubToWan(topology, 'us', 'other-wan')
+      expect(traceFlow(topology, simulate(topology), 'eu', '10.2.0.4')[0].status).toBe('unreachable')
+      const federation = native()
+      const before = structuredClone(federation)
+      expect(() => moveHubToWan(federation, federation.interWanVpns![0].aHubId, federation.wans![1].id)).toThrow(/endpoints/)
+      expect(federation).toEqual(before)
+    })
+
+    it('keeps members when deletion is rejected and removes only an empty WAN and its layout', () => {
+      const topology = structuredClone(example)
+      materializeWans(topology)
+      expect(() => deleteTopologyObject(topology, { kind: 'wan', id: 'default-wan' })).toThrow(/Move all hubs/)
+      topology.wans!.push({ id: 'empty-wan', name: 'Empty' })
+      topology.layout = { mode: 'layered', positions: { layered: { 'empty-wan': { x: 250, y: 700 } } } }
+      const next = deleteTopologyObject(topology, { kind: 'wan', id: 'empty-wan' })
+      expect(next.hubs).toEqual(topology.hubs)
+      expect(next.wans).toHaveLength(1)
+      expect(next.layout!.positions.layered).toEqual({})
+    })
+
+    it('keeps implicit layouts stable when a legacy owner already uses the default fabric ID', () => {
+      const topology = structuredClone(example)
+      topology.sites[0].id = 'default-wan'
+      topology.connections.filter(connection => connection.siteId === 'dc').forEach(connection => { connection.siteId = 'default-wan' })
+      const id = nativeWans(topology)[0].id
+      expect(id).not.toBe('default-wan')
+      const positions = diagramLayout(topology, 'layered').positions
+      expect(positions.get(id)).not.toEqual(positions.get('default-wan'))
+      topology.layout = { mode: 'layered', positions: { layered: Object.fromEntries(positions) } }
+      expect(validateTopology(topology).layout).toEqual(topology.layout)
+      materializeWans(topology)
+      expect(validateTopology(topology).wans![0].id).toBe(id)
+    })
+
+    it('exports a single explicit WAN with its branch-transit setting', () => {
+      const topology = structuredClone(example)
+      materializeWans(topology)
+      topology.wans![0].allowBranchToBranchTraffic = false
+      const settings = bicepDefaults(topology)
+      settings.hubs.forEach((hub, index) => { hub.addressPrefix = `10.25${index}.0.0/23` })
+      expect(generateBicep(topology, settings).text).toContain('allowBranchToBranchTraffic: false')
+    })
+  })

@@ -2,6 +2,7 @@ import { siteLabel, transportLabels } from './model'
 import type { ObjectSelection, Topology } from './model'
 import type { AzNetTopology } from './azure-net/model'
 import type { AzSelectedEntity } from './azure-net/AzureNetDiagram'
+import { resolvedWans, nativeWans } from './wan-scopes'
 
 export interface WorkspaceIdentity {
   readonly family: 'vwan' | 'azure-net'
@@ -32,6 +33,7 @@ export function vwanWorkspaceIdentity(selection: ObjectSelection): WorkspaceIden
 export function azWorkspaceIdentity(selection: AzSelectedEntity): WorkspaceIdentity {
   let id: string
   switch (selection.kind) {
+    case 'wan': id = selection.wanId; break
     case 'subnet': id = selection.subnetId; break
     case 'vnet': id = selection.vnetId; break
     case 'gateway': id = selection.gatewayId; break
@@ -62,6 +64,7 @@ function inventoryBuilder<Selection>(identity: (selection: Selection) => Workspa
 
 export function vwanWorkspaceObjects(topology: Topology): readonly WorkspaceObject<ObjectSelection>[] {
   const { objects, add } = inventoryBuilder(vwanWorkspaceIdentity)
+  for (const wan of nativeWans(topology)) add(wan, { kind: 'wan', id: wan.id }, 'VWAN')
   const hubNames = new Map(topology.hubs.map((hub) => [hub.id, hub.label ?? hub.name]))
   const siteNames = new Map(topology.sites.map((site) => [site.id, site.label ?? site.name]))
   const locationNames = new Map((topology.erLocations ?? []).map((location) => [location.id, location.label ?? location.name]))
@@ -81,6 +84,7 @@ export function vwanWorkspaceObjects(topology: Topology): readonly WorkspaceObje
 
 export function azWorkspaceObjects(topology: AzNetTopology): readonly WorkspaceObject<AzSelectedEntity>[] {
   const { objects, add } = inventoryBuilder(azWorkspaceIdentity)
+  for (const wan of resolvedWans(topology.wans, topology.vwanHubs)) add(wan, { kind: 'wan', wanId: wan.id }, 'VWAN')
   const nodeNames = new Map([...topology.vnets, ...topology.vwanHubs, ...topology.sites, ...topology.erLocations]
     .map((node) => [node.id, node.label ?? node.name]))
   const names = (...ids: string[]) => ids.flatMap((id) => nodeNames.has(id) ? [nodeNames.get(id)!] : [])

@@ -16,10 +16,12 @@ import { measureAzWork } from './azure-net/performance'
 import { useWorkspaceConfigurationPending } from './workspace-context'
 import { applyRoutingIntentEdit } from './native-routing-intent'
 import { RoutingIntentNotice } from './RoutingIntentNotice'
+import { nativeWanId, nativeWans } from './wan-scopes'
+import { materializeWans, moveHubToWan } from './wan-mutations'
 const HubStaticRoutesEditor = lazy(() => import('./HubStaticRoutesEditor').then((module) => ({ default: module.HubStaticRoutesEditor })))
 const P2sGatewayEditor = lazy(() => import('./P2sGatewayEditor'))
 
-export interface EditorRequest { kind: ObjectKind; id?: string; hubId?: string; siteId?: string; locationId?: string; spokeId?: string; nvaSpokeId?: string; deleting?: boolean; focusFirewall?: boolean }
+export interface EditorRequest { kind: ObjectKind; id?: string; wanId?: string; hubId?: string; siteId?: string; locationId?: string; spokeId?: string; nvaSpokeId?: string; deleting?: boolean; focusFirewall?: boolean }
 
 function Field({ title, children }: { title: string; children: ReactElement<{ 'aria-label'?: string }> }) {
   return <label className="field"><span>{title}</span>{cloneElement(children, { 'aria-label': title })}</label>
@@ -35,6 +37,12 @@ export function TopologyObjectEditor({ topology, request, onSave, onClose, onRou
   useWorkspaceConfigurationPending(dirty)
   const item = request.id ? topologyObject(topology, { kind: request.kind, id: request.id }) : undefined
   const hub = topology.hubs.find((h) => h.id === request.id)
+  const wans = nativeWans(topology)
+  const hubWanId = (member: { wanId?: string }) => nativeWanId(topology, member)
+  const [selectedWanId, setSelectedWanId] = useState(request.wanId ?? (hub ? hubWanId(hub) : wans.length === 1 ? wans[0].id : ''))
+  const [moveConfirmed, setMoveConfirmed] = useState(false)
+  const movingWan = !!hub && selectedWanId !== hubWanId(hub)
+  const wanPeers = (wanId: string) => topology.hubs.filter(other => other.id !== hub?.id && hubWanId(other) === wanId).map(other => other.name).join(', ') || t('None')
   const [hubIntent, setHubIntent] = useState(hub?.routingIntent ?? { private: false, internet: false, privatePrefixes: [] })
   const [hubStatic, setHubStatic] = useState(() => ({ id: hub?.id ?? crypto.randomUUID(), firewall: hub?.firewall, routeTables: hub?.routeTables }))
   const [p2sGateway, setP2sGateway] = useState(() => topology.p2sGateways?.find(gateway => gateway.hubId === hub?.id))
@@ -94,11 +102,27 @@ export function TopologyObjectEditor({ topology, request, onSave, onClose, onRou
         const text = (name: string) => String(data.get(name) ?? '').trim()
         const name = text('name')
         const customLabel = text('label') || undefined
-        if (request.kind === 'hub') {
+        if (request.kind === 'wan') {
+          materializeWans(next)
+          const index = next.wans!.findIndex(wan => wan.id === id)
+          if (index < 0 && next.wans!.length >= 2) throw new Error('At most two VWANs are supported.')
+          const value = { ...next.wans![index], id, name, allowBranchToBranchTraffic: data.has('wanBranchTransit') }
+          if (index < 0) next.wans!.push(value)
+          else next.wans![index] = value
+        } else if (request.kind === 'hub') {
+          if (movingWan && !moveConfirmed) throw new Error('Confirm the VWAN membership change before saving.')
+          let wanId = hub?.wanId
+          if (topology.wans || !hub || movingWan) {
+            materializeWans(next)
+            if (!next.wans!.length) next.wans!.push({ id: crypto.randomUUID(), name: 'Virtual WAN' })
+            wanId = selectedWanId || (next.wans!.length === 1 ? next.wans![0].id : '')
+            if (!wanId) throw new Error('Select a VWAN for this hub.')
+            if (hub) moveHubToWan(next, id, wanId)
+          }
           const value = {
             ...hub, id, name, label: customLabel, preference: text('preference') as Preference,
             ...(text('region') || hub?.region !== undefined ? { region: text('region') } : {}),
-            ...(topology.wans ? { wanId: text('wan') } : {}),
+            ...(wanId === undefined ? {} : { wanId }),
             firewall: hubStatic.firewall, routeTables: hubStatic.routeTables,
             routingIntent: { private: data.has('privateIntent'), internet: data.has('internetIntent'), privatePrefixes: prefixes(text('privatePrefixes')) },
           }
@@ -289,6 +313,11 @@ export function TopologyObjectEditor({ topology, request, onSave, onClose, onRou
         {(request.kind === 'hub' || request.kind === 'site' || request.kind === 'erLocation') && <p>{t("Attached ER connections are also removed; the other endpoints are kept.")}</p>}
       </> : <>
         <Field title={t("Name")}><input name="name" required maxLength={120} defaultValue={item?.name ?? (isSpokeNva && hostSpoke ? `${hostSpoke.name} NVA` : '')} autoFocus /></Field>
+        {request.kind === 'wan' && <>
+          <p>{t('Standard VWAN. Membership provides backbone connectivity, not a packet-processing hop.')}</p>
+          <label className="checkbox-field"><input name="wanBranchTransit" type="checkbox" defaultChecked={(topology.wans?.find(wan => wan.id === request.id)?.allowBranchToBranchTraffic ?? topology.allowBranchToBranchTraffic) !== false} />{t('Allow branch-to-branch traffic')}</label>
+          <p>{t('Member hubs')}: {topology.hubs.filter(member => hubWanId(member) === request.id).map(member => member.name).join(', ') || t('None')}</p>
+        </>}
         {(request.kind === 'hub' || request.kind === 'spoke' || request.kind === 'site' || request.kind === 'erLocation') && (
           <InspectorSection title={t('Node labels and annotations')} summary={diagramLabel || t('Optional diagram labels')} initialOpen={!!diagramLabel}>
             <Field title={t("Diagram label (optional)")}><input name="label" maxLength={120} defaultValue={diagramLabel ?? ''} placeholder={t("Optional note displayed on diagram node")} /></Field>
@@ -390,7 +419,16 @@ export function TopologyObjectEditor({ topology, request, onSave, onClose, onRou
         </>}
         {request.kind === 'hub' && <>
           <Suspense fallback={null}><P2sGatewayEditor hubId={hub?.id ?? hubStatic.id} gateway={p2sGateway} onChange={gateway => { setDirty(true); setP2sGateway(gateway) }} /></Suspense>
-          {topology.wans && <Field title="Virtual WAN scope"><select name="wan" aria-label="Virtual WAN scope" required defaultValue={hub?.wanId ?? topology.wans[0]?.id}>{topology.wans.map((wan) => <option key={wan.id} value={wan.id}>{wan.name}</option>)}</select></Field>}
+          {wans.length > 0 ? <Field title={t('Virtual WAN scope')}><select name="wan" required value={selectedWanId} onChange={event => { setSelectedWanId(event.target.value); setMoveConfirmed(false) }}>
+            <option value="" disabled>{t('Select a VWAN')}</option>{wans.map(wan => <option key={wan.id} value={wan.id}>{wan.name}</option>)}</select></Field>
+            : <p>{t('Creating this hub also creates its first VWAN.')}</p>}
+          {movingWan && <fieldset><legend>{t('VWAN membership change')}</legend>
+            <p>{t('Previous backbone peers')}: {wanPeers(hubWanId(hub!))}</p>
+            <p>{t('New backbone peers')}: {wanPeers(selectedWanId)}</p>
+            <p>{t('Dependent spoke, branch and P2S routes will be recalculated. This is a simulator design edit, not an Azure resource move.')}</p>
+            {!!topology.interWanVpns?.some(vpn => vpn.aHubId === hub!.id || vpn.bHubId === hub!.id) && <p>{t('This hub has an inter-WAN VPN declaration. A move placing both endpoints in one VWAN is rejected.')}</p>}
+            <label className="checkbox-field"><input type="checkbox" checked={moveConfirmed} onChange={event => setMoveConfirmed(event.target.checked)} required />{t('Confirm VWAN membership change')}</label>
+          </fieldset>}
           {topology.interWanVpns?.filter((vpn) => [vpn.aHubId, vpn.bHubId].includes(request.id ?? '')).map((vpn) => <fieldset key={vpn.id}>
             <legend>Inter-WAN S2S VPN: {vpn.name}</legend>
             <p>A: {topology.hubs.find((entry) => entry.id === vpn.aHubId)?.name} → B: {topology.hubs.find((entry) => entry.id === vpn.bHubId)?.name}</p>
