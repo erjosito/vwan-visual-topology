@@ -63,7 +63,7 @@ On the web, **Help > Windows app** opens the [Microsoft Store listing](https://a
 empty canvas, and leave the current design unchanged.
 
 1. **Open a workspace**: New sessions start with an empty mixed-network design; **Workspace** opens saved designs or creates a new one. There is no architecture-mode selector. Classic VNets and Virtual WAN hubs can coexist. Legacy Virtual WAN files and samples open in their compatible native editor without lossy conversion.
-2. **Add Topology Objects**: Use the contextual workspace controls or right-click blank canvas to add Virtual WAN hubs, spoke/hub VNets, on-premises branch/datacenter sites, and ExpressRoute peering locations.
+2. **Add Topology Objects**: Use the contextual workspace controls or right-click blank canvas to add Virtual WAN hubs, spoke/hub VNets, on-premises branch/datacenter sites, and ExpressRoute peering locations. The location selector and ER catalog include the 39 [ExpressRoute Metro locations](https://learn.microsoft.com/en-us/azure/expressroute/metro) listed by Microsoft as of December 1, 2026. Choose the `City Metro` entry rather than an individual city site.
 3. **Add Optional Custom Node Labels**: Every node (Hub, Spoke/VNet, ExpressRoute Location, and On-Premises Site) supports an optional `label` text annotation (up to 120 characters) rendered as an amber pill badge directly on the diagram:
    - Open the selected object's configuration dialog or inspector to edit its label. Legacy Virtual WAN objects expose **Edit configuration** → **Optional diagram label**.
 4. **Configure Connections & Routing Policies**: Right-click any node or link on the canvas to open its context menu:
