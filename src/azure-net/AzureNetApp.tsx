@@ -780,7 +780,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
       const opposite = direction === 'aToB' ? 'bToA' : 'aToB'
       const local = draft.vnets.find((vnet) => vnet.id === (direction === 'aToB' ? peering.vnetAId : peering.vnetBId))
       const remote = draft.vnets.find((vnet) => vnet.id === (direction === 'aToB' ? peering.vnetBId : peering.vnetAId))
-      if (checked && peeringFlagUnavailableReason(local, remote, peering[opposite], flag)) return
+      if (checked && peeringFlagUnavailableReason(local, remote, peering[opposite], flag, draft.vnetPeerings, peering.id)) return
       peering[direction][flag] = checked
       if (flag === 'allowGatewayTransit' && !checked) peering[opposite].useRemoteGateways = false
     })
@@ -1474,8 +1474,8 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                     vnetAId: vnet.id,
                     vnetBId: other.id,
                     enabled: true,
-                    aToB: defaultPeeringFlags(vnet, other),
-                    bToA: defaultPeeringFlags(other, vnet),
+                    aToB: defaultPeeringFlags(vnet, other, draft.vnetPeerings),
+                    bToA: defaultPeeringFlags(other, vnet, draft.vnetPeerings),
                   })
                 })
               },
@@ -1796,7 +1796,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                 ['useRemoteGateways', 'Use Remote Gateways'],
               ] as const
             ).map(([flagKey, flagLabel]) => {
-              const disabledReason = peeringFlagUnavailableReason(vA, vB, peering.bToA, flagKey)
+              const disabledReason = peeringFlagUnavailableReason(vA, vB, peering.bToA, flagKey, topology.vnetPeerings, peering.id)
               return {
                 label: `${peering.aToB[flagKey] ? '✓ ' : ''}${flagLabel}${disabledReason && !peering.aToB[flagKey] ? ' (Unavailable)' : ''}`,
                 disabled: Boolean(disabledReason && !peering.aToB[flagKey]),
@@ -1817,7 +1817,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                 ['useRemoteGateways', 'Use Remote Gateways'],
               ] as const
             ).map(([flagKey, flagLabel]) => {
-              const disabledReason = peeringFlagUnavailableReason(vB, vA, peering.aToB, flagKey)
+              const disabledReason = peeringFlagUnavailableReason(vB, vA, peering.aToB, flagKey, topology.vnetPeerings, peering.id)
               return {
                 label: `${peering.bToA[flagKey] ? '✓ ' : ''}${flagLabel}${disabledReason && !peering.bToA[flagKey] ? ' (Unavailable)' : ''}`,
                 disabled: Boolean(disabledReason && !peering.bToA[flagKey]),
@@ -3403,8 +3403,8 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                                     vnetAId: a.id,
                                     vnetBId: b.id,
                                     enabled: true,
-                                    aToB: defaultPeeringFlags(a, b),
-                                    bToA: defaultPeeringFlags(b, a),
+                                    aToB: defaultPeeringFlags(a, b, draft.vnetPeerings),
+                                    bToA: defaultPeeringFlags(b, a, draft.vnetPeerings),
                                   })
                                   setSelected({ kind: 'peering', peeringId: newId })
                                   return
@@ -3499,7 +3499,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                                   ['useRemoteGateways', 'Use Remote Gateways'],
                                 ] as const
                               ).map(([flagName, flagLabel]) => {
-                                const disabledReason = peeringFlagUnavailableReason(local, remote, remoteFlags, flagName)
+                                const disabledReason = peeringFlagUnavailableReason(local, remote, remoteFlags, flagName, topology.vnetPeerings, activePeering.id)
                                 const isDisabled = Boolean(disabledReason && !flags[flagName])
                                 return (
                                   <label

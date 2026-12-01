@@ -1375,7 +1375,7 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
           (r.nextHopKind !== 'site' || Boolean(loc.globalReachEnabled)),
       ).map((lr): AzBgpRibEntry => ({
           ...lr,
-          id: `site:${site.id}:er:${link.id}:${lr.prefix}`,
+          id: `site:${site.id}:er:${link.id}:${lr.id}`,
           connectionId: link.id,
           prefix: lr.prefix,
           asPath: mseeAdvertisedAsPath(lr),

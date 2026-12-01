@@ -10,6 +10,7 @@ import {
   type AzSimulationResult,
 } from './engine'
 import type { AzNetTopology } from './model'
+import { remoteGatewayPeerings } from './model'
 import { azEndpointKey, getAzNetEndpoints, type AzEndpointOption } from './endpoints'
 import { coexistenceFindings } from './coexistence'
 import { udrAssociationFindings } from './udr-regions'
@@ -36,6 +37,7 @@ export type AzDiagnosticCategory =
   | 'peering-non-transitive-next-hop'
   | 'remote-gateway-transit-mismatch'
   | 'peering-use-remote-gateways-conflict'
+  | 'multiple-remote-gateway-peerings'
   | 'spoke-onprem-gateway-transit-disabled'
   | 'private-endpoint-udr-bypass'
   | 'gateway-prefix-summary'
@@ -287,6 +289,19 @@ export function runAzNetStaticDiagnostics(
   }
 
   // 3. Check VNet Peering Flags (`allowVirtualNetworkAccess`, `allowForwardedTraffic`, Remote Gateway mismatch)
+  for (const vnet of topology.vnets) {
+    const peerings = remoteGatewayPeerings(topology.vnetPeerings, vnet.id)
+    if (peerings.length < 2) continue
+    findings.push({
+      id: `multiple-remote-gateway-peerings:${vnet.id}`,
+      severity: 'error',
+      category: 'multiple-remote-gateway-peerings',
+      title: `Multiple remote gateway peerings on "${vnet.name}"`,
+      summary: `VNet "${vnet.name}" enables Use Remote Gateways on ${peerings.map((peering) => `"${peering.name}"`).join(', ')}. Azure permits this on only one peering per VNet, including configured peerings disabled in the simulator. Routing results for this configuration do not represent a valid Azure deployment.`,
+      remediation: 'Choose the intended remote gateway provider and disable Use Remote Gateways on the other peerings. Allow Gateway Transit on a hub can remain enabled for multiple spokes.',
+      vnetId: vnet.id,
+    })
+  }
   for (const peering of topology.vnetPeerings) {
     if (!peering.enabled) continue
     const vnetA = topology.vnets.find((v) => v.id === peering.vnetAId)

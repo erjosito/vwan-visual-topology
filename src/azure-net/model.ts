@@ -231,23 +231,33 @@ export interface AzVnetPeering {
   bToA: AzPeeringDirectionFlags
 }
 
-export function defaultPeeringFlags(local: AzVNet, remote: AzVNet): AzPeeringDirectionFlags {
+export function remoteGatewayPeerings(peerings: AzVnetPeering[], vnetId: string, excludePeeringId?: string): AzVnetPeering[] {
+  return peerings.filter((peering) => peering.id !== excludePeeringId &&
+    ((peering.vnetAId === vnetId && peering.aToB.useRemoteGateways) ||
+      (peering.vnetBId === vnetId && peering.bToA.useRemoteGateways)))
+}
+
+export function defaultPeeringFlags(local: AzVNet, remote: AzVNet, peerings: AzVnetPeering[] = []): AzPeeringDirectionFlags {
   const localHasGateway = local.gateways.length > 0 || Boolean(local.routeServer)
   const remoteHasGateway = remote.gateways.length > 0 || Boolean(remote.routeServer)
   return {
     allowVirtualNetworkAccess: true,
     allowForwardedTraffic: true,
     allowGatewayTransit: localHasGateway && !remoteHasGateway,
-    useRemoteGateways: remoteHasGateway && !localHasGateway,
+    useRemoteGateways: remoteHasGateway && !localHasGateway && remoteGatewayPeerings(peerings, local.id).length === 0,
   }
 }
 
 export function peeringFlagUnavailableReason(local: AzVNet | undefined, remote: AzVNet | undefined,
-  remoteFlags: AzPeeringDirectionFlags, flag: keyof AzPeeringDirectionFlags): string | undefined {
+  remoteFlags: AzPeeringDirectionFlags, flag: keyof AzPeeringDirectionFlags,
+  peerings: AzVnetPeering[] = [], peeringId?: string): string | undefined {
   const localHasGateway = Boolean(local?.gateways.length || local?.routeServer)
   const remoteHasGateway = Boolean(remote?.gateways.length || remote?.routeServer)
   if (flag === 'allowGatewayTransit' && !localHasGateway) return 'Requires a VNet Gateway or Route Server in the local VNet'
   if (flag === 'useRemoteGateways') {
+    if (local && remoteGatewayPeerings(peerings, local.id, peeringId).length) {
+      return 'Use Remote Gateways can be enabled on only one peering per VNet; disable it on the other peering first'
+    }
     if (localHasGateway) return 'Cannot enable Use Remote Gateways on a VNet that has its own Gateway or Route Server'
     if (!remoteHasGateway) return 'Remote VNet has no Gateway or Route Server'
     if (!remoteFlags.allowGatewayTransit) return 'Requires Allow Gateway Transit on the remote peering direction'
@@ -1469,6 +1479,12 @@ export function validateAzNetTopology(input: unknown): string[] {
           errors.push(`Appliance "${app.name}" IP "${app.privateIp}" must be in subnet "${subnet.name}", excluding reserved addresses.`)
         }
       }
+    }
+  }
+  for (const vnet of candidate.vnets) {
+    const remotePeerings = remoteGatewayPeerings(candidate.vnetPeerings, vnet.id)
+    if (remotePeerings.length > 1) {
+      errors.push(`VNet "${vnet.name}" enables Use Remote Gateways on multiple peerings (${remotePeerings.map((peering) => peering.name).join(', ')}). Only one peering per VNet may use remote gateways.`)
     }
   }
   for (const peering of candidate.vnetPeerings) {
