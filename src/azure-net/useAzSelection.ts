@@ -59,6 +59,7 @@ export function useAzSelection(topology: AzNetTopology, onSelectionChange: () =>
       }
     }
     switch (selected.kind) {
+      case 'connected-group': return topology.connectedGroups?.some(item => item.id === selected.groupId)
       case 'wan': return resolvedWans(topology.wans, topology.vwanHubs).some(item => item.id === selected.wanId)
       case 'site': return topology.sites.some(item => item.id === selected.siteId)
       case 'er-location': return topology.erLocations.some(item => item.id === selected.locationId)

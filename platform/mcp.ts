@@ -7,6 +7,7 @@ import { capabilities, engineVersion, platformLimits, platformModes, platformOpe
 import vwanExample from '../public/docs/samples/hub-routing-preferences.json'
 import hubSpokeExample from '../public/docs/samples/azure-net/hub-spoke-firewall-udr.json'
 import fullExample from '../public/docs/samples/azure-net/hybrid-vwan-and-hub-spoke.json'
+import connectedGroupExample from '../public/docs/samples/azure-net/connected-vnet-groups.json'
 
 const server = new McpServer({ name: 'azure-network-simulator', version: engineVersion })
 const jobs = new PlatformJobs()
@@ -44,6 +45,11 @@ server.registerTool('get_schema', {
     { id: 'unique-route-id', kind: 'route', table: mode === 'vwan' ? 'hub ID' : 'simulation subnet table key, or hub ID with explicit hubTableId', prefix: 'canonical IPv4 CIDR', expectation: 'present or absent', optional: 'hubTableId: exact owned table ID, subject to complete modeled coverage' },
   ],
   example: mode === 'vwan' ? vwanExample : mode === 'hub-spoke' ? hubSpokeExample : fullExample,
+  ...(mode === 'vwan' ? {} : { optionalConnectedGroups: {
+    connectedGroups: [{ id: 'group', name: 'Applied mesh', scope: 'regional', memberVnetIds: ['original-vnet-a', 'original-vnet-b'] }],
+    boundary: capabilities.connectedGroups,
+    example: connectedGroupExample,
+  } }),
   ...(mode !== 'hub-spoke' ? { optionalWanScopes: {
     wans: [{ id: 'wan-a', name: 'WAN A', allowBranchToBranchTraffic: true }],
     hubOwnership: 'Every hub must carry wanId matching an explicit scope. Omit scopes for legacy single-WAN behavior. Empty scopes are allowed only without hubs. At most two scopes, Standard only.',

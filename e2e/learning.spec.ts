@@ -383,11 +383,48 @@ test('Japanese dark reduced-motion narrow sidebar leaves the canvas usable and r
   expect(bounds.height).toBeLessThan(844 / 2)
   await sidebar(page).getByRole('button', { name: '場所を表示', exact: true }).click()
   await expect(cue(page)).toHaveCount(1)
+  await expect(anchor(page, 'peer-menu', 'a')).toBeFocused()
+  await expect.poll(async () => Math.abs((await cue(page).boundingBox())!.y - (await anchor(page, 'peer-menu', 'a').boundingBox())!.y)).toBeLessThan(3)
   await sidebar(page).getByRole('button', { name: '学習を一時停止', exact: true }).focus()
   await page.keyboard.press('Escape')
   await expect(sidebar(page)).toHaveCount(0)
   await expect(cue(page)).toHaveCount(0)
   await expect(page.getByTestId('learning-open')).toBeFocused()
+})
+
+test('guidance visibility respects fixed containing blocks, menu clipping and covering elements', async ({ page }) => {
+  await page.goto('/?mode=full')
+  const visibility = await page.evaluate(async () => {
+    const path = '/src/learning/guidance-anchors.ts'
+    const { visibleGuidanceBox } = await import(path)
+    const container = document.createElement('div')
+    const menu = document.createElement('div')
+    const target = document.createElement('button')
+    const cover = document.createElement('div')
+    Object.assign(container.style, { position: 'fixed', left: '30px', top: '30px', width: '50px', height: '50px',
+      overflow: 'hidden', zIndex: '2147483640' })
+    Object.assign(menu.style, { position: 'fixed', left: '130px', top: '130px', width: '120px', height: '80px',
+      overflow: 'hidden' })
+    Object.assign(target.style, { position: 'relative', width: '100px', height: '24px', margin: '0' })
+    menu.append(target)
+    container.append(menu)
+    document.body.append(container)
+    try {
+      const viewportFixed = !!visibleGuidanceBox(target)
+      target.style.top = '120px'
+      const menuClipped = !!visibleGuidanceBox(target)
+      target.style.top = '0'
+      container.style.transform = 'translate(0)'
+      const containingBlockClipped = !!visibleGuidanceBox(target)
+      container.style.transform = ''
+      const bounds = target.getBoundingClientRect()
+      Object.assign(cover.style, { position: 'fixed', left: `${bounds.left}px`, top: `${bounds.top}px`,
+        width: `${bounds.width}px`, height: `${bounds.height}px`, zIndex: '2147483647' })
+      document.body.append(cover)
+      return { viewportFixed, menuClipped, containingBlockClipped, covered: !!visibleGuidanceBox(target) }
+    } finally { container.remove(); cover.remove() }
+  })
+  expect(visibility).toEqual({ viewportFixed: true, menuClipped: false, containingBlockClipped: false, covered: false })
 })
 
 for (const language of ['en', 'ja'] as const) {

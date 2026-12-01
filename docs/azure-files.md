@@ -3,6 +3,64 @@
 These are application modeling bounds, not Azure quotas. No Azure resource or
 live tunnel is created by importing a file.
 
+## Applied connected VNet groups
+
+H&S and Full Hybrid native version 2 documents support an optional collection:
+
+```json
+{
+  "connectedGroups": [
+    {
+      "id": "mesh",
+      "name": "Application mesh",
+      "scope": "regional",
+      "memberVnetIds": ["original-vnet-a", "original-vnet-b"]
+    }
+  ]
+}
+```
+
+This declares already-applied whole-VNet IPv4 connectivity, not an AVNM inventory
+group, deployment, discovery rule or subnet mesh. Membership does not replace
+independent hub attachments or peerings. Regional scope is the default and needs
+explicit matching member regions; only `global` permits cross-region direct
+connectivity. Missing regional evidence cannot establish isolation.
+
+The [complete native example](../public/docs/samples/azure-net/connected-vnet-groups.json)
+has a regional application/services mesh and a global services/analytics mesh.
+Import it into H&S or Full Hybrid. Applications can reach services, and services
+can reach analytics; applications do not gain transit to analytics through the
+common services VNet. MCP `get_schema` includes the same complete example under
+`optionalConnectedGroups.example`.
+
+Effective routes retain the original remote VNet and connected-group IDs.
+Forwarding uses a direct member-to-member edge, not the group node or membership
+links. Duplicate shared groups produce one edge and route with combined
+provenance. UDR steering and return routing are independent. Membership alone
+never exports another member's gateway routes or bridges different groups.
+Identical overlapping address spaces are admitted but withdrawn from that mesh, including
+when their hosted subnets are disjoint. Non-overlapping additional spaces remain
+eligible. This is not a first-match overlapping-address destination resolver.
+
+The bounded model prefers direct mesh connectivity over duplicate hub-propagated
+VNet routes. Partial address-space overlap, overlapping destinations across
+separate groups, more-specific BGP competition, same-pair explicit peering priority,
+Private Endpoint paths and appliance/gateway transit remain **not assessed**.
+Unqualified route visibility stays explicitly incomplete without making
+unrelated workload flows unknown. Flow exports contain actual forwarding only,
+not group or membership graphics.
+
+The simulator allows at most 32 groups, 64 members per group, two memberships
+per VNet and 16,384 derived route candidates. These are modeling bounds, not
+Azure quotas. Native JSON preserves groups; standalone VWAN import and Bicep
+export explicitly reject unsupported conversion instead of inventing peerings
+or silently dropping membership. This feature has not been live-qualified
+against an AVNM deployment.
+
+References: [Microsoft connectivity configuration](https://learn.microsoft.com/en-us/azure/virtual-network-manager/concept-connectivity-configuration),
+[AVNM FAQ](https://learn.microsoft.com/en-us/azure/virtual-network-manager/faq),
+and [published overlap routing example](https://blog.cloudtrooper.net/2022/11/14/overlapping-ip-addresses-in-a-hub-and-spoke-network-feat-avnm-ars/).
+
 ## Reporting a simulator / Azure discrepancy
 
 On web or Windows, open **Azure** in the compact toolbar, then **Azure files**

@@ -5,6 +5,7 @@ import { pruneDeletedInventory, validateInventory, type NetworkSecurityRule } fr
 import { assessEndpointNsg, assessNsg, completePacketNsg, type NsgContext } from './packet-security'
 import { tracePacket, type FiveTuple, type PacketRequest } from './packet-flow'
 import { simulateAzNet } from './azure-net/engine'
+import { connectedGroupTopology } from '../tests/fixtures/connected-groups'
 
 const owner = { kind: 'vnet' as const, id: 'network' }
 const tuple: FiveTuple = { sourceAddress: '8.8.8.8', destinationAddress: '10.1.1.4', sourcePort: 49152, destinationPort: 443, protocol: 'tcp' }
@@ -25,6 +26,25 @@ function network() {
 }
 
 describe('scoped NSG new-flow enforcement', () => {
+  it('uses actual ConnectedGroup routes for VirtualNetwork policy without bypassing explicit endpoint denies', () => {
+    const topology = connectedGroupTopology()
+    topology.inventory = {
+      workloads: ['a', 'b'].map((id) => ({ id: `vm-${id}`, name: id, nicIds: [`nic-${id}`] })),
+      nics: ['a', 'b'].map((id, index) => ({ id: `nic-${id}`, name: id, owner: { kind: 'vnet', id },
+        ipConfigurations: [{ id: `ip-${id}`, name: 'Primary', subnetId: `${id}-subnet`, privateIp: `10.${index + 1}.1.4` }] })),
+      publicIps: [], networkSecurityGroups: [{ id: 'nsg', name: 'Server NSG', rules: [] }],
+      nsgAssociations: [{ owner: { kind: 'vnet', id: 'b' }, target: { kind: 'nic', id: 'nic-b' }, nsgId: 'nsg' }],
+    }
+    const request: PacketRequest = { source: { kind: 'workload', workloadId: 'vm-a', nicId: 'nic-a', ipConfigurationId: 'ip-a' },
+      target: { kind: 'workload', workloadId: 'vm-b', nicId: 'nic-b', ipConfigurationId: 'ip-b' },
+      protocol: 'tcp', sourcePort: 49152, destinationPort: 443 }
+    const allowed = tracePacket(topology, request)
+    expect(allowed).toMatchObject({ security: 'not-assessed', nsg: { forward: { outcome: 'allowed' } },
+      forward: { routing: 'reachable' }, reply: { session: 'conditional-response' } })
+    topology.inventory.networkSecurityGroups![0].rules.push(rule({ action: 'deny', destinations: ['10.2.1.4'] }))
+    expect(tracePacket(topology, request)).toMatchObject({ security: 'denied', forward: { routing: 'reachable' } })
+  })
+
   it('intersects subnet and NIC permission at their ordered original enforcement points', () => {
     const topology = parseAzNetTopology(network())
     const blocked = assessEndpointNsg(topology, owner, 'nic', 'app', 'inbound', tuple, context)

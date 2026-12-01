@@ -148,6 +148,8 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
       'Optional belt styles must stay out of normal startup').toBe(false)
     expect(startupCss.some(css => /\.canvas-selection-actions\b/.test(css)),
       'Selection-only styles must stay out of normal startup').toBe(false)
+    if (mode !== 'vwan') expect(startupCss.some(css => /\.route-map-preview\b/.test(css)),
+      'Optional policy preview styles must stay out of normal Azure-net startup').toBe(false)
     expect(graph.localGzipBytes).toBeLessThanOrEqual(300_000)
     expect(graph.rawBytes).toBeLessThanOrEqual(1_200_000)
     expect(graph.files.some(({ path }: { path: string }) => /\/packet-flow-/.test(path))).toBe(false)
@@ -160,6 +162,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
     expect(graph.files.some(({ path }: { path: string }) => /\/RouteMapsPanel-/.test(path))).toBe(false)
     expect(graph.files.some(({ path }: { path: string }) => /\/VpnRoutingWizard-/.test(path))).toBe(false)
     if (mode !== 'vwan') expect(graph.files.some(({ path }: { path: string }) => /\/sample-catalog-/.test(path))).toBe(false)
+    if (mode !== 'vwan') expect(graph.files.some(({ path }: { path: string }) => /\/(?:AzureNetPathMotion|AzureNetHoverEditor|AzureNetPolicyScene|ConnectedGroupEditor|ConnectedGroupScene|connected-group-actions|connected-group-links)-/.test(path))).toBe(false)
     expect(graph.files.some(({ path }: { path: string }) => /\/(?:UdrTableManager|UdrTableEditor)-/.test(path))).toBe(false)
     expect(graph.files.some(({ path }: { path: string }) => /\/(?:microsoft-auth|CloudPanel|DesktopCloudProvider)-/.test(path))).toBe(false)
     expect(graph.files.some(({ path }: { path: string }) => /\/(?:progress-sync|FlowExportControls|CloneVnetDialog|AddressPrefixEditors|subnet-allocation|VnetRoutingSettings)-/.test(path))).toBe(false)

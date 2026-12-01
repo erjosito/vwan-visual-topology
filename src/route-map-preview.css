@@ -1,0 +1,4 @@
+.route-map-preview { position: fixed; z-index: 1100; width: min(460px, calc(100vw - 16px)); max-height: min(420px, calc(100dvh - 16px)); overflow: auto; padding: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 30px var(--shadow); font-size: 12px; }
+.route-map-preview h3 { display: flex; align-items: center; gap: 8px; font-size: 13px; overflow-wrap: anywhere; }
+.route-map-preview > p { margin: 8px 0; overflow-wrap: anywhere; }.route-map-preview .table-scroll { margin-top: 10px; }
+.route-map-preview th, .route-map-preview td { padding: 7px 8px; }.route-map-preview code { display: block; font-size: 10px; overflow-wrap: anywhere; }

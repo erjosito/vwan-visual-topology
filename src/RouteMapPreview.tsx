@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import type { RouteMap, RouteMapDirection } from './model'
 import { RouteMapRules } from './RouteMapRules'
+import './route-map-preview.css'
 
 export function RouteMapPreview({ id, anchor, map, owner, connection, direction, enabled, inactiveReason, onEnter, onLeave, onClose }: {
   id: string; anchor: SVGGElement; map: RouteMap; owner: string; connection: string; direction: RouteMapDirection; enabled: boolean

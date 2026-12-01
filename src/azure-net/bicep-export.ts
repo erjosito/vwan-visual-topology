@@ -37,6 +37,7 @@ export function generateAzNetBicep(
   topology: AzNetTopology,
   options: AzNetBicepOptions = {},
 ): BicepExport {
+  if (topology.connectedGroups?.length) throw new Error('Connected groups require AVNM connectivity configuration deployment, which this Bicep starter does not support. Preserve native JSON; groups cannot be flattened into VNet peerings.')
   validateInventory(topology)
   const peeringErrors = validateSubnetPeeringScopes(topology)
   if (peeringErrors.length) throw new Error(peeringErrors.join(' '))

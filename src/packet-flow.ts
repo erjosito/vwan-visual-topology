@@ -183,7 +183,9 @@ export function tracePacket(topology: InventoryTopology, request: PacketRequest,
         }))), reasons: incomplete ? ['Native routing coverage is incomplete.'] : [],
       }
     }
-    const trace = traceAzNetFlow(topology, nativeSimulation as AzSimulationResult, from.native as AzEndpointRef, to.address!, { sourceAddress: packet.sourceAddress })
+    const trace = traceAzNetFlow(topology, nativeSimulation as AzSimulationResult, from.native as AzEndpointRef, to.address!, {
+      sourceAddress: packet.sourceAddress, destinationEndpoint: to.native as AzEndpointRef,
+    })
     const owned = trace.hops.some((hop) => hop.action === 'delivered' && (to.native!.kind === 'internet'
       ? hop.nodeKind === 'internet' || hop.matchedRoute?.nextHopType === 'Internet'
         || hop.nodeKind === 'vwan-hub' && !!topology.vwanHubs.find((hub) => hub.id === hop.nodeId)?.routingIntent.internet

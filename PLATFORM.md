@@ -34,6 +34,13 @@ The [2026-11-21 assessment](docs/software-architecture-analysis-2026-11-21.md)
 is a dated analysis pinned to its recorded commit. Its metrics and backlog
 statements are historical, not assertions about current source.
 
+Native H&S and Full Hybrid also accept [applied connected VNet groups](docs/azure-files.md#applied-connected-vnet-groups).
+MCP `get_schema` exposes their original-ID membership shape and explicit limits.
+Validation, worker execution, exact-route/flow assessments and canonical flow
+exports share the native engine. Fabric/membership graphics are not forwarding
+hops. Missing regional evidence and unqualified coexistence remain unassessed;
+native JSON preserves groups while unsupported conversion fails explicitly.
+
 ## Scoped routing evidence (#386)
 
 Mixed-provider exact-route assessments carry additive `coverage`: provider,

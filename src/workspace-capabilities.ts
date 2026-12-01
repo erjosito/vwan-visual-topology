@@ -1,6 +1,7 @@
 export const workspaceCapabilities = [
   { feature: 'Virtual hubs, routing preference and routing intent', vwan: true, classic: false, mixed: true },
   { feature: 'VNets, subnets, peerings and UDRs', vwan: false, classic: true, mixed: true },
+  { feature: 'Applied connected VNet groups and direct mesh routes', vwan: false, classic: true, mixed: true },
   { feature: 'Classic gateways, Azure Route Server and appliances', vwan: false, classic: true, mixed: true },
   { feature: 'ExpressRoute, locations, SKU scope and Global Reach', vwan: true, classic: true, mixed: true },
   { feature: 'BGP and static VPN connections', vwan: true, classic: true, mixed: true },
@@ -22,6 +23,7 @@ export const workspaceCapabilities = [
 
 export const workspaceCapabilityLimits = [
   'Supported means within the documented native model, not verified Azure packet delivery.',
+  'Connected groups use whole-VNet IPv4 membership, regional by default or explicit global scope, with at most two groups per VNet. Private Endpoint paths, appliance/gateway transit and same-pair peering priority remain unassessed. AVNM capture/deployment is not included.',
   'P2S is limited to explicit connected hubs and split-tunnel IPv4 client routes. Authentication, automatic hub selection, client-to-client, protocol route limits and forced tunneling are not assessed.',
   'VPN over ER requires explicit classic active/standby Standard-IP private endpoints and independent outer ER context; static, active/active, NAT and VWAN/NVA/SD-WAN private overlays remain unassessed.',
   'Static hub Firewall routing requires one hub and a declared local Firewall. Routing intent permits only default-table Firewall statics. Arbitrary next hops and static branch-to-branch inspection remain unassessed.',

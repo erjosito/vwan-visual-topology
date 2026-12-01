@@ -192,7 +192,7 @@ function normalize(document: PlatformDocument): PlatformDocument {
   const topology = parseAzNetTopology(document.topology)
   const errors = validateAzNetTopology(topology)
   if (errors.length) throw new Error(errors.slice(0, 20).join('\n'))
-  checkNodes((topology.wans?.length ?? 0) + topology.vnets.length + topology.sites.length + topology.vwanHubs.length
+  checkNodes((topology.connectedGroups?.length ?? 0) + (topology.wans?.length ?? 0) + topology.vnets.length + topology.sites.length + topology.vwanHubs.length
     + (topology.application?.services.length ?? 0) + (topology.application?.dnsProfiles.length ?? 0), topology.inventory)
   return { mode: document.mode, topology }
 }
