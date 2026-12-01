@@ -102,6 +102,63 @@ test('Full Hybrid creates the first WAN automatically and requires a choice once
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.vwanHubs[1].wanId)).toBe('wan-2')
 })
 
+test('Full Hybrid applies the first ArrowRight after movement loads without waiting for fabric context actions', async ({ page }) => {
+  const topology = createEmptyAzNetTopology()
+  topology.vnets = [{
+    id: 'a', name: 'VNet A', region: 'westeurope', prefixes: ['10.0.0.0/16'], role: 'spoke',
+    subnets: [], gateways: [], appliances: [], x: 80, y: 45,
+  }]
+  topology.vwanHubs = [{
+    id: 'hub-a', name: 'Hub A', preference: 'ExpressRoute',
+    routingIntent: { private: false, internet: false }, x: 500, y: 310,
+  }]
+  await page.addInitScript((value) => {
+    localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology: value }))
+  }, topology)
+  let releaseMovement = () => {}, releaseFabric = () => {}
+  const movement = new Promise<void>((resolve) => { releaseMovement = resolve })
+  const fabric = new Promise<void>((resolve) => { releaseFabric = resolve })
+  let movementRequested = false, fabricRequested = false
+  await page.route('**/wan-fabric*', async (route) => {
+    movementRequested = true
+    await movement
+    await route.continue()
+  })
+  await page.route('**/fabric-context-actions*', async (route) => {
+    fabricRequested = true
+    await fabric
+    await route.continue()
+  })
+  try {
+    await page.goto('/?mode=full')
+    const node = page.getByTestId('aznet-select-vnet-a')
+    const frame = page.getByTestId('aznet-vnet-a').locator('.network-node-frame')
+    await expect(frame).toHaveAttribute('x', '80')
+    await page.getByTestId('aznet-vwanhub-hub-a').focus()
+    await page.keyboard.press('Enter')
+    await expect.poll(() => fabricRequested).toBe(true)
+    expect(movementRequested).toBe(false)
+    const original = await page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology)
+    await node.focus()
+    await page.keyboard.press('ArrowRight')
+    await expect.poll(() => movementRequested).toBe(true)
+    expect(await frame.getAttribute('x')).toBe('80')
+    await expect(node).toBeFocused()
+    releaseMovement()
+    await expect(frame).toHaveAttribute('x', '85')
+    await expect(node).toBeFocused()
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology))
+      .toEqual({ ...original, vnets: [{ ...original.vnets[0], x: 85, y: 45 }] })
+    const fabricLoaded = page.waitForResponse((response) => response.url().includes('/fabric-context-actions') && response.ok())
+    releaseFabric()
+    await fabricLoaded
+    await expect(node).toBeFocused()
+  } finally {
+    releaseMovement()
+    releaseFabric()
+  }
+})
+
 for (const key of ['Delete', 'Shift+F10']) test(`Full Hybrid keeps the first ${key} interaction while fabric actions are loading`, async ({ page }) => {
   const topology = createEmptyAzNetTopology()
   topology.wans = [{ id: 'wan-a', name: 'WAN A' }]
