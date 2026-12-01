@@ -11,7 +11,6 @@ import { useAzTraceSession } from './useAzTraceSession'
 import { useAzDiagnosisSession } from './useAzDiagnosisSession'
 import { defaultSelected, useAzSelection } from './useAzSelection'
 import { resolvedWans } from '../wan-scopes'
-import { normalizeAzWans } from './wan-ownership'
 import { azDisplayResult, azRoutingInput } from './routing-input'
 import { canAcknowledgeWarning, orderWarningFindings, setWarningAcknowledgement } from '../warning-acknowledgements'
 import { measureAzWork, useMeasuredRender } from './performance'
@@ -2939,14 +2938,12 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
             onSelect={selectCanvasObject}
             onClearSelection={() => setCanvasSelection(undefined)}
             onMoveNode={(nodeKind, nodeId, x, y) => {
+              if (nodeKind === 'wan') {
+                void import('./wan-fabric').then(({ moveAzWan }) => commitTopology((next) => moveAzWan(next, nodeId, x, y)))
+                return
+              }
               commitTopology((next) => {
-                if (nodeKind === 'wan') {
-                  const legacy = next.wans === undefined
-                  const wans = normalizeAzWans(next)
-                  next.layout ??= { mode: 'layered', positions: {} }
-                  const positions = next.layout.positions[next.layout.mode] ??= {}
-                  positions[legacy ? wans[0].id : nodeId] = { x, y }
-                } else if (nodeKind === 'vnet') {
+                if (nodeKind === 'vnet') {
                   const v = next.vnets.find((n) => n.id === nodeId)
                   if (v) {
                     v.x = x

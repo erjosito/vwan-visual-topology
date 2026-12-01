@@ -509,14 +509,6 @@ export function AzureNetDiagram({
     ...Object.entries(positions.erLocations).map(([id, box]) => [`er-location:${id}`, box] as const),
     ...Object.entries(positions.sites).map(([id, box]) => [`site:${id}`, box] as const),
   ])
-  const fitBounds = fitDiagram([...motionBoxes.values(), ...Object.values(positions.wans)], 1180 / 790)
-  const fitZoom = 1180 / fitBounds.width
-  const availableZoomLimits = { ...zoomLimits, minZoom: Math.min(zoomLimits.minZoom, fitZoom, zoom) }
-  useCanvasZoom({
-    svgRef, zoom, onZoom: (next) => { closePolicyPreview(); setHoverPopover(null); setZoom(next) }, ...availableZoomLimits,
-    onPan: (delta) => setPan((value) => ({ x: value.x + delta.x, y: value.y + delta.y })),
-    isDragging: () => dragPointerId.current !== null,
-  })
   const deviceOwners = new Map(topology.vnets.flatMap((vnet) =>
     [...vnet.gateways, ...vnet.appliances].map((device) => [device.id, `vnet:${vnet.id}`] as const),
   ))
@@ -561,6 +553,24 @@ export function AzureNetDiagram({
       at: (t: number) => t < 0.5 ? first.at(t * 2) : second.at((t - 0.5) * 2),
     } })
   }
+  const occupied = [...motionBoxes.values(), ...[...connectionCurves.values()].map(({ curve }) => ({
+    x: curve.label.x - 80, y: curve.label.y - 18, width: 160, height: 36,
+  }))]
+  for (const [id, box] of Object.entries(positions.wans)) {
+    if (topology.wans && topology.layout?.positions[topology.layout.mode]?.[id] || preview?.kind === 'wan' && preview.id === id) continue
+    for (let attempt = 0; attempt < 20 && occupied.some((other) =>
+      box.x < other.x + other.width + 8 && box.x + box.width + 8 > other.x
+      && box.y < other.y + other.height + 8 && box.y + box.height + 8 > other.y); attempt++) box.x += box.width + 30
+    occupied.push(box)
+  }
+  const fitBounds = fitDiagram([...motionBoxes.values(), ...Object.values(positions.wans)], 1180 / 790)
+  const fitZoom = 1180 / fitBounds.width
+  const availableZoomLimits = { ...zoomLimits, minZoom: Math.min(zoomLimits.minZoom, fitZoom, zoom) }
+  useCanvasZoom({
+    svgRef, zoom, onZoom: (next) => { closePolicyPreview(); setHoverPopover(null); setZoom(next) }, ...availableZoomLimits,
+    onPan: (delta) => setPan((value) => ({ x: value.x + delta.x, y: value.y + delta.y })),
+    isDragging: () => dragPointerId.current !== null,
+  })
   const resolveFocus = (entity?: AzSelectedEntity): { name: string; node?: string; connectionId?: string } | undefined => {
     if (!entity) return
     const nodeKey = 'vnetId' in entity ? `vnet:${entity.vnetId}`

@@ -1,8 +1,39 @@
-import { implicitWanId, resolvedWanId } from '../wan-scopes'
+import { implicitWanId, resolvedWanId, resolvedWans } from '../wan-scopes'
 import type { AzNetTopology } from './model'
 import { t } from '../i18n'
-import { normalizeAzWans, occupiedAzIds } from './wan-ownership'
-export { normalizeAzWans, azWanBranchTransit } from './wan-ownership'
+export { azWanBranchTransit } from './wan-ownership'
+
+function occupiedAzIds(topology: AzNetTopology): Set<string> {
+  const ids = new Set<string>()
+  const visit = (value: unknown) => {
+    if (!value || typeof value !== 'object') return
+    if ('id' in value && typeof value.id === 'string') ids.add(value.id)
+    for (const child of Object.values(value)) visit(child)
+  }
+  visit(topology)
+  return ids
+}
+
+export function normalizeAzWans(topology: AzNetTopology) {
+  if (topology.wans === undefined) {
+    const occupied = occupiedAzIds(topology)
+    let id = implicitWanId
+    while (occupied.has(id)) id += '-wan'
+    topology.wans = resolvedWans(undefined, topology.vwanHubs).map((wan) => ({
+      ...wan, id, allowBranchToBranchTraffic: topology.allowBranchToBranchTraffic,
+    }))
+    for (const hub of topology.vwanHubs) hub.wanId = id
+  }
+  return topology.wans
+}
+
+export function moveAzWan(topology: AzNetTopology, wanId: string, x: number, y: number) {
+  const legacy = topology.wans === undefined
+  const wans = normalizeAzWans(topology)
+  topology.layout ??= { mode: 'layered', positions: {} }
+  const positions = topology.layout.positions[topology.layout.mode] ??= {}
+  positions[legacy ? wans[0].id : wanId] = { x, y }
+}
 
 export function createAzWan(topology: AzNetTopology) {
   const wans = normalizeAzWans(topology)

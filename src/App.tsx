@@ -489,8 +489,8 @@ function App() {
     ? t("Paths from {0} to {1}", sourceNode?.name ?? t('source'), groupLabel)
     : t("Paths from {0} to {1}", groupLabel, targetNode?.name ?? t('destination')))
   const canvasActions: ContextAction[] = [
-    { label: t('Add VWAN'), disabled: nativeWans(topology).length >= 2, run: () => setEditorRequest({ kind: 'wan' }) },
     { label: t("Add hub"), run: () => setEditorRequest({ kind: 'hub' }) },
+    { label: t('Add VWAN'), disabled: nativeWans(topology).length >= 2, run: () => setEditorRequest({ kind: 'wan' }) },
     { label: t("Add Azure VNet"), run: () => setEditorRequest({ kind: 'spoke' }) },
     { label: t("Add site"), run: () => setEditorRequest({ kind: 'site' }) },
     { label: t("Add ER location"), run: () => setEditorRequest({ kind: 'erLocation' }) },
@@ -759,8 +759,8 @@ function App() {
       </div>
       <div className="actions unified-topbar-controls">
         <WorkspaceTools openRequest={toolsOpenRequest} creationActions={[
-          { label: t('+ VWAN'), disabled: nativeWans(topology).length >= 2, run: () => setEditorRequest({ kind: 'wan' }) },
           { label: t('+ Hub'), run: () => setEditorRequest({ kind: 'hub', ...(selection?.kind === 'wan' ? { wanId: selection.id } : {}) }) },
+          { label: t('+ VWAN'), disabled: nativeWans(topology).length >= 2, run: () => setEditorRequest({ kind: 'wan' }) },
           { label: t('+ VNet'), run: () => setEditorRequest({ kind: 'spoke' }) },
           { label: t('+ Site'), run: () => setEditorRequest({ kind: 'site' }) },
           { label: t('+ ER location'), run: () => setEditorRequest({ kind: 'erLocation' }) },

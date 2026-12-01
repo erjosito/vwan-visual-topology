@@ -26,7 +26,6 @@ export function HubConfiguration({ hub, topology, commit, onAttach, onFirewallSn
   learningAnchor: string
 }) {
   const update = (patch: Partial<AzVwanHub>) => commit((draft) => {
-    normalizeAzWans(draft)
     Object.assign(draft.vwanHubs.find((entry) => entry.id === hub.id)!, patch)
   })
   return <div data-testid={`aznet-vwanhub-config-${hub.id}`} data-learning-anchor={learningAnchor}>

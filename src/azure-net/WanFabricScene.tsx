@@ -40,18 +40,19 @@ export function WanFabricScene({ topology, wans, hubs, selectedWanId, readOnly, 
       const box = wans[wan.id]
       const isSelected = selectedWanId === wan.id
       return <DiagramButton key={`wan:${wan.id}`} className="network-node" data-testid={`aznet-wan-${wan.id}`}
-        aria-label={t('Select Virtual WAN {0}', wan.name)} aria-pressed={isSelected} tabIndex={0}
-        onKeyDown={(event) => onKeyDown(event, wan.id)}
-        onClick={(event) => { event.stopPropagation(); onSelect(wan.id) }}
-        onPointerDown={(event) => {
-          if (readOnly || event.button === 2) return
+        role={readOnly ? undefined : 'button'} aria-label={readOnly ? wan.name : t('Select Virtual WAN {0}', wan.name)}
+        aria-pressed={readOnly ? undefined : isSelected} tabIndex={readOnly ? undefined : 0}
+        onKeyDown={readOnly ? undefined : (event) => onKeyDown(event, wan.id)}
+        onClick={readOnly ? undefined : (event) => { event.stopPropagation(); onSelect(wan.id) }}
+        onPointerDown={readOnly ? undefined : (event) => {
+          if (event.button === 2) return
           event.stopPropagation()
           onStartDrag(event, wan.id, box)
         }}
-        onContextMenu={(event) => {
+        onContextMenu={readOnly ? undefined : (event) => {
           event.preventDefault(); event.stopPropagation(); onSelect(wan.id)
           onMenu(event, wan.id)
-        }} style={{ cursor: 'grab' }}>
+        }} style={{ cursor: readOnly ? 'default' : 'grab' }}>
         <rect x={box.x} y={box.y} width={box.width} height={box.height} rx={30}
           fill="var(--surface-muted)" stroke={isSelected ? 'var(--accent)' : 'var(--info)'} strokeWidth={isSelected ? 2.6 : 1.8} />
         <g aria-hidden="true" transform={`translate(${box.x + 23},${box.y + 23})`} fill="var(--info)" stroke="var(--info)">
@@ -59,10 +60,8 @@ export function WanFabricScene({ topology, wans, hubs, selectedWanId, readOnly, 
           <circle r="3" /><circle cx="14" r="3" /><circle cx="7" cy="13" r="3" />
         </g>
         <DiagramNodeText text={wan.name} x={box.x + 48} y={box.y + 27} width={box.width - 62} weight={700} />
-        <g aria-hidden="true">
-          <DiagramNodeText text={t('{0} member hubs', topology.vwanHubs.filter((hub) => resolvedWanId(hub) === wan.id).length)}
-            x={box.x + 48} y={box.y + 46} width={box.width - 62} fontSize={10} />
-        </g>
+        <DiagramNodeText text={t('{0} member hubs', topology.vwanHubs.filter((hub) => resolvedWanId(hub) === wan.id).length)}
+          x={box.x + 48} y={box.y + 46} width={box.width - 62} fontSize={10} />
       </DiagramButton>
     })}
   </>

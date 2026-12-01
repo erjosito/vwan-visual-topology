@@ -111,15 +111,18 @@ export function TopologyObjectEditor({ topology, request, onSave, onClose, onRou
           else next.wans![index] = value
         } else if (request.kind === 'hub') {
           if (movingWan && !moveConfirmed) throw new Error('Confirm the VWAN membership change before saving.')
-          materializeWans(next)
-          if (!next.wans!.length) next.wans!.push({ id: crypto.randomUUID(), name: 'Virtual WAN' })
-          const wanId = selectedWanId || (next.wans!.length === 1 ? next.wans![0].id : '')
-          if (!wanId) throw new Error('Select a VWAN for this hub.')
-          if (hub) moveHubToWan(next, id, wanId)
+          let wanId = hub?.wanId
+          if (topology.wans || !hub || movingWan) {
+            materializeWans(next)
+            if (!next.wans!.length) next.wans!.push({ id: crypto.randomUUID(), name: 'Virtual WAN' })
+            wanId = selectedWanId || (next.wans!.length === 1 ? next.wans![0].id : '')
+            if (!wanId) throw new Error('Select a VWAN for this hub.')
+            if (hub) moveHubToWan(next, id, wanId)
+          }
           const value = {
             ...hub, id, name, label: customLabel, preference: text('preference') as Preference,
             ...(text('region') || hub?.region !== undefined ? { region: text('region') } : {}),
-            wanId,
+            ...(wanId === undefined ? {} : { wanId }),
             firewall: hubStatic.firewall, routeTables: hubStatic.routeTables,
             routingIntent: { private: data.has('privateIntent'), internet: data.has('internetIntent'), privatePrefixes: prefixes(text('privatePrefixes')) },
           }
