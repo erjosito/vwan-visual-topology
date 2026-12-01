@@ -37,7 +37,7 @@ export function LearningTools(props: {
       aria-controls={session?.learningDetailsOpen ? 'local-learning-status' : undefined}
       onClick={() => session?.setLearningDetailsOpen
         ? session.setLearningDetailsOpen(!session.learningDetailsOpen)
-        : setView({ ...view, open: !view.open })}>{t(session?.presentationPreview ? 'Learn' : 'Learn & practice')}</button>
+        : setView({ ...view, open: !view.open })}>{t('Learn & practice')}</button>
     {view.open && Panel && <Panel document={props.document} onGuide={props.onGuide}
       onPause={() => { setView({ ...view, open: false }); trigger.current?.focus({ preventScroll: true }) }} />}
     {loading && <span role="status">{t('Loading learning status...')}</span>}

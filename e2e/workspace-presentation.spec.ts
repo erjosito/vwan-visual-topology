@@ -11,6 +11,101 @@ const { version } = JSON.parse(readFileSync(new URL('../package.json', import.me
 
 test.use({ storageState: { cookies: [], origins: [] } })
 
+for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
+  for (const language of ['en', 'ja'] as const) for (const width of [1440, 390]) {
+    test(`${mode} ${language} ${width}px: conventional command order keeps document, view and learning commands reachable`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 1000 })
+      await page.addInitScript(language => localStorage.setItem('vwan-visual-topology:language:v1', language), language)
+      await page.goto(`/?mode=${mode}`)
+      await expect(page.getByTestId(mode === 'vwan' ? 'vwan-app' : 'aznet-app')).toBeVisible()
+      await openWorkspaceActions(page)
+      const controls = page.locator('.unified-topbar-controls, .aznet-topbar-controls')
+      const commands = controls.locator(':scope > .presentation-group > summary, :scope > button[aria-controls]')
+      const labels = language === 'ja'
+        ? ['ファイル', '編集', '表示', 'ツール', '確認', '学習', 'ヘルプ']
+        : ['File', 'Edit', 'View', 'Tools', 'Checks', 'Learn', 'Help']
+      await expect(commands).toHaveText(labels)
+      if (width === 1440) {
+        const boxes = await commands.evaluateAll(elements => elements.map(element => {
+          const box = element.getBoundingClientRect()
+          return { x: box.x, y: box.y }
+        }))
+        for (let index = 1; index < boxes.length; index++) {
+          expect(boxes[index].x).toBeGreaterThan(boxes[index - 1].x)
+          expect(Math.abs(boxes[index].y - boxes[0].y)).toBeLessThan(3)
+        }
+      }
+      const file = controls.locator(':scope > .presentation-group').first()
+      await file.locator('summary').focus()
+      await page.keyboard.press('Enter')
+      await expect(file.getByRole('button', { name: language === 'ja' ? '新しいトポロジ' : 'New topology', exact: true })).toBeEnabled()
+      await expect(file.getByTestId('workspace-library-open')).toBeVisible()
+      await expect(file.getByRole('button', { name: language === 'ja' ? '読み込み' : 'Load', exact: true })).toBeEnabled()
+      await expect(file.getByRole('button', { name: language === 'ja' ? '名前を付けて保存' : 'Save As', exact: true })).toBeEnabled()
+      const popup = await file.locator('.presentation-group-content').boundingBox()
+      expect(popup!.x).toBeGreaterThanOrEqual(0)
+      expect(popup!.x + popup!.width).toBeLessThanOrEqual(width)
+      await page.keyboard.press('Escape')
+      await expect(file.locator('summary')).toBeFocused()
+      await expect(file).not.toHaveAttribute('open')
+      await page.keyboard.press('Tab')
+      const edit = controls.locator(':scope > .presentation-group').nth(1)
+      await expect(edit.locator('summary')).toBeFocused()
+      await page.keyboard.press('Enter')
+      await expect(edit.getByRole('button', { name: language === 'ja' ? '元に戻す' : 'Undo', exact: true })).toBeDisabled()
+      await expect(edit.getByRole('button', { name: language === 'ja' ? 'やり直す' : 'Redo', exact: true })).toBeDisabled()
+      const learn = controls.locator(':scope > .presentation-group').nth(4)
+      await learn.locator('summary').focus()
+      await page.keyboard.press('Enter')
+      await expect(edit).not.toHaveAttribute('open')
+      await expect(learn.getByTestId('learning-open')).toHaveText(language === 'ja' ? '学習と練習' : 'Learn & practice')
+      await expect(learn.getByRole('button', { name: language === 'ja' ? 'サンプル トポロジ' : 'Sample topologies', exact: true })).toBeVisible()
+      if (mode !== 'vwan') await expect.poll(() => learn.locator('select option').count()).toBeGreaterThan(1)
+      await page.keyboard.press('Escape')
+      await file.locator('summary').click()
+      await file.getByTestId('workspace-azure-button').click()
+      await expect(file).not.toHaveAttribute('open')
+      await expect(page.getByRole('dialog')).toBeVisible()
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    })
+  }
+}
+
+for (const mode of ['vwan', 'full'] as const) {
+  test(`${mode}: Edit reuses selected configuration, deletion confirmation and history`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 1000 })
+    const sample = mode === 'vwan' ? 'hub-routing-preferences' : 'hub-spoke-firewall-udr'
+    const key = mode === 'vwan' ? 'vwan-visual-topology:v1' : 'aznet-visual-topology:v1'
+    await page.goto(`/?mode=${mode}&sample=${sample}`)
+    await waitForWorkspaceSample(page, mode === 'vwan' ? 'vwan' : 'azure-net', sample)
+    const node = mode === 'vwan' ? page.getByRole('button', { name: /^Select spoke / }).first()
+      : page.getByTestId('aznet-diagram-svg').getByRole('button', { name: /^VNet / }).first()
+    await node.focus()
+    await node.press('Enter')
+    const original = await page.evaluate(key => localStorage.getItem(key), key)
+    const edit = page.locator('.presentation-group').filter({ has: page.locator('summary', { hasText: /^Edit$/ }) })
+    await edit.locator('summary').click()
+    await edit.getByRole('button', { name: mode === 'vwan' ? 'Edit configuration' : 'Configure VNet & Elements', exact: true }).click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await page.getByRole('dialog').getByRole('button', { name: /Close|Cancel/ }).first().click()
+    await edit.locator('summary').click()
+    await edit.getByRole('button', { name: /^Delete / }).click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe(original)
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click()
+    await node.focus()
+    await node.press('Alt+ArrowRight')
+    await expect.poll(() => page.evaluate(key => localStorage.getItem(key), key)).not.toBe(original)
+    const moved = await page.evaluate(key => localStorage.getItem(key), key)
+    await edit.locator('summary').click()
+    await edit.getByRole('button', { name: 'Undo', exact: true }).click()
+    await expect.poll(() => page.evaluate(key => localStorage.getItem(key), key)).toBe(original)
+    await edit.locator('summary').click()
+    await edit.getByRole('button', { name: 'Redo', exact: true }).click()
+    await expect.poll(() => page.evaluate(key => localStorage.getItem(key), key)).toBe(moved)
+  })
+}
+
 for (const [mode, preview] of [['hub-spoke', true], ['full', true], ['full', false]] as const) {
   test(`${mode} ${preview ? 'preview' : 'legacy'}: Edit Route Table opens and reopens Route tables without changing subnet configuration`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 1000 })
@@ -1052,7 +1147,7 @@ for (const mode of ['vwan', 'full'] as const) {
       await openWorkspaceActions(page)
       await expect(page.getByTestId('ui-preview-toggle')).toHaveAttribute('aria-pressed', 'true')
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-      const settings = page.locator('.presentation-group').filter({ has: page.locator('summary', { hasText: /^Settings$/ }) })
+      const settings = page.locator('.presentation-group').filter({ has: page.locator('summary', { hasText: /^View$/ }) })
       const summary = settings.locator('summary')
       await summary.tap()
       await expect(settings.getByRole('combobox', { name: 'Theme', exact: true })).toBeVisible()
@@ -1068,7 +1163,7 @@ for (const mode of ['vwan', 'full'] as const) {
       await page.keyboard.press('Escape')
       await expect(summary).toBeFocused()
       await expect(settings).not.toHaveAttribute('open')
-      const explore = page.locator('.presentation-group').filter({ has: page.locator('summary', { hasText: /^Explore$/ }) })
+      const explore = page.locator('.presentation-group').filter({ has: page.locator('summary', { hasText: /^Learn$/ }) })
       await explore.locator('summary').tap()
       await explore.getByRole('button', { name: 'Sample topologies', exact: true }).tap()
       await expect(explore).not.toHaveAttribute('open')
@@ -1151,7 +1246,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
         : sampleHubSpokeFirewallUdr.name
       await page.goto(`/?mode=${mode}&sample=${sample}`)
       const settings = page.locator('.presentation-group').filter({
-        has: page.locator('summary', { hasText: language === 'ja' ? /^設定$/ : /^Settings$/ }),
+        has: page.locator('summary', { hasText: language === 'ja' ? /^表示$/ : /^View$/ }),
       })
       const help = page.locator('.presentation-group').filter({
         has: page.locator('summary', { hasText: language === 'ja' ? /^ヘルプ$/ : /^Help$/ }),

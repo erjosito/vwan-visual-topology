@@ -1171,6 +1171,7 @@ export const ja: Record<string, string> = {
   'ExpressRoute private peering': 'ExpressRoute プライベート ピアリング',
   'Right-click the canvas to add your first hub or site.': 'キャンバスを右クリックして、最初のハブまたはサイトを追加してください。',
   'Edit': '編集',
+  'View': '表示',
   'Add': '追加',
   'connected site': '接続済みサイト',
   'This object no longer exists.': 'このオブジェクトは存在しません。',

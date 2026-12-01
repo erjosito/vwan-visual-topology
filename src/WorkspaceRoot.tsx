@@ -669,6 +669,7 @@ function Workspace({ visible = true }: { visible?: boolean }) {
       try { localStorage.setItem('aznet-ui-preview:v1', String(value)) } catch { /* Keep the choice in this tab. */ }
     },
     openLibrary: () => { leavePractice(); request.current++; setLibraryOpen(true) },
+    newDocument: () => { void newWorkspace() },
     openDocument, getRequestVersion: () => request.current,
     documentSave: practicing || !visible ? undefined : activeSave,
     artifactCommands: practicing || !visible ? undefined : design?.commands,

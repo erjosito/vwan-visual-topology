@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { openFileMenu } from './document-action-helpers'
 import AxeBuilder from '@axe-core/playwright'
 import { example } from '../src/model'
 import { sampleHybridVwanAndHubSpoke } from '../src/azure-net/model'
@@ -6,8 +7,8 @@ import { workspaceArchiveKey, workspaceSessionKey, workspaceStorageKeys } from '
 import { observationFixture } from '../tests/azure-observation-fixture'
 import { exercises } from '../src/learning/exercises'
 
-for (const language of ['en', 'ja'] as const) {
-  test(`${language}: New topology opens an empty unified document without changing the saved native topology`, async ({ page }) => {
+for (const language of ['en', 'ja'] as const) for (const entry of ['menu', 'library'] as const) {
+  test(`${language} ${entry}: New topology opens an empty unified document without changing the saved native topology`, async ({ page }) => {
     await page.addInitScript(({ language, topology }) => {
       localStorage.setItem('vwan-visual-topology:language:v1', language)
       localStorage.setItem('aznet-ui-preview:v1', 'true')
@@ -22,14 +23,20 @@ for (const language of ['en', 'ja'] as const) {
       return { id: session.activeId, raw: localStorage.getItem(`network-simulator:workspace-tab:v1:${session.activeId}:topology`) }
     })
     const workspace = page.getByTestId('workspace-library-open')
-    if (!await workspace.isVisible()) await page.locator('.workspace-header-toggle').click()
+    await openFileMenu(page)
     await workspace.click()
     const library = page.getByRole('dialog', { name: language === 'ja' ? 'ワークスペース' : 'Workspace', exact: true })
-    const create = library.getByRole('button', { name: language === 'ja' ? '新しいトポロジ' : 'New topology', exact: true })
+    let create = library.getByRole('button', { name: language === 'ja' ? '新しいトポロジ' : 'New topology', exact: true })
     await expect(create).toBeVisible()
     await expect(library).not.toContainText(/mixed-network workspace|混在ネットワーク ワークスペース|dedicated VWAN workspace/)
     await expect(library.getByRole('button', { name: `${language === 'ja' ? '保存済みトポロジを開く' : 'Open saved topology'}: ${example.name}`, exact: true })).toBeVisible()
     expect((await new AxeBuilder({ page }).include('dialog').analyze()).violations).toEqual([])
+    if (entry === 'menu') {
+      await library.getByRole('button', { name: language === 'ja' ? '閉じる' : 'Close', exact: true }).click()
+      await openFileMenu(page)
+      create = page.locator('.presentation-group').filter({ has: workspace })
+        .getByRole('button', { name: language === 'ja' ? '新しいトポロジ' : 'New topology', exact: true })
+    }
     await create.focus()
     await page.keyboard.press('Enter')
     await expect(library).toHaveCount(0)
