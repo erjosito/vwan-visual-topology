@@ -247,6 +247,15 @@ peerings are rejected and shared-transit ambiguity can remain unassessed. A loca
 gateway conflicts with remote gateway transit even when disabled. Azure-local
 ExpressRoute weight does not select the reverse site path.
 
+**Classic cross-hub transit requires routes:** peering two hub VNets does not
+give their firewalls routes to each other's spokes. With gateway transit and
+shared-circuit ExpressRoute routes propagated to the firewall subnets, remote
+spoke traffic follows the ER gateways through the MSEE unless a winning UDR
+selects the remote firewall. A broad regional UDR still loses to a more-specific
+BGP route. Configure both directions independently, including GatewaySubnet
+inspection routes where needed. This is separate from Virtual WAN inter-hub
+routing. See [Azure's multi-region firewall guidance](https://learn.microsoft.com/azure/firewall/firewall-multi-hub-spoke#multi-region-hub-and-spoke-architecture).
+
 **Packet/application models are bounded:** original NIC/subnet policies and return
 paths are separate from effective routes. Native v2 composed private SNAT supports
 up to four declared NVA interfaces, with later rules matching translated tuples
