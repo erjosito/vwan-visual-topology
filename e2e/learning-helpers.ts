@@ -25,10 +25,14 @@ export function archivedScenarioStorageState() {
   }] }
 }
 
-export async function openLearning(page: Page) {
+export async function openLearningMenu(page: Page) {
   await openWorkspaceActions(page)
   const menu = page.locator('.presentation-group').filter({ has: page.getByTestId('learning-open') })
   if (await menu.count() && await menu.getAttribute('open') === null) await menu.locator(':scope > summary').click()
+}
+
+export async function openLearning(page: Page) {
+  await openLearningMenu(page)
   await page.getByTestId('learning-open').click()
   await page.getByTestId('learning-start').click()
 }
