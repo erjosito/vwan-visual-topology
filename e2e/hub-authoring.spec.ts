@@ -45,6 +45,8 @@ for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
     }
     let editor = await openEditor()
     const location = () => mode === 'vwan' ? editor.locator('select[name="peeringLocation"]') : editor.getByTestId('aznet-erloc-peering-location-er-metro')
+    const choices = await location().locator('option').evaluateAll(options => options.map(option => option.value).filter(Boolean))
+    expect(choices).toEqual([...choices].sort((a, b) => a.localeCompare(b, 'en')))
     await location().selectOption('London Metro')
     if (mode === 'vwan') await editor.getByRole('button', { name: 'Save changes', exact: true }).click()
     await expect.poll(async () => (await saved(page, mode)).erLocations[0].peeringLocation).toBe('London Metro')
@@ -54,6 +56,8 @@ for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
     await editor.getByRole('button', { name: /Show ER Location Info/ }).click()
     const catalog = page.getByTestId('er-location-info-modal')
     await expect(catalog.getByTestId('er-location-detail-name')).toHaveText('London Metro')
+    const catalogNames = await catalog.locator('[data-testid^="er-catalog-item-"] > div:first-child > span:first-child').allTextContents()
+    expect(catalogNames).toEqual([...catalogNames].sort((a, b) => a.localeCompare(b, 'en')))
     await catalog.getByTestId('er-catalog-search').fill('Metro')
     await expect(catalog.locator('[data-testid^="er-catalog-item-"]').filter({ has: page.getByText('Metro', { exact: true }) })).toHaveCount(39)
     await catalog.getByTestId('er-catalog-item-hong-kong-metro').click()
