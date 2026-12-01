@@ -1,11 +1,17 @@
-import { useEffect, useId, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { t, useLanguage } from './i18n'
-import { CanvasPresentationContext, useCanvasPresentation, type CanvasStyle, type ConnectionStyle } from './useCanvasPresentation'
+import { CanvasPresentationContext, useCanvasPresentation, type CanvasPanelPosition, type CanvasStyle, type ConnectionStyle } from './useCanvasPresentation'
 import { useWorkspaceSession } from './workspace-context'
 import './canvas-presentation.css'
 
 const storageKey = 'aznet-canvas-style:v1'
 const connectionStorageKey = 'aznet-connection-style:v1'
+const selectionActionsStorageKey = 'aznet-selection-actions:v1'
+
+function readSelectionActionsVisible() {
+  try { return localStorage.getItem(selectionActionsStorageKey) !== 'false' }
+  catch { return true }
+}
 
 function readConnectionStyle(): ConnectionStyle {
   try {
@@ -25,6 +31,12 @@ export function CanvasPresentationProvider({ children }: { children: ReactNode }
   const [maximized, setMaximized] = useState(false)
   const [headerActionsOpen, setHeaderActionsOpen] = useState(false)
   const [connectionStyle, setConnectionStyle] = useState(readConnectionStyle)
+  const [selectionActionsVisible, setSelectionActionsVisible] = useState(readSelectionActionsVisible)
+  const selectionActionsPosition = useRef<CanvasPanelPosition | undefined>(undefined)
+  const getSelectionActionsPosition = useCallback(() => selectionActionsPosition.current, [])
+  const rememberSelectionActionsPosition = useCallback((position: CanvasPanelPosition) => {
+    selectionActionsPosition.current = position
+  }, [])
   useEffect(() => {
     if (!headerActionsOpen) return
     const dismiss = (event: KeyboardEvent) => {
@@ -42,6 +54,7 @@ export function CanvasPresentationProvider({ children }: { children: ReactNode }
     const sync = (event: StorageEvent) => {
       if (event.key === storageKey || event.key === null) setStyle(readStyle())
       if (event.key === connectionStorageKey || event.key === null) setConnectionStyle(readConnectionStyle())
+      if (event.key === selectionActionsStorageKey || event.key === null) setSelectionActionsVisible(readSelectionActionsVisible())
     }
     window.addEventListener('storage', sync)
     return () => window.removeEventListener('storage', sync)
@@ -56,6 +69,13 @@ export function CanvasPresentationProvider({ children }: { children: ReactNode }
     headerActionsOpen,
     toggleHeaderActions: () => setHeaderActionsOpen(value => !value),
     connectionStyle,
+    selectionActionsVisible,
+    setSelectionActionsVisible: (next) => {
+      setSelectionActionsVisible(next)
+      try { localStorage.setItem(selectionActionsStorageKey, String(next)) } catch { /* Keep the in-session choice. */ }
+    },
+    getSelectionActionsPosition,
+    rememberSelectionActionsPosition,
     setConnectionStyle: (next) => {
       setConnectionStyle(next)
       try { localStorage.setItem(connectionStorageKey, next) } catch { /* Keep the in-session choice. */ }
@@ -140,7 +160,8 @@ export function CanvasControls({ zoom, onZoom, onResetView, onFitView, minZoom =
 }
 
 export function CanvasStyleSettings({ labeled = true }: { labeled?: boolean }) {
-  const { style, setStyle, connectionStyle, setConnectionStyle } = useCanvasPresentation()
+  const { style, setStyle, connectionStyle, setConnectionStyle, selectionActionsVisible, setSelectionActionsVisible } = useCanvasPresentation()
+  const preview = useWorkspaceSession()?.presentationPreview
   return <>
     <label>{labeled && t('Canvas style')}<select aria-label={t('Canvas style')} value={style} onChange={(event) => setStyle(event.target.value as CanvasStyle)}>
       <option value="grid">{t('Grid / edge-to-edge')}</option>
@@ -152,6 +173,8 @@ export function CanvasStyleSettings({ labeled = true }: { labeled?: boolean }) {
       <option value="curved">{t('Curved links')}</option>
       <option value="straight">{t('Straight links')}</option>
     </select></label>
+    {preview && <label className="row"><input type="checkbox" checked={selectionActionsVisible}
+      onChange={event => setSelectionActionsVisible(event.target.checked)} />{t('Show selection actions')}</label>}
   </>
 }
 
