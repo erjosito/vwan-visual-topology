@@ -159,7 +159,7 @@ export function nsgScope(topology: InventoryTopology, owner: InventoryOwner, sub
   if (topology.version === 2) {
     const native = simulation as AzSimulationResult, table = native.subnetTables[subnetId]
     const routes = [...(table?.routes ?? []), ...(table?.suppressedBgpRoutes ?? []), ...(table?.suppressedPeeringRoutes ?? [])]
-      .filter((route) => route.source !== 'System' || route.nextHopType === 'VnetLocal' || route.nextHopType === 'VNetPeering')
+      .filter((route) => route.source !== 'System' || route.nextHopType === 'VnetLocal' || route.nextHopType === 'VNetPeering' || route.nextHopType === 'ConnectedGroup')
     return { virtualNetworkPrefixes: [...new Set([...prefixes, ...routes.map((route) => route.prefix)])].filter((prefix) => !!cidr(prefix)),
       virtualNetworkComplete: !!table && native.controlPlaneComplete === true }
   }

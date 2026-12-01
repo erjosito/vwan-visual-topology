@@ -4,6 +4,209 @@ import { simulateAzNet, traceAzNetFlow } from './engine'
 import { azHubTableCoverage, azInterHubId, azInterHubLinks } from './hub-routing'
 import { createEmptyAzNetTopology, type AzNetTopology } from './model'
 import { applyAzWanAction, assignAzHubWan, azWanBranchTransit, createAzWan, deleteAzWan, normalizeAzWans } from './wan-fabric'
+import { connectedGroupEdgeId } from './connected-groups'
+import { traceAzNetPair } from './engine'
+import { generateAzNetBicep } from './bicep-export'
+import { projectAzFailures } from '../failures'
+import { connectedGroupTopology as mesh } from '../../tests/fixtures/connected-groups'
+import { azDisplayResult, azRoutingInput } from './routing-input'
+import { example as vwanExample } from '../model'
+import { validateTopology } from '../validation'
+
+describe('applied connected VNet groups', () => {
+  const endpoint = (id: string) => ({ kind: 'subnet' as const, vnetId: id, subnetId: `${id}-subnet` })
+  const trace = (topology: AzNetTopology, to = 'b', address = '10.2.1.4') =>
+    traceAzNetFlow(topology, simulateAzNet(topology), endpoint('a'), address, { destinationEndpoint: endpoint(to) })
+
+  it('uses direct native routes and traces, retaining group provenance without peering or fabric hops', () => {
+    const topology = parseAzNetTopology(mesh())
+    topology.connectedGroups!.push({ id: 'second', name: 'Second mesh', scope: 'global', memberVnetIds: ['a', 'b'] })
+    const result = simulateAzNet(topology)
+    const routes = result.subnetTables['a-subnet'].routes.filter((route) => route.nextHopType === 'ConnectedGroup')
+    expect(routes).toHaveLength(1)
+    expect(routes[0]).toMatchObject({ nextHopResourceId: 'b', connectedGroupIds: ['group', 'second'], active: true })
+    const pair = traceAzNetPair(topology, result, endpoint('a'), '10.1.1.4', endpoint('b'), '10.2.1.4')
+    expect([pair.forward.status, pair.reverse.status]).toEqual(['delivered', 'delivered'])
+    expect(pair.forward.traversedEdgeIds).toEqual([connectedGroupEdgeId('a', 'b')])
+    expect(pair.forward.hops.every((hop) => hop.nodeKind === 'subnet')).toBe(true)
+    expect(topology.vnetPeerings).toEqual([])
+  })
+
+  it.each(['North Europe', ''])('does not infer regional eligibility for region %j, but supports explicit global scope', (region) => {
+    const topology = mesh()
+    topology.vnets[1].region = region
+    expect(trace(topology).status).not.toBe('delivered')
+    topology.connectedGroups![0].scope = 'global'
+    expect(trace(topology).status).toBe('delivered')
+  })
+
+  it('normalizes documented region display spellings without granting unknown-region access', () => {
+    const topology = mesh()
+    topology.vnets[1].region = 'westeurope'
+    expect(trace(topology).status).toBe('delivered')
+    topology.vnets[0].region = topology.vnets[1].region = ''
+    expect(trace(topology).status).toBe('not-assessed')
+  })
+
+  it('does not bridge through a common VNet or leak another member gateway routes', () => {
+    const topology = mesh()
+    topology.connectedGroups!.push({ id: 'other', name: 'Other mesh', memberVnetIds: ['b', 'c'] })
+    topology.vnets[1].gateways.push({ id: 'gw', name: 'VPN', kind: 'Vpn', asn: 65515, enabled: true, bgpEnabled: true })
+    topology.sites = [{ id: 'site', name: 'Branch', asn: 65001, prefixes: ['172.20.0.0/16'] }]
+    topology.vpnConnections = [{ id: 'vpn', name: 'VPN', siteId: 'site', targetKind: 'vnet-gateway', targetId: 'gw', enabled: true, bgpEnabled: true }]
+    expect(trace(topology, 'c', '10.3.1.4').status).not.toBe('delivered')
+    const routes = simulateAzNet(topology).subnetTables['a-subnet'].routes
+    expect(routes.some((route) => route.prefix === '10.3.0.0/16')).toBe(false)
+    expect(routes.some((route) => route.prefix === '172.20.0.0/16')).toBe(false)
+  })
+
+  it('retains existing WAN attachments while direct mesh wins over hub-propagated VNet routes', () => {
+    const topology = mesh()
+    topology.vwanHubs = [{ id: 'hub', name: 'Hub', preference: 'ExpressRoute', routingIntent: { private: false, internet: false } }]
+    for (const vnet of topology.vnets) vnet.vwanHubAttachment = { hubId: 'hub', enabled: true }
+    const flow = trace(topology)
+    expect(flow.status).toBe('delivered')
+    expect(flow.traversedEdgeIds).toEqual([connectedGroupEdgeId('a', 'b')])
+    expect(flow.hops.some((hop) => hop.nodeKind === 'vwan-hub')).toBe(false)
+  })
+
+  it('honors directional UDRs and membership withdrawal independently', () => {
+    const topology = mesh()
+    topology.udrTables = [{ id: 'rt', name: 'Block reply', region: 'West Europe', disableBgpRoutePropagation: false,
+      routes: [{ id: 'drop', name: 'Drop', prefix: '10.1.0.0/16', nextHopType: 'None', enabled: true }] }]
+    topology.vnets[1].subnets[0].routeTableId = 'rt'
+    const pair = traceAzNetPair(topology, simulateAzNet(topology), endpoint('a'), '10.1.1.4', endpoint('b'), '10.2.1.4')
+    expect(pair.forward.status).toBe('delivered')
+    expect(pair.reverse.status).toBe('dropped-blackhole')
+    topology.connectedGroups![0].memberVnetIds = ['a']
+    expect(trace(topology).status).not.toBe('delivered')
+  })
+
+  it('admits overlapping membership but drops overlapping subnet destinations, never first-match delivery', () => {
+    const topology = mesh()
+    topology.vnets[1].prefixes = ['10.1.0.0/16']
+    topology.vnets[1].subnets[0].prefix = '10.1.1.0/24'
+    expect(() => parseAzNetTopology(topology)).not.toThrow()
+    expect(trace(topology, 'b', '10.1.1.5').status).toBe('dropped-blackhole')
+    topology.vnets[1].prefixes.push('10.2.0.0/16')
+    topology.vnets[1].subnets = [{ id: 'b-subnet', name: 'Unique', prefix: '10.2.1.0/24' }]
+    expect(trace(topology, 'b', '10.2.1.5').status).toBe('delivered')
+  })
+
+  it('withdraws conflicting address spaces even when the member subnets do not overlap', () => {
+    const topology = mesh()
+    topology.connectedGroups![0].memberVnetIds.push('c')
+    topology.vnets[2].prefixes = ['10.2.0.0/16']
+    topology.vnets[2].subnets[0].prefix = '10.2.1.0/24'
+    expect(trace(topology).status).toBe('dropped-blackhole')
+    topology.vnets[2].subnets[0].prefix = '10.2.2.0/24'
+    expect(trace(topology, 'c', '10.2.2.4').status).toBe('dropped-blackhole')
+    expect(simulateAzNet(topology).subnetTables['a-subnet'].routes.some((route) => route.nextHopType === 'ConnectedGroup')).toBe(false)
+    topology.vnets[2].prefixes = ['10.4.0.0/16']
+    topology.vnets[2].subnets[0].prefix = '10.4.2.0/24'
+    expect(trace(topology, 'c', '10.4.2.4').status).toBe('delivered')
+  })
+
+  it('does not certify unqualified partial address-space overlap as isolation', () => {
+    const topology = mesh()
+    topology.vnets[1].prefixes = ['10.1.1.0/24']
+    topology.vnets[1].subnets[0].prefix = '10.1.1.0/24'
+    expect(trace(topology, 'b', '10.1.1.5').status).toBe('not-assessed')
+    expect(simulateAzNet(topology).routingLimitations).toContainEqual(expect.objectContaining({ code: 'CONNECTED_GROUP_PARTIAL_OVERLAP' }))
+  })
+
+  it('does not disambiguate overlapping address-space routes across separate groups by hosted subnets', () => {
+    const topology = mesh()
+    topology.connectedGroups!.push({ id: 'other', name: 'Other mesh', memberVnetIds: ['a', 'c'] })
+    topology.vnets[2].prefixes = ['10.2.0.0/16']
+    topology.vnets[2].subnets[0].prefix = '10.2.2.0/24'
+    expect(trace(topology).status).toBe('not-assessed')
+    expect(trace(topology, 'c', '10.2.2.4').status).toBe('not-assessed')
+    expect(simulateAzNet(topology).routingLimitations).toContainEqual(expect.objectContaining({ code: 'CONNECTED_GROUP_CROSS_GROUP_OVERLAP' }))
+  })
+
+  it('keeps unqualified Private Endpoint paths explicitly not assessed', () => {
+    const topology = mesh()
+    topology.vnets[1].subnets[0].privateEndpoints = [{ id: 'pe', name: 'PE', serviceName: 'Storage', ipAddress: '10.2.1.10' }]
+    expect(trace(topology, 'b', '10.2.1.10').status).toBe('not-assessed')
+    expect(simulateAzNet(topology).subnetTables['a-subnet'].routes.some((route) => route.nextHopType === 'InterfaceEndpoint')).toBe(false)
+    const flags = { allowVirtualNetworkAccess: true, allowForwardedTraffic: true, allowGatewayTransit: false, useRemoteGateways: false }
+    topology.vnetPeerings = [{ id: 'peer', name: 'Independent peering', vnetAId: 'a', vnetBId: 'b', enabled: true, aToB: flags, bToA: flags }]
+    expect(simulateAzNet(topology).subnetTables['a-subnet'].routes.some((route) => route.nextHopType === 'InterfaceEndpoint')).toBe(true)
+    expect(trace(topology, 'b', '10.2.1.10').status).toBe('not-assessed')
+  })
+
+  it('does not certify more-specific BGP precedence, while unrelated mesh addresses remain assessed', () => {
+    const topology = mesh()
+    topology.vnets[0].gateways = [{ id: 'gw', name: 'Gateway', kind: 'Vpn', asn: 65515, enabled: true, bgpEnabled: true }]
+    topology.sites = [{ id: 'site', name: 'Branch', asn: 65001, prefixes: ['10.2.1.0/25'] }]
+    topology.vpnConnections = [{ id: 'vpn', name: 'VPN', siteId: 'site', targetKind: 'vnet-gateway', targetId: 'gw', enabled: true, bgpEnabled: true }]
+    expect(trace(topology).status).toBe('not-assessed')
+    expect(trace(topology, 'b', '10.2.1.200').status).toBe('delivered')
+    expect(simulateAzNet(topology).routingLimitations).toContainEqual(expect.objectContaining({ code: 'CONNECTED_GROUP_BGP_PRIORITY' }))
+  })
+
+  it.each(['duplicate', 'dangling', 'third', 'scope', 'identity', 'budget'])('rejects invalid %s group declarations', (invalid) => {
+    const topology = mesh()
+    if (invalid === 'duplicate') topology.connectedGroups![0].memberVnetIds.push('a')
+    if (invalid === 'dangling') topology.connectedGroups![0].memberVnetIds.push('missing')
+    if (invalid === 'third') for (const id of ['second', 'third']) topology.connectedGroups!.push({ id, name: id, memberVnetIds: ['a'] })
+    if (invalid === 'scope') Object.assign(topology.connectedGroups![0], { scope: 'inferred' })
+    if (invalid === 'identity') topology.connectedGroups![0].id = 'a'
+    if (invalid === 'budget') topology.connectedGroups = Array.from({ length: 33 }, (_, index) => ({ id: `g-${index}`, name: 'Group', memberVnetIds: [] }))
+    expect(() => parseAzNetTopology(topology)).toThrow()
+    if (['duplicate', 'dangling', 'third', 'budget'].includes(invalid)) expect(() => simulateAzNet(topology)).toThrow()
+  })
+
+  it('admits 64 original members but rejects the next member before routing expansion', () => {
+    const topology = mesh()
+    topology.vnets = Array.from({ length: 65 }, (_, index) => ({
+      ...topology.vnets[0], id: `v-${index}`, name: `Member ${index}`,
+      prefixes: [`10.${index}.0.0/16`], subnets: [],
+    }))
+    topology.connectedGroups![0].memberVnetIds = topology.vnets.slice(0, 64).map((vnet) => vnet.id)
+    expect(() => parseAzNetTopology(topology)).not.toThrow()
+    topology.connectedGroups![0].memberVnetIds.push('v-64')
+    expect(() => parseAzNetTopology(topology)).toThrow('64 members')
+    expect(() => simulateAzNet(topology)).toThrow('64 members')
+  })
+
+  it('enforces the exact 16384 derived-route admission bound without raising normal budgets', () => {
+    const topology = mesh()
+    topology.vnets[0].subnets = Array.from({ length: 4 }, (_, index) => ({
+      id: `a-${index}`, name: 'Workload', prefix: `10.1.${index}.0/24`,
+    }))
+    topology.vnets[1].subnets = []
+    topology.vnets[1].prefixes = Array.from({ length: 4096 }, (_, index) => `10.${Math.floor(index / 256)}.${index % 256}.0/24`)
+    expect(() => parseAzNetTopology(topology)).not.toThrow()
+    topology.vnets[0].subnets.push({ id: 'a-extra', name: 'Extra', prefix: '10.1.4.0/24' })
+    expect(() => parseAzNetTopology(topology)).toThrow('16384')
+    expect(() => simulateAzNet(topology)).toThrow('16384')
+  })
+
+  it('preserves groups in JSON and failures without mutating baseline, and rejects lossy Bicep', () => {
+    const topology = mesh()
+    topology.vnets[1].region = 'North Europe'
+    const saved = JSON.stringify(topology)
+    expect(parseAzNetTopology(JSON.parse(saved)).connectedGroups).toEqual(topology.connectedGroups)
+    expect(() => generateAzNetBicep(topology)).toThrow('cannot be flattened')
+    const projected = projectAzFailures(topology, [{ kind: 'region', id: 'northeurope', name: 'North Europe' }]).active
+    expect(projected.connectedGroups![0].memberVnetIds).toEqual(['a'])
+    expect(JSON.stringify(topology)).toBe(saved)
+    expect(() => validateTopology({ ...vwanExample, connectedGroups: topology.connectedGroups })).toThrow('standalone VWAN cannot preserve')
+  })
+
+  it('rebinds renamed group provenance without rerouting or stale trace details', () => {
+    const topology = mesh(), before = azRoutingInput(topology)
+    const cached = simulateAzNet(before.routing)
+    const flow = traceAzNetFlow(before.routing, cached, endpoint('a'), '10.2.1.4')
+    topology.connectedGroups![0].name = 'Renamed mesh'
+    const after = azRoutingInput(topology)
+    expect(after.revision).toBe(before.revision)
+    expect(azDisplayResult(cached, after.names)).toEqual(simulateAzNet(topology))
+    expect(azDisplayResult(flow, after.names)).toEqual(traceAzNetFlow(topology, simulateAzNet(topology), endpoint('a'), '10.2.1.4'))
+  })
+})
 
 function fixture(scoped = false): AzNetTopology {
   const topology = createEmptyAzNetTopology()

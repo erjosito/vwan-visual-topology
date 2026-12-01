@@ -3,6 +3,7 @@ import type { SampleGalleryEntry } from './sample-catalog'
 export const AZURE_NET_SAMPLE_OPTIONS: readonly Pick<SampleGalleryEntry, 'id' | 'title' | 'category' | 'fullHybridOnly'>[] = [
   { id: 'azure-vnet-indirect-firewall', title: 'Virtual WAN indirect spoke through Azure Firewall', category: 'flagship', fullHybridOnly: true },
   { id: 'subnet-peering', title: 'Selected subnet peering', category: 'validation' },
+  { id: 'connected-vnet-groups', title: 'Regional and global connected VNet groups', category: 'flagship' },
   { id: 'hub-spoke-firewall-udr', title: 'Hub-and-Spoke + AzFW + GatewaySubnet UDR', category: 'flagship' },
   { id: 'ars-sdwan-nva-coexistence', title: 'Azure Route Server + SD-WAN BGP NVA + ER/VPN B2B', category: 'flagship' },
   { id: 'dual-hub-vnra-global-peering', title: 'Dual-Region Managed VNRA + Chained Global Peering UDRs', category: 'flagship' },
@@ -27,6 +28,7 @@ const aliases: Record<string, readonly string[]> = {
   'three-hub-all-features-asymmetric': ['three-hub-showcase', 'vwan-asymmetric'],
   'azure-vnet-indirect-firewall': [],
   'subnet-peering': [],
+  'connected-vnet-groups': [],
   'hub-spoke-firewall-udr': ['hub-spoke-firewall', 'azfw-hub-spoke'],
   'ars-sdwan-nva-coexistence': ['ars-sdwan', 'route-server-sdwan'],
   'dual-hub-vnra-global-peering': ['dual-hub-vnra', 'global-peering-udr'],

@@ -231,6 +231,13 @@ export interface AzVnetPeering {
   bToA: AzPeeringDirectionFlags
 }
 
+export interface AzConnectedGroup {
+  id: string
+  name: string
+  scope?: 'regional' | 'global'
+  memberVnetIds: string[]
+}
+
 export function remoteGatewayPeerings(peerings: AzVnetPeering[], vnetId: string, excludePeeringId?: string): AzVnetPeering[] {
   return peerings.filter((peering) => peering.id !== excludePeeringId &&
     ((peering.vnetAId === vnetId && peering.aToB.useRemoteGateways) ||
@@ -396,6 +403,7 @@ export interface AzNetTopology {
   subtitle?: string
   vnets: AzVNet[]
   vnetPeerings: AzVnetPeering[]
+  connectedGroups?: AzConnectedGroup[]
   udrTables: AzUdrTable[]
   vwanHubs: AzVwanHub[]
   wans?: VirtualWan[]

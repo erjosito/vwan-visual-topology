@@ -3050,6 +3050,16 @@ describe('AzNetSim VNet Engine & Diagnostics', () => {
     expect(validateAzNetTopology(labeledTopo).some((e) => e.includes('120 characters'))).toBe(true)
   })
 
+  it('applies Metro-specific ER Local regions without falling back to individual city sites', () => {
+    for (const region of ['southcentralindia', 'India South Central']) {
+      expect(evaluateErSkuRegionalCompatibility('Local', 'Hyderabad Metro', region).allowed).toBe(true)
+    }
+    expect(evaluateErSkuRegionalCompatibility('Local', 'Hyderabad Metro', 'centralindia').allowed).toBe(false)
+    expect(evaluateErSkuRegionalCompatibility('Standard', 'Hyderabad Metro', 'eastus').allowed).toBe(false)
+    expect(evaluateErSkuRegionalCompatibility('Local', 'Dammam Metro', 'Saudi Arabia East').allowed).toBe(false)
+    expect(evaluateErSkuRegionalCompatibility('Local', 'Hong Kong Metro', 'eastasia').peeringEntry?.name).toBe('Hong Kong Metro')
+  })
+
   it('validates #43-#49: ER peering locations catalog, ER SKU regional restrictions, ER Global Reach, peering/gateway transit diagnostics, and empty default topology', () => {
     // #43: Internal catalog of 149 ExpressRoute peering locations & providers
     expect(ER_PEERING_LOCATIONS_CATALOG.length).toBeGreaterThanOrEqual(140)

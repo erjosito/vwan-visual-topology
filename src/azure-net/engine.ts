@@ -21,6 +21,7 @@ import { udrAssociationError, udrAssociationFindings } from './udr-regions'
 import { assessVpnEr, selectedAdvertisements, type VpnErAssessment } from './vpn-er'
 import { assessVpnTunnel, vpnConnectionEligible, vpnTunnelKey, type VpnTunnelAssessment } from './vpn-sessions'
 import { lookupCpeRoutes, type CpeRouteLookup } from './cpe-routing'
+import { connectedGroupEdgeId, connectedGroupsBetween, connectedGroupRoutesBetween, connectedGroupErrors, connectedGroupRegionUnknown, connectedGroupPartialOverlap } from './connected-groups'
 import type {
   AzAppliance,
   AzArsPreference,
@@ -49,6 +50,7 @@ export type AzRouteSource = 'System' | 'VirtualNetworkGateway' | 'RouteServer' |
 export type AzEffectiveNextHopType =
   | 'VnetLocal'
   | 'VNetPeering'
+  | 'ConnectedGroup'
   | 'VirtualNetworkGateway'
   | 'VirtualAppliance'
   | 'InterfaceEndpoint'
@@ -71,6 +73,7 @@ export interface AzEffectiveRoute {
   weight?: number
   /** Original Azure-side ER connection, distinct from the gateway next hop. */
   connectionId?: string
+  connectedGroupIds?: string[]
 }
 
 export interface AzBgpRibEntry {
@@ -198,6 +201,7 @@ export interface AzTraceHop {
     | 'origin'
     | 'subnet-lookup'
     | 'peering-cross'
+    | 'connected-group-cross'
     | 'inspect-firewall'
     | 'inspect-nva'
     | 'vnra-transit'
@@ -280,7 +284,8 @@ export function findApplianceByIp(topology: AzNetTopology, ip?: string, fromVnet
     .filter((appliance) => appliance.privateIp === ip).map((appliance) => ({ vnet, appliance })))
   const local = candidates.filter(({ vnet }) => vnet.id === fromVnetId)
   if (local.length) return local.length === 1 ? local[0] : undefined
-  const reachable = fromVnetId ? candidates.filter(({ vnet }) => getActivePeeringBetween(topology, fromVnetId, vnet.id)) : candidates
+  const reachable = fromVnetId ? candidates.filter(({ vnet }) => getActivePeeringBetween(topology, fromVnetId, vnet.id) ||
+    connectedGroupsBetween(topology, fromVnetId, vnet.id).length) : candidates
   return reachable.length === 1 ? reachable[0] : undefined
 }
 
@@ -478,6 +483,8 @@ export function simulateAzNet(topology: AzNetTopology): AzSimulationResult {
 
 function simulateAzNetSettled(topology: AzNetTopology): AzSimulationResult {
   validateVpnNat(topology)
+  const groupErrors = connectedGroupErrors(topology)
+  if (groupErrors.length) throw new Error(groupErrors.join(' '))
   let result = simulateAzNetPass(topology)
   const gatewayExchange = topology.vnets.some((vnet) => vnet.routeServer?.enabled && vnet.routeServer.branchToBranchTraffic &&
     vnet.gateways.some((gateway) => gateway.kind === 'Vpn' && gatewayArsExchange(gateway)) &&
@@ -524,6 +531,31 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
       : [])
   const regionLimitations = udrAssociationFindings(topology).map((finding) => finding.summary)
   const warnings: string[] = [...peeringLimitations, ...gatewayLimitations, ...regionLimitations]
+  const groupRouteLimitation = (vnet: AzVNet, message: string, code: string) => {
+    if (warnings.includes(message)) return
+    warnings.push(message)
+    routingLimitations.push(routingLimitation(message, {
+      code, owner: { kind: 'vnet', id: vnet.id }, scope: { kind: 'component', vnetId: vnet.id },
+      operations: ['route'], completeness: 'not-assessed', evidenceReferences: [['subnetTables']],
+    }))
+  }
+  const groupMemberIds = new Set((topology.connectedGroups ?? []).flatMap((group) => group.memberVnetIds))
+  const groupMembers = groupMemberIds.size ? topology.vnets.filter((vnet) => groupMemberIds.has(vnet.id)) : []
+  for (const vnet of groupMembers) {
+    const peers = groupMembers.filter((other) => connectedGroupsBetween(topology, vnet.id, other.id).length)
+    if (groupMembers.some((other) => connectedGroupRegionUnknown(topology, vnet.id, other.id))) {
+      groupRouteLimitation(vnet, `ConnectedGroup regional eligibility for "${vnet.name}" needs explicit known member regions; route absence does not establish isolation.`, 'CONNECTED_GROUP_REGION_UNKNOWN')
+    }
+    if (peers.some((other) => getActivePeeringBetween(topology, vnet.id, other.id))) {
+      groupRouteLimitation(vnet, `ConnectedGroup and explicit peering priority for "${vnet.name}" is not assessed.`, 'CONNECTED_GROUP_PEERING_PRIORITY')
+    }
+    if (peers.some((other) => connectedGroupPartialOverlap(topology, vnet.id, other.id))) {
+      groupRouteLimitation(vnet, `ConnectedGroup partially overlapping address-space withdrawal for "${vnet.name}" is not assessed; no prefix subdivision is inferred.`, 'CONNECTED_GROUP_PARTIAL_OVERLAP')
+    }
+    if (peers.some((other) => other.subnets.some((subnet) => subnet.privateEndpoints?.length))) {
+      groupRouteLimitation(vnet, `ConnectedGroup Private Endpoint route visibility for "${vnet.name}" is not assessed; no peering-only /32 routes are inferred.`, 'CONNECTED_GROUP_PRIVATE_ENDPOINT')
+    }
+  }
   if (topology.vnets.some((vnet) => vnet.bgpCommunities)) {
     warnings.push(vnetCommunityHelp)
     for (const vnet of topology.vnets.filter(vnet => vnet.bgpCommunities)) routingLimitations.push(routingLimitation(vnetCommunityHelp, {
@@ -1490,6 +1522,12 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
         vwanHubTables,
         prefixRanges,
       )
+      if (connectedGroupBgpConflicts(subnetTables[subnet.id].routes).length) {
+        groupRouteLimitation(vnet, `ConnectedGroup versus more-specific BGP precedence for "${vnet.name}" is not assessed.`, 'CONNECTED_GROUP_BGP_PRIORITY')
+      }
+      if (connectedGroupRouteConflict(subnetTables[subnet.id].routes)) {
+        groupRouteLimitation(vnet, `Overlapping ConnectedGroup destinations across groups at "${vnet.name}" are not assessed.`, 'CONNECTED_GROUP_CROSS_GROUP_OVERLAP')
+      }
     }
   }
 
@@ -1592,6 +1630,18 @@ function compileSingleSubnetEffectiveRoutes(
   }
 
   addPeRoutesFromVnet(vnet)
+
+  const groupPeerIds = new Set((topology.connectedGroups ?? []).filter((group) => group.memberVnetIds.includes(vnet.id)).flatMap((group) => group.memberVnetIds))
+  for (const other of groupPeerIds.size ? topology.vnets.filter((other) => groupPeerIds.has(other.id)) : []) {
+    for (const { prefix, groups } of connectedGroupRoutesBetween(topology, vnet.id, other.id)) candidates.push({
+      id: `sys:connected-group:${JSON.stringify([subnet.id, other.id, prefix])}`,
+      prefix, source: 'System', nextHopType: 'ConnectedGroup',
+      nextHopResourceId: other.id, nextHopName: other.name,
+      connectedGroupIds: groups.map((group) => group.id),
+      originLabel: `System: ConnectedGroup (${groups.map((group) => group.name).join(', ')})`,
+      asPath: [], active: true,
+    })
+  }
 
   for (const otherVnet of topology.vnets) {
     if (otherVnet.id === vnet.id) continue
@@ -1820,7 +1870,7 @@ function compileSingleSubnetEffectiveRoutes(
     return 3 // System
   }
   const protectedRoutes = candidates.filter((route) => route.source === 'System' &&
-    (route.nextHopType === 'VnetLocal' || route.nextHopType === 'VNetPeering'))
+    (route.nextHopType === 'VnetLocal' || route.nextHopType === 'VNetPeering' || route.nextHopType === 'ConnectedGroup'))
     .map((route) => ({ route, range: rangeFor(route.prefix) }))
   for (const [prefix, entries] of byPrefix) {
     const range = rangeFor(prefix)
@@ -1846,6 +1896,8 @@ function compileSingleSubnetEffectiveRoutes(
     // Keep eligible ER circuits distinct even when they share one gateway next hop.
     const winners = shortest[0]?.source === 'RouteServer' && shortest[0].nextHopType === 'VirtualAppliance'
       ? shortest.filter((r) => r.source === 'RouteServer' && r.nextHopType === 'VirtualAppliance')
+      : shortest[0]?.nextHopType === 'ConnectedGroup'
+        ? shortest.filter((route) => route.nextHopType === 'ConnectedGroup')
       : shortest[0]?.connectionId
         ? shortest.filter((r) => r.connectionId && r.nextHopResourceId === shortest[0].nextHopResourceId)
         : shortest.slice(0, 1)
@@ -2115,12 +2167,36 @@ export function traceAzNetFlow(...args: Parameters<typeof traceAzNetFlowCore>): 
   return trace
 }
 
+function connectedGroupBgpConflicts(routes: AzEffectiveRoute[]): AzEffectiveRoute[] {
+  const groups = routes.filter((route) => route.nextHopType === 'ConnectedGroup')
+  return routes.filter((route) => (route.source === 'RouteServer' || route.source === 'VirtualNetworkGateway') &&
+    !route.suppressedReason?.startsWith('Suppressed by disableBgpRoutePropagation') && groups.some((group) => {
+      const local = cidr(group.prefix), remote = cidr(route.prefix)
+      return local && remote && remote.length > local.length && contains(group.prefix, remote.network)
+    }))
+}
+
+function connectedGroupRouteConflict(routes: AzEffectiveRoute[], address?: number): boolean {
+  const groups = routes.filter((route) => route.active && route.nextHopType === 'ConnectedGroup')
+  if (address !== undefined) return new Set(groups.filter((route) => contains(route.prefix, address)).map((route) => route.nextHopResourceId)).size > 1
+  const ranges = groups.flatMap((route) => {
+    const range = cidr(route.prefix)
+    return range ? [{ start: range.network, end: range.network + 2 ** (32 - range.length) - 1, owner: route.nextHopResourceId }] : []
+  }).sort((a, b) => a.start - b.start)
+  let furthest: typeof ranges[number] | undefined
+  for (const range of ranges) {
+    if (furthest && range.start <= furthest.end && range.owner !== furthest.owner) return true
+    if (!furthest || range.end > furthest.end) furthest = range
+  }
+  return false
+}
+
 function traceAzNetFlowCore(
   topology: AzNetTopology,
   simulation: AzSimulationResult,
   source: AzEndpointRef,
   destinationIp: string,
-  options?: { sourceAddress?: string; sourceApplianceId?: string; applicationProxyId?: string
+  options?: { sourceAddress?: string; sourceApplianceId?: string; applicationProxyId?: string; destinationEndpoint?: AzEndpointRef
     vpnTranslation?: (connectionId: string, direction: 'ingress' | 'egress', destinationAddress: string) =>
       { destinationAddress: string; detail: string; blocked?: string } },
 ): AzFlowTrace {
@@ -2428,6 +2504,38 @@ function traceAzNetFlowCore(
         }
       }
 
+      const intended = options?.destinationEndpoint ?? targetInfo.endpoint
+      if (intended?.kind === 'subnet' && connectedGroupRegionUnknown(topology, vnet.id, intended.vnetId)) {
+        const reason = 'ConnectedGroup regional eligibility needs explicit known member regions; missing metadata cannot establish connectivity or isolation.'
+        pushHop({ nodeKind: 'subnet', nodeId: subnet.id, vnetId: vnet.id, nodeName: vnet.name,
+          subnetId: subnet.id, action: 'dropped', detail: reason })
+        return { source, destinationIp, destinationLabel: targetInfo.label, status: 'not-assessed',
+          hops, traversedApplianceIds, traversedEdgeIds, traversedVnetIds, summaryReason: reason }
+      }
+      if (intended?.kind === 'subnet' && intended.vnetId !== vnet.id &&
+        connectedGroupsBetween(topology, vnet.id, intended.vnetId).length) {
+        const remote = topology.vnets.find((entry) => entry.id === intended.vnetId)
+        const available = connectedGroupRoutesBetween(topology, vnet.id, intended.vnetId).some((route) => contains(route.prefix, ipNum))
+        const selected = simulation.subnetTables[subnet.id] && lookupSubnetEffectiveRoute(simulation.subnetTables[subnet.id], destinationIp)
+        if (remote?.subnets.some((entry) => entry.privateEndpoints?.some((endpoint) => endpoint.ipAddress === destinationIp)) &&
+          !(selected?.source === 'User' && selected.nextHopType === 'None')) {
+          const reason = 'Private Endpoint access with ConnectedGroup membership is not assessed; an explicit peering /32 does not qualify mesh coexistence.'
+          pushHop({ nodeKind: 'subnet', nodeId: subnet.id, vnetId: vnet.id, nodeName: vnet.name,
+            subnetId: subnet.id, action: 'dropped', detail: reason })
+          return { source, destinationIp, destinationLabel: targetInfo.label, status: 'not-assessed',
+            hops, traversedApplianceIds, traversedEdgeIds, traversedVnetIds, summaryReason: reason }
+        }
+        if (remote?.prefixes.some((prefix) => contains(prefix, ipNum)) && !available && selected?.source !== 'User') {
+          const partial = connectedGroupPartialOverlap(topology, vnet.id, intended.vnetId, ipNum)
+          const reason = partial ? 'ConnectedGroup partially overlapping address-space withdrawal is not assessed; no prefix subdivision or delivery is inferred.'
+            : 'ConnectedGroup withdraws overlapping address spaces from the mesh; no first-match VNet owner or direct delivery is inferred.'
+          pushHop({ nodeKind: 'subnet', nodeId: subnet.id, vnetId: vnet.id, nodeName: vnet.name,
+            subnetId: subnet.id, action: 'dropped', detail: reason })
+          return { source, destinationIp, destinationLabel: targetInfo.label, status: partial ? 'not-assessed' : 'dropped-blackhole',
+            hops, traversedApplianceIds, traversedEdgeIds, traversedVnetIds, summaryReason: reason }
+        }
+      }
+
       // Check if destination IP is right here in this subnet (or Private Endpoint in this subnet)
       const localPe = (subnet.privateEndpoints ?? []).find((pe) => pe.ipAddress === destinationIp)
       if (localPe) {
@@ -2634,6 +2742,50 @@ function traceAzNetFlowCore(
         continue
       }
 
+      if (matched.nextHopType === 'ConnectedGroup') {
+        const crossGroupOverlap = connectedGroupRouteConflict(simulation.subnetTables[subnet.id].routes, ipNum)
+        if (crossGroupOverlap || connectedGroupBgpConflicts(simulation.subnetTables[subnet.id].routes).some((route) => contains(route.prefix, ipNum))) {
+          const reason = crossGroupOverlap
+            ? 'Overlapping ConnectedGroup destinations across groups are not assessed; disjoint hosted subnets do not disambiguate address-space routes.'
+            : 'ConnectedGroup versus more-specific BGP precedence is not assessed; no definite direct-mesh or gateway path is inferred.'
+          pushHop({ nodeKind: 'subnet', nodeId: subnet.id, vnetId: vnet.id, nodeName: vnet.name,
+            subnetId: subnet.id, action: 'dropped', detail: reason })
+          return { source, destinationIp, destinationLabel: targetInfo.label, status: 'not-assessed',
+            hops, traversedApplianceIds, traversedEdgeIds, traversedVnetIds, summaryReason: reason }
+        }
+        const owners = topology.vnets.flatMap((other) => connectedGroupRoutesBetween(topology, vnet.id, other.id).some((route) => contains(route.prefix, ipNum))
+          ? other.subnets.filter((entry) => contains(entry.prefix, ipNum)).map((entry) => ({ vnet: other, subnet: entry })) : [])
+        const reason = owners.length > 1
+          ? 'ConnectedGroup drops traffic to overlapping remote subnets; no first-match VNet owner is selected.'
+          : !owners.length ? 'ConnectedGroup destination is not hosted in an eligible member subnet.'
+            : stepCursor.fromExternalVnet || stepCursor.viaVnra
+              ? 'ConnectedGroup appliance/gateway transit is not assessed; membership does not grant transitive bridging.'
+              : owners[0].subnet.privateEndpoints?.some((entry) => entry.ipAddress === destinationIp)
+                ? 'Private Endpoint access over ConnectedGroup is not assessed; peering-only /32 forwarding is not reused.'
+                : getActivePeeringBetween(topology, vnet.id, owners[0].vnet.id)
+                  ? 'ConnectedGroup and explicit peering coexistence for this same VNet pair is not assessed.'
+                  : undefined
+        if (reason) {
+          pushHop({ nodeKind: 'subnet', nodeId: subnet.id, nodeName: vnet.name, vnetId: vnet.id,
+            subnetId: subnet.id, action: 'dropped', matchedRoute: matched, detail: reason })
+          return { source, destinationIp, destinationLabel: targetInfo.label,
+            status: owners.length > 1 ? 'dropped-blackhole' : !owners.length ? 'dropped-no-route' : 'not-assessed',
+            hops, traversedApplianceIds, traversedEdgeIds, traversedVnetIds, summaryReason: reason }
+        }
+        const owner = owners[0]
+        const groups = connectedGroupRoutesBetween(topology, vnet.id, owner.vnet.id)
+          .filter((route) => contains(route.prefix, ipNum)).flatMap((route) => route.groups)
+          .filter((group, index, entries) => entries.findIndex((other) => other.id === group.id) === index)
+        pushHop({ nodeKind: 'subnet', nodeId: subnet.id, nodeName: vnet.name, vnetId: vnet.id,
+          subnetId: subnet.id, action: 'connected-group-cross',
+          matchedRoute: { ...matched, nextHopResourceId: owner.vnet.id, nextHopName: owner.vnet.name,
+            connectedGroupIds: groups.map((group) => group.id) },
+          edgeId: connectedGroupEdgeId(vnet.id, owner.vnet.id),
+          detail: `Direct ConnectedGroup traversal from ${vnet.name} to ${owner.vnet.name}; groups: ${groups.map((group) => group.name).join(', ')}.` })
+        cursor = { kind: 'subnet', vnetId: owner.vnet.id, subnetId: owner.subnet.id, fromExternalVnet: true, viaVnra: false }
+        continue
+      }
+
       if (matched.nextHopType === 'VNetPeering') {
         const peerVnet = topology.vnets.find((v) => v.id === matched.nextHopResourceId)
         if (!peerVnet) {
@@ -2740,6 +2892,12 @@ function traceAzNetFlowCore(
 
         // If appliance is in another VNet, it MUST be directly peered (1-hop rule) and pass peering gates
         if (found.vnet.id !== vnet.id) {
+          if (!getActivePeeringBetween(topology, vnet.id, found.vnet.id) &&
+            connectedGroupsBetween(topology, vnet.id, found.vnet.id).length) {
+            const reason = 'VirtualAppliance next-hop resolution across ConnectedGroup is not assessed; no peering or appliance transit is synthesized.'
+            return { source, destinationIp, destinationLabel: targetInfo.label, status: 'not-assessed',
+              hops, traversedApplianceIds, traversedEdgeIds, traversedVnetIds, summaryReason: reason }
+          }
           const involvesVnra = stepCursor.viaVnra || found.appliance.kind === 'vnra'
           const check = validatePeeringTransition(vnet, found.vnet, originVnetId !== vnet.id, involvesVnra)
           if (!check.ok) {
@@ -3266,6 +3424,13 @@ function traceAzNetFlowCore(
           }
         : undefined
       const nextRoute = filteredAppTable ? lookupSubnetEffectiveRoute(filteredAppTable, destinationIp) : undefined
+      if (nextRoute?.nextHopType === 'ConnectedGroup') {
+        const reason = 'Appliance forwarding over ConnectedGroup is not assessed; group membership alone does not qualify transit.'
+        pushHop({ nodeKind: 'appliance', nodeId: app.id, vnetId: vnet.id, nodeName: app.name,
+          subnetId: app.subnetId, action: 'dropped', matchedRoute: nextRoute, detail: reason })
+        return { source, destinationIp, destinationLabel: targetInfo.label, status: 'not-assessed',
+          hops, traversedApplianceIds, traversedEdgeIds, traversedVnetIds, summaryReason: reason }
+      }
       if (nextRoute?.nextHopType === 'VirtualAppliance') {
         const unsupportedHa = unsupportedNvaHaHop(vnet, app, nextRoute.nextHopIp)
         if (unsupportedHa) return unsupportedHa
@@ -4013,8 +4178,8 @@ export function traceAzNetPair(
   destination: AzEndpointRef,
   destinationIp: string,
 ): AzPairFlowAnalysis {
-  const forward = traceAzNetFlow(topology, simulation, source, destinationIp, { sourceAddress: sourceIp })
-  const reverse = traceAzNetFlow(topology, simulation, destination, sourceIp, { sourceAddress: destinationIp })
+  const forward = traceAzNetFlow(topology, simulation, source, destinationIp, { sourceAddress: sourceIp, destinationEndpoint: destination })
+  const reverse = traceAzNetFlow(topology, simulation, destination, sourceIp, { sourceAddress: destinationIp, destinationEndpoint: source })
 
   const statefulIds = new Set<string>()
   const applianceNames = new Map<string, string>()

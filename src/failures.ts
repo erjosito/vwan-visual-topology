@@ -134,6 +134,9 @@ export function projectAzFailures(baseline: AzNetTopology, faults: FailureDomain
   active.sites = active.sites.filter(alive)
   active.erLocations = active.erLocations.filter(alive)
   active.vnetPeerings = active.vnetPeerings.filter(alive)
+  active.connectedGroups?.forEach((group) => {
+    group.memberVnetIds = group.memberVnetIds.filter((id) => !affected[id])
+  })
   active.erLinks = active.erLinks.filter(alive)
   if (active.erGlobalReachLinks !== undefined) active.erGlobalReachLinks = active.erGlobalReachLinks.filter(alive)
   active.vpnConnections = active.vpnConnections.filter(alive)
