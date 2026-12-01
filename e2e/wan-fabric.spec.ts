@@ -42,7 +42,7 @@ for (const profile of [
   const canvas = page.getByTestId('aznet-diagram-svg')
   await expect(canvas).toBeVisible()
   await page.waitForLoadState('networkidle')
-  expect(requests.some((url) => /ConnectedGroup(Editor|Scene)|connected-group-(actions|links)|PathMotion|AzureNetHoverEditor|RouteMapPreview/.test(url))).toBe(false)
+  expect(requests.some((url) => /ConnectedGroup(Editor|Scene)|connected-group-(actions|links)|PathMotion|AzureNet(?:HoverEditor|PolicyScene)|RouteMapPreview/.test(url))).toBe(false)
   await canvas.click({ position: { x: 500, y: 330 }, button: 'right' })
   await page.getByRole('menuitem', { name: text('Add connected group here', 'ここに接続グループを追加'), exact: true }).click()
   const editor = page.getByTestId('aznet-connected-group-config')
