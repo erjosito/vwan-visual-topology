@@ -1,9 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { parseAzNetTopology } from './admission'
 import { simulateAzNet, traceAzNetFlow } from './engine'
 import { azHubTableCoverage, azInterHubId, azInterHubLinks } from './hub-routing'
 import { createEmptyAzNetTopology, type AzNetTopology } from './model'
-import { assignAzHubWan, azWanBranchTransit, createAzWan, deleteAzWan, normalizeAzWans } from './wan-fabric'
+import { applyAzWanAction, assignAzHubWan, azWanBranchTransit, createAzWan, deleteAzWan, normalizeAzWans } from './wan-fabric'
 
 function fixture(scoped = false): AzNetTopology {
   const topology = createEmptyAzNetTopology()
@@ -21,6 +21,35 @@ function fixture(scoped = false): AzNetTopology {
 }
 
 describe('Full Hybrid Virtual WAN fabrics', () => {
+  it('defers ownership materialization until moving the fabric, not its member hubs', () => {
+    const topology = fixture()
+    const commit = (mutate: (draft: AzNetTopology) => void) => { mutate(topology); return true }
+    const onCreated = vi.fn(), onChoose = vi.fn()
+    applyAzWanAction({ kind: 'move-node', nodeKind: 'vwan-hub', nodeId: 'a', x: 30, y: 40 },
+      topology, commit, onCreated, onChoose)
+    expect(topology.vwanHubs[0]).toMatchObject({ x: 30, y: 40 })
+    expect(topology.wans).toBeUndefined()
+    applyAzWanAction({ kind: 'move-node', nodeKind: 'wan', nodeId: 'default-wan', x: 80, y: 90 },
+      topology, commit, onCreated, onChoose)
+    expect(topology.layout?.positions.layered?.['default-wan']).toEqual({ x: 80, y: 90 })
+    expect(topology.vwanHubs[0]).toMatchObject({ x: 30, y: 40, wanId: 'default-wan' })
+    expect(onCreated).not.toHaveBeenCalled()
+    expect(onChoose).not.toHaveBeenCalled()
+  })
+
+  it('requests membership before committing a multi-WAN hub and respects rejected commits', () => {
+    const topology = fixture(true)
+    const commit = vi.fn(() => false), onCreated = vi.fn(), onChoose = vi.fn()
+    const snapshot = JSON.stringify(topology)
+    applyAzWanAction({ kind: 'add-hub', x: 25, y: 35 }, topology, commit, onCreated, onChoose)
+    expect(onChoose).toHaveBeenCalledWith({ x: 25, y: 35 })
+    expect(commit).not.toHaveBeenCalled()
+    expect(JSON.stringify(topology)).toBe(snapshot)
+    applyAzWanAction({ kind: 'add-hub', wanId: 'wan-a' }, topology, commit, onCreated, onChoose)
+    expect(commit).toHaveBeenCalledOnce()
+    expect(onCreated).not.toHaveBeenCalled()
+  })
+
   it('preserves implicit legacy mesh and routes directly between hubs', () => {
     const topology = fixture()
     const snapshot = JSON.stringify(topology)

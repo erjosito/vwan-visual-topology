@@ -13,7 +13,7 @@ import { createEmptyAzNetTopology, type AzVnetPeering } from '../src/azure-net/m
 import { loadLanguage, translate } from '../src/messages'
 import '../src/packet-messages-ja'
 import '../src/network-detail-messages-ja'
-import { archivedScenarioStorageState, openLearning, learningAdvancedOptions, advanceLearningTask, completeLearningTasks, createLessonPeering, learningAnchor, learningOptions, learningSidebar, loadLearningNetwork } from './learning-helpers'
+import { archivedScenarioStorageState, openLearning, openLearningMenu, learningAdvancedOptions, advanceLearningTask, completeLearningTasks, createLessonPeering, learningAnchor, learningOptions, learningSidebar, loadLearningNetwork } from './learning-helpers'
 import { openWorkspaceActions, togglePresentation } from './document-action-helpers'
 
 test.use({ storageState: archivedScenarioStorageState() })
@@ -715,6 +715,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
       for (const entry of ['learning-status', 'learning-open']) {
         await openWorkspaceActions(page)
         const trigger = page.getByTestId(entry)
+        if (entry === 'learning-open') await openLearningMenu(page)
         await trigger.focus()
         await expect(trigger).toBeFocused()
         await page.keyboard.press('Enter')
@@ -734,7 +735,9 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
         await primary.focus()
         await page.keyboard.press('Escape')
         await expect(details).toHaveCount(0)
-        await expect(trigger).toBeFocused()
+        const returnTarget = preview && entry === 'learning-open'
+          ? trigger.locator('xpath=ancestor::details[1]').locator(':scope > summary') : trigger
+        await expect(returnTarget).toBeFocused()
       }
       expect(learningRequests).toEqual([])
       await page.getByTestId('learning-status').click()
@@ -756,7 +759,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
         revision: 0, scope: 1, engineVersion: 'historical', completedAt: '2026-11-20T12:00:00.000Z',
       } })
       await page.reload()
-      await openWorkspaceActions(page)
+      await openLearningMenu(page)
       await page.getByTestId('learning-open').click()
       await expect(primary).toHaveText(statusLabels.continueLearning[language])
       await primary.click()
@@ -769,6 +772,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
       await expect(learningSidebar(page).getByTestId('learning-task')).toHaveAttribute('data-task-id', tasks[1].task.id)
       for (const entry of ['learning-open', 'learning-status']) {
         await openWorkspaceActions(page)
+        if (entry === 'learning-open') await openLearningMenu(page)
         await page.getByTestId(entry).click()
         await expect(primary).toHaveText(statusLabels.continueLearning[language])
         await primary.click()

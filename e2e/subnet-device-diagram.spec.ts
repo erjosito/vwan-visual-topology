@@ -3,6 +3,25 @@ import AxeBuilder from '@axe-core/playwright'
 import { graphicalDetailTopology } from '../tests/fixtures/network-detail'
 import { openWorkspaceActions } from './document-action-helpers'
 
+async function openDetail(page: Page, preview = true, japanese = false) {
+  await openWorkspaceActions(page)
+  const tools = page.getByRole('button', { name: japanese ? 'ツール' : 'Tools', exact: true })
+  if (preview) {
+    if (await tools.getAttribute('aria-expanded') !== 'true') await tools.click()
+    await page.locator('.workspace-tools-panel').getByRole('searchbox').fill(japanese ? 'VNet の詳細' : 'VNet detail')
+  }
+  const detail = page.getByRole('button', { name: japanese ? 'VNet の詳細' : 'VNet detail', exact: true })
+  await detail.click()
+  return preview && page.viewportSize()!.width <= 900 ? tools : detail
+}
+
+async function runHistory(page: Page, label: 'Undo' | 'Redo') {
+  await openWorkspaceActions(page)
+  const edit = page.locator('.presentation-group').filter({ has: page.locator('summary').filter({ hasText: /^Edit$/ }) })
+  await edit.locator(':scope > summary').click()
+  await edit.getByRole('button', { name: label, exact: true }).click()
+}
+
 async function openDiagram(page: Page, mode: string, extraNics = 0, topology = graphicalDetailTopology(mode, extraNics), preview = true) {
   const key = mode === 'vwan' ? 'vwan-visual-topology:v1' : 'aznet-visual-topology:v1'
   await page.addInitScript(({ topology, key, mode, preview }) => {
@@ -15,9 +34,7 @@ async function openDiagram(page: Page, mode: string, extraNics = 0, topology = g
   await page.goto(`/?mode=${mode}`)
   const node = page.locator(mode === 'vwan' ? '.spoke-node[data-node-id="detail-network"]' : '[data-testid="aznet-vnet-detail-network"]')
   await node.click()
-  await openWorkspaceActions(page)
-  const opener = page.getByRole('button', { name: 'VNet detail', exact: true })
-  await opener.click()
+  const opener = await openDetail(page, preview)
   const dialog = page.getByTestId('network-detail-dialog')
   const read = () => page.evaluate((key) => { const saved = JSON.parse(localStorage.getItem(key)!); return saved.topology ?? saved }, key)
   return { dialog, opener, read }
@@ -46,16 +63,16 @@ test('preview shared references reveal the original subnet across subnet pages a
 })
 
 test('preview native context actions edit the original appliance, release modal and undo', async ({ page }) => {
-  const { dialog, opener, read } = await openDiagram(page, 'full')
+  const { dialog, read } = await openDiagram(page, 'full')
   const before = await read()
   await dialog.getByRole('button', { name: 'NVA: Original NVA', exact: true }).focus()
   await page.keyboard.press('ContextMenu')
   await dialog.getByRole('menuitem', { name: 'Disable NIC IP Forwarding', exact: true }).click()
   await expect(dialog).toHaveCount(0)
   await expect.poll(async () => (await read()).vnets[0].appliances[0].enableIpForwarding).toBe(false)
-  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await runHistory(page, 'Undo')
   expect(await read()).toEqual(before)
-  await opener.click()
+  await openDetail(page)
   await dialog.getByRole('button', { name: 'NVA: Original NVA', exact: true }).click({ button: 'right' })
   await dialog.getByRole('menuitem', { name: 'Inspect Appliance Subnet Effective Routes', exact: true }).click()
   await expect(dialog).toHaveCount(0)
@@ -89,8 +106,7 @@ test('preview Japanese narrow detail retains translated graph relationships', as
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/?mode=hub-spoke')
   await page.getByTestId('aznet-vnet-detail-network').click()
-  await openWorkspaceActions(page)
-  await page.getByRole('button', { name: 'VNet の詳細', exact: true }).click()
+  await openDetail(page, true, true)
   const dialog = page.getByTestId('network-detail-dialog')
   await expect(dialog.getByRole('region', { name: '共有される元のエンティティ', exact: true })).toBeVisible()
   await expect(dialog.locator('.detail-subnet-content > summary').first()).toHaveText('接続されたデバイスとポリシー')
@@ -243,10 +259,10 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
     await info.attach('subnet-device-diagram', { body: await dialog.screenshot({ path: info.outputPath('diagram.png') }), contentType: 'image/png' })
     await page.keyboard.press('Escape')
     await expect(opener).toBeFocused()
-    await page.getByRole('button', { name: /^(↶ )?Undo$/ }).click()
+    await runHistory(page, 'Undo')
     expect(await read()).toEqual(before)
-    await page.getByRole('button', { name: /^(↷ )?Redo$/ }).click()
-    await opener.click()
+    await runHistory(page, 'Redo')
+    await openDetail(page)
     await expect(dialog.getByTestId('selected-workload-form').getByLabel('Workload name', { exact: true })).toHaveValue('Edited original')
     const expected = structuredClone(before)
     expected.inventory.workloads[0].name = 'Edited original'
@@ -282,7 +298,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
     expect(await read()).toEqual(before)
     await page.keyboard.press('Escape')
     await expect(opener).toBeFocused()
-    await opener.click()
+    await openDetail(page)
     await expect(first.getByTestId('detail-device')).toHaveCount(12)
     await expect(first.getByRole('button', { name: 'Previous attachments', exact: true })).toBeDisabled()
   })

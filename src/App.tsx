@@ -3,6 +3,7 @@ import { vwanWarningToken } from './warning-triage'
 import { canAcknowledgeWarning, setWarningAcknowledgement } from './warning-acknowledgements'
 import { LearningTools } from './learning/LearningTools'
 import { WorkspaceAccountStatus, WorkspaceMenu } from './WorkspaceSession'
+import { SelectionEditActions, WorkspaceCommandBar } from './WorkspaceCommandBar'
 import { PresentationGroup, PresentationToggle } from './WorkspacePresentation'
 import { previewVnetActions } from './context-actions'
 import { confirmConfigurationSwitch } from './configuration-selection'
@@ -755,10 +756,14 @@ function App() {
           <h1>Azure Network Simulator</h1>
         </div>
         <WorkspaceMenu />
-        <button type="button" data-testid="workspace-azure-button" onClick={() => setPanel('azure')}>{t('Azure')}</button>
+        {!workspaceSession?.presentationPreview && <button type="button" data-testid="workspace-azure-button" onClick={() => setPanel('azure')}>{t('Azure')}</button>}
       </div>
       <div className="actions unified-topbar-controls">
-        <WorkspaceTools openRequest={toolsOpenRequest} creationActions={[
+        <WorkspaceCommandBar tools={<WorkspaceTools openRequest={toolsOpenRequest} resourceActions={workspaceSession?.presentationPreview ? [
+          { label: t('ER Locations'), testId: 'vwan-topbar-er-locations-btn', run: () => setErLocationModal({ open: true, hasOpened: true }) },
+          ...(selection?.kind === 'spoke' ? [{ label: t('VNet detail'), run: () => setDetailOwner(selection.id) }] : []),
+          ...(selection?.kind === 'hub' ? [{ label: t('Firewall SNAT'), run: () => setSnatHubId(selection.id) }] : []),
+        ] : []} creationActions={[
           { label: t('+ Hub'), run: () => setEditorRequest({ kind: 'hub', ...(selection?.kind === 'wan' ? { wanId: selection.id } : {}) }) },
           { label: t('+ VWAN'), disabled: nativeWans(topology).length >= 2, run: () => setEditorRequest({ kind: 'wan' }) },
           { label: t('+ VNet'), run: () => setEditorRequest({ kind: 'spoke' }) },
@@ -771,26 +776,36 @@ function App() {
           getObjects: () => vwanWorkspaceObjects(topology),
           selected: selection ? vwanWorkspaceIdentity(selection) : undefined,
           onSelect: selectObject,
-        }} />
+        }} />}
+        learn={<>
         <LearningTools document={{ mode: 'vwan', topology }} />
-        {selection?.kind === 'spoke' && <button type="button" onClick={() => setDetailOwner(selection.id)}>{t('VNet detail')}</button>}
-        {selection?.kind === 'hub' && <button type="button" onClick={() => setSnatHubId(selection.id)}>{t('Firewall SNAT')}</button>}
-        <PresentationGroup label={t('Explore')}>
+          {!workspaceSession?.presentationPreview && <>
+            {selection?.kind === 'spoke' && <button type="button" onClick={() => setDetailOwner(selection.id)}>{t('VNet detail')}</button>}
+            {selection?.kind === 'hub' && <button type="button" onClick={() => setSnatHubId(selection.id)}>{t('Firewall SNAT')}</button>}
+            <button type="button" data-testid="vwan-topbar-er-locations-btn" onClick={() => setErLocationModal({ open: true, hasOpened: true })}>{t('ER Locations')}</button>
+          </>}
           <span className="local-badge">{t("Local-first · no Azure credentials")}</span>
-          <button onClick={() => setErLocationModal({ open: true, hasOpened: true })} data-testid="vwan-topbar-er-locations-btn">{t("ER Locations")}</button>
           <button onClick={() => setPanel('samples')}>{t("Sample topologies")}</button>
           {!workspaceSession?.presentationPreview && <button onClick={() => window.open(language === 'ja' ? '/docs/index.html?lang=ja' : '/docs/index.html', '_blank', 'noopener,noreferrer')}>{t("Docs")}</button>}
-        </PresentationGroup>
-        {workspaceSession?.presentationPreview && <PresentationGroup label={t('Checks')} title={t('Routing checks')}>
+        </>}
+        checks={workspaceSession?.presentationPreview && <PresentationGroup label={t('Checks')} title={t('Routing checks')}>
           <button disabled={currentCheck?.status === 'running'} onClick={checkRouting}
             title={t('Check connectivity across the modeled landscape')}>{t('Check routing')}</button>
           <button onClick={openDiagnostics} title={t('Inspect findings and assess declared connectivity requirements')}>{t('Advanced checks')}</button>
         </PresentationGroup>}
-        <PresentationGroup label={t('File')}>
+        file={<>
           <DocumentActions />
-          <button onClick={() => setPanel('azure')}>{t("Azure files")}</button>
+          <button data-testid={workspaceSession?.presentationPreview ? 'workspace-azure-button' : undefined} onClick={() => setPanel('azure')}>{t("Azure files")}</button>
+        </>}
+        edit={<>
+          {workspaceSession?.presentationPreview && <>
+            <button disabled={!canUndo} onClick={undo}>{t('Undo')}</button>
+            <button disabled={!canRedo} onClick={redo}>{t('Redo')}</button>
+          </>}
+          <SelectionEditActions actions={selection ? getContextActions(selection, undefined, true) : []} onRun={() => setContextMenu(undefined)} />
           <button onClick={() => setClearRequested(true)}>{t("Clear topology")}</button>
-        </PresentationGroup>
+        </>}
+        />
         {!workspaceSession?.presentationPreview && <PresentationToggle />}
         <input data-desktop-import ref={importer} hidden type="file" accept=".json,application/json" aria-label={t("Import topology file")} onChange={(e) => { void importTopology(e.target.files?.[0]); e.target.value = '' }} /></div>
       <WorkspaceAccountStatus />

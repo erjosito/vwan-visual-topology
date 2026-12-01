@@ -1,4 +1,4 @@
-import { downloadTopologyCopy } from './document-action-helpers'
+import { downloadTopologyCopy, openWorkspaceActions } from './document-action-helpers'
 import { expect, test } from '@playwright/test'
 import { replaceActiveSavedTopology } from './workspace-storage-helpers'
 import type { ElectronApplication } from '@playwright/test'
@@ -326,6 +326,10 @@ test('offline Electron keeps unavailable contracts honest through UI and desktop
     await application.context().setOffline(true)
     await page.goto('app://simulator/?mode=full')
     await page.getByTestId('aznet-vnet-original-network').click()
+    await openWorkspaceActions(page)
+    const tools = page.getByRole('button', { name: 'ツール', exact: true })
+    if (await tools.getAttribute('aria-expanded') !== 'true') await tools.click()
+    await page.locator('.workspace-tools-panel').getByRole('searchbox').fill('VNet の詳細')
     await page.getByRole('button', { name: 'VNet の詳細', exact: true }).click()
     const panel = page.getByTestId('application-flow-panel')
     await panel.getByRole('button', { name: translate('ja', 'Inspect application contract'), exact: true }).click()

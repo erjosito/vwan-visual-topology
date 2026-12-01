@@ -32,9 +32,13 @@ export function WanMembershipEditor({ topology, hub, commit }: { topology: AzNet
   </section>
 }
 
-export function WanFabricEditor({ topology, wanId, commit, onAddHub, onDelete }: {
+export function WanFabricEditor(props: {
   topology: AzNetTopology; wanId: string; commit: Commit; onAddHub: () => void; onDelete: () => void
+} | {
+  topology: AzNetTopology; onChoose: (id: string) => void; onClose: () => void
 }) {
+  if ('onChoose' in props) return <WanHubChooser {...props} />
+  const { topology, wanId, commit, onAddHub, onDelete } = props
   const wan = resolvedWans(topology.wans, topology.vwanHubs).find((entry) => entry.id === wanId)
   if (!wan) return null
   const hubs = topology.vwanHubs.filter((hub) => resolvedWanId(hub) === wanId)

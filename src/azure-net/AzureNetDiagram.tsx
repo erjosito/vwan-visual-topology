@@ -23,7 +23,7 @@ import { subnetAddressError, vnetAddressError } from './addressing'
 import type { AzFlowTrace, AzSimulationResult } from './engine'
 import type { AzNetTopology, AzPeeringDirectionFlags, AzUdrTable, AzVNet } from './model'
 import { peeringFlagUnavailableReason } from './model'
-import { resolvedWanId, resolvedWans } from '../wan-scopes'
+import { resolvedWans } from '../wan-scopes'
 
 const zoomLimits = { minZoom: 0.65, maxZoom: 1.6, zoomStep: 0.15 }
 const WanFabricScene = lazy(() => import('./WanFabricScene').then((module) => ({ default: module.WanFabricScene })))
@@ -976,20 +976,9 @@ export function AzureNetDiagram({
           )
         })}
 
-        {azInterHubLinks(topology).map((link) => {
-          const curve = connectionCurves.get(link.id)?.curve
-          if (!curve) return null
-          const forward = forwardEdges.has(link.id), reverse = reverseEdges.has(link.id)
-          const revealed = selected?.kind === 'wan'
-            ? topology.vwanHubs.some((hub) => resolvedWanId(hub) === selected.wanId && link.from === `vwan-hub:${hub.id}`)
-            : selected?.kind === 'vwan-hub' && [link.from, link.to].includes(`vwan-hub:${selected.hubId}`)
-          if (!forward && !reverse && !revealed) return null
-          return <path key={link.id} {...focusAttributes(link.id)} data-testid="aznet-inter-hub-edge" className="aznet-edge-path" d={curve.d}
-            fill="none" stroke={forward ? 'var(--forward)' : reverse ? 'var(--return)' : 'var(--link)'}
-            strokeWidth={forward || reverse ? 4 : 2} strokeDasharray={forward ? undefined : '7 4'}>
-            <title>{t('Virtual WAN inter-hub transit')}</title>
-          </path>
-        })}
+        {topology.vwanHubs.length > 1 && <Suspense fallback={null}><WanFabricScene topology={topology}
+          curves={connectionCurves} selected={selected} forwardEdges={forwardEdges} reverseEdges={reverseEdges}
+          dimmedConnections={dimmedConnections} /></Suspense>}
         {/* 2. VNet-to-vWAN Hub Attachments */}
         {topology.vnets.map((vnet) => {
           const att = vnet.vwanHubAttachment
@@ -1788,12 +1777,9 @@ export function AzureNetDiagram({
         })}
 
         {!!Object.keys(positions.wans).length && <Suspense fallback={null}><WanFabricScene topology={topology}
-          wans={positions.wans} hubs={positions.vwanHubs} selectedWanId={selected?.kind === 'wan' ? selected.wanId : undefined}
-          readOnly={readOnly} onSelect={(wanId) => onSelect({ kind: 'wan', wanId })}
-          onKeyDown={(event, wanId) => openKeyboardContext(event, { kind: 'wan', wanId })}
-          onStartDrag={(event, wanId, box) => setDragState({ mode: 'node', nodeKind: 'wan', nodeId: wanId,
-            startMouseX: event.clientX, startMouseY: event.clientY, origX: box.x, origY: box.y })}
-          onMenu={(event, wanId) => onContextMenu?.({ kind: 'entity', entity: { kind: 'wan', wanId }, x: event.clientX, y: event.clientY })}
+          wans={positions.wans} hubs={positions.vwanHubs} selected={selected}
+          readOnly={readOnly} onSelect={onSelect} onKeyDown={openKeyboardContext}
+          onStartDrag={setDragState} onMenu={onContextMenu}
         /></Suspense>}
         {/* 7. Virtual WAN Hubs (Hybrid Mode) */}
         {topology.vwanHubs.map((hub) => {

@@ -72,6 +72,9 @@
 .simulator-shell[data-ui-preview] .presentation-group-content :is(button, select) { min-height: 44px; }
 .simulator-shell[data-ui-preview] .workspace-history-action { min-width: 44px; }
 .simulator-shell[data-ui-preview] .workspace-history-label { display: none; }
+@media (min-width: 1251px) {
+  .simulator-shell[data-ui-preview] :is(.aznet-topbar-controls, .unified-topbar-controls) > .presentation-group:first-child > .presentation-group-content { left: 0; right: auto; }
+}
 .simulator-shell.canvas-maximized :is(header.aznet-topbar, header.unified-topbar) { display: none; }
 .workspace-account-status { grid-column: 3; grid-row: 1; min-width: 0; display: flex; flex-wrap: nowrap; justify-content: flex-end; align-items: center; gap: 4px; }
 .workspace-account-status :is(.learning-status-trigger, .account-status-trigger, .account-status-unavailable) { justify-content: flex-start; text-align: left; min-height: 44px; max-width: 100%; box-sizing: border-box; }

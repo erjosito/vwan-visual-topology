@@ -1,7 +1,55 @@
 import { implicitWanId, resolvedWanId, resolvedWans } from '../wan-scopes'
 import type { AzNetTopology } from './model'
 import { t } from '../i18n'
+import type { AzSelectedEntity } from './AzureNetDiagram'
 export { azWanBranchTransit } from './wan-ownership'
+
+export type AzWanAction =
+  | { kind: 'add-wan' }
+  | { kind: 'delete-wan'; wanId: string }
+  | { kind: 'add-hub'; x?: number; y?: number; wanId?: string }
+  | { kind: 'attach-vnet'; vnetId: string; hubId: string }
+  | { kind: 'move-node'; nodeKind: 'wan' | 'vnet' | 'vwan-hub' | 'er-location' | 'site'; nodeId: string; x: number; y: number }
+
+export function applyAzWanAction(action: AzWanAction, topology: AzNetTopology,
+  commit: (mutate: (draft: AzNetTopology) => void) => boolean,
+  onCreated: (entity: AzSelectedEntity) => void,
+  onChoose: (position: { x?: number; y?: number }) => void) {
+  if (action.kind === 'delete-wan') {
+    commit((draft) => deleteAzWan(draft, action.wanId))
+    return
+  }
+  if (action.kind === 'move-node') {
+    commit((draft) => {
+      if (action.nodeKind === 'wan') {
+        moveAzWan(draft, action.nodeId, action.x, action.y)
+      } else {
+        const nodes = { vnet: draft.vnets, 'vwan-hub': draft.vwanHubs, 'er-location': draft.erLocations, site: draft.sites }
+        const node = nodes[action.nodeKind].find((entry) => entry.id === action.nodeId)
+        if (node) Object.assign(node, { x: action.x, y: action.y })
+      }
+    })
+    return
+  }
+  if (action.kind === 'attach-vnet') {
+    commit((draft) => {
+      const vnet = draft.vnets.find((entry) => entry.id === action.vnetId)
+      if (vnet && !vnet.vwanHubAttachment && draft.vwanHubs.some((hub) => hub.id === action.hubId)) {
+        vnet.vwanHubAttachment = { hubId: action.hubId, enabled: true, propagateDefaultRoute: true }
+      }
+    })
+    return
+  }
+  if (action.kind === 'add-hub' && !action.wanId && resolvedWans(topology.wans, topology.vwanHubs).length > 1) {
+    onChoose({ x: action.x, y: action.y })
+    return
+  }
+  let id = ''
+  const created = commit((draft) => {
+    id = action.kind === 'add-wan' ? createAzWan(draft).id : createAzHub(draft, action.x, action.y, action.wanId)
+  })
+  if (created) onCreated(action.kind === 'add-wan' ? { kind: 'wan', wanId: id } : { kind: 'vwan-hub', hubId: id })
+}
 
 function occupiedAzIds(topology: AzNetTopology): Set<string> {
   const ids = new Set<string>()

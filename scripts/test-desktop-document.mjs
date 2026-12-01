@@ -121,6 +121,7 @@ try {
   expect(await readFile(third, 'utf8')).toBe(content('UI saved after reload'))
   await application.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1) })
   await application.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].setSize(1440, 1000) })
+  await page.locator('.presentation-group').filter({ has: page.getByTestId('workspace-library-open') }).locator(':scope > summary').click()
   await page.getByTestId('workspace-library-open').click()
   await page.getByRole('dialog', { name: 'Workspace', exact: true }).getByRole('button', { name: 'Close all topology tabs', exact: true }).click()
   await page.getByRole('dialog', { name: 'Save changes before closing?', exact: true }).getByRole('button', { name: 'Discard and close', exact: true }).click()
