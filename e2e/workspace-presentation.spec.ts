@@ -3,6 +3,7 @@ import { expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { createEmptyAzNetTopology, sampleHubSpokeFirewallUdr, type AzNetTopology } from '../src/azure-net/model'
 import { vpnGatewayModeTopology } from '../tests/fixtures/vpn-gateway-mode'
+import { azHubFirewallTopology } from '../tests/fixtures/hub-firewall'
 import type { Topology } from '../src/model'
 import { readFileSync } from 'node:fs'
 import { waitForWorkspaceSample } from './workspace-storage-helpers'
@@ -388,6 +389,48 @@ for (const mode of ['vwan', 'full']) for (const language of ['en', 'ja']) {
     expect((await new AxeBuilder({ page }).include('.canvas-selection-actions').analyze()).violations).toEqual([])
     await actions.getByRole('button', { name: text('All actions', 'すべての操作'), exact: true }).click()
     await expect(page.getByRole('complementary', { name: text('Workspace controls', 'ワークスペースの操作'), exact: true })).toBeVisible()
+  })
+}
+
+for (const intent of ['selection', 'other-control', 'search']) {
+  test(`deferred inventory actions preserve ${intent} focus intent`, async ({ page }) => {
+    let release!: () => void
+    const loading = new Promise<void>(resolve => { release = resolve })
+    let requested = false
+    await page.route('**/fabric-context-actions*', async route => {
+      requested = true
+      await loading
+      await route.continue()
+    })
+    await page.setViewportSize({ width: 1024, height: 640 })
+    const topology = azHubFirewallTopology()
+    await page.addInitScript(topology => {
+      localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
+      localStorage.setItem('aznet-ui-preview:v1', 'false')
+      localStorage.setItem('aznet-workspace-tools:v1', 'closed')
+    }, topology)
+    try {
+      await page.goto('/?mode=full')
+      await openWorkspaceActions(page)
+      await page.getByTitle('Workspace controls', { exact: true }).click()
+      const tools = page.getByRole('complementary', { name: 'Workspace controls', exact: true })
+      const search = tools.getByRole('searchbox')
+      const hub = topology.vwanHubs[0]
+      await search.fill(hub.id)
+      await tools.getByRole('button', { name: `Select Virtual WAN hub: ${hub.name}`, exact: true }).click()
+      await expect.poll(() => requested).toBe(true)
+      await expect(search).toBeFocused()
+      const close = tools.getByRole('button', { name: 'Close workspace controls', exact: true })
+      if (intent === 'other-control') await close.focus()
+      if (intent === 'search') await search.fill('not found')
+      release()
+      if (intent === 'search') await search.fill('')
+      const heading = tools.locator('h3[tabindex="-1"]')
+      await expect(heading).toBeVisible()
+      await expect(intent === 'selection' ? heading : intent === 'other-control' ? close : search).toBeFocused()
+    } finally {
+      release()
+    }
   })
 }
 
