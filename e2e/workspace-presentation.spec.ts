@@ -391,6 +391,138 @@ for (const mode of ['vwan', 'full']) for (const language of ['en', 'ja']) {
   })
 }
 
+for (const mode of ['vwan', 'hub-spoke', 'full'] as const) for (const language of ['en', 'ja'] as const) {
+  test(`${mode} ${language}: selection panel moves, stays bounded and can be persistently hidden`, async ({ page }) => {
+    const text = (en: string, ja: string) => language === 'ja' ? ja : en
+    await page.setViewportSize({ width: language === 'ja' ? 390 : 1440, height: 1000 })
+    await page.addInitScript(language => {
+      localStorage.setItem('vwan-visual-topology:language:v1', language)
+      localStorage.setItem('aznet-workspace-tools:v1', 'closed')
+    }, language)
+    const sample = mode === 'vwan' ? 'hub-routing-preferences' : 'hub-spoke-firewall-udr'
+    await page.goto(`/?mode=${mode}&sample=${sample}`)
+    await waitForWorkspaceSample(page, mode === 'vwan' ? 'vwan' : 'azure-net', sample)
+    const nodes = page.getByRole('button', { name: mode === 'vwan' ? /^(Select spoke |スポーク )/ : /^VNet / })
+    await nodes.first().focus()
+    await nodes.first().press('Enter')
+    const key = mode === 'vwan' ? 'vwan-visual-topology:v1' : 'aznet-visual-topology:v1'
+    const original = await page.evaluate(key => localStorage.getItem(key), key)
+    const panel = page.getByRole('navigation', { name: text('Selected object actions', '選択したオブジェクトの操作'), exact: true })
+    const handle = panel.getByRole('button', { name: new RegExp(`^${text('Move selection actions', '選択アクションを移動')}:`) })
+    await expect(panel).toBeVisible()
+    const before = (await panel.boundingBox())!
+    const grip = (await handle.boundingBox())!
+    await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(grip.x + grip.width / 2 + 120, grip.y + grip.height / 2 + 100, { steps: 5 })
+    await page.mouse.up()
+    await expect.poll(async () => (await panel.boundingBox())!.y).toBeGreaterThan(before.y + 60)
+    await handle.focus()
+    await handle.press('Home')
+    await expect.poll(async () => (await panel.boundingBox())!.y).toBe(before.y)
+    await handle.press('ArrowDown')
+    await expect.poll(async () => (await panel.boundingBox())!.y).toBe(before.y + 16)
+    await nodes.nth(1).focus()
+    await nodes.nth(1).press('Enter')
+    await expect.poll(async () => (await panel.boundingBox())!.y).toBe(before.y + 16)
+    const overflow = () => panel.evaluate(element => {
+      if (!(element instanceof HTMLElement) || !element.offsetParent) throw new Error('Selection panel has no positioning container')
+      const bounds = element.getBoundingClientRect()
+      const parent = element.offsetParent.getBoundingClientRect()
+      return Math.max(parent.left - bounds.left, bounds.right - parent.right, parent.top - bounds.top, bounds.bottom - parent.bottom)
+    })
+    const movedGrip = (await handle.boundingBox())!
+    await page.mouse.move(movedGrip.x + movedGrip.width / 2, movedGrip.y + movedGrip.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(movedGrip.x + 2000, movedGrip.y + 2000)
+    await page.mouse.up()
+    await expect.poll(overflow).toBeLessThanOrEqual(1)
+    await panel.getByRole('button', { name: text('Minimize selection actions', '選択アクションを最小化'), exact: true }).click()
+    await panel.getByRole('button', { name: text('Expand selection actions', '選択アクションを展開'), exact: true }).click()
+    await expect.poll(overflow).toBeLessThanOrEqual(1)
+    await page.setViewportSize({ width: 390, height: 600 })
+    await expect.poll(overflow).toBeLessThanOrEqual(1)
+    expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe(original)
+    await panel.getByRole('button', { name: text('Hide selection actions', '選択アクションを非表示'), exact: true }).click()
+    await expect(panel).toHaveCount(0)
+    const svg = page.locator(mode === 'vwan' ? '.diagram-scroll > svg' : 'svg.aznet-diagram-svg')
+    await expect(svg).toBeFocused()
+    await nodes.first().focus()
+    await nodes.first().press('Enter')
+    await expect(panel).toHaveCount(0)
+    await nodes.first().press('Shift+F10')
+    await expect(page.getByRole('menu')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await openWorkspaceActions(page)
+    const view = page.locator('.presentation-group:has([data-language-selector])')
+    await view.locator('summary').click()
+    const visible = view.getByRole('checkbox', { name: text('Show selection actions', '選択アクションを表示'), exact: true })
+    await expect(visible).not.toBeChecked()
+    await visible.check()
+    await page.keyboard.press('Escape')
+    await expect(panel).toBeVisible()
+    await view.locator('summary').click()
+    await visible.uncheck()
+    await page.keyboard.press('Escape')
+    await page.reload()
+    await nodes.first().focus()
+    await nodes.first().press('Enter')
+    await expect(panel).toHaveCount(0)
+    await openWorkspaceActions(page)
+    await view.locator('summary').click()
+    await expect(visible).not.toBeChecked()
+    expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe(original)
+  })
+}
+
+test.describe('touch selection panel', () => {
+  test.use({ hasTouch: true })
+  test('dragging the title moves the panel without editing the selected resource', async ({ page, context }) => {
+    await page.setViewportSize({ width: 390, height: 900 })
+    await page.goto('/?mode=full&sample=hub-spoke-firewall-udr')
+    await waitForWorkspaceSample(page, 'azure-net', 'hub-spoke-firewall-udr')
+    const node = page.getByRole('button', { name: /^VNet / }).first()
+    await node.focus()
+    await node.press('Enter')
+    const original = await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))
+    const panel = page.getByRole('navigation', { name: 'Selected object actions', exact: true })
+    const handle = panel.getByRole('button', { name: /^Move selection actions:/ })
+    const before = (await panel.boundingBox())!, grip = (await handle.boundingBox())!
+    const cdp = await context.newCDPSession(page)
+    const x = grip.x + grip.width / 2, y = grip.y + grip.height / 2
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + 80 }] })
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await cdp.detach()
+    await expect.poll(async () => (await panel.boundingBox())!.y).toBeGreaterThan(before.y + 60)
+    expect(await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(original)
+  })
+})
+
+test('selection actions can be hidden for the session when preference writes are unavailable', async ({ page }) => {
+  await page.addInitScript(() => {
+    const original = Storage.prototype.setItem
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'aznet-selection-actions:v1') throw new DOMException('Unavailable', 'QuotaExceededError')
+      return original.call(this, key, value)
+    }
+  })
+  await page.goto('/?mode=full&sample=hub-spoke-firewall-udr')
+  await waitForWorkspaceSample(page, 'azure-net', 'hub-spoke-firewall-udr')
+  const node = page.getByRole('button', { name: /^VNet / }).first()
+  await node.focus()
+  await node.press('Enter')
+  const panel = page.getByRole('navigation', { name: 'Selected object actions', exact: true })
+  await panel.getByRole('button', { name: 'Hide selection actions', exact: true }).click()
+  await expect(panel).toHaveCount(0)
+  await openWorkspaceActions(page)
+  const view = page.locator('.presentation-group:has([data-language-selector])')
+  await view.locator('summary').click()
+  await view.getByRole('checkbox', { name: 'Show selection actions', exact: true }).check()
+  await page.keyboard.press('Escape')
+  await expect(panel).toBeVisible()
+})
+
 test('selected VNet peering uses the existing target menu and excludes already-connected peers', async ({ page }) => {
   await page.addInitScript(topology => {
     localStorage.setItem('aznet-workspace-tools:v1', 'closed')

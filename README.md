@@ -12,6 +12,8 @@ Windows app downloads and MCP setup are available from **Help** in the web app, 
 
 An empty canvas offers compact **Add a resource**, **Open a design**, and **Load an example** shortcuts over the canvas, without reserving a separate row. Hide them at any time; they disappear when resources are added. Tools, File > Workspace, and Learn > Sample topologies remain available.
 
+The floating selection-actions panel can be dragged by its title, moved with arrow keys, minimized or hidden with **x**. Restore it through **View > Show selection actions**. The visibility setting is remembered locally; right-click and Tools commands remain available.
+
 Selecting a resource in the compact presentation exposes applicable **Configure**, **Inspect routes**, **Trace path**, and connection shortcuts on the canvas. Minimize or expand these shortcuts at any time. These reuse the same commands and disabled states as contextual menus; **All actions** opens the existing searchable Tools drawer. Right-click remains available.
 
 VWAN configuration keeps names, regions, prefixes and hub attachments directly accessible. Optional diagram labels, spoke routing/NVA settings and hub routing intent use collapsible sections in the compact presentation. Configured values start expanded and remain summarized when collapsed; inputs and unsaved drafts stay mounted. VNet community limitations and hub routing warnings remain outside these sections. The legacy presentation keeps all fields expanded.
