@@ -1,5 +1,7 @@
 // Auto-generated from official Microsoft Learn ExpressRoute Locations & Providers documentation:
 // https://learn.microsoft.com/en-us/azure/expressroute/expressroute-locations-providers
+// Additional Metro locations: https://learn.microsoft.com/en-us/azure/expressroute/metro
+// Metro additions list active providers only, excluding providers marked as coming soon.
 
 export type ErCloudEnvironment = 'Commercial' | 'US Government' | 'China'
 export type ErCircuitSku = 'Local' | 'Standard' | 'Premium'
@@ -20,6 +22,20 @@ export interface ErPeeringLocationEntry {
   additionalProviders: string[]
   isMetro: boolean
   metroEdgeSites: [string, string] | null
+}
+
+function metroLocation(
+  city: string, geopoliticalRegion: string, metroEdgeSites: [string, string],
+  zone: string, localAzureRegions: string[], providers: string[],
+): ErPeeringLocationEntry {
+  const name = `${city} Metro`
+  return {
+    id: name.toLowerCase().replaceAll(' ', '-'), name, peeringLocation: name,
+    environment: 'Commercial', geopoliticalRegion,
+    facility: `${metroEdgeSites.join(' + ')} (Metro dual-edge)`, facilityUrl: null,
+    zone, localAzureRegions, erDirectSupported: true, providers,
+    exchangeProviders: [], additionalProviders: [], isMetro: true, metroEdgeSites,
+  }
 }
 
 export const ER_GEOPOLITICAL_AZURE_REGIONS: Record<string, string[]> = {
@@ -74,7 +90,8 @@ export const ER_GEOPOLITICAL_AZURE_REGIONS: Record<string, string[]> = {
   "India": [
     "India West",
     "India Central",
-    "India South"
+    "India South",
+    "India South Central"
   ],
   "Israel": [
     "Israel Central"
@@ -4354,6 +4371,26 @@ export const ER_PEERING_LOCATIONS_CATALOG: ErPeeringLocationEntry[] = [
       "NextDC S1"
     ]
   },
+  metroLocation('Auckland', 'Oceania', ['Vocus VDCAKL01', 'Spark MDR'], '2', ['New Zealand North'], []),
+  metroLocation('Canberra', 'Australia Government', ['CDC', 'CDC'], '1', ['Australia Central'], ['Megaport']),
+  metroLocation('Copenhagen', 'Europe', ['Digital Realty CPH1', 'Global Connect Copenhagen'], '1', ['Denmark East'], ['Megaport']),
+  metroLocation('Dammam', 'Middle East & Africa', ['Center3 DDC352', 'MIS AL ANWAR'], '3', [], ['NourNet']),
+  metroLocation('Doha', 'Qatar', ['Meeza MV2', 'Ooredoo QDC5'], '3', ['Qatar Central'], ['Ooredoo Cloudconnect']),
+  metroLocation('Hong Kong', 'Asia', ['Equinix HK1', 'iAdvantage MEGA-i'], '2', ['East Asia'], ['iAdvantage']),
+  metroLocation('Hyderabad', 'India', ['STTGlobal HYD1', 'Sify'], '3', ['India South Central'], ['Megaport']),
+  metroLocation('Johannesburg', 'South Africa', ['Teraco JT1', 'Africa Data Centres JHB1ADC'], '3', ['South Africa North'], ['Liquid Telecom']),
+  metroLocation('Kuala Lumpur', 'Asia', ['TT Dotcom menara', 'Telekom TM One KVDC'], '2', ['Malaysia West'], []),
+  metroLocation('London', 'Europe', ['Equinix LD5', 'Telehouse South'], '1', ['UK South'], []),
+  metroLocation('Los Angeles', 'North America', ['CoreSite LA1', 'Equinix LA1'], '1', [], []),
+  metroLocation('New York', 'North America', ['Equinix NY5', '165 Halsey Street'], '1', [], ['DE-CIX', 'Equinix', 'Megaport']),
+  metroLocation('Oslo', 'Europe', ['DigiPlex Ulven', 'Bulk Data IX'], '2', ['Norway East'], ['Colt', 'GlobalConnect']),
+  metroLocation('Paris', 'Europe', ['Digital Realty PAR5', 'Equinix PA4'], '1', ['France Central'], ['Colt', 'Digital Realty', 'Megaport', 'Orange']),
+  metroLocation('Phoenix', 'North America', ['EdgeConnex PHX01', 'PhoenixNAP'], '1', ['West US 3'], ['Megaport']),
+  metroLocation('Sao Paulo', 'South America', ['Equinix SP2', 'Tivit TSM'], '3', ['Brazil South'], []),
+  metroLocation('Seoul', 'South Korea', ['KINX Gasan', 'KT SEL33'], '2', ['Korea Central'], ['KT', 'SamsungSDS']),
+  metroLocation('Singapore', 'Asia', ['Global Switch Tai Seng', 'Equinix SG1'], '2', ['Southeast Asia'],
+    ['Colt', 'DE-CIX', 'Equinix', 'IX Reach', 'MegaPOP (Singtel)', 'Megaport', 'Singtel International']),
+  metroLocation('Tokyo', 'Japan', ['Equinix TY4', 'AtTokyo CC1'], '2', ['Japan East'], []),
   {
     "id": "atlanta-us-gov",
     "name": "Atlanta (US Gov)",
@@ -4687,6 +4724,8 @@ const REGION_CANONICAL_ALIASES: Record<string, string> = {
   'indiacentral': 'India Central',
   'southindia': 'India South',
   'indiasouth': 'India South',
+  'southcentralindia': 'India South Central',
+  'indiasouthcentral': 'India South Central',
   'westindia': 'India West',
   'indiawest': 'India West',
   'australiaeast': 'Australia East',
