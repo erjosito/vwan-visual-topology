@@ -103,11 +103,13 @@ export function applyAzSiteRouteMap<T extends RouteMapAdvertisement & { routeMap
   const map = topology.routeMaps?.find((map) => map.id === assignment?.[`${direction}MapId`] && map.siteId === siteId)
   const inputs = routes.map((route) => ({ ...route, localPreference: undefined }))
   if (!site || !azSitePolicyLinks(topology, siteId).some((link) => link.id === connectionId && link.bgp)) return inputs
-  const result = map ? applyRouteMapRules(inputs, map.rules).map((route) => ({
+  // Loop detection validates the received path, not ASNs introduced by local inbound policy.
+  const received = direction === 'inbound' ? inputs.filter((route) => !route.asPath.includes(site.asn)) : inputs
+  const result = map ? applyRouteMapRules(received, map.rules).map((route) => ({
     ...route,
     routeMapTrace: [...new Set([...(route.routeMapTrace ?? []), `Site route map "${map.name}" (${direction} at ${site.name}, ${connectionId})`])],
-  })) : inputs
-  if (direction === 'inbound') return result.filter((route) => !route.asPath.includes(site.asn))
+  })) : received
+  if (direction === 'inbound') return result
   return result.map((route) => ({
     ...route,
     asPath: route.asPath.length && (!route.forwardingRoutes || route.asPath.includes(site.asn))

@@ -82,6 +82,63 @@ async function inspectSite(page: Page, id: string) {
   await page.getByRole('menuitem', { name: 'Inspect Site BGP Route Table', exact: true }).click()
 }
 
+test('site table retains locally prepended VPN alternatives and tied ER rows through withdrawal and restoration', async ({ page }) => {
+  const topology = bgpTopology()
+  const hub = topology.vnets[0]
+  delete hub.routeServer
+  hub.gateways.push({ id: 'er-gw', name: 'ER gateway', kind: 'ExpressRoute', asn: 65515, enabled: true, bgpEnabled: true })
+  hub.summarizedGatewayPrefixes = ['10.0.0.0/8']
+  const second = structuredClone(hub)
+  Object.assign(second, { id: 'second', name: 'Second hub', prefixes: ['10.2.0.0/16'], x: 700, y: 200,
+    subnets: [{ id: 'second-gateway-subnet', name: 'GatewaySubnet', prefix: '10.2.255.0/27' }],
+    gateways: [{ id: 'second-er-gw', name: 'Second ER gateway', kind: 'ExpressRoute', asn: 65515, enabled: true, bgpEnabled: true }] })
+  topology.vnets.push(second)
+  topology.vpnConnections = [topology.vpnConnections[0]]
+  topology.erLinks.push(
+    { id: 'first-er', name: 'First gateway circuit', locationId: 'er', targetKind: 'vnet-gateway', targetId: 'er-gw', enabled: true },
+    { id: 'second-er', name: 'Second gateway circuit', locationId: 'er', targetKind: 'vnet-gateway', targetId: 'second-er-gw', enabled: true },
+  )
+  topology.routeMaps = [{
+    id: 'inbound', name: 'From VPN', siteId: 'a', rules: [{
+      id: 'prepend', prefixes: [], match: 'equals', action: 'prepend', prepend: [65001, 65001, 65001],
+      summaryPrefixes: [], nextStep: 'terminate',
+    }],
+  }]
+  topology.sites[0].routeMapAssignments = [{ connectionId: 'primary', inboundMapId: 'inbound' }]
+  const keyErrors: string[] = []
+  page.on('console', (message) => { if (/same key|unique.*key/i.test(message.text())) keyErrors.push(message.text()) })
+  await load(page, 'full', topology)
+  await inspectSite(page, 'a')
+  const rib = page.getByTestId('aznet-control-rib-card')
+  const rows = rib.locator('tr[data-prefix="10.0.0.0/8"]')
+  await expect(rows).toHaveCount(3)
+  const identities = await rows.evaluateAll((entries) => entries.map((entry) => entry.getAttribute('data-route-id')))
+  expect(new Set(identities).size).toBe(3)
+  await expect(rows.filter({ has: page.locator('[aria-label="Alternative"]') })).toHaveCount(1)
+  await expect(rows.locator('.as-path')).toHaveText(['12076', '12076', '65001 65001 65001 65515'])
+  const alternative = rows.filter({ hasText: 'Primary VPN' })
+  const survivingEr = rows.filter({ has: page.locator('[data-reason-prefix]') })
+    .filter({ hasText: 'erloc:er:vng:first-er:' })
+  await survivingEr.locator('td > details > summary').click()
+  await alternative.locator('td > details > summary').click()
+  await expect(alternative.locator('td > details')).toHaveAttribute('open', '')
+  const toggle = async (label: string) => {
+    await page.getByTestId('aznet-erlink-second-er').focus()
+    await page.keyboard.press('Shift+F10')
+    await page.getByRole('menuitem', { name: label, exact: true }).click()
+  }
+  await toggle('Disable ER connection')
+  await expect(rows).toHaveCount(2)
+  await expect(survivingEr.locator('td > details')).toHaveAttribute('open', '')
+  await expect(alternative.locator('td > details')).toHaveAttribute('open', '')
+  await toggle('Enable ER connection')
+  await expect(rows).toHaveCount(3)
+  expect(await rows.evaluateAll((entries) => entries.map((entry) => entry.getAttribute('data-route-id')))).toEqual(identities)
+  await expect(survivingEr.locator('td > details')).toHaveAttribute('open', '')
+  await expect(alternative.locator('td > details')).toHaveAttribute('open', '')
+  expect(keyErrors).toEqual([])
+})
+
 for (const mode of ['hub-spoke', 'full']) {
   test(`${mode} supports sixteen ARS peers with late-peer policy evidence and persistent membership`, async ({ page }) => {
     const topology = bgpTopology()
