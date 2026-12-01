@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { defaultPeeringFlags, peeringFlagUnavailableReason, type AzVNet } from './model'
+import { defaultPeeringFlags, peeringFlagUnavailableReason, type AzVNet, type AzVnetPeering } from './model'
 
 function vnet(id: string): AzVNet {
   return { id, name: id, role: 'hub-vnet', region: 'swedencentral', prefixes: ['10.0.0.0/16'],
@@ -17,6 +17,22 @@ function withRouteServer(vnet: AzVNet, enabled = true): AzVNet {
 }
 
 describe('peering gateway settings', () => {
+  it.each([true, false])('reserves remote gateway use across directions even when the existing peering enabled=%s', (enabled) => {
+    const spoke = vnet('spoke'), first = withGateway(vnet('first')), second = withRouteServer(vnet('second'))
+    const peerings: AzVnetPeering[] = [{
+      id: 'existing', name: 'Existing', enabled, vnetAId: first.id, vnetBId: spoke.id,
+      aToB: defaultPeeringFlags(first, spoke), bToA: defaultPeeringFlags(spoke, first),
+    }]
+    expect(defaultPeeringFlags(spoke, second, peerings).useRemoteGateways).toBe(false)
+    expect(peeringFlagUnavailableReason(spoke, second, defaultPeeringFlags(second, spoke), 'useRemoteGateways', peerings))
+      .toContain('only one peering')
+    expect(peeringFlagUnavailableReason(spoke, first, peerings[0].aToB, 'useRemoteGateways', peerings, 'existing'))
+      .toBeUndefined()
+    expect(defaultPeeringFlags(first, vnet('another-spoke'), peerings).allowGatewayTransit).toBe(true)
+    peerings[0].bToA.useRemoteGateways = false
+    expect(defaultPeeringFlags(spoke, second, peerings).useRemoteGateways).toBe(true)
+  })
+
   it('does not infer gateway sharing from hub roles', () => {
     const a = vnet('a')
     const b = vnet('b')

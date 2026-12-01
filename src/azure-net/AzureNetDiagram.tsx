@@ -2171,7 +2171,7 @@ export function AzureNetDiagram({
                     ['useRemoteGateways', 'Use Remote GW'],
                   ] as const
                 ).map(([flag, label]) => {
-                  const disabledReason = peeringFlagUnavailableReason(vnetA, vnetB, peering.bToA, flag)
+                  const disabledReason = peeringFlagUnavailableReason(vnetA, vnetB, peering.bToA, flag, topology.vnetPeerings, peering.id)
                   return (
                     <label
                       key={flag}
@@ -2204,7 +2204,7 @@ export function AzureNetDiagram({
                     ['useRemoteGateways', 'Use Remote GW'],
                   ] as const
                 ).map(([flag, label]) => {
-                  const disabledReason = peeringFlagUnavailableReason(vnetB, vnetA, peering.aToB, flag)
+                  const disabledReason = peeringFlagUnavailableReason(vnetB, vnetA, peering.aToB, flag, topology.vnetPeerings, peering.id)
                   return (
                     <label
                       key={flag}

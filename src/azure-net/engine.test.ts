@@ -29,7 +29,7 @@ import {
   evaluateErSkuRegionalCompatibility,
   findErPeeringLocationEntry,
 } from '../er-locations-catalog'
-import { pruneAzSiteRouteMaps } from './route-maps'
+import { applyAzSiteRouteMap, pruneAzSiteRouteMaps } from './route-maps'
 import { pruneAzArsRouteMaps } from './ars-route-maps'
 import type { RouteMapRule } from '../model'
 import { AZNET_MAX_JSON_LENGTH, parseAzNetJson, parseAzNetTopology } from './admission'
@@ -175,6 +175,46 @@ describe('AzNetSim VNet Engine & Diagnostics', () => {
   }
 
   const expectedPair = { scope: 'pair', sourceKey: 'subnet:spoke:work', destinationKey: 'site:site:172.16.0.0/24' } as const
+
+  it('diagnoses imported multiple remote gateway peerings without choosing a provider', () => {
+    const topology = transitTopology()
+    topology.vnets.push({ ...structuredClone(topology.vnets[0]), id: 'second', name: 'Second hub',
+      prefixes: ['10.2.0.0/16'], subnets: [], gateways: [] })
+    topology.vnetPeerings.push({ ...structuredClone(topology.vnetPeerings[0]), id: 'second-peer',
+      name: 'Second peering', vnetAId: 'spoke', vnetBId: 'second', enabled: false,
+      aToB: { ...topology.vnetPeerings[0].bToA }, bToA: { ...topology.vnetPeerings[0].aToB } })
+    const imported = parseAzNetJson(JSON.stringify(topology))
+    expect(validateAzNetTopology(imported).join(' ')).toContain('Only one peering per VNet')
+    const findings = runAzNetDiagnostics(imported, simulateAzNet(imported))
+      .filter((finding) => finding.category === 'multiple-remote-gateway-peerings')
+    expect(findings).toHaveLength(1)
+    expect(findings[0]).toMatchObject({ severity: 'error', vnetId: 'spoke' })
+    expect(findings[0].summary).toContain('Second peering')
+    expect(imported.vnetPeerings.map((peering) => [peering.aToB.useRemoteGateways, peering.bToA.useRemoteGateways]))
+      .toEqual([[false, true], [true, false]])
+  })
+
+  it('keeps stable unique receiving ER identities through tie, withdrawal and restored tie', () => {
+    const topology = transitTopology()
+    topology.vnets[0].summarizedGatewayPrefixes = ['10.0.0.0/8']
+    const second = structuredClone(topology.vnets[0])
+    Object.assign(second, { id: 'second', name: 'Second hub', prefixes: ['10.2.0.0/16'],
+      subnets: [{ id: 'second-gateway', name: 'GatewaySubnet', prefix: '10.2.255.0/27' }] })
+    second.gateways[0].id = 'second-gw'
+    topology.vnets.push(second)
+    topology.erLinks.push({ ...topology.erLinks[0], id: 'second-er', targetId: 'second-gw' })
+    const received = () => simulateAzNet(topology).siteRibs.site.filter((route) => route.prefix === '10.0.0.0/8')
+    const tied = received()
+    expect(tied).toHaveLength(2)
+    expect(new Set(tied.map((route) => route.id)).size).toBe(2)
+    expect(tied.every((route) => route.preferred && route.connectionId === 'er-site')).toBe(true)
+    topology.erLinks[2].enabled = false
+    const single = received()
+    expect(single).toHaveLength(1)
+    expect(tied.map((route) => route.id)).toContain(single[0].id)
+    topology.erLinks[2].enabled = true
+    expect(received().map((route) => route.id)).toEqual(tied.map((route) => route.id))
+  })
 
   it.each([
     ['ExpressRoute', true, false], ['ExpressRoute', false, false],
@@ -1200,7 +1240,7 @@ describe('AzNetSim VNet Engine & Diagnostics', () => {
     expect(result.siteRibs.site.some((route) => route.prefix === '10.0.0.0/16')).toBe(true)
   })
 
-  it('uses shared ordered continue/prepend rules before VPN path selection and rejects inbound AS loops', () => {
+  it('uses shared ordered continue/prepend rules before VPN path selection and retains locally added own-AS prepends', () => {
     const topology = transitTopology('Vpn')
     topology.vpnConnections.push({ ...topology.vpnConnections[0], id: 'backup', name: 'Backup' })
     sitePolicy(topology, 'vpn', 'outboundMapId', [
@@ -1225,7 +1265,30 @@ describe('AzNetSim VNet Engine & Diagnostics', () => {
     topology.vpnConnections.pop()
     sitePolicy(topology, 'vpn', 'inboundMapId', [{ action: 'prepend', prepend: [65001] }])
     result = simulateAzNet(topology)
-    expect(result.siteRibs.site.some((route) => route.originProtocol === 'VPN')).toBe(false)
+    expect(result.siteRibs.site.find((route) => route.prefix === '10.1.0.0/16')?.asPath).toEqual([65001, 65515])
+  })
+
+  it.each(['permit', 'summarize'] as const)('rejects received own-AS loops before inbound %s policy can transform them', (action) => {
+    const topology = transitTopology('Vpn')
+    sitePolicy(topology, 'vpn', 'inboundMapId', [{ action, summaryPrefixes: ['10.0.0.0/8'] }])
+    const loop = { prefix: '10.1.0.0/16', asPath: [65515, 65001] }
+    expect(applyAzSiteRouteMap(topology, 'site', 'vpn', 'inbound', [loop])).toEqual([])
+    topology.sites[0].routeMapAssignments = []
+    expect(applyAzSiteRouteMap(topology, 'site', 'vpn', 'inbound', [loop])).toEqual([])
+  })
+
+  it('retains a locally prepended VPN alternative alongside the preferred ER advertisement', () => {
+    const topology = transitTopology()
+    topology.vnets[0].gateways.push({ id: 'vpn-gw', name: 'VPN', kind: 'Vpn', asn: 65515, enabled: true, bgpEnabled: true })
+    topology.vpnConnections.push({ id: 'vpn', name: 'VPN', siteId: 'site', targetKind: 'vnet-gateway',
+      targetId: 'vpn-gw', bgpEnabled: true, enabled: true })
+    sitePolicy(topology, 'vpn', 'inboundMapId', [{ action: 'prepend', prepend: [65001, 65001, 65001] }])
+    const routes = simulateAzNet(topology).siteRibs.site.filter((route) => route.prefix === '10.1.0.0/16')
+    expect(routes).toHaveLength(2)
+    expect(routes.find((route) => route.connectionId === 'vpn')).toMatchObject({
+      preferred: false, asPath: [65001, 65001, 65001, 65515],
+    })
+    expect(routes.find((route) => route.connectionId === 'er-site')).toMatchObject({ preferred: true, asPath: [12076] })
   })
 
   it('summarizes site advertisements without changing local routes and leaves static VPN routes unfiltered', () => {

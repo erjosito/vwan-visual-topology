@@ -90,6 +90,28 @@ Hybrid weight/prepend support. MED, physical-session ECMP distribution and
 convergence timing are not assessed. See the scoped
 [dual-ER lab findings](../verification/dual-er-private-peering.md).
 
+### Classic gateway transit and site candidates
+
+A VNet can enable **Use Remote Gateways** on only one configured peering.
+Creating another peering does not enable a second remote provider; turn off
+the original selection before changing providers. Disabled simulator peerings
+still reserve their configured selection. Existing or imported documents with
+multiple selections retain their flags and receive an explicit error
+diagnostic, rather than silently selecting a provider. A hub can still enable
+**Allow Gateway Transit** for multiple spokes.
+
+Site BGP tables include preferred and alternative received candidates, not
+only the selected route. Received AS paths containing the site's own ASN are
+rejected before inbound policy. An inbound map may locally prepend that ASN
+without losing the candidate. A map attached to VPN does not modify ER rows.
+Azure-origin ER private-AS normalization remains separate from site inbound
+policy and customer-to-Azure private-peering advertisements.
+
+Tied upstream ER advertisements retain distinct, stable source identities at
+the receiving site, including after withdrawal and restoration. Only candidates
+selected for export by the ER location reach the site; this does not model
+ADD-PATH or separate physical MSEE sessions.
+
 ### Managed relationships
 
 Managed resources now have a default **Managed peer relationships** table,
