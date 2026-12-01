@@ -140,6 +140,122 @@ describe('dual ExpressRoute private peering', () => {
   })
 })
 
+describe('classic cross-hub ExpressRoute forwarding', () => {
+  const source = { kind: 'subnet', vnetId: 'vnet-spoke-a', subnetId: 'sub-spoke-a-work' } as const
+  const destination = { kind: 'subnet', vnetId: 'vnet-spoke-b', subnetId: 'sub-spoke-b-work' } as const
+  function crossHubTopology(firewallPrefix?: 'exact' | 'summary'): AzNetTopology {
+    const topology = JSON.parse(readFileSync(resolve('samples', 'azure-net', 'uc9-expressroute-hairpin-two-vnets.json'), 'utf8')) as AzNetTopology
+    topology.name = 'Synthetic classic cross-hub ER forwarding regression'
+    topology.sites = []
+    topology.erLinks = topology.erLinks.filter((link) => link.targetKind !== 'site')
+    const flags = { allowVirtualNetworkAccess: true, allowForwardedTraffic: true, allowGatewayTransit: false, useRemoteGateways: false }
+    topology.vnetPeerings.push({
+      id: 'peer-hubs', name: 'Global hub peering', vnetAId: 'vnet-hub-a', vnetBId: 'vnet-hub-b',
+      enabled: true, aToB: { ...flags }, bToA: { ...flags },
+    })
+    for (const [side, local, remote] of [['a', 100, 201], ['b', 200, 101]] as const) {
+      const hub = topology.vnets.find((vnet) => vnet.id === `vnet-hub-${side}`)!
+      const spoke = topology.vnets.find((vnet) => vnet.id === `vnet-spoke-${side}`)!
+      hub.subnets.push({ id: `fw-sub-${side}`, name: 'AzureFirewallSubnet', prefix: `10.${local}.2.0/26` })
+      hub.appliances.push({
+        id: `fw-${side}`, name: `Firewall ${side}`, kind: 'azure-firewall', subnetId: `fw-sub-${side}`,
+        privateIp: `10.${local}.2.4`, enableIpForwarding: true, inspectsTraffic: true, advertisedPrefixes: [], staticRoutes: [],
+      })
+      spoke.subnets[0].routeTableId = `spoke-rt-${side}`
+      hub.subnets[0].routeTableId = `gateway-rt-${side}`
+      topology.udrTables.push({
+        id: `spoke-rt-${side}`, name: `Spoke ${side} outbound`, disableBgpRoutePropagation: true,
+        routes: [{ id: `spoke-udr-${side}`, name: 'Remote spoke via local firewall', prefix: `10.${remote}.0.0/16`,
+          nextHopType: 'VirtualAppliance', nextHopIp: `10.${local}.2.4`, enabled: true }],
+      }, {
+        id: `gateway-rt-${side}`, name: `Gateway ${side} inspection`, disableBgpRoutePropagation: false,
+        routes: [{ id: `gateway-udr-${side}`, name: 'Local spoke via local firewall', prefix: spoke.prefixes[0],
+          nextHopType: 'VirtualAppliance', nextHopIp: `10.${local}.2.4`, enabled: true }],
+      })
+      if (firewallPrefix) {
+        hub.subnets.find((subnet) => subnet.id === `fw-sub-${side}`)!.routeTableId = `fw-rt-${side}`
+        topology.udrTables.push({
+          id: `fw-rt-${side}`, name: `Firewall ${side} outbound`, disableBgpRoutePropagation: false,
+          routes: [{ id: `fw-udr-${side}`, name: 'Remote spoke via remote firewall',
+            prefix: firewallPrefix === 'exact' ? `10.${remote}.0.0/16` : '10.0.0.0/8',
+            nextHopType: 'VirtualAppliance', nextHopIp: side === 'a' ? '10.200.2.4' : '10.100.2.4', enabled: true }],
+        })
+      }
+    }
+    expect(validateAzNetTopology(topology)).toEqual([])
+    return topology
+  }
+  function trace(topology: AzNetTopology) {
+    const simulation = simulateAzNet(topology)
+    return { simulation, pair: traceAzNetPair(topology, simulation, source, '10.101.1.4', destination, '10.201.1.4') }
+  }
+
+  it.each([undefined, 'summary'] as const)('uses the MSEE in both directions with %s firewall UDRs', (prefix) => {
+    const { simulation, pair } = trace(crossHubTopology(prefix))
+    for (const [side, remote, flow, appliances] of [
+      ['a', '10.201.1.4', pair.forward, ['fw-a', 'fw-b']],
+      ['b', '10.101.1.4', pair.reverse, ['fw-b', 'fw-a']],
+    ] as const) {
+      expect(lookupSubnetEffectiveRoute(simulation.subnetTables[`fw-sub-${side}`], remote)).toMatchObject({
+        prefix: side === 'a' ? '10.201.0.0/16' : '10.101.0.0/16', nextHopType: 'VirtualNetworkGateway',
+      })
+      expect(flow.status).toBe('delivered')
+      expect(flow.traversedApplianceIds).toEqual(appliances)
+      expect(flow.hops.filter((hop) => hop.nodeKind === 'vnet-gateway').map((hop) => hop.nodeId))
+        .toEqual(side === 'a' ? ['ergw-hub-a', 'ergw-hub-b'] : ['ergw-hub-b', 'ergw-hub-a'])
+      expect(flow.hops.some((hop) => hop.nodeKind === 'er-location')).toBe(true)
+      expect(flow.traversedEdgeIds).not.toContain('peer-hubs')
+    }
+  })
+
+  it('uses the UDR-selected remote firewall, not the first appliance in its hub', () => {
+    const topology = crossHubTopology('exact')
+    for (const hub of topology.vnets.filter((vnet) => vnet.appliances.length)) {
+      hub.appliances.unshift({ ...hub.appliances[0], id: `unused-${hub.id}`, name: 'Unselected appliance',
+        kind: 'nva-vm', privateIp: hub.id === 'vnet-hub-a' ? '10.100.2.5' : '10.200.2.5' })
+    }
+    const { pair } = trace(topology)
+    for (const flow of [pair.forward, pair.reverse]) {
+      expect(flow.status).toBe('delivered')
+      expect(flow.traversedEdgeIds).toContain('peer-hubs')
+      expect(flow.hops.some((hop) => hop.nodeKind === 'er-location')).toBe(false)
+    }
+    expect(pair.forward.traversedApplianceIds).toEqual(['fw-a', 'fw-b'])
+    expect(pair.reverse.traversedApplianceIds).toEqual(['fw-b', 'fw-a'])
+  })
+
+  it('does not invent cross-hub transit when no remote-spoke route is learned', () => {
+    const topology = crossHubTopology()
+    topology.erLinks = []
+    const { pair } = trace(topology)
+    for (const flow of [pair.forward, pair.reverse]) {
+      expect(flow.status).toBe('dropped-no-route')
+      expect(flow.traversedEdgeIds).not.toContain('peer-hubs')
+      expect(flow.traversedApplianceIds).toHaveLength(1)
+    }
+  })
+
+  it('selects the return route independently when only one firewall has a peering UDR', () => {
+    const topology = crossHubTopology('exact')
+    topology.udrTables.find((table) => table.id === 'fw-rt-b')!.routes = []
+    const { pair } = trace(topology)
+    expect(pair.forward.status).toBe('delivered')
+    expect(pair.forward.traversedEdgeIds).toContain('peer-hubs')
+    expect(pair.forward.hops.some((hop) => hop.nodeKind === 'er-location')).toBe(false)
+    expect(pair.reverse.status).toBe('delivered')
+    expect(pair.reverse.traversedEdgeIds).not.toContain('peer-hubs')
+    expect(pair.reverse.hops.some((hop) => hop.nodeKind === 'er-location')).toBe(true)
+  })
+
+  it.each(['allowVirtualNetworkAccess', 'allowForwardedTraffic'] as const)('enforces %s on an explicitly routed hub crossing', (flag) => {
+    const topology = crossHubTopology('exact')
+    topology.vnetPeerings.find((peering) => peering.id === 'peer-hubs')!.bToA[flag] = false
+    const { pair } = trace(topology)
+    expect(pair.forward.status).not.toBe('delivered')
+    expect(pair.forward.traversedApplianceIds).toEqual(['fw-a'])
+  })
+})
+
 describe('AzNetSim VNet Engine & Diagnostics', () => {
   function transitTopology(transport: 'ExpressRoute' | 'Vpn' = 'ExpressRoute'): AzNetTopology {
     const topology = createEmptyAzNetTopology()

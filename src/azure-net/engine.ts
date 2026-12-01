@@ -3149,62 +3149,6 @@ function traceAzNetFlowCore(
           }
           continue
         }
-
-        // Check if there is a chained Hub-to-Hub peering with a next-hop appliance in the remote hub!
-        let chainedAcrossHubs = false
-        for (const candidateHub of topology.vnets) {
-          if (candidateHub.id === vnet.id) continue
-          const hubPeering = getActivePeeringBetween(topology, vnet.id, candidateHub.id)
-          const remoteSpokePeering = getActivePeeringBetween(topology, candidateHub.id, targetInfo.vnet.id)
-          if (hubPeering && remoteSpokePeering && candidateHub.appliances.length > 0) {
-            const remoteApp = candidateHub.appliances[0]
-            const check = validatePeeringTransition(
-              vnet,
-              candidateHub,
-              true,
-              app.kind === 'vnra' || remoteApp.kind === 'vnra',
-            )
-            if (!check.ok) {
-              pushHop({
-                nodeKind: 'appliance',
-                nodeId: app.id,
-                vnetId: vnet.id,
-                nodeName: app.name,
-                subnetId: app.subnetId,
-                action: 'dropped',
-                edgeId: check.peeringId,
-                detail: check.reason,
-              })
-              return {
-                source,
-                destinationIp,
-                destinationLabel: targetInfo.label,
-                status: check.status,
-                hops,
-                traversedApplianceIds,
-                traversedEdgeIds,
-                traversedVnetIds,
-                summaryReason: check.reason,
-              }
-            }
-            pushHop({
-              nodeKind: 'appliance',
-              nodeId: app.id,
-              vnetId: vnet.id,
-              nodeName: app.name,
-              subnetId: app.subnetId,
-              action: actionKind,
-              edgeId: check.peering.id,
-              detail: `${app.name} chains transit across global peering "${check.peering.name}" to ${remoteApp.name} (${remoteApp.privateIp})`,
-            })
-            cursor = { kind: 'appliance', vnetId: candidateHub.id, applianceId: remoteApp.id }
-            chainedAcrossHubs = true
-            break
-          }
-        }
-        if (chainedAcrossHubs) {
-          continue
-        }
       }
 
       // Check explicit appliance static routes (e.g., cross-hub NVA next hop)

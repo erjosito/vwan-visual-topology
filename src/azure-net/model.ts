@@ -732,7 +732,7 @@ export const sampleDualHubVnraGlobalPeering: AzNetTopology = {
       prefixes: ['10.10.0.0/22'],
       role: 'hub-vnet',
       subnets: [
-        { id: 'sub-r1-vnra', name: 'VirtualNetworkApplianceSubnet', prefix: '10.10.2.0/24' },
+        { id: 'sub-r1-vnra', name: 'VirtualNetworkApplianceSubnet', prefix: '10.10.2.0/24', routeTableId: 'rt-r1-vnra' },
       ],
       gateways: [],
       appliances: [
@@ -754,7 +754,7 @@ export const sampleDualHubVnraGlobalPeering: AzNetTopology = {
       prefixes: ['10.20.0.0/22'],
       role: 'hub-vnet',
       subnets: [
-        { id: 'sub-r2-vnra', name: 'VirtualNetworkApplianceSubnet', prefix: '10.20.2.0/24' },
+        { id: 'sub-r2-vnra', name: 'VirtualNetworkApplianceSubnet', prefix: '10.20.2.0/24', routeTableId: 'rt-r2-vnra' },
       ],
       gateways: [],
       appliances: [
@@ -859,6 +859,22 @@ export const sampleDualHubVnraGlobalPeering: AzNetTopology = {
       disableBgpRoutePropagation: false,
       routes: [
         { id: 'udr-r2-to-r1', name: 'to-weu-via-vnra-r2', prefix: '10.8.0.0/14', nextHopType: 'VirtualAppliance', nextHopIp: '10.20.2.4', enabled: true },
+      ],
+    },
+    {
+      id: 'rt-r1-vnra',
+      name: 'RT-WEU-VNRA-To-NEU',
+      disableBgpRoutePropagation: false,
+      routes: [
+        { id: 'udr-vnra-r1-to-r2', name: 'remote-spokes-via-neu-vnra', prefix: '10.20.0.0/14', nextHopType: 'VirtualAppliance', nextHopIp: '10.20.2.4', enabled: true },
+      ],
+    },
+    {
+      id: 'rt-r2-vnra',
+      name: 'RT-NEU-VNRA-To-WEU',
+      disableBgpRoutePropagation: false,
+      routes: [
+        { id: 'udr-vnra-r2-to-r1', name: 'remote-spokes-via-weu-vnra', prefix: '10.8.0.0/14', nextHopType: 'VirtualAppliance', nextHopIp: '10.10.2.4', enabled: true },
       ],
     },
   ],
