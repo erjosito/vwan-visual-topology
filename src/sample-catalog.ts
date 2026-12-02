@@ -1,3 +1,7 @@
+import { FOUNDATION_SAMPLE_GALLERY } from './gallery-foundations'
+import { vwanGalleryUpdates } from './gallery-vwan-evidence'
+import { aznetGalleryUpdates } from './gallery-aznet-evidence'
+
 export type SampleTrackId = 'foundations-selection' | 'security-inspection' | 'hybrid-bgp'
   | 'multi-region-coexistence' | 'routing-traps-diagnostics'
 export type SampleDifficulty = 'foundational' | 'intermediate' | 'advanced'
@@ -76,7 +80,7 @@ const inspectionAdaptation = 'Mechanism references, not a reproduced architectur
 const inspectionEndpoints = 'Owned endpoints: Spoke1 10.101.1.4 in snet-spoke1-work and Branch-Site-1 10.250.0.100. Trace each direction independently; the intended appliance is nva-hub-router (10.100.2.4).'
 const inspectionControl = 'Control: Spoke2 10.102.1.4 to the same branch remains delivered through nva-hub-router in both directions before and after the edit. The NVA subnet retains its gateway route to 10.250.0.0/16 and direct peering routes to both spokes.'
 
-export const VWAN_SAMPLE_GALLERY: readonly SampleGalleryEntry[] = [
+const vwanSampleGallery: readonly SampleGalleryEntry[] = [
   {
     id: 'hub-routing-preferences', aliases: ['hrp', 'vwan-hrp', 'routing-preferences'],
     title: 'Hub Routing Preferences (ExpressRoute vs VPN vs AS Path)',
@@ -139,7 +143,8 @@ export const VWAN_SAMPLE_GALLERY: readonly SampleGalleryEntry[] = [
   },
 ]
 
-export const AZURE_NET_SAMPLE_GALLERY: readonly SampleGalleryEntry[] = [
+const azureNetSampleGallery: readonly SampleGalleryEntry[] = [
+  ...FOUNDATION_SAMPLE_GALLERY,
   {
     id: 'azure-vnet-indirect-firewall',
     role: 'reference', qualification: { status: 'pending', note: 'Exact indirect-spoke source mapping and separate return-route and propagation experiments need qualification.' },
@@ -352,5 +357,12 @@ export const AZURE_NET_SAMPLE_GALLERY: readonly SampleGalleryEntry[] = [
     suggestedExperiment: 'Trace between the two VNets and inspect the shared ExpressRoute location BGP table.',
   },
 ]
+
+export const VWAN_SAMPLE_GALLERY: readonly SampleGalleryEntry[] = vwanSampleGallery.map(
+  (entry) => ({ ...entry, ...vwanGalleryUpdates[entry.id] }),
+)
+export const AZURE_NET_SAMPLE_GALLERY: readonly SampleGalleryEntry[] = azureNetSampleGallery.map(
+  (entry) => ({ ...entry, ...aznetGalleryUpdates[entry.id] }),
+)
 
 export { resolveSampleIdAlias } from './sample-aliases'

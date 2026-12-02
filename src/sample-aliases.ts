@@ -1,6 +1,10 @@
 import type { SampleGalleryEntry } from './sample-catalog'
 
 export const AZURE_NET_SAMPLE_OPTIONS: readonly Pick<SampleGalleryEntry, 'id' | 'title' | 'category' | 'fullHybridOnly'>[] = [
+  { id: 'minimal-vnet-peering', title: 'Can two peered VNets communicate directly?', category: 'flagship' },
+  { id: 'minimal-peering-route-override', title: 'Why does one address fail across healthy peering?', category: 'validation' },
+  { id: 'minimal-bgp-lpm', title: 'Why does BGP bypass a broader inspection route?', category: 'flagship' },
+  { id: 'minimal-udr-next-hops', title: 'What does each configured UDR next hop do?', category: 'flagship' },
   { id: 'azure-vnet-indirect-firewall', title: 'Virtual WAN indirect spoke through Azure Firewall', category: 'flagship', fullHybridOnly: true },
   { id: 'subnet-peering', title: 'Selected subnet peering', category: 'validation' },
   { id: 'connected-vnet-groups', title: 'Regional and global connected VNet groups', category: 'flagship' },

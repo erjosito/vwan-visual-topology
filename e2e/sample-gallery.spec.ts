@@ -126,11 +126,11 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
     const gallery = page.getByTestId(`${prefix}-sample-gallery-modal`)
     const collection = gallery.getByRole('combobox', { name: 'Collection', exact: true })
     await expect(collection).toHaveValue('flagship')
-    await expect(gallery.locator('article')).toHaveCount(mode === 'vwan' ? 4 : 6)
+    await expect(gallery.locator('article')).toHaveCount(mode === 'vwan' ? 4 : 9)
     if (mode !== 'vwan') await expect(gallery.getByRole('heading', { name: 'Virtual WAN indirect spoke through Azure Firewall', exact: true })).toBeVisible()
     await expect(gallery).toContainText('not assessed practice')
     await collection.selectOption('validation')
-    await expect(gallery.locator('article')).toHaveCount(mode === 'vwan' ? 1 : 11)
+    await expect(gallery.locator('article')).toHaveCount(mode === 'vwan' ? 1 : 12)
     if (mode !== 'vwan') await expect(gallery.getByRole('heading', { name: 'Selected subnet peering', exact: true })).toBeVisible()
     if (mode === 'vwan') {
       await gallery.getByRole('combobox', { name: 'Concept track', exact: true }).selectOption('routing-traps-diagnostics')
@@ -138,7 +138,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
     } else {
       await gallery.getByRole('combobox', { name: 'Concept track', exact: true }).selectOption('foundations-selection')
       await gallery.getByRole('combobox', { name: 'Complexity', exact: true }).selectOption('foundational')
-      await expect(gallery.locator('article')).toHaveCount(2)
+      await expect(gallery.locator('article')).toHaveCount(3)
     }
     const id = mode === 'vwan' ? 'three-hub-all-features-asymmetric' : 'uc7-bgp-lpm-bypasses-summary-udr'
     await gallery.getByRole('searchbox', { name: 'Search samples', exact: true }).fill(mode === 'vwan' ? 'three-hub-showcase' : 'uc7')
@@ -188,20 +188,54 @@ test('Japanese gallery localizes filters, metadata and expanded limitations', as
 })
 
 for (const language of ['en', 'ja']) {
+  test(`${language}: all four minimal references expose source evidence and load as independent native designs`, async ({ page }) => {
+    await page.addInitScript((language) => localStorage.setItem('vwan-visual-topology:language:v1', language), language)
+    await page.goto('/?mode=full')
+    for (const [id, title, vnets] of [
+      ['minimal-vnet-peering', language === 'en' ? 'Can two peered VNets communicate directly?' : 'ピアリングした 2 つの VNet は直接通信できるか？', 2],
+      ['minimal-peering-route-override', language === 'en' ? 'Why does one address fail across healthy peering?' : '正常なピアリングで 1 つのアドレスだけ失敗する理由は？', 2],
+      ['minimal-bgp-lpm', language === 'en' ? 'Why does BGP bypass a broader inspection route?' : 'BGP が広い検査ルートを迂回する理由は？', 1],
+      ['minimal-udr-next-hops', language === 'en' ? 'What does each configured UDR next hop do?' : '設定された各 UDR ネクストホップの動作は？', 1],
+    ] as const) {
+      await page.getByTestId('aznet-open-sample-gallery-btn').click()
+      const gallery = page.getByTestId('aznet-sample-gallery-modal')
+      if (id === 'minimal-peering-route-override') {
+        await gallery.getByRole('combobox', { name: language === 'en' ? 'Collection' : 'コレクション', exact: true })
+          .selectOption('validation')
+      }
+      await gallery.getByRole('searchbox').fill(id)
+      const card = gallery.getByTestId(`aznet-gallery-card-${id}`)
+      await expect(card.getByRole('heading', { level: 4 })).toHaveText(title)
+      await expect(card.getByTestId(`aznet-gallery-qualification-${id}`))
+        .toHaveText(language === 'en' ? 'Model-qualified experiment' : 'モデル上で適格性を確認した実験')
+      await card.getByTestId(`aznet-gallery-details-${id}`).click()
+      const guide = card.getByTestId(`aznet-gallery-guide-${id}`)
+      await expect(guide.getByRole('link').first()).toHaveAttribute('href', /^https:\/\/learn\.microsoft\.com\//)
+      await card.getByTestId(`aznet-gallery-load-${id}`).click()
+      await expect(gallery).toHaveCount(0)
+      await expect(page.getByTestId('aznet-sample-select')).toHaveValue(id)
+      await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.vnets.length))
+        .toBe(vnets)
+    }
+    await expect(page.getByRole('tablist', { name: language === 'en' ? 'Designs' : 'デザイン', exact: true }).getByRole('tab')).toHaveCount(5)
+  })
+
   test(`${language}: gallery distinguishes qualification from collection and exposes bounded UC1/UC2 source evidence`, async ({ page }) => {
     await page.addInitScript((language) => localStorage.setItem('vwan-visual-topology:language:v1', language), language)
     await page.goto('/?mode=full')
     await page.getByTestId('aznet-open-sample-gallery-btn').click()
     const gallery = page.getByTestId('aznet-sample-gallery-modal')
-    const candidate = gallery.getByTestId('aznet-gallery-card-hub-spoke-firewall-udr')
+    const candidate = gallery.getByTestId('aznet-gallery-card-minimal-vnet-peering')
     await expect(candidate).toContainText(language === 'en' ? 'Reference candidate' : 'リファレンス候補')
-    await expect(candidate.getByTestId('aznet-gallery-qualification-hub-spoke-firewall-udr'))
-      .toHaveText(language === 'en' ? 'Not yet qualified' : '適格性は未確認')
-    await candidate.getByTestId('aznet-gallery-details-hub-spoke-firewall-udr').click()
-    await expect(candidate).toContainText(language === 'en' ? 'Qualification gap:' : '適格性の未確認事項:')
-    await expect(candidate.getByRole('link')).toHaveCount(0)
+    await expect(candidate.getByTestId('aznet-gallery-qualification-minimal-vnet-peering'))
+      .toHaveText(language === 'en' ? 'Model-qualified experiment' : 'モデル上で適格性を確認した実験')
     const specialist = gallery.getByTestId('aznet-gallery-card-hybrid-vwan-and-hub-spoke')
     await expect(specialist).toContainText(language === 'en' ? 'Specialist fixture' : '専門検証用の構成')
+    await expect(specialist.getByTestId('aznet-gallery-qualification-hybrid-vwan-and-hub-spoke'))
+      .toHaveText(language === 'en' ? 'Not yet qualified' : '適格性は未確認')
+    await specialist.getByTestId('aznet-gallery-details-hybrid-vwan-and-hub-spoke').click()
+    await expect(specialist).toContainText(language === 'en' ? 'Qualification gap:' : '適格性の未確認事項:')
+    await expect(specialist.getByRole('link')).toHaveCount(0)
     await gallery.getByRole('combobox', { name: language === 'en' ? 'Collection' : 'コレクション', exact: true })
       .selectOption('validation')
     for (const [id, role] of [
@@ -247,7 +281,7 @@ for (const profile of [{ mode: 'hub-spoke', language: 'en', preview: false }, { 
     await card.getByTestId('aznet-gallery-details-connected-vnet-groups').click()
     const guide = card.getByTestId('aznet-gallery-guide-connected-vnet-groups')
     await expect(guide).toContainText(profile.language === 'en'
-      ? 'Applications cannot transit to Analytics.' : 'アプリケーションから分析へは中継できないことを確認します。')
+      ? 'Applications ↔ Analytics stays blocked.' : 'Applications ↔ Analytics は遮断されたままです。')
     await expect(guide).toContainText(profile.language === 'en'
       ? 'AVNM deployment and live Azure behavior are not qualified.' : 'AVNM のデプロイと実際の Azure の動作は検証していません。')
     await card.getByTestId('aznet-gallery-load-connected-vnet-groups').click()
