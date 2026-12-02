@@ -5,6 +5,7 @@ import { InspectorSection } from '../WorkspacePresentation'
 import { AzureRegionSelect } from '../AzureRegionSelect'
 import { validateAdvertisedGatewayPrefixes, type AzArsPreference, type AzNetTopology, type AzVNet, type AzVnetGateway } from './model'
 import { addNva, nvaSubnetError } from './subnet-allocation'
+import { ErGatewayLearningSettings } from '../ErRouteLearningSettings'
 
 const VnetPrefixEditor = lazy(() => import('./AddressPrefixEditors').then((module) => ({ default: module.VnetPrefixEditor })))
 const VnetCommunityEditor = lazy(() => import('../VnetCommunityEditor'))
@@ -111,7 +112,7 @@ export function VpnGatewaySettings({ gateway, routeExchange, coexisting, onMode,
   routeExchange: boolean
   coexisting: boolean
   onMode: (mode: boolean | undefined) => void
-  onConfiguration: (configuration: Pick<AzVnetGateway, 'sku' | 'vpnType' | 'vpnGatewayGeneration'>) => void
+  onConfiguration: (configuration: Pick<AzVnetGateway, 'sku' | 'vpnType' | 'vpnGatewayGeneration' | 'allowRemoteVnetTraffic' | 'allowVirtualWanTraffic'>) => void
 }) {
   const skus = gateway.kind === 'Vpn'
     ? ['VpnGw1AZ', 'VpnGw2AZ', 'VpnGw3AZ', 'VpnGw4AZ', 'VpnGw5AZ', 'VpnGw1', 'VpnGw2', 'VpnGw3', 'VpnGw4', 'VpnGw5', 'Basic', 'Standard', 'HighPerformance']
@@ -120,6 +121,7 @@ export function VpnGatewaySettings({ gateway, routeExchange, coexisting, onMode,
   const unsupportedType = coexisting && gateway.vpnType === 'PolicyBased'
   return <fieldset data-testid={`vpn-gateway-settings-${gateway.id}`}>
     <legend>{gateway.name}</legend>
+    {gateway.kind === 'ExpressRoute' && <ErGatewayLearningSettings value={gateway} onChange={onConfiguration} />}
     <label className="field"><span>{t('Gateway SKU')}</span>
       <select aria-label={t('Gateway SKU')} value={gateway.sku ?? ''}
         aria-invalid={unsupportedSku}

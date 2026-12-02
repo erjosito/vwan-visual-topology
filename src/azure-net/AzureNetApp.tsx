@@ -1107,6 +1107,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
         enabled: true,
         sku: kind === 'Vpn' ? 'VpnGw1AZ' : 'ErGw1AZ',
         ...(kind === 'Vpn' ? { activeActive: false, vpnType: 'RouteBased', vpnGatewayGeneration: 'Generation1' } : {}),
+        ...(kind === 'ExpressRoute' ? { allowRemoteVnetTraffic: false, allowVirtualWanTraffic: false } : {}),
       })
     })
   }

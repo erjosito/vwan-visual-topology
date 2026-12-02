@@ -18,6 +18,8 @@ import { applyRoutingIntentEdit } from './native-routing-intent'
 import { RoutingIntentNotice } from './RoutingIntentNotice'
 import { nativeWanId, nativeWans } from './wan-scopes'
 import { materializeWans, moveHubToWan } from './wan-mutations'
+import { ErHubLearningSettings } from './ErRouteLearningSettings'
+import type { ErHubRouteLearning } from './er-route-learning'
 const HubStaticRoutesEditor = lazy(() => import('./HubStaticRoutesEditor').then((module) => ({ default: module.HubStaticRoutesEditor })))
 const P2sGatewayEditor = lazy(() => import('./P2sGatewayEditor'))
 
@@ -44,6 +46,9 @@ export function TopologyObjectEditor({ topology, request, onSave, onClose, onRou
   const movingWan = !!hub && selectedWanId !== hubWanId(hub)
   const wanPeers = (wanId: string) => topology.hubs.filter(other => other.id !== hub?.id && hubWanId(other) === wanId).map(other => other.name).join(', ') || t('None')
   const [hubIntent, setHubIntent] = useState(hub?.routingIntent ?? { private: false, internet: false, privatePrefixes: [] })
+  const [hubErLearning, setHubErLearning] = useState<ErHubRouteLearning>(() => hub ? {
+    allowNonVirtualWanTraffic: hub.allowNonVirtualWanTraffic, erVnetRouteTagging: hub.erVnetRouteTagging,
+  } : { allowNonVirtualWanTraffic: false, erVnetRouteTagging: 'unknown' })
   const [hubStatic, setHubStatic] = useState(() => ({ id: hub?.id ?? crypto.randomUUID(), firewall: hub?.firewall, routeTables: hub?.routeTables }))
   const [p2sGateway, setP2sGateway] = useState(() => topology.p2sGateways?.find(gateway => gateway.hubId === hub?.id))
   const p2sClient = topology.p2sClients?.find(client => client.id === request.id)
@@ -121,6 +126,7 @@ export function TopologyObjectEditor({ topology, request, onSave, onClose, onRou
           }
           const value = {
             ...hub, id, name, label: customLabel, preference: text('preference') as Preference,
+            ...hubErLearning,
             ...(text('region') || hub?.region !== undefined ? { region: text('region') } : {}),
             ...(wanId === undefined ? {} : { wanId }),
             firewall: hubStatic.firewall, routeTables: hubStatic.routeTables,
@@ -440,6 +446,9 @@ export function TopologyObjectEditor({ topology, request, onSave, onClose, onRou
           </fieldset>)}
           <Field title={t("Region")}><AzureRegionSelect name="region" required={!hub} defaultValue={hub?.region ?? ''} /></Field>
           <Field title={t("Routing preference")}><select name="preference" defaultValue={hub?.preference ?? 'ExpressRoute'}>{Object.entries(preferenceLabels).map(([value, name]) => <option key={value} value={value}>{t(name)}</option>)}</select></Field>
+          <ErHubLearningSettings value={{ ...hubErLearning, erRouteLearningStatus: hub?.erRouteLearningStatus }}
+            onChange={(patch) => { setDirty(true); setHubErLearning((current) => ({ ...current, ...patch })) }} />
+          <p className="muted">{t('Standalone VWAN mode has no standalone VNet gateways; this setting is retained for fidelity but does not filter hub-to-hub or on-premises routes.')}</p>
           <InspectorSection title={t('Routing intent')} summary={hubIntentSummary || t('No routing intent policies')} initialOpen={!!hubIntentSummary}>
             <label className="checkbox-field"><input type="checkbox" name="privateIntent" aria-label={t("Private traffic routing intent")} checked={hubIntent.private}
               onChange={(event) => setHubIntent({ ...hubIntent, private: event.target.checked })} />{t("Private traffic via Azure Firewall")}</label>

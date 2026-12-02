@@ -11,6 +11,39 @@ import { vpnNatFixture } from '../tests/fixtures/vpn-nat'
 import { ALL_KNOWN_AZURE_REGIONS } from '../src/er-locations-catalog'
 import { projectAzFailures, projectVwanFailures } from '../src/failures'
 import { openWorkspaceActions } from './document-action-helpers'
+import '../src/ErRouteLearningSettings'
+
+for (const mode of ['vwan', 'full'] as const) for (const language of ['en', 'ja'] as const) {
+  test(`${mode} ${language}: retains gateway-scoped ER controls and source tagging without changing attachments`, async ({ page }) => {
+    await loadLanguage(language)
+    const text = (value: string) => translate(language, value)
+    const topology = mode === 'vwan' ? hubFirewallTopology() : azHubFirewallTopology()
+    await page.addInitScript(({ topology, mode, language }) => {
+      localStorage.setItem('vwan-visual-topology:language:v1', language)
+      const key = mode === 'vwan' ? 'vwan-visual-topology:v1' : 'aznet-visual-topology:v1'
+      if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(mode === 'vwan' ? topology : { sampleId: '', topology }))
+    }, { topology, mode, language })
+    await page.setViewportSize({ width: language === 'ja' ? 390 : 1440, height: 1000 })
+    await page.goto(`/?mode=${mode}`)
+    let editor = await openRegionEditor(page, mode, text)
+    const control = () => editor.getByRole('checkbox', { name: new RegExp(`^${text('Allow traffic from non Virtual WAN networks')}`) })
+    await expect(control()).toBeChecked()
+    await control().uncheck()
+    await editor.getByRole('combobox', { name: text('VWAN ExpressRoute route tagging'), exact: true }).selectOption('upgraded')
+    if (mode === 'vwan') await editor.getByRole('button', { name: text('Save changes'), exact: true }).click()
+    await expect.poll(async () => {
+      const value = await saved(page, mode)
+      return (mode === 'vwan' ? value.hubs : value.vwanHubs)[0].allowNonVirtualWanTraffic
+    }).toBe(false)
+    await page.reload()
+    editor = await openRegionEditor(page, mode, text)
+    await expect(control()).not.toBeChecked()
+    await expect(editor.getByRole('combobox', { name: text('VWAN ExpressRoute route tagging'), exact: true })).toHaveValue('upgraded')
+    const value = await saved(page, mode)
+    expect(mode === 'vwan' ? value.connections : value.erLinks).toEqual(mode === 'vwan'
+      ? ('connections' in topology ? topology.connections : []) : ('erLinks' in topology ? topology.erLinks : []))
+  })
+}
 
 async function openRegionEditor(page: Page, mode: string, text: (value: string) => string) {
   const node = mode === 'vwan' ? page.locator('[data-node-id="hub-local"]') : page.getByTestId('aznet-vwanhub-hub-local')
@@ -181,6 +214,8 @@ test('full: creating a hub immediately offers its labeled region dropdown', asyn
   const editor = page.getByTestId('aznet-vwanhub-config-vhub-custom-1')
   const region = editor.getByRole('combobox', { name: 'Azure Region', exact: true })
   await expect(region).toHaveValue('West Europe')
+  await expect(editor.getByRole('checkbox', { name: /^Allow traffic from non Virtual WAN networks/ })).not.toBeChecked()
+  await expect(editor.getByRole('combobox', { name: 'VWAN ExpressRoute route tagging', exact: true })).toHaveValue('unknown')
   await region.selectOption('Japan East')
   await expect.poll(async () => (await saved(page, 'full')).vwanHubs[0].region).toBe('Japan East')
   await page.reload()
