@@ -56,8 +56,9 @@ for (const mode of ['hub-spoke', 'full']) {
     await page.keyboard.press('Shift+F10')
     await page.getByRole('menuitem', { name: 'Configure VNet & Elements', exact: true }).click()
     await page.getByTestId('aznet-add-ergw-a').click()
-    const authored = await page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology)
-    expect(authored.vnets[0].gateways[0]).toMatchObject({ allowRemoteVnetTraffic: false, allowVirtualWanTraffic: false })
+    await expect.poll(() => page.evaluate(() =>
+      JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.vnets[0].gateways[0]),
+    ).toMatchObject({ allowRemoteVnetTraffic: false, allowVirtualWanTraffic: false })
   })
 }
 
