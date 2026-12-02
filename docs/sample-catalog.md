@@ -15,6 +15,12 @@ cases. Validation does not mean that every configuration in a fixture is healthy
 Difficulty describes the knowledge needed to investigate the sample, not a
 qualification earned by loading it.
 
+Collection membership is not qualification. Every card separately identifies a
+**reference candidate**, **healthy control**, **intentional fault lab** or
+**specialist fixture**, and shows whether its advertised experiment is
+model-qualified. Unqualified guides explain the remaining evidence gap rather
+than treating a related documentation link as architectural validation.
+
 Within either collection, concept tracks put the investigation before the
 historical filename:
 
@@ -47,30 +53,34 @@ and metadata is `src/sample-catalog.ts`. UC1 and UC2 now inspect their actual
 branch prefix, `10.250.0.0/16`; these gallery corrections are distinct from the
 unchanged historical Azure captures.
 
-| Stable ID | Workspace | Collection / track | Level | Disposition and overlap decision |
-| --- | --- | --- | --- | --- |
-| `hub-routing-preferences` | VWAN | Reference / hybrid BGP | Foundational | Keep the focused transport-preference comparison first |
-| `secured-hub-routing-intent` | VWAN | Reference / inspection | Intermediate | Inspect private and Internet routing intent in the single secured East US hub |
-| `spoke-bgp-nva-transit` | VWAN | Reference / hybrid BGP | Advanced | Keep indirect appliance-provided transit distinct from native peering |
-| `default-example` | VWAN | Reference / multi-region | Intermediate | Reframe as dual-hub transport reference, not default startup content |
-| `three-hub-all-features-asymmetric` | VWAN | Validation / diagnostics | Advanced | Move the all-features showcase to a diagnostic stress case |
-| `azure-vnet-indirect-firewall` | Full only | Reference / inspection | Intermediate | Distinguish a spoke Firewall and indirect-spoke return routes from secured-hub routing intent |
-| `subnet-peering` | Hub-and-Spoke / Full | Validation / foundations | Intermediate | Keep participating versus excluded subnet forwarding distinct from whole-VNet peering |
-| `connected-vnet-groups` | Hub-and-Spoke / Full | Reference / multi-region | Intermediate | Compare applied regional/global direct connectivity without implying transitive group membership |
-| `hub-spoke-firewall-udr` | Hub-and-Spoke / Full | Reference / inspection | Intermediate | Keep the broader inspection architecture; not interchangeable with UC2's isolated fault |
-| `ars-sdwan-nva-coexistence` | Hub-and-Spoke / Full | Reference / hybrid BGP | Intermediate | Keep broad coexistence distinct from UC1's control case and UC5's route-exchange case |
-| `dual-hub-vnra-global-peering` | Hub-and-Spoke / Full | Reference / multi-region | Advanced | Keep explicit chained appliance transit |
-| `hybrid-vwan-and-hub-spoke` | Full only | Reference / multi-region | Advanced | Keep cross-architecture coexistence; hide from Hub-and-Spoke gallery |
-| `enterprise-vnet-all-features-showcase` | Hub-and-Spoke / Full | Validation / diagnostics | Advanced | Move dense all-features content to a diagnostic stress case |
-| `uc1-hub-spoke-nva-ars-baseline` | Hub-and-Spoke / Full | Validation / inspection | Intermediate | Keep the small baseline as a control, not a duplicate production reference |
-| `uc2-gateway-subnet-missing-udr-asymmetry` | Hub-and-Spoke / Full | Validation / inspection | Foundational | Keep isolated return-route fault |
-| `uc3-bgp-propagation-and-peering-gates` | Hub-and-Spoke / Full | Validation / hybrid BGP | Foundational | Keep propagation versus forwarding-permission comparison |
-| `uc4-private-endpoint-udr-override` | Hub-and-Spoke / Full | Validation / foundations | Intermediate | Keep endpoint-specific route-policy comparison |
-| `uc5-ars-branch-to-branch-and-bgp-selection` | Hub-and-Spoke / Full | Validation / hybrid BGP | Intermediate | Toggle NVA/gateway route exchange; no competing transport-preference comparison is configured |
-| `uc6-ars-default-route-self-blackhole` | Hub-and-Spoke / Full | Validation / diagnostics | Intermediate | Keep the self-loop case distinct from inspection bypass |
-| `uc7-bgp-lpm-bypasses-summary-udr` | Hub-and-Spoke / Full | Validation / foundations | Foundational | Keep unequal-prefix selection distinct from UC4's endpoint policy |
-| `uc8-udr-next-hop-types-and-vng-transit-trap` | Hub-and-Spoke / Full | Validation / foundations | Foundational | Compare four configured UDR next-hop types and the invalid gateway-transit trap; no VnetLocal UDR |
-| `uc9-expressroute-hairpin-two-vnets` | Hub-and-Spoke / Full | Validation / multi-region | Advanced | Keep the focused location-transit case separate from coexistence |
+Roles and dispositions were reviewed on **2026-12-02**, including the connected
+VNet groups entry added after #509's 21-entry baseline audit. **Pending** means
+not yet qualified, even where individual engine tests already exist.
+
+| Stable ID | Workspace | Collection / track | Level | Role / experiment qualification | Disposition and overlap decision |
+| --- | --- | --- | --- | --- | --- |
+| `hub-routing-preferences` | VWAN | Reference / hybrid BGP | Foundational | Reference candidate / pending | Keep the focused transport-preference comparison first |
+| `secured-hub-routing-intent` | VWAN | Reference / inspection | Intermediate | Reference candidate / pending | Inspect private and Internet routing intent in the single secured East US hub |
+| `spoke-bgp-nva-transit` | VWAN | Reference / hybrid BGP | Advanced | Reference candidate / pending | Keep indirect appliance-provided transit distinct from native peering |
+| `default-example` | VWAN | Reference / multi-region | Intermediate | Reference candidate / pending | Select one inter-hub question and named route-map edit before promotion |
+| `three-hub-all-features-asymmetric` | VWAN | Validation / diagnostics | Advanced | Specialist / pending | Retain diagnostic stress case; bounded fault manifest still needed |
+| `azure-vnet-indirect-firewall` | Full only | Reference / inspection | Intermediate | Reference candidate / pending | Qualify indirect-spoke source mapping and isolated edits separately |
+| `subnet-peering` | Hub-and-Spoke / Full | Validation / foundations | Intermediate | Specialist / pending | Review feature restrictions; not a whole-VNet peering baseline |
+| `connected-vnet-groups` | Hub-and-Spoke / Full | Reference / multi-region | Intermediate | Reference candidate / pending | Qualify a membership edit without implying transitive group membership |
+| `hub-spoke-firewall-udr` | Hub-and-Spoke / Full | Reference / inspection | Intermediate | Reference candidate / pending | Scope one spoke/branch guided path; not interchangeable with UC2 |
+| `ars-sdwan-nva-coexistence` | Hub-and-Spoke / Full | Reference / hybrid BGP | Intermediate | Reference candidate / pending | Stage one route-exchange question with exact receiving RIBs |
+| `dual-hub-vnra-global-peering` | Hub-and-Spoke / Full | Reference / multi-region | Advanced | Reference candidate / pending | Chained transit still needs VNRA-specific mapping and a missing-route experiment |
+| `hybrid-vwan-and-hub-spoke` | Full only | Reference / multi-region | Advanced | Specialist / pending | Preserve discovery, but do not promote location abstractions as a qualified circuit architecture |
+| `enterprise-vnet-all-features-showcase` | Hub-and-Spoke / Full | Validation / diagnostics | Advanced | Specialist / pending | Retain diagnostic stress case; bounded fault manifest still needed |
+| `uc1-hub-spoke-nva-ars-baseline` | Hub-and-Spoke / Full | Validation / inspection | Intermediate | Healthy control / model-qualified | Qualify only the branch inspection experiment below |
+| `uc2-gateway-subnet-missing-udr-asymmetry` | Hub-and-Spoke / Full | Validation / inspection | Foundational | Intentional fault lab / model-qualified | Qualify only the single missing-return-route experiment below |
+| `uc3-bgp-propagation-and-peering-gates` | Hub-and-Spoke / Full | Validation / hybrid BGP | Foundational | Intentional fault lab / pending | Stage propagation and forwarding gates separately |
+| `uc4-private-endpoint-udr-override` | Hub-and-Spoke / Full | Validation / foundations | Intermediate | Reference candidate / pending | Qualify the exact endpoint-policy toggle, distinct from DNS/service authorization |
+| `uc5-ars-branch-to-branch-and-bgp-selection` | Hub-and-Spoke / Full | Validation / hybrid BGP | Intermediate | Intentional fault lab / pending | Route exchange tested; owned downstream witness and source mapping still needed |
+| `uc6-ars-default-route-self-blackhole` | Hub-and-Spoke / Full | Validation / diagnostics | Intermediate | Intentional fault lab / pending | Qualify the advertised propagation-disable repair, not a different remediation |
+| `uc7-bgp-lpm-bypasses-summary-udr` | Hub-and-Spoke / Full | Validation / foundations | Foundational | Intentional fault lab / pending | Keep as basis for a minimal companion with independent return checks |
+| `uc8-udr-next-hop-types-and-vng-transit-trap` | Hub-and-Spoke / Full | Validation / foundations | Foundational | Specialist / pending | Split introductory lookups from the invalid gateway-transit trap |
+| `uc9-expressroute-hairpin-two-vnets` | Hub-and-Spoke / Full | Validation / multi-region | Advanced | Specialist / pending | Exact ExpressRoute circuit/topology mapping remains unresolved |
 
 No topology is deleted or consolidated: overlapping fixtures test different
 control-plane or forwarding conditions, while the larger references provide
@@ -91,13 +101,60 @@ restore inspection in both directions. Spoke2 remains inspected throughout.
 Symmetry alone is not evidence of inspection: two bypassing paths can also
 be symmetric.
 
-The corrected gallery fixtures are covered by native-engine route and path
-tests, not a new live Azure deployment. The archived November captures remain
+### Source mapping and bounded qualification
+
+The UC1/UC2 branch experiment was reviewed on **2026-12-02** against these
+specific public sections:
+
+| Source | Relationship to this experiment |
+| --- | --- |
+| [Azure traffic routing: User-defined routes](https://learn.microsoft.com/en-us/azure/virtual-network/virtual-networks-udr-overview#user-defined-routes) | Subnet route-table association, explicit appliance next-hop IP, separate appliance subnet and IP-forwarding obligations |
+| [Azure traffic routing: How Azure selects routes](https://learn.microsoft.com/en-us/azure/virtual-network/virtual-networks-udr-overview#how-azure-selects-routes-for-traffic-routing) | Longest-prefix selection and equal-prefix user-route precedence over system and BGP routes |
+
+These are **mechanism references**, not a claim that the fixture reproduces a
+documented deployment architecture. The two-spoke VPN/NVA layout, addresses,
+control/fault pairing and explanations are independently authored. The existing
+Route Server, private endpoint and gateway proxy subnet are unrelated context,
+explicitly outside this experiment, rather than claimed additional coverage.
+No book figure was compared.
+
+The contract uses site-owned `10.250.0.100`, workload-owned `10.101.1.4`
+and unaffected workload `10.102.1.4`. All lookups below use those addresses,
+not the NVA-advertised `192.168.100.0/24`.
+
+| Exact route context / destination | Healthy return UDR enabled | Fault: only that return UDR disabled |
+| --- | --- | --- |
+| `sub-spoke1-work` / branch | `10.250.0.0/16`, User, VirtualAppliance `10.100.2.4` | Unchanged |
+| `sub-hub-gw` (GatewaySubnet) / Spoke1 | `10.101.0.0/16`, User, VirtualAppliance `10.100.2.4` | `10.101.0.0/16`, System, VNetPeering |
+| `sub-spoke2-work` / branch | `10.250.0.0/16`, User, VirtualAppliance `10.100.2.4` | Unchanged |
+| `sub-hub-gw` / Spoke2 | `10.102.0.0/16`, User, VirtualAppliance `10.100.2.4` | Unchanged |
+| `sub-hub-nva` / branch | `10.250.0.0/16`, VirtualNetworkGateway, VirtualNetworkGateway resource `vng-hub-vpn` (no next-hop IP is emitted) | Unchanged |
+| `sub-hub-nva` / either spoke | Respective `10.101.0.0/16` or `10.102.0.0/16`, System, VNetPeering | Unchanged |
+
+UC1 advertises disabling **only** `to-spoke1-via-nva`, then re-enabling it to
+restore the baseline. UC2 advertises enabling the same route. Both edits use
+`rt-aznet-gw-subnet` (`rt-gw-subnet`), route ID `udr-gw-to-spoke1`. Both
+directions must deliver independently in every phase. With the return UDR
+enabled, each direction must traverse exactly `app-hub-nva`. With it disabled,
+outbound still traverses that appliance, while return must traverse **no**
+appliance: the negative witness is an inspection bypass, not a reachability
+failure. Spoke2 retains inspection in both directions in every phase. Tests
+execute both advertised changes and reversals against the downloadable fixtures,
+assert route winners and ownership, and preserve the stronger engine regressions.
+
+The corrected gallery fixtures are covered by this revision's native-engine
+route and path tests, not a new live Azure deployment or an MCP evaluation
+handle. Qualification covers this experiment only: routing reachability and
+appliance traversal do not establish firewall rules, NAT, sessions,
+application availability, HA or elapsed convergence.
+
+The archived November captures remain
 immutable and continue to match their imported configurations. Comparisons
 against the corrected UC1/UC2 gallery explicitly assert only the expected
 change: their spoke workload tables now select the branch inspection UDR
-instead of the gateway route. Source provenance and broader per-example
-qualification remain follow-up work under #531.
+instead of the gateway route. The other 20 entries still need the source and/or
+behavioral work recorded in their guides under #531. Stage 3's minimal peering,
+LPM and next-hop references remain tracked separately in #533.
 
 ## Compatibility and safety
 

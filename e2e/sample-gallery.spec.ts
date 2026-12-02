@@ -187,6 +187,49 @@ test('Japanese gallery localizes filters, metadata and expanded limitations', as
   await expect(gallery).toContainText('プレフィックス長が異なる場合の例です。')
 })
 
+for (const language of ['en', 'ja']) {
+  test(`${language}: gallery distinguishes qualification from collection and exposes bounded UC1/UC2 source evidence`, async ({ page }) => {
+    await page.addInitScript((language) => localStorage.setItem('vwan-visual-topology:language:v1', language), language)
+    await page.goto('/?mode=full')
+    await page.getByTestId('aznet-open-sample-gallery-btn').click()
+    const gallery = page.getByTestId('aznet-sample-gallery-modal')
+    const candidate = gallery.getByTestId('aznet-gallery-card-hub-spoke-firewall-udr')
+    await expect(candidate).toContainText(language === 'en' ? 'Reference candidate' : 'リファレンス候補')
+    await expect(candidate.getByTestId('aznet-gallery-qualification-hub-spoke-firewall-udr'))
+      .toHaveText(language === 'en' ? 'Not yet qualified' : '適格性は未確認')
+    await candidate.getByTestId('aznet-gallery-details-hub-spoke-firewall-udr').click()
+    await expect(candidate).toContainText(language === 'en' ? 'Qualification gap:' : '適格性の未確認事項:')
+    await expect(candidate.getByRole('link')).toHaveCount(0)
+    const specialist = gallery.getByTestId('aznet-gallery-card-hybrid-vwan-and-hub-spoke')
+    await expect(specialist).toContainText(language === 'en' ? 'Specialist fixture' : '専門検証用の構成')
+    await gallery.getByRole('combobox', { name: language === 'en' ? 'Collection' : 'コレクション', exact: true })
+      .selectOption('validation')
+    for (const [id, role] of [
+      ['uc1-hub-spoke-nva-ars-baseline', language === 'en' ? 'Healthy control' : '正常な対照例'],
+      ['uc2-gateway-subnet-missing-udr-asymmetry', language === 'en' ? 'Intentional fault lab' : '意図的な障害ラボ'],
+    ]) {
+      const card = gallery.getByTestId(`aznet-gallery-card-${id}`)
+      await expect(card).toContainText(role)
+      await expect(card.getByTestId(`aznet-gallery-qualification-${id}`))
+        .toHaveText(language === 'en' ? 'Model-qualified experiment' : 'モデル上で適格性を確認した実験')
+      await expect(card.getByRole('link')).toHaveCount(0)
+      await card.getByTestId(`aznet-gallery-details-${id}`).click()
+      const guide = card.getByTestId(`aznet-gallery-guide-${id}`)
+      await expect(guide.locator('time')).toHaveAttribute('datetime', '2026-12-02')
+      await expect(guide).toContainText('10.250.0.100')
+      await expect(guide).toContainText('System / VNetPeering')
+      await expect(guide).toContainText(language === 'en' ? 'No live Azure or book-figure validation.' : '実際の Azure や書籍の図との照合は行っていません。')
+      const sources = guide.getByRole('list', { name: language === 'en' ? 'Public sources' : '公開されている出典' })
+      await expect(sources.getByRole('link')).toHaveCount(2)
+      await expect(sources.getByRole('link').first()).toHaveAttribute('href',
+        'https://learn.microsoft.com/en-us/azure/virtual-network/virtual-networks-udr-overview#user-defined-routes')
+      await expect(sources.getByRole('link').first()).toHaveAttribute('rel', 'noopener noreferrer')
+      await expect(sources.getByRole('link').first()).toHaveText(language === 'en'
+        ? 'Azure traffic routing: User-defined routes' : 'Azure のトラフィック ルーティング: ユーザー定義ルート')
+    }
+  })
+}
+
 for (const profile of [{ mode: 'hub-spoke', language: 'en', preview: false }, { mode: 'full', language: 'ja', preview: true }]) {
   test(`${profile.mode}: connected VNet groups gallery localizes its non-transitive study guide and loads the native example`, async ({ page }) => {
     await page.addInitScript(({ language, preview }) => {
@@ -237,11 +280,13 @@ for (const theme of ['light', 'dark']) {
       await page.getByTestId('aznet-open-sample-gallery-btn').click()
       const gallery = page.getByTestId('aznet-sample-gallery-modal')
       await gallery.getByRole('combobox', { name: language === 'en' ? 'Collection' : 'コレクション', exact: true }).selectOption('validation')
-      await gallery.getByRole('searchbox').fill('uc7')
-      await gallery.getByTestId('aznet-gallery-details-uc7-bgp-lpm-bypasses-summary-udr').click()
-      expect(await gallery.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
-      const audit = await new AxeBuilder({ page }).analyze()
-      expect(audit.violations).toEqual([])
+      for (const id of ['uc7-bgp-lpm-bypasses-summary-udr', 'uc2-gateway-subnet-missing-udr-asymmetry']) {
+        await gallery.getByRole('searchbox').fill(id)
+        await gallery.getByTestId(`aznet-gallery-details-${id}`).click()
+        expect(await gallery.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
+        const audit = await new AxeBuilder({ page }).analyze()
+        expect(audit.violations).toEqual([])
+      }
     })
   }
 }
