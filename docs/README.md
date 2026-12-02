@@ -28,6 +28,12 @@ The worked examples below focus on **Virtual WAN**, one part of AzNetSim. For cl
 
 ## 1. Step-by-Step Instructions
 
+Selecting a connected group outlines every declared member VNet with a dashed
+membership halo, including members whose direct connectivity is ineligible.
+This does not select the VNets or prove packet delivery. Membership links remain
+distinct from eligible direct links; selecting a VNet emphasizes its membership
+links across all of its groups.
+
 The compact interface is the default, with one primary row: **File**, **Edit**,
 **View**, **Tools**, **Checks**, **Learn** and **Help**. **File** contains New,
 Workspace, Load, Save, Save As and Azure files (plus sharing where available).
