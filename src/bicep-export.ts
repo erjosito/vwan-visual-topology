@@ -77,6 +77,7 @@ export function bicepDefaults(topology: Topology): BicepSettings {
 export function hubExportBlocker(topology: Topology, hubId: string, entry?: HubDeployment): string | undefined {
   const hub = topology.hubs.find((hub) => hub.id === hubId)
   if (!hub) return 'This hub no longer exists.'
+  if (hub.allowNonVirtualWanTraffic !== undefined) return 'Virtual WAN ExpressRoute route-learning controls require an ExpressRoute gateway, which this Bicep starter does not deploy. Preserve native JSON.'
   if (hub.firewall) return 'Declared local hub Firewall identities and static inspection are not exportable yet; preserve native JSON rather than deploy a different design.'
   if (topology.azureImport?.hubs.find((item) => item.hubId === hubId)?.limitations.length) return 'This imported hub has unsupported or incompletely captured configuration; exclude it.'
   if (hub.routeTablesStatus === 'unknown' || hubRouteTables(hub).some((table) => ![DEFAULT_HUB_TABLE, NONE_HUB_TABLE].includes(table.id)

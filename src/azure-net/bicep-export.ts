@@ -42,6 +42,9 @@ export function generateAzNetBicep(
     throw new Error('Explicit Virtual WAN ownership and isolation are not deployed by this Bicep starter. Preserve native JSON; omitting WAN fabrics or combining their hubs would not be equivalent.')
   }
   validateInventory(topology)
+  if (topology.vwanHubs.some((hub) => hub.allowNonVirtualWanTraffic !== undefined)) {
+    throw new Error('Virtual WAN ExpressRoute route-learning controls are not deployed by this Bicep starter. Preserve native JSON.')
+  }
   const peeringErrors = validateSubnetPeeringScopes(topology)
   if (peeringErrors.length) throw new Error(peeringErrors.join(' '))
   const regionErrors = udrAssociationFindings(topology).map((finding) => finding.summary)
@@ -373,6 +376,13 @@ export function generateAzNetBicep(
         lines.push(`  location: location`)
         lines.push(`  properties: {`)
         lines.push(`    gatewayType: '${gw.kind}'`)
+        if (gw.kind === 'ExpressRoute') {
+          if (gw.erRouteLearningStatus === 'unknown' && (gw.allowRemoteVnetTraffic === undefined || gw.allowVirtualWanTraffic === undefined)) {
+            throw new Error(`ExpressRoute gateway "${gw.name}" has uncaptured route-learning controls. Configure both controls before Bicep export, or preserve native JSON.`)
+          }
+          lines.push(`    allowRemoteVnetTraffic: ${gw.allowRemoteVnetTraffic ?? true}`)
+          lines.push(`    allowVirtualWanTraffic: ${gw.allowVirtualWanTraffic ?? true}`)
+        }
         if (gw.kind === 'Vpn') {
           lines.push(`    vpnType: '${gw.vpnType ?? 'RouteBased'}'`)
           if (!gw.vpnType) warnings.push(`VPN gateway '${gw.name}' has unspecified routing type; this starter defaults to RouteBased, not an observed Azure configuration.`)

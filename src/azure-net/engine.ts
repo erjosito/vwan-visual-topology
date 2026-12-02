@@ -22,6 +22,7 @@ import { assessVpnEr, selectedAdvertisements, type VpnErAssessment } from './vpn
 import { assessVpnTunnel, vpnConnectionEligible, vpnTunnelKey, type VpnTunnelAssessment } from './vpn-sessions'
 import { lookupCpeRoutes, type CpeRouteLookup } from './cpe-routing'
 import { connectedGroupEdgeId, connectedGroupsBetween, connectedGroupRoutesBetween, connectedGroupErrors, connectedGroupRegionUnknown, connectedGroupPartialOverlap } from './connected-groups'
+import type { ErGatewayRouteLearning, ErHubRouteLearning } from '../er-route-learning'
 import type {
   AzAppliance,
   AzArsPreference,
@@ -77,6 +78,7 @@ export interface AzEffectiveRoute {
 }
 
 export interface AzBgpRibEntry {
+  erOrigin?: { kind: 'standalone-vnet' | 'vwan-vnet' | 'transit'; hubId?: string }
   vpnTunnelId?: string
   vpnGatewayInstanceId?: string
   natOriginalPrefix?: string
@@ -160,6 +162,7 @@ export interface AzNvaBgpPeer {
 }
 
 export interface AzSimulationResult {
+  erRouteLearningDecisions?: { owner: { kind: 'gateway' | 'vwan-hub'; id: string }; prefix: string; complete: boolean; message: string }[]
   vpnTunnels?: Record<string, VpnTunnelAssessment>
   vpnTransitionAssessment?: { state: 'not-assessed'; reason: string }
   routingLimitations?: RoutingLimitation[]
@@ -531,6 +534,53 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
       : [])
   const regionLimitations = udrAssociationFindings(topology).map((finding) => finding.summary)
   const warnings: string[] = [...peeringLimitations, ...gatewayLimitations, ...regionLimitations]
+  const erRouteLearningDecisions: NonNullable<AzSimulationResult['erRouteLearningDecisions']> = []
+  const erLearningEvidence = (owner: { kind: 'gateway' | 'vwan-hub'; id: string }, vnetId: string | undefined,
+    message: string, complete: boolean, prefix: string) => {
+    erRouteLearningDecisions.push({ owner, prefix, complete, message })
+    if (warnings.includes(message)) return
+    warnings.push(message)
+    routingLimitations.push(routingLimitation(message, {
+      code: complete ? 'ER_ROUTE_LEARNING_FILTER' : 'ER_ROUTE_LEARNING_UNKNOWN', owner,
+      scope: vnetId ? { kind: 'component', vnetId } : { kind: 'hub-table', hubId: owner.id, tableId: DEFAULT_HUB_TABLE },
+      operations: ['route', 'flow', 'packet', 'bgp'], completeness: complete ? 'complete' : 'not-assessed',
+      evidenceReferences: [[vnetId ? 'gatewayRibs' : 'vwanHubRibs', owner.id]],
+    }))
+  }
+  const receivesErRoute = (receiver: ErGatewayRouteLearning & ErHubRouteLearning & {
+    id: string; name: string; erRouteLearningStatus?: 'captured' | 'unknown'
+  }, vnetId: string | undefined, route: AzBgpRibEntry): boolean => {
+    const control = route.erOrigin?.kind === 'standalone-vnet'
+      ? vnetId ? 'allowRemoteVnetTraffic' : 'allowNonVirtualWanTraffic'
+      : route.erOrigin?.kind === 'vwan-vnet' && vnetId ? 'allowVirtualWanTraffic' : undefined
+    const report = (reason: string, complete: boolean) => erLearningEvidence(
+      { kind: vnetId ? 'gateway' : 'vwan-hub', id: receiver.id }, vnetId,
+      `ExpressRoute gateway "${receiver.name}": ${reason}`, complete, route.prefix)
+    if (!control) {
+      if (vnetId && route.erOrigin?.kind === 'transit' && (receiver.allowRemoteVnetTraffic !== undefined
+        || receiver.allowVirtualWanTraffic !== undefined || receiver.erRouteLearningStatus === 'unknown')) {
+        report('Transitive-origin eligibility is not assessed by these controls.', false)
+      }
+      return true
+    }
+    if (receiver[control] === undefined && receiver.erRouteLearningStatus === 'unknown') {
+      report(`Uncaptured ${control}; Azure-origin route learning is not assessed.`, false)
+    }
+    if (receiver[control] !== false) return true
+    if (control === 'allowVirtualWanTraffic') {
+      const source = topology.vwanHubs.find((hub) => hub.id === route.erOrigin?.hubId)
+      if (source?.erVnetRouteTagging === 'upgraded') {
+        report(`Upgraded VWAN hub "${source.name}" bypasses ${control}=false (documented Azure route-map upgrade issue).`, true)
+        return true
+      }
+      if (source?.erVnetRouteTagging !== 'legacy') {
+        report('Unknown source VWAN route-map upgrade status; filtering and isolation are not assessed.', false)
+        return false
+      }
+    }
+    report(`Filters Azure VNet routes: ${control}=false.`, true)
+    return false
+  }
   const groupRouteLimitation = (vnet: AzVNet, message: string, code: string) => {
     if (warnings.includes(message)) return
     warnings.push(message)
@@ -714,6 +764,7 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
     return groups
   }
   type VnetAdvertisement = {
+    erOrigin?: AzBgpRibEntry['erOrigin']
     prefix: string; asPath: number[]; communities?: string[]; sourceName: string; sourceVnetId?: string; forwardingRoutes?: AzBgpRibEntry[]; advertisedSummaryFrom?: string; protectedVnet?: boolean; routeMapTrace?: string[]; arsRoute?: boolean
   }
   const connectedVnetPrefixes = (vnet: AzVNet, processSpokes = true): VnetAdvertisement[] => {
@@ -857,6 +908,7 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
             ...(adv.communities || configured ? { communities: [...new Set([...(adv.communities ?? []), ...vnetCommunityValues(configured)])] } : {}),
             ...(configured && origin ? { vnetCommunityOrigin: { vnetId: origin.id, ...configured } } : {}),
             sourceVnetId: adv.sourceVnetId,
+            erOrigin: adv.arsRoute ? { kind: 'transit' } : { kind: 'standalone-vnet' },
           })
         }
       } else if (link.targetKind === 'vwan-hub') {
@@ -886,6 +938,8 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
               asPath: [12076, ...stripPrivateAsnsForMsee(route.asPath)],
               erVwanVnetOrigin: route.erVwanVnetOrigin || route.originProtocol === 'VNet'
                 || route.originProtocol === 'InterHub' && route.hubTransport === 'VNet',
+              erOrigin: route.originProtocol === 'VNet'
+                ? { kind: 'vwan-vnet', hubId: hub.id } : { kind: 'transit', hubId: hub.id },
               hubPath: [...new Set([...(route.hubPath ?? []), hub.id])],
               nextHopName: `${hub.name} (${link.name})`,
               nextHopKind: 'vwan-hub',
@@ -966,10 +1020,10 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
               r.nextHopKind !== 'er-location',
           )
           for (const lr of locRoutes) {
-            // Standalone ExpressRoute VNet Gateways connected to the same ExpressRoute circuit (MSEE) always
-            // exchange VNet/spoke routes via MSEE ASN 12076; Virtual WAN Hub inter-hub ER transit requires Global Reach
+            // Preserve the existing circuit eligibility independently of receiving-gateway filters.
             const isVwanToAzure = lr.nextHopKind === 'vwan-hub'
             if (isVwanToAzure && !loc.globalReachEnabled) continue
+            if (!receivesErRoute(gw, vnet.id, lr)) continue
             entries.push({
               ...lr,
               id: `gw:${gw.id}:er:${link.id}:${lr.prefix}:${lr.nextHopId}`,
@@ -1244,6 +1298,7 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
           !(r.nextHopKind === 'vwan-hub' && r.nextHopId === hub.id) &&
           r.nextHopKind !== 'er-location',
       )) {
+        if (!receivesErRoute(hub, undefined, lr)) continue
         let asPath = mseeAdvertisedAsPath(lr)
         if (lr.nextHopKind === 'vwan-hub' && lr.erVwanVnetOrigin) {
           // Learned-hub path hypothesis from Azure calibration; see ROUTING-LOGIC.md.
@@ -1532,6 +1587,7 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
   }
 
   return {
+    ...(erRouteLearningDecisions.length ? { erRouteLearningDecisions } : {}),
     routingLimitations: unscopedRoutingLimitations(warnings, routingLimitations),
     controlPlaneComplete: peeringLimitations.length === 0 && gatewayLimitations.length === 0 && regionLimitations.length === 0,
     subnetTables,
@@ -2242,6 +2298,19 @@ function traceAzNetFlowCore(
     }
   }
 
+  const sourceVnet = source.kind === 'subnet' ? topology.vnets.find((vnet) => vnet.id === source.vnetId) : undefined
+  const erUnknown = simulation.erRouteLearningDecisions?.find((decision) => !decision.complete && contains(decision.prefix, ipNum)
+    && (decision.owner.kind === 'vwan-hub'
+      ? source.kind === 'vwanHub' && source.hubId === decision.owner.id || sourceVnet?.vwanHubAttachment?.hubId === decision.owner.id
+      : sourceVnet && topology.vnets.some((owner) => owner.gateways.some((gateway) => gateway.id === decision.owner.id)
+        && (owner.id === sourceVnet.id || (() => {
+          const peering = getActivePeeringBetween(topology, sourceVnet.id, owner.id)
+          return peering?.forwardFlags.useRemoteGateways && peering.reverseFlags.allowGatewayTransit
+        })()))))
+  if (erUnknown) return {
+    source, destinationIp, destinationLabel: targetInfo.label, status: 'not-assessed',
+    hops, traversedApplianceIds, traversedEdgeIds, traversedVnetIds, summaryReason: erUnknown.message,
+  }
   if (simulation.controlPlaneComplete === false || Object.values(simulation.vwanHubTableCoverage).some((tables) => Object.values(tables).some((coverage) => !coverage.complete))) {
     return {
       source, destinationIp, destinationLabel: targetInfo.label, status: 'not-assessed',

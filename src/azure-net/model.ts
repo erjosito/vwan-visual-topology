@@ -74,6 +74,9 @@ export interface AzUdrTable {
 }
 
 export interface AzVnetGateway {
+  allowRemoteVnetTraffic?: boolean
+  allowVirtualWanTraffic?: boolean
+  erRouteLearningStatus?: 'captured' | 'unknown'
   vpnInstances?: AzVpnInstance[]
   capturedVpnConfiguration?: { source: string; bgpSettings: Record<string, unknown> }
   vpnNat?: ClassicVpnNatGateway
@@ -273,6 +276,9 @@ export function peeringFlagUnavailableReason(local: AzVNet | undefined, remote: 
 }
 
 export interface AzVwanHub {
+  allowNonVirtualWanTraffic?: boolean
+  erRouteLearningStatus?: 'captured' | 'unknown'
+  erVnetRouteTagging?: 'legacy' | 'upgraded' | 'unknown'
   wanId?: string
   vpnNat?: VwanVpnNatGateway
   firewall?: { id: string; name: string }

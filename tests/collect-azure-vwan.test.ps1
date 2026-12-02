@@ -1,5 +1,5 @@
 #requires -Version 7.0
-param([ValidateSet('All', 'Metadata', 'Contexts', 'Bounds', 'Scale', 'P2S')][string]$Suite = 'All')
+param([ValidateSet('All', 'Metadata', 'Contexts', 'Bounds', 'Scale', 'P2S', 'ExpressRoute')][string]$Suite = 'All')
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot
 $output = Join-Path $repo 'test-artifacts' 'azure-files' 'collector'
@@ -100,6 +100,16 @@ if ($env:MOCK_VNET_COUNT -and $env:MOCK_BULK) {
 }
 $uri = $args[[Array]::IndexOf($args, '--url') + 1]
 $path = [uri]::UnescapeDataString(([uri]$uri).AbsolutePath)
+if ($env:MOCK_ER_MODE -and $path -like '*/expressRouteGateways/er') {
+    Add-Content -LiteralPath $env:MOCK_AZ_LOG -Value $uri
+    if ($env:MOCK_ER_MODE -eq 'denied') { [Console]::Error.WriteLine('AuthorizationFailed token=must-not-be-exported'); exit 1 }
+    $hub = $path.Replace('/expressRouteGateways/er', '/virtualHubs/west')
+    $properties = @{ virtualHub = @{ id = $(if ($env:MOCK_ER_MODE -eq 'ownership') { "$hub-other" } else { $hub }) }; token = 'must-not-be-exported' }
+    if ($env:MOCK_ER_MODE -ne 'missing') { $properties.allowNonVirtualWanTraffic = $env:MOCK_ER_MODE -eq 'true' }
+    if ($env:MOCK_ER_MODE -eq 'invalid') { $properties.allowNonVirtualWanTraffic = 'false' }
+    @{ id = $path; properties = $properties } | ConvertTo-Json -Compress -Depth 10
+    exit 0
+}
 if ($env:MOCK_P2S_MODE -and $path -like '*/p2sVpnGateways/users') {
     Add-Content -LiteralPath $env:MOCK_AZ_LOG -Value $uri
     if ($env:MOCK_P2S_MODE -eq 'denied') { [Console]::Error.WriteLine('AuthorizationFailed 403 token=must-not-be-exported'); exit 1 }
@@ -165,6 +175,11 @@ if ($path -like '*/providers/Microsoft.Network/virtualHubs' -and $uri -notlike '
     if ($env:MOCK_P2S_MODE) {
         $data.value[0].properties.p2SVpnGateway = @{ id = $data.value[0].id.Replace('/virtualHubs/west', '/p2sVpnGateways/users') }
     }
+    if ($env:MOCK_ER_MODE) {
+        $id = $data.value[0].id.Replace('/virtualHubs/west', '/expressRouteGateways/er')
+        if ($env:MOCK_ER_MODE -eq 'cross-subscription') { $id = $id.Replace('11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222') }
+        $data.value[0].properties.expressRouteGateway = @{ id = $id }
+    }
     if ($env:MOCK_VNET_COUNT) {
         $first = $data.value[0]
         $data.value += @{ id = "$($first.id)2"; name = 'Synthetic second hub'; location = $first.location; properties = $first.properties }
@@ -204,6 +219,7 @@ try {
     $env:MOCK_METADATA_LOG = Join-Path $output 'metadata-requests.log'
     $env:MOCK_METADATA_MODE = ''
     $env:MOCK_EFFECTIVE_MODE = ''
+    $env:MOCK_ER_MODE = ''
     Set-Content -LiteralPath $env:MOCK_METADATA_LOG -Value ''
     Set-Content -LiteralPath $env:MOCK_EFFECTIVE_LOG -Value ''
     Set-Content -LiteralPath $env:MOCK_AZ_LOG -Value ''
@@ -237,6 +253,33 @@ try {
         }
         Remove-Item Env:MOCK_P2S_MODE
         if ($Suite -eq 'P2S') { return }
+    }
+    if ($Suite -in @('All', 'ExpressRoute')) {
+        $env:MOCK_AZ_MODE = 'vnet-only'
+        foreach ($mode in @('true', 'false', 'missing', 'invalid', 'denied', 'ownership', 'cross-subscription')) {
+            $env:MOCK_ER_MODE = $mode
+            Set-Content -LiteralPath $env:MOCK_AZ_LOG -Value ''
+            $file = Join-Path $output "expressroute-$mode.json"
+            $result = & $pwshPath -NoLogo -NoProfile -NonInteractive -File $collector -VirtualWanId $wanId -OutputFile $file -Force 2>&1 | Out-String
+            Assert ($LASTEXITCODE -eq 0) "ER $mode capture failed: $result"
+            $json = Get-Content -LiteralPath $file -Raw
+            $capture = $json | ConvertFrom-Json
+            $gateway = $capture.hubs[0].expressRouteGateway
+            $known = $mode -in @('true', 'false')
+            Assert ($capture.hubs[0].gatewayTypes -contains 'ExpressRoute') 'Retain the gateway inventory even when configuration is unknown.'
+            if ($known) {
+                Assert ($gateway.allowNonVirtualWanTraffic -is [bool] -and $gateway.allowNonVirtualWanTraffic -eq ($mode -eq 'true')) 'Retain the positive ARM boolean without inversion.'
+            } else {
+                Assert ($null -eq $gateway.allowNonVirtualWanTraffic -and !$capture.capture.complete) 'Missing, malformed or failed evidence must remain absent and incomplete.'
+                Assert ($capture.hubs[0].unsupportedFeatures -like '*ExpressRoute route-learning*') 'Unknown ER settings need an explicit limitation.'
+            }
+            Assert ($json -notmatch 'must-not-be-exported') 'Do not export unrelated gateway fields or raw authorization errors.'
+            $expectedReads = if ($mode -eq 'cross-subscription') { 0 } else { 1 }
+            Assert (@(Get-Content $env:MOCK_AZ_LOG | Where-Object { $_ -like '*/expressRouteGateways/*' }).Count -eq $expectedReads) 'Read only the selected subscription and gateway, at most once.'
+            Write-Host "Verified ER $mode capture."
+        }
+        Remove-Item Env:MOCK_ER_MODE
+        if ($Suite -eq 'ExpressRoute') { return }
     }
     if ($Suite -in @('All', 'Bounds')) {
         Assert ((Get-FileHash $collector).Hash -eq (Get-FileHash (Join-Path $repo 'public' 'scripts' 'collect-azure-vwan.ps1')).Hash) 'Published and source collectors must match.'
@@ -498,5 +541,5 @@ try {
     Write-Host "Collector $Suite integration checks passed, including metadata scope/privacy, 429, missing extension and bounded subprocess timeout."
 } finally {
     $env:PATH = $originalPath
-    Remove-Item Env:MOCK_AZ_MODE, Env:MOCK_AZ_LOG, Env:MOCK_BASE_FIXTURE, Env:MOCK_EFFECTIVE_MODE, Env:MOCK_EFFECTIVE_LOG, Env:MOCK_METADATA_MODE, Env:MOCK_METADATA_LOG, Env:MOCK_VNET_COUNT -ErrorAction SilentlyContinue
+    Remove-Item Env:MOCK_AZ_MODE, Env:MOCK_AZ_LOG, Env:MOCK_BASE_FIXTURE, Env:MOCK_EFFECTIVE_MODE, Env:MOCK_EFFECTIVE_LOG, Env:MOCK_METADATA_MODE, Env:MOCK_METADATA_LOG, Env:MOCK_VNET_COUNT, Env:MOCK_ER_MODE -ErrorAction SilentlyContinue
 }
