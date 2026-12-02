@@ -24,6 +24,101 @@ function connectedGroupTopology() {
   return topology
 }
 
+for (const mode of ['hub-spoke', 'full']) for (const profile of [
+  { width: 1440, theme: 'light', ja: false, preview: false },
+  { width: 390, theme: 'dark', ja: true, preview: true },
+]) test(`Connected group selection emphasizes declared members, not route eligibility (${mode}, ${profile.theme})`, async ({ page }) => {
+  const topology = connectedGroupTopology()
+  topology.vnets.push({ ...structuredClone(topology.vnets[2]), id: 'outside', name: 'Nonmember',
+    prefixes: ['10.4.0.0/16'], subnets: [], x: 1090 })
+  topology.vnets.push({ ...structuredClone(topology.vnets[2]), id: 'unknown', name: 'Unknown region',
+    region: '', prefixes: ['10.5.0.0/16'], subnets: [], x: 1090, y: 380 })
+  topology.vnets[0].subnets[0].prefix = '10.99.0.0/24'
+  topology.connectedGroups = [
+    { id: 'regional', name: 'Regional members', scope: 'regional', memberVnetIds: ['a', 'b', 'unknown'] },
+    { id: 'global', name: 'Global members', scope: 'global', memberVnetIds: ['a', 'b', 'c'] },
+  ]
+  topology.vnets[2].prefixes = ['10.2.0.0/16']
+  topology.vnets[2].subnets[0].prefix = '10.2.2.0/24'
+  await page.setViewportSize({ width: profile.width, height: 900 })
+  await page.addInitScript(({ topology, profile }) => {
+    localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
+    localStorage.setItem('aznet-ui-preview:v1', String(profile.preview))
+    localStorage.setItem('aznet-theme', profile.theme)
+    localStorage.setItem('aznet-workspace-tools:v1', 'closed')
+    localStorage.setItem('vwan-visual-topology:language:v1', profile.ja ? 'ja' : 'en')
+  }, { topology, profile })
+  await page.goto(`/?mode=${mode}`)
+  const read = () => page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))
+  const original = await read()
+  const activate = async (id: string) => {
+    const node = page.getByTestId(id)
+    await node.focus()
+    await node.press('Enter')
+    await expect(node).toHaveAttribute('aria-pressed', 'true')
+    await expect(node).toBeFocused()
+    await expect(node).toHaveCSS('outline-style', 'solid')
+  }
+  const highlights = page.getByTestId('aznet-connected-group-member-highlight')
+  const members = async (ids: string[]) => {
+    await expect(highlights).toHaveCount(ids.length)
+    for (const id of ['a', 'b', 'c', 'outside', 'unknown']) {
+      const node = page.getByTestId(`aznet-select-vnet-${id}`)
+      await expect(node.getByTestId('aznet-connected-group-member-highlight')).toHaveCount(ids.includes(id) ? 1 : 0)
+      await expect(node).toHaveAttribute('aria-pressed', 'false')
+      if (ids.includes(id)) {
+        await expect(node).toHaveAttribute('aria-description', /Regional members|Global members/)
+        const halo = node.getByTestId('aznet-connected-group-member-highlight')
+        await expect(halo).toHaveAttribute('stroke-dasharray', '5 3')
+        await expect(halo).toHaveCSS('pointer-events', 'none')
+        await expect(halo).not.toHaveCSS('stroke', 'none')
+      }
+    }
+  }
+  await activate('aznet-connected-group-regional')
+  await members(['a', 'b', 'unknown'])
+  for (const halo of await highlights.all()) await expect(halo).toHaveAttribute('data-connected-group-id', 'regional')
+  await expect(page.getByTestId('aznet-connected-group-direct')).toHaveCount(0)
+  await expect(page.locator('[data-testid="aznet-connected-group-membership"][data-emphasized="true"]')).toHaveCount(3)
+  await expect(page.getByTestId('aznet-select-vnet-a').locator('.network-node-frame')).toHaveAttribute('stroke', 'var(--error)')
+  await activate('aznet-connected-group-global')
+  await members(['a', 'b', 'c'])
+  const direct = page.getByTestId('aznet-connected-group-direct')
+  await expect(direct).toHaveCount(2)
+  expect(await direct.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-canvas-connection-id'))))
+    .not.toContain(connectedGroupEdgeId('b', 'c'))
+  for (const edge of await direct.all()) await expect(edge).toHaveAttribute('data-connected-group-ids', '["global"]')
+  expect((await new AxeBuilder({ page }).include('[data-testid="aznet-select-vnet-a"]')
+    .withRules(['label-content-name-mismatch']).analyze()).violations).toEqual([])
+  await activate('aznet-select-vnet-a')
+  await expect(highlights).toHaveCount(0)
+  const memberships = page.locator('[data-testid="aznet-connected-group-membership"][data-emphasized="true"]')
+  await expect(memberships).toHaveCount(2)
+  expect(await memberships.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-connected-group-id')).sort()))
+    .toEqual(['global', 'regional'])
+  await page.getByTestId('aznet-diagram-svg').press('Escape')
+  await expect(memberships).toHaveCount(0)
+  await expect(page.getByTestId('aznet-select-vnet-a')).toHaveAttribute('aria-pressed', 'false')
+  expect(await read()).toBe(original)
+  if (!profile.ja) {
+    await menu(page, 'aznet-select-vnet-a')
+    await page.getByRole('menuitem', { name: /Simulate failure of Azure region/ }).click()
+    await expect(page.getByTestId('aznet-vnet-a')).toHaveAttribute('data-simulated-failed', 'true')
+    await activate('aznet-connected-group-global')
+    await members(['a', 'b', 'c'])
+    await expect(page.getByTestId('aznet-vnet-a')).toHaveAttribute('data-simulated-failed', 'true')
+    await expect(page.getByTestId('aznet-vnet-a')).toHaveCSS('opacity', '0.6')
+    await expect(page.getByTestId('aznet-select-vnet-a').locator('.network-node-frame')).toHaveAttribute('stroke', 'var(--error)')
+  }
+  await activate('aznet-connected-group-global')
+  await page.keyboard.press('Delete')
+  await page.getByRole('button', { name: profile.ja ? '削除を確定' : 'Confirm deletion', exact: true }).click()
+  await expect(highlights).toHaveCount(0)
+  await expect(page.getByTestId('aznet-select-vnet-a')).not.toHaveAttribute('aria-description', /Global members/)
+  await activate('aznet-connected-group-regional')
+  await members(['a', 'b', 'unknown'])
+})
+
 for (const profile of [
   { mode: 'hub-spoke', preview: false, ja: false },
   { mode: 'full', preview: true, ja: true },
@@ -152,6 +247,11 @@ test('Connected groups deduplicate direct trace paths and prune deleted VNet mem
     const saved = JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology
     return [saved.vnets.map((vnet: { id: string }) => vnet.id), saved.connectedGroups[0].memberVnetIds]
   })).toEqual([['a', 'c'], ['a']])
+  await page.getByTestId('aznet-connected-group-group-two').focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('aznet-connected-group-member-highlight')).toHaveCount(1)
+  await expect(page.getByTestId('aznet-select-vnet-a').getByTestId('aznet-connected-group-member-highlight')).toBeVisible()
+  await expect(page.locator('[data-testid="aznet-connected-group-membership"][data-member-vnet-id="b"]')).toHaveCount(0)
 })
 
 test('Connected groups retain membership links when overlapping VNet spaces withdraw a direct pair', async ({ page }) => {

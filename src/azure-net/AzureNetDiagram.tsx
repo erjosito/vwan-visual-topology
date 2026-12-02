@@ -521,6 +521,9 @@ export function AzureNetDiagram({
   const targetKey = (kind: string, id: string) =>
     kind === 'site' || kind === 'vwan-hub' ? `${kind}:${id}` : deviceOwners.get(id)
   const groupLinks = useMemo(() => groupScene?.connectedGroupLinks(topology) ?? [], [groupScene, topology])
+  const selectedGroup = selected?.kind === 'connected-group'
+    ? topology.connectedGroups?.find((group) => group.id === selected.groupId) : undefined
+  const selectedGroupMembers = new Set(selectedGroup?.memberVnetIds)
   const visibleGroupLinks = groupLinks.filter((link) => forwardEdges.has(link.id) || reverseEdges.has(link.id) ||
     (selected?.kind === 'connected-group' ? link.groupIds.includes(selected.groupId)
       : selected && 'vnetId' in selected && [link.from, link.to].includes(`vnet:${selected.vnetId}`)))
@@ -1240,6 +1243,9 @@ export function AzureNetDiagram({
           const box = positions.vnets[vnet.id]
           if (!box) return null
           const isVnetSelected = selected?.kind === 'vnet' && selected.vnetId === vnet.id
+          const membershipDescription = selectedGroup && selectedGroupMembers.has(vnet.id)
+            ? `${t('Connected group {0}', selectedGroup.name)}. ${t('Applied connectivity, not an AVNM network group. Membership links are not packet paths.')}`
+            : undefined
           const vnetFindings = findingsForNode('vnet', vnet.id)
           const addressError = vnetAddressError(vnet)
           const hasError = !!addressError || vnetFindings.some((f) => f.severity === 'error')
@@ -1293,6 +1299,7 @@ export function AzureNetDiagram({
               role="button"
               className="network-node"
               aria-pressed={isVnetSelected}
+              aria-description={membershipDescription}
               aria-label={`VNet ${vnet.name}${faults[vnet.id] ? ` — Simulated failure: ${faults[vnet.id].map((f) => f.name).join(', ')}` : ''}`}
               onKeyDown={(e) => openKeyboardContext(e, { kind: 'vnet', vnetId: vnet.id })}
             >
@@ -1317,6 +1324,11 @@ export function AzureNetDiagram({
                 }
                 strokeWidth={isVnetSelected || hasError ? 2.6 : 1.8}
               />
+              {selectedGroup && membershipDescription && <rect
+                data-testid="aznet-connected-group-member-highlight" data-connected-group-id={selectedGroup.id}
+                x={box.x - 5} y={box.y - 5} width={box.width + 10} height={box.height + 10} rx={16}
+                fill="none" stroke="var(--info)" strokeWidth={2.5} strokeDasharray="5 3"
+                pointerEvents="none" aria-hidden="true" />}
 
               {/* VNet Header */}
               <rect
