@@ -17,7 +17,7 @@ export interface DetailEntity {
   original: object
 }
 
-/** Project declared references only. In particular, gateways have no subnet association. */
+/** Project declared references, including gateways hosted in their VNet's existing GatewaySubnet. */
 export function networkDetailProjection(topology: InventoryTopology, owner: InventoryOwner): DetailEntity[] {
   const inventory = topology.inventory
   const nics = (inventory?.nics ?? []).filter((nic) => sameInventoryOwner(nic.owner, owner))
@@ -48,9 +48,10 @@ export function networkDetailProjection(topology: InventoryTopology, owner: Inve
     workloadIds: workloads.filter((workload) => workload.backingDeviceId === device.id).map((workload) => workload.id),
     target: { kind: 'appliance', id: device.id }, original: device,
   })
+  const gatewaySubnet = vnet?.subnets.find((subnet) => subnet.name === 'GatewaySubnet')
   for (const gateway of vnet?.gateways ?? []) entities.push({
     id: gateway.id, name: gateway.name, kind: 'gateway', label: gateway.kind === 'Vpn' ? 'VPN Gateway' : 'ExpressRoute Gateway',
-    subnetIds: [], addresses: [], workloadIds: [], target: { kind: 'gateway', id: gateway.id }, original: gateway,
+    subnetIds: gatewaySubnet ? [gatewaySubnet.id] : [], addresses: [], workloadIds: [], target: { kind: 'gateway', id: gateway.id }, original: gateway,
   })
   if (vnet?.routeServer) {
     const server = vnet.routeServer

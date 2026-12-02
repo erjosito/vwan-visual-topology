@@ -277,7 +277,7 @@ export function NetworkDetail({ topology, owner, simulation, selectedId, selecte
           </section>}
           {entities.some((entity) => !entity.subnetIds.length) && <section className="detail-network-devices" aria-label={t('Network-level associations')}>
             <h4>{t('Network-level associations')}</h4>
-            <p>{t('No subnet association is declared for these entities. Gateway subnets are not inferred.')}</p>
+            <p>{t('No matching subnet association is available for these entities. Missing subnets are not created.')}</p>
             <NetworkDetailAttachments entities={entities.filter((entity) => !entity.subnetIds.length)}
               workloads={workloads} selectedId={selectedId} selectedTargetId={selectedTargetId} onSelect={selectWorkload} onActions={entityActions} />
           </section>}
