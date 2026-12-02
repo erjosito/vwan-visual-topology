@@ -1984,15 +1984,11 @@ describe('AzNetSim VNet Engine & Diagnostics', () => {
     const topology = JSON.parse(readFileSync(resolve(process.cwd(), 'samples', 'azure-net', 'uc1-hub-spoke-nva-ars-baseline.json'), 'utf8')) as AzNetTopology
     const table = topology.udrTables.find((t) => t.id === 'rt-spoke1')!
     table.disableBgpRoutePropagation = true
-    table.routes.push({
-      id: 'branch', name: 'Branch via NVA', prefix: '10.250.0.0/16', nextHopType: 'VirtualAppliance',
-      nextHopIp: '10.100.2.4', enabled: true,
-    })
     const scope = { scope: 'pair', sourceKey: 'subnet:vnet-spoke1:sub-spoke1-work', destinationKey: 'site:site-branch1:10.250.0.0/16' } as const
     const simulation = simulateAzNet(topology)
     expect(simulation.subnetTables['sub-spoke1-work'].suppressedBgpRoutes.length).toBeGreaterThan(0)
     expect(analyzeAzNetConnectivity(topology, simulation, scope).findings).toEqual([])
-    table.routes = table.routes.filter((r) => r.id !== 'branch')
+    table.routes = table.routes.filter((r) => r.id !== 'udr-spoke1-to-branch')
     const isolatedSimulation = simulateAzNet(topology)
     expect(runAzNetDiagnostics(topology, isolatedSimulation)).toContainEqual(expect.objectContaining({
       category: 'bgp-routes-suppressed', subnetId: 'sub-spoke1-work', severity: 'info',
@@ -2485,15 +2481,27 @@ describe('AzNetSim VNet Engine & Diagnostics', () => {
     expect(proxyRoutes.map((r) => `${r.prefix}:${r.source}:${r.nextHopType}:${r.active}`)).toEqual(
       gwSubRoutes.map((r) => `${r.prefix}:${r.source}:${r.nextHopType}:${r.active}`),
     )
-    const uc1Pair = traceAzNetPair(
-      uc1,
-      sim1,
-      { kind: 'subnet', vnetId: 'vnet-spoke1', subnetId: 'sub-spoke1-work' },
-      '10.101.1.4',
-      { kind: 'site', siteId: 'site-branch1' },
-      '192.168.100.4',
-    )
-    expect(uc1Pair.symmetricInspection).toBe(true)
+    const branchIp = '10.250.0.100'
+    expect(uc1.sites.find((site) => site.id === 'site-branch1')!.prefixes
+      .some((prefix) => addressPrimitives.contains(prefix, addressPrimitives.ipv4(branchIp)!))).toBe(true)
+    for (const [vnetId, subnetId, sourceIp] of [
+      ['vnet-spoke1', 'sub-spoke1-work', '10.101.1.4'],
+      ['vnet-spoke2', 'sub-spoke2-work', '10.102.1.4'],
+    ]) {
+      const subnet = uc1.vnets.find((vnet) => vnet.id === vnetId)!.subnets.find((entry) => entry.id === subnetId)!
+      expect(addressPrimitives.contains(subnet.prefix, addressPrimitives.ipv4(sourceIp)!)).toBe(true)
+      expect(lookupSubnetEffectiveRoute(sim1.subnetTables[subnetId], branchIp)).toMatchObject({
+        prefix: '10.250.0.0/16', source: 'User', nextHopType: 'VirtualAppliance', nextHopIp: '10.100.2.4',
+      })
+      const pair = traceAzNetPair(uc1, sim1,
+        { kind: 'subnet', vnetId, subnetId }, sourceIp,
+        { kind: 'site', siteId: 'site-branch1' }, branchIp)
+      expect(pair.forward.status).toBe('delivered')
+      expect(pair.reverse.status).toBe('delivered')
+      expect(pair.forward.traversedApplianceIds).toEqual(['app-hub-nva'])
+      expect(pair.reverse.traversedApplianceIds).toEqual(['app-hub-nva'])
+      expect(pair.symmetricInspection).toBe(true)
+    }
 
     // UC2: Missing UDR on rt-gw-subnet causes asymmetric bypass on return path
     const uc2 = loaded['uc2-gateway-subnet-missing-udr-asymmetry.json']
@@ -2504,12 +2512,40 @@ describe('AzNetSim VNet Engine & Diagnostics', () => {
       { kind: 'subnet', vnetId: 'vnet-spoke1', subnetId: 'sub-spoke1-work' },
       '10.101.1.4',
       { kind: 'site', siteId: 'site-branch1' },
-      '192.168.100.4',
+      branchIp,
     )
+    expect(uc2Pair.forward.status).toBe('delivered')
+    expect(uc2Pair.reverse.status).toBe('delivered')
+    expect(uc2Pair.forward.traversedApplianceIds).toEqual(['app-hub-nva'])
+    expect(uc2Pair.reverse.traversedApplianceIds).toEqual([])
     expect(uc2Pair.symmetricInspection).toBe(false)
-    // The sample's site prefix is 10.250.0.0/16, not the NVA advertisement above.
-    // An unrelated firewall UDR is not proof of asymmetric site connectivity.
-    expect(runAzNetDiagnostics(uc2, sim2).some((f) => f.category === 'gateway-subnet-missing-udr')).toBe(false)
+    expect(lookupSubnetEffectiveRoute(sim2.subnetTables['sub-hub-gw'], '10.101.1.4')?.source).not.toBe('User')
+    expect(runAzNetDiagnostics(uc2, sim2).some((f) => f.category === 'gateway-subnet-missing-udr')).toBe(true)
+    const unaffectedPair = traceAzNetPair(uc2, sim2,
+      { kind: 'subnet', vnetId: 'vnet-spoke2', subnetId: 'sub-spoke2-work' }, '10.102.1.4',
+      { kind: 'site', siteId: 'site-branch1' }, branchIp)
+    expect(unaffectedPair.forward.status).toBe('delivered')
+    expect(unaffectedPair.reverse.status).toBe('delivered')
+    expect(unaffectedPair.forward.traversedApplianceIds).toEqual(['app-hub-nva'])
+    expect(unaffectedPair.reverse.traversedApplianceIds).toEqual(['app-hub-nva'])
+
+    const repairedUc2 = structuredClone(uc2)
+    repairedUc2.udrTables.find((table) => table.id === 'rt-gw-subnet')!.routes
+      .find((route) => route.id === 'udr-gw-to-spoke1')!.enabled = true
+    expect({ ...repairedUc2, name: uc1.name, subtitle: uc1.subtitle }).toEqual(uc1)
+    const repairedSim = simulateAzNet(repairedUc2)
+    expect(lookupSubnetEffectiveRoute(repairedSim.subnetTables['sub-hub-gw'], '10.101.1.4')).toMatchObject({
+      prefix: '10.101.0.0/16', source: 'User', nextHopType: 'VirtualAppliance', nextHopIp: '10.100.2.4',
+    })
+    const repairedPair = traceAzNetPair(repairedUc2, repairedSim,
+      { kind: 'subnet', vnetId: 'vnet-spoke1', subnetId: 'sub-spoke1-work' }, '10.101.1.4',
+      { kind: 'site', siteId: 'site-branch1' }, branchIp)
+    expect(repairedPair.forward.status).toBe('delivered')
+    expect(repairedPair.reverse.status).toBe('delivered')
+    expect(repairedPair.forward.traversedApplianceIds).toEqual(['app-hub-nva'])
+    expect(repairedPair.reverse.traversedApplianceIds).toEqual(['app-hub-nva'])
+    expect(repairedPair.symmetricInspection).toBe(true)
+    expect(runAzNetDiagnostics(repairedUc2, repairedSim).some((f) => f.category === 'gateway-subnet-missing-udr')).toBe(false)
 
     // UC3: disableBgpRoutePropagation on rt-spoke2 + allowForwardedTraffic=false on vnet-spoke1
     const uc3 = loaded['uc3-bgp-propagation-and-peering-gates.json']
@@ -2539,6 +2575,12 @@ describe('AzNetSim VNet Engine & Diagnostics', () => {
     expect(sim1.gatewayRibs['vng-hub-vpn'].some((r) => r.prefix === '192.168.100.0/24')).toBe(true)
     const vngRib5 = sim5.gatewayRibs['vng-hub-vpn']
     expect(vngRib5.some((r) => r.prefix === '192.168.100.0/24')).toBe(false)
+    const enabledUc5 = structuredClone(uc5)
+    enabledUc5.vnets.find((vnet) => vnet.routeServer?.id === 'ars-hub')!.routeServer!.branchToBranchTraffic = true
+    const enabledSim5 = simulateAzNet(enabledUc5)
+    expect(enabledSim5.gatewayRibs['vng-hub-vpn']).toContainEqual(expect.objectContaining({
+      prefix: '192.168.100.0/24', nextHopId: 'app-hub-nva',
+    }))
   })
 
   it('preserves unknown capture addressing without inventing subnet, VNet, endpoint, site or UDR ownership', () => {
@@ -2809,7 +2851,7 @@ describe('AzNetSim VNet Engine & Diagnostics', () => {
     expect(directCompare.totalMatchedRoutes).toBeGreaterThan(0)
   })
 
-  it('reproduces all 8 empirical live Azure captures (uc1..uc8) with zero effective-route mismatches', () => {
+  it('reproduces all 8 Azure captures and isolates the corrected UC1/UC2 gallery routes', () => {
     const pairs: Array<[string, string]> = [
       ['uc1-capture.json', 'uc1-hub-spoke-nva-ars-baseline.json'],
       ['uc2-capture.json', 'uc2-gateway-subnet-missing-udr-asymmetry.json'],
@@ -2859,7 +2901,24 @@ describe('AzNetSim VNet Engine & Diagnostics', () => {
       const sample = JSON.parse(sampleRaw) as AzNetTopology
       const sampleSim = simulateAzNet(sample)
       const sampleCmp = compareAzNetWithObservations(sample, sampleSim, observations)
-      expect(sampleCmp.totalMismatchedRoutes, `${capFile} vs ${sampleFile} mismatches`).toBe(0)
+      const sampleMismatches = sampleCmp.subnetComparisons.flatMap((comparison) =>
+        comparison.rows.filter((row) => !row.matched).map((row) => ({ subnet: comparison.subnetName, ...row })))
+      // The corrected gallery inspects the actual branch; the immutable captures used the gateway directly.
+      const expectedMismatches = ['uc1-capture.json', 'uc2-capture.json'].includes(capFile)
+        ? ['snet-spoke1-work', 'snet-spoke2-work'].flatMap((subnet) => [
+          expect.objectContaining({
+            subnet, prefix: '10.250.0.0/16', azureSource: 'VirtualNetworkGateway', simSource: 'VirtualNetworkGateway',
+            azureNextHopType: 'VirtualNetworkGateway', simNextHopType: 'VirtualNetworkGateway',
+            azureNextHopIp: '10.100.0.4', azureState: 'Active', simState: 'Invalid',
+          }),
+          expect.objectContaining({
+            subnet, prefix: '10.250.0.0/16', azureSource: 'Missing', simSource: 'User',
+            azureNextHopType: 'Missing', simNextHopType: 'VirtualAppliance', simNextHopIp: '10.100.2.4',
+            azureState: 'Invalid', simState: 'Active',
+          }),
+        ]) : []
+      expect(sampleMismatches, `${capFile} vs ${sampleFile} intentional differences`).toEqual(expectedMismatches)
+      expect(sampleCmp.totalMismatchedRoutes).toBe(expectedMismatches.length)
       expect(sampleCmp.totalUnknownRoutes, `${capFile} vs ${sampleFile} unknown routes`).toBe(0)
       expect(sampleCmp.totalMatchedRoutes, `${capFile} vs ${sampleFile} matches`).toBeGreaterThanOrEqual(25)
     }
