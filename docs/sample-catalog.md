@@ -55,6 +55,10 @@ and metadata is `src/sample-catalog.ts`. UC1 and UC2 now inspect their actual
 branch prefix, `10.250.0.0/16`; these gallery corrections are distinct from the
 unchanged historical Azure captures.
 
+There are **21 bounded model-qualified experiments** and **5 explicitly
+unqualified specialist fixtures**. The qualified specialist VWAN stress
+experiment covers only its F1 transport question, not the whole stress design.
+
 Roles and dispositions were reviewed on **2026-12-02**, including the connected
 VNet groups entry added after #509's 21-entry baseline audit. **Pending** means
 not yet qualified, even where individual engine tests already exist.
