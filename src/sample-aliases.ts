@@ -13,10 +13,10 @@ export const AZURE_NET_SAMPLE_OPTIONS: readonly Pick<SampleGalleryEntry, 'id' | 
   { id: 'uc2-gateway-subnet-missing-udr-asymmetry', title: 'UC2 · GatewaySubnet Missing Return UDR Asymmetry', category: 'validation' },
   { id: 'uc3-bgp-propagation-and-peering-gates', title: 'UC3 · BGP Route Propagation & Peering Gates', category: 'validation' },
   { id: 'uc4-private-endpoint-udr-override', title: 'UC4 · Private Endpoint /32 System Route vs RouteTableEnabled', category: 'validation' },
-  { id: 'uc5-ars-branch-to-branch-and-bgp-selection', title: 'UC5 · ARS Branch-to-Branch & Hub Routing Preference', category: 'validation' },
+  { id: 'uc5-ars-branch-to-branch-and-bgp-selection', title: 'UC5 · ARS Branch-to-Branch Route Exchange', category: 'validation' },
   { id: 'uc6-ars-default-route-self-blackhole', title: 'UC6 · ARS 0.0.0.0/0 NVA Self-Loop Blackhole Trap', category: 'validation' },
   { id: 'uc7-bgp-lpm-bypasses-summary-udr', title: 'UC7 · BGP /16 LPM Bypassing /8 Summary UDR', category: 'validation' },
-  { id: 'uc8-udr-next-hop-types-and-vng-transit-trap', title: 'UC8 · All 5 UDR Next-Hop Types & VNG Transit Trap', category: 'validation' },
+  { id: 'uc8-udr-next-hop-types-and-vng-transit-trap', title: 'UC8 · UDR Next Hops & Invalid Gateway Transit', category: 'validation' },
   { id: 'uc9-expressroute-hairpin-two-vnets', title: 'UC9 · Cross-VNet Transit via Shared ExpressRoute Location', category: 'validation' },
 ]
 

@@ -29,7 +29,8 @@ historical filename:
 Use the track and complexity filters together with search. Search accepts stable
 IDs, short aliases, localized titles, purpose and concept text. For an introductory
 Virtual WAN comparison, start with **Hub Routing Preferences**. For a small UDR
-lookup exercise, select **Validation scenarios**, then **UC8**. The absence of a
+lookup comparison with an intentional gateway-transit trap, select
+**Validation scenarios**, then **UC8**. The absence of a
 minimal, healthy direct-peering reference in the current inventory remains a
 content gap; UC8 is not relabeled as that design.
 
@@ -40,19 +41,24 @@ English and Japanese are supported.
 
 ## Inventory and disposition
 
-All 19 existing sample IDs are retained. The source of gallery ordering and
-metadata is `src/sample-catalog.ts`. The underlying topology JSON and routing
-semantics are unchanged by this curation.
+The current catalog contains 22 samples: 5 Virtual WAN and 17 Azure-network
+entries. All existing sample IDs are retained. The source of gallery ordering
+and metadata is `src/sample-catalog.ts`. UC1 and UC2 now inspect their actual
+branch prefix, `10.250.0.0/16`; these gallery corrections are distinct from the
+unchanged historical Azure captures.
 
 | Stable ID | Workspace | Collection / track | Level | Disposition and overlap decision |
 | --- | --- | --- | --- | --- |
 | `hub-routing-preferences` | VWAN | Reference / hybrid BGP | Foundational | Keep the focused transport-preference comparison first |
-| `secured-hub-routing-intent` | VWAN | Reference / inspection | Intermediate | Keep the secured-versus-unsecured hub comparison |
+| `secured-hub-routing-intent` | VWAN | Reference / inspection | Intermediate | Inspect private and Internet routing intent in the single secured East US hub |
 | `spoke-bgp-nva-transit` | VWAN | Reference / hybrid BGP | Advanced | Keep indirect appliance-provided transit distinct from native peering |
 | `default-example` | VWAN | Reference / multi-region | Intermediate | Reframe as dual-hub transport reference, not default startup content |
 | `three-hub-all-features-asymmetric` | VWAN | Validation / diagnostics | Advanced | Move the all-features showcase to a diagnostic stress case |
+| `azure-vnet-indirect-firewall` | Full only | Reference / inspection | Intermediate | Distinguish a spoke Firewall and indirect-spoke return routes from secured-hub routing intent |
+| `subnet-peering` | Hub-and-Spoke / Full | Validation / foundations | Intermediate | Keep participating versus excluded subnet forwarding distinct from whole-VNet peering |
+| `connected-vnet-groups` | Hub-and-Spoke / Full | Reference / multi-region | Intermediate | Compare applied regional/global direct connectivity without implying transitive group membership |
 | `hub-spoke-firewall-udr` | Hub-and-Spoke / Full | Reference / inspection | Intermediate | Keep the broader inspection architecture; not interchangeable with UC2's isolated fault |
-| `ars-sdwan-nva-coexistence` | Hub-and-Spoke / Full | Reference / hybrid BGP | Intermediate | Keep broad coexistence distinct from UC1's control case and UC5's selection cases |
+| `ars-sdwan-nva-coexistence` | Hub-and-Spoke / Full | Reference / hybrid BGP | Intermediate | Keep broad coexistence distinct from UC1's control case and UC5's route-exchange case |
 | `dual-hub-vnra-global-peering` | Hub-and-Spoke / Full | Reference / multi-region | Advanced | Keep explicit chained appliance transit |
 | `hybrid-vwan-and-hub-spoke` | Full only | Reference / multi-region | Advanced | Keep cross-architecture coexistence; hide from Hub-and-Spoke gallery |
 | `enterprise-vnet-all-features-showcase` | Hub-and-Spoke / Full | Validation / diagnostics | Advanced | Move dense all-features content to a diagnostic stress case |
@@ -60,10 +66,10 @@ semantics are unchanged by this curation.
 | `uc2-gateway-subnet-missing-udr-asymmetry` | Hub-and-Spoke / Full | Validation / inspection | Foundational | Keep isolated return-route fault |
 | `uc3-bgp-propagation-and-peering-gates` | Hub-and-Spoke / Full | Validation / hybrid BGP | Foundational | Keep propagation versus forwarding-permission comparison |
 | `uc4-private-endpoint-udr-override` | Hub-and-Spoke / Full | Validation / foundations | Intermediate | Keep endpoint-specific route-policy comparison |
-| `uc5-ars-branch-to-branch-and-bgp-selection` | Hub-and-Spoke / Full | Validation / hybrid BGP | Intermediate | Keep Route Server selection distinct from Virtual WAN hub preference |
+| `uc5-ars-branch-to-branch-and-bgp-selection` | Hub-and-Spoke / Full | Validation / hybrid BGP | Intermediate | Toggle NVA/gateway route exchange; no competing transport-preference comparison is configured |
 | `uc6-ars-default-route-self-blackhole` | Hub-and-Spoke / Full | Validation / diagnostics | Intermediate | Keep the self-loop case distinct from inspection bypass |
 | `uc7-bgp-lpm-bypasses-summary-udr` | Hub-and-Spoke / Full | Validation / foundations | Foundational | Keep unequal-prefix selection distinct from UC4's endpoint policy |
-| `uc8-udr-next-hop-types-and-vng-transit-trap` | Hub-and-Spoke / Full | Validation / foundations | Foundational | Keep the compact next-hop comparison and intentional blackhole |
+| `uc8-udr-next-hop-types-and-vng-transit-trap` | Hub-and-Spoke / Full | Validation / foundations | Foundational | Compare four configured UDR next-hop types and the invalid gateway-transit trap; no VnetLocal UDR |
 | `uc9-expressroute-hairpin-two-vnets` | Hub-and-Spoke / Full | Validation / multi-region | Advanced | Keep the focused location-transit case separate from coexistence |
 
 No topology is deleted or consolidated: overlapping fixtures test different
@@ -71,6 +77,27 @@ control-plane or forwarding conditions, while the larger references provide
 context those fixtures intentionally omit. Consolidation is at the discovery
 layer: one shared catalog replaces duplicated workspace gallery metadata, and
 stress cases no longer compete with clean reference starting points.
+
+## Corrected inspection baseline and fault companion
+
+In UC1, trace Spoke1 `10.101.1.4` to Branch-Site-1 `10.250.0.100` and
+independently trace the return. Both directions must traverse `nva-hub-router`
+(`10.100.2.4`). Spoke2 `10.102.1.4` is an additional healthy witness.
+
+UC2 differs only by disabling `to-spoke1-via-nva` in `rt-aznet-gw-subnet`
+(apart from its descriptive name/subtitle). Outbound Spoke1 traffic is still
+inspected, but the return bypasses the NVA. Enable that existing route to
+restore inspection in both directions. Spoke2 remains inspected throughout.
+Symmetry alone is not evidence of inspection: two bypassing paths can also
+be symmetric.
+
+The corrected gallery fixtures are covered by native-engine route and path
+tests, not a new live Azure deployment. The archived November captures remain
+immutable and continue to match their imported configurations. Comparisons
+against the corrected UC1/UC2 gallery explicitly assert only the expected
+change: their spoke workload tables now select the branch inspection UDR
+instead of the gateway route. Source provenance and broader per-example
+qualification remain follow-up work under #531.
 
 ## Compatibility and safety
 

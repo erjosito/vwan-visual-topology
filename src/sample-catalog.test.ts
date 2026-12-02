@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { AZURE_NET_SAMPLE_GALLERY, SAMPLE_TRACKS, VWAN_SAMPLE_GALLERY, resolveSampleIdAlias } from './sample-catalog'
 import { example } from './model'
 import { validateTopology } from './validation'
-import { simulate } from './routing'
+import { simulate, traceFlow } from './routing'
 import { AZURE_NET_SAMPLES } from './azure-net/model'
 import { parseAzNetTopology } from './azure-net/admission'
 import { simulateAzNet } from './azure-net/engine'
@@ -53,6 +53,37 @@ describe('curated sample catalog integration', () => {
       expect(result.subnetTables[subnet.id], `${entry.id}: ${subnet.id}`).toBeDefined()
     }
   })
+
+  it('switches the advertised Dublin route from ExpressRoute to VPN when West Europe uses ASPath', () => {
+    const topology = validateTopology(json(resolve('public', 'docs', 'samples', 'hub-routing-preferences.json')))
+    const transports = (hubId: string) => simulate(topology).bgpTables[hubId]
+      .find((route) => route.prefix === '10.50.0.0/16')!.selected.map((route) => route.transport)
+    expect(transports('hub-weu')).toEqual(['ExpressRoute'])
+    expect(transports('hub-neu')).toEqual(['VPN'])
+    topology.hubs.find((hub) => hub.id === 'hub-weu')!.preference = 'ASPath'
+    expect(transports('hub-weu')).toEqual(['VPN'])
+    expect(transports('hub-neu')).toEqual(['VPN'])
+  })
+
+  it('inspects the secured East US sample private pair and Internet route through its firewall', () => {
+    const topology = validateTopology(json(resolve('public', 'docs', 'samples', 'secured-hub-routing-intent.json')))
+    const result = simulate(topology)
+    for (const address of ['172.16.10.4', '10.10.1.4', '8.8.8.8']) {
+      const paths = traceFlow(topology, result, 'hub-eus-sec', address)
+      expect(paths.length).toBeGreaterThan(0)
+      for (const path of paths) {
+        expect(path.status).toBe('delivered')
+        expect(path.firewalls).toEqual(['hub-eus-sec'])
+      }
+    }
+  })
+
+  it.each(['uc1-hub-spoke-nva-ars-baseline', 'uc2-gateway-subnet-missing-udr-asymmetry'])(
+    'keeps the downloadable and gallery-loaded %s definitions identical', (id) => {
+      expect(parseAzNetTopology(json(resolve('public', 'docs', 'samples', 'azure-net', `${id}.json`))))
+        .toEqual(parseAzNetTopology(json(resolve('samples', 'azure-net', `${id}.json`))))
+    },
+  )
 
   it('localizes every curated description and study guide, not only the filter controls', () => {
     const messages = [...SAMPLE_TRACKS.flatMap((track) => [track.label, track.description]),
