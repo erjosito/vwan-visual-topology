@@ -535,46 +535,44 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
   const regionLimitations = udrAssociationFindings(topology).map((finding) => finding.summary)
   const warnings: string[] = [...peeringLimitations, ...gatewayLimitations, ...regionLimitations]
   const erRouteLearningDecisions: NonNullable<AzSimulationResult['erRouteLearningDecisions']> = []
-  const erLearningEvidence = (owner: { kind: 'gateway' | 'vwan-hub'; id: string }, vnetId: string | undefined,
-    message: string, complete: boolean, prefix: string) => {
-    erRouteLearningDecisions.push({ owner, prefix, complete, message })
-    if (warnings.includes(message)) return
-    warnings.push(message)
-    routingLimitations.push(routingLimitation(message, {
-      code: complete ? 'ER_ROUTE_LEARNING_FILTER' : 'ER_ROUTE_LEARNING_UNKNOWN', owner,
-      scope: vnetId ? { kind: 'component', vnetId } : { kind: 'hub-table', hubId: owner.id, tableId: DEFAULT_HUB_TABLE },
-      operations: ['route', 'flow', 'packet', 'bgp'], completeness: complete ? 'complete' : 'not-assessed',
-      evidenceReferences: [[vnetId ? 'gatewayRibs' : 'vwanHubRibs', owner.id]],
-    }))
-  }
   const receivesErRoute = (receiver: ErGatewayRouteLearning & ErHubRouteLearning & {
     id: string; name: string; erRouteLearningStatus?: 'captured' | 'unknown'
   }, vnetId: string | undefined, route: AzBgpRibEntry): boolean => {
     const control = route.erOrigin?.kind === 'standalone-vnet'
       ? vnetId ? 'allowRemoteVnetTraffic' : 'allowNonVirtualWanTraffic'
       : route.erOrigin?.kind === 'vwan-vnet' && vnetId ? 'allowVirtualWanTraffic' : undefined
-    const report = (reason: string, complete: boolean) => erLearningEvidence(
-      { kind: vnetId ? 'gateway' : 'vwan-hub', id: receiver.id }, vnetId,
-      `ExpressRoute gateway "${receiver.name}": ${reason}`, complete, route.prefix)
+    const report = (reason: string, complete: boolean) => {
+      const owner: { kind: 'gateway' | 'vwan-hub'; id: string } = { kind: vnetId ? 'gateway' : 'vwan-hub', id: receiver.id }
+      const message = `ExpressRoute gateway "${receiver.name}": ${reason}`
+      erRouteLearningDecisions.push({ owner, prefix: route.prefix, complete, message })
+      if (warnings.includes(message)) return
+      warnings.push(message)
+      routingLimitations.push(routingLimitation(message, {
+        code: complete ? 'ER_ROUTE_LEARNING_FILTER' : 'ER_ROUTE_LEARNING_UNKNOWN', owner,
+        scope: vnetId ? { kind: 'component', vnetId } : { kind: 'hub-table', hubId: receiver.id, tableId: DEFAULT_HUB_TABLE },
+        operations: ['route', 'flow', 'packet', 'bgp'], completeness: complete ? 'complete' : 'not-assessed',
+        evidenceReferences: [[vnetId ? 'gatewayRibs' : 'vwanHubRibs', receiver.id]],
+      }))
+    }
     if (!control) {
       if (vnetId && route.erOrigin?.kind === 'transit' && (receiver.allowRemoteVnetTraffic !== undefined
         || receiver.allowVirtualWanTraffic !== undefined || receiver.erRouteLearningStatus === 'unknown')) {
-        report('Transitive-origin eligibility is not assessed by these controls.', false)
+        report('Transit eligibility is not assessed.', false)
       }
       return true
     }
     if (receiver[control] === undefined && receiver.erRouteLearningStatus === 'unknown') {
-      report(`Uncaptured ${control}; Azure-origin route learning is not assessed.`, false)
+      report(`Uncaptured ${control}; not assessed.`, false)
     }
     if (receiver[control] !== false) return true
     if (control === 'allowVirtualWanTraffic') {
       const source = topology.vwanHubs.find((hub) => hub.id === route.erOrigin?.hubId)
       if (source?.erVnetRouteTagging === 'upgraded') {
-        report(`Upgraded VWAN hub "${source.name}" bypasses ${control}=false (documented Azure route-map upgrade issue).`, true)
+        report(`Upgraded VWAN hub "${source.name}" bypasses ${control}=false.`, true)
         return true
       }
       if (source?.erVnetRouteTagging !== 'legacy') {
-        report('Unknown source VWAN route-map upgrade status; filtering and isolation are not assessed.', false)
+        report('Unknown source VWAN route tagging; filtering is not assessed.', false)
         return false
       }
     }
