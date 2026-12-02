@@ -3,6 +3,11 @@
 These controls apply to standalone gateways in a VNet, in hub-and-spoke and Full
 Hybrid mode. They do not configure Virtual WAN managed gateways.
 
+The VNet details view shows ExpressRoute and VPN gateways attached to the owning
+VNet's existing `GatewaySubnet`, including both gateways when they coexist.
+If that subnet is missing, gateways stay under network-level associations.
+This display does not create subnets, change saved gateway identities or alter routing.
+
 ## Configuration and checks
 
 Open **Configure Gateway & Peerings** on an original gateway or its VNet.

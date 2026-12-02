@@ -19,7 +19,7 @@ registerJapaneseMessages({
   'Next subnets': '次のサブネット',
   'Subnet page {0} of {1}': 'サブネット {1} ページ中 {0} ページ',
   'Network-level associations': 'ネットワーク単位の関連付け',
-  'No subnet association is declared for these entities. Gateway subnets are not inferred.': 'これらのエンティティにはサブネットの関連付けが定義されていません。ゲートウェイのサブネットは推定しません。',
+  'No matching subnet association is available for these entities. Missing subnets are not created.': 'これらのエンティティに対応するサブネットの関連付けはありません。存在しないサブネットは作成しません。',
   'Edit workload: {0}': 'ワークロードを編集: {0}',
   'Declared association only; no device actions are modeled.': '定義済みの関連付けのみ。デバイスの操作はモデル化されていません。',
   'Workload inventory and NIC policies': 'ワークロードの一覧と NIC ポリシー',
