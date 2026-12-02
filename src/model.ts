@@ -1,18 +1,28 @@
 import type { InventorySubnet, NetworkInventory } from './inventory'
 import type { ApplicationInventory } from './application'
 import type { VnetBgpCommunities } from './vnet-communities'
+import { nativeWans } from './wan-scopes'
 
 export type Preference = 'ExpressRoute' | 'VPN' | 'ASPath'
 export type Transport = 'ExpressRoute' | 'VPN' | 'SDWAN' | 'SpokeNVA'
 export type RouteKind = 'bgp' | 'vpn-static'
 export type LayoutMode = 'layered' | 'constellation'
+
 export interface NodePosition { x: number; y: number }
+export interface VirtualWan {
+  id: string
+  name: string
+  allowBranchToBranchTraffic?: boolean
+}
 export interface DiagramLayout {
   mode: LayoutMode
   positions: Partial<Record<LayoutMode, Record<string, NodePosition>>>
 }
 
 export interface Hub {
+  allowNonVirtualWanTraffic?: boolean
+  erRouteLearningStatus?: 'captured' | 'unknown'
+  erVnetRouteTagging?: 'legacy' | 'upgraded' | 'unknown'
   id: string
   wanId?: string
   name: string
@@ -211,8 +221,10 @@ export interface Topology {
   name: string
   warningAcknowledgements?: string[]
   allowBranchToBranchTraffic?: boolean
-  wans?: { id: string; name: string; allowBranchToBranchTraffic?: boolean }[]
+  wans?: VirtualWan[]
   interWanVpns?: InterWanVpn[]
+  p2sGateways?: P2sGateway[]
+  p2sClients?: P2sClient[]
   hubs: Hub[]
   sites: Site[]
   spokes: Spoke[]
@@ -227,6 +239,25 @@ export interface Topology {
   application?: ApplicationInventory
 }
 
+export interface P2sGateway {
+  id: string
+  name: string
+  hubId: string
+  enabled: boolean
+  status: 'configured' | 'captured' | 'unknown'
+  configurations: { id: string; name: string; pools: string[]; hubRouting: HubRoutingConfiguration }[]
+}
+
+export interface P2sClient {
+  id: string
+  name: string
+  gatewayId: string
+  configurationId: string
+  address: string
+  connected: boolean
+  routes: { status: 'predicted' | 'configured' | 'observed' | 'unknown'; prefixes: string[]; capturedAt?: string }
+}
+
 /** Deliberately configured S2S connectivity, not inferred Azure/P2S state. */
 export interface InterWanVpn {
   id: string
@@ -239,15 +270,15 @@ export interface InterWanVpn {
   bToA: string[]
 }
 
-export type ObjectKind = 'hub' | 'spoke' | 'site' | 'connection' | 'siteLink' | 'erLocation' | 'erLink'
+export type ObjectKind = 'hub' | 'spoke' | 'site' | 'connection' | 'siteLink' | 'erLocation' | 'erLink' | 'p2sClient' | 'wan'
 export interface ObjectSelection { kind: ObjectKind; id: string }
 
 export const objectLabels: Record<ObjectKind, string> = {
-  hub: 'hub', spoke: 'spoke', site: 'site', connection: 'connection', siteLink: 'on-premises link', erLocation: 'ER location', erLink: 'ER connection',
+  hub: 'hub', spoke: 'spoke', site: 'site', connection: 'connection', siteLink: 'on-premises link', erLocation: 'ER location', erLink: 'ER connection', p2sClient: 'P2S client', wan: 'VWAN',
 }
 
 export function topologyObject(topology: Topology, selection: ObjectSelection) {
-  const collections = { hub: topology.hubs, spoke: topology.spokes, site: topology.sites, connection: topology.connections, siteLink: topology.siteLinks, erLocation: topology.erLocations ?? [], erLink: topology.erLinks ?? [] }
+  const collections = { hub: topology.hubs, spoke: topology.spokes, site: topology.sites, connection: topology.connections, siteLink: topology.siteLinks, erLocation: topology.erLocations ?? [], erLink: topology.erLinks ?? [], p2sClient: topology.p2sClients ?? [], wan: nativeWans(topology) }
   return collections[selection.kind].find((item) => item.id === selection.id)
 }
 

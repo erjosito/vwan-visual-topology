@@ -109,9 +109,10 @@ test('synthetic 200-VNet capture remains selectable, bounded and lossless throug
       const { e: x, f: y } = (node as SVGGraphicsElement).transform.baseVal.consolidate()!.matrix
       return { x, y }
     }))
-    expect(positions).toHaveLength(204)
+    expect(positions).toHaveLength(205)
+    await expect(svg.locator('[data-testid^="wan-node-"]')).toHaveCount(1)
     expect(positions.every(({ x, y }) => Number.isFinite(x) && Number.isFinite(y) && x >= 120 && y >= 65 && x < 20000 && y < 20000)).toBe(true)
-    expect(new Set(positions.map(({ x, y }) => `${x},${y}`)).size).toBe(204)
+    expect(new Set(positions.map(({ x, y }) => `${x},${y}`)).size).toBe(205)
     const last = page.getByLabel('Select spoke Synthetic VNet 199', { exact: true })
     await last.focus()
     await page.keyboard.press('Enter')

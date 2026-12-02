@@ -17,8 +17,9 @@ import { resolve } from 'node:path'
 import { largeVwanCapture } from '../tests/large-vwan-fixture'
 import { importAzureCapture } from '../src/azure-import'
 import { bgpNeighborTopology, bgpNeighborVwanTopology } from '../tests/fixtures/bgp-neighbors'
-import { coexistenceTopology } from '../tests/fixtures/coexistence'
+import { coexistenceTopology, erRouteLearningTopology } from '../tests/fixtures/coexistence'
 import { routeCoverage } from '../src/platform/routing-coverage'
+import { connectedGroupTopology } from '../tests/fixtures/connected-groups'
 
 const require = createRequire(import.meta.url)
 const compiled = require('../platform-dist/service.cjs') as { executePlatform: typeof executePlatform }
@@ -29,6 +30,78 @@ export const request = (): PlatformRequest => ({
 })
 
 describe('browser-free platform contract', () => {
+  it.each(['hub-spoke', 'full'] as const)('preserves ER receiving controls, scoped route outcomes and uncertainty through the compiled worker (%s)', async (mode) => {
+    const topology = erRouteLearningTopology()
+    Object.assign(topology.vnets[0].gateways[0], { allowRemoteVnetTraffic: false, allowVirtualWanTraffic: false })
+    const input: PlatformRequest = { contractVersion: 2, operation: 'evaluate', document: { mode, topology }, requirements: [
+      { id: 'remote-filtered', kind: 'route', table: 'a-subnet', prefix: '10.2.0.0/16', expectation: 'absent' },
+      { id: 'wan-filtered', kind: 'route', table: 'a-subnet', prefix: '10.3.0.0/16', expectation: 'absent' },
+      { id: 'customer-retained', kind: 'route', table: 'a-subnet', prefix: '10.90.0.0/16', expectation: 'present' },
+      { id: 'other-receiver', kind: 'route', table: 'b-subnet', prefix: '10.1.0.0/16', expectation: 'present' },
+      { id: 'remote-denied', kind: 'flow', source: { kind: 'subnet', vnetId: 'a', subnetId: 'a-subnet' },
+        target: { kind: 'subnet', vnetId: 'b', subnetId: 'b-subnet' },
+        sourceAddress: '10.1.1.4', destinationAddress: '10.2.1.4', expectation: 'deny' },
+      { id: 'customer-allowed', kind: 'flow', source: { kind: 'subnet', vnetId: 'a', subnetId: 'a-subnet' },
+        target: { kind: 'site', siteId: 'site' }, sourceAddress: '10.1.1.4', destinationAddress: '10.90.1.4', expectation: 'allow' },
+    ] }
+    const jobs = new PlatformJobs(resolve('platform-dist', 'worker.cjs'))
+    try {
+      const result = executePlatform(input)
+      expect(result.assessments.map((assessment) => assessment.outcome)).toEqual(Array(6).fill('satisfied'))
+      expect(result.document?.topology).toEqual(topology)
+      expect(compiled.executePlatform(input)).toEqual(result)
+      expect(await jobs.run(input)).toEqual(result)
+      topology.vwanHubs[0].erVnetRouteTagging = 'unknown'
+      const unknown = executePlatform(input)
+      expect(unknown.assessments.find((assessment) => assessment.id === 'wan-filtered')?.outcome).toBe('not assessed')
+      expect(unknown.assessments.find((assessment) => assessment.id === 'remote-denied')?.outcome).toBe('not assessed')
+      expect(await jobs.run(input)).toEqual(unknown)
+    } finally { jobs.close() }
+  })
+
+  it.each(['missing-region', 'private-endpoint', 'same-pair-peering'] as const)('does not certify incomplete ConnectedGroup route scopes (%s)', (boundary) => {
+    const topology = connectedGroupTopology()
+    if (boundary === 'missing-region') topology.vnets[1].region = ''
+    if (boundary === 'private-endpoint') topology.vnets[1].subnets[0].privateEndpoints = [
+      { id: 'pe', name: 'Private endpoint', ipAddress: '10.2.1.10', serviceName: 'Storage' },
+    ]
+    if (boundary === 'same-pair-peering') {
+      const flags = { allowVirtualNetworkAccess: true, allowForwardedTraffic: true, allowGatewayTransit: false, useRemoteGateways: false }
+      topology.vnetPeerings = [{ id: 'peering', name: 'Peering', vnetAId: 'a', vnetBId: 'b', enabled: true, aToB: flags, bToA: flags }]
+    }
+    const result = executePlatform({ contractVersion: 2, operation: 'evaluate', document: { mode: 'full', topology }, requirements: [
+      { id: 'route', kind: 'route', table: 'a-subnet', prefix: '10.2.0.0/16', expectation: boundary === 'missing-region' ? 'absent' : 'present' },
+      { id: 'workload', kind: 'flow', source: { kind: 'subnet', vnetId: 'a', subnetId: 'a-subnet' },
+        target: { kind: 'subnet', vnetId: 'b', subnetId: 'b-subnet' }, sourceAddress: '10.1.1.4', destinationAddress: '10.2.1.4',
+        expectation: boundary === 'missing-region' ? 'deny' : 'allow' },
+      { id: 'unrelated', kind: 'flow', source: { kind: 'subnet', vnetId: 'c', subnetId: 'c-subnet' },
+        target: { kind: 'subnet', vnetId: 'c', subnetId: 'c-subnet' }, sourceAddress: '10.3.1.4', destinationAddress: '10.3.1.5', expectation: 'allow' },
+    ] })
+    expect(result.assessments.map((assessment) => assessment.outcome)).toEqual([
+      'not assessed', boundary === 'private-endpoint' ? 'satisfied' : 'not assessed', 'satisfied',
+    ])
+    expect(result.assessments[0].coverage?.complete).toBe(false)
+  })
+
+  it.each(['hub-spoke', 'full'] as const)('evaluates original ConnectedGroup route/flow witnesses through the compiled worker (%s)', async (mode) => {
+    const topology = connectedGroupTopology()
+    const input: PlatformRequest = { contractVersion: 2, operation: 'evaluate', document: { mode, topology },
+      requirements: [
+        { id: 'route', kind: 'route', table: 'a-subnet', prefix: '10.2.0.0/16', expectation: 'present' },
+        { id: 'mesh', kind: 'flow', source: { kind: 'subnet', vnetId: 'a', subnetId: 'a-subnet' },
+          target: { kind: 'subnet', vnetId: 'b', subnetId: 'b-subnet' },
+          sourceAddress: '10.1.1.4', destinationAddress: '10.2.1.4', expectation: 'allow' },
+        { id: 'isolated', kind: 'route', table: 'a-subnet', prefix: '10.3.0.0/16', expectation: 'absent' },
+      ] }
+    const result = executePlatform(input)
+    expect(result.status).toBe('complete')
+    expect(result.assessments.map((assessment) => assessment.outcome)).toEqual(['satisfied', 'satisfied', 'satisfied'])
+    expect(result.document?.topology).toEqual(topology)
+    expect(compiled.executePlatform(input)).toEqual(result)
+    const jobs = new PlatformJobs(resolve('platform-dist', 'worker.cjs'))
+    try { expect(await jobs.run(input)).toEqual(result) } finally { jobs.close() }
+  })
+
   it('retains a scoped unknown and independent definite route outcomes through the real worker', async () => {
     const topology = coexistenceTopology()
     topology.vnets[0].gateways[0].activeActive = false

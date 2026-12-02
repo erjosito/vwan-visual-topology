@@ -5,6 +5,7 @@ import { azureObservationEnvelope, parseAzureObservationData } from './azure-obs
 export { azureObjectId } from './azure-identity'
 import { cidr, validateTopology } from './validation'
 import { VWAN_MAX_SPOKES } from './topology-limits'
+import { capturedErControls } from './er-route-learning'
 
 function object(value: unknown, label: string): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`${label} must be an object.`)
@@ -47,6 +48,7 @@ export function importAzureCapture(input: unknown): Topology {
         ...(part.allowBranchToBranchTraffic === undefined ? {} : { allowBranchToBranchTraffic: part.allowBranchToBranchTraffic }) })),
       hubs: parts.flatMap((part, index) => part.hubs.map((hub) => ({ ...hub, wanId: stableId('wan', wanIds[index]) }))),
       spokes: parts.flatMap((part) => part.spokes), sites: [], connections: [], siteLinks: [],
+      ...(parts.some(part => part.p2sGateways) ? { p2sGateways: parts.flatMap(part => part.p2sGateways ?? []) } : {}),
       interWanVpns: list(root.interWanVpns, 'Inter-WAN VPNs', 1).map((value) => {
         const vpn = object(value, 'Inter-WAN VPN')
         return { ...vpn, aHubId: stableId('hub', resourceId(vpn.aHubId, 'virtualHubs')),
@@ -55,7 +57,7 @@ export function importAzureCapture(input: unknown): Topology {
       azureImport: {
         ...infos[0], wanIds,
         warnings: [...new Set([...infos.flatMap((info) => info.warnings),
-          'Federated captures are non-atomic. Inter-WAN S2S VPN exports are manually configured assumptions, not captured gateway advertisements. P2S clients, authentication, client routes and remote-access forwarding are unsupported.'])],
+          'Federated captures are non-atomic. S2S exports and P2S client forwarding require explicit native assumptions. Captures do not establish client routes, authentication or packet delivery.'])],
         hubs: infos.flatMap((info) => info.hubs), spokes: infos.flatMap((info) => info.spokes ?? []),
         tables: infos.flatMap((info) => info.tables ?? []),
       },
@@ -124,6 +126,16 @@ export function importAzureCapture(input: unknown): Topology {
     if (!cidr(addressPrefix)) throw new Error(`Invalid hub infrastructure IPv4 CIDR for ${name}.`)
     const limitations = [...globalLimitations, ...messages(source.unsupportedFeatures)]
     const hub: Hub = { id: stableId('hub', armId), name, region: text(source.location, 'Hub location'), preference, routingIntent: { private: false, internet: false, privatePrefixes: [] } }
+    if (source.expressRouteGateway !== undefined && source.expressRouteGateway !== null) {
+      const gateway = object(source.expressRouteGateway, 'ExpressRoute gateway')
+      Object.assign(hub, capturedErControls(gateway, ['allowNonVirtualWanTraffic']))
+      hub.erRouteLearningStatus = hub.allowNonVirtualWanTraffic === undefined ? 'unknown' : 'captured'
+      hub.erVnetRouteTagging = 'unknown'
+      if (hub.erRouteLearningStatus === 'unknown') warnings.add(`${name}: ExpressRoute route-learning controls were not captured.`)
+    } else if (list(source.gatewayTypes, 'Gateway types', 3).includes('ExpressRoute')) {
+      hub.erRouteLearningStatus = 'unknown'
+      warnings.add(`${name}: ExpressRoute route-learning controls were not captured.`)
+    }
     const localTableReference = (value: unknown) => {
       const result = text(value, 'Hub route-table reference', 2048), prefix = `${armKey(armId)}/hubroutetables/`
       if (!armKey(result).startsWith(prefix)) return
@@ -172,7 +184,45 @@ export function importAzureCapture(input: unknown): Topology {
     }
     for (const gateway of list(source.gatewayTypes, 'Gateway types', 3)) {
       if (!['VPN', 'ExpressRoute', 'P2S'].includes(gateway as string)) throw new Error('Unknown captured gateway type.')
-      warnings.add(`${name}: ${gateway} gateway connectivity is not reconstructed.`)
+      if (gateway !== 'P2S' || !source.p2sGateway) warnings.add(`${name}: ${gateway} gateway connectivity is not reconstructed.`)
+    }
+    if (source.p2sGateway) {
+      const gateway = object(source.p2sGateway, 'P2S gateway')
+      const gatewayArmId = resourceId(gateway.id, 'p2sVpnGateways')
+      if (!list(source.gatewayTypes, 'Gateway types', 3).includes('P2S')) throw new Error('P2S configuration requires a captured hub gateway reference.')
+      if (gatewayArmId.split('/')[2].toLowerCase() !== wanId.split('/')[2].toLowerCase()) throw new Error('P2S gateway is outside the selected subscription.')
+      if (!['captured', 'unknown'].includes(gateway.status as string)) throw new Error('Invalid P2S capture provenance.')
+      topology.p2sGateways ??= []
+      topology.p2sGateways.push({
+        id: stableId('p2s', gatewayArmId), name: text(gateway.name, 'P2S gateway name'), hubId: hub.id,
+        enabled: gateway.enabled as boolean, status: gateway.status as 'captured' | 'unknown',
+        configurations: list(gateway.configurations, 'P2S configurations', 8).map(value => {
+          const config = object(value, 'P2S configuration')
+          const configArmId = text(config.id, 'P2S configuration resource ID', 2048)
+          if (!armKey(configArmId).startsWith(`${armKey(gatewayArmId)}/p2sconnectionconfigurations/`)
+            || configArmId.slice(gatewayArmId.length + '/p2sconnectionconfigurations/'.length).includes('/')) throw new Error('P2S configuration belongs to a different gateway.')
+          const routing = object(config.routingConfiguration, 'P2S routing configuration')
+          if (!['captured', 'unknown'].includes(routing.status as string)) throw new Error('Invalid P2S routing capture provenance.')
+          const resolve = (value: unknown) => {
+            if (value === null || value === undefined) return null
+            const local = localTableReference(value)
+            return hub.routeTables?.find(table => table.id.toLowerCase() === local?.toLowerCase())?.id ?? null
+          }
+          const associated = resolve(routing.associatedTableId)
+          const propagated = list(routing.propagatedTableIds, 'P2S propagated tables', 64).map(resolve)
+          const known = capturesContexts && hub.routeTablesStatus === 'captured' && routing.status === 'captured' && !!associated && propagated.every(Boolean)
+          return { id: stableId('p2s-config', configArmId), name: text(config.name, 'P2S configuration name'),
+            pools: list(config.pools, 'P2S pools', 16).map(value => text(value, 'P2S pool')),
+            hubRouting: { status: known ? 'captured' : 'unknown', associatedTableId: associated,
+              propagatedTableIds: propagated.filter((value): value is string => value !== null),
+              labels: list(routing.labels, 'P2S propagation labels', 64).map(value => text(value, 'P2S propagation label')) } }
+        }),
+      })
+      if (topology.p2sGateways.at(-1)!.status === 'unknown'
+        || topology.p2sGateways.at(-1)!.configurations.some(config => config.hubRouting.status === 'unknown')) {
+        limitations.push('P2S gateway routing is incomplete or unsupported; remote-access reachability is unknown.')
+      }
+      warnings.add(`${name}: P2S configuration only; connected clients and installed client routes are not captured.`)
     }
     topology.hubs.push(hub)
     const connections = list(source.connections, 'VNet connections', VWAN_MAX_SPOKES)
@@ -242,7 +292,7 @@ export function importAzureCapture(input: unknown): Topology {
     for (const warning of uniqueLimitations) warnings.add(`${name}: ${warning}`)
     sources.push({ hubId: hub.id, resourceId: armId, addressPrefix, limitations: uniqueLimitations,
       ...(capturesContexts ? { routingScopeComplete: root.complete === true && source.branchRoutingStatus === 'captured'
-        && list(source.gatewayTypes, 'Gateway types', 3).length === 0
+        && list(source.gatewayTypes, 'Gateway types', 3).every(type => type === 'P2S' && topology.p2sGateways?.some(gateway => gateway.hubId === hub.id && gateway.status === 'captured'))
         && hub.routeTablesStatus === 'captured' && uniqueLimitations.length === 0 } : {}) })
   }
   topology.azureImport = {

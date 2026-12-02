@@ -62,13 +62,17 @@ AzNetSim の Virtual WAN ルーティング機能を幅広く確認できる、3
 
 ### 実機 Azure 検証シナリオ (`uc1`〜`uc9`)
 
+UC1 と UC2 は、実際の拠点プレフィックス `10.250.0.0/16` を検査するよう修正済みです。
+更新後のギャラリー構成はネイティブ エンジンでテストしており、Azure への再デプロイによる検証ではありません。
+過去の Azure キャプチャは変更していません。
+
 | ファイル | 実機 Azure に対して検証されたルーティング動作 | シミュレーター ライブ リンク |
 | :--- | :--- | :--- |
-| [`azure-net/uc1-hub-spoke-nva-ars-baseline.json`](./azure-net/uc1-hub-spoke-nva-ars-baseline.json) | **UC1:** ARS (`ASN 65515`)、BGP NVA (`ASN 65001`)、VNet ピアリング (`AllowGatewayTransit` / `UseRemoteGateways`)、対称 UDR 検査の基本ハブ & スポーク | [UC1 を開く](https://aznet-simulator.com/?sample=uc1-hub-spoke-nva-ars-baseline) |
+| [`azure-net/uc1-hub-spoke-nva-ars-baseline.json`](./azure-net/uc1-hub-spoke-nva-ars-baseline.json) | **UC1:** ARS (`ASN 65515`) と BGP NVA (`ASN 65010`) により、両スポークと拠点 `10.250.0.0/16` の間を双方向に検査 | [UC1 を開く](https://aznet-simulator.com/?sample=uc1-hub-spoke-nva-ars-baseline) |
 | [`azure-net/uc2-gateway-subnet-missing-udr-asymmetry.json`](./azure-net/uc2-gateway-subnet-missing-udr-asymmetry.json) | **UC2:** `GatewaySubnet` にスポーク宛て戻り UDR がない場合の非対称ファイアウォール バイパス | [UC2 を開く](https://aznet-simulator.com/?sample=uc2-gateway-subnet-missing-udr-asymmetry) |
 | [`azure-net/uc3-bgp-propagation-and-peering-gates.json`](./azure-net/uc3-bgp-propagation-and-peering-gates.json) | **UC3:** 3 つのスポーク間での `disableBgpRoutePropagation`、`allowGatewayTransit`、`useRemoteGateways`、`allowForwardedTraffic` の相互作用 | [UC3 を開く](https://aznet-simulator.com/?sample=uc3-bgp-propagation-and-peering-gates) |
 | [`azure-net/uc4-private-endpoint-udr-override.json`](./azure-net/uc4-private-endpoint-udr-override.json) | **UC4:** `privateEndpointNetworkPolicies: RouteTableEnabled` を有効化するまで Private Endpoint `/32 InterfaceEndpoint` ルートが `/16` UDR に優先する動作 | [UC4 を開く](https://aznet-simulator.com/?sample=uc4-private-endpoint-udr-override) |
-| [`azure-net/uc5-ars-branch-to-branch-and-bgp-selection.json`](./azure-net/uc5-ars-branch-to-branch-and-bgp-selection.json) | **UC5:** デュアル BGP NVA (`ASN 65001` vs `ASN 65002` + AS パス プリペンド) と ARS のベスト パス選択・ECMP | [UC5 を開く](https://aznet-simulator.com/?sample=uc5-ars-branch-to-branch-and-bgp-selection) |
+| [`azure-net/uc5-ars-branch-to-branch-and-bgp-selection.json`](./azure-net/uc5-ars-branch-to-branch-and-bgp-selection.json) | **UC5:** ARS の拠点間ルート交換を有効にし、NVA が広報する `192.168.100.0/24` を VPN ゲートウェイへ伝達。競合する接続方式は未構成 | [UC5 を開く](https://aznet-simulator.com/?sample=uc5-ars-branch-to-branch-and-bgp-selection) |
 | [`azure-net/uc6-ars-default-route-self-blackhole.json`](./azure-net/uc6-ars-default-route-self-blackhole.json) | **UC6:** BGP NVA が `0.0.0.0/0` を ARS に広報した際に `snet-nva` 自身に `0.0.0.0/0` が注入されて発生する自己ブラックホール ループ | [UC6 を開く](https://aznet-simulator.com/?sample=uc6-ars-default-route-self-blackhole) |
 | [`azure-net/uc7-bgp-lpm-bypasses-summary-udr.json`](./azure-net/uc7-bgp-lpm-bypasses-summary-udr.json) | **UC7:** BGP ルート伝播が有効な場合に、より具体的な `/16` BGP ルートが `10.0.0.0/8` サマリー UDR に LPM で優先してファイアウォールをバイパスする動作 | [UC7 を開く](https://aznet-simulator.com/?sample=uc7-bgp-lpm-bypasses-summary-udr) |
 | [`azure-net/uc8-udr-next-hop-types-and-vng-transit-trap.json`](./azure-net/uc8-udr-next-hop-types-and-vng-transit-trap.json) | **UC8:** `NextHopType=None` ブラックホール、`NextHopType=Internet` 強制ブレークアウト、およびスポーク間通信における無効な `NextHopType=VirtualNetworkGateway` | [UC8 を開く](https://aznet-simulator.com/?sample=uc8-udr-next-hop-types-and-vng-transit-trap) |

@@ -2,6 +2,8 @@ import { expect, test, type Page } from '@playwright/test'
 import { createEmptyAzNetTopology } from '../src/azure-net/model'
 import type { Topology } from '../src/model'
 import { vpnGatewayModeTopology } from '../tests/fixtures/vpn-gateway-mode'
+import { dualExpressRouteTopology } from '../tests/fixtures/dual-expressroute'
+import { p2sTopology } from '../tests/fixtures/p2s'
 
 test.use({ storageState: { cookies: [], origins: [] } })
 
@@ -42,6 +44,65 @@ async function prepare(page: Page, mode: string, topology: Topology | ReturnType
   await page.goto(`/?mode=${mode}`)
   await expect(page.getByTestId(mode === 'vwan' ? 'vwan-app' : 'aznet-app')).toBeVisible()
 }
+
+for (const profile of profiles) test(`vwan: P2S pools, clients and route evidence persist (${profile.preview}, ${profile.language})`, async ({ page }) => {
+  test.setTimeout(90_000)
+  const ja = profile.language === 'ja'
+  const topology = p2sTopology()
+  delete topology.p2sGateways
+  delete topology.p2sClients
+  await prepare(page, 'vwan', topology, profile)
+  const open = async (id: string, action: string) => {
+    const node = page.locator(`[data-node-id="${id}"]`)
+    await node.focus()
+    await node.press('Shift+F10')
+    await page.getByRole('menuitem', { name: action, exact: true }).click()
+  }
+  const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('vwan-visual-topology:v1')!))
+  const editor = page.locator('.object-editor')
+  const save = () => editor.getByRole('button', { name: ja ? '変更を保存' : 'Save changes', exact: true }).click()
+  await open('access', ja ? 'P2S ゲートウェイを構成' : 'Configure P2S gateway')
+  await editor.getByRole('button', { name: ja ? 'P2S ゲートウェイを追加' : 'Add P2S gateway', exact: true }).click()
+  const pools = editor.getByRole('textbox', { name: ja ? 'クライアント アドレス プール' : 'Client address pools', exact: true })
+  await pools.fill('10.1.0.0/24')
+  await save()
+  await expect(editor.getByRole('alert')).toContainText('P2S')
+  expect((await read()).p2sGateways).toBeUndefined()
+  await pools.fill('172.30.240.0/24')
+  await pools.press('End')
+  await pools.pressSequentially(', 172.30.241.0/24')
+  await expect(pools).toHaveValue('172.30.240.0/24, 172.30.241.0/24')
+  await expect(pools).toBeFocused()
+  await save()
+  await expect(editor).toHaveCount(0)
+  expect((await read()).p2sGateways[0].configurations[0].pools).toEqual(['172.30.240.0/24', '172.30.241.0/24'])
+  await open('access', ja ? 'P2S クライアントを追加' : 'Add P2S client')
+  await editor.locator('[name="name"]').fill('Remote worker')
+  const address = editor.getByRole('textbox', { name: ja ? '割り当て済みクライアント IPv4' : 'Assigned client IPv4', exact: true })
+  await address.fill('192.0.2.4')
+  await editor.getByRole('button', { name: ja ? 'オブジェクトを作成' : 'Create object', exact: true }).click()
+  await expect(editor.getByRole('alert')).toContainText('P2S')
+  await address.fill('172.30.240.4')
+  await editor.getByRole('button', { name: ja ? 'オブジェクトを作成' : 'Create object', exact: true }).click()
+  await expect(editor).toHaveCount(0)
+  const clientId = (await read()).p2sClients[0].id
+  await open(clientId, ja ? 'クライアント ルート' : 'Client routes')
+  await expect(page.getByRole('table', { name: ja ? 'クライアント ルート' : 'Client routes', exact: true })).toContainText('10.3.0.0/24')
+  await page.keyboard.press('Escape')
+  await open(clientId, ja ? '構成を編集' : 'Edit configuration')
+  await editor.getByRole('combobox', { name: ja ? 'クライアント ルートの根拠' : 'Client route evidence', exact: true }).selectOption('observed')
+  await editor.locator('[name="p2sRoutes"]').fill('10.3.0.0/24')
+  await editor.locator('[name="p2sCapturedAt"]').fill('2026-11-30T12:00:00Z')
+  await save()
+  await expect(editor).toHaveCount(0)
+  await page.reload()
+  expect((await read()).p2sClients[0]).toMatchObject({ id: clientId, address: '172.30.240.4',
+    routes: { status: 'observed', prefixes: ['10.3.0.0/24'], capturedAt: '2026-11-30T12:00:00Z' } })
+  await open(clientId, ja ? 'パス エクスプローラーを開く' : 'Open path explorer')
+  await page.getByRole('combobox', { name: ja ? '宛先ノード' : 'Destination node', exact: true }).selectOption('spoke:remote-work')
+  await page.getByRole('button', { name: ja ? '優先パスを表示' : 'Show preferred path', exact: true }).click()
+  await expect(page.locator('.flow-result').first()).toContainText(ja ? '到達可能' : 'Reachable')
+})
 
 for (const mode of ['hub-spoke', 'full']) for (const preview of [true, false]) {
   for (const width of [1440, 390]) test(`${mode}: site controls retain mouse focus and character-by-character edits (${preview}, ${width})`, async ({ page }) => {
@@ -212,7 +273,7 @@ for (const profile of profiles) {
     await page.getByRole('menuitem', { name: profile.language === 'ja' ? '構成を編集' : 'Edit configuration', exact: true }).click()
     const editor = page.locator('.object-editor')
     const name = editor.locator('input[name="name"]')
-    const status = editor.locator('.configuration-edit-status')
+    const status = editor.locator('.configuration-edit-status:not(.configuration-section-status)')
     await expect(name).toHaveValue('Site A')
     await expect(status).toContainText(profile.language === 'ja' ? '未保存の構成編集はありません。' : 'No pending configuration edits.')
     await expect(status).toContainText(profile.language === 'ja' ? 'クラウドへの保存は別の操作です。' : 'Cloud saving is separate.')
@@ -339,6 +400,47 @@ test('full: explicit hybrid drafts are protected and saved changes do not prompt
     await expect(scope).toContainText('Branch')
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology)
     expect(saved.vpnConnections[0]).toMatchObject({ name: 'Branch VPN', bgpEnabled: false })
+})
+
+for (const profile of [profiles[0], profiles[2]]) test(`full: dual ER controls retain direction and imported values (${profile.language})`, async ({ page }) => {
+  const topology = dualExpressRouteTopology()
+  topology.erLinks.find((link) => link.id === 'azure-a')!.prepend = [64496]
+  topology.erLinks.find((link) => link.id === 'site-a')!.weight = 10
+  await prepare(page, 'full', topology, profile)
+  const ja = profile.language === 'ja'
+  const open = async (id: string, weight = false) => {
+    await page.getByTestId(`aznet-erlink-${id}`).focus()
+    await page.keyboard.press('Shift+F10')
+    if (id === 'site-a') await expect(page.getByRole('menuitem', { name: 'Set Routing Weight', exact: true })).toHaveCount(0)
+    if (weight) await page.getByRole('menuitem', { name: 'Set Routing Weight', exact: true }).click()
+    else await page.getByRole('menuitem').filter({ hasText: 'Circuit A' }).click()
+    return page.getByTestId('aznet-hybrid-connection-editor')
+  }
+  const save = async () => {
+    await page.getByTestId('aznet-hybrid-connection-editor').getByRole('button', {
+      name: ja ? '接続のルーティングを保存' : 'Save connection routing', exact: true,
+    }).click()
+  }
+  const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology)
+  let editor = await open('azure-a', true)
+  const weight = editor.getByRole('spinbutton', { name: ja ? 'Azure 接続のルーティング重み' : 'Azure connection routing weight' })
+  await expect(editor.locator('input[name="inbound"]')).toHaveCount(0)
+  await weight.fill('32001')
+  await save()
+  expect((await read()).erLinks.find((link: { id: string }) => link.id === 'azure-a').weight).toBe(0)
+  await weight.fill('200')
+  await save()
+  expect((await read()).erLinks.find((link: { id: string }) => link.id === 'azure-a')).toMatchObject({ weight: 200, prepend: [64496] })
+  editor = await open('site-a')
+  await expect(editor.locator('input[name="weight"]')).toHaveCount(0)
+  await editor.getByRole('textbox', { name: ja ? 'サイトから Azure への AS パス プリペンド' : 'Site-to-Azure AS-path prepend' }).fill('65010 65010 65010')
+  await save()
+  expect((await read()).erLinks.find((link: { id: string }) => link.id === 'site-a')).toMatchObject({
+    weight: 10, prepend: [65010, 65010, 65010],
+  })
+  await page.reload()
+  editor = await open('azure-a')
+  await expect(editor.locator('input[name="weight"]')).toHaveValue('200')
 })
 
 for (const mode of ['hub-spoke', 'full']) {

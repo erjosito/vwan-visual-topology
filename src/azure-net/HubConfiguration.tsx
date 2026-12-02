@@ -5,6 +5,10 @@ import { AzureRegionSelect } from '../AzureRegionSelect'
 import { cidr } from '../validation'
 import type { AzNetTopology, AzVwanHub } from './model'
 import { HubTablesEditor } from './HubTablesEditor'
+import { WanMembershipEditor } from './WanFabricEditor'
+import { azWanBranchTransit, normalizeAzWans } from './wan-fabric'
+import { resolvedWanId } from '../wan-scopes'
+import { ErHubLearningSettings } from '../ErRouteLearningSettings'
 
 const RouteMaps = lazy(() => import('./RouteMapsPanel').then((module) => ({ default: module.AzRouteMapsPanel })))
 const VpnNat = lazy(() => import('../VpnNatEditor').then((module) => ({ default: module.VpnNatHubEditor })))
@@ -41,6 +45,8 @@ export function HubConfiguration({ hub, topology, commit, onAttach, onFirewallSn
             <option value="ExpressRoute">ExpressRoute</option><option value="VPN">VPN</option><option value="ASPath">ASPath</option>
           </select></label>
         </div>
+        <WanMembershipEditor key={`${hub.id}:${resolvedWanId(hub)}`} topology={topology} hub={hub} commit={commit} />
+        <ErHubLearningSettings value={hub} onChange={update} />
       </div>
     </InspectorSection>
     <HubTablesEditor hub={hub} topology={topology} commit={commit} onAttach={onAttach}
@@ -56,10 +62,14 @@ export function HubConfiguration({ hub, topology, commit, onAttach, onFirewallSn
           data-configuration-saved={hub.routingIntent.privatePrefixes?.join(', ') ?? ''} /></label>
         <button type="submit">{t('Save private routing prefixes')}</button>
       </form>
-      <label className="aznet-hover-toggle"><input type="checkbox" checked={topology.allowBranchToBranchTraffic !== false}
+      <label className="aznet-hover-toggle"><input type="checkbox" checked={azWanBranchTransit(topology, hub.id)}
         onChange={(event) => {
           const enabled = event.target.checked
-          commit((draft) => { draft.allowBranchToBranchTraffic = enabled })
+          commit((draft) => {
+            normalizeAzWans(draft)
+            const owner = draft.vwanHubs.find((entry) => entry.id === hub.id)!
+            draft.wans!.find((wan) => wan.id === owner.wanId)!.allowBranchToBranchTraffic = enabled
+          })
         }} />{t('WAN branch-to-branch route propagation')}</label>
       <p className="muted">{t('Disabling branch propagation does not disable hub learning, VNet connectivity, site links or ExpressRoute Global Reach. This is not a packet-filtering guarantee.')}</p>
     </HubTablesEditor>

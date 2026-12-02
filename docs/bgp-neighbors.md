@@ -58,6 +58,62 @@ they do not supply missing ER circuit/MSEE or physical-alias mappings.
 
 ## Identity and managed boundaries
 
+### Two ExpressRoute circuits to one classic gateway
+
+In Full Hybrid mode, use two independent ER location/circuit abstractions and
+four ER links: one site link and one Azure gateway connection per circuit.
+Reusing a site ID or gateway ID does not merge the circuit candidates.
+These abstractions do not identify the physical primary/secondary MSEE sessions.
+
+Open **Configure ER connection** to set **Azure connection routing weight**
+(integer 0-32000, default 0). **Set Routing Weight** opens this same validated
+editor instead of a separate preset submenu. For the same prefix, higher weight
+precedes shorter AS path. Weight stays local to Azure and does not influence the site's
+reverse-direction selection. Open the **site ER link** to set
+**Site-to-Azure AS-path prepend**. Customer private ASNs and their prepends
+are retained on private peering. Use site inbound route-map local preference
+for reverse-direction policy.
+
+Gateway evidence retains preferred and nonpreferred circuit candidates.
+Subnet effective routes retain equal-cost connection identities; route labels
+name the connections. Equal-cost eligibility does not simulate packet hashing
+or traffic distribution. A flow follows one deterministic eligible circuit
+and says so. Disable a connection/site link or select an empty advertised-prefix
+list for steady-state withdrawal. Destination lookup still uses longest prefix.
+
+These controls are shared by web and Electron. Full Hybrid VWAN hub connections
+keep their existing weight and inbound prepend behavior. Classic Azure-facing
+gateway prepend values from JSON are preserved but not modeled; configure the
+site link instead. Legacy site-link weights are preserved on edit but are not
+Azure connection weight controls. Standalone VWAN mode does not acquire Full
+Hybrid weight/prepend support. MED, physical-session ECMP distribution and
+convergence timing are not assessed. See the scoped
+[dual-ER lab findings](../verification/dual-er-private-peering.md).
+
+### Classic gateway transit and site candidates
+
+A VNet can enable **Use Remote Gateways** on only one configured peering.
+Creating another peering does not enable a second remote provider; turn off
+the original selection before changing providers. Disabled simulator peerings
+still reserve their configured selection. Existing or imported documents with
+multiple selections retain their flags and receive an explicit error
+diagnostic, rather than silently selecting a provider. A hub can still enable
+**Allow Gateway Transit** for multiple spokes.
+
+Site BGP tables include preferred and alternative received candidates, not
+only the selected route. Received AS paths containing the site's own ASN are
+rejected before inbound policy. An inbound map may locally prepend that ASN
+without losing the candidate. A map attached to VPN does not modify ER rows.
+Azure-origin ER private-AS normalization remains separate from site inbound
+policy and customer-to-Azure private-peering advertisements.
+
+Tied upstream ER advertisements retain distinct, stable source identities at
+the receiving site, including after withdrawal and restoration. Only candidates
+selected for export by the ER location reach the site; this does not model
+ADD-PATH or separate physical MSEE sessions.
+
+### Managed relationships
+
 Managed resources now have a default **Managed peer relationships** table,
 with the original peer name, known remote ASN, relationship type, connection
 ID and enabled configuration. VWAN hubs use ASN **65515**, ER/MSEE location
@@ -85,7 +141,7 @@ IDs; inspector state and projected roles are not new saved configuration.
 | --- | --- | --- |
 | ARS and eligible local/directly peered NVA | Two stable ARS roles; NVA retains both distinct remote neighbors per ARS | Roles are not captured array indices, physical instance identities or inferred IPs |
 | NVA | One logical router, authored private IP and configured memberships | No vendor internal instances or independently measured endpoint route sets |
-| Standalone active/active VPN | Two active modeled speakers, each related to the configured site | Endpoint IPs and independent instance failures are not modeled |
+| Standalone active/active VPN | Legacy: two active modeled speakers; explicit `vpnInstances`/`tunnels`: original IP-configuration identities and only configured tunnel relationships | No inferred full mesh or Established state; per-instance failure is scoped only with explicit bindings |
 | Standalone active/standby VPN | One active modeled speaker | A physical standby still exists; no second established standby neighbor is invented |
 | Legacy VPN with absent `activeActive` | Multiplicity not assessed | Original absence and existing routing behavior are preserved |
 | ARS/gateway exchange | Unmapped managed relationship | B2B disabled is not proof of no native session; ARS/VPN exchange requires explicit active/active and ASN 65515 |
@@ -102,6 +158,19 @@ Browser, Electron and local platform results share this pure projection.
 `simulate`/`evaluate` expose `bgpNeighbors`; the MCP's bounded `get_evidence`
 accepts that section. Concatenate all returned chunks before parsing JSON.
 The existing output budgets and unknown-result semantics still apply.
+
+For [instance-bound classic VPN](gateway-coexistence.md#instance-bound-vpn-and-apipa-bgp),
+each neighbor's `vpnTunnel` evidence retains its original connection/tunnel,
+gateway instance/IP configuration, expected BGP endpoints, shared-CPE peer
+lookups, transport dependency and per-session route provenance. Explicit tuple
+observations and their expected/observed comparisons are labeled separately;
+an unexpected attempt does not erase a valid APIPA exchange or establish the
+cause of an outage. The inspector's existing **Session identity and
+provenance** disclosure exposes this evidence. Connection routing settings
+also expose read-only per-tunnel evidence and preserve native bindings.
+Legacy topologies without explicit mappings retain their qualified logical
+speaker behavior. Imported native endpoint configuration alone does not supply
+missing CPE membership or establish any sessions.
 
 ## Sanitized reference and expected adjacency matrix
 

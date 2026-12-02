@@ -1,0 +1,28 @@
+{
+  "version": 2,
+  "kind": "azure-network-topology",
+  "name": "What does each configured UDR next hop do?",
+  "subtitle": "Four configured next-hop types in one VNet: VirtualAppliance, VnetLocal, None and Internet. The Internet example is a route lookup, not a claim of outbound connectivity.",
+  "vnets": [
+    { "id": "vnet-hops", "name": "Next-hop laboratory", "region": "swedencentral", "prefixes": ["10.60.0.0/16"], "role": "standalone",
+      "subnets": [
+        { "id": "sub-a", "name": "Workload A subnet", "prefix": "10.60.1.0/24", "routeTableId": "rt-a" },
+        { "id": "sub-nva", "name": "NVA forwarding subnet", "prefix": "10.60.2.0/24" },
+        { "id": "sub-b", "name": "Workload B subnet", "prefix": "10.60.3.0/24", "routeTableId": "rt-b" }
+      ],
+      "gateways": [],
+      "appliances": [{ "id": "nva-hops", "name": "Forwarding NVA", "kind": "nva-vm", "subnetId": "sub-nva", "privateIp": "10.60.2.4",
+        "enableIpForwarding": true, "inspectsTraffic": true, "bgpEnabled": false, "staticRoutes": [] }] }
+  ],
+  "udrTables": [
+    { "id": "rt-a", "name": "Workload A routes", "disableBgpRoutePropagation": false, "routes": [
+      { "id": "to-b", "name": "Workload B via NVA", "prefix": "10.60.3.0/24", "nextHopType": "VirtualAppliance", "nextHopIp": "10.60.2.4", "enabled": true },
+      { "id": "local-control", "name": "Local workload control", "prefix": "10.60.1.0/24", "nextHopType": "VnetLocal", "enabled": true },
+      { "id": "explicit-drop", "name": "Configured blackhole lookup", "prefix": "198.18.0.0/15", "nextHopType": "None", "enabled": true },
+      { "id": "internet-lookup", "name": "Internet route lookup only", "prefix": "8.8.8.8/32", "nextHopType": "Internet", "enabled": true }
+    ] },
+    { "id": "rt-b", "name": "Workload B return routes", "disableBgpRoutePropagation": false,
+      "routes": [{ "id": "to-a", "name": "Workload A via NVA", "prefix": "10.60.1.0/24", "nextHopType": "VirtualAppliance", "nextHopIp": "10.60.2.4", "enabled": true }] }
+  ],
+  "vnetPeerings": [], "vwanHubs": [], "erLocations": [], "erLinks": [], "sites": [], "vpnConnections": [], "siteLinks": []
+}

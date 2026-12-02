@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { projectAzFailures, regionKey, failureKey, failureLabel, type FailureDomain } from '../failures'
-import { analyzeAzResilience, resilienceMarkers, type ResilienceReport } from '../failure-analysis'
+import { projectAzFailures, regionKey, failureKey, failureLabel, resilienceMarkers, type FailureDomain } from '../failures'
+import type { ResilienceReport } from '../failure-analysis'
 import { FailurePanel } from '../FailurePanel'
 import './azure-net.css'
 import { AZNET_MAX_JSON_LENGTH, parseAzNetJson, parseAzNetTopology } from './admission'
@@ -10,15 +10,21 @@ import { useAzDocument } from './useAzDocument'
 import { useAzTraceSession } from './useAzTraceSession'
 import { useAzDiagnosisSession } from './useAzDiagnosisSession'
 import { defaultSelected, useAzSelection } from './useAzSelection'
+import { resolvedWans } from '../wan-scopes'
+import { MAX_CONNECTED_GROUPS } from './connected-groups'
+import type { ConnectedGroupAction } from './connected-group-actions'
+import type { AzWanAction } from './wan-fabric'
 import { azDisplayResult, azRoutingInput } from './routing-input'
 import { canAcknowledgeWarning, orderWarningFindings, setWarningAcknowledgement } from '../warning-acknowledgements'
 import { measureAzWork, useMeasuredRender } from './performance'
 import { t, translate, useLanguage, documentTitles, localizeDiagnostic } from '../i18n'
 import { LearningTools } from '../learning/LearningTools'
-import { AZURE_NET_SAMPLE_GALLERY, resolveSampleIdAlias } from '../sample-catalog'
+import { AZURE_NET_SAMPLE_OPTIONS, resolveSampleIdAlias } from '../sample-aliases'
+import type { SampleGalleryEntry } from '../sample-catalog'
 import { guidanceAnchor, resolveGuidance } from '../learning/guidance'
 import type { SimulatorMode } from '../SimulatorModeSwitch'
 import { WorkspaceAccountStatus, WorkspaceMenu } from '../WorkspaceSession'
+import { SelectionEditActions, WorkspaceCommandBar } from '../WorkspaceCommandBar'
 import { ConfigurationEditStatus, InspectorSection, PresentationGroup, PresentationToggle } from '../WorkspacePresentation'
 import { previewSubnetActions, previewVnetActions } from '../context-actions'
 import { useWorkspaceEditorState, useWorkspaceSession } from '../workspace-context'
@@ -27,6 +33,8 @@ import { WorkspaceCanvasTabs, WorkspaceTabPanel } from '../WorkspaceTabs'
 import type { ContextAction } from '../TopologyContextMenu'
 import type { DetailTarget } from '../network-detail-projection'
 import { WorkspaceTools } from '../WorkspaceTools'
+import { CanvasStartActions } from '../CanvasPresentation'
+import { useCanvasPresentation } from '../useCanvasPresentation'
 import { azWorkspaceIdentity, azWorkspaceObjects, workspaceIdentityKey } from '../workspace-objects'
 import { udrAssociationError } from './udr-regions'
 import type { UdrManagerRequest } from './UdrTableManager'
@@ -71,6 +79,8 @@ import {
   AZURE_NET_SAMPLES,
   cloneAzNetTopology,
   createEmptyAzNetTopology,
+  defaultPeeringFlags,
+  peeringFlagUnavailableReason,
   validateAzNetTopology,
   type AzErCircuitSku,
   type AzNetTopology,
@@ -83,6 +93,7 @@ interface AzureNetAppProps {
 }
 
 const NetworkDetail = lazy(() => import('../NetworkDetail').then((module) => ({ default: module.NetworkDetail })))
+const CanvasSelectionActions = lazy(() => import('../CanvasSelectionActions').then(module => ({ default: module.CanvasSelectionActions })))
 const AzurePanel = lazy(() => import('./AzurePanel').then((module) => ({ default: module.AzurePanel })))
 const Explain = lazy(() => import('../learning/Explain').then((module) => ({ default: module.Explain })))
 const WarningAcknowledgement = lazy(() => import('../WarningAcknowledgement').then((module) => ({ default: module.WarningAcknowledgement })))
@@ -96,6 +107,8 @@ const RouterSnatDialog = lazy(() => import('../RouterSnatEditor').then((module) 
 const VnetConnectionEditor = lazy(() => import('./VnetConnectionEditor'))
 const GatewayCoexistenceAutoFix = lazy(() => import('./GatewayCoexistenceAutoFix'))
 const HubConfiguration = lazy(() => import('./HubConfiguration').then((module) => ({ default: module.HubConfiguration })))
+const WanFabricEditor = lazy(() => import('./WanFabricEditor').then((module) => ({ default: module.WanFabricEditor })))
+const ConnectedGroupEditor = lazy(() => import('./ConnectedGroupEditor'))
 const HubCapabilitiesDialog = lazy(() => import('../HubCapabilitiesDialog'))
 const ClearTopologyDialog = lazy(() => import('../ClearTopologyDialog').then((module) => ({ default: module.ClearTopologyDialog })))
 const CloneVnetDialog = lazy(() => import('../CloneVnetDialog').then((module) => ({ default: module.CloneVnetDialog })))
@@ -115,6 +128,7 @@ const SubnetPrefixEditor = lazy(() => import('./AddressPrefixEditors').then((mod
 const SitePrefixEditor = lazy(() => import('./AddressPrefixEditors').then((module) => ({ default: module.SitePrefixEditor })))
 const LearningInspection = lazy(() => import('../learning/LearningInspection').then(module => ({ default: module.LearningInspection })))
 const FindingEvidence = lazy(() => import('./FindingEvidence'))
+const fabricContextKinds = ['wan', 'vwan-hub', 'er-location', 'er-global-reach-link', 'er-link', 'vpn-connection', 'site', 'site-link']
 
 function useSubnetAddressEditing(commit: (updater: (draft: AzNetTopology) => void) => boolean, onError: (message: string) => void) {
   const commitRef = useRef(commit)
@@ -135,9 +149,11 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
   useMeasuredRender()
   const language = useLanguage()
   const workspaceSession = useWorkspaceSession()
+  const { selectionActionsVisible } = useCanvasPresentation()
   const [toolsOpenRequest, setToolsOpenRequest] = useState(0)
   const [toolsDismissRequest, setToolsDismissRequest] = useState(0)
   const [workspaceNotice, setWorkspaceNotice] = useState('')
+  const [pendingWanHub, setPendingWanHub] = useState<{ x?: number; y?: number } | null>(null)
   const {
     topology, sampleId, history, future, recoveryEntries, recoveryAcknowledged, setRecoveryAcknowledged,
     saveError, pendingUrlSample, setPendingUrlSample, commitTopology, handleUndo, handleRedo, replaceTopology,
@@ -146,6 +162,8 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
   const [nvaCreationVnetId, setNvaCreationVnetId] = useState<string>()
   const [guidanceNavigation, setGuidanceNavigation] = useState(false)
   const [guidanceRevision, setGuidanceRevision] = useState(0)
+  const [routeTableConfiguration, setRouteTableConfiguration] = useWorkspaceEditorState('aznet.routeTableConfiguration', false)
+  const [configurationRevision, setConfigurationRevision] = useState(0)
   const [frameRequest, setFrameRequest] = useState<{ vnetId: string; revision: number }>()
   const guidanceRoot = useRef<HTMLDivElement>(null)
   const {
@@ -154,7 +172,8 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
   } = useAzSelection(topology, () => {
     setVnraCreationVnetId(undefined)
     setNvaCreationVnetId(undefined)
-  }, () => setGuidanceNavigation(false))
+    setRouteTableConfiguration(false)
+  }, () => { setGuidanceNavigation(false); setRouteTableConfiguration(false) })
   const [detailOwner, setDetailOwner] = useWorkspaceEditorState<string>('aznet.detail')
   const [detailLoadBalancer, setDetailLoadBalancer] = useState<string>()
   const [snatHubId, setSnatHubId] = useState<string>()
@@ -248,6 +267,16 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
     return () => { mounted.current = false }
   }, [])
   const [contextMenu, setContextMenu] = useState<AzContextMenuTarget | null>(null)
+  const [fabricActions, setFabricActions] = useState<typeof import('./fabric-context-actions')>()
+  const needsFabricActions = [canvasSelection, deleteTarget, contextMenu?.kind === 'entity' ? contextMenu.entity : undefined]
+    .some((target) => target && fabricContextKinds.includes(target.kind))
+  useEffect(() => {
+    if (!needsFabricActions || fabricActions) return
+    let active = true
+    void import('./fabric-context-actions').then((module) => { if (active) setFabricActions(module) })
+      .catch((error) => { if (active) setWorkspaceNotice(workspaceError(error)) })
+    return () => { active = false }
+  }, [needsFabricActions, fabricActions])
 
   const editSubnetAddresses = useSubnetAddressEditing(commitTopology, setWorkspaceNotice)
 
@@ -532,18 +561,29 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
       } else if (finding.category === 'remote-gateway-transit-mismatch' && finding.peeringId) {
         const p = draft.vnetPeerings.find((pr) => pr.id === finding.peeringId)
         if (p) {
-          if (p.aToB.useRemoteGateways) p.bToA.allowGatewayTransit = true
-          if (p.bToA.useRemoteGateways) p.aToB.allowGatewayTransit = true
+          const vA = draft.vnets.find((v) => v.id === p.vnetAId)
+          const vB = draft.vnets.find((v) => v.id === p.vnetBId)
+          for (const direction of ['aToB', 'bToA'] as const) {
+            if (!p[direction].useRemoteGateways) continue
+            const opposite = direction === 'aToB' ? 'bToA' : 'aToB'
+            const local = direction === 'aToB' ? vA : vB
+            const remote = direction === 'aToB' ? vB : vA
+            if (peeringFlagUnavailableReason(local, remote, { ...p[opposite], allowGatewayTransit: true }, 'useRemoteGateways')) {
+              p[direction].useRemoteGateways = false
+            } else {
+              p[opposite].allowGatewayTransit = true
+            }
+          }
         }
       } else if (finding.category === 'peering-use-remote-gateways-conflict' && finding.peeringId) {
         const p = draft.vnetPeerings.find((pr) => pr.id === finding.peeringId)
         if (p) {
           const vA = draft.vnets.find((v) => v.id === p.vnetAId)
           const vB = draft.vnets.find((v) => v.id === p.vnetBId)
-          if (vA && (vA.gateways.length > 0 || Boolean(vA.routeServer?.enabled))) {
+          if (vA && (vA.gateways.length > 0 || Boolean(vA.routeServer))) {
             p.aToB.useRemoteGateways = false
           }
-          if (vB && (vB.gateways.length > 0 || Boolean(vB.routeServer?.enabled))) {
+          if (vB && (vB.gateways.length > 0 || Boolean(vB.routeServer))) {
             p.bToA.useRemoteGateways = false
           }
         }
@@ -552,8 +592,8 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
         if (p) {
           const vA = draft.vnets.find((v) => v.id === p.vnetAId)
           const vB = draft.vnets.find((v) => v.id === p.vnetBId)
-          const vAHasGwOrArs = Boolean(vA && (vA.gateways.length > 0 || vA.routeServer?.enabled))
-          const vBHasGwOrArs = Boolean(vB && (vB.gateways.length > 0 || vB.routeServer?.enabled))
+          const vAHasGwOrArs = Boolean(vA && (vA.gateways.length > 0 || vA.routeServer))
+          const vBHasGwOrArs = Boolean(vB && (vB.gateways.length > 0 || vB.routeServer))
           if (vAHasGwOrArs && !vBHasGwOrArs) {
             p.aToB.allowGatewayTransit = true
             p.bToA.useRemoteGateways = true
@@ -735,6 +775,20 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
     })
   }
 
+  const updatePeeringFlag = (peeringId: string, direction: 'aToB' | 'bToA',
+    flag: keyof AzPeeringDirectionFlags, checked: boolean) => {
+    commitTopology((draft) => {
+      const peering = draft.vnetPeerings.find((entry) => entry.id === peeringId)
+      if (!peering) return
+      const opposite = direction === 'aToB' ? 'bToA' : 'aToB'
+      const local = draft.vnets.find((vnet) => vnet.id === (direction === 'aToB' ? peering.vnetAId : peering.vnetBId))
+      const remote = draft.vnets.find((vnet) => vnet.id === (direction === 'aToB' ? peering.vnetBId : peering.vnetAId))
+      if (checked && peeringFlagUnavailableReason(local, remote, peering[opposite], flag, draft.vnetPeerings, peering.id)) return
+      peering[direction][flag] = checked
+      if (flag === 'allowGatewayTransit' && !checked) peering[opposite].useRemoteGateways = false
+    })
+  }
+
   // Resolve currently viewed Subnet Effective Route table (defaulting to selected subnet or first subnet of selected VNet)
   const inspectedSubnetTable = useMemo(() => {
     const selected = routeSelection
@@ -812,14 +866,28 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
     return null
   }, [routeSelection, topology, simulation, scenario.affected, hubTableInspection, language])
 
+  const [sampleCatalog, setSampleCatalog] = useState<readonly SampleGalleryEntry[]>([])
+  const [catalogRequested, setCatalogRequested] = useState(false)
+  useEffect(() => {
+    if (!catalogRequested && !sampleGalleryOpen && !sampleId) return
+    let cancelled = false
+    void import('../sample-catalog').then(module => {
+      if (!cancelled) setSampleCatalog(module.AZURE_NET_SAMPLE_GALLERY)
+    }).catch(error => {
+      if (!cancelled) setWorkspaceNotice(`Sample catalog unavailable: ${workspaceError(error)}`)
+    })
+    return () => { cancelled = true }
+  }, [catalogRequested, sampleGalleryOpen, sampleId])
   const visibleCatalogEntries = useMemo(
     () =>
       simulatorMode === 'hub-spoke'
-        ? AZURE_NET_SAMPLE_GALLERY.filter((s) => !s.fullHybridOnly)
-        : AZURE_NET_SAMPLE_GALLERY,
-    [simulatorMode],
+        ? sampleCatalog.filter((s) => !s.fullHybridOnly)
+        : sampleCatalog,
+    [simulatorMode, sampleCatalog],
   )
-  const currentSampleMeta = AZURE_NET_SAMPLE_GALLERY.find((s) => s.id === sampleId)
+  const currentSampleMeta = sampleCatalog.find((s) => s.id === sampleId)
+  const sampleOptions = simulatorMode === 'hub-spoke'
+    ? AZURE_NET_SAMPLE_OPTIONS.filter(entry => !entry.fullHybridOnly) : AZURE_NET_SAMPLE_OPTIONS
 
   const handleExportJson = () => {
     const blob = new Blob([JSON.stringify(topology, null, 2)], { type: 'application/json' })
@@ -970,6 +1038,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
       const target = draft.vnets.find((v) => v.id === vnetId)
       const gwIds = new Set((target?.gateways ?? []).map((g) => g.id))
       draft.vnets = draft.vnets.filter((v) => v.id !== vnetId)
+      for (const group of draft.connectedGroups ?? []) group.memberVnetIds = group.memberVnetIds.filter((id) => id !== vnetId)
       draft.vnetPeerings = draft.vnetPeerings.filter(
         (p) => p.vnetAId !== vnetId && p.vnetBId !== vnetId,
       )
@@ -1038,6 +1107,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
         enabled: true,
         sku: kind === 'Vpn' ? 'VpnGw1AZ' : 'ErGw1AZ',
         ...(kind === 'Vpn' ? { activeActive: false, vpnType: 'RouteBased', vpnGatewayGeneration: 'Generation1' } : {}),
+        ...(kind === 'ExpressRoute' ? { allowRemoteVnetTraffic: false, allowVirtualWanTraffic: false } : {}),
       })
     })
   }
@@ -1129,6 +1199,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
       })),
       {
         label: 'Open path explorer',
+        selectionAction: 'trace',
         previewPrimary: true,
         disabled: anchors.length === 0,
         onSelect: () => {
@@ -1160,30 +1231,29 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
     })
     setSelected({ kind: 'vnet', vnetId: newId })
   }
-  const addVwanHub = (x?: number, y?: number) => {
-    const id = `vhub-custom-${topology.vwanHubs.length + 1}`
-    const created = commitTopology((draft) => {
-      const idx = draft.vwanHubs.length + 1
-      draft.vwanHubs.push({
-        id,
-        name: `vWAN-Hub-${idx}`,
-        region: 'West Europe',
-        prefix: `10.${190 + idx}.0.0/23`,
-        preference: 'ExpressRoute',
-        routingIntent: { private: false, internet: false },
-        ...(x === undefined || y === undefined ? {} : { x, y }),
-      })
-    })
-    if (created && setSelected({ kind: 'vwan-hub', hubId: id })) setActiveTab('editor')
+  const editWan = async (action: AzWanAction) => {
+    const { applyAzWanAction } = await import('./wan-fabric')
+    applyAzWanAction(action, topology, commitTopology, (entity) => {
+      if (setSelected(entity)) setActiveTab('editor')
+    }, setPendingWanHub)
   }
-  const attachVnetToHub = (vnetId: string, hubId: string) => {
-    commitTopology((draft) => {
-      const vnet = draft.vnets.find((entry) => entry.id === vnetId)
-      if (vnet && !vnet.vwanHubAttachment && draft.vwanHubs.some((hub) => hub.id === hubId)) {
-        vnet.vwanHubAttachment = { hubId, enabled: true, propagateDefaultRoute: true }
-      }
-    })
+  const addWan = () => editWan({ kind: 'add-wan' })
+  const commitConnectedGroup = (update: (draft: AzNetTopology) => void) => commitTopology((draft) => {
+    update(draft)
+    parseAzNetTopology(draft)
+  })
+  const editConnectedGroup = async (action: ConnectedGroupAction) => {
+    const { applyConnectedGroupAction } = await import('./connected-group-actions')
+    const result = applyConnectedGroupAction(action, topology, commitTopology)
+    if (result?.deleted) { setSelected(defaultSelected(topology)); setActiveTab(null); setCanvasSelection(undefined) }
+    else if (result && setSelected({ kind: 'connected-group', groupId: result.groupId })) setActiveTab('editor')
   }
+  const addConnectedGroup = (x?: number, y?: number, memberVnetId?: string) => editConnectedGroup({ kind: 'create', x, y, memberVnetId })
+  const deleteConnectedGroup = (groupId: string) => editConnectedGroup({ kind: 'delete', groupId })
+  const removeWan = (wanId: string) => editWan({ kind: 'delete-wan', wanId })
+  const addVwanHub = (x?: number, y?: number, wanId?: string) => editWan({ kind: 'add-hub', x, y, wanId })
+  const wanScopes = resolvedWans(topology.wans, topology.vwanHubs)
+  const attachVnetToHub = (vnetId: string, hubId: string) => editWan({ kind: 'attach-vnet', vnetId, hubId })
   const openHubConnections = (hubId: string, focusFirewall = false) => {
     setFirewallEditorHubId(focusFirewall ? hubId : undefined)
     setSelected({ kind: 'vwan-hub', hubId })
@@ -1197,18 +1267,37 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
   }
   const getOrdinaryContextMenuSpec = (
     target: AzSelectedEntity | { kind: 'canvas'; svgX: number; svgY: number },
+    deferred = fabricActions,
   ): { title: string; actions: ContextAction[] } | null => {
-
+    if (target.kind === 'connected-group') {
+      const group = topology.connectedGroups?.find((entry) => entry.id === target.groupId)
+      if (!group) return null
+      return { title: group.name, actions: [
+        { label: t('Configure connected group'), onSelect: () => { if (setSelected(target)) setActiveTab('editor') } },
+        { label: t('Delete connected group'), danger: true, onSelect: () => deleteConnectedGroup(group.id) },
+      ] }
+    }
+    if (fabricContextKinds.includes(target.kind)) {
+      return deferred?.fabricContextMenuSpec({
+        topology, wanScopes, setSelected, setActiveTab, addVwanHub, removeWan, openHubConnections,
+        setCapabilitiesHubId, attachVnetToHub, setRouteMapInspection, setRouteMapSiteId,
+        setRouteMapArsId, setRouteMapHubId, inspectRoutes, commitTopology, setErLocationModalState,
+        deleteErLocationById, deleteSiteById, pathContextActions, endpointOptions,
+      }, target) ?? null
+    }
     if (target.kind === 'canvas') {
       return {
         title: 'Canvas Actions',
         actions: [
+          { label: t('Add connected group here'), disabled: (topology.connectedGroups?.length ?? 0) >= MAX_CONNECTED_GROUPS,
+            onSelect: () => addConnectedGroup(target.svgX, target.svgY) },
           {
             label: t('Add VNet here'),
             onSelect: () => addSpokeVnet(target.svgX, target.svgY),
           },
           ...(simulatorMode === 'full'
             ? [
+                { label: t('+ Virtual WAN'), disabled: wanScopes.length >= 2, onSelect: addWan },
                 {
                   label: 'Add Virtual WAN Hub here',
                   onSelect: () => addVwanHub(target.svgX, target.svgY),
@@ -1272,12 +1361,15 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
         actions: [
           { label: t('Open VNet detail'), previewPrimary: true, onSelect: () => openDetail(vnet.id) },
           { label: t('Clone VNet...'), previewPrimary: true, onSelect: () => setCloneVnetId(vnet.id) },
+          { label: t('Connected group memberships'), previewPrimary: true,
+            onSelect: () => { if (setSelected({ kind: 'vnet', vnetId: vnet.id })) setActiveTab('editor') } },
           ...(vnet.vwanHubAttachment ? [{
             label: t('Configure virtual hub connection'),
             previewPrimary: true,
+            selectionAction: 'connect' as const,
             onSelect: () => openVnetConnection(vnet.id),
           }] : [{
-            label: t('Connect to virtual hub'), previewPrimary: true, allowDisabledChildren: true,
+            label: t('Connect to virtual hub'), previewPrimary: true, selectionAction: 'connect' as const, allowDisabledChildren: true,
             children: topology.vwanHubs.length ? topology.vwanHubs.map((hub) => ({
               label: hub.name,
               onSelect: () => { attachVnetToHub(vnet.id, hub.id); openHubConnections(hub.id) },
@@ -1288,6 +1380,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
           {
             label: 'Inspect Effective Routes',
             previewPrimary: true,
+            selectionAction: 'inspect',
             disabled: !firstSub,
             onSelect: () => {
               if (!firstSub) return
@@ -1396,6 +1489,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
           {
             label: 'Peer with VNet',
             previewPrimary: true,
+            selectionAction: 'peer',
             guidanceAnchor: guidanceAnchor('peer-menu', vnet.id),
             disabled: peerableVnets.length === 0,
             children: peerableVnets.map((other) => ({
@@ -1403,28 +1497,14 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
               label: `${other.name} (${other.region})`,
               onSelect: () => {
                 commitTopology((draft) => {
-                  const vAHasGwOrArs = vnet.gateways.length > 0 || Boolean(vnet.routeServer?.enabled)
-                  const vBHasGwOrArs = other.gateways.length > 0 || Boolean(other.routeServer?.enabled)
-                  const isVnetHub = (vnet.role === 'hub' || vnet.role === 'hub-vnet') || vAHasGwOrArs
-                  const isOtherHub = (other.role === 'hub' || other.role === 'hub-vnet') || vBHasGwOrArs
                   draft.vnetPeerings.push({
                     id: `peer-${vnet.id}-${other.id}`,
                     name: `${vnet.name}-to-${other.name}`,
                     vnetAId: vnet.id,
                     vnetBId: other.id,
                     enabled: true,
-                    aToB: {
-                      allowVirtualNetworkAccess: true,
-                      allowForwardedTraffic: true,
-                      allowGatewayTransit: isVnetHub,
-                      useRemoteGateways: !vAHasGwOrArs && isOtherHub,
-                    },
-                    bToA: {
-                      allowVirtualNetworkAccess: true,
-                      allowForwardedTraffic: true,
-                      allowGatewayTransit: isOtherHub,
-                      useRemoteGateways: !vBHasGwOrArs && isVnetHub,
-                    },
+                    aToB: defaultPeeringFlags(vnet, other, draft.vnetPeerings),
+                    bToA: defaultPeeringFlags(other, vnet, draft.vnetPeerings),
                   })
                 })
               },
@@ -1433,6 +1513,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
           {
             label: 'Configure VNet & Elements',
             previewPrimary: true,
+            selectionAction: 'configure',
             onSelect: () => {
               setSelected({ kind: 'vnet', vnetId: vnet.id })
               setActiveTab('editor')
@@ -1462,6 +1543,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
           {
             label: 'Configure Subnet (Name, Prefix, Route Table, PE Policies)...',
             previewPrimary: true,
+            selectionAction: 'configure',
             onSelect: () => {
               setSelected({ kind: 'subnet', vnetId: vnet.id, subnetId: subnet.id })
               setActiveTab('editor')
@@ -1470,6 +1552,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
           {
             label: 'Inspect Subnet Effective Routes',
             previewPrimary: true,
+            selectionAction: 'inspect',
             onSelect: () => {
               inspectRoutes({ kind: 'subnet', vnetId: vnet.id, subnetId: subnet.id })
             },
@@ -1742,32 +1825,13 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                 ['useRemoteGateways', 'Use Remote Gateways'],
               ] as const
             ).map(([flagKey, flagLabel]) => {
-              const aHasGwOrArs = Boolean((vA?.gateways.length ?? 0) > 0 || vA?.routeServer)
-              const bHasGwOrArs = Boolean((vB?.gateways.length ?? 0) > 0 || vB?.routeServer)
-              const disabledReason =
-                flagKey === 'allowGatewayTransit' && !aHasGwOrArs
-                  ? `Requires VNet Gateway or Route Server in ${vA?.name ?? 'VNet A'}`
-                  : flagKey === 'useRemoteGateways' && aHasGwOrArs
-                    ? `Cannot enable Use Remote Gateways on ${vA?.name ?? 'VNet A'} while it hosts its own Gateway or Route Server`
-                    : flagKey === 'useRemoteGateways' && !bHasGwOrArs
-                      ? `Remote VNet ${vB?.name ?? 'VNet B'} has no Gateway or Route Server`
-                      : flagKey === 'useRemoteGateways' && !peering.bToA.allowGatewayTransit
-                        ? `Requires Allow Gateway Transit on ${vB?.name ?? 'VNet B'} → ${vA?.name ?? 'VNet A'}`
-                        : null
+              const disabledReason = peeringFlagUnavailableReason(vA, vB, peering.bToA, flagKey, topology.vnetPeerings, peering.id)
               return {
                 label: `${peering.aToB[flagKey] ? '✓ ' : ''}${flagLabel}${disabledReason && !peering.aToB[flagKey] ? ' (Unavailable)' : ''}`,
                 disabled: Boolean(disabledReason && !peering.aToB[flagKey]),
                 onSelect: () => {
                   if (disabledReason && !peering.aToB[flagKey]) return
-                  commitTopology((draft) => {
-                    const p = draft.vnetPeerings.find((x) => x.id === peering.id)
-                    if (p) {
-                      p.aToB[flagKey] = !p.aToB[flagKey]
-                      if (flagKey === 'allowGatewayTransit' && !p.aToB.allowGatewayTransit) {
-                        p.bToA.useRemoteGateways = false
-                      }
-                    }
-                  })
+                  updatePeeringFlag(peering.id, 'aToB', flagKey, !peering.aToB[flagKey])
                 },
               }
             }),
@@ -1782,32 +1846,13 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                 ['useRemoteGateways', 'Use Remote Gateways'],
               ] as const
             ).map(([flagKey, flagLabel]) => {
-              const aHasGwOrArs = Boolean((vA?.gateways.length ?? 0) > 0 || vA?.routeServer)
-              const bHasGwOrArs = Boolean((vB?.gateways.length ?? 0) > 0 || vB?.routeServer)
-              const disabledReason =
-                flagKey === 'allowGatewayTransit' && !bHasGwOrArs
-                  ? `Requires VNet Gateway or Route Server in ${vB?.name ?? 'VNet B'}`
-                  : flagKey === 'useRemoteGateways' && bHasGwOrArs
-                    ? `Cannot enable Use Remote Gateways on ${vB?.name ?? 'VNet B'} while it hosts its own Gateway or Route Server`
-                    : flagKey === 'useRemoteGateways' && !aHasGwOrArs
-                      ? `Remote VNet ${vA?.name ?? 'VNet A'} has no Gateway or Route Server`
-                      : flagKey === 'useRemoteGateways' && !peering.aToB.allowGatewayTransit
-                        ? `Requires Allow Gateway Transit on ${vA?.name ?? 'VNet A'} → ${vB?.name ?? 'VNet B'}`
-                        : null
+              const disabledReason = peeringFlagUnavailableReason(vB, vA, peering.aToB, flagKey, topology.vnetPeerings, peering.id)
               return {
                 label: `${peering.bToA[flagKey] ? '✓ ' : ''}${flagLabel}${disabledReason && !peering.bToA[flagKey] ? ' (Unavailable)' : ''}`,
                 disabled: Boolean(disabledReason && !peering.bToA[flagKey]),
                 onSelect: () => {
                   if (disabledReason && !peering.bToA[flagKey]) return
-                  commitTopology((draft) => {
-                    const p = draft.vnetPeerings.find((x) => x.id === peering.id)
-                    if (p) {
-                      p.bToA[flagKey] = !p.bToA[flagKey]
-                      if (flagKey === 'allowGatewayTransit' && !p.bToA.allowGatewayTransit) {
-                        p.aToB.useRemoteGateways = false
-                      }
-                    }
-                  })
+                  updatePeeringFlag(peering.id, 'bToA', flagKey, !peering.bToA[flagKey])
                 },
               }
             }),
@@ -1837,587 +1882,9 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
       }
     }
 
-    if (target.kind === 'vwan-hub') {
-      const hub = topology.vwanHubs.find((h) => h.id === target.hubId)
-      if (!hub) return null
-      return {
-        title: `Virtual WAN Hub · ${hub.name}`,
-        actions: [
-          { label: t(hub.firewall ? 'Configure Azure Firewall' : 'Add Azure Firewall'), onSelect: () => openHubConnections(hub.id, true) },
-          { label: t('Gateway capabilities (modeled)'), onSelect: () => setCapabilitiesHubId(hub.id) },
-          {
-            label: t('Connect to spoke'), allowDisabledChildren: true,
-            children: topology.vnets.length ? topology.vnets.map((vnet) => ({
-              label: vnet.vwanHubAttachment
-                ? t('{0} (connected to {1})', vnet.name, topology.vwanHubs.find((entry) => entry.id === vnet.vwanHubAttachment!.hubId)?.name ?? vnet.vwanHubAttachment.hubId)
-                : vnet.name,
-              disabled: !!vnet.vwanHubAttachment && vnet.vwanHubAttachment.hubId !== hub.id,
-              onSelect: () => { if (!vnet.vwanHubAttachment) attachVnetToHub(vnet.id, hub.id); openHubConnections(hub.id) },
-            })) : [{ label: t('No VNets. Add a VNet first.'), disabled: true }],
-          },
-          {
-            label: t('Edit Hub Route Maps'),
-            onSelect: () => { setActiveTab(null); setRouteMapInspection(undefined); setRouteMapSiteId(undefined); setRouteMapArsId(undefined); setRouteMapHubId(hub.id) },
-          },
-          {
-            label: t('Inspect Virtual WAN Hub BGP table'),
-            onSelect: () => {
-              inspectRoutes({ kind: 'vwan-hub', hubId: hub.id })
-            },
-          },
-          {
-            label: hub.routingIntent.private
-              ? 'Disable Private Traffic Routing Intent'
-              : 'Enable Private Traffic Routing Intent',
-            onSelect: () => {
-              commitTopology((draft) => {
-                const h = draft.vwanHubs.find((x) => x.id === hub.id)
-                if (h) h.routingIntent.private = !h.routingIntent.private
-              })
-            },
-          },
-          {
-            label: hub.routingIntent.internet
-              ? 'Disable Internet Traffic Routing Intent'
-              : 'Enable Internet Traffic Routing Intent',
-            onSelect: () => {
-              commitTopology((draft) => {
-                const h = draft.vwanHubs.find((x) => x.id === hub.id)
-                if (h) h.routingIntent.internet = !h.routingIntent.internet
-              })
-            },
-          },
-          {
-            label: 'Set Hub Routing Preference',
-            children: (['ExpressRoute', 'VPN', 'ASPath'] as const).map((pref) => ({
-              label: `${pref}${hub.preference === pref ? ' (Current)' : ''}`,
-              onSelect: () => {
-                commitTopology((draft) => {
-                  const h = draft.vwanHubs.find((x) => x.id === hub.id)
-                  if (h) h.preference = pref
-                })
-              },
-            })),
-          },
-          {
-            label: 'Configure Hub & Labels',
-            onSelect: () => openHubConnections(hub.id),
-          },
-          {
-            label: 'Delete Virtual WAN Hub',
-            danger: true,
-            onSelect: () => {
-              commitTopology((draft) => {
-                draft.vwanHubs = draft.vwanHubs.filter((h) => h.id !== hub.id)
-                draft.erLinks = draft.erLinks.filter((l) => !(l.targetKind === 'vwan-hub' && l.targetId === hub.id))
-                draft.vpnConnections = draft.vpnConnections.filter((c) => !(c.targetKind === 'vwan-hub' && c.targetId === hub.id))
-                for (const vnet of draft.vnets) {
-                  if (vnet.vwanHubAttachment?.hubId === hub.id) vnet.vwanHubAttachment = undefined
-                }
-              })
-            },
-          },
-        ],
-      }
-    }
-
-    if (target.kind === 'er-global-reach-link') {
-      const gr = (topology.erGlobalReachLinks ?? []).find((l) => l.id === target.linkId)
-      if (!gr) return null
-      const locA = topology.erLocations.find((l) => l.id === gr.locationAId)
-      const locB = topology.erLocations.find((l) => l.id === gr.locationBId)
-      return {
-        title: `ExpressRoute Global Reach · ${locA?.name ?? gr.locationAId} ↔ ${locB?.name ?? gr.locationBId}`,
-        actions: [
-          {
-            label: gr.enabled ? 'Disable Global Reach Link' : 'Enable Global Reach Link',
-            onSelect: () => {
-              commitTopology((draft) => {
-                const l = (draft.erGlobalReachLinks ?? []).find((x) => x.id === gr.id)
-                if (l) l.enabled = !l.enabled
-              })
-            },
-          },
-          {
-            label: 'Delete Global Reach Link',
-            danger: true,
-            onSelect: () => {
-              commitTopology((draft) => {
-                draft.erGlobalReachLinks = (draft.erGlobalReachLinks ?? []).filter(
-                  (x) => x.id !== gr.id,
-                )
-              })
-            },
-          },
-        ],
-      }
-    }
-
-    if (target.kind === 'er-location') {
-      const loc = topology.erLocations.find((l) => l.id === target.locationId)
-      if (!loc) return null
-      const currentSku: AzErCircuitSku = loc.sku ?? 'Standard'
-      return {
-        title: `ER location · ${loc.name} (${currentSku})`,
-        actions: [
-          {
-            label: 'Show ER Location Info & Providers...',
-            onSelect: () => {
-              setErLocationModalState({
-                open: true,
-                hasOpened: true,
-                targetLocationId: loc.id,
-                locationName: loc.peeringLocation ?? loc.name,
-                sku: currentSku,
-              })
-            },
-          },
-          {
-            label: t('Inspect ExpressRoute Location BGP table'),
-            onSelect: () => {
-              inspectRoutes({ kind: 'er-location', locationId: loc.id })
-            },
-          },
-          {
-            label: 'Set Circuit SKU (Local / Standard / Premium)',
-            children: (['Local', 'Standard', 'Premium'] as const).map((skuOption) => ({
-              label: `${currentSku === skuOption ? '✓ ' : ''}ER ${skuOption}`,
-              onSelect: () => {
-                commitTopology((draft) => {
-                  const l = draft.erLocations.find((x) => x.id === loc.id)
-                  if (l) l.sku = skuOption
-                })
-              },
-            })),
-          },
-          {
-            label: loc.globalReachEnabled
-              ? 'Disable ExpressRoute Global Reach (Intra-Location)'
-              : 'Enable ExpressRoute Global Reach (Intra-Location)',
-            onSelect: () => {
-              commitTopology((draft) => {
-                const l = draft.erLocations.find((x) => x.id === loc.id)
-                if (l) l.globalReachEnabled = !l.globalReachEnabled
-              })
-            },
-          },
-          {
-            label: 'Configure ER Location & Labels',
-            onSelect: () => {
-              setSelected({ kind: 'er-location', locationId: loc.id })
-              setActiveTab('editor')
-            },
-          },
-          {
-            label: 'Establish ExpressRoute Global Reach to...',
-            children: topology.erLocations
-              .filter(
-                (other) =>
-                  other.id !== loc.id &&
-                  !(topology.erGlobalReachLinks ?? []).some(
-                    (gr) =>
-                      (gr.locationAId === loc.id && gr.locationBId === other.id) ||
-                      (gr.locationAId === other.id && gr.locationBId === loc.id),
-                  ),
-              )
-              .map((other) => ({
-                label: `ER location: ${other.name}`,
-                onSelect: () => {
-                  commitTopology((draft) => {
-                    draft.erGlobalReachLinks = draft.erGlobalReachLinks ?? []
-                    draft.erGlobalReachLinks.push({
-                      id: `ergr-${loc.id}-${other.id}-${Date.now().toString(36).slice(-3)}`,
-                      name: `${loc.name}-gr-${other.name}`,
-                      locationAId: loc.id,
-                      locationBId: other.id,
-                      enabled: true,
-                    })
-                  })
-                },
-              })),
-          },
-          {
-            label: 'Connect ExpressRoute to...',
-            children: [
-              ...topology.sites
-                .filter(
-                  (site) =>
-                    !topology.erLinks.some(
-                      (l) =>
-                        l.locationId === loc.id &&
-                        l.targetKind === 'site' &&
-                        l.targetId === site.id,
-                    ),
-                )
-                .map((site) => ({
-                  label: `Site: ${site.name} (ASN ${site.asn})`,
-                  onSelect: () => {
-                    commitTopology((draft) => {
-                      draft.erLinks.push({
-                        id: `erlink-${loc.id}-${site.id}-${Date.now().toString(36).slice(-3)}`,
-                        name: `${loc.name}-to-${site.name}`,
-                        locationId: loc.id,
-                        targetKind: 'site',
-                        targetId: site.id,
-                        enabled: true,
-                      })
-                    })
-                  },
-                })),
-              ...topology.vnets
-                .flatMap((v) =>
-                  v.gateways
-                    .filter((g) => g.kind === 'ExpressRoute')
-                    .map((g) => ({ vnet: v, gw: g })),
-                )
-                .filter(
-                  ({ gw }) =>
-                    !topology.erLinks.some(
-                      (l) =>
-                        l.locationId === loc.id &&
-                        l.targetKind === 'vnet-gateway' &&
-                        l.targetId === gw.id,
-                    ),
-                )
-                .map(({ vnet, gw }) => ({
-                  label: `VNet ER Gateway: ${vnet.name} (${gw.name})`,
-                  onSelect: () => {
-                    commitTopology((draft) => {
-                      draft.erLinks.push({
-                        id: `erlink-${loc.id}-${gw.id}-${Date.now().toString(36).slice(-3)}`,
-                        name: `${loc.name}-to-${gw.name}`,
-                        locationId: loc.id,
-                        targetKind: 'vnet-gateway',
-                        targetId: gw.id,
-                        enabled: true,
-                      })
-                    })
-                  },
-                })),
-              ...topology.vwanHubs
-                .filter(
-                  (hub) =>
-                    !topology.erLinks.some(
-                      (l) =>
-                        l.locationId === loc.id &&
-                        l.targetKind === 'vwan-hub' &&
-                        l.targetId === hub.id,
-                    ),
-                )
-                .map((hub) => ({
-                  label: `vWAN Hub: ${hub.name}`,
-                  onSelect: () => {
-                    commitTopology((draft) => {
-                      draft.erLinks.push({
-                        id: `erlink-${loc.id}-${hub.id}-${Date.now().toString(36).slice(-3)}`,
-                        name: `${loc.name}-to-${hub.name}`,
-                        locationId: loc.id,
-                        targetKind: 'vwan-hub',
-                        targetId: hub.id,
-                        enabled: true,
-                      })
-                    })
-                  },
-                })),
-            ],
-          },
-          {
-            label: 'Delete ExpressRoute Location',
-            danger: true,
-            onSelect: () => deleteErLocationById(loc.id),
-          },
-        ],
-      }
-    }
-
-    if (target.kind === 'site') {
-      const site = topology.sites.find((s) => s.id === target.siteId)
-      if (!site) return null
-      return {
-        title: `On-Premises Site · ${site.name} (ASN ${site.asn})`,
-        actions: [
-          { label: 'Manage Site Route Maps', onSelect: () => { setActiveTab(null); setRouteMapInspection(undefined); setRouteMapHubId(undefined); setRouteMapArsId(undefined); setRouteMapSiteId(site.id) } },
-          ...pathContextActions(endpointOptions.filter((e) => e.ref.kind === 'site' && e.ref.siteId === site.id)),
-          {
-            label: 'Inspect Site BGP Route Table',
-            onSelect: () => {
-              inspectRoutes({ kind: 'site', siteId: site.id })
-            },
-          },
-          {
-            label: 'Connect Site to...',
-            children: [
-              ...topology.erLocations
-                .filter(
-                  (loc) =>
-                    !topology.erLinks.some(
-                      (l) =>
-                        l.locationId === loc.id &&
-                        l.targetKind === 'site' &&
-                        l.targetId === site.id,
-                    ),
-                )
-                .map((loc) => ({
-                  label: `ExpressRoute location: ${loc.name}`,
-                  onSelect: () => {
-                    commitTopology((draft) => {
-                      draft.erLinks.push({
-                        id: `erlink-${loc.id}-${site.id}-${Date.now().toString(36).slice(-3)}`,
-                        name: `${loc.name}-to-${site.name}`,
-                        locationId: loc.id,
-                        targetKind: 'site',
-                        targetId: site.id,
-                        enabled: true,
-                      })
-                    })
-                  },
-                })),
-              ...topology.vnets
-                .flatMap((v) =>
-                  v.gateways
-                    .filter((g) => g.kind === 'Vpn')
-                    .map((g) => ({ vnet: v, gw: g })),
-                )
-                .filter(
-                  ({ gw }) =>
-                    !topology.vpnConnections.some(
-                      (c) =>
-                        c.siteId === site.id &&
-                        c.targetKind === 'vnet-gateway' &&
-                        c.targetId === gw.id,
-                    ),
-                )
-                .map(({ vnet, gw }) => ({
-                  label: `S2S VPN to VNet GW: ${vnet.name} (${gw.name})`,
-                  onSelect: () => {
-                    commitTopology((draft) => {
-                      draft.vpnConnections.push({
-                        id: `vpn-${site.id}-${gw.id}-${Date.now().toString(36).slice(-3)}`,
-                        name: `${site.name}-to-${gw.name}`,
-                        siteId: site.id,
-                        targetKind: 'vnet-gateway',
-                        targetId: gw.id,
-                        bgpEnabled: true,
-                        enabled: true,
-                      })
-                    })
-                  },
-                })),
-              ...topology.vnets
-                .flatMap((v) => v.appliances.map((a) => ({ vnet: v, app: a })))
-                .filter(
-                  ({ app }) =>
-                    !topology.vpnConnections.some(
-                      (c) =>
-                        c.siteId === site.id &&
-                        c.targetKind === 'appliance' &&
-                        c.targetId === app.id,
-                    ),
-                )
-                .map(({ vnet, app }) => ({
-                  label: `S2S VPN to NVA/Firewall: ${vnet.name} (${app.name})`,
-                  onSelect: () => {
-                    commitTopology((draft) => {
-                      draft.vpnConnections.push({
-                        id: `vpn-${site.id}-${app.id}-${Date.now().toString(36).slice(-3)}`,
-                        name: `${site.name}-to-${app.name}`,
-                        siteId: site.id,
-                        targetKind: 'appliance',
-                        targetId: app.id,
-                        bgpEnabled: Boolean(app.bgpEnabled),
-                        enabled: true,
-                      })
-                    })
-                  },
-                })),
-              ...topology.vwanHubs.flatMap((hub) => (['VPN', 'SDWAN'] as const)
-                .filter((transport) => !topology.vpnConnections.some((connection) => connection.siteId === site.id
-                  && connection.targetKind === 'vwan-hub' && connection.targetId === hub.id && (connection.transport ?? 'VPN') === transport))
-                .map((transport) => ({
-                  label: `${transport === 'SDWAN' ? 'SD-WAN' : 'S2S VPN'} to vWAN Hub: ${hub.name}`,
-                  onSelect: () => {
-                    commitTopology((draft) => {
-                      draft.vpnConnections.push({
-                        id: crypto.randomUUID(),
-                        name: `${site.name}-to-${hub.name}`,
-                        siteId: site.id,
-                        targetKind: 'vwan-hub',
-                        targetId: hub.id,
-                        bgpEnabled: true,
-                        enabled: true,
-                        transport,
-                        propagateDefaultRoute: true,
-                      })
-                    })
-                  },
-                }))),
-              ...topology.sites
-                .filter(
-                  (other) =>
-                    other.id !== site.id &&
-                    !topology.siteLinks.some(
-                      (l) =>
-                        (l.siteAId === site.id && l.siteBId === other.id) ||
-                        (l.siteAId === other.id && l.siteBId === site.id),
-                    ),
-                )
-                .map((other) => ({
-                  label: `Site-to-Site WAN Link: ${other.name}`,
-                  onSelect: () => {
-                    commitTopology((draft) => {
-                      draft.siteLinks.push({
-                        id: `sitelink-${site.id}-${other.id}`,
-                        name: `${site.name}-to-${other.name}`,
-                        siteAId: site.id,
-                        siteBId: other.id,
-                        enabled: true,
-                      })
-                    })
-                  },
-                })),
-            ],
-          },
-          {
-            label: 'Configure Site & Labels',
-            onSelect: () => {
-              setSelected({ kind: 'site', siteId: site.id })
-              setActiveTab('editor')
-            },
-          },
-          {
-            label: 'Delete On-Premises Site',
-            danger: true,
-            onSelect: () => deleteSiteById(site.id),
-          },
-        ],
-      }
-    }
-
-    if (target.kind === 'er-link') {
-      const link = topology.erLinks.find((l) => l.id === target.linkId)
-      if (!link) return null
-      const loc = topology.erLocations.find((l) => l.id === link.locationId)
-      const label = link.targetKind === 'site' ? 'ExpressRoute Link' : 'ER connection'
-      return {
-        title: `${label} · ${link.name}`,
-        actions: [
-          {
-            label: `${link.enabled ? 'Disable' : 'Enable'} ${label}`,
-            onSelect: () => {
-              commitTopology((draft) => {
-                const l = draft.erLinks.find((x) => x.id === link.id)
-                if (l) l.enabled = !l.enabled
-              })
-            },
-          },
-          {
-            label: 'Set Routing Weight',
-            children: [0, 10, 50, 100, 200].map((w) => ({
-              label: `Weight ${w}${(link.weight ?? 0) === w ? ' (Current)' : ''}`,
-              onSelect: () => {
-                commitTopology((draft) => {
-                  const l = draft.erLinks.find((x) => x.id === link.id)
-                  if (l) l.weight = w || undefined
-                })
-              },
-            })),
-          },
-          {
-            label: `Configure ${label} (${loc?.name ?? link.locationId})`,
-            onSelect: () => {
-              setSelected({ kind: 'er-link', linkId: link.id })
-              setActiveTab('editor')
-            },
-          },
-          {
-            label: `Delete ${label}`,
-            danger: true,
-            onSelect: () => {
-              commitTopology((draft) => {
-                draft.erLinks = draft.erLinks.filter((l) => l.id !== link.id)
-              })
-            },
-          },
-        ],
-      }
-    }
-
-    if (target.kind === 'vpn-connection') {
-      const conn = topology.vpnConnections.find((c) => c.id === target.connectionId)
-      if (!conn) return null
-      return {
-        title: `${conn.transport === 'SDWAN' ? 'SD-WAN' : 'S2S VPN'} Connection · ${conn.name}`,
-        actions: [
-          {
-            label: conn.enabled ? 'Disable VPN Connection' : 'Enable VPN Connection',
-            onSelect: () => {
-              commitTopology((draft) => {
-                const c = draft.vpnConnections.find((x) => x.id === conn.id)
-                if (c) c.enabled = !c.enabled
-              })
-            },
-          },
-          {
-            label: conn.bgpEnabled ? 'Switch to Static Routing (BGP Off)' : 'Enable BGP on VPN Connection',
-            disabled: conn.transport === 'SDWAN',
-            onSelect: () => {
-              commitTopology((draft) => {
-                const c = draft.vpnConnections.find((x) => x.id === conn.id)
-                if (c && c.transport !== 'SDWAN') c.bgpEnabled = !c.bgpEnabled
-              })
-            },
-          },
-          {
-            label: 'Configure VPN Connection',
-            onSelect: () => {
-              setSelected({ kind: 'vpn-connection', connectionId: conn.id })
-              setActiveTab('editor')
-            },
-          },
-          {
-            label: 'Delete VPN Connection',
-            danger: true,
-            onSelect: () => {
-              commitTopology((draft) => {
-                draft.vpnConnections = draft.vpnConnections.filter((c) => c.id !== conn.id)
-              })
-            },
-          },
-        ],
-      }
-    }
-
-    if (target.kind === 'site-link') {
-      const sLink = topology.siteLinks.find((l) => l.id === target.siteLinkId)
-      if (!sLink) return null
-      return {
-        title: `Site-to-Site Link · ${sLink.name}`,
-        actions: [
-          {
-            label: sLink.enabled ? 'Disable Site-to-Site Link' : 'Enable Site-to-Site Link',
-            onSelect: () => {
-              commitTopology((draft) => {
-                const l = draft.siteLinks.find((x) => x.id === sLink.id)
-                if (l) l.enabled = !l.enabled
-              })
-            },
-          },
-          {
-            label: 'Delete Site-to-Site Link',
-            danger: true,
-            onSelect: () => {
-              commitTopology((draft) => {
-                draft.siteLinks = draft.siteLinks.filter((l) => l.id !== sLink.id)
-              })
-            },
-          },
-        ],
-      }
-    }
-
     return null
   }
-  const entityId = (target: AzSelectedEntity) => 'vnetId' in target ? target.vnetId
+  const entityId = (target: AzSelectedEntity) => 'groupId' in target ? target.groupId : 'wanId' in target ? target.wanId : 'vnetId' in target ? target.vnetId
     : 'siteId' in target ? target.siteId : 'hubId' in target ? target.hubId
       : 'locationId' in target ? target.locationId : 'linkId' in target ? target.linkId
         : 'peeringId' in target ? target.peeringId : 'connectionId' in target ? target.connectionId : target.siteLinkId
@@ -2434,14 +1901,14 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
     setToolsDismissRequest((request) => request + 1)
     setBgpInspection((previous) => ({ resource: bgpResourceFor(target), revision: (previous?.revision ?? 0) + 1 }))
   }
-  const getContextMenuSpec = (target: AzSelectedEntity | { kind: 'canvas'; svgX: number; svgY: number }, fullActions = false): { title: string; actions: ContextAction[] } | null => {
-    if (target.kind === 'canvas') return getOrdinaryContextMenuSpec(target)
+  const getContextMenuSpec = (target: AzSelectedEntity | { kind: 'canvas'; svgX: number; svgY: number }, fullActions = false, deferred = fabricActions): { title: string; actions: ContextAction[] } | null => {
+    if (target.kind === 'canvas') return getOrdinaryContextMenuSpec(target, deferred)
     const id = entityId(target)
     const applicable = scenario.affected[id] ?? []
     if (applicable.length) return { title: 'Simulated failure — restore only', actions: applicable.map((fault) => ({
       label: `Restore ${failureLabel(fault)}`, onSelect: () => restoreFault(fault),
     })) }
-    const ordinary = getOrdinaryContextMenuSpec(target)
+    const ordinary = getOrdinaryContextMenuSpec(target, deferred)
     let presented = ordinary ? [
       ...(bgpResourceFor(target) ? [{ label: t('BGP neighbors'), onSelect: () => openBgpNeighbors(target) }] : []),
       ...ordinary.actions,
@@ -2476,10 +1943,16 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
   const deletionSpec = deleteTarget && getContextMenuSpec(deleteTarget)
   const deletionAction = deletionSpec?.actions.find((action) => action.danger && !action.disabled && action.onSelect)
   useDeleteShortcut(canvasSelection && !deletionAction && !sampleGalleryOpen && !erLocationModalState.open ? () => {
-    const spec = getContextMenuSpec(canvasSelection)
-    if (!spec?.actions.some((action) => action.danger && !action.disabled && action.onSelect)) return
-    setContextMenu(null)
-    setDeleteTarget(canvasSelection)
+    const requestDeletion = (deferred = fabricActions) => {
+      const spec = getContextMenuSpec(canvasSelection, false, deferred)
+      if (!spec?.actions.some((action) => action.danger && !action.disabled && action.onSelect)) return
+      setContextMenu(null)
+      setDeleteTarget(canvasSelection)
+    }
+    if (fabricContextKinds.includes(canvasSelection.kind) && !fabricActions) {
+      void import('./fabric-context-actions').then((module) => { if (mounted.current) requestDeletion(module) })
+        .catch((error) => { if (mounted.current) setWorkspaceNotice(workspaceError(error)) })
+    } else requestDeletion()
   } : undefined)
 
   const detailEntity = (target: DetailTarget): AzSelectedEntity => {
@@ -2491,8 +1964,16 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
             : target.kind === 'site' ? { kind: 'site', siteId: target.id }
               : { kind: 'route-server', vnetId, routeServerId: target.id }
   }
+  const openErLocations = () => setErLocationModalState({
+    open: true, hasOpened: true,
+    locationName: topology.erLocations[0]?.peeringLocation ?? topology.erLocations[0]?.name,
+    sku: topology.erLocations[0]?.sku ?? 'Standard', targetLocationId: topology.erLocations[0]?.id,
+  })
   return (
     <div ref={guidanceRoot} className="aznet-app" data-testid="aznet-app" data-learning-scope="azure-net" data-inventory-selection={inventorySelection}>
+      {pendingWanHub && <Suspense fallback={null}><WanFabricEditor topology={topology}
+        onChoose={(wanId) => { addVwanHub(pendingWanHub.x, pendingWanHub.y, wanId); setPendingWanHub(null) }}
+        onClose={() => setPendingWanHub(null)} /></Suspense>}
       {snatHubId && <Suspense fallback={null}><RouterSnatDialog topology={topology} owner={{ kind: 'hub', id: snatHubId }}
         name={topology.vwanHubs.find((hub) => hub.id === snatHubId)?.name ?? snatHubId}
         commit={(mutate) => commitTopology((next) => mutate(next))} onClose={() => setSnatHubId(undefined)} /></Suspense>}
@@ -2541,7 +2022,10 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
       <FailurePanel faults={faults} unassessed={unassessedFailures} onRestore={restoreFault} onRestoreAll={() => setFaults([])}
         revision={baselineRevision} onReport={(report) => setResilience({ revision: baselineRevision, report })} focusEndpoint={resilience?.revision === baselineRevision ? resilienceEndpoint : undefined} onSimulate={addFault}
         presentReport={(report) => azDisplayResult(report, displayNames)}
-        analyze={() => measureAzWork('resilience', () => analyzeAzResilience(routingTopology, {}, validationErrors))} />
+        analyze={async () => {
+          const { analyzeAzResilience } = await import('../failure-analysis')
+          return measureAzWork('resilience', () => analyzeAzResilience(routingTopology, {}, validationErrors))
+        }} />
       {/* Top Navigation & Actions Bar */}
       <header
         className={`aznet-topbar ${
@@ -2557,21 +2041,29 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
           </div>
 
           <WorkspaceMenu />
-          <button type="button" className="aznet-btn" data-testid="workspace-azure-button" onClick={() => setActiveTab('azure')}>{t('Azure')}</button>
+          {!workspaceSession?.presentationPreview && <button type="button" className="aznet-btn" data-testid="workspace-azure-button" onClick={() => setActiveTab('azure')}>{t('Azure')}</button>}
         </div>
 
         <div className="aznet-topbar-controls">
-          {canvasSelection && 'vnetId' in canvasSelection && <button type="button" className="aznet-btn"
-            onClick={() => openDetail(canvasSelection.vnetId)}>{t('VNet detail')}</button>}
-          <WorkspaceTools openRequest={toolsOpenRequest} dismissRequest={guidanceRevision + toolsDismissRequest}
-            resourceActions={[{ label: t('Route-table library'), testId: 'aznet-route-table-library-btn', run: () => {
+          <WorkspaceCommandBar tools={<WorkspaceTools openRequest={toolsOpenRequest} dismissRequest={guidanceRevision + toolsDismissRequest}
+            resourceActions={[
+            ...(workspaceSession?.presentationPreview ? [{ label: t('ER Locations'), testId: 'aznet-open-er-locations-btn', run: openErLocations }] : []),
+            ...(workspaceSession?.presentationPreview && canvasSelection && 'vnetId' in canvasSelection ? [{ label: t('VNet detail'), run: () => {
+              if (canvasSelection && 'vnetId' in canvasSelection) openDetail(canvasSelection.vnetId)
+            } }] : []),
+            { label: t('Route-table library'), testId: 'aznet-route-table-library-btn', run: () => {
               setToolsDismissRequest((request) => request + 1); setUdrManager({})
             } }]} creationActions={[
             { label: t('+ VNet'), testId: 'aznet-add-vnet-btn', run: addDefaultVnet },
+            { label: t('+ Connected group'), testId: 'aznet-add-connected-group-btn',
+              disabled: (topology.connectedGroups?.length ?? 0) >= MAX_CONNECTED_GROUPS, run: () => addConnectedGroup() },
             { label: t('+ Site'), testId: 'aznet-add-site-btn', run: () => addSiteNode() },
             { label: t('+ ER location'), testId: 'aznet-add-erloc-btn', run: () => addErLocationNode() },
             { label: t('+ Route Table'), testId: 'aznet-add-rt-topbar-btn', run: () => createAndAssociateRouteTable() },
-            ...(simulatorMode === 'full' ? [{ label: t('+ Virtual WAN hub'), testId: 'aznet-add-vwan-hub-btn', run: () => addVwanHub() }] : []),
+            ...(simulatorMode === 'full' ? [
+              { label: t('+ Virtual WAN'), testId: 'aznet-add-wan-btn', disabled: wanScopes.length >= 2, run: addWan },
+              { label: t('+ Virtual WAN hub'), testId: 'aznet-add-vwan-hub-btn', run: () => addVwanHub() },
+            ] : []),
           ]} getSelection={() => {
             if (!canvasSelection) return
             const spec = getContextMenuSpec(canvasSelection, true)
@@ -2582,10 +2074,19 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
             getObjects: () => azWorkspaceObjects(topology),
             selected: canvasSelection ? azWorkspaceIdentity(canvasSelection) : undefined,
             onSelect: selectCanvasObject,
-          }} />
+          }} />} onLearnOpen={() => setCatalogRequested(true)}
+          learn={<>
+          {!workspaceSession?.presentationPreview && <>
+            {canvasSelection && 'vnetId' in canvasSelection && <button type="button" className="aznet-btn"
+              onClick={() => openDetail(canvasSelection.vnetId)}>{t('VNet detail')}</button>}
+            <button type="button" className="aznet-btn" data-testid="aznet-open-er-locations-btn"
+              title="Inspect Microsoft ExpressRoute Peering Locations, Providers & SKU Regional Reachability"
+              onClick={openErLocations}>🌍 ER Locations</button>
+          </>}
           <LearningTools key={simulatorMode} document={{ mode: simulatorMode === 'hub-spoke' ? 'hub-spoke' : 'full', topology }}
             onGuide={(cue) => {
               if (resolveGuidance({ mode: 'full', topology }, cue).reason) return
+              setRouteTableConfiguration(false)
               setContextMenu(null)
               if (cue.action === 'connection.configure') {
                 if (!setSelected(cue.params.kind === 'er-link' ? { kind: 'er-link', linkId: cue.params.connectionId }
@@ -2632,7 +2133,6 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
               setGuidanceRevision((revision) => revision + 1)
               setGuidanceNavigation(true)
             }} />
-          <PresentationGroup label={t('Explore')}>
           <button
             type="button"
             className="aznet-btn aznet-btn-gallery"
@@ -2643,29 +2143,12 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
             {t('Sample topologies')}
           </button>
 
-          <button
-            type="button"
-            className="aznet-btn"
-            data-testid="aznet-open-er-locations-btn"
-            onClick={() =>
-              setErLocationModalState({
-                open: true,
-                hasOpened: true,
-                locationName: topology.erLocations[0]?.peeringLocation ?? topology.erLocations[0]?.name,
-                sku: topology.erLocations[0]?.sku ?? 'Standard',
-                targetLocationId: topology.erLocations[0]?.id,
-              })
-            }
-            title="Inspect Microsoft ExpressRoute Peering Locations, Providers & SKU Regional Reachability"
-          >
-            🌍 ER Locations
-          </button>
-
           <label style={{ fontSize: 12, color: 'var(--text-muted)' }} htmlFor="aznet-sample-select">
             Sample Topology:
           </label>
           <select
             id="aznet-sample-select"
+            onFocus={() => setCatalogRequested(true)}
             data-testid="aznet-sample-select"
             className="aznet-select aznet-sample-select"
             title={currentSampleMeta?.title ?? (sampleId === 'shared-topology' ? 'Shared URL Topology' : 'No sample loaded (Custom / Blank)')}
@@ -2678,12 +2161,12 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
             )}
             {(['flagship', 'validation'] as const).map((category) =>
               <optgroup key={category} label={t(category === 'flagship' ? 'Reference topologies' : 'Validation scenarios')}>
-                {visibleCatalogEntries.filter((s) => s.category === category).map((s) =>
+                {sampleOptions.filter((s) => s.category === category).map((s) =>
                   <option key={s.id} value={s.id}>{t(s.title)}</option>)}
               </optgroup>)}
           </select>
-          </PresentationGroup>
-
+          </>}
+          history={<>
           <button
             type="button"
             onClick={handleUndo}
@@ -2704,8 +2187,8 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
           >
             <span aria-hidden="true">↷</span><span className="workspace-history-label"> {workspaceSession?.presentationPreview ? t('Redo') : 'Redo'}</span>
           </button>
-
-          <PresentationGroup label={t('Checks')} title={t('Routing checks')}>
+          </>}
+          checks={<PresentationGroup label={t('Checks')} title={t('Routing checks')}>
           <button
             type="button"
             className={`aznet-btn${workspaceSession?.presentationPreview ? '' : ' aznet-btn-primary'}`}
@@ -2728,13 +2211,13 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
           >
             {t('Advanced checks')} ({actionableCount})
           </button>
-          </PresentationGroup>
-
-          <PresentationGroup label={t('File')}>
+          </PresentationGroup>}
+          file={<>
+          <DocumentActions />
           <button
             type="button"
             className="aznet-btn"
-            data-testid="aznet-open-azure-tab-btn"
+            data-testid={workspaceSession?.presentationPreview ? 'workspace-azure-button' : 'aznet-open-azure-tab-btn'}
             onClick={() => setActiveTab('azure')}
           >
             ☁ Azure & Bicep
@@ -2751,10 +2234,19 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
             {language === 'ja' ? 'クラウドの保存を共有' : 'Share cloud save'}
           </button>
 
-          <DocumentActions />
+          </>}
+          edit={<>
+          {workspaceSession?.presentationPreview && <>
+            <button type="button" disabled={!history.length} onClick={handleUndo}>{t('Undo')}</button>
+            <button type="button" disabled={!future.length} onClick={handleRedo}>{t('Redo')}</button>
+          </>}
+          <SelectionEditActions actions={canvasSelection ? (getContextMenuSpec(canvasSelection, true)?.actions ?? []).map(action =>
+            action.danger ? { ...action, onSelect: () => setDeleteTarget(canvasSelection) } : action) : []}
+            onRun={() => setContextMenu(null)} />
           <button type="button" className="aznet-btn" data-testid="aznet-clear-topology-btn"
             onClick={() => setClearRequested(true)} title={t('Clear canvas to an empty topology')}>{t('Clear')}</button>
-          </PresentationGroup>
+          </>}
+          />
           {!workspaceSession?.presentationPreview && <PresentationToggle />}
           <input
             data-desktop-import
@@ -2890,10 +2382,18 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
 
           <WorkspaceCanvasTabs />
           <AzureNetDiagram
+            selectionActions={selectionActionsVisible && canvasSelection && (() => {
+              const spec = getContextMenuSpec(canvasSelection, true)
+              return spec && <Suspense fallback={null}><CanvasSelectionActions key={JSON.stringify(canvasSelection)} title={spec.title} actions={spec.actions}
+                onRun={() => { setContextMenu(null); setToolsDismissRequest(request => request + 1) }}
+                onAll={() => setToolsOpenRequest(request => request + 1)} /></Suspense>
+            })()}
+            emptyActions={<CanvasStartActions onAdd={() => setToolsOpenRequest(request => request + 1)} onExamples={() => setSampleGalleryOpen(true)} />}
             frameRequest={frameRequest}
             topology={topology}
             vpnUnderlays={simulation.vpnUnderlays}
             onResetLayout={() => commitTopology((next) => {
+              if (next.layout) next.layout.positions = {}
               for (const node of [...next.vnets, ...next.vwanHubs, ...next.erLocations, ...next.sites]) {
                 delete node.x; delete node.y
               }
@@ -2906,33 +2406,8 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
             onSelect={selectCanvasObject}
             onClearSelection={() => setCanvasSelection(undefined)}
             onMoveNode={(nodeKind, nodeId, x, y) => {
-              commitTopology((next) => {
-                if (nodeKind === 'vnet') {
-                  const v = next.vnets.find((n) => n.id === nodeId)
-                  if (v) {
-                    v.x = x
-                    v.y = y
-                  }
-                } else if (nodeKind === 'vwan-hub') {
-                  const h = next.vwanHubs.find((n) => n.id === nodeId)
-                  if (h) {
-                    h.x = x
-                    h.y = y
-                  }
-                } else if (nodeKind === 'er-location') {
-                  const l = next.erLocations.find((n) => n.id === nodeId)
-                  if (l) {
-                    l.x = x
-                    l.y = y
-                  }
-                } else if (nodeKind === 'site') {
-                  const s = next.sites.find((n) => n.id === nodeId)
-                  if (s) {
-                    s.x = x
-                    s.y = y
-                  }
-                }
-              })
+              if (nodeKind === 'connected-group') void editConnectedGroup({ kind: 'move', groupId: nodeId, x, y })
+              else void editWan({ kind: 'move-node', nodeKind, nodeId, x, y })
             }}
             forwardTrace={singleFlowForCustomIp ?? pairAnalysis?.forward ?? null}
             reverseTrace={singleFlowForCustomIp ? null : (pairAnalysis?.reverse ?? null)}
@@ -2950,19 +2425,14 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
               setGroupTrace(null)
               setShowDiagnosticBadges(false)
             }}
-            onContextMenu={(target) => { setGuidanceNavigation(false); setContextReturnFocus(document.activeElement); setContextMenu(target) }}
+            onContextMenu={(target) => { setGuidanceNavigation(false); setRouteTableConfiguration(false); setContextReturnFocus(document.activeElement); setContextMenu(target) }}
             onTogglePeeringEnabled={(peeringId, enabled) => {
               commitTopology((draft) => {
                 const p = draft.vnetPeerings.find((x) => x.id === peeringId)
                 if (p) p.enabled = enabled
               })
             }}
-            onUpdatePeeringFlag={(peeringId, direction, flag, value) => {
-              commitTopology((draft) => {
-                const p = draft.vnetPeerings.find((x) => x.id === peeringId)
-                if (p) p[direction][flag] = value
-              })
-            }}
+            onUpdatePeeringFlag={updatePeeringFlag}
             onUpdateRouteTable={(routeTableId, patch) => {
               commitTopology((draft) => {
                 const rt = draft.udrTables.find((t) => t.id === routeTableId)
@@ -2984,8 +2454,11 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                 }
               })
             }}
-            onOpenEditorForEntity={(entity) => {
-              setSelected(entity)
+            onOpenEditorForEntity={(entity, section) => {
+              if (!setSelected(entity)) return
+              setRouteTableConfiguration(section === 'routes')
+              setConfigurationRevision((revision) => revision + 1)
+              setGuidanceNavigation(false)
               setActiveTab('editor')
             }}
             onOpenVnetConnection={openVnetConnection}
@@ -3019,15 +2492,17 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
             }} /></Suspense>}
           {deletionSpec && deletionAction && (
             <CanvasOverlay title={deletionAction.label} className="object-editor" onClose={() => setDeleteTarget(null)}>
-              <p>Delete <strong>{deletionSpec.title}</strong>? Associated elements and connections may also be removed. Other endpoint nodes are kept.</p>
+              {deleteTarget?.kind === 'connected-group'
+                ? <p>{t('Deleting a group preserves its VNets, peerings and hub attachments.')}</p>
+                : <p>Delete <strong>{deletionSpec.title}</strong>? Associated elements and connections may also be removed. Other endpoint nodes are kept.</p>}
               <div className="row dialog-actions">
-                <button autoFocus onClick={() => setDeleteTarget(null)}>Cancel</button>
+                <button autoFocus onClick={() => setDeleteTarget(null)}>{t('Cancel')}</button>
                 <button className="danger" onClick={() => {
                   deletionAction.onSelect?.()
                   setDeleteTarget(null)
                   setCanvasSelection(undefined)
                   setActiveTab(activeTab === 'routes' && inspectedControlRib ? 'routes' : null)
-                }}>Confirm deletion</button>
+                }}>{t('Confirm deletion')}</button>
               </div>
             </CanvasOverlay>
           )}
@@ -3053,7 +2528,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
         {vnetConnectionId && <Suspense fallback={null}><VnetConnectionEditor key={vnetConnectionId}
           topology={topology} vnetId={vnetConnectionId} commit={commitTopology} onClose={() => setVnetConnectionId(undefined)} /></Suspense>}
         {activeTab && (selectedExists || activeTab === 'routes' && routeInspection || activeTab === 'diagnostics' || activeTab === 'tracer' || activeTab === 'azure') && <CanvasOverlay restoreFocus={activeTab === 'azure'}
-          key={guidanceRevision}
+          key={`${guidanceRevision}:${configurationRevision}:${routeTableConfiguration}`}
           focusOnOpen={!guidanceNavigation}
           title={{
             routes: t(inspectedControlRib && !inspectedControlRib.staticRouting ? 'BGP table' : 'Effective routes'),
@@ -3063,7 +2538,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
             azure: 'Azure & Bicep',
           }[activeTab]}
           className={`aznet-inspector-window${activeTab === 'routes' ? ' aznet-routes-window' : ''}`}
-          onClose={() => { setActiveTab(null); setGuidanceNavigation(false) }}
+          onClose={() => { setActiveTab(null); setGuidanceNavigation(false); setRouteTableConfiguration(false) }}
         >
           <nav className="aznet-tabs">
             <button
@@ -3769,6 +3244,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                               finding.category !== 'connectivity-failure' &&
                               finding.category !== 'private-endpoint-udr-bypass' &&
                               finding.category !== 'peering-non-transitive-next-hop' &&
+                              finding.category !== 'udr-next-hop-unresolved' &&
                               finding.category !== 'asymmetric-firewall-bypass' && (
                                 <button
                                   type="button"
@@ -3854,6 +3330,8 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                 >
                   <div style={{ fontSize: 12, color: 'var(--text)' }}>
                     <strong>Scoped Configuration:</strong>{' '}
+                    {selected.kind === 'connected-group' &&
+                      topology.connectedGroups?.find((group) => group.id === selected.groupId)?.name}
                     {selected.kind === 'vnet' &&
                       `VNet ${topology.vnets.find((v) => v.id === selected.vnetId)?.name ?? selected.vnetId}`}
                     {selected.kind === 'subnet' &&
@@ -3958,26 +3436,14 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                                 )
                                 if (!exists) {
                                   const newId = `peer-${a.id}-${b.id}-${Date.now().toString(36).slice(-3)}`
-                                  const aHasGw = a.gateways.length > 0 || Boolean(a.routeServer)
-                                  const bHasGw = b.gateways.length > 0 || Boolean(b.routeServer)
                                   draft.vnetPeerings.push({
                                     id: newId,
                                     name: `${a.name}-to-${b.name}`,
                                     vnetAId: a.id,
                                     vnetBId: b.id,
                                     enabled: true,
-                                    aToB: {
-                                      allowVirtualNetworkAccess: true,
-                                      allowForwardedTraffic: true,
-                                      allowGatewayTransit: a.role === 'hub' && aHasGw,
-                                      useRemoteGateways: b.role === 'hub' && bHasGw && !aHasGw,
-                                    },
-                                    bToA: {
-                                      allowVirtualNetworkAccess: true,
-                                      allowForwardedTraffic: true,
-                                      allowGatewayTransit: b.role === 'hub' && bHasGw,
-                                      useRemoteGateways: a.role === 'hub' && aHasGw && !bHasGw,
-                                    },
+                                    aToB: defaultPeeringFlags(a, b, draft.vnetPeerings),
+                                    bToA: defaultPeeringFlags(b, a, draft.vnetPeerings),
                                   })
                                   setSelected({ kind: 'peering', peeringId: newId })
                                   return
@@ -4044,15 +3510,13 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                         if (!activePeering) return null
                         const vA = topology.vnets.find((v) => v.id === activePeering.vnetAId)
                         const vB = topology.vnets.find((v) => v.id === activePeering.vnetBId)
-                        const aHasGwOrArs = Boolean((vA?.gateways.length ?? 0) > 0 || vA?.routeServer)
-                        const bHasGwOrArs = Boolean((vB?.gateways.length ?? 0) > 0 || vB?.routeServer)
                         const renderDirFlags = (
                           label: string,
                           dirKey: 'aToB' | 'bToA',
                           flags: AzPeeringDirectionFlags,
                         ) => {
-                          const localHasGwOrArs = dirKey === 'aToB' ? aHasGwOrArs : bHasGwOrArs
-                          const remoteHasGwOrArs = dirKey === 'aToB' ? bHasGwOrArs : aHasGwOrArs
+                          const local = dirKey === 'aToB' ? vA : vB
+                          const remote = dirKey === 'aToB' ? vB : vA
                           const remoteFlags = dirKey === 'aToB' ? activePeering.bToA : activePeering.aToB
                           return (
                             <div
@@ -4074,16 +3538,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                                   ['useRemoteGateways', 'Use Remote Gateways'],
                                 ] as const
                               ).map(([flagName, flagLabel]) => {
-                                const disabledReason =
-                                  flagName === 'allowGatewayTransit' && !localHasGwOrArs
-                                    ? 'Requires a VNet Gateway or Route Server in the local VNet'
-                                    : flagName === 'useRemoteGateways' && localHasGwOrArs
-                                      ? 'Cannot enable Use Remote Gateways on a VNet that has its own Gateway or Route Server'
-                                      : flagName === 'useRemoteGateways' && !remoteHasGwOrArs
-                                        ? 'Remote VNet has no Gateway or Route Server'
-                                        : flagName === 'useRemoteGateways' && !remoteFlags.allowGatewayTransit
-                                          ? 'Requires Allow Gateway Transit on the remote peering direction'
-                                          : null
+                                const disabledReason = peeringFlagUnavailableReason(local, remote, remoteFlags, flagName, topology.vnetPeerings, activePeering.id)
                                 const isDisabled = Boolean(disabledReason && !flags[flagName])
                                 return (
                                   <label
@@ -4098,18 +3553,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                                       checked={flags[flagName]}
                                       onChange={(e) => {
                                         const checked = e.target.checked
-                                        commitTopology((draft) => {
-                                          const p = draft.vnetPeerings.find(
-                                            (x) => x.id === activePeering.id,
-                                          )
-                                          if (p) {
-                                            p[dirKey][flagName] = checked
-                                            if (flagName === 'allowGatewayTransit' && !checked) {
-                                              const oppositeKey = dirKey === 'aToB' ? 'bToA' : 'aToB'
-                                              p[oppositeKey].useRemoteGateways = false
-                                            }
-                                          }
-                                        })
+                                        updatePeeringFlag(activePeering.id, dirKey, flagName, checked)
                                       }}
                                     />
                                     <span>{flagLabel}</span>
@@ -4256,7 +3700,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
               )
               const routeTableEditor = showVnetEditor && (
                 <Suspense key={`routes-${selectedVnetId}`} fallback={null}><UdrTablesEditor topology={topology}
-                  selected={selected} selectedVnetId={selectedVnetId} initialOpen={guidanceNavigation && selected.kind === 'subnet'}
+                  selected={selected} selectedVnetId={selectedVnetId} initialOpen={(routeTableConfiguration || guidanceNavigation) && selected.kind === 'subnet'}
                   commit={commitTopology} onClone={(cloneId) => setUdrManager({ cloneId })}
                   onLibrary={(tableId) => setUdrManager(tableId ? { tableId } : {})}
                   onCreate={() => selected.kind === 'subnet'
@@ -4267,7 +3711,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
               const subnetEditor = showVnetEditor && (
                 <InspectorSection key={`subnets-${selectedVnetId}`} title={t('Subnet configuration')}
                   summary={t('{0} subnets', selected.kind === 'subnet' ? 1 : filteredVnets.reduce((count, vnet) => count + vnet.subnets.length, 0))}
-                  initialOpen={!guidanceNavigation && selected.kind === 'subnet'}>
+                  initialOpen={!routeTableConfiguration && !guidanceNavigation && selected.kind === 'subnet'}>
                 <div className="aznet-card" data-testid="aznet-subnet-security-editor">
                   <h3 hidden={workspaceSession?.presentationPreview}>Subnets: Create, Rename, Route Table, Private Endpoint & Outbound Policies</h3>
                   <p className="aznet-muted" style={{ fontSize: 11.5 }}>{t('These settings do not prove Internet or private-service reachability.')}</p>
@@ -4576,10 +4020,11 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
               <div key={workspaceIdentityKey(azWorkspaceIdentity(selected))} data-configuration-scope>
                 <Suspense fallback={null}><ConfigurationEditStatus /></Suspense>
                 {context}
+                {routeTableConfiguration && routeTableEditor}
                 {vnetEditor}
                 {subnetEditor}
                 {peeringEditor}
-                {routeTableEditor}
+                {!routeTableConfiguration && routeTableEditor}
                 {(showSiteEditor || showErEditor) && (
                 <InspectorSection key={selected.kind} title={t(showSiteEditor ? 'On-premises site configuration' : 'ExpressRoute location configuration')}
                   summary={selected.kind === 'site' ? topology.sites.find(site => site.id === selected.siteId)?.name ?? ''
@@ -4896,6 +4341,13 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                 </InspectorSection>
                 )}
 
+                {selected.kind === 'vnet' && <Suspense fallback={null}><ConnectedGroupEditor topology={topology}
+                  vnetId={selected.vnetId} commit={commitConnectedGroup} onCreate={() => addConnectedGroup(undefined, undefined, selected.vnetId)} /></Suspense>}
+                {selected.kind === 'connected-group' && <Suspense fallback={null}><ConnectedGroupEditor topology={topology}
+                  groupId={selected.groupId} commit={commitConnectedGroup} onDelete={() => setDeleteTarget(selected)} /></Suspense>}
+                {selected.kind === 'wan' && <Suspense fallback={null}><WanFabricEditor topology={topology}
+                  wanId={selected.wanId} commit={commitTopology} onAddHub={() => addVwanHub(undefined, undefined, selected.wanId)}
+                  onDelete={() => removeWan(selected.wanId)} /></Suspense>}
                 {showVwanHubEditor &&
                   topology.vwanHubs
                     .filter((h) => selected.kind !== 'vwan-hub' || h.id === selected.hubId)

@@ -7,6 +7,7 @@ import { capabilities, engineVersion, platformLimits, platformModes, platformOpe
 import vwanExample from '../public/docs/samples/hub-routing-preferences.json'
 import hubSpokeExample from '../public/docs/samples/azure-net/hub-spoke-firewall-udr.json'
 import fullExample from '../public/docs/samples/azure-net/hybrid-vwan-and-hub-spoke.json'
+import connectedGroupExample from '../public/docs/samples/azure-net/connected-vnet-groups.json'
 
 const server = new McpServer({ name: 'azure-network-simulator', version: engineVersion })
 const jobs = new PlatformJobs()
@@ -27,9 +28,12 @@ server.registerTool('get_schema', {
 }, async ({ mode }) => reply({
   ...capabilities,
   envelope: { contractVersion: 1, operation: 'evaluate', document: { mode, topology: 'native topology JSON shown below' }, requirements: [], budget: { maxMillis: 15000, maxOutputBytes: 8000000 } },
-  endpointShapes: mode === 'vwan' ? [{ kind: 'spoke', id: 'ID' }, { kind: 'site', id: 'ID' }, { kind: 'hub', id: 'ID' }]
+  endpointShapes: mode === 'vwan' ? [{ kind: 'spoke', id: 'ID' }, { kind: 'site', id: 'ID' }, { kind: 'hub', id: 'ID' }, { kind: 'p2sClient', id: 'ID' }]
     : [{ kind: 'subnet', vnetId: 'ID', subnetId: 'ID' }, { kind: 'site', siteId: 'ID' }],
   requirementShapes: [
+    ...(mode === 'vwan' ? [] : [{ id: 'unique-tunnel-id', kind: 'vpn-tunnel', connectionId: 'original-connection-id', tunnelId: 'original-tunnel-id',
+      expectation: 'eligible or ineligible', binding: { azureAddress: 'fixed IPv4', cpeAddress: 'fixed IPv4', gatewayInstanceId: 'original-instance-id' },
+      underlayState: 'available or unavailable (ER only)', note: 'Configuration eligibility and explicit dependencies, not BGP Established or delivery. Unknown mappings cannot pass.' }]),
     ...(mode === 'vwan' ? [] : [{ kind: 'flow', expectation: 'allow',
       applianceChain: { forward: ['original-firewall-id', 'original-sdwan-id'], reverse: ['original-sdwan-id', 'original-firewall-id'] },
       note: 'Optional ordered waypoint subsequences. Each leg needs 1-16 distinct original appliance IDs. Do not combine with other waypoint fields; not HA or session enforcement.' }]),
@@ -41,12 +45,38 @@ server.registerTool('get_schema', {
     { id: 'unique-route-id', kind: 'route', table: mode === 'vwan' ? 'hub ID' : 'simulation subnet table key, or hub ID with explicit hubTableId', prefix: 'canonical IPv4 CIDR', expectation: 'present or absent', optional: 'hubTableId: exact owned table ID, subject to complete modeled coverage' },
   ],
   example: mode === 'vwan' ? vwanExample : mode === 'hub-spoke' ? hubSpokeExample : fullExample,
+  optionalErRouteLearning: {
+    ...(mode === 'vwan' ? {} : { standaloneGateway: { allowRemoteVnetTraffic: false, allowVirtualWanTraffic: false } }),
+    vwanHub: { allowNonVirtualWanTraffic: false, erVnetRouteTagging: 'unknown' },
+    scope: 'Receiving ER gateways only; not packet ACLs or per-connection controls. Standalone VWAN mode cannot originate a standalone VNet gateway.',
+    defaults: 'New authored gateways disable controls; omitted legacy settings retain enabled behavior. Capture omissions carry erRouteLearningStatus:unknown, never verified defaults.',
+    caveat: 'Source tagging is legacy, upgraded or unknown. VWAN route-map upgrades bypass the standalone remote-VWAN filter. Unknown tagging with filtering disabled is not assessed. Transit rules and HRP are not overridden.',
+  },
+  ...(mode === 'vwan' ? {} : { optionalConnectedGroups: {
+    connectedGroups: [{ id: 'group', name: 'Applied mesh', scope: 'regional', memberVnetIds: ['original-vnet-a', 'original-vnet-b'] }],
+    boundary: capabilities.connectedGroups,
+    example: connectedGroupExample,
+  } }),
+  ...(mode !== 'hub-spoke' ? { optionalWanScopes: {
+    wans: [{ id: 'wan-a', name: 'WAN A', allowBranchToBranchTraffic: true }],
+    hubOwnership: 'Every hub must carry wanId matching an explicit scope. Omit scopes for legacy single-WAN behavior. Empty scopes are allowed only without hubs. At most two scopes, Standard only.',
+    boundary: 'WANs are membership fabrics, never forwarding endpoints. Cross-WAN backbone propagation is disabled. Membership links are excluded from rendered packet paths.',
+  } } : {}),
   ...(mode === 'vwan' ? { optionalWanFederation: {
     wans: [{ id: 'wan-a', name: 'WAN A' }, { id: 'wan-b', name: 'WAN B' }],
     hubOwnership: 'Every hub must carry wanId matching an explicit scope. Without scopes the legacy single-WAN behavior is unchanged.',
     interWanVpns: [{ id: 'tunnel', name: 'Declared S2S', aHubId: 'hub-in-a', bHubId: 'hub-in-b', enabled: true,
       status: 'configured or unknown', aToB: ['10.10.0.0/16'], bToA: ['10.20.0.0/16'] }],
-    boundary: 'Exactly two WANs, at most one manually declared S2S route-export link; selected Default-table IPv4 routes only. P2S, gateway session negotiation and default-route exports unsupported. Independent node/input/output budgets still apply.',
+    boundary: 'Cross-WAN S2S needs two explicit WANs and at most one manually declared route-export link; selected Default-table IPv4 routes only. P2S requires explicit client routes and pool exports. Gateway session negotiation and default-route exports unsupported. Independent node/input/output budgets still apply.',
+  },
+  optionalP2s: {
+    p2sGateways: [{ id: 'user-gateway', name: 'Remote access', hubId: 'original hub ID', enabled: true, status: 'configured',
+      configurations: [{ id: 'user-configuration', name: 'Users', pools: ['172.30.240.0/24'],
+        hubRouting: { status: 'configured', associatedTableId: 'defaultRouteTable', propagatedTableIds: ['defaultRouteTable'], labels: ['default'] } }] }],
+    p2sClients: [{ id: 'client', name: 'Representative client', gatewayId: 'user-gateway', configurationId: 'user-configuration',
+      address: '172.30.240.4', connected: true, routes: { status: 'predicted', prefixes: [] } }],
+    clientRoutes: 'Predicted prefixes must be empty. Configured/observed routes supply IPv4 prefixes; observed requires capturedAt. Unknown evidence cannot pass. No forced tunneling or client-to-client assessment.',
+    boundary: capabilities.p2s,
   } } : {}),
   optionalStaticHubFirewall: { firewall: { id: 'original-local-firewall', name: 'Local Azure Firewall' },
     staticRoute: { name: 'inspect-private', destinationType: 'CIDR', destinations: ['10.0.0.0/8'], nextHopType: 'ResourceId', nextHop: 'original-local-firewall' },
@@ -70,8 +100,34 @@ server.registerTool('get_schema', {
     siteErLink: { advertisedPrefixes: ['exact existing site transport prefix; host/subnet/aggregate allowed'] },
     note: 'An absent advertisedPrefixes selection exports all site routes; [] withdraws all BGP export. Configure the on-prem independent endpoint context and workload inbound local preference explicitly.',
   },
+  optionalVpnTunnels: mode === 'vwan' ? { supported: false } : {
+    gateway: { vpnInstances: [{ id: 'stable-instance-id', ipConfigurationId: 'original-ip-configuration-id', enabled: true,
+      defaultBgpIpAddresses: ['owned GatewaySubnet IPv4'], customBgpIpAddresses: ['169.254.21.2'],
+      privateIpAddress: 'owned private outer IPv4', publicIpAddress: 'owned public outer IPv4', provenance: { kind: 'authored or capture', source: 'explicit mapping source' } }] },
+    connection: {
+      staticPrefixes: ['explicit CPE workload CIDR when BGP is disabled; [] means none'],
+      staticAzurePrefixes: ['explicit Azure workload CIDR when BGP is disabled; [] means none'],
+      bgpPeer: { address: 'effective LNG BGP IPv4', asn: 64513, provenance: { kind: 'authored or capture', source: 'LNG source' } },
+      gatewayCustomBgpIpAddresses: [{ ipConfigurationId: 'original-ip-configuration-id', customBgpIpAddress: '169.254.21.2' }],
+      tunnels: [{ id: 'original-tunnel-id', gatewayInstanceId: 'stable-instance-id', enabled: true, ipsec: 'available or unavailable or unknown',
+        transport: 'express-route underlay shape above, or {kind:internet,azureEndpoint:IPv4,onPremEndpoint:IPv4,availability:available|unavailable|unknown}',
+        bgp: { cpeLocalAddress: 'effective LNG BGP IPv4', cpePeerAddress: 'expected Azure BGP IPv4', cpeRemoteAsn: 65515, cpeInitiates: true, routingContextId: 'shared-fib' },
+        observations: [{ id: 'observation-id', source: 'capture provenance', timestamp: 'ISO timestamp', azureAddress: 'observed IPv4', cpeAddress: 'observed IPv4', initiator: 'azure or cpe', state: 'historical text only' }] }],
+    },
+    site: { vpnRouting: { contextId: 'shared-fib', localAddresses: ['owned CPE BGP IPv4'], peerRoutes: [{
+      id: 'peer-host-route', prefix: 'Azure BGP peer /32', enabled: true, sourceAddress: 'optional CPE source IPv4',
+      nextHop: { kind: 'tunnel', connectionId: 'original-connection-id', tunnelId: 'original-tunnel-id' },
+    }] } },
+    note: 'Specify only configured tunnels, not all gateway endpoints. Per-tunnel transport replaces connection-level underlay. Static tunnels require staticPrefixes and staticAzurePrefixes. CPE peerRoutes also govern workload and outer-endpoint forwarding, with ER-link/drop next hops supported. Missing captured CPE membership stays unassessed. Native snapshots preserve IDs; clean recomputation does not reproduce transition history or SA continuity.',
+  },
+  optionalVpnTransition: mode === 'vwan' ? { supported: false } : {
+    operation: 'simulate or evaluate', vpnTransition: { previousTopology: 'previous native topology JSON',
+      event: { id: 'ordered-event-id', description: 'explicit authored change, not a measured SA event' } },
+    result: 'vpnTransition section: source snapshots and derived eligibility/route deltas. inPlaceReproduction=not-assessed; no inferred SA continuity or TCP history.',
+  },
   packetDestinationShapes: [{ kind: 'public-ip', publicIpId: 'original public-IP ID' },
-    { kind: 'load-balancer', loadBalancerId: 'original LB ID', frontendId: 'original frontend ID' }],
+    { kind: 'load-balancer', loadBalancerId: 'original LB ID', frontendId: 'original frontend ID' },
+    ...(mode === 'vwan' ? [] : [{ kind: 'private-endpoint', privateEndpointId: 'original consumer Private Endpoint ID' }])],
   inventoryShapes: {
     workloads: [{ id: 'VM_ID', name: 'Workload name', nicIds: ['NIC_ID'], backingDeviceId: 'optional existing router ID; omit for normal VMs' }],
     nics: [{ id: 'NIC_ID', name: 'NIC name', owner: { kind: mode === 'vwan' ? 'spoke' : 'vnet', id: 'existing network ID' },
@@ -84,23 +140,55 @@ server.registerTool('get_schema', {
       probes: [{ id: 'PROBE_ID', name: 'Health', protocol: 'tcp', port: 8080, health: [] }],
       rules: [{ id: 'RULE_ID', name: 'Ordinary rule', frontendId: 'FRONTEND_ID', poolId: 'POOL_ID', probeId: 'PROBE_ID', protocol: 'tcp',
         frontendPort: 443, backendPort: 8443, disableOutboundSnat: true }], inboundNatRules: [], outboundRules: [] }],
+    ...(mode === 'vwan' ? {} : {
+      privateLinkServices: [{ id: 'PLS_ID', name: 'Original provider service', owner: { kind: 'vnet', id: 'original provider VNet ID' },
+        loadBalancerId: 'LB_ID', frontendId: 'FRONTEND_ID',
+        natIpConfigurations: [{ id: 'NAT_CONFIG_ID', subnetId: 'original provider NAT subnet ID', privateIp: 'declared provider NAT IPv4' }],
+        provisioningState: 'succeeded or unknown', proxyProtocol: false }],
+      privateEndpointConnections: [{ id: 'CONNECTION_ID', privateEndpointId: 'original consumer PE ID', serviceId: 'PLS_ID',
+        state: 'approved or pending or rejected or disconnected or unknown' }],
+      privateLinkSubnetPolicy: { subnetId: 'original provider NAT subnet ID', privateLinkServiceNetworkPolicies: 'Disabled' },
+      privateLinkBoundary: 'One original NAT configuration; ordinary internal Standard NIC-backed LB rules only. Approval, declared provisioning and declared health are explicit, not live verification. Native connections do not create VNet transit. No inferred captured bindings.',
+    }),
     haPortsRule: { id: 'RULE_ID', name: 'Declared NVA transit', frontendId: 'FRONTEND_ID', poolId: 'POOL_ID', probeId: 'PROBE_ID',
       protocol: 'all', frontendPort: 0, backendPort: 0, haPorts: true, floatingIp: true, haPortsForwarding: 'preserve-tuple', disableOutboundSnat: true },
     haPortsUsage: 'Native v2 only: use the owned internal VIP as a subnet UDR VirtualAppliance next hop, not as the packet destination. Original backends must be single-NIC/single-IP workloads backed by the matching original nva-vm device.',
     location: 'optional topology.inventory; omitted addresses remain unknown; VWAN detailed subnets are explicitly declared in spoke.subnets',
   },
   applicationContracts: {
-    contractVersion: 2, operation: 'application', providers: [],
+    contractVersion: 2, operation: 'application', providers: capabilities.application.providers,
     inventory: { location: 'optional topology.application', version: 1,
       services: [{ id: 'original-service', name: 'Declared identity only', kind: 'application-gateway or front-door',
         owner: 'optional original VNet/spoke owner', references: [], unsupportedFeatures: [] }],
       dnsProfiles: [{ id: 'original-profile', name: 'Declared identity only', kind: 'traffic-manager', references: [], unsupportedFeatures: [] }] },
     http: { version: 1, kind: 'http', serviceId: 'original-service', client: 'original workload tuple or explicit external public IPv4',
       scheme: 'http or https', host: 'app.example.test', port: 443, path: '/' },
+    tcp: { version: 1, kind: 'tcp', serviceId: 'original Application Gateway ID', client: 'original workload/NIC/IP identity',
+      sourcePort: 49152, port: 'original private TCP listener port' },
+    privateTcpProxy: { location: 'topology.application.services[].tcpProxy; native v2 Application Gateway with original VNet owner',
+      sku: 'Standard_v2 or WAF_v2', subnetId: 'original dedicated gateway subnet ID',
+      frontendAddress: 'optional declared private frontend IPv4', instanceAddress: 'optional declared instance IPv4',
+      listenerId: 'original listener ID', ruleId: 'original rule ID', rulePriority: '1-20000', poolId: 'original pool ID',
+      frontendPort: '1-65535', backendPort: '1-65535', backend: 'original workloadId/nicId/ipConfigurationId',
+      declaredHealth: 'healthy or unhealthy or unknown', provisioningState: 'succeeded or unknown', proxyProtocol: false },
+    firewallProxy: { request: { version: 1, kind: 'firewall-proxy', serviceId: 'original Firewall service ID', mode: 'explicit',
+      client: 'original workloadId/nicId/ipConfigurationId plus kind: workload', sourcePort: 49152, proxyPort: 3128, scheme: 'http or https', host: 'app.example.test', port: 443 },
+      transparentRequest: { version: 1, kind: 'firewall-proxy', serviceId: 'original Firewall service ID', mode: 'transparent',
+        client: 'original workloadId/nicId/ipConfigurationId plus kind: workload', sourcePort: 49152, destinationAddress: 'original client destination IPv4',
+        scheme: 'http or https', host: 'declared HTTP Host or HTTPS SNI', port: 443 },
+      location: 'topology.application.services[].firewallProxy; kind: azure-firewall, original native-v2 VNet owner and original azure-firewall appliance',
+      applianceId: 'original Firewall appliance ID', policyId: 'original policy ID', sku: 'Standard or Premium', configuration: 'complete or unknown',
+      parentPolicy: 'none or unknown', dnat: 'none or unknown', threatIntelligence: 'off or unknown', idps: 'off or unknown', tlsInspection: 'off or unknown',
+      provisioningState: 'succeeded or unknown', explicitProxy: { enabled: true, httpPort: 3128 },
+      collections: [{ id: 'original collection ID', groupId: 'original group ID', groupPriority: '100-65000', priority: '100-65000', action: 'allow or deny',
+        type: 'application', rules: [{ id: 'original rule ID', sourcePrefixes: ['100.64.1.0/24'], targetFqdns: ['app.example.test'], protocol: 'http or https', port: 443 }] }],
+      networkCollectionRules: { type: 'network', rules: [{ id: 'original rule ID', sourcePrefixes: ['100.64.1.0/24'], destinationPrefixes: ['10.93.1.0/24'], destinationPorts: [443], protocol: 'tcp or udp or any' }] },
+      dnsBindings: [{ id: 'original binding ID', host: 'app.example.test', backend: { workloadId: 'original workload', nicId: 'original NIC', ipConfigurationId: 'original IP configuration' } }],
+      limits: 'Dedicated AzureFirewallSubnet /24 through /26; exact canonical FQDNs or wildcard *, original private workloads. Matching network allows do not gain application proxying; transparent network denies are violations. Native proxy-intercepted stops at the original Firewall, never delivered to the backend. HTTP may retarget to declared DNS; non-inspected HTTPS must retain the original destination. All usable instance returns are preserved as connections[].returnVariants.' },
     dns: { version: 1, kind: 'dns', profileId: 'original-profile', resolver: 'original workload tuple or explicit external public IPv4',
       name: 'app.example.test', evaluatedAt: '2026-11-16T00:00:00.000Z', cache: 'fresh' },
     evidence: 'application section: ordered typed decisions, original references, configuration outcome, uncertainty and permanently unverified availability.',
-    boundary: 'No service provider/configuration authoring, DNS queries, probes, origin fetches, HTTP/TLS availability or application training grades. Unknown service configuration fields fail admission.',
+    boundary: 'Private TCP passthrough and bounded explicit/transparent Firewall application proxy only. Generic HTTP/DNS, inherited Firewall policy, DNAT composition, threat intelligence, IDPS, TLS inspection, public upstreams, extra routers and Private Link compositions remain unavailable. No live probes, fetches, health or application availability. Unknown fields fail admission.',
   },
   handoff: 'Review the resulting native topology JSON, then import it through the web or desktop file UI. This server does not write files or modify an open UI.',
 }))
@@ -116,6 +204,8 @@ server.registerTool('start_simulation', {
       locale: z.enum(['en', 'ja']).optional(),
       requirements: z.array(z.record(z.string(), z.unknown())).max(platformLimits.maxRequirements).optional(),
       application: z.record(z.string(), z.unknown()).optional(),
+      vpnTransition: z.object({ previousTopology: z.record(z.string(), z.unknown()),
+        event: z.object({ id: z.string().min(1).max(120), description: z.string().min(1).max(4096) }).strict() }).strict().optional(),
       packet: z.object({
         source: z.record(z.string(), z.unknown()), target: z.record(z.string(), z.unknown()),
         protocol: z.enum(['tcp', 'udp']), sourcePort: z.number().int().min(1).max(65535), destinationPort: z.number().int().min(1).max(65535),
@@ -140,14 +230,14 @@ server.registerTool('get_job', {
       contractVersion: result.contractVersion, engineVersion: result.engineVersion, revision: result.revision,
       resultStatus: result.status, errors: result.errors, limitations: result.limitations.slice(0, 20),
       assessments: result.assessments.map(({ id, outcome, reasons }) => ({ id, outcome, reasons })),
-      sections: ['document', 'simulation', 'bgpNeighbors', 'assessments', 'packet', 'vpnPacket', 'application'],
+      sections: ['document', 'simulation', 'bgpNeighbors', 'assessments', 'packet', 'vpnPacket', 'vpnTransition', 'application'],
     } : {}),
   })
 })
 
 server.registerTool('get_evidence', {
   description: 'Retrieve bounded JSON-text chunks of a completed job section. Concatenate all chunks in offset order before parsing; a partial chunk is not complete evidence.',
-  inputSchema: { handle: z.string().uuid(), section: z.enum(['document', 'simulation', 'bgpNeighbors', 'assessments', 'packet', 'vpnPacket', 'application']), offset: z.number().int().min(0).default(0), limit: z.number().int().min(1).max(16000).default(8000) }, annotations,
+  inputSchema: { handle: z.string().uuid(), section: z.enum(['document', 'simulation', 'bgpNeighbors', 'assessments', 'packet', 'vpnPacket', 'vpnTransition', 'application']), offset: z.number().int().min(0).default(0), limit: z.number().int().min(1).max(16000).default(8000) }, annotations,
 }, async ({ handle, section, offset, limit }) => {
   const { result } = jobs.get(handle)
   if (!result) throw new Error('Job is still running.')

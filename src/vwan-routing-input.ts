@@ -30,6 +30,8 @@ export function vwanRoutingInput(topology: Topology) {
   routing.erLinks?.forEach(name)
   routing.interWanVpns?.forEach(name)
   routing.wans?.forEach(name)
+  routing.p2sGateways?.forEach(gateway => { name(gateway); gateway.configurations.forEach(name) })
+  routing.p2sClients?.forEach(name)
   routing.routeMaps?.forEach(name)
   // ER location names can resolve SKU/region eligibility; static-route names retain route identity.
   return { revision: JSON.stringify(routing), nameRevision: JSON.stringify(names) }

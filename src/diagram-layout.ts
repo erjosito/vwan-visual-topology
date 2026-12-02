@@ -1,5 +1,6 @@
 import type { LayoutMode, NodePosition, Topology } from './model'
 import { VWAN_LEGACY_SPOKES } from './topology-limits'
+import { nativeWans } from './wan-scopes'
 
 export function diagramLayout(topology: Topology, mode: LayoutMode) {
   const positions = new Map<string, NodePosition>()
@@ -66,6 +67,12 @@ export function diagramLayout(topology: Topology, mode: LayoutMode) {
       })
     })
   }
+  const clients = topology.p2sClients ?? []
+  clients.forEach((client, index) => positions.set(client.id, { x: 150 + index % 6 * 260, y: height + 90 + Math.floor(index / 6) * 130 }))
+  if (clients.length) height += 150 + Math.ceil(clients.length / 6) * 130
+  const wans = nativeWans(topology)
+  wans.forEach((wan, index) => positions.set(wan.id, { x: width * (index + 1) / (wans.length + 1), y: height + 80 }))
+  if (wans.length) height += 160
   for (const [id, point] of Object.entries(topology.layout?.positions[mode] ?? {})) {
     if (positions.has(id)) positions.set(id, point)
   }

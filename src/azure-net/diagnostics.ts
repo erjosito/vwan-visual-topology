@@ -10,10 +10,12 @@ import {
   type AzSimulationResult,
 } from './engine'
 import type { AzNetTopology } from './model'
+import { remoteGatewayPeerings } from './model'
 import { azEndpointKey, getAzNetEndpoints, type AzEndpointOption } from './endpoints'
 import { coexistenceFindings } from './coexistence'
 import { udrAssociationFindings } from './udr-regions'
 import { inspectionEvidence, type InspectionEvidence } from './inspection-evidence'
+import { resolveHaPortsNextHop } from '../ha-ports'
 
 export type AzDiagnosticSeverity = 'error' | 'warning' | 'info'
 
@@ -26,6 +28,7 @@ export type AzDiagnosticCategory =
   | 'bgp-lpm-bypasses-udr'
   | 'peering-lpm-bypasses-udr'
   | 'expressroute-msee-hairpin'
+  | 'er-route-learning'
   | 'er-sku-regional-mismatch'
   | 'subnet-default-outbound-disabled'
   | 'subnet-internet-bypasses-firewall'
@@ -34,8 +37,10 @@ export type AzDiagnosticCategory =
   | 'peering-forwarded-traffic-blocked'
   | 'vnra-peering-access-disabled'
   | 'peering-non-transitive-next-hop'
+  | 'udr-next-hop-unresolved'
   | 'remote-gateway-transit-mismatch'
   | 'peering-use-remote-gateways-conflict'
+  | 'multiple-remote-gateway-peerings'
   | 'spoke-onprem-gateway-transit-disabled'
   | 'private-endpoint-udr-bypass'
   | 'gateway-prefix-summary'
@@ -138,6 +143,17 @@ export function runAzNetStaticDiagnostics(
     return ranges.get(prefix)
   }
   const findings: AzDiagnosticFinding[] = coexistenceFindings(topology)
+  for (const decision of simulation.routingLimitations ?? []) {
+    if (!decision.code.startsWith('ER_ROUTE_LEARNING_')) continue
+    const complete = decision.completeness === 'complete'
+    findings.push({
+      id: decision.id, severity: complete ? 'info' : 'warning',
+      category: complete ? 'er-route-learning' : 'routing-not-assessed',
+      title: 'ExpressRoute route learning', summary: decision.message,
+      remediation: 'Verify receiving gateway controls and source VWAN upgrade status.',
+      vnetId: topology.vnets.find((vnet) => vnet.gateways.some((gateway) => gateway.id === decision.owner.id))?.id,
+    })
+  }
   findings.push(...udrAssociationFindings(topology).map((finding) => ({
     ...finding, id: `udr-region:${finding.subnetId}`, severity: 'error' as const,
     category: 'udr-region-association' as const, title: 'Route-table region association is invalid or unknown',
@@ -287,6 +303,19 @@ export function runAzNetStaticDiagnostics(
   }
 
   // 3. Check VNet Peering Flags (`allowVirtualNetworkAccess`, `allowForwardedTraffic`, Remote Gateway mismatch)
+  for (const vnet of topology.vnets) {
+    const peerings = remoteGatewayPeerings(topology.vnetPeerings, vnet.id)
+    if (peerings.length < 2) continue
+    findings.push({
+      id: `multiple-remote-gateway-peerings:${vnet.id}`,
+      severity: 'error',
+      category: 'multiple-remote-gateway-peerings',
+      title: `Multiple remote gateway peerings on "${vnet.name}"`,
+      summary: `VNet "${vnet.name}" enables Use Remote Gateways on ${peerings.map((peering) => `"${peering.name}"`).join(', ')}. Azure permits this on only one peering per VNet, including configured peerings disabled in the simulator. Routing results for this configuration do not represent a valid Azure deployment.`,
+      remediation: 'Choose the intended remote gateway provider and disable Use Remote Gateways on the other peerings. Allow Gateway Transit on a hub can remain enabled for multiple spokes.',
+      vnetId: vnet.id,
+    })
+  }
   for (const peering of topology.vnetPeerings) {
     if (!peering.enabled) continue
     const vnetA = topology.vnets.find((v) => v.id === peering.vnetAId)
@@ -494,7 +523,21 @@ export function runAzNetStaticDiagnostics(
       if (!rt) continue
       for (const udr of rt.routes) {
         if (!udr.enabled || udr.nextHopType !== 'VirtualAppliance' || !udr.nextHopIp) continue
-        const target = findApplianceByIp(topology, udr.nextHopIp)
+        const target = findApplianceByIp(topology, udr.nextHopIp, vnet.id) ?? findApplianceByIp(topology, udr.nextHopIp)
+        if (!target && !resolveHaPortsNextHop(topology, simulation, udr.nextHopIp)) {
+          findings.push({
+            id: `unresolved-udr:${subnet.id}:${udr.id}`,
+            severity: 'error',
+            category: 'udr-next-hop-unresolved',
+            title: `Unresolved UDR next hop ${udr.nextHopIp}`,
+            summary: `UDR "${udr.name}" (${udr.prefix}) in "${rt.name}", associated with ${vnet.name}/${subnet.name}, points to ${udr.nextHopIp}, which matches no appliance or load-balancer frontend in this topology. Traffic selecting this route is dropped; flows selecting a more-specific route can still succeed.`,
+            remediation: `Set the next hop to the intended firewall/NVA private IP, or model the missing next-hop appliance. An active effective route does not establish next-hop reachability.`,
+            vnetId: vnet.id,
+            subnetId: subnet.id,
+            causeKey: `unresolved-udr:${rt.id}:${udr.id}`,
+          })
+          continue
+        }
         if (target && target.vnet.id !== vnet.id) {
           const directPeering = getActivePeeringBetween(topology, vnet.id, target.vnet.id)
           if (!directPeering) {
@@ -807,7 +850,7 @@ export function runAzNetStaticDiagnostics(
           )
         })
         if (bypassedUdr) {
-          const targetApp = bypassedUdr.nextHopIp ? findApplianceByIp(topology, bypassedUdr.nextHopIp) : undefined
+          const targetApp = findApplianceByIp(topology, bypassedUdr.nextHopIp, vnet.id)
           if (targetApp && targetApp.vnet.id === peerRoute.nextHopResourceId) continue
 
           const peerVnet = topology.vnets.find((v) => v.id === peerRoute.nextHopResourceId)

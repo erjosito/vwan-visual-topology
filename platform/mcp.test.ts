@@ -13,8 +13,165 @@ import { haBackend, haPacket, haPortsTopology } from '../tests/fixtures/ha-ports
 import { nvaBgpTopology } from '../tests/fixtures/nva-bgp'
 import { readFileSync } from 'node:fs'
 import { vpnErTopology } from '../tests/fixtures/vpn-er'
+import { vpnInstanceTopology, vpnMigrationSnapshots } from '../tests/fixtures/vpn-instance'
+import { privateLinkTopology, privateLinkRequest } from '../tests/fixtures/private-link'
+import { connectedGroupTopology } from '../tests/fixtures/connected-groups'
+import { erRouteLearningTopology } from '../tests/fixtures/coexistence'
+
+it('retains ER controls, filtered route evidence and the unknown-upgrade caveat through real MCP workers', async () => {
+  const client = new Client({ name: 'er-route-learning-test', version: '1' })
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [serverPath], stderr: 'pipe' }))
+  const call = async (name: string, args: Record<string, unknown> = {}) => {
+    const response = await client.callTool({ name, arguments: args })
+    const data = response.structuredContent
+    if (response.isError || !data || typeof data !== 'object' || Array.isArray(data)) throw new Error(JSON.stringify(response.content))
+    return data as Record<string, unknown>
+  }
+  try {
+    expect((await call('get_capabilities')).erRouteLearning).toMatchObject({
+      standaloneGateway: ['allowRemoteVnetTraffic', 'allowVirtualWanTraffic'], modes: ['hub-spoke', 'full', 'vwan'],
+    })
+    expect((await call('get_schema', { mode: 'full' })).optionalErRouteLearning).toMatchObject({
+      standaloneGateway: { allowRemoteVnetTraffic: false, allowVirtualWanTraffic: false },
+      vwanHub: { allowNonVirtualWanTraffic: false },
+    })
+    const topology = erRouteLearningTopology()
+    Object.assign(topology.vnets[0].gateways[0], { allowRemoteVnetTraffic: false, allowVirtualWanTraffic: false })
+    for (const operation of ['validate', 'evaluate', 'evaluate'] as const) {
+      const request = { contractVersion: 2 as const, operation, document: { mode: 'full' as const, topology },
+        ...(operation === 'evaluate' ? { requirements: [
+          { id: 'wan-filter', kind: 'route' as const, table: 'a-subnet', prefix: '10.3.0.0/16', expectation: 'absent' as const },
+          { id: 'remote-filter', kind: 'route' as const, table: 'a-subnet', prefix: '10.2.0.0/16', expectation: 'absent' as const },
+          { id: 'customer', kind: 'route' as const, table: 'a-subnet', prefix: '10.90.0.0/16', expectation: 'present' as const },
+        ] } : {}) }
+      const expected = executePlatform(request)
+      if (operation === 'evaluate') expect(expected.assessments[0].outcome)
+        .toBe(topology.vwanHubs[0].erVnetRouteTagging === 'legacy' ? 'satisfied' : 'not assessed')
+      const { handle } = await call('start_simulation', { request })
+      let state
+      for (let attempt = 0; attempt < 100; attempt++) {
+        state = await call('get_job', { handle })
+        if (state.status === 'finished') break
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      }
+      expect(state?.status).toBe('finished')
+      for (const section of ['document', 'assessments'] as const) {
+        const chunks: string[] = []
+        let complete = false
+        for (let offset = 0; offset < 1_000_000;) {
+          const chunk = await call('get_evidence', { handle, section, offset, limit: 4000 })
+          if (typeof chunk.jsonText !== 'string' || !chunk.jsonText.length) throw new Error('Missing ExpressRoute evidence chunk.')
+          chunks.push(chunk.jsonText)
+          if (chunk.complete) { complete = true; break }
+          offset += chunk.jsonText.length
+        }
+        expect(complete).toBe(true)
+        expect(JSON.parse(chunks.join(''))).toEqual(expected[section])
+      }
+      if (operation === 'evaluate') topology.vwanHubs[0].erVnetRouteTagging = 'unknown'
+    }
+  } finally { await client.close() }
+}, 20000)
 
 const serverPath = resolve(process.env.MCP_PACKAGE_DIR ?? 'platform-dist', 'mcp.cjs')
+
+it('validates, evaluates and round-trips original connected groups through real MCP worker evidence', async () => {
+  const client = new Client({ name: 'connected-group-contract-test', version: '1' })
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [serverPath], stderr: 'pipe' }))
+  const call = async (name: string, args: Record<string, unknown> = {}) => {
+    const response = await client.callTool({ name, arguments: args })
+    const data = response.structuredContent
+    if (response.isError || !data || typeof data !== 'object' || Array.isArray(data)) throw new Error(JSON.stringify(response.content))
+    return data as Record<string, unknown>
+  }
+  try {
+    const schema = await call('get_schema', { mode: 'full' })
+    expect(schema.optionalConnectedGroups).toMatchObject({
+      connectedGroups: [{ scope: 'regional' }], boundary: { modes: ['hub-spoke', 'full'] },
+    })
+    const example = schema.optionalConnectedGroups
+    if (!example || typeof example !== 'object' || !('example' in example)) throw new Error('Missing native connected-group example.')
+    const sample = executePlatform({ contractVersion: 2, operation: 'evaluate', document: { mode: 'full', topology: example.example }, requirements: [
+      { id: 'regional', kind: 'route', table: 'apps-workload', prefix: '10.81.0.0/16', expectation: 'present' },
+      { id: 'global', kind: 'route', table: 'services-workload', prefix: '10.82.0.0/16', expectation: 'present' },
+      { id: 'no-bridging', kind: 'route', table: 'apps-workload', prefix: '10.82.0.0/16', expectation: 'absent' },
+    ] })
+    expect(sample.assessments.map((assessment) => assessment.outcome)).toEqual(['satisfied', 'satisfied', 'satisfied'])
+    expect((await call('get_schema', { mode: 'vwan' })).optionalConnectedGroups).toBeUndefined()
+    const topology = connectedGroupTopology()
+    for (const operation of ['validate', 'evaluate'] as const) {
+      const request = { contractVersion: 2 as const, operation, document: { mode: 'full' as const, topology },
+        ...(operation === 'evaluate' ? { requirements: [
+          { id: 'direct', kind: 'flow' as const, source: { kind: 'subnet' as const, vnetId: 'a', subnetId: 'a-subnet' },
+            target: { kind: 'subnet' as const, vnetId: 'b', subnetId: 'b-subnet' },
+            sourceAddress: '10.1.1.4', destinationAddress: '10.2.1.4', expectation: 'allow' as const },
+        ] } : {}) }
+      const { handle } = await call('start_simulation', { request })
+      let state
+      for (let attempt = 0; attempt < 100; attempt++) {
+        state = await call('get_job', { handle })
+        if (state.status === 'finished') break
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      }
+      expect(state?.status).toBe('finished')
+      expect(state?.resultStatus).toBe('complete')
+      const expected = executePlatform(request)
+      for (const section of ['document', 'assessments'] as const) {
+        const chunks: string[] = []
+        let complete = false
+        for (let offset = 0; offset < 1_000_000;) {
+          const chunk = await call('get_evidence', { handle, section, offset, limit: 4000 })
+          if (typeof chunk.jsonText !== 'string' || !chunk.jsonText.length) throw new Error('Missing connected-group evidence chunk.')
+          chunks.push(chunk.jsonText)
+          if (chunk.complete) { complete = true; break }
+          offset += chunk.jsonText.length
+        }
+        expect(complete).toBe(true)
+        expect(JSON.parse(chunks.join(''))).toEqual(expected[section])
+      }
+    }
+  } finally { await client.close() }
+}, 20000)
+
+it('retains explicit Private Link connection identity and complete translated evidence through stdio', async () => {
+  const client = new Client({ name: 'private-link-contract-test', version: '1' })
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [serverPath], stderr: 'pipe' }))
+  const call = async (name: string, args: Record<string, unknown> = {}) => {
+    const response = await client.callTool({ name, arguments: args })
+    const data = response.structuredContent
+    if (response.isError || !data || typeof data !== 'object' || Array.isArray(data)) throw new Error(JSON.stringify(response.content))
+    return data as Record<string, unknown>
+  }
+  try {
+    const schema = await call('get_schema', { mode: 'full' })
+    expect(schema.packetDestinationShapes).toContainEqual({ kind: 'private-endpoint', privateEndpointId: 'original consumer Private Endpoint ID' })
+    const topology = privateLinkTopology()
+    const request = { contractVersion: 1 as const, operation: 'simulate' as const, document: { mode: 'full' as const, topology },
+      packet: privateLinkRequest('b') }
+    const { handle } = await call('start_simulation', { request })
+    let status: unknown
+    for (let attempt = 0; attempt < 100; attempt++) {
+      status = (await call('get_job', { handle })).status
+      if (status === 'finished') break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    expect(status).toBe('finished')
+    const chunks: string[] = []
+    let complete = false
+    for (let offset = 0; offset < 1_000_000;) {
+      const chunk = await call('get_evidence', { handle, section: 'packet', offset, limit: 4000 })
+      if (typeof chunk.jsonText !== 'string' || !chunk.jsonText.length) throw new Error('Missing Private Link evidence chunk.')
+      chunks.push(chunk.jsonText)
+      if (chunk.complete) { complete = true; break }
+      offset += chunk.jsonText.length
+    }
+    expect(complete).toBe(true)
+    const packet: unknown = JSON.parse(chunks.join(''))
+    expect(packet).toEqual(executePlatform(request).packet)
+    expect(packet).toMatchObject({ ingress: 'configured', reply: { session: 'conditional-response' },
+      forward: { steps: expect.arrayContaining([expect.objectContaining({ entity: { kind: 'private-endpoint', id: 'b-pe' }, routeId: 'b-connection' })]) } })
+  } finally { await client.close() }
+}, 20000)
 
 it('exposes private VPN ER dependencies and directional protection through the actual stdio worker', async () => {
   const client = new Client({ name: 'vpn-over-er-contract-test', version: '1' })
@@ -57,6 +214,32 @@ it('exposes private VPN ER dependencies and directional protection through the a
     expect(assessments[0].outcome).toBe('satisfied')
     expect(assessments[0].evidence.forward.vpnProtection[0].protection).toBe('intended-ipsec')
     expect(assessments[0].evidence.reverse.vpnProtection[0].underlay.onPremEndpoint).toBe('172.16.0.4')
+    for (const failEr of [false, true]) {
+      const topology = vpnInstanceTopology()
+      topology.erLinks[0].enabled = !failEr
+      const bindingRequest = { contractVersion: 1, operation: 'evaluate', document: { mode: 'full', topology },
+        vpnTransition: { previousTopology: vpnMigrationSnapshots()[2].topology, event: { id: failEr ? 'fail-er' : 'enable-bgp', description: 'Synthetic authored snapshot change; no live SA event' } },
+        requirements: [
+          ...['private-west', 'private-east'].map((tunnelId) => ({ id: tunnelId, kind: 'vpn-tunnel', connectionId: 'private', tunnelId,
+            expectation: failEr ? 'ineligible' : 'eligible', underlayState: failEr ? 'unavailable' : 'available' })),
+          { id: 'public-backup', kind: 'vpn-tunnel', connectionId: 'backup', tunnelId: 'internet-west', expectation: 'eligible',
+            binding: { azureAddress: '169.254.21.2', cpeAddress: '169.254.21.1', gatewayInstanceId: 'instance-west' } },
+        ] }
+      const job = await call('start_simulation', { request: bindingRequest })
+      let state
+      for (let attempt = 0; attempt < 100; attempt++) {
+        state = await call('get_job', { handle: job.handle })
+        if (state.status === 'finished') break
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      }
+      expect(state?.status).toBe('finished')
+      expect(state?.resultStatus).toBe('complete')
+      expect(state?.assessments.map((assessment: { outcome: string }) => assessment.outcome)).toEqual(['satisfied', 'satisfied', 'satisfied'])
+      const expected = executePlatform(bindingRequest)
+      expect(await read(job.handle, 'simulation')).toEqual(expected.simulation)
+      expect(await read(job.handle, 'bgpNeighbors')).toEqual(expected.bgpNeighbors)
+      expect(await read(job.handle, 'vpnTransition')).toEqual(expected.vpnTransition)
+    }
   } finally { await client.close() }
 }, 20000)
 

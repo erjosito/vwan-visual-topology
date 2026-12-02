@@ -9,17 +9,18 @@ import type { VpnNatPacketRequest, VpnNatPacketResult } from '../vpn-nat-packet'
 import { VPN_NAT_CAPABILITIES } from '../vpn-nat'
 import { workspaceCapabilities, workspaceCapabilityLimits } from '../workspace-capabilities'
 import { flowExportLimits } from '../flow-export-options'
-import { applicationCapabilities } from '../application-inventory'
+import { applicationCapabilities } from '../application-capabilities'
 import type { ApplicationRequest, ApplicationResult } from '../application'
 import type { BgpInspection } from '../bgp-neighbors'
 import type { RoutingEvidenceEnvelope, RoutingLimitation } from '../routing-evidence'
+import type { VpnTransitionComparison, VpnTransitionRequest } from '../azure-net/vpn-migration'
 
 export const contractVersion = 1 as const
 export const latestContractVersion = 2 as const
 export const supportedContractVersions = [contractVersion, latestContractVersion] as const
 export const platformModes = ['vwan', 'hub-spoke', 'full'] as const
 export const platformOperations = ['validate', 'simulate', 'evaluate', 'application'] as const
-export const engineVersion = '2026.11.24.1'
+export const engineVersion = '2026.12.01.1'
 export type PlatformMode = typeof platformModes[number]
 export type PlatformDocument =
   | { mode: 'vwan'; topology: Topology }
@@ -55,7 +56,16 @@ export type PacketRequirement = {
   expectation: 'configured' | 'blocked'
   requiredBackend?: WorkloadIpReference & { address: string }
 }
-export type Requirement = FlowRequirement | RouteRequirement | PacketRequirement
+export type VpnTunnelRequirement = {
+  id: string
+  kind: 'vpn-tunnel'
+  connectionId: string
+  tunnelId: string
+  expectation: 'eligible' | 'ineligible'
+  binding?: { azureAddress: string; cpeAddress: string; gatewayInstanceId: string }
+  underlayState?: 'available' | 'unavailable'
+}
+export type Requirement = FlowRequirement | RouteRequirement | PacketRequirement | VpnTunnelRequirement
 export type PlatformRequest = {
   contractVersion: typeof supportedContractVersions[number]
   engineVersion?: string
@@ -66,6 +76,7 @@ export type PlatformRequest = {
   budget?: { maxMillis?: number; maxOutputBytes?: number }
   packet?: PacketRequest
   vpnPacket?: VpnNatPacketRequest
+  vpnTransition?: VpnTransitionRequest
   application?: ApplicationRequest
 }
 export type Assessment = {
@@ -89,6 +100,7 @@ export type PlatformResult = {
   routingLimitations?: RoutingLimitation[]
   packet?: PacketResult
   vpnPacket?: VpnNatPacketResult
+  vpnTransition?: VpnTransitionComparison
   application?: ApplicationResult
 }
 
@@ -103,10 +115,41 @@ export const platformLimits = {
 }
 
 export const capabilities = {
+  erRouteLearning: {
+    modes: ['hub-spoke', 'full', 'vwan'],
+    standaloneGateway: ['allowRemoteVnetTraffic', 'allowVirtualWanTraffic'],
+    vwanHub: ['allowNonVirtualWanTraffic', 'erVnetRouteTagging'],
+    routing: 'Receiving-gateway import of eligible MSEE Azure-origin routes, independently per direction. Customer routes and hub routing preference are unchanged. Native VWAN retains metadata but has no standalone VNet gateway source class.',
+    defaults: 'New authors disable controls. Absent legacy settings preserve enabled behavior. Capture omissions are unknown.',
+    caveat: 'Source hub route-map upgrade status is explicit legacy/upgraded/unknown evidence. Upgraded tagging bypasses the standalone remote-VWAN filter; unknown status cannot certify filtering. Transit-origin exceptions remain not assessed, never enabled by a toggle.',
+  },
+  connectedGroups: {
+    modes: ['hub-spoke', 'full'], topologyVersion: 2,
+    field: 'connectedGroups[]: {id,name,scope?:regional|global,memberVnetIds:originalVnetIds[]}',
+    scope: 'Applied whole-VNet IPv4 ConnectedGroup connectivity; regional by default with known matching regions, global only when explicit. At most two memberships per VNet.',
+    routing: 'Native System ConnectedGroup routes with original destination VNet and all eligible group IDs. Direct member-to-member traversal, independent replies, ordinary UDR selection; overlapping address spaces are withdrawn. No synthetic peerings, BGP, gateway sharing or transitive bridging.',
+    limits: { maxGroups: 32, maxMembersPerGroup: 64, maxDerivedRoutes: 16384 },
+    excluded: ['IPv6', 'subnet membership', 'AVNM discovery/deployment', 'same-pair explicit peering priority',
+      'partial address-space overlap', 'overlapping destinations across groups', 'more-specific BGP precedence',
+      'Private Endpoint/high-scale options', 'appliance/gateway transit', 'live Azure delivery'],
+    export: 'Native JSON preserves membership. Bicep and standalone VWAN conversion reject rather than flattening groups into peerings.',
+  },
+  wanFabrics: { modes: ['vwan', 'full'], sku: 'Standard', maxScopes: 2,
+    ownership: 'Optional wans array with 0-2 scopes. Explicit scopes require wanId on every hub; absent scopes preserve legacy single-WAN routing.',
+    routing: 'Automatic backbone is limited to hubs in the same scope. Fabric nodes and membership links are not flow endpoints or forwarding hops.',
+    transit: 'Only native v1 VWAN supports the separately declared bounded interWanVpns route exports. Full Hybrid does not infer inter-WAN transit.' },
   contractVersion: latestContractVersion, supportedContractVersions, engineVersion,
   modes: platformModes,
   topologyVersions: { vwan: 1, 'hub-spoke': 2, full: 2 },
   operations: platformOperations,
+  p2s: {
+    modes: ['vwan'], topologyVersion: 1,
+    endpoints: ['p2sClient'], evidence: 'Declared representative IPv4 client with predicted, configured, observed or unknown client routes.',
+    routing: 'Gateway pools and hub table contexts, independent forward/reply paths and bounded directional static inter-WAN S2S exports. No negotiated managed-gateway BGP.',
+    collection: 'Opt-in selected-hub gateway configuration only; no authentication, session inventory or installed client route collection.',
+    unknown: ['packet delivery in Azure', 'authentication', 'geographic selection', 'gateway-instance distribution',
+      'client-to-client', 'IPv6', 'forced tunneling', 'protocol-specific route limits and OS metrics'],
+  },
   application: applicationCapabilities,
   bgpNeighbors: {
     evidence: 'bgpNeighbors', version: 1, provenance: 'simulation',
@@ -138,6 +181,29 @@ export const capabilities = {
     unknown: ['live establishment/convergence/failover timing', 'Microsoft-peering failover', 'VPN Internet underlay reachability',
       'SKU regional availability/capacity and deployment readiness', 'IPsec traffic-selector enforcement', 'unknown gateway prerequisites'],
     boundaries: 'Azure outbound ER preference does not set site return policy. Configure site inbound local preference explicitly. ARS does not provide ER circuit-to-circuit transit; use Global Reach.',
+  },
+  overlappingVnets: {
+    modes: ['hub-spoke', 'full'], topologyVersion: 2,
+    scope: 'Isolated IPv4 VNets may reuse prefixes and workload addresses. Packet endpoints bind to their original VNet/subnet/NIC; the selected identity never supplies a route.',
+    validation: 'Ordinary directly peered VNets require non-overlapping address spaces. Selected-subnet peering retains its separate participating-address-space restrictions.',
+    evidence: 'Local forward/reply paths and original single-service public/NAT mappings retain VNet context. Duplicate workload IP choices include the original network name and ID.',
+    excluded: ['unresolved overlapping shared-transit destinations', 'Private Link Service and proxy forwarding', 'arbitrary multi-stage NAT composition', 'HA-ports overlap qualification', 'legacy standalone VWAN overlap qualification'],
+  },
+  composedNat: {
+    modes: ['hub-spoke', 'full'], topologyVersion: 2,
+    scope: 'IPv4 TCP/UDP workload-to-workload chains of two to four original NVAs with explicit nva-snat declarations. Policies match the translated tuple at each waypoint; no destination identity supplies routing.',
+    evidence: 'Ordered before/after tuples at original owners, independent routes to each inverse translator and the original source, and subnet/NIC NSGs at the visible tuple boundaries. Responses are conditional, not reverse initiations. Ports are illustrative.',
+    compatibility: 'Existing single-router SNAT, public DNAT, VPN NAT and classic Firewall private handoff to its own subnet NAT Gateway retain their separate scopes.',
+    excluded: ['arbitrary DNAT or public multi-router chains', 'managed-hub/gateway/VPN NAT composition', 'HA-ports steering', 'live guest/session state'],
+    maxNvas: 4,
+  },
+  privateLink: {
+    modes: ['hub-spoke', 'full'], topologyVersion: 2,
+    destination: '{kind:private-endpoint,privateEndpointId:originalId}',
+    configuration: 'inventory.privateLinkServices[] declares original provider owner, loadBalancerId/frontendId, natIpConfigurations, provisioningState and proxyProtocol; privateEndpointConnections[] binds privateEndpointId/serviceId with explicit approval state.',
+    scope: 'Declared approved IPv4 TCP/UDP Private Endpoint to Standard internal NIC-backed Load Balancer. One original NAT configuration with Private Link Service network policies explicitly disabled. Separate original consumer and provider networks, filtering and conditional responses; no VNet transit.',
+    evidence: 'Consumer endpoint/connection, provider service/NAT configuration and LB/backend identities; translated tuples, declared health and independent provider/consumer return routing. No live provisioning, allocation, session or application verification.',
+    excluded: ['Proxy Protocol v2', 'multiple NAT configurations', 'intermediate router/translation composition', 'Direct Connect preview', 'Application Gateway private connectivity', 'inferred capture associations'],
   },
   subnetPeering: {
     modes: ['hub-spoke', 'full'], topologyVersion: 2,
@@ -183,11 +249,21 @@ export const capabilities = {
   workspace: { capabilities: workspaceCapabilities, limitations: workspaceCapabilityLimits },
   vpnOverEr: {
     modes: ['hub-spoke', 'full'], topologyVersion: 2,
-    scope: 'Classic active/standby RouteBased VPN with explicit Standard public-IP capability, owned private endpoints and selected same-circuit ER links.',
-    routing: 'Declared independent outer ER routing context; all private overlays withdrawn for endpoint lookup. Inner workloads retain normal routing and site policies; direct ER fallback is not IPsec.',
-    evidence: 'simulation.vpnUnderlays[connectionId]; assessments[].evidence.forward/reverse.vpnProtection and named outer contexts in VPN trace hops.',
-    excluded: ['static VPN overlay', 'active/active endpoint ownership', 'VPN NAT composition', 'Virtual WAN/NVA/SD-WAN private overlay',
+    scope: 'Classic RouteBased VPN with explicit Standard public-IP capability, owned private endpoints and selected same-circuit ER links. Active/active requires explicit vpnInstances and configured connection.tunnels membership.',
+    routing: 'Independent outer ER dependency resolution with all private overlays withdrawn; explicit shared-CPE static policies still apply. Inner workloads retain normal routing and site policies; direct ER fallback is not IPsec.',
+    evidence: 'Legacy simulation.vpnUnderlays[connectionId]; explicit simulation.vpnTunnels[JSON.stringify([connectionId,tunnelId])] with per-session route provenance; directional flow vpnTunnelPaths.',
+    excluded: ['legacy static VPN overlay without instance bindings', 'VPN NAT composition', 'Virtual WAN/NVA/SD-WAN private overlay',
       'actual on-prem underlay context configuration', 'IKE/IPsec SAs, crypto correctness, packet delivery, MTU/MSS, throughput and convergence'],
+  },
+  vpnTunnels: {
+    modes: ['hub-spoke', 'full'], topologyVersion: 2,
+    configuration: 'gateway.vpnInstances: stable original IP-configuration mappings; connection.tunnels: only configured CPE membership. One site.vpnRouting context/FIB may own multiple tunnels and share a CPE BGP loopback.',
+    binding: 'Effective connection.bgpPeer (LNG) and gatewayCustomBgpIpAddresses select the instance default/custom BGP source. Explicit CPE listener/source/ASN, initiation and source-qualified peer routes determine declarative eligibility.',
+    requirements: 'kind=vpn-tunnel; exact connectionId/tunnelId; expectation=eligible|ineligible; optional exact binding {azureAddress,cpeAddress,gatewayInstanceId} and ER underlayState=available|unavailable.',
+    evidence: 'simulation.vpnTunnels and bgpNeighbors.neighbors[].vpnTunnel: transport, explicit SA assumption, expected pair, separate observations, shared-FIB forward/return peer lookups and per-session route provenance.',
+    unknown: ['BGP Established or observed TCP success from eligibility', 'unmapped capture tunnel membership', 'dynamic self/cross-overlay peer-route feedback',
+      'transition history and SA persistence (simulation.vpnTransitionAssessment)', 'live vendor/platform collateral failure', 'Internet transport without an explicit assumption'],
+    snapshots: 'Optional vpnTransition:{previousTopology,event:{id,description}} on simulate/evaluate. Returns preserved source snapshots, retained/added/removed tunnel identities and derived per-tunnel/CPE/gateway/subnet deltas, with inPlaceReproduction=not-assessed. Not an event replay or SA persistence model.',
   },
   vpnNat: { operation: 'simulate', requestField: 'vpnPacket', modes: ['hub-spoke', 'full'], providers: VPN_NAT_CAPABILITIES,
     endpoints: 'One original connectionId, ingress/egress initiation and explicit IPv4 TCP/UDP tuple. Replies are assessed only within that forward request.',

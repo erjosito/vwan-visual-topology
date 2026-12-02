@@ -7,6 +7,9 @@ import { RouterSnatEditor } from './RouterSnatEditor'
 import { NsgEditor } from './NsgEditor'
 import { DnatEditor } from './DnatEditor'
 import { LoadBalancerEditor } from './LoadBalancerEditor'
+import { PrivateLinkEditor } from './PrivateLinkEditor'
+import { TcpProxyEditor } from './TcpProxyEditor'
+import { FirewallProxyEditor } from './FirewallProxyEditor'
 import type { Simulation } from './routing'
 import type { AzSimulationResult } from './azure-net/engine'
 import './network-detail.css'
@@ -274,7 +277,7 @@ export function NetworkDetail({ topology, owner, simulation, selectedId, selecte
           </section>}
           {entities.some((entity) => !entity.subnetIds.length) && <section className="detail-network-devices" aria-label={t('Network-level associations')}>
             <h4>{t('Network-level associations')}</h4>
-            <p>{t('No subnet association is declared for these entities. Gateway subnets are not inferred.')}</p>
+            <p>{t('No matching subnet association is available for these entities. Missing subnets are not created.')}</p>
             <NetworkDetailAttachments entities={entities.filter((entity) => !entity.subnetIds.length)}
               workloads={workloads} selectedId={selectedId} selectedTargetId={selectedTargetId} onSelect={selectWorkload} onActions={entityActions} />
           </section>}
@@ -334,6 +337,9 @@ export function NetworkDetail({ topology, owner, simulation, selectedId, selecte
         onResult={(result) => setApplicationEvidence({ topology, result })} />
       <LoadBalancerEditor key={initialLoadBalancerId ?? ''} initialSelectedId={initialLoadBalancerId}
         topology={topology} owner={owner} change={change} onSelect={(id) => { setQuery(''); onSelect(id) }} />
+      <PrivateLinkEditor topology={topology} owner={owner} change={change} />
+      <TcpProxyEditor topology={topology} owner={owner} change={change} />
+      <FirewallProxyEditor topology={topology} owner={owner} change={change} />
       {selected && <form data-testid="selected-workload-form" key={JSON.stringify([selected, nics.filter((nic) => selected.nicIds.includes(nic.id)), topology.inventory?.publicIps])} onSubmit={(event) => {
         event.preventDefault()
         const data = new FormData(event.currentTarget)

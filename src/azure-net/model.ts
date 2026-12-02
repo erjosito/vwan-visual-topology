@@ -1,4 +1,4 @@
-import type { HubRouteTable, HubRoutingConfiguration, LayoutMode, NodePosition, Preference, RouteMap, RouteMapAssignment } from '../model'
+import type { HubRouteTable, HubRoutingConfiguration, LayoutMode, NodePosition, Preference, RouteMap, RouteMapAssignment, VirtualWan } from '../model'
 import type { NetworkInventory } from '../inventory'
 import type { ApplicationInventory } from '../application'
 import { cidr, contains, ipv4 } from '../validation'
@@ -43,6 +43,7 @@ export interface AzSubnet {
   defaultOutboundAccess?: boolean
   internetEgressStatus?: 'unknown'
   privateEndpointNetworkPolicies?: AzPrivateEndpointPolicy
+  privateLinkServiceNetworkPolicies?: 'Disabled' | 'Enabled'
   privateEndpoints?: AzPrivateEndpoint[]
 }
 
@@ -73,6 +74,11 @@ export interface AzUdrTable {
 }
 
 export interface AzVnetGateway {
+  allowRemoteVnetTraffic?: boolean
+  allowVirtualWanTraffic?: boolean
+  erRouteLearningStatus?: 'captured' | 'unknown'
+  vpnInstances?: AzVpnInstance[]
+  capturedVpnConfiguration?: { source: string; bgpSettings: Record<string, unknown> }
   vpnNat?: ClassicVpnNatGateway
   id: string
   name: string
@@ -87,6 +93,60 @@ export interface AzVnetGateway {
   vpnGatewayGeneration?: 'Generation1' | 'Generation2'
   sku?: string
   enabled: boolean
+}
+
+export interface AzVpnProvenance {
+  kind: 'authored' | 'capture'
+  source: string
+}
+
+export interface AzVpnInstance {
+  id: string
+  ipConfigurationId: string
+  enabled: boolean
+  privateIpAddress?: string
+  publicIpAddress?: string
+  defaultBgpIpAddresses: string[]
+  customBgpIpAddresses: string[]
+  provenance: AzVpnProvenance
+}
+
+export interface AzVpnErUnderlay {
+  kind: 'express-route'
+  azureLinkId: string
+  siteLinkId: string
+  azureEndpoint: string
+  onPremEndpoint: string
+}
+
+export interface AzVpnTunnel {
+  id: string
+  gatewayInstanceId: string
+  enabled: boolean
+  transport: AzVpnErUnderlay | {
+    kind: 'internet'
+    azureEndpoint: string
+    onPremEndpoint: string
+    availability: 'available' | 'unavailable' | 'unknown'
+  }
+  /** Explicit abstract SA assumption, never a derived or observed IKE session. */
+  ipsec: 'available' | 'unavailable' | 'unknown'
+  bgp?: {
+    cpeLocalAddress: string
+    cpePeerAddress: string
+    cpeRemoteAsn: number
+    cpeInitiates: boolean
+    routingContextId: string
+  }
+  observations?: {
+    id: string
+    source: string
+    timestamp: string
+    azureAddress: string
+    cpeAddress: string
+    initiator: 'azure' | 'cpe'
+    state?: string
+  }[]
 }
 
 export type AzArsPreference = 'ExpressRoute' | 'VpnGateway' | 'ASPath'
@@ -174,7 +234,52 @@ export interface AzVnetPeering {
   bToA: AzPeeringDirectionFlags
 }
 
+export interface AzConnectedGroup {
+  id: string
+  name: string
+  scope?: 'regional' | 'global'
+  memberVnetIds: string[]
+}
+
+export function remoteGatewayPeerings(peerings: AzVnetPeering[], vnetId: string, excludePeeringId?: string): AzVnetPeering[] {
+  return peerings.filter((peering) => peering.id !== excludePeeringId &&
+    ((peering.vnetAId === vnetId && peering.aToB.useRemoteGateways) ||
+      (peering.vnetBId === vnetId && peering.bToA.useRemoteGateways)))
+}
+
+export function defaultPeeringFlags(local: AzVNet, remote: AzVNet, peerings: AzVnetPeering[] = []): AzPeeringDirectionFlags {
+  const localHasGateway = local.gateways.length > 0 || Boolean(local.routeServer)
+  const remoteHasGateway = remote.gateways.length > 0 || Boolean(remote.routeServer)
+  return {
+    allowVirtualNetworkAccess: true,
+    allowForwardedTraffic: true,
+    allowGatewayTransit: localHasGateway && !remoteHasGateway,
+    useRemoteGateways: remoteHasGateway && !localHasGateway && remoteGatewayPeerings(peerings, local.id).length === 0,
+  }
+}
+
+export function peeringFlagUnavailableReason(local: AzVNet | undefined, remote: AzVNet | undefined,
+  remoteFlags: AzPeeringDirectionFlags, flag: keyof AzPeeringDirectionFlags,
+  peerings: AzVnetPeering[] = [], peeringId?: string): string | undefined {
+  const localHasGateway = Boolean(local?.gateways.length || local?.routeServer)
+  const remoteHasGateway = Boolean(remote?.gateways.length || remote?.routeServer)
+  if (flag === 'allowGatewayTransit' && !localHasGateway) return 'Requires a VNet Gateway or Route Server in the local VNet'
+  if (flag === 'useRemoteGateways') {
+    if (local && remoteGatewayPeerings(peerings, local.id, peeringId).length) {
+      return 'Use Remote Gateways can be enabled on only one peering per VNet; disable it on the other peering first'
+    }
+    if (localHasGateway) return 'Cannot enable Use Remote Gateways on a VNet that has its own Gateway or Route Server'
+    if (!remoteHasGateway) return 'Remote VNet has no Gateway or Route Server'
+    if (!remoteFlags.allowGatewayTransit) return 'Requires Allow Gateway Transit on the remote peering direction'
+  }
+  return undefined
+}
+
 export interface AzVwanHub {
+  allowNonVirtualWanTraffic?: boolean
+  erRouteLearningStatus?: 'captured' | 'unknown'
+  erVnetRouteTagging?: 'legacy' | 'upgraded' | 'unknown'
+  wanId?: string
   vpnNat?: VwanVpnNatGateway
   firewall?: { id: string; name: string }
   id: string
@@ -196,6 +301,18 @@ export interface AzVwanHub {
 }
 
 export interface AzSite {
+  vpnRouting?: {
+    contextId: string
+    localAddresses: string[]
+    /** Static routes share the peer/workload FIB; omitted source means all sources. */
+    peerRoutes: {
+      id: string
+      prefix: string
+      sourceAddress?: string
+      enabled: boolean
+      nextHop: { kind: 'tunnel'; connectionId: string; tunnelId: string } | { kind: 'er-link'; linkId: string } | { kind: 'drop' }
+    }[]
+  }
   id: string
   name: string
   label?: string
@@ -237,7 +354,9 @@ export interface AzErLink {
   targetKind: 'vnet-gateway' | 'vwan-hub' | 'site'
   targetId: string
   enabled: boolean
+  /** Azure-side connection selection, integer 0-32000; not advertised to the site. */
   weight?: number
+  /** Site-to-Azure advertisement or VWAN hub inbound prepend; not classic gateway ingress. */
   prepend?: number[]
   hubRouting?: HubRoutingConfiguration
   learnSiteRoutes?: boolean
@@ -245,15 +364,18 @@ export interface AzErLink {
 }
 
 export interface AzVpnConnection {
+  staticAzurePrefixes?: string[]
+  tunnels?: AzVpnTunnel[]
+  bgpPeer?: { address: string; asn: number; provenance: AzVpnProvenance }
+  gatewayCustomBgpIpAddresses?: { ipConfigurationId: string; customBgpIpAddress: string }[]
+  capturedConfiguration?: {
+    source: string
+    localNetworkGateway: Record<string, unknown>
+    connection: Record<string, unknown>
+  }
   advertisedPrefixes?: string[]
   useLocalAzureIpAddress?: boolean
-  underlay?: {
-    kind: 'express-route'
-    azureLinkId: string
-    siteLinkId: string
-    azureEndpoint: string
-    onPremEndpoint: string
-  }
+  underlay?: AzVpnErUnderlay
   nat?: VpnNat
   id: string
   name: string
@@ -287,8 +409,10 @@ export interface AzNetTopology {
   subtitle?: string
   vnets: AzVNet[]
   vnetPeerings: AzVnetPeering[]
+  connectedGroups?: AzConnectedGroup[]
   udrTables: AzUdrTable[]
   vwanHubs: AzVwanHub[]
+  wans?: VirtualWan[]
   erLocations: AzErLocation[]
   erLinks: AzErLink[]
   erGlobalReachLinks?: AzErGlobalReachLink[]
@@ -632,7 +756,7 @@ export const sampleDualHubVnraGlobalPeering: AzNetTopology = {
       prefixes: ['10.10.0.0/22'],
       role: 'hub-vnet',
       subnets: [
-        { id: 'sub-r1-vnra', name: 'VirtualNetworkApplianceSubnet', prefix: '10.10.2.0/24' },
+        { id: 'sub-r1-vnra', name: 'VirtualNetworkApplianceSubnet', prefix: '10.10.2.0/24', routeTableId: 'rt-r1-vnra' },
       ],
       gateways: [],
       appliances: [
@@ -654,7 +778,7 @@ export const sampleDualHubVnraGlobalPeering: AzNetTopology = {
       prefixes: ['10.20.0.0/22'],
       role: 'hub-vnet',
       subnets: [
-        { id: 'sub-r2-vnra', name: 'VirtualNetworkApplianceSubnet', prefix: '10.20.2.0/24' },
+        { id: 'sub-r2-vnra', name: 'VirtualNetworkApplianceSubnet', prefix: '10.20.2.0/24', routeTableId: 'rt-r2-vnra' },
       ],
       gateways: [],
       appliances: [
@@ -759,6 +883,22 @@ export const sampleDualHubVnraGlobalPeering: AzNetTopology = {
       disableBgpRoutePropagation: false,
       routes: [
         { id: 'udr-r2-to-r1', name: 'to-weu-via-vnra-r2', prefix: '10.8.0.0/14', nextHopType: 'VirtualAppliance', nextHopIp: '10.20.2.4', enabled: true },
+      ],
+    },
+    {
+      id: 'rt-r1-vnra',
+      name: 'RT-WEU-VNRA-To-NEU',
+      disableBgpRoutePropagation: false,
+      routes: [
+        { id: 'udr-vnra-r1-to-r2', name: 'remote-spokes-via-neu-vnra', prefix: '10.20.0.0/14', nextHopType: 'VirtualAppliance', nextHopIp: '10.20.2.4', enabled: true },
+      ],
+    },
+    {
+      id: 'rt-r2-vnra',
+      name: 'RT-NEU-VNRA-To-WEU',
+      disableBgpRoutePropagation: false,
+      routes: [
+        { id: 'udr-vnra-r2-to-r1', name: 'remote-spokes-via-weu-vnra', prefix: '10.8.0.0/14', nextHopType: 'VirtualAppliance', nextHopIp: '10.10.2.4', enabled: true },
       ],
     },
   ],
@@ -1368,6 +1508,20 @@ export function validateAzNetTopology(input: unknown): string[] {
         if (subnet && cidr(subnet.prefix) && !usableSubnetAddress(subnet.prefix, app.privateIp)) {
           errors.push(`Appliance "${app.name}" IP "${app.privateIp}" must be in subnet "${subnet.name}", excluding reserved addresses.`)
         }
+      }
+    }
+  }
+  for (const vnet of candidate.vnets) {
+    const remotePeerings = remoteGatewayPeerings(candidate.vnetPeerings, vnet.id)
+    if (remotePeerings.length > 1) {
+      errors.push(`VNet "${vnet.name}" enables Use Remote Gateways on multiple peerings (${remotePeerings.map((peering) => peering.name).join(', ')}). Only one peering per VNet may use remote gateways.`)
+    }
+  }
+  for (const peering of candidate.vnetPeerings) {
+    for (const [vnetId, flags] of [[peering.vnetAId, peering.aToB], [peering.vnetBId, peering.bToA]] as const) {
+      const vnet = candidate.vnets.find((entry) => entry.id === vnetId)
+      if (flags.useRemoteGateways && vnet?.gateways.length) {
+        errors.push(`Peering "${peering.name}": VNet "${vnet.name}" has its own Virtual Network Gateway and cannot use remote gateways, even when the local gateway is disabled.`)
       }
     }
   }

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { openFileMenu } from './document-action-helpers'
 import AxeBuilder from '@axe-core/playwright'
 import { example } from '../src/model'
 import { sampleHybridVwanAndHubSpoke } from '../src/azure-net/model'
@@ -6,8 +7,8 @@ import { workspaceArchiveKey, workspaceSessionKey, workspaceStorageKeys } from '
 import { observationFixture } from '../tests/azure-observation-fixture'
 import { exercises } from '../src/learning/exercises'
 
-for (const language of ['en', 'ja'] as const) {
-  test(`${language}: New topology opens an empty unified document without changing the saved native topology`, async ({ page }) => {
+for (const language of ['en', 'ja'] as const) for (const entry of ['menu', 'library'] as const) {
+  test(`${language} ${entry}: New topology opens an empty unified document without changing the saved native topology`, async ({ page }) => {
     await page.addInitScript(({ language, topology }) => {
       localStorage.setItem('vwan-visual-topology:language:v1', language)
       localStorage.setItem('aznet-ui-preview:v1', 'true')
@@ -22,14 +23,20 @@ for (const language of ['en', 'ja'] as const) {
       return { id: session.activeId, raw: localStorage.getItem(`network-simulator:workspace-tab:v1:${session.activeId}:topology`) }
     })
     const workspace = page.getByTestId('workspace-library-open')
-    if (!await workspace.isVisible()) await page.locator('.workspace-header-toggle').click()
+    await openFileMenu(page)
     await workspace.click()
     const library = page.getByRole('dialog', { name: language === 'ja' ? 'ワークスペース' : 'Workspace', exact: true })
-    const create = library.getByRole('button', { name: language === 'ja' ? '新しいトポロジ' : 'New topology', exact: true })
+    let create = library.getByRole('button', { name: language === 'ja' ? '新しいトポロジ' : 'New topology', exact: true })
     await expect(create).toBeVisible()
     await expect(library).not.toContainText(/mixed-network workspace|混在ネットワーク ワークスペース|dedicated VWAN workspace/)
     await expect(library.getByRole('button', { name: `${language === 'ja' ? '保存済みトポロジを開く' : 'Open saved topology'}: ${example.name}`, exact: true })).toBeVisible()
     expect((await new AxeBuilder({ page }).include('dialog').analyze()).violations).toEqual([])
+    if (entry === 'menu') {
+      await library.getByRole('button', { name: language === 'ja' ? '閉じる' : 'Close', exact: true }).click()
+      await openFileMenu(page)
+      create = page.locator('.presentation-group').filter({ has: workspace })
+        .getByRole('button', { name: language === 'ja' ? '新しいトポロジ' : 'New topology', exact: true })
+    }
     await create.focus()
     await page.keyboard.press('Enter')
     await expect(library).toHaveCount(0)
@@ -243,8 +250,8 @@ for (const vwan of [true, false]) {
     const initialPosition = await position()
     await node.focus()
     await page.keyboard.press(vwan ? 'Alt+ArrowRight' : 'ArrowRight')
+    await expect.poll(position).not.toBe(initialPosition)
     const firstPosition = await position()
-    expect(firstPosition).not.toBe(initialPosition)
     await selected.focus()
     await page.keyboard.press('Enter')
     await page.getByRole('button', { name: 'Zoom in', exact: true }).click()
@@ -259,6 +266,7 @@ for (const vwan of [true, false]) {
     expect(await position()).toBe(initialPosition)
     await node.focus()
     await page.keyboard.press(vwan ? 'Alt+ArrowLeft' : 'ArrowLeft')
+    await expect.poll(position).not.toBe(initialPosition)
     const secondPosition = await position()
     await tabs.getByRole('tab', { name: first.name, exact: true }).click()
     expect(await position()).toBe(firstPosition)
@@ -342,7 +350,14 @@ test('competing browser windows edit temporary copies without overwriting the ow
   const other = await context.newPage()
   try {
     await other.goto('/')
-    await expect(other.getByText('Temporary', { exact: true })).toBeVisible()
+    const recovery = other.getByTestId('workspace-recovery-notice')
+    await expect(recovery).toContainText('Another window owns profile storage.')
+    await expect(other.getByText('Temporary', { exact: true })).toHaveCount(0)
+    await recovery.getByRole('button', { name: 'Save a file', exact: true }).click()
+    const saveDialog = other.getByRole('dialog', { name: 'Save As', exact: true })
+    await expect(saveDialog.getByRole('combobox', { name: 'Destination', exact: true })).toHaveValue('file')
+    await saveDialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(recovery.getByRole('button', { name: 'Save a file', exact: true })).toBeFocused()
     await expect(other.getByLabel('Topology name', { exact: true })).toHaveValue('Owner design')
     await other.getByLabel('Topology name', { exact: true }).fill('Temporary design')
     await expect(other.getByTestId('document-save-state')).toHaveText('Not saved')
@@ -359,7 +374,7 @@ test('competing browser windows edit temporary copies without overwriting the ow
     )).toBe(false)
     await other.reload()
     await expect(other.getByLabel('Topology name', { exact: true })).toHaveValue('Owner design')
-    await expect(other.getByText('Temporary', { exact: true })).toHaveCount(0)
+    await expect(other.getByTestId('workspace-recovery-notice')).toHaveCount(0)
   } finally { await other.close() }
 })
 
@@ -371,7 +386,8 @@ for (const partial of [false, true]) test(`${partial ? 'partial' : 'unavailable'
     localStorage.setItem('vwan-visual-topology:v1', JSON.stringify(topology))
   }, { topology, partial })
   await page.goto('/?mode=vwan')
-  await expect(page.getByText('Temporary', { exact: true })).toBeVisible()
+  await expect(page.getByTestId('workspace-recovery-notice')).toContainText('Profile recovery is unavailable.')
+  await expect(page.getByTestId('workspace-recovery-notice').getByRole('button', { name: 'Save to cloud', exact: true })).toBeDisabled()
   await page.getByLabel('Topology name', { exact: true }).fill('Memory edit')
   expect(JSON.parse((await page.evaluate(() => localStorage.getItem('vwan-visual-topology:v1')))!)).toEqual(topology)
   expect(await page.evaluate(() => localStorage.getItem('network-simulator:workspace-tabs:v1'))).toBeNull()

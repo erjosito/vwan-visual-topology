@@ -9,12 +9,12 @@ import { sidebarLabels } from '../src/learning/sidebar-content'
 import { runnerLabels } from '../src/learning/runner-content'
 import { statusLabels } from '../src/learning/status-content'
 import AxeBuilder from '@axe-core/playwright'
-import { createEmptyAzNetTopology } from '../src/azure-net/model'
+import { createEmptyAzNetTopology, type AzVnetPeering } from '../src/azure-net/model'
 import { loadLanguage, translate } from '../src/messages'
 import '../src/packet-messages-ja'
 import '../src/network-detail-messages-ja'
-import { archivedScenarioStorageState, openLearning, learningAdvancedOptions, advanceLearningTask, completeLearningTasks, createLessonPeering, learningAnchor, learningOptions, learningSidebar, loadLearningNetwork } from './learning-helpers'
-import { openWorkspaceActions } from './document-action-helpers'
+import { archivedScenarioStorageState, openLearning, openLearningMenu, learningAdvancedOptions, advanceLearningTask, completeLearningTasks, createLessonPeering, learningAnchor, learningOptions, learningSidebar, loadLearningNetwork } from './learning-helpers'
+import { openWorkspaceActions, togglePresentation } from './document-action-helpers'
 
 test.use({ storageState: archivedScenarioStorageState() })
 
@@ -245,8 +245,23 @@ for (const language of ['en', 'ja'] as const) {
       await learningAnchor(page, 'peer-menu', vnetId).click()
       await learningAnchor(page, 'peer-target', vnetId, 'hub').click()
     }
+    const hubPeerings: AzVnetPeering[] = await page.evaluate((key) =>
+      JSON.parse(localStorage.getItem(key)!).document.topology.vnetPeerings
+        .filter((peering: AzVnetPeering) => peering.vnetAId === 'hub' || peering.vnetBId === 'hub'), practiceWorkspaceKey)
+    expect(hubPeerings).toHaveLength(2)
+    for (const peering of hubPeerings) {
+      expect(peering.aToB).toMatchObject({ allowGatewayTransit: false, useRemoteGateways: false })
+      expect(peering.bToA).toMatchObject({ allowGatewayTransit: false, useRemoteGateways: false })
+    }
     await expect(debrief).toContainText(language === 'en' ? 'this intermediate network is not ready to deploy' : 'この中間構成はデプロイの準備ができた状態ではなく')
     await advanceLearningTask(page, language)
+    await togglePresentation(page)
+    await page.getByTestId('aznet-subnet-rt-badge-a-work').hover({ force: true })
+    await page.getByTestId('aznet-rt-hover-card').getByRole('button', { name: 'Edit Route Table…', exact: true }).click()
+    await expect(page.getByTestId('aznet-udr-editor').locator('..')).toHaveJSProperty('open', true)
+    await expect(page.getByTestId('aznet-subnet-security-editor').locator('..')).toHaveJSProperty('open', false)
+    await expect(page.getByTestId('aznet-rt-card-application-policy')).toBeVisible()
+    await page.getByRole('dialog', { name: 'Configure selected object', exact: true }).press('Escape')
     const applicationPolicy = await openTable(page, 'inspection-bypass.summary', 'application-policy', language)
     await applicationPolicy.getByRole('button', { name: '+ Add UDR Row', exact: true }).click()
     const inputs = applicationPolicy.locator('tbody tr').last().locator('input[type="text"]')
@@ -700,6 +715,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
       for (const entry of ['learning-status', 'learning-open']) {
         await openWorkspaceActions(page)
         const trigger = page.getByTestId(entry)
+        if (entry === 'learning-open') await openLearningMenu(page)
         await trigger.focus()
         await expect(trigger).toBeFocused()
         await page.keyboard.press('Enter')
@@ -719,7 +735,9 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
         await primary.focus()
         await page.keyboard.press('Escape')
         await expect(details).toHaveCount(0)
-        await expect(trigger).toBeFocused()
+        const returnTarget = preview && entry === 'learning-open'
+          ? trigger.locator('xpath=ancestor::details[1]').locator(':scope > summary') : trigger
+        await expect(returnTarget).toBeFocused()
       }
       expect(learningRequests).toEqual([])
       await page.getByTestId('learning-status').click()
@@ -741,7 +759,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
         revision: 0, scope: 1, engineVersion: 'historical', completedAt: '2026-11-20T12:00:00.000Z',
       } })
       await page.reload()
-      await openWorkspaceActions(page)
+      await openLearningMenu(page)
       await page.getByTestId('learning-open').click()
       await expect(primary).toHaveText(statusLabels.continueLearning[language])
       await primary.click()
@@ -754,6 +772,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
       await expect(learningSidebar(page).getByTestId('learning-task')).toHaveAttribute('data-task-id', tasks[1].task.id)
       for (const entry of ['learning-open', 'learning-status']) {
         await openWorkspaceActions(page)
+        if (entry === 'learning-open') await openLearningMenu(page)
         await page.getByTestId(entry).click()
         await expect(primary).toHaveText(statusLabels.continueLearning[language])
         await primary.click()

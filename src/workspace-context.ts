@@ -18,6 +18,7 @@ export type WorkspaceEditorHistory =
 export const WorkspaceSessionContext = createContext<{
   tabId?: string
   openLibrary: () => void
+  newDocument?: () => void
   presentationPreview?: boolean
   setPresentationPreview?: (preview: boolean) => void
   openDocument: (input: unknown, source?: CloudDocumentSource, options?: { sampleId?: string; candidateId?: string; destination?: ArtifactDestination }) => Promise<string | undefined>

@@ -33,7 +33,7 @@ export function InspectorSection({ title, summary, initialOpen, children }: {
   </details>
 }
 
-export function PresentationGroup({ label, title, children }: { label: string; title?: string; children: ReactNode }) {
+export function PresentationGroup({ label, title, children, onOpen }: { label: string; title?: string; children: ReactNode; onOpen?: () => void }) {
   const preview = useWorkspaceSession()?.presentationPreview
   const details = useRef<HTMLDetailsElement>(null)
   useEffect(() => {
@@ -46,6 +46,7 @@ export function PresentationGroup({ label, title, children }: { label: string; t
   }, [preview])
   if (!preview) return children
   return <details ref={details} className="presentation-group" name="workspace-presentation-actions"
+    onToggle={event => { if (event.currentTarget.open) onOpen?.() }}
     onKeyDown={(event) => {
       if ((event.target as Element).closest('dialog')) return
       if (event.key === 'Escape' && details.current?.open) {

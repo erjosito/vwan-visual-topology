@@ -3,6 +3,7 @@ import { confirmConfigurationSwitch } from '../configuration-selection'
 import { azWorkspaceIdentity, workspaceIdentityKey } from '../workspace-objects'
 import type { AzNetTopology } from './model'
 import type { AzSelectedEntity } from './AzureNetDiagram'
+import { resolvedWans } from '../wan-scopes'
 
 export type InspectorTab = 'routes' | 'tracer' | 'diagnostics' | 'editor' | 'azure'
 
@@ -58,6 +59,8 @@ export function useAzSelection(topology: AzNetTopology, onSelectionChange: () =>
       }
     }
     switch (selected.kind) {
+      case 'connected-group': return topology.connectedGroups?.some(item => item.id === selected.groupId)
+      case 'wan': return resolvedWans(topology.wans, topology.vwanHubs).some(item => item.id === selected.wanId)
       case 'site': return topology.sites.some(item => item.id === selected.siteId)
       case 'er-location': return topology.erLocations.some(item => item.id === selected.locationId)
       case 'vwan-hub': return topology.vwanHubs.some(item => item.id === selected.hubId)

@@ -42,6 +42,7 @@ export async function auditAccessibility({ baseURL, artifacts }) {
           await expect(page.getByTestId(sample.state === 'vwan-workspace' ? 'vwan-app' : 'aznet-app')).toBeVisible()
           if (sample.state.startsWith('learning-')) {
             await headerActions(page, true)
+            await page.locator('.presentation-group:has([data-testid="learning-open"]) > summary').click()
             await page.getByTestId('learning-open').click()
             await page.getByTestId('learning-start').click()
             const sidebar = page.getByTestId('learning-sidebar')
@@ -72,6 +73,8 @@ export async function auditAccessibility({ baseURL, artifacts }) {
             if (sample.state === 'original-inspector') {
               await page.getByTestId('aznet-add-vnet-btn').click()
               if (await palette.isVisible()) await palette.getByRole('searchbox').press('Escape')
+              await controls.click()
+              await palette.getByRole('searchbox').fill(sample.language === 'ja' ? 'VNet の詳細' : 'VNet detail')
               await page.getByRole('button', { name: sample.language === 'ja' ? 'VNet の詳細' : 'VNet detail', exact: true }).click()
               await expect(page.getByTestId('network-detail-dialog')).toBeVisible()
             } else {

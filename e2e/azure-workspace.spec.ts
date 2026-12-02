@@ -64,6 +64,36 @@ test('Bicep export validation cannot crash Azure capture tools or replace the sa
   expect(errors).toEqual([])
 })
 
+test('explicit Full Hybrid WAN ownership blocks lossy Bicep while preserving the open design', async ({ page }) => {
+  const topology = createEmptyAzNetTopology()
+  topology.wans = [{ id: 'wan-a', name: 'Production WAN' }, { id: 'wan-b', name: 'Recovery WAN' }]
+  topology.vwanHubs = topology.wans.map((wan, index) => ({
+    id: `hub-${index}`, name: `Hub ${index}`, wanId: wan.id, region: 'westeurope',
+    preference: 'ExpressRoute', routingIntent: { private: false, internet: false },
+  }))
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  await page.goto('/?mode=full')
+  await page.locator('input[type=file]').first().setInputFiles({
+    name: 'two-wans.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(topology)),
+  })
+  await expect(page.getByTestId('aznet-wan-wan-b')).toBeVisible()
+  const saved = await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))
+  await page.getByTestId('workspace-azure-button').click()
+  const card = page.getByTestId('aznet-bicep-export-card')
+  await expect(card.getByRole('alert')).toContainText('Explicit Virtual WAN ownership and isolation')
+  await expect(card.getByRole('alert')).toContainText('Preserve native JSON')
+  await expect(card.getByTestId('aznet-download-bicep-btn')).toBeDisabled()
+  await expect(card.getByTestId('aznet-bicep-code')).toHaveCount(0)
+  expect(await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(saved)
+  await page.getByRole('button', { name: 'Close Azure & Bicep', exact: true }).click()
+  await expect(page.getByTestId('aznet-wan-wan-a')).toContainText('Production WAN')
+  await page.reload()
+  await expect(page.getByTestId('aznet-wan-wan-b')).toContainText('Recovery WAN')
+  expect(await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(saved)
+  expect(errors).toEqual([])
+})
+
 for (const mode of ['vwan', 'full']) {
   test(`Azure entry preserves ${mode} canvas and explains offline/web capabilities at narrow widths`, async ({ page }) => {
     await page.setViewportSize({ width: 640, height: 900 })

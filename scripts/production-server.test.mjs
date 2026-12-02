@@ -1,9 +1,9 @@
 import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
 import { request } from 'node:http'
 import { createProductionServer } from './production-server.mjs'
-import { initialAssetGraph } from './production-assets.mjs'
+import { assetGraph, initialAssetGraph } from './production-assets.mjs'
 
 const config = JSON.parse(await readFile('dist/staticwebapp.config.json', 'utf8'))
 const server = await createProductionServer({ port: 0 })
@@ -64,4 +64,13 @@ test('entry graph retains the measured local gzip budget without eagerly referen
   assert.ok(!graph.files.some(({ path }) => /\/(?:App|AzureNetApp)-/.test(path)))
   assert.ok(!graph.files.some(({ path }) => /\/flow-gif-codec-/.test(path)))
   assert.ok(!graph.files.some(({ path }) => /\/japanese-catalog-/.test(path)))
+})
+
+test('Japanese localization does not eagerly load optional gallery evidence', async () => {
+  const files = await readdir('dist/assets')
+  const catalog = files.find((file) => /^japanese-catalog-.*\.js$/.test(file))
+  assert.ok(catalog, 'Japanese localization bundle must exist')
+  const graph = await assetGraph([`/assets/${catalog}`])
+  assert.ok(!graph.files.some(({ path }) => /\/(?:sample-catalog|gallery-(?:aznet|vwan)-evidence)-/.test(path)),
+    'Localized startup must not pull in the English gallery catalog or evidence')
 })

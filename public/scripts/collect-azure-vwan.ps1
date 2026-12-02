@@ -21,6 +21,9 @@ fails before resource reads. No account user details or credentials are requeste
 Use -BulkVnetReads for large inventories: this explicitly opts into listing VNets
 in each referenced resource group (Reader scope required). Only referenced VNet
 prefixes/communities are exported. Request, runtime and byte limits are unchanged.
+Use -IncludeP2s to read selected hubs' referenced P2S gateway configurations.
+Only pools and hub routing are exported; server authentication and client sessions
+are not requested. Unsupported routing controls remain unknown.
 Effective-route actions are skipped unless account metadata confirms AzureCloud
 and the selected subscription; explicit public-ARM configuration GETs remain usable.
 See https://learn.microsoft.com/cli/azure/network/vhub#az-network-vhub-get-effective-routes
@@ -34,6 +37,7 @@ param(
     [switch]$AllowCrossSubscriptionVnets,
     [switch]$BulkVnetReads,
     [switch]$IncludeEffectiveRoutes,
+    [switch]$IncludeP2s,
     [switch]$Force
 )
 $ErrorActionPreference = 'Stop'
@@ -116,6 +120,15 @@ function Invoke-CaptureAz([string[]]$Arguments, [int]$TimeoutSeconds = 60, [int]
         if (!$process.HasExited) { $process.Kill($true); $process.WaitForExit() }
         $process.Dispose()
     }
+}
+function Test-P2sPrefix($Prefix) {
+    if ($Prefix -isnot [string] -or $Prefix -notmatch '^(?:0|[1-9]\d{0,2})(?:\.(?:0|[1-9]\d{0,2})){3}/([1-9]|[12]\d|3[0-2])$') { return $false }
+    $length = [int]$Matches[1]
+    $address = $null
+    if (![Net.IPAddress]::TryParse($Prefix.Split('/')[0], [ref]$address)) { return $false }
+    $bytes = $address.GetAddressBytes()
+    $numeric = [double]$bytes[0] * 16777216 + [double]$bytes[1] * 65536 + [double]$bytes[2] * 256 + $bytes[3]
+    return $numeric % [Math]::Pow(2, 32 - $length) -eq 0
 }
 function Read-CaptureContext {
     $script:effectiveContextVerified = $false
@@ -434,14 +447,73 @@ foreach ($hub in $selectedHubs) {
         if ($hub.properties.expressRouteGateway.id) { 'ExpressRoute' }
         if ($hub.properties.p2SVpnGateway.id) { 'P2S' }
     )
+    $p2s = $null
+    $erGateway = $null
+    if ($hub.properties.expressRouteGateway.id) {
+        $erGatewayId = $hub.properties.expressRouteGateway.id
+        $erGateway = @{}
+        try {
+            if ($erGatewayId -notmatch "^/subscriptions/$subscriptionId/resourceGroups/[^/?#\r\n]+/providers/Microsoft\.Network/expressRouteGateways/[^/?#\r\n]+$") { throw 'Invalid ExpressRoute gateway resource ID.' }
+            $erResource = Invoke-CaptureAz @('rest', '--method', 'get', '--url', "https://management.azure.com${erGatewayId}?api-version=$apiVersion", '--output', 'json', '--only-show-errors')
+            if ($erResource.id -ine $erGatewayId -or $erResource.properties.virtualHub.id -ine $hub.id) { throw 'ExpressRoute gateway ownership does not match its hub.' }
+            if ($erResource.properties.allowNonVirtualWanTraffic -isnot [bool]) { throw 'ExpressRoute route-learning setting is missing.' }
+            $erGateway.allowNonVirtualWanTraffic = $erResource.properties.allowNonVirtualWanTraffic
+        } catch {
+            $script:complete = $false
+            $limitations.Add('ExpressRoute route-learning controls could not be collected; settings remain unknown.')
+            Write-Warning 'ExpressRoute route-learning capture failed; settings remain unknown.'
+        }
+    }
+    if ($IncludeP2s -and $hub.properties.p2SVpnGateway.id) {
+        $gatewayId = $hub.properties.p2SVpnGateway.id
+        $p2s = @{ id = $gatewayId; name = ($gatewayId -split '/')[-1]; status = 'unknown'; enabled = $true; configurations = @() }
+        try {
+            if ($gatewayId -notmatch "^/subscriptions/$subscriptionId/resourceGroups/[^/?#\r\n]+/providers/Microsoft\.Network/p2sVpnGateways/[^/?#\r\n]+$") { throw 'P2S gateway is outside the selected subscription or has an invalid resource ID.' }
+            $gateway = Invoke-CaptureAz @('rest', '--method', 'get', '--url', "https://management.azure.com${gatewayId}?api-version=$apiVersion", '--output', 'json', '--only-show-errors')
+            if ($gateway.id -ine $gatewayId -or $gateway.properties.virtualHub.id -ine $hub.id) { throw 'P2S gateway ownership does not match its hub.' }
+            $configs = @($gateway.properties.p2SConnectionConfigurations)
+            if ($configs.Count -eq 0 -or $configs.Count -gt 8) { throw 'P2S configuration inventory is empty or exceeds its budget.' }
+            $projected = @(foreach ($config in $configs) {
+                if ($config.id -isnot [string] -or $config.name -isnot [string] -or
+                    $config.id -notmatch "^$([regex]::Escape($gatewayId))/p2sConnectionConfigurations/[^/?#\r\n]+$") { throw 'Invalid P2S configuration identity.' }
+                $routing = $config.properties.routingConfiguration
+                $pools = $config.properties.vpnClientAddressPool.addressPrefixes
+                if ($pools -isnot [array] -or $pools.Count -gt 16 -or @($pools | Where-Object { !(Test-P2sPrefix $_) }).Count) { throw 'Invalid P2S address-pool inventory.' }
+                $known = $null -ne $routing -and $routing.associatedRouteTable.id -is [string] -and
+                    $routing.propagatedRouteTables.labels -is [array] -and $pools.Count -gt 0 -and
+                    $routing.propagatedRouteTables.ids -is [array] -and
+                    !$routing.inboundRouteMap.id -and !$routing.outboundRouteMap.id -and
+                    $routing.vnetRoutes.staticRoutes.Count -eq 0 -and $config.properties.vpnClientAddressPool.ipamPoolPrefixAllocations.Count -eq 0 -and
+                    $config.properties.enableInternetSecurity -eq $false
+                @{
+                    id = $config.id; name = $config.name; pools = $pools
+                    routingConfiguration = @{
+                        status = $(if ($known) { 'captured' } else { 'unknown' })
+                        associatedTableId = $routing.associatedRouteTable.id
+                        propagatedTableIds = @($routing.propagatedRouteTables.ids | ForEach-Object { $_.id })
+                        labels = @($routing.propagatedRouteTables.labels)
+                    }
+                }
+            })
+            $p2s.configurations = $projected
+            if ($gateway.properties.provisioningState -eq 'Succeeded' -and @($projected | Where-Object { $_.routingConfiguration.status -eq 'unknown' }).Count -eq 0) { $p2s.status = 'captured' }
+        } catch {
+            $script:complete = $false
+            $limitations.Add('P2S gateway configuration could not be collected completely; routing remains unknown.')
+            Write-Warning 'P2S gateway configuration capture failed; routing remains unknown.'
+        }
+    }
     $priorLimitations = $limitations.Count
     $bgpConnections = @(Read-HubCollection "$($hub.id)/bgpConnections" 'Hub BGP connections' $limitations)
-    $branchScopeKnown = $priorLimitations -eq $limitations.Count -and $gateways.Count -eq 0 -and $bgpConnections.Count -eq 0
+    $branchScopeKnown = $priorLimitations -eq $limitations.Count -and
+        @($gateways | Where-Object { $_ -ne 'P2S' -or $null -eq $p2s -or $p2s.status -ne 'captured' }).Count -eq 0 -and $bgpConnections.Count -eq 0
     $capturedHubs.Add(@{
         id = $hub.id; name = $hub.name; location = $hub.location
         virtualWanId = $hub.properties.virtualWan.id; addressPrefix = $hub.properties.addressPrefix
         hubRoutingPreference = $hub.properties.hubRoutingPreference
         routingPolicies = $policies; gatewayTypes = $gateways
+        p2sGateway = $p2s
+        expressRouteGateway = $erGateway
         routeTablesStatus = $(if ($tablesKnown) { 'captured' } else { 'unknown' })
         routeTables = $projectedTables
         branchRoutingStatus = $(if ($branchScopeKnown) { 'captured' } else { 'unknown' })

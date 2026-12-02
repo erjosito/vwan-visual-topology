@@ -1,18 +1,30 @@
 import type { ObjectSelection, Topology } from './model'
 import { isEmbeddedSpokeNvaSite, spokeNvaConnectionForSite, spokeNvaConnectionForSpoke } from './topology-graph'
+import { materializeWans } from './wan-mutations'
 
 export function deleteTopologyObject(topology: Topology, selection: ObjectSelection): Topology {
   const next = structuredClone(topology)
   const { kind, id } = selection
   const existingNvaConn = kind === 'site' ? spokeNvaConnectionForSite(next, id) : undefined
 
-  if (kind === 'hub') {
+  if (kind === 'wan') {
+    materializeWans(next)
+    if (next.hubs.some(hub => hub.wanId === id)) throw new Error('Move all hubs to another VWAN before deleting this VWAN.')
+    next.wans = next.wans?.filter(wan => wan.id !== id)
+    for (const positions of Object.values(next.layout?.positions ?? {})) delete positions?.[id]
+    return next
+  } else if (kind === 'hub') {
+    const gateways = new Set(next.p2sGateways?.filter(gateway => gateway.hubId === id).map(gateway => gateway.id))
+    if (next.p2sClients) next.p2sClients = next.p2sClients.filter(client => !gateways.has(client.gatewayId))
+    if (next.p2sGateways) next.p2sGateways = next.p2sGateways.filter(gateway => gateway.hubId !== id)
     if (next.interWanVpns) next.interWanVpns = next.interWanVpns.filter((vpn) => vpn.aHubId !== id && vpn.bHubId !== id)
     next.hubs = next.hubs.filter((h) => h.id !== id)
     next.spokes = next.spokes.filter((s) => s.hubId !== id)
     next.connections = next.connections.filter((c) => c.hubId !== id)
     next.erLinks = next.erLinks?.filter((link) => link.hubId !== id)
     next.routeMaps = next.routeMaps?.filter((m) => m.hubId !== id)
+  } else if (kind === 'p2sClient') {
+    next.p2sClients = next.p2sClients?.filter(client => client.id !== id)
   } else if (kind === 'site') {
     next.sites = next.sites.filter((s) => s.id !== id)
     next.connections = next.connections.filter((c) => c.siteId !== id)

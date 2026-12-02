@@ -1,4 +1,5 @@
 import type { AzNetTopology } from './model'
+import { sameWan } from '../wan-scopes'
 import { azArsPolicyLinks } from './ars-route-maps'
 import { DEFAULT_HUB_TABLE, hubRouteTables, propagatesLocally, propagationLabels } from '../hub-routing'
 import type { HubRoutingConfiguration } from '../model'
@@ -10,6 +11,7 @@ import { validateVpnNat } from '../vpn-nat'
 import { validateSubnetPeeringScopes } from './subnet-peering'
 import { parseVnetBgpCommunities } from '../vnet-communities'
 import { parseWarningAcknowledgements } from '../warning-acknowledgements'
+import { connectedGroupErrors } from './connected-groups'
 
 export const AZNET_MAX_JSON_LENGTH = 4_000_000
 const MAX_ITEMS = 4096
@@ -35,6 +37,21 @@ const object = (required: Record<string, Shape>, optional: Record<string, Shape>
 const named = { id, name: text }
 const positioned = { label: (v: unknown, p: string) => { text(v, p); if ((v as string).length > 120) fail(p, 'label exceeds 120 characters') }, x: number, y: number }
 const strings = array(text), asns = array(asn)
+const provenance = object({ kind: choice('authored', 'capture'), source: text })
+const ip: Shape = (v, p) => { if (typeof v !== 'string' || ipv4(v) === undefined) fail(p, 'expected IPv4 address') }
+const prefix: Shape = (v, p) => { if (typeof v !== 'string' || !cidr(v)) fail(p, 'expected IPv4 prefix') }
+const vpnUnderlay = object({ kind: choice('express-route'), azureLinkId: id, siteLinkId: id, azureEndpoint: ip, onPremEndpoint: ip })
+const vpnTunnel = object({
+  id, gatewayInstanceId: id, enabled: bool, ipsec: choice('available', 'unavailable', 'unknown'),
+  transport: (value, path) => {
+    object({ kind: choice('internet', 'express-route') })(value, path)
+    if ((value as { kind: string }).kind === 'express-route') vpnUnderlay(value, path)
+    else object({ kind: choice('internet'), azureEndpoint: ip, onPremEndpoint: ip, availability: choice('available', 'unavailable', 'unknown') })(value, path)
+  },
+}, {
+  bgp: object({ cpeLocalAddress: ip, cpePeerAddress: ip, cpeRemoteAsn: asn, cpeInitiates: bool, routingContextId: id }),
+  observations: array(object({ id, source: text, timestamp: text, azureAddress: ip, cpeAddress: ip, initiator: choice('azure', 'cpe') }, { state: text })),
+})
 const hubRouting = object({
   status: choice('configured', 'captured', 'unknown'),
   associatedTableId: (v, p) => { if (v !== null) id(v, p) },
@@ -62,12 +79,18 @@ const schema = object({
       routeTableId: id, defaultOutboundAccess: bool, delegations: strings,
       internetEgressStatus: choice('unknown'),
       privateEndpointNetworkPolicies: choice('Disabled', 'Enabled', 'RouteTableEnabled', 'NetworkSecurityGroupEnabled'),
+      privateLinkServiceNetworkPolicies: choice('Disabled', 'Enabled'),
       privateEndpoints: array(object({ ...named, ipAddress: text, serviceName: text })),
     })),
     gateways: array(object({ ...named, kind: choice('ExpressRoute', 'Vpn'), asn, bgpEnabled: bool, enabled: bool }, {
       activeActive: bool, vpnType: choice('RouteBased', 'PolicyBased'), sku: text,
+      allowRemoteVnetTraffic: bool, allowVirtualWanTraffic: bool, erRouteLearningStatus: choice('captured', 'unknown'),
       publicIpSku: choice('Basic', 'Standard'), enablePrivateIpAddress: bool, privateIpAddresses: strings,
       vpnGatewayGeneration: choice('Generation1', 'Generation2'),
+      vpnInstances: array(object({
+        id, ipConfigurationId: text, enabled: bool, defaultBgpIpAddresses: array(ip), customBgpIpAddresses: array(ip), provenance,
+      }, { privateIpAddress: ip, publicIpAddress: ip })),
+      capturedVpnConfiguration: object({ source: text, bgpSettings: object({}) }),
     })),
     appliances: array(object({
       ...named, kind: choice('azure-firewall', 'nva-vm', 'vnra'), subnetId: id, privateIp: text, enableIpForwarding: bool,
@@ -106,21 +129,38 @@ const schema = object({
   }, { region: text, disablePeeringRoutePropagation: bool })),
   vwanHubs: array(object({
     ...named, preference: choice('ExpressRoute', 'VPN', 'ASPath'), routingIntent: object({ private: bool, internet: bool }, { privatePrefixes: strings }),
-  }, { ...positioned, region: text, prefix: text, firewall: object({ id: (v, p) => {
+  }, { ...positioned, wanId: id, region: text, prefix: text,
+    allowNonVirtualWanTraffic: bool, erRouteLearningStatus: choice('captured', 'unknown'),
+    erVnetRouteTagging: choice('legacy', 'upgraded', 'unknown'), firewall: object({ id: (v, p) => {
     text(v, p)
     if (!(v as string).trim() || (v as string).length > 2048) fail(p, 'expected a nonempty local Firewall ID of at most 2048 characters')
   }, name: text }), routeTables: hubTables, routeTablesStatus: choice('captured', 'unknown'), routeMapAssignments: array(assignment) })),
   erLocations: array(object(named, { ...positioned, globalReachEnabled: bool, sku: choice('Local', 'Standard', 'Premium'), peeringLocation: text })),
   erLinks: array(object({ ...named, locationId: id, targetKind: choice('vnet-gateway', 'vwan-hub', 'site'), targetId: id, enabled: bool }, { advertisedPrefixes: strings, weight: number, prepend: asns, hubRouting, learnSiteRoutes: bool, propagateDefaultRoute: bool })),
-  sites: array(object({ ...named, asn, prefixes: strings }, { ...positioned, routeMapAssignments: array(assignment) })),
+  sites: array(object({ ...named, asn, prefixes: strings }, {
+    ...positioned, routeMapAssignments: array(assignment),
+    vpnRouting: object({ contextId: id, localAddresses: array(ip), peerRoutes: array(object({
+      id, prefix, enabled: bool, nextHop: (value, path) => {
+        object({ kind: choice('tunnel', 'er-link', 'drop') })(value, path)
+        const kind = (value as { kind: string }).kind
+        if (kind === 'tunnel') object({ connectionId: id, tunnelId: id })(value, path)
+        if (kind === 'er-link') object({ linkId: id })(value, path)
+      },
+    }, { sourceAddress: ip })) }),
+  })),
   vpnConnections: array(object({
     ...named, siteId: id, targetKind: choice('vnet-gateway', 'vwan-hub', 'appliance'), targetId: id, bgpEnabled: bool, enabled: bool,
   }, { advertisedPrefixes: strings, useLocalAzureIpAddress: bool,
-    underlay: object({ kind: choice('express-route'), azureLinkId: id, siteLinkId: id, azureEndpoint: text, onPremEndpoint: text }),
+    underlay: vpnUnderlay, tunnels: array(vpnTunnel), staticAzurePrefixes: array(prefix),
+    bgpPeer: object({ address: ip, asn, provenance }),
+    gatewayCustomBgpIpAddresses: array(object({ ipConfigurationId: text, customBgpIpAddress: ip })),
+    capturedConfiguration: object({ source: text, localNetworkGateway: object({}), connection: object({}) }),
     staticPrefixes: strings, inboundPrepend: asns, outboundPrepend: asns, hubRouting, transport: choice('VPN', 'SDWAN'), learnSiteRoutes: bool, propagateDefaultRoute: bool })),
   siteLinks: array(object({ ...named, siteAId: id, siteBId: id, enabled: bool })),
 }, {
   subtitle: text, routeMaps: maps, allowBranchToBranchTraffic: bool,
+  wans: array(object(named, { allowBranchToBranchTraffic: bool })),
+  connectedGroups: array(object({ ...named, memberVnetIds: array(id) }, { scope: choice('regional', 'global') })),
   warningAcknowledgements: (value) => { parseWarningAcknowledgements(value) },
   erGlobalReachLinks: array(object({ ...named, locationAId: id, locationBId: id, enabled: bool })),
   layout: object({ mode: choice('layered', 'constellation'), positions: (v, p) => {
@@ -199,10 +239,17 @@ export function parseAzNetTopology(input: unknown): AzNetTopology {
   }
   const allAppliances = topology.vnets.flatMap((vnet) => vnet.appliances)
   const gateways = topology.vnets.flatMap((vnet) => vnet.gateways)
-  unique([...topology.vnets, ...topology.vwanHubs, ...topology.erLocations, ...topology.sites, ...topology.udrTables,
+  unique([...(topology.connectedGroups ?? []), ...(topology.wans ?? []), ...topology.vnets, ...topology.vwanHubs, ...topology.erLocations, ...topology.sites, ...topology.udrTables,
     ...topology.vnetPeerings, ...topology.erLinks, ...(topology.erGlobalReachLinks ?? []), ...topology.vpnConnections, ...topology.siteLinks,
     ...topology.vwanHubs.flatMap((hub) => hub.firewall ? [hub.firewall] : [])])
   for (const hub of topology.vwanHubs) unique(hub.routeTables ?? [], new Set())
+  if ((topology.wans?.length ?? 0) > 2) fail('wans', 'A maximum of two Virtual WANs is supported.')
+  for (const hub of topology.vwanHubs) {
+    if (topology.wans !== undefined) {
+      if (!hub.wanId) fail(hub.id, 'Every hub must reference a Virtual WAN when wans is present.')
+      ref(hub.wanId, topology.wans, 'Virtual WAN ownership')
+    } else if (hub.wanId !== undefined) fail(hub.id, 'Scoped hubs require an explicit wans collection.')
+  }
   const policies = (owner: { routeMaps?: AzNetTopology['routeMaps']; routeMapAssignments?: { connectionId: string; inboundMapId?: string; outboundMapId?: string }[] }, links: { id: string }[]) => {
     unique(owner.routeMaps ?? [])
     for (const map of owner.routeMaps ?? []) {
@@ -242,12 +289,25 @@ export function parseAzNetTopology(input: unknown): AzNetTopology {
     }
   }
   for (const vnet of topology.vnets) {
+    for (const gateway of vnet.gateways) {
+      unique(gateway.vpnInstances ?? [], new Set())
+      const instances = gateway.vpnInstances ?? []
+      if (instances.length > 2 || new Set(instances.map((instance) => instance.ipConfigurationId.toLowerCase())).size !== instances.length) {
+        fail(gateway.id, 'VPN instances require at most two unique IP-configuration mappings')
+      }
+      if (instances.length && gateway.kind !== 'Vpn') fail(gateway.id, 'VPN instances require a VPN gateway')
+    }
     for (const app of vnet.appliances) {
       if (app.vwanBgpEnabled && (app.kind === 'azure-firewall' || !isVwanNvaAsn(app.asn ?? 65501))) {
         fail(app.id, 'Spoke NVA peering requires an NVA with a non-reserved public or private 2-byte ASN.')
       }
     }
     unique([...vnet.subnets, ...vnet.gateways, ...vnet.appliances, ...(vnet.routeServer ? [vnet.routeServer] : [])])
+    for (const gateway of vnet.gateways) {
+      if (gateway.kind !== 'ExpressRoute' && (gateway.allowRemoteVnetTraffic !== undefined || gateway.allowVirtualWanTraffic !== undefined || gateway.erRouteLearningStatus !== undefined)) {
+        fail(gateway.id, 'ExpressRoute route-learning controls cannot be assigned to a VPN gateway')
+      }
+    }
     for (const subnet of vnet.subnets) {
       ref(subnet.routeTableId, topology.udrTables, 'Subnet route table')
       unique(subnet.privateEndpoints ?? [])
@@ -281,6 +341,7 @@ export function parseAzNetTopology(input: unknown): AzNetTopology {
   const peeringErrors = validateSubnetPeeringScopes(topology)
   if (peeringErrors.length) fail('Subnet peering', peeringErrors.join(' '))
   for (const l of topology.erLinks) {
+    if (l.weight !== undefined && (!Number.isInteger(l.weight) || l.weight < 0 || l.weight > 32000)) fail(l.id, 'ER routing weight must be an integer from 0 to 32000')
     if (l.advertisedPrefixes?.some((prefix) => !cidr(prefix))) fail(l.id, 'Invalid advertised IPv4 prefix')
     if (l.advertisedPrefixes && l.targetKind !== 'site') fail(l.id, 'ER advertised-prefix selection requires a site link')
     ref(l.locationId, topology.erLocations, 'ER location')
@@ -289,6 +350,24 @@ export function parseAzNetTopology(input: unknown): AzNetTopology {
     if (l.targetKind === 'vwan-hub') routingRefs(l.targetId, l.hubRouting)
   }
   for (const l of topology.vpnConnections) {
+    if (l.staticAzurePrefixes !== undefined && l.tunnels === undefined) fail(l.id, 'CPE static Azure prefixes require explicit instance-bound tunnels')
+    if (l.tunnels !== undefined) {
+      if (l.targetKind !== 'vnet-gateway' || gateways.find((gateway) => gateway.id === l.targetId)?.kind !== 'Vpn' || l.transport === 'SDWAN' || l.nat) {
+        fail(l.id, 'Instance-bound tunnels require a classic VPN gateway without NAT or SDWAN')
+      }
+      if (l.underlay) fail(l.id, 'Declare per-tunnel transport, not a simultaneous connection-level underlay')
+      if (l.tunnels.length > 64) fail(l.id, 'At most 64 configured VPN tunnels per connection')
+      unique(l.tunnels, new Set())
+      for (const tunnel of l.tunnels) {
+        unique(tunnel.observations ?? [], new Set())
+        if (tunnel.transport.kind === 'express-route') {
+          ref(tunnel.transport.azureLinkId, topology.erLinks, 'VPN tunnel underlay Azure link')
+          ref(tunnel.transport.siteLinkId, topology.erLinks, 'VPN tunnel underlay site link')
+        }
+      }
+    }
+    const custom = l.gatewayCustomBgpIpAddresses ?? []
+    if (new Set(custom.map((entry) => entry.ipConfigurationId.toLowerCase())).size !== custom.length) fail(l.id, 'Duplicate connection custom BGP IP-configuration mapping')
     if (l.advertisedPrefixes?.some((prefix) => !cidr(prefix))) fail(l.id, 'Invalid advertised IPv4 prefix')
     if (l.underlay) {
       ref(l.underlay.azureLinkId, topology.erLinks, 'VPN underlay Azure link')
@@ -301,6 +380,19 @@ export function parseAzNetTopology(input: unknown): AzNetTopology {
     if (l.targetKind === 'vwan-hub') routingRefs(l.targetId, l.hubRouting)
     if (l.transport === 'SDWAN' && (l.targetKind !== 'vwan-hub' || !l.bgpEnabled)) fail(l.id, 'SDWAN requires a BGP-enabled virtual hub connection')
   }
+  for (const site of topology.sites) {
+    unique(site.vpnRouting?.peerRoutes ?? [], new Set())
+    for (const route of site.vpnRouting?.peerRoutes ?? []) {
+      const hop = route.nextHop
+      if (hop.kind === 'tunnel') {
+        const connection = topology.vpnConnections.find((connection) => connection.id === hop.connectionId && connection.siteId === site.id)
+        if (!connection?.tunnels?.some((tunnel) => tunnel.id === hop.tunnelId)) fail(route.id, 'Peer route requires a configured tunnel on the same CPE')
+      }
+      if (hop.kind === 'er-link' && !topology.erLinks.some((link) => link.id === hop.linkId && link.targetKind === 'site' && link.targetId === site.id)) {
+        fail(route.id, 'Peer route requires an ER link on the same CPE')
+      }
+    }
+  }
   for (const hub of topology.vwanHubs) {
     const branches = [...topology.erLinks, ...topology.vpnConnections].filter((link) =>
       link.targetKind === 'vwan-hub' && link.targetId === hub.id)
@@ -310,7 +402,7 @@ export function parseAzNetTopology(input: unknown): AzNetTopology {
     }
     const signatures = branches.filter((branch) => branch.hubRouting?.status !== 'unknown').map((branch) => {
       const config = branch.hubRouting ?? { status: 'configured', associatedTableId: DEFAULT_HUB_TABLE, propagatedTableIds: [DEFAULT_HUB_TABLE], labels: ['default'] }
-      return JSON.stringify(topology.vwanHubs.flatMap((destination) => hubRouteTables(destination)
+      return JSON.stringify(topology.vwanHubs.filter((destination) => sameWan(hub, destination)).flatMap((destination) => hubRouteTables(destination)
         .filter((table) => destination.id === hub.id ? propagatesLocally(config, table)
           : table.id !== 'noneRouteTable' && propagationLabels(config).some((label) => table.labels.includes(label)))
         .map((table) => [destination.id, table.id])))
@@ -320,6 +412,8 @@ export function parseAzNetTopology(input: unknown): AzNetTopology {
   for (const l of topology.siteLinks) { ref(l.siteAId, topology.sites, 'Site link A'); ref(l.siteBId, topology.sites, 'Site link B') }
   for (const l of topology.erGlobalReachLinks ?? []) { ref(l.locationAId, topology.erLocations, 'Global Reach A'); ref(l.locationBId, topology.erLocations, 'Global Reach B') }
   validateInventory(topology)
+  const groupErrors = connectedGroupErrors(topology)
+  if (groupErrors.length) fail('Connected groups', groupErrors.join(' '))
   validateApplicationInventory(topology)
   return topology
 }

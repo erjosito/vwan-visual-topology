@@ -247,7 +247,7 @@ export function validateDiagnosticsProfile(input: unknown): DiagnosticsProfile {
       firewallPolicy = { hubId: text(policy.hubId), forward: policy.forward as HubFirewallPolicy['forward'], reverse: policy.reverse as HubFirewallPolicy['reverse'] }
     }
     return {
-      id: id(entry.id), source: node(entry.source, ['hub', 'site', 'spoke']), target: node(entry.target, ['hub', 'site', 'spoke']),
+      id: id(entry.id), source: node(entry.source, ['hub', 'site', 'spoke', 'p2sClient']), target: node(entry.target, ['hub', 'site', 'spoke', 'p2sClient']),
       sourcePrefix: range(entry.sourcePrefix), destinationPrefix: range(entry.destinationPrefix), expectation: entry.expectation,
       ...(entry.requiredFirewallHubId === undefined ? {} : { requiredFirewallHubId: text(entry.requiredFirewallHubId) }),
       ...(firewallPolicy ? { firewallPolicy } : {}),
@@ -380,6 +380,10 @@ function scenario(topology: Topology): Scenario {
     for (const route of items) { prefix(route.prefix); if (route.forwardingRoutes) routes(route.forwardingRoutes) }
   }
   for (const node of [...topology.spokes, ...topology.sites]) node.prefixes.forEach(prefix)
+  for (const client of topology.p2sClients ?? []) {
+    prefix(`${client.address}/32`)
+    client.routes.prefixes.forEach(prefix)
+  }
   for (const site of topology.sites) site.vpnStaticRoutes?.forEach((route) => prefix(route.prefix))
   for (const map of topology.routeMaps ?? []) for (const rule of map.rules) [...rule.prefixes, ...rule.summaryPrefixes].forEach(prefix)
   for (const connection of topology.connections) for (const rule of [...connection.inbound, ...connection.outbound]) rule.prefixes.forEach(prefix)
@@ -400,6 +404,7 @@ function scenario(topology: Topology): Scenario {
   const ownerRanges = [
     ...topology.spokes.flatMap((node) => node.prefixes.map((p) => ({ node: { kind: 'spoke' as const, id: node.id }, ...addressRange(p) }))),
     ...topology.sites.flatMap((node) => node.prefixes.map((p) => ({ node: { kind: 'site' as const, id: node.id }, ...addressRange(p) }))),
+    ...(topology.p2sClients ?? []).map(node => ({ node: { kind: 'p2sClient' as const, id: node.id }, ...addressRange(`${node.address}/32`) })),
   ]
   return { topology, simulation, learned, boundaries: [...boundaries].sort((a, b) => a - b), limitations, hasOwnAs, ownerRanges, cache: new Map(), limitsCache: new Map(), ownersCache: new Map(), decisionRanges: new WeakMap() }
 }

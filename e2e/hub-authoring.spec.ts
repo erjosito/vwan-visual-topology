@@ -11,6 +11,39 @@ import { vpnNatFixture } from '../tests/fixtures/vpn-nat'
 import { ALL_KNOWN_AZURE_REGIONS } from '../src/er-locations-catalog'
 import { projectAzFailures, projectVwanFailures } from '../src/failures'
 import { openWorkspaceActions } from './document-action-helpers'
+import '../src/ErRouteLearningSettings'
+
+for (const mode of ['vwan', 'full'] as const) for (const language of ['en', 'ja'] as const) {
+  test(`${mode} ${language}: retains gateway-scoped ER controls and source tagging without changing attachments`, async ({ page }) => {
+    await loadLanguage(language)
+    const text = (value: string) => translate(language, value)
+    const topology = mode === 'vwan' ? hubFirewallTopology() : azHubFirewallTopology()
+    await page.addInitScript(({ topology, mode, language }) => {
+      localStorage.setItem('vwan-visual-topology:language:v1', language)
+      const key = mode === 'vwan' ? 'vwan-visual-topology:v1' : 'aznet-visual-topology:v1'
+      if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(mode === 'vwan' ? topology : { sampleId: '', topology }))
+    }, { topology, mode, language })
+    await page.setViewportSize({ width: language === 'ja' ? 390 : 1440, height: 1000 })
+    await page.goto(`/?mode=${mode}`)
+    let editor = await openRegionEditor(page, mode, text)
+    const control = () => editor.getByRole('checkbox', { name: new RegExp(`^${text('Allow traffic from non Virtual WAN networks')}`) })
+    await expect(control()).toBeChecked()
+    await control().uncheck()
+    await editor.getByRole('combobox', { name: text('VWAN ExpressRoute route tagging'), exact: true }).selectOption('upgraded')
+    if (mode === 'vwan') await editor.getByRole('button', { name: text('Save changes'), exact: true }).click()
+    await expect.poll(async () => {
+      const value = await saved(page, mode)
+      return (mode === 'vwan' ? value.hubs : value.vwanHubs)[0].allowNonVirtualWanTraffic
+    }).toBe(false)
+    await page.reload()
+    editor = await openRegionEditor(page, mode, text)
+    await expect(control()).not.toBeChecked()
+    await expect(editor.getByRole('combobox', { name: text('VWAN ExpressRoute route tagging'), exact: true })).toHaveValue('upgraded')
+    const value = await saved(page, mode)
+    expect(mode === 'vwan' ? value.connections : value.erLinks).toEqual(mode === 'vwan'
+      ? ('connections' in topology ? topology.connections : []) : ('erLinks' in topology ? topology.erLinks : []))
+  })
+}
 
 async function openRegionEditor(page: Page, mode: string, text: (value: string) => string) {
   const node = mode === 'vwan' ? page.locator('[data-node-id="hub-local"]') : page.getByTestId('aznet-vwanhub-hub-local')
@@ -18,6 +51,53 @@ async function openRegionEditor(page: Page, mode: string, text: (value: string) 
   await page.keyboard.press('Shift+F10')
   await page.getByRole('menuitem', { name: mode === 'vwan' ? text('Edit configuration') : 'Configure Hub & Labels', exact: true }).click()
   return mode === 'vwan' ? page.locator('.object-editor') : page.getByTestId('aznet-vwanhub-config-hub-local')
+}
+
+for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
+  test(`${mode}: Metro ER locations can be selected, reopened and applied from the catalog`, async ({ page }) => {
+    const native = hubFirewallTopology()
+    native.erLocations = [{ id: 'er-metro', name: 'Metro circuit' }]
+    const mixed = azHubFirewallTopology()
+    mixed.erLocations = [{ id: 'er-metro', name: 'Metro circuit', globalReachEnabled: false }]
+    await page.addInitScript(({ mode, native, mixed }) => {
+      localStorage.setItem('aznet-ui-preview:v1', 'true')
+      const key = mode === 'vwan' ? 'vwan-visual-topology:v1' : 'aznet-visual-topology:v1'
+      if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(mode === 'vwan' ? native : { sampleId: '', topology: mixed }))
+    }, { mode, native, mixed })
+    await page.goto(`/?mode=${mode}`)
+    const openEditor = async () => {
+      const node = mode === 'vwan' ? page.locator('[data-node-id="er-metro"]') : page.getByTestId('aznet-erloc-er-metro')
+      await node.focus()
+      await node.press('Shift+F10')
+      await page.getByRole('menuitem', { name: mode === 'vwan' ? 'Edit configuration' : 'Configure ER Location & Labels', exact: true }).click()
+      const editor = mode === 'vwan' ? page.locator('.object-editor') : page.getByTestId('aznet-erloc-config-er-metro')
+      if (mode !== 'vwan') {
+        await editor.locator('xpath=ancestor::details[1]').locator(':scope > summary').click()
+      }
+      return editor
+    }
+    let editor = await openEditor()
+    const location = () => mode === 'vwan' ? editor.locator('select[name="peeringLocation"]') : editor.getByTestId('aznet-erloc-peering-location-er-metro')
+    const choices = await location().locator('option').evaluateAll(options => options.map(option => option.value).filter(Boolean))
+    expect(choices).toEqual([...choices].sort((a, b) => a.localeCompare(b, 'en')))
+    await location().selectOption('London Metro')
+    if (mode === 'vwan') await editor.getByRole('button', { name: 'Save changes', exact: true }).click()
+    await expect.poll(async () => (await saved(page, mode)).erLocations[0].peeringLocation).toBe('London Metro')
+    await page.reload()
+    editor = await openEditor()
+    await expect(location()).toHaveValue('London Metro')
+    await editor.getByRole('button', { name: /Show ER Location Info/ }).click()
+    const catalog = page.getByTestId('er-location-info-modal')
+    await expect(catalog.getByTestId('er-location-detail-name')).toHaveText('London Metro')
+    const catalogNames = await catalog.locator('[data-testid^="er-catalog-item-"] > div:first-child > span:first-child').allTextContents()
+    expect(catalogNames).toEqual([...catalogNames].sort((a, b) => a.localeCompare(b, 'en')))
+    await catalog.getByTestId('er-catalog-search').fill('Metro')
+    await expect(catalog.locator('[data-testid^="er-catalog-item-"]').filter({ has: page.getByText('Metro', { exact: true }) })).toHaveCount(39)
+    await catalog.getByTestId('er-catalog-item-hong-kong-metro').click()
+    await expect(catalog.getByTestId('er-location-detail-name')).toHaveText('Hong Kong Metro')
+    await catalog.getByTestId('er-catalog-apply-location-btn').click()
+    await expect.poll(async () => (await saved(page, mode)).erLocations[0].peeringLocation).toBe('Hong Kong Metro')
+  })
 }
 
 for (const mode of ['vwan', 'full'] as const) for (const language of ['en', 'ja'] as const) {
@@ -134,6 +214,8 @@ test('full: creating a hub immediately offers its labeled region dropdown', asyn
   const editor = page.getByTestId('aznet-vwanhub-config-vhub-custom-1')
   const region = editor.getByRole('combobox', { name: 'Azure Region', exact: true })
   await expect(region).toHaveValue('West Europe')
+  await expect(editor.getByRole('checkbox', { name: /^Allow traffic from non Virtual WAN networks/ })).not.toBeChecked()
+  await expect(editor.getByRole('combobox', { name: 'VWAN ExpressRoute route tagging', exact: true })).toHaveValue('unknown')
   await region.selectOption('Japan East')
   await expect.poll(async () => (await saved(page, 'full')).vwanHubs[0].region).toBe('Japan East')
   await page.reload()
@@ -306,6 +388,8 @@ for (const mode of ['vwan', 'full'] as const) for (const language of ['en', 'ja'
         await page.getByRole('menuitem', { name: enabled ? 'Enable Private Traffic Routing Intent' : 'Disable Private Traffic Routing Intent', exact: true }).click()
       } else {
         await page.getByRole('menuitem', { name: text('Edit configuration'), exact: true }).click()
+        const intent = page.getByRole('dialog').getByLabel(text('Private traffic routing intent'), { exact: true }).locator('xpath=ancestor::details[1]')
+        if (await intent.getAttribute('open') === null) await intent.locator(':scope > summary').click()
         await page.getByRole('dialog').getByLabel(text('Private traffic routing intent'), { exact: true }).setChecked(enabled)
         await page.getByRole('button', { name: text('Save changes'), exact: true }).click()
       }

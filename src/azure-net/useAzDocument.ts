@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useState } from 'react'
 import { useWorkspaceSession, useWorkspaceStorage } from '../workspace-context'
-import { resolveSampleIdAlias } from '../sample-catalog'
+import { resolveSampleIdAlias } from '../sample-aliases'
 import { validateVpnNat } from '../vpn-nat'
 import { pruneDeletedInventory, validateInventory } from '../inventory'
 import { validateApplicationInventory } from '../application-inventory'
@@ -106,6 +106,10 @@ export function useAzDocument(onError: (message: string) => void, onChange: (nex
         validateInventory(draft)
         validateApplicationInventory(draft)
         validateVpnNat(draft)
+        if (JSON.stringify(draft.wans) !== JSON.stringify(topology.wans)
+          || draft.vwanHubs.some((hub) => hub.wanId !== topology.vwanHubs.find((previous) => previous.id === hub.id)?.wanId)) {
+          parseAzNetTopology(draft)
+        }
         return draft
       })
     } catch (error) {

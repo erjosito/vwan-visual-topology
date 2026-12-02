@@ -10,7 +10,7 @@ import {
 import { generateAzNetBicep } from './bicep-export'
 import { applyAzArsRouteMap, azArsPeers, validateAzArsRouteMaps } from './ars-route-maps'
 import type { RouteMapAdvertisement } from '../bgp'
-import { analyzeAzNetConnectivity, createAzNetConnectivityAnalysis, azFindingFlows, azFindingImpact, groupAzNetFindings, runAzNetDiagnostics } from './diagnostics'
+import { analyzeAzNetConnectivity, createAzNetConnectivityAnalysis, azFindingFlows, azFindingImpact, groupAzNetFindings, runAzNetDiagnostics, runAzNetStaticDiagnostics } from './diagnostics'
 import { getAzNetEndpoints } from './endpoints'
 import {
   lookupSubnetEffectiveRoute,
@@ -29,13 +29,288 @@ import {
   evaluateErSkuRegionalCompatibility,
   findErPeeringLocationEntry,
 } from '../er-locations-catalog'
-import { pruneAzSiteRouteMaps } from './route-maps'
+import { applyAzSiteRouteMap, pruneAzSiteRouteMaps } from './route-maps'
 import { pruneAzArsRouteMaps } from './ars-route-maps'
 import type { RouteMapRule } from '../model'
 import { AZNET_MAX_JSON_LENGTH, parseAzNetJson, parseAzNetTopology } from './admission'
 import { AZNET_STORAGE_KEY, loadAzWorkspace } from './workspace'
 import { azDisplayResult, azRoutingInput } from './routing-input'
 import { analyzeAzResilience } from '../failure-analysis'
+import { dualExpressRouteTopology } from '../../tests/fixtures/dual-expressroute'
+
+describe('dual ExpressRoute private peering', () => {
+  const source = { kind: 'subnet', vnetId: 'azure', subnetId: 'workload' } as const
+  const prefix = '172.31.100.0/24'
+  const routes = (result: ReturnType<typeof simulateAzNet>) => result.gatewayRibs.gateway.filter((route) => route.prefix === prefix)
+  const assertCircuit = (topology: AzNetTopology, circuit: string) => {
+    const result = simulateAzNet(topology)
+    expect(routes(result).filter((route) => route.preferred).map((route) => route.connectionId)).toEqual([`azure-${circuit}`])
+    expect(lookupSubnetEffectiveRoute(result.subnetTables.workload, '172.31.100.1')?.connectionId).toBe(`azure-${circuit}`)
+    const flow = traceAzNetFlow(topology, result, source, '172.31.100.1')
+    expect(flow.status).toBe('delivered')
+    expect(flow.traversedEdgeIds).toEqual(expect.arrayContaining([`azure-${circuit}`, `site-${circuit}`]))
+    expect(flow.traversedEdgeIds).not.toContain(`azure-${circuit === 'a' ? 'b' : 'a'}`)
+    return result
+  }
+
+  it('retains equal-cost circuit identities through subnet evidence, tracing and save/import', () => {
+    const topology = parseAzNetJson(JSON.stringify(dualExpressRouteTopology()))
+    expect(validateAzNetTopology(topology)).toEqual([])
+    const result = simulateAzNet(topology)
+    expect(routes(result)).toHaveLength(2)
+    expect(new Set(routes(result).map((route) => route.id)).size).toBe(2)
+    expect(routes(result).every((route) => route.preferred && route.nextHopId === 'site')).toBe(true)
+    expect(routes(result).map((route) => route.connectionId)).toEqual(['azure-a', 'azure-b'])
+    expect(result.subnetTables.workload.routes.filter((route) => route.prefix === prefix && route.active)
+      .map((route) => route.connectionId)).toEqual(['azure-a', 'azure-b'])
+    const flow = traceAzNetFlow(topology, result, source, '172.31.100.1')
+    expect(flow.status).toBe('delivered')
+    expect(flow.traversedEdgeIds).toEqual(expect.arrayContaining(['azure-a', 'site-a']))
+    expect(flow.hops.some((hop) => hop.detail.includes('deterministic representative'))).toBe(true)
+  })
+
+  it.each([133937, 65010, 4200000010])('retains ASN %i prepends and applies Azure weight before path length', (asn) => {
+    const topology = dualExpressRouteTopology(asn)
+    topology.erLinks.find((link) => link.id === 'site-a')!.prepend = [asn, asn, asn]
+    let result = assertCircuit(topology, 'b')
+    expect(routes(result).find((route) => route.connectionId === 'azure-a')?.asPath).toEqual([12076, asn, asn, asn, asn])
+    expect(routes(result).find((route) => route.connectionId === 'azure-b')?.asPath).toEqual([12076, asn])
+    topology.erLinks.find((link) => link.id === 'azure-a')!.weight = 200
+    result = assertCircuit(parseAzNetJson(JSON.stringify(topology)), 'a')
+    expect(routes(result)).toHaveLength(2)
+    expect(result.siteRibs.site.filter((route) => route.prefix === '10.254.0.0/16' && route.preferred)
+      .map((route) => route.connectionId)).toEqual(['site-a', 'site-b'])
+    topology.routeMaps = [{
+      id: 'prefer-b', name: 'Site inbound preference', siteId: 'site',
+      rules: [{ id: 'prefer', prefixes: [], match: 'equals', action: 'permit', summaryPrefixes: [], prepend: [], nextStep: 'terminate', localPreference: 200 }],
+    }]
+    topology.sites[0].routeMapAssignments = [{ connectionId: 'site-b', inboundMapId: 'prefer-b' }]
+    result = assertCircuit(topology, 'a')
+    expect(result.siteRibs.site.filter((route) => route.prefix === '10.254.0.0/16' && route.preferred)
+      .map((route) => route.connectionId)).toEqual(['site-b'])
+    const reverse = traceAzNetFlow(topology, result, { kind: 'site', siteId: 'site' }, '10.254.1.4')
+    expect(reverse.status).toBe('delivered')
+    expect(reverse.traversedEdgeIds).toEqual(expect.arrayContaining(['site-b', 'azure-b']))
+  })
+
+  it.each(['azure', 'site', 'withdraw'])('falls back and restores after %s path removal', (kind) => {
+    const topology = dualExpressRouteTopology()
+    topology.erLinks.find((link) => link.id === 'azure-a')!.weight = 200
+    topology.erLinks.find((link) => link.id === 'site-b')!.prepend = [65010, 65010, 65010]
+    assertCircuit(topology, 'a')
+    const link = topology.erLinks.find((link) => link.id === (kind === 'azure' ? 'azure-a' : 'site-a'))!
+    if (kind === 'withdraw') link.advertisedPrefixes = []
+    else link.enabled = false
+    assertCircuit(topology, 'b')
+    delete link.advertisedPrefixes
+    link.enabled = true
+    assertCircuit(topology, 'a')
+  })
+
+  it('retains a mixed public/private outbound policy path as well as the circuit prepend', () => {
+    const topology = dualExpressRouteTopology()
+    topology.erLinks.find((link) => link.id === 'site-a')!.prepend = [65020]
+    topology.routeMaps = [{
+      id: 'outbound', name: 'Customer outbound policy', siteId: 'site',
+      rules: [{ id: 'prepend', prefixes: [], match: 'equals', action: 'prepend', summaryPrefixes: [], prepend: [64496], nextStep: 'terminate' }],
+    }]
+    topology.sites[0].routeMapAssignments = [{ connectionId: 'site-a', outboundMapId: 'outbound' }]
+    const result = assertCircuit(topology, 'b')
+    expect(routes(result).find((route) => route.connectionId === 'azure-a')?.asPath).toEqual([12076, 65020, 64496, 65010])
+  })
+
+  it('uses the more-specific circuit despite aggregate weight (model regression, not live LPM qualification)', () => {
+    const topology = dualExpressRouteTopology()
+    topology.sites[0].prefixes.push('172.31.100.128/25')
+    topology.erLinks.find((link) => link.id === 'azure-a')!.weight = 200
+    topology.erLinks.find((link) => link.id === 'site-a')!.advertisedPrefixes = [prefix]
+    const result = assertCircuit(topology, 'a')
+    expect(lookupSubnetEffectiveRoute(result.subnetTables.workload, '172.31.100.129')).toMatchObject({
+      prefix: '172.31.100.128/25', connectionId: 'azure-b',
+    })
+    const flow = traceAzNetFlow(topology, result, source, '172.31.100.129')
+    expect(flow.status).toBe('delivered')
+    expect(flow.traversedEdgeIds).toEqual(expect.arrayContaining(['azure-b', 'site-b']))
+  })
+
+  it.each([-1, 0.5, 32001])('rejects invalid connection weight %s', (weight) => {
+    const topology = dualExpressRouteTopology()
+    topology.erLinks[0].weight = weight
+    expect(() => parseAzNetTopology(topology)).toThrow('ER routing weight must be an integer from 0 to 32000')
+  })
+})
+
+describe('classic cross-hub ExpressRoute forwarding', () => {
+  const source = { kind: 'subnet', vnetId: 'vnet-spoke-a', subnetId: 'sub-spoke-a-work' } as const
+  const destination = { kind: 'subnet', vnetId: 'vnet-spoke-b', subnetId: 'sub-spoke-b-work' } as const
+  function crossHubTopology(firewallPrefix?: 'exact' | 'summary'): AzNetTopology {
+    const topology = JSON.parse(readFileSync(resolve('samples', 'azure-net', 'uc9-expressroute-hairpin-two-vnets.json'), 'utf8')) as AzNetTopology
+    topology.name = 'Synthetic classic cross-hub ER forwarding regression'
+    topology.sites = []
+    topology.erLinks = topology.erLinks.filter((link) => link.targetKind !== 'site')
+    const flags = { allowVirtualNetworkAccess: true, allowForwardedTraffic: true, allowGatewayTransit: false, useRemoteGateways: false }
+    topology.vnetPeerings.push({
+      id: 'peer-hubs', name: 'Global hub peering', vnetAId: 'vnet-hub-a', vnetBId: 'vnet-hub-b',
+      enabled: true, aToB: { ...flags }, bToA: { ...flags },
+    })
+    for (const [side, local, remote] of [['a', 100, 201], ['b', 200, 101]] as const) {
+      const hub = topology.vnets.find((vnet) => vnet.id === `vnet-hub-${side}`)!
+      const spoke = topology.vnets.find((vnet) => vnet.id === `vnet-spoke-${side}`)!
+      hub.subnets.push({ id: `fw-sub-${side}`, name: 'AzureFirewallSubnet', prefix: `10.${local}.2.0/26` })
+      hub.appliances.push({
+        id: `fw-${side}`, name: `Firewall ${side}`, kind: 'azure-firewall', subnetId: `fw-sub-${side}`,
+        privateIp: `10.${local}.2.4`, enableIpForwarding: true, inspectsTraffic: true, advertisedPrefixes: [], staticRoutes: [],
+      })
+      spoke.subnets[0].routeTableId = `spoke-rt-${side}`
+      hub.subnets[0].routeTableId = `gateway-rt-${side}`
+      topology.udrTables.push({
+        id: `spoke-rt-${side}`, name: `Spoke ${side} outbound`, disableBgpRoutePropagation: true,
+        routes: [{ id: `spoke-udr-${side}`, name: 'Remote spoke via local firewall', prefix: `10.${remote}.0.0/16`,
+          nextHopType: 'VirtualAppliance', nextHopIp: `10.${local}.2.4`, enabled: true }],
+      }, {
+        id: `gateway-rt-${side}`, name: `Gateway ${side} inspection`, disableBgpRoutePropagation: false,
+        routes: [{ id: `gateway-udr-${side}`, name: 'Local spoke via local firewall', prefix: spoke.prefixes[0],
+          nextHopType: 'VirtualAppliance', nextHopIp: `10.${local}.2.4`, enabled: true }],
+      })
+      if (firewallPrefix) {
+        hub.subnets.find((subnet) => subnet.id === `fw-sub-${side}`)!.routeTableId = `fw-rt-${side}`
+        topology.udrTables.push({
+          id: `fw-rt-${side}`, name: `Firewall ${side} outbound`, disableBgpRoutePropagation: false,
+          routes: [{ id: `fw-udr-${side}`, name: 'Remote spoke via remote firewall',
+            prefix: firewallPrefix === 'exact' ? `10.${remote}.0.0/16` : '10.0.0.0/8',
+            nextHopType: 'VirtualAppliance', nextHopIp: side === 'a' ? '10.200.2.4' : '10.100.2.4', enabled: true }],
+        })
+      }
+    }
+    expect(validateAzNetTopology(topology)).toEqual([])
+    return topology
+  }
+  function trace(topology: AzNetTopology) {
+    const simulation = simulateAzNet(topology)
+    return { simulation, pair: traceAzNetPair(topology, simulation, source, '10.101.1.4', destination, '10.201.1.4') }
+  }
+
+  it.each([undefined, 'summary'] as const)('uses the MSEE in both directions with %s firewall UDRs', (prefix) => {
+    const { simulation, pair } = trace(crossHubTopology(prefix))
+    for (const [side, remote, flow, appliances] of [
+      ['a', '10.201.1.4', pair.forward, ['fw-a', 'fw-b']],
+      ['b', '10.101.1.4', pair.reverse, ['fw-b', 'fw-a']],
+    ] as const) {
+      expect(lookupSubnetEffectiveRoute(simulation.subnetTables[`fw-sub-${side}`], remote)).toMatchObject({
+        prefix: side === 'a' ? '10.201.0.0/16' : '10.101.0.0/16', nextHopType: 'VirtualNetworkGateway',
+      })
+      expect(flow.status).toBe('delivered')
+      expect(flow.traversedApplianceIds).toEqual(appliances)
+      expect(flow.hops.filter((hop) => hop.nodeKind === 'vnet-gateway').map((hop) => hop.nodeId))
+        .toEqual(side === 'a' ? ['ergw-hub-a', 'ergw-hub-b'] : ['ergw-hub-b', 'ergw-hub-a'])
+      expect(flow.hops.some((hop) => hop.nodeKind === 'er-location')).toBe(true)
+      expect(flow.traversedEdgeIds).not.toContain('peer-hubs')
+    }
+  })
+
+  it('uses the UDR-selected remote firewall, not the first appliance in its hub', () => {
+    const topology = crossHubTopology('exact')
+    for (const hub of topology.vnets.filter((vnet) => vnet.appliances.length)) {
+      hub.appliances.unshift({ ...hub.appliances[0], id: `unused-${hub.id}`, name: 'Unselected appliance',
+        kind: 'nva-vm', privateIp: hub.id === 'vnet-hub-a' ? '10.100.2.5' : '10.200.2.5' })
+    }
+    const { pair } = trace(topology)
+    for (const flow of [pair.forward, pair.reverse]) {
+      expect(flow.status).toBe('delivered')
+      expect(flow.traversedEdgeIds).toContain('peer-hubs')
+      expect(flow.hops.some((hop) => hop.nodeKind === 'er-location')).toBe(false)
+    }
+    expect(pair.forward.traversedApplianceIds).toEqual(['fw-a', 'fw-b'])
+    expect(pair.reverse.traversedApplianceIds).toEqual(['fw-b', 'fw-a'])
+  })
+
+  it('drops at an unresolved firewall-subnet next hop without falling back to ER', () => {
+    const topology = crossHubTopology('exact')
+    topology.udrTables.find((table) => table.id === 'fw-rt-a')!.routes[0].nextHopIp = '10.200.2.69'
+    const { simulation, pair } = trace(topology)
+    expect(pair.forward.status).toBe('dropped-no-route')
+    expect(pair.forward.summaryReason).toContain('10.200.2.69')
+    expect(pair.forward.hops.at(-1)).toMatchObject({
+      action: 'dropped', matchedRoute: { source: 'User', nextHopIp: '10.200.2.69' },
+    })
+    expect(pair.forward.traversedEdgeIds).not.toContain('peer-hubs')
+    expect(pair.forward.hops.some((hop) => hop.nodeKind === 'er-location')).toBe(false)
+    expect(pair.reverse.status).toBe('delivered')
+    expect(runAzNetStaticDiagnostics(topology, simulation)).toContainEqual(expect.objectContaining({
+      category: 'udr-next-hop-unresolved', severity: 'error', subnetId: 'fw-sub-a',
+      summary: expect.stringContaining('10.200.2.69'),
+    }))
+  })
+
+  it('warns about a bad spoke default even when more-specific BGP bypasses it and the firewall', () => {
+    const topology = crossHubTopology('exact')
+    const table = topology.udrTables.find((table) => table.id === 'spoke-rt-b')!
+    table.disableBgpRoutePropagation = false
+    table.routes[0].prefix = '0.0.0.0/0'
+    table.routes[0].nextHopIp = '10.200.2.69'
+    let result = trace(topology)
+    expect(result.pair.reverse.status).toBe('delivered')
+    expect(result.pair.reverse.traversedApplianceIds).not.toContain('fw-b')
+    expect(result.pair.reverse.hops.some((hop) => hop.nodeKind === 'er-location')).toBe(true)
+    expect(runAzNetStaticDiagnostics(topology, result.simulation)).toContainEqual(expect.objectContaining({
+      category: 'udr-next-hop-unresolved', subnetId: 'sub-spoke-b-work',
+    }))
+    table.disableBgpRoutePropagation = true
+    result = trace(topology)
+    expect(result.pair.reverse.status).toBe('dropped-no-route')
+    expect(result.pair.reverse.summaryReason).toContain('10.200.2.69')
+    expect(result.pair.reverse.traversedEdgeIds).toEqual([])
+    table.routes[0].enabled = false
+    expect(runAzNetStaticDiagnostics(topology, simulateAzNet(topology))
+      .some((finding) => finding.category === 'udr-next-hop-unresolved')).toBe(false)
+  })
+
+  it('groups a shared-table next-hop error while retaining each affected subnet', () => {
+    const topology = crossHubTopology('exact')
+    const spoke = topology.vnets.find((vnet) => vnet.id === 'vnet-spoke-a')!
+    spoke.subnets.push({ id: 'second-work', name: 'Second workload', prefix: '10.101.2.0/24', routeTableId: 'spoke-rt-a' })
+    const table = topology.udrTables.find((table) => table.id === 'spoke-rt-a')!
+    table.routes[0].nextHopIp = '10.100.2.69'
+    const findings = groupAzNetFindings(runAzNetStaticDiagnostics(topology, simulateAzNet(topology)))
+      .filter((finding) => finding.category === 'udr-next-hop-unresolved')
+    expect(findings).toHaveLength(1)
+    expect(findings[0].occurrences?.map((entry) => entry.subnetId)).toEqual(['sub-spoke-a-work', 'second-work'])
+    table.routes[0].nextHopIp = '10.100.2.4'
+    expect(runAzNetStaticDiagnostics(topology, simulateAzNet(topology))
+      .some((finding) => finding.category === 'udr-next-hop-unresolved')).toBe(false)
+  })
+
+  it('does not invent cross-hub transit when no remote-spoke route is learned', () => {
+    const topology = crossHubTopology()
+    topology.erLinks = []
+    const { pair } = trace(topology)
+    for (const flow of [pair.forward, pair.reverse]) {
+      expect(flow.status).toBe('dropped-no-route')
+      expect(flow.traversedEdgeIds).not.toContain('peer-hubs')
+      expect(flow.traversedApplianceIds).toHaveLength(1)
+    }
+  })
+
+  it('selects the return route independently when only one firewall has a peering UDR', () => {
+    const topology = crossHubTopology('exact')
+    topology.udrTables.find((table) => table.id === 'fw-rt-b')!.routes = []
+    const { pair } = trace(topology)
+    expect(pair.forward.status).toBe('delivered')
+    expect(pair.forward.traversedEdgeIds).toContain('peer-hubs')
+    expect(pair.forward.hops.some((hop) => hop.nodeKind === 'er-location')).toBe(false)
+    expect(pair.reverse.status).toBe('delivered')
+    expect(pair.reverse.traversedEdgeIds).not.toContain('peer-hubs')
+    expect(pair.reverse.hops.some((hop) => hop.nodeKind === 'er-location')).toBe(true)
+  })
+
+  it.each(['allowVirtualNetworkAccess', 'allowForwardedTraffic'] as const)('enforces %s on an explicitly routed hub crossing', (flag) => {
+    const topology = crossHubTopology('exact')
+    topology.vnetPeerings.find((peering) => peering.id === 'peer-hubs')!.bToA[flag] = false
+    const { pair } = trace(topology)
+    expect(pair.forward.status).not.toBe('delivered')
+    expect(pair.forward.traversedApplianceIds).toEqual(['fw-a'])
+  })
+})
 
 describe('AzNetSim VNet Engine & Diagnostics', () => {
   function transitTopology(transport: 'ExpressRoute' | 'Vpn' = 'ExpressRoute'): AzNetTopology {
@@ -72,6 +347,73 @@ describe('AzNetSim VNet Engine & Diagnostics', () => {
   }
 
   const expectedPair = { scope: 'pair', sourceKey: 'subnet:spoke:work', destinationKey: 'site:site:172.16.0.0/24' } as const
+
+  it('diagnoses imported multiple remote gateway peerings without choosing a provider', () => {
+    const topology = transitTopology()
+    topology.vnets.push({ ...structuredClone(topology.vnets[0]), id: 'second', name: 'Second hub',
+      prefixes: ['10.2.0.0/16'], subnets: [], gateways: [] })
+    topology.vnetPeerings.push({ ...structuredClone(topology.vnetPeerings[0]), id: 'second-peer',
+      name: 'Second peering', vnetAId: 'spoke', vnetBId: 'second', enabled: false,
+      aToB: { ...topology.vnetPeerings[0].bToA }, bToA: { ...topology.vnetPeerings[0].aToB } })
+    const imported = parseAzNetJson(JSON.stringify(topology))
+    expect(validateAzNetTopology(imported).join(' ')).toContain('Only one peering per VNet')
+    const findings = runAzNetDiagnostics(imported, simulateAzNet(imported))
+      .filter((finding) => finding.category === 'multiple-remote-gateway-peerings')
+    expect(findings).toHaveLength(1)
+    expect(findings[0]).toMatchObject({ severity: 'error', vnetId: 'spoke' })
+    expect(findings[0].summary).toContain('Second peering')
+    expect(imported.vnetPeerings.map((peering) => [peering.aToB.useRemoteGateways, peering.bToA.useRemoteGateways]))
+      .toEqual([[false, true], [true, false]])
+  })
+
+  it('keeps stable unique receiving ER identities through tie, withdrawal and restored tie', () => {
+    const topology = transitTopology()
+    topology.vnets[0].summarizedGatewayPrefixes = ['10.0.0.0/8']
+    const second = structuredClone(topology.vnets[0])
+    Object.assign(second, { id: 'second', name: 'Second hub', prefixes: ['10.2.0.0/16'],
+      subnets: [{ id: 'second-gateway', name: 'GatewaySubnet', prefix: '10.2.255.0/27' }] })
+    second.gateways[0].id = 'second-gw'
+    topology.vnets.push(second)
+    topology.erLinks.push({ ...topology.erLinks[0], id: 'second-er', targetId: 'second-gw' })
+    const received = () => simulateAzNet(topology).siteRibs.site.filter((route) => route.prefix === '10.0.0.0/8')
+    const tied = received()
+    expect(tied).toHaveLength(2)
+    expect(new Set(tied.map((route) => route.id)).size).toBe(2)
+    expect(tied.every((route) => route.preferred && route.connectionId === 'er-site')).toBe(true)
+    topology.erLinks[2].enabled = false
+    const single = received()
+    expect(single).toHaveLength(1)
+    expect(tied.map((route) => route.id)).toContain(single[0].id)
+    topology.erLinks[2].enabled = true
+    expect(received().map((route) => route.id)).toEqual(tied.map((route) => route.id))
+  })
+
+  it.each([
+    ['ExpressRoute', true, false], ['ExpressRoute', false, false],
+    ['Vpn', true, false], ['Vpn', false, false],
+    ['ExpressRoute', true, true], ['ExpressRoute', false, true],
+    ['Vpn', true, true], ['Vpn', false, true],
+  ] as const)('rejects remote gateway transit with a local %s gateway (enabled=%s, reversed=%s)', (kind, enabled, reversed) => {
+    const topology = transitTopology()
+    const spoke = topology.vnets[1]
+    spoke.subnets.push({ id: 'local-gateway-subnet', name: 'GatewaySubnet', prefix: '10.1.255.0/27' })
+    spoke.gateways.push({ id: 'local-gateway', name: 'Local gateway', kind, asn: 65515, enabled, bgpEnabled: true })
+    if (reversed) {
+      const peer = topology.vnetPeerings[0]
+      Object.assign(peer, { vnetAId: peer.vnetBId, vnetBId: peer.vnetAId, aToB: peer.bToA, bToA: peer.aToB })
+    }
+    const imported = parseAzNetJson(JSON.stringify(topology))
+    expect(validateAzNetTopology(imported)).toContainEqual(expect.stringContaining('has its own Virtual Network Gateway'))
+    const activeRemoteRoute = (value: AzNetTopology) => simulateAzNet(value).subnetTables.work.routes
+      .some((route) => route.active && route.prefix === '172.16.0.0/24')
+    expect(activeRemoteRoute(imported)).toBe(false)
+    const simulation = simulateAzNet(imported)
+    expect(traceAzNetFlow(imported, simulation, { kind: 'site', siteId: 'site' }, '10.1.1.4').status).not.toBe('delivered')
+    imported.vnets[1].gateways = []
+    expect(validateAzNetTopology(imported)).toEqual([])
+    expect(activeRemoteRoute(imported)).toBe(true)
+    expect(traceAzNetFlow(imported, simulateAzNet(imported), { kind: 'site', siteId: 'site' }, '10.1.1.4').status).toBe('delivered')
+  })
 
   it('performs one prefix parse per active LPM row and does not cache mutable route-table state', () => {
     const table = simulateAzNet(transitTopology('Vpn')).subnetTables.work
@@ -1070,7 +1412,7 @@ describe('AzNetSim VNet Engine & Diagnostics', () => {
     expect(result.siteRibs.site.some((route) => route.prefix === '10.0.0.0/16')).toBe(true)
   })
 
-  it('uses shared ordered continue/prepend rules before VPN path selection and rejects inbound AS loops', () => {
+  it('uses shared ordered continue/prepend rules before VPN path selection and retains locally added own-AS prepends', () => {
     const topology = transitTopology('Vpn')
     topology.vpnConnections.push({ ...topology.vpnConnections[0], id: 'backup', name: 'Backup' })
     sitePolicy(topology, 'vpn', 'outboundMapId', [
@@ -1095,7 +1437,30 @@ describe('AzNetSim VNet Engine & Diagnostics', () => {
     topology.vpnConnections.pop()
     sitePolicy(topology, 'vpn', 'inboundMapId', [{ action: 'prepend', prepend: [65001] }])
     result = simulateAzNet(topology)
-    expect(result.siteRibs.site.some((route) => route.originProtocol === 'VPN')).toBe(false)
+    expect(result.siteRibs.site.find((route) => route.prefix === '10.1.0.0/16')?.asPath).toEqual([65001, 65515])
+  })
+
+  it.each(['permit', 'summarize'] as const)('rejects received own-AS loops before inbound %s policy can transform them', (action) => {
+    const topology = transitTopology('Vpn')
+    sitePolicy(topology, 'vpn', 'inboundMapId', [{ action, summaryPrefixes: ['10.0.0.0/8'] }])
+    const loop = { prefix: '10.1.0.0/16', asPath: [65515, 65001] }
+    expect(applyAzSiteRouteMap(topology, 'site', 'vpn', 'inbound', [loop])).toEqual([])
+    topology.sites[0].routeMapAssignments = []
+    expect(applyAzSiteRouteMap(topology, 'site', 'vpn', 'inbound', [loop])).toEqual([])
+  })
+
+  it('retains a locally prepended VPN alternative alongside the preferred ER advertisement', () => {
+    const topology = transitTopology()
+    topology.vnets[0].gateways.push({ id: 'vpn-gw', name: 'VPN', kind: 'Vpn', asn: 65515, enabled: true, bgpEnabled: true })
+    topology.vpnConnections.push({ id: 'vpn', name: 'VPN', siteId: 'site', targetKind: 'vnet-gateway',
+      targetId: 'vpn-gw', bgpEnabled: true, enabled: true })
+    sitePolicy(topology, 'vpn', 'inboundMapId', [{ action: 'prepend', prepend: [65001, 65001, 65001] }])
+    const routes = simulateAzNet(topology).siteRibs.site.filter((route) => route.prefix === '10.1.0.0/16')
+    expect(routes).toHaveLength(2)
+    expect(routes.find((route) => route.connectionId === 'vpn')).toMatchObject({
+      preferred: false, asPath: [65001, 65001, 65001, 65515],
+    })
+    expect(routes.find((route) => route.connectionId === 'er-site')).toMatchObject({ preferred: true, asPath: [12076] })
   })
 
   it('summarizes site advertisements without changing local routes and leaves static VPN routes unfiltered', () => {
@@ -1619,15 +1984,11 @@ describe('AzNetSim VNet Engine & Diagnostics', () => {
     const topology = JSON.parse(readFileSync(resolve(process.cwd(), 'samples', 'azure-net', 'uc1-hub-spoke-nva-ars-baseline.json'), 'utf8')) as AzNetTopology
     const table = topology.udrTables.find((t) => t.id === 'rt-spoke1')!
     table.disableBgpRoutePropagation = true
-    table.routes.push({
-      id: 'branch', name: 'Branch via NVA', prefix: '10.250.0.0/16', nextHopType: 'VirtualAppliance',
-      nextHopIp: '10.100.2.4', enabled: true,
-    })
     const scope = { scope: 'pair', sourceKey: 'subnet:vnet-spoke1:sub-spoke1-work', destinationKey: 'site:site-branch1:10.250.0.0/16' } as const
     const simulation = simulateAzNet(topology)
     expect(simulation.subnetTables['sub-spoke1-work'].suppressedBgpRoutes.length).toBeGreaterThan(0)
     expect(analyzeAzNetConnectivity(topology, simulation, scope).findings).toEqual([])
-    table.routes = table.routes.filter((r) => r.id !== 'branch')
+    table.routes = table.routes.filter((r) => r.id !== 'udr-spoke1-to-branch')
     const isolatedSimulation = simulateAzNet(topology)
     expect(runAzNetDiagnostics(topology, isolatedSimulation)).toContainEqual(expect.objectContaining({
       category: 'bgp-routes-suppressed', subnetId: 'sub-spoke1-work', severity: 'info',
@@ -2120,15 +2481,27 @@ describe('AzNetSim VNet Engine & Diagnostics', () => {
     expect(proxyRoutes.map((r) => `${r.prefix}:${r.source}:${r.nextHopType}:${r.active}`)).toEqual(
       gwSubRoutes.map((r) => `${r.prefix}:${r.source}:${r.nextHopType}:${r.active}`),
     )
-    const uc1Pair = traceAzNetPair(
-      uc1,
-      sim1,
-      { kind: 'subnet', vnetId: 'vnet-spoke1', subnetId: 'sub-spoke1-work' },
-      '10.101.1.4',
-      { kind: 'site', siteId: 'site-branch1' },
-      '192.168.100.4',
-    )
-    expect(uc1Pair.symmetricInspection).toBe(true)
+    const branchIp = '10.250.0.100'
+    expect(uc1.sites.find((site) => site.id === 'site-branch1')!.prefixes
+      .some((prefix) => addressPrimitives.contains(prefix, addressPrimitives.ipv4(branchIp)!))).toBe(true)
+    for (const [vnetId, subnetId, sourceIp] of [
+      ['vnet-spoke1', 'sub-spoke1-work', '10.101.1.4'],
+      ['vnet-spoke2', 'sub-spoke2-work', '10.102.1.4'],
+    ]) {
+      const subnet = uc1.vnets.find((vnet) => vnet.id === vnetId)!.subnets.find((entry) => entry.id === subnetId)!
+      expect(addressPrimitives.contains(subnet.prefix, addressPrimitives.ipv4(sourceIp)!)).toBe(true)
+      expect(lookupSubnetEffectiveRoute(sim1.subnetTables[subnetId], branchIp)).toMatchObject({
+        prefix: '10.250.0.0/16', source: 'User', nextHopType: 'VirtualAppliance', nextHopIp: '10.100.2.4',
+      })
+      const pair = traceAzNetPair(uc1, sim1,
+        { kind: 'subnet', vnetId, subnetId }, sourceIp,
+        { kind: 'site', siteId: 'site-branch1' }, branchIp)
+      expect(pair.forward.status).toBe('delivered')
+      expect(pair.reverse.status).toBe('delivered')
+      expect(pair.forward.traversedApplianceIds).toEqual(['app-hub-nva'])
+      expect(pair.reverse.traversedApplianceIds).toEqual(['app-hub-nva'])
+      expect(pair.symmetricInspection).toBe(true)
+    }
 
     // UC2: Missing UDR on rt-gw-subnet causes asymmetric bypass on return path
     const uc2 = loaded['uc2-gateway-subnet-missing-udr-asymmetry.json']
@@ -2139,12 +2512,40 @@ describe('AzNetSim VNet Engine & Diagnostics', () => {
       { kind: 'subnet', vnetId: 'vnet-spoke1', subnetId: 'sub-spoke1-work' },
       '10.101.1.4',
       { kind: 'site', siteId: 'site-branch1' },
-      '192.168.100.4',
+      branchIp,
     )
+    expect(uc2Pair.forward.status).toBe('delivered')
+    expect(uc2Pair.reverse.status).toBe('delivered')
+    expect(uc2Pair.forward.traversedApplianceIds).toEqual(['app-hub-nva'])
+    expect(uc2Pair.reverse.traversedApplianceIds).toEqual([])
     expect(uc2Pair.symmetricInspection).toBe(false)
-    // The sample's site prefix is 10.250.0.0/16, not the NVA advertisement above.
-    // An unrelated firewall UDR is not proof of asymmetric site connectivity.
-    expect(runAzNetDiagnostics(uc2, sim2).some((f) => f.category === 'gateway-subnet-missing-udr')).toBe(false)
+    expect(lookupSubnetEffectiveRoute(sim2.subnetTables['sub-hub-gw'], '10.101.1.4')?.source).not.toBe('User')
+    expect(runAzNetDiagnostics(uc2, sim2).some((f) => f.category === 'gateway-subnet-missing-udr')).toBe(true)
+    const unaffectedPair = traceAzNetPair(uc2, sim2,
+      { kind: 'subnet', vnetId: 'vnet-spoke2', subnetId: 'sub-spoke2-work' }, '10.102.1.4',
+      { kind: 'site', siteId: 'site-branch1' }, branchIp)
+    expect(unaffectedPair.forward.status).toBe('delivered')
+    expect(unaffectedPair.reverse.status).toBe('delivered')
+    expect(unaffectedPair.forward.traversedApplianceIds).toEqual(['app-hub-nva'])
+    expect(unaffectedPair.reverse.traversedApplianceIds).toEqual(['app-hub-nva'])
+
+    const repairedUc2 = structuredClone(uc2)
+    repairedUc2.udrTables.find((table) => table.id === 'rt-gw-subnet')!.routes
+      .find((route) => route.id === 'udr-gw-to-spoke1')!.enabled = true
+    expect({ ...repairedUc2, name: uc1.name, subtitle: uc1.subtitle }).toEqual(uc1)
+    const repairedSim = simulateAzNet(repairedUc2)
+    expect(lookupSubnetEffectiveRoute(repairedSim.subnetTables['sub-hub-gw'], '10.101.1.4')).toMatchObject({
+      prefix: '10.101.0.0/16', source: 'User', nextHopType: 'VirtualAppliance', nextHopIp: '10.100.2.4',
+    })
+    const repairedPair = traceAzNetPair(repairedUc2, repairedSim,
+      { kind: 'subnet', vnetId: 'vnet-spoke1', subnetId: 'sub-spoke1-work' }, '10.101.1.4',
+      { kind: 'site', siteId: 'site-branch1' }, branchIp)
+    expect(repairedPair.forward.status).toBe('delivered')
+    expect(repairedPair.reverse.status).toBe('delivered')
+    expect(repairedPair.forward.traversedApplianceIds).toEqual(['app-hub-nva'])
+    expect(repairedPair.reverse.traversedApplianceIds).toEqual(['app-hub-nva'])
+    expect(repairedPair.symmetricInspection).toBe(true)
+    expect(runAzNetDiagnostics(repairedUc2, repairedSim).some((f) => f.category === 'gateway-subnet-missing-udr')).toBe(false)
 
     // UC3: disableBgpRoutePropagation on rt-spoke2 + allowForwardedTraffic=false on vnet-spoke1
     const uc3 = loaded['uc3-bgp-propagation-and-peering-gates.json']
@@ -2174,6 +2575,12 @@ describe('AzNetSim VNet Engine & Diagnostics', () => {
     expect(sim1.gatewayRibs['vng-hub-vpn'].some((r) => r.prefix === '192.168.100.0/24')).toBe(true)
     const vngRib5 = sim5.gatewayRibs['vng-hub-vpn']
     expect(vngRib5.some((r) => r.prefix === '192.168.100.0/24')).toBe(false)
+    const enabledUc5 = structuredClone(uc5)
+    enabledUc5.vnets.find((vnet) => vnet.routeServer?.id === 'ars-hub')!.routeServer!.branchToBranchTraffic = true
+    const enabledSim5 = simulateAzNet(enabledUc5)
+    expect(enabledSim5.gatewayRibs['vng-hub-vpn']).toContainEqual(expect.objectContaining({
+      prefix: '192.168.100.0/24', nextHopId: 'app-hub-nva',
+    }))
   })
 
   it('preserves unknown capture addressing without inventing subnet, VNet, endpoint, site or UDR ownership', () => {
@@ -2444,7 +2851,7 @@ describe('AzNetSim VNet Engine & Diagnostics', () => {
     expect(directCompare.totalMatchedRoutes).toBeGreaterThan(0)
   })
 
-  it('reproduces all 8 empirical live Azure captures (uc1..uc8) with zero effective-route mismatches', () => {
+  it('reproduces all 8 Azure captures and isolates the corrected UC1/UC2 gallery routes', () => {
     const pairs: Array<[string, string]> = [
       ['uc1-capture.json', 'uc1-hub-spoke-nva-ars-baseline.json'],
       ['uc2-capture.json', 'uc2-gateway-subnet-missing-udr-asymmetry.json'],
@@ -2494,7 +2901,24 @@ describe('AzNetSim VNet Engine & Diagnostics', () => {
       const sample = JSON.parse(sampleRaw) as AzNetTopology
       const sampleSim = simulateAzNet(sample)
       const sampleCmp = compareAzNetWithObservations(sample, sampleSim, observations)
-      expect(sampleCmp.totalMismatchedRoutes, `${capFile} vs ${sampleFile} mismatches`).toBe(0)
+      const sampleMismatches = sampleCmp.subnetComparisons.flatMap((comparison) =>
+        comparison.rows.filter((row) => !row.matched).map((row) => ({ subnet: comparison.subnetName, ...row })))
+      // The corrected gallery inspects the actual branch; the immutable captures used the gateway directly.
+      const expectedMismatches = ['uc1-capture.json', 'uc2-capture.json'].includes(capFile)
+        ? ['snet-spoke1-work', 'snet-spoke2-work'].flatMap((subnet) => [
+          expect.objectContaining({
+            subnet, prefix: '10.250.0.0/16', azureSource: 'VirtualNetworkGateway', simSource: 'VirtualNetworkGateway',
+            azureNextHopType: 'VirtualNetworkGateway', simNextHopType: 'VirtualNetworkGateway',
+            azureNextHopIp: '10.100.0.4', azureState: 'Active', simState: 'Invalid',
+          }),
+          expect.objectContaining({
+            subnet, prefix: '10.250.0.0/16', azureSource: 'Missing', simSource: 'User',
+            azureNextHopType: 'Missing', simNextHopType: 'VirtualAppliance', simNextHopIp: '10.100.2.4',
+            azureState: 'Invalid', simState: 'Active',
+          }),
+        ]) : []
+      expect(sampleMismatches, `${capFile} vs ${sampleFile} intentional differences`).toEqual(expectedMismatches)
+      expect(sampleCmp.totalMismatchedRoutes).toBe(expectedMismatches.length)
       expect(sampleCmp.totalUnknownRoutes, `${capFile} vs ${sampleFile} unknown routes`).toBe(0)
       expect(sampleCmp.totalMatchedRoutes, `${capFile} vs ${sampleFile} matches`).toBeGreaterThanOrEqual(25)
     }
@@ -2739,6 +3163,16 @@ describe('AzNetSim VNet Engine & Diagnostics', () => {
     expect(validateAzNetTopology(labeledTopo)).toEqual([])
     labeledTopo.vnets[0].label = 'x'.repeat(121)
     expect(validateAzNetTopology(labeledTopo).some((e) => e.includes('120 characters'))).toBe(true)
+  })
+
+  it('applies Metro-specific ER Local regions without falling back to individual city sites', () => {
+    for (const region of ['southcentralindia', 'India South Central']) {
+      expect(evaluateErSkuRegionalCompatibility('Local', 'Hyderabad Metro', region).allowed).toBe(true)
+    }
+    expect(evaluateErSkuRegionalCompatibility('Local', 'Hyderabad Metro', 'centralindia').allowed).toBe(false)
+    expect(evaluateErSkuRegionalCompatibility('Standard', 'Hyderabad Metro', 'eastus').allowed).toBe(false)
+    expect(evaluateErSkuRegionalCompatibility('Local', 'Dammam Metro', 'Saudi Arabia East').allowed).toBe(false)
+    expect(evaluateErSkuRegionalCompatibility('Local', 'Hong Kong Metro', 'eastasia').peeringEntry?.name).toBe('Hong Kong Metro')
   })
 
   it('validates #43-#49: ER peering locations catalog, ER SKU regional restrictions, ER Global Reach, peering/gateway transit diagnostics, and empty default topology', () => {

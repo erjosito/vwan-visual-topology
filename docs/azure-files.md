@@ -3,10 +3,123 @@
 These are application modeling bounds, not Azure quotas. No Azure resource or
 live tunnel is created by importing a file.
 
+## ExpressRoute Azure-origin route learning
+
+Standalone ER gateways in H&S/Full Hybrid expose **Allow traffic from remote
+virtual networks** (`allowRemoteVnetTraffic`) and **Allow traffic from remote
+Virtual WAN network** (`allowVirtualWanTraffic`). VWAN hubs in Full Hybrid and
+standalone VWAN expose **Allow traffic from non Virtual WAN networks**
+(`allowNonVirtualWanTraffic`). All three native booleans use the positive ARM
+property polarity. They belong to the receiving gateway, across all its circuit
+connections, not to an ER connection or circuit. They filter eligible
+Azure-origin route learning through the MSEE, not packets or customer routes.
+Reverse routing uses the other receiving gateway's settings independently.
+
+Newly authored gateways/hubs set their relevant controls to `false`. Existing
+JSON with omitted fields retains historical enabled behavior; it is not silently
+migrated to Azure's new-resource defaults. Azure capture imports preserve actual
+boolean values and mark missing evidence with `erRouteLearningStatus: "unknown"`.
+Unknown settings are visibly labeled and cannot certify Azure-origin isolation.
+No Azure configuration is changed by editing a simulator design.
+
+For VWAN-to-standalone filtering, the source hub's **VWAN ExpressRoute route
+tagging** selects an explicit simulation assumption: `legacy`, `upgraded` or
+`unknown` (also the omitted default). Current Learn documents that hubs upgraded
+for route maps can bypass `allowVirtualWanTraffic: false`. `upgraded` therefore
+retains those directly attached VNet routes with a caveat; `legacy` applies the
+filter. `unknown` with filtering disabled produces not-assessed evidence, not a
+claim that route absence establishes isolation. Capture does not infer a software
+upgrade from an existing route-map assignment.
+
+The controls do not override Azure's separate transitive-origin restrictions.
+The older blog and current Learn differ in their description of some transit
+cases, so transit candidates affected by these settings remain explicitly
+not assessed. They are never reclassified as directly attached VNet prefixes.
+Existing same-WAN backbone selection, HRP and qualified cross-WAN ER behavior
+remain independent. Native VWAN has no standalone VNet gateway source class;
+its checkbox is retained for configuration fidelity, not fabricated connectivity.
+
+The [UC9 shared-circuit example](../samples/azure-net/uc9-expressroute-hairpin-two-vnets.json)
+explicitly enables remote-VNet learning on both standalone gateways. Disable it
+on one receiving gateway to withdraw the remote Azure prefixes there while
+retaining customer routes and the opposite direction. No alternative peering is
+created automatically.
+
+The standalone Bicep exporter writes both properties on
+`Microsoft.Network/virtualNetworkGateways@2024-05-01`, including explicit `true`
+for legacy enabled semantics. It rejects uncaptured settings rather than
+substituting Azure defaults. Both VWAN Bicep starters reject declared ER controls
+because they do not deploy the corresponding managed ER gateway. The existing
+Full Hybrid explicit-WAN rejection remains in place. Preserve native JSON.
+
+References: [standalone configuration and known issue](https://learn.microsoft.com/en-us/azure/expressroute/expressroute-howto-add-gateway-portal-resource-manager#enable-vnet-to-vnet-or-vnet-to-virtual-wan-traffic),
+[VWAN configuration](https://learn.microsoft.com/en-us/azure/virtual-wan/virtual-wan-expressroute-portal#enable-or-disable-vnet-to-virtual-wan-traffic-over-expressroute),
+[historical defaults and transit guidance](https://techcommunity.microsoft.com/blog/azurenetworkingblog/customisation-controls-for-connectivity-between-virtual-networks-over-expressrou/4147722),
+[standalone ARM schema](https://learn.microsoft.com/en-us/azure/templates/microsoft.network/2024-05-01/virtualnetworkgateways),
+[VWAN ER ARM schema](https://learn.microsoft.com/en-us/azure/templates/microsoft.network/2025-01-01/expressroutegateways).
+
+## Applied connected VNet groups
+
+H&S and Full Hybrid native version 2 documents support an optional collection:
+
+```json
+{
+  "connectedGroups": [
+    {
+      "id": "mesh",
+      "name": "Application mesh",
+      "scope": "regional",
+      "memberVnetIds": ["original-vnet-a", "original-vnet-b"]
+    }
+  ]
+}
+```
+
+This declares already-applied whole-VNet IPv4 connectivity, not an AVNM inventory
+group, deployment, discovery rule or subnet mesh. Membership does not replace
+independent hub attachments or peerings. Regional scope is the default and needs
+explicit matching member regions; only `global` permits cross-region direct
+connectivity. Missing regional evidence cannot establish isolation.
+
+The [complete native example](../public/docs/samples/azure-net/connected-vnet-groups.json)
+has a regional application/services mesh and a global services/analytics mesh.
+Import it into H&S or Full Hybrid. Applications can reach services, and services
+can reach analytics; applications do not gain transit to analytics through the
+common services VNet. MCP `get_schema` includes the same complete example under
+`optionalConnectedGroups.example`.
+
+Effective routes retain the original remote VNet and connected-group IDs.
+Forwarding uses a direct member-to-member edge, not the group node or membership
+links. Duplicate shared groups produce one edge and route with combined
+provenance. UDR steering and return routing are independent. Membership alone
+never exports another member's gateway routes or bridges different groups.
+Identical overlapping address spaces are admitted but withdrawn from that mesh, including
+when their hosted subnets are disjoint. Non-overlapping additional spaces remain
+eligible. This is not a first-match overlapping-address destination resolver.
+
+The bounded model prefers direct mesh connectivity over duplicate hub-propagated
+VNet routes. Partial address-space overlap, overlapping destinations across
+separate groups, more-specific BGP competition, same-pair explicit peering priority,
+Private Endpoint paths and appliance/gateway transit remain **not assessed**.
+Unqualified route visibility stays explicitly incomplete without making
+unrelated workload flows unknown. Flow exports contain actual forwarding only,
+not group or membership graphics.
+
+The simulator allows at most 32 groups, 64 members per group, two memberships
+per VNet and 16,384 derived route candidates. These are modeling bounds, not
+Azure quotas. Native JSON preserves groups; standalone VWAN import and Bicep
+export explicitly reject unsupported conversion instead of inventing peerings
+or silently dropping membership. This feature has not been live-qualified
+against an AVNM deployment.
+
+References: [Microsoft connectivity configuration](https://learn.microsoft.com/en-us/azure/virtual-network-manager/concept-connectivity-configuration),
+[AVNM FAQ](https://learn.microsoft.com/en-us/azure/virtual-network-manager/faq),
+and [published overlap routing example](https://blog.cloudtrooper.net/2022/11/14/overlapping-ip-addresses-in-a-hub-and-spoke-network-feat-avnm-ars/).
+
 ## Reporting a simulator / Azure discrepancy
 
-On web or Windows, open **Azure files** (VWAN) or **Azure & Bicep**
-(Hub-and-Spoke / Full Hybrid), then expand **Report a discrepancy**.
+On web or Windows, open **Azure** in the compact toolbar, then **Azure files**
+(VWAN) or **Azure & Bicep** (mixed networks), and expand **Report a discrepancy**.
 Load your Azure capture and compare it first when possible. Windows local reads
 and the downloadable PowerShell collectors supply the same evidence; no new
 Azure collection or credentials are required to create a bundle.
@@ -150,11 +263,39 @@ WAN branch-to-branch controls are retained independently. A WAN with branch
 transit disabled does not export its branch-origin routes to the inter-WAN VPN
 or other branches; VNet-to-VPN traffic remains enabled.
 
+## Authoring VWAN fabrics
+
+Use the canvas **Add VWAN** action to create an empty Standard VWAN. The simulator
+supports at most two scopes, not an Azure quota. Creating the first hub creates a
+VWAN automatically. Further hubs join the only existing WAN; with two WANs,
+choose an owner in the hub editor or use **Add hub** on a selected WAN.
+
+Select a WAN to rename it, edit branch-to-branch transit, add hubs or move an
+existing hub into it. The hub editor previews previous and new backbone peers
+and requires confirmation for a move. This edits the simulator design; it does
+not perform an Azure in-place resource move. Moves that invalidate an explicit
+inter-WAN VPN are rejected. Move every member hub before deleting a WAN.
+All edits participate in Undo/Redo and native JSON persistence.
+
+WAN fabric capsules and dashed membership links are not forwarding hops.
+Select a WAN or hub to reveal its direct backbone links. Traces and exported
+flow scenes use direct hub-to-hub traversal, never membership links.
+Legacy files display an implicit WAN without rewriting their JSON just to render.
+These controls are also available for Full Hybrid virtual hubs, with isolated
+WAN routing but no inferred or authored Full Hybrid inter-WAN VPN support.
+Applied connected VNet groups are available in H&S and Full Hybrid; see the
+[supported contract and boundaries](#applied-connected-vnet-groups).
+
 Edit either endpoint hub to change **S2S tunnel enabled**, **VPN model provenance**
 and **A to B / B to A IPv4 export prefixes**. WAN ownership is shown on hubs and
 editable in the hub dialog. Export/reload native JSON to retain these assumptions.
-Deleting an endpoint removes its VPN. Bicep export is blocked rather than creating
-one fictitious WAN; Full Hybrid conversion does not automatically add federation.
+Deleting an endpoint removes its VPN. Native VWAN multi-WAN Bicep export is blocked
+rather than creating one fictitious WAN; native single-WAN export retains its
+branch-transit setting. The Full Hybrid Bicep starter does not deploy explicit
+WAN fabrics or ownership, so it rejects even one explicitly declared WAN,
+including an empty fabric, rather than dropping its scoped settings or isolation.
+Preserve native JSON for these designs. Legacy/classic Bicep behavior is unchanged.
+Full Hybrid does not automatically add federation.
 
 ## What this does not establish
 
@@ -166,9 +307,59 @@ Use `status: 'unknown'` when those assumptions cannot be declared; forwarding an
 isolation then remain unknown. Unknown/incomplete imported routing is never
 cleared by this declaration.
 
-In particular, **P2S / remote-access clients, client address pools, authentication,
-client route download and P2S-to-S2S transit are unsupported**. A P2S gateway flag
-does not create simulated clients or prove remote-access delivery. Captures with
-uncaptured gateway advertisements retain their original uncertainty. Use a
-separately authored native model only for a deliberate S2S/VNet routing experiment,
-not as a production replica. Issue #282 remains open for that remote-access scope.
+## Bounded P2S remote access
+
+The native VWAN model supports explicit P2S gateways, connection configurations,
+IPv4 pools and representative connected clients. Open a hub's context menu,
+choose **Configure P2S gateway**, save the configuration, then **Add P2S client**.
+Pools must not overlap other pools, VNet/site prefixes or captured hub
+infrastructure prefixes. Each client belongs to one configuration and has one
+exact pool address. Budgets are 20 gateways (one per hub), 8 configurations per
+gateway, 16 pools per configuration, 64 pools total and 64 representative clients.
+
+**Client routes** shows one of four explicitly declared evidence modes:
+**predicted** derives non-default destination prefixes from the connected hub's
+Default routing domain before routing-intent redirection; **configured** supplies
+manually declared installed routes; **observed** supplies installed routes with a
+capture timestamp; **unknown** does not certify forwarding. Prediction is an
+assumption, not a downloaded profile or proof of routes installed on a device.
+Supplied routes have a 1000-entry application budget, not a protocol quota.
+
+Flow tracing and headless `p2sClient` endpoints evaluate hub/VNet/S2S forwarding
+and the reply independently. Existing directional inter-WAN static exports must
+carry the destination routes one way and the P2S pool back the other way. Missing
+reply exports break remote access even when the forward path succeeds. Unknown
+gateway/connection contexts remain unknown. Disabled gateways withdraw pools;
+disconnected or undeclared pool addresses cannot certify delivery. Private routing
+intent manages the connection context and uses separate Firewall onward routes.
+Automatic landscape diagnostics still enumerate spokes/sites; use explicit flow
+requirements for P2S clients. Bicep export blocks P2S rather than silently omitting
+it. Native JSON/share/restore retains the declarations; other workspace modes do
+not silently convert them.
+
+Opt into bounded configuration collection with:
+
+```powershell
+.\collect-azure-vwan.ps1 -VirtualWanId $wanId -IncludeP2s `
+  -OutputFile .\wan-p2s.json
+```
+
+Only gateways referenced by selected hubs are read. Identity, pool prefixes and
+hub association/propagation are allowlisted; authentication/server configuration,
+certificates, tokens and client sessions are not requested or exported. The
+existing request/time/byte limits still apply. Denied, malformed or unsupported
+configuration remains unknown; uncaptured VPN/ER advertisements remain incomplete.
+Default collection still records only gateway presence. Federation retains captured
+P2S configurations but does not manufacture clients or installed client routes.
+
+The initial scope is explicitly connected-hub, split-tunnel IPv4 routing.
+Authentication, profile download, automatic geographic hub selection,
+gateway-instance distribution, client-to-client, IPv6, forced tunneling,
+IKEv2/OpenVPN route-limit enforcement and OS metrics are not assessed. Neither
+configuration capture nor modeled success certifies Azure packet delivery.
+Issue #282 remains open for separate live-client route and packet qualification.
+
+References: [P2S concepts](https://learn.microsoft.com/azure/virtual-wan/point-to-site-concepts),
+[client address pools](https://learn.microsoft.com/azure/virtual-wan/about-client-address-pools),
+[P2S gateway ARM schema](https://learn.microsoft.com/azure/templates/microsoft.network/2024-10-01/p2svpngateways),
+and [WAN-to-WAN connectivity](https://learn.microsoft.com/azure/virtual-wan/virtual-wan-connectivity).

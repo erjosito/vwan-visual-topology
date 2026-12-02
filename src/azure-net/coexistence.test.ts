@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { coexistenceTopology } from '../../tests/fixtures/coexistence'
+import { coexistenceTopology, erRouteLearningTopology } from '../../tests/fixtures/coexistence'
 import { inspectAzBgp } from '../bgp-neighbors'
 import { parseAzNetTopology } from './admission'
 import { importAzNetCapture } from './azure-import'
@@ -7,6 +7,183 @@ import { generateAzNetBicep } from './bicep-export'
 import { coexistenceFindings } from './coexistence'
 import { basicGatewayFix } from './basic-gateway-fix'
 import { lookupSubnetEffectiveRoute, simulateAzNet, traceAzNetPair } from './engine'
+import { runAzNetStaticDiagnostics } from './diagnostics'
+
+it.each([
+  [false, false], [true, false], [false, true], [true, true],
+])('independently filters remote VNet=%s and VWAN=%s routes on the receiving ER gateway', (remote, wan) => {
+  const topology = erRouteLearningTopology()
+  Object.assign(topology.vnets[0].gateways[0], { allowRemoteVnetTraffic: remote, allowVirtualWanTraffic: wan })
+  expect(parseAzNetTopology(topology)).toMatchObject(topology)
+  const result = simulateAzNet(topology)
+  const learned = result.gatewayRibs['a-gw'].filter((route) => route.preferred).map((route) => route.prefix)
+  expect(learned.includes('10.2.0.0/16')).toBe(remote)
+  expect(learned.includes('10.3.0.0/16')).toBe(wan)
+  expect(learned).toContain('10.90.0.0/16')
+  expect(result.gatewayRibs['b-gw'].some((route) => route.prefix === '10.1.0.0/16' && route.preferred)).toBe(true)
+  expect(result.siteRibs.site.some((route) => route.prefix === '10.1.0.0/16' && route.preferred)).toBe(true)
+  expect(lookupSubnetEffectiveRoute(result.subnetTables['a-subnet'], '10.2.1.4')?.source === 'VirtualNetworkGateway').toBe(remote)
+  const text = generateAzNetBicep(topology).text
+  expect(text).toContain(`allowRemoteVnetTraffic: ${remote}`)
+  expect(text).toContain(`allowVirtualWanTraffic: ${wan}`)
+})
+
+it.each([false, true])('filters non-VWAN prefixes at a receiving hub only, enabled=%s', (enabled) => {
+  const topology = erRouteLearningTopology()
+  topology.vwanHubs[0].allowNonVirtualWanTraffic = enabled
+  const result = simulateAzNet(topology)
+  const learned = result.vwanHubRibs.hub.filter((route) => route.preferred).map((route) => route.prefix)
+  expect(learned.includes('10.1.0.0/16')).toBe(enabled)
+  expect(learned.includes('10.2.0.0/16')).toBe(enabled)
+  expect(learned).toContain('10.90.0.0/16')
+  expect(result.gatewayRibs['a-gw'].some((route) => route.prefix === '10.3.0.0/16' && route.preferred)).toBe(true)
+  const pair = traceAzNetPair(topology, result, { kind: 'subnet', vnetId: 'a', subnetId: 'a-subnet' },
+    '10.1.1.4', { kind: 'subnet', vnetId: 'wan', subnetId: 'wan-subnet' }, '10.3.1.4')
+  expect(pair.forward.status).toBe('delivered')
+  expect(pair.reverse.status).toBe(enabled ? 'delivered' : 'dropped-blackhole')
+  expect(() => generateAzNetBicep(topology)).toThrow('not deployed')
+})
+
+it('retains the independent return path when only the standalone receiving direction is filtered', () => {
+  const topology = erRouteLearningTopology()
+  topology.vnets[0].gateways[0].allowVirtualWanTraffic = false
+  const pair = traceAzNetPair(topology, simulateAzNet(topology), { kind: 'subnet', vnetId: 'wan', subnetId: 'wan-subnet' },
+    '10.3.1.4', { kind: 'subnet', vnetId: 'a', subnetId: 'a-subnet' }, '10.1.1.4')
+  expect(pair.forward.status).toBe('delivered')
+  expect(pair.reverse.status).toBe('dropped-blackhole')
+})
+
+it.each(['upgraded', 'unknown'] as const)('discloses source VWAN route-map tagging=%s rather than promising isolation', (tagging) => {
+  const topology = erRouteLearningTopology()
+  topology.vnets[0].gateways[0].allowVirtualWanTraffic = false
+  topology.vwanHubs[0].erVnetRouteTagging = tagging
+  const result = simulateAzNet(topology)
+  expect(result.gatewayRibs['a-gw'].some((route) => route.prefix === '10.3.0.0/16' && route.preferred)).toBe(tagging === 'upgraded')
+  expect(result.routingLimitations).toEqual(expect.arrayContaining([expect.objectContaining({
+    code: tagging === 'upgraded' ? 'ER_ROUTE_LEARNING_FILTER' : 'ER_ROUTE_LEARNING_UNKNOWN',
+    completeness: tagging === 'upgraded' ? 'complete' : 'not-assessed',
+  })]))
+  const pair = traceAzNetPair(topology, result, { kind: 'subnet', vnetId: 'a', subnetId: 'a-subnet' },
+    '10.1.1.4', { kind: 'subnet', vnetId: 'wan', subnetId: 'wan-subnet' }, '10.3.1.4')
+  expect(pair.forward.status).toBe(tagging === 'upgraded' ? 'delivered' : 'not-assessed')
+})
+
+it('preserves legacy enabled behavior while distinguishing uncaptured settings and validating known fields', () => {
+  const topology = erRouteLearningTopology()
+  const legacyExport = generateAzNetBicep(topology).text
+  expect(legacyExport).toContain('allowRemoteVnetTraffic: true')
+  expect(legacyExport).toContain('allowVirtualWanTraffic: true')
+  expect(simulateAzNet(topology).gatewayRibs['a-gw'].filter((route) => route.preferred).map((route) => route.prefix))
+    .toEqual(expect.arrayContaining(['10.2.0.0/16', '10.3.0.0/16', '10.90.0.0/16']))
+  topology.vnets[0].gateways[0].erRouteLearningStatus = 'unknown'
+  expect(simulateAzNet(topology).routingLimitations).toEqual(expect.arrayContaining([
+    expect.objectContaining({ code: 'ER_ROUTE_LEARNING_UNKNOWN', completeness: 'not-assessed' }),
+  ]))
+  expect(() => generateAzNetBicep(topology)).toThrow('uncaptured route-learning controls')
+  for (const [field, value] of [['allowRemoteVnetTraffic', 'false'], ['allowVirtualWanTraffic', 0]] as const) {
+    const invalid = structuredClone(topology)
+    Object.assign(invalid.vnets[0].gateways[0], { [field]: value })
+    expect(() => parseAzNetTopology(invalid)).toThrow(field)
+  }
+  Object.assign(topology.vwanHubs[0], { allowNonVirtualWanTraffic: 'false' })
+  expect(() => parseAzNetTopology(topology)).toThrow('allowNonVirtualWanTraffic')
+})
+
+it('retains existing cross-WAN ER candidates when the receiving non-VWAN control is disabled', () => {
+  const topology = erRouteLearningTopology()
+  topology.wans = [{ id: 'one', name: 'WAN one' }, { id: 'two', name: 'WAN two' }]
+  topology.vwanHubs[0].wanId = 'one'
+  topology.vwanHubs.push({ id: 'other', name: 'Other WAN hub', wanId: 'two', region: 'West Europe', preference: 'ExpressRoute',
+    routingIntent: { private: false, internet: false }, allowNonVirtualWanTraffic: false })
+  topology.vnets.push({ id: 'other-vnet', name: 'Other WAN VNet', role: 'standalone', region: 'West Europe',
+    prefixes: ['10.4.0.0/16'], subnets: [], gateways: [], appliances: [], vwanHubAttachment: { hubId: 'other', enabled: true } })
+  topology.erLinks.push({ id: 'other-er', name: 'Other WAN circuit', locationId: 'msee', targetKind: 'vwan-hub', targetId: 'other', enabled: true })
+  const before = simulateAzNet(topology)
+  topology.vwanHubs[0].allowNonVirtualWanTraffic = false
+  const after = simulateAzNet(topology)
+  expect(after.vwanHubRibs.hub.filter((route) => route.prefix === '10.4.0.0/16'))
+    .toEqual(before.vwanHubRibs.hub.filter((route) => route.prefix === '10.4.0.0/16'))
+  expect(after.vwanHubRibs.hub).toContainEqual(expect.objectContaining({
+    prefix: '10.4.0.0/16', preferred: true, originProtocol: 'ExpressRoute',
+  }))
+})
+
+it('applies gateway-scoped controls on every circuit without disabling unrelated gateway or customer imports', () => {
+  const topology = erRouteLearningTopology()
+  topology.erLocations.push({ id: 'msee-two', name: 'London second circuit', peeringLocation: 'London', sku: 'Standard' })
+  topology.erLinks.find((link) => link.id === 'b-er')!.locationId = 'msee-two'
+  topology.erLinks.push({ id: 'a-er-two', name: 'Second circuit to a', locationId: 'msee-two', targetKind: 'vnet-gateway', targetId: 'a-gw', enabled: true })
+  topology.vnets[0].gateways[0].allowRemoteVnetTraffic = false
+  const result = simulateAzNet(topology)
+  expect(result.gatewayRibs['a-gw'].some((route) => route.prefix === '10.2.0.0/16')).toBe(false)
+  expect(result.gatewayRibs['a-gw'].some((route) => route.prefix === '10.90.0.0/16' && route.preferred)).toBe(true)
+  expect(result.gatewayRibs['b-gw'].some((route) => route.prefix === '10.1.0.0/16' && route.preferred)).toBe(true)
+  expect(runAzNetStaticDiagnostics(topology, result)).toEqual(expect.arrayContaining([
+    expect.objectContaining({ title: 'ExpressRoute route learning', severity: 'info', summary: expect.stringContaining('allowRemoteVnetTraffic=false') }),
+  ]))
+})
+
+it.each(['ExpressRoute', 'ASPath'] as const)('does not apply the non-VWAN control to same-WAN backbone or reflected VWAN prefixes, HRP=%s', (preference) => {
+  const topology = erRouteLearningTopology()
+  topology.vwanHubs[0].preference = preference
+  topology.vwanHubs.push({ id: 'remote', name: 'Remote hub', region: 'West Europe', preference,
+    routingIntent: { private: false, internet: false }, allowNonVirtualWanTraffic: false })
+  topology.vnets.push({ id: 'remote-vnet', name: 'Remote VNet', role: 'standalone', region: 'West Europe',
+    prefixes: ['10.4.0.0/16'], subnets: [], gateways: [], appliances: [], vwanHubAttachment: { hubId: 'remote', enabled: true } })
+  topology.erLinks.push({ id: 'remote-er', name: 'Remote hub circuit', locationId: 'msee', targetKind: 'vwan-hub', targetId: 'remote', enabled: true })
+  topology.vwanHubs.push({ id: 'transit', name: 'Backbone-only hub', region: 'West Europe', preference: 'ExpressRoute',
+    routingIntent: { private: false, internet: false } })
+  topology.vnets.push({ id: 'transit-vnet', name: 'Backbone-only VNet', role: 'standalone', region: 'West Europe',
+    prefixes: ['10.5.0.0/16'], subnets: [{ id: 'transit-subnet', name: 'Workloads', prefix: '10.5.1.0/24' }],
+    gateways: [], appliances: [], vwanHubAttachment: { hubId: 'transit', enabled: true } })
+  const before = simulateAzNet(topology)
+  const beforePair = traceAzNetPair(topology, before, { kind: 'subnet', vnetId: 'wan', subnetId: 'wan-subnet' }, '10.3.1.4',
+    { kind: 'subnet', vnetId: 'transit-vnet', subnetId: 'transit-subnet' }, '10.5.1.4')
+  topology.vwanHubs[0].allowNonVirtualWanTraffic = false
+  const after = simulateAzNet(topology)
+  expect(after.vwanHubRibs.hub.filter((route) => route.prefix === '10.4.0.0/16'))
+    .toEqual(before.vwanHubRibs.hub.filter((route) => route.prefix === '10.4.0.0/16'))
+  expect(after.vwanHubRibs.hub.some((route) => route.prefix === '10.4.0.0/16' && route.preferred)).toBe(true)
+  const pair = traceAzNetPair(topology, after, { kind: 'subnet', vnetId: 'wan', subnetId: 'wan-subnet' }, '10.3.1.4',
+    { kind: 'subnet', vnetId: 'transit-vnet', subnetId: 'transit-subnet' }, '10.5.1.4')
+  expect([pair.forward.status, pair.reverse.status]).toEqual([beforePair.forward.status, beforePair.reverse.status])
+  if (preference === 'ASPath') expect([pair.forward.status, pair.reverse.status]).toEqual(['delivered', 'delivered'])
+})
+
+it('does not relabel an inter-hub transit export as a directly attached VWAN VNet', () => {
+  const topology = erRouteLearningTopology()
+  topology.vwanHubs.push({ id: 'remote', name: 'Remote hub', region: 'West Europe', preference: 'ExpressRoute',
+    routingIntent: { private: false, internet: false }, erVnetRouteTagging: 'legacy' })
+  topology.vnets.push({ id: 'remote-vnet', name: 'Remote VNet', role: 'standalone', region: 'West Europe',
+    prefixes: ['10.4.0.0/16'], subnets: [], gateways: [], appliances: [], vwanHubAttachment: { hubId: 'remote', enabled: true } })
+  topology.vnets[0].gateways[0].allowVirtualWanTraffic = false
+  const result = simulateAzNet(topology)
+  expect(result.gatewayRibs['a-gw'].some((route) => route.prefix === '10.3.0.0/16')).toBe(false)
+  expect(result.gatewayRibs['a-gw'].find((route) => route.prefix === '10.4.0.0/16')?.erOrigin?.kind).toBe('transit')
+  expect(result.erRouteLearningDecisions).toContainEqual(expect.objectContaining({
+    owner: { kind: 'gateway', id: 'a-gw' }, prefix: '10.4.0.0/16', complete: false,
+  }))
+})
+
+it('imports actual ER controls from ARM and CLI shapes and keeps omissions unknown', () => {
+  for (const nested of [true, false]) for (const captured of [true, false]) {
+    const settings = { gatewayType: 'ExpressRoute', ...(captured ? { allowRemoteVnetTraffic: false, allowVirtualWanTraffic: true } : {}) }
+    const input = {
+      kind: 'azure-network-capture', version: 2, resourceGroup: 'synthetic',
+      vnets: [{ name: 'hub', addressSpace: { addressPrefixes: ['10.0.0.0/16'] }, subnets: [] }],
+      vnetGateways: [{ name: 'er', vnetName: 'hub', ...(nested ? { properties: settings } : settings) }],
+    }
+    const imported = importAzNetCapture(input)
+    expect(imported.topology.vnets[0].gateways[0]).toMatchObject({
+      erRouteLearningStatus: captured ? 'captured' : 'unknown',
+    })
+    expect(imported.topology.vnets[0].gateways[0].allowRemoteVnetTraffic).toBe(captured ? false : undefined)
+    expect(imported.topology.vnets[0].gateways[0].allowVirtualWanTraffic).toBe(captured ? true : undefined)
+    if (!captured) expect(imported.warnings.join(' ')).toContain('uncaptured route-learning')
+    Object.assign(nested ? settings : input.vnetGateways[0], { allowRemoteVnetTraffic: 'false' })
+    expect(() => importAzNetCapture(input)).toThrow('allowRemoteVnetTraffic')
+  }
+})
 
 it.each([true, false])('exchanges ER and VPN site routes through same-VNet ARS with VPN BGP=%s', (bgpEnabled) => {
   const topology = coexistenceTopology()

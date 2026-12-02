@@ -9,9 +9,11 @@ export type { SiteAdvertisement } from './site-routing'
 import { downstreamVnetForAddress, resolveAttachment, standaloneSites } from './topology-graph'
 import { cidr, contains, ipv4 } from './validation'
 import { attachmentHubRouting, DEFAULT_HUB_TABLE, hubRoutingCoverageMessage } from './hub-routing'
+import { p2sClientRoutes, p2sLimitation } from './p2s'
+import { wanBranchTransit } from './wan-scopes'
 
-export type PathNode = ObjectSelection & { kind: 'hub' | 'spoke' | 'site' }
-export interface NodePath extends FlowPath { sourceConnectionId?: string; sourceSiteHops?: string[]; sourceSiteLinkIds?: string[]; sourceErLinkIds?: string[]; sourceSpokeId?: string; sourceNvaSpokeId?: string }
+export type PathNode = ObjectSelection & { kind: 'hub' | 'spoke' | 'site' | 'p2sClient' }
+export interface NodePath extends FlowPath { sourceP2sClientId?: string; sourceConnectionId?: string; sourceSiteHops?: string[]; sourceSiteLinkIds?: string[]; sourceErLinkIds?: string[]; sourceSpokeId?: string; sourceNvaSpokeId?: string }
 export interface GroupPath extends NodePath {
   sourceName: string; destinationPrefix: string; destinationName: string
   sourceNode?: PathNode; targetNode?: PathNode; direction?: 'forward' | 'return'
@@ -20,6 +22,10 @@ export type PathGroup = 'vnets' | 'sites' | 'everywhere'
 export type PathDirection = 'to' | 'from'
 
 export function nodePrefixes(topology: Topology, node: PathNode): string[] {
+  if (node.kind === 'p2sClient') {
+    const client = topology.p2sClients?.find(client => client.id === node.id)
+    return client ? [`${client.address}/32`] : []
+  }
   if (node.kind === 'spoke') return topology.spokes.find((s) => s.id === node.id)?.prefixes ?? []
   if (node.kind === 'hub') return topology.spokes.filter((s) => s.hubId === node.id).flatMap((s) => s.prefixes)
   const site = topology.sites.find((s) => s.id === node.id)
@@ -32,6 +38,7 @@ export function traceGroupedPaths(topology: Topology, simulation: Simulation, an
   const nodes = [
     ...(group !== 'sites' ? topology.spokes.map((spoke) => ({ ...spoke, kind: 'spoke' as const })) : []),
     ...(group !== 'vnets' ? standaloneSites(topology).map((site) => ({ ...site, kind: 'site' as const })) : []),
+    ...(group === 'everywhere' ? (topology.p2sClients ?? []).map(client => ({ ...client, kind: 'p2sClient' as const })) : []),
   ].filter((node) => node.kind !== anchor.kind || node.id !== anchor.id)
   const needsSiteRoutes = (node: PathNode) => node.kind === 'site' || (node.kind === 'spoke' && !topology.spokes.find((s) => s.id === node.id)?.hubId)
   const siteRoutes = (direction === 'to' ? needsSiteRoutes(anchor) : nodes.some(needsSiteRoutes))
@@ -54,6 +61,31 @@ export function traceGroupedPaths(topology: Topology, simulation: Simulation, an
 export function traceNodePath(topology: Topology, simulation: Simulation, source: PathNode, destination: string, siteRoutes?: ReturnType<typeof azureRoutesAtSites>, hubTableId = DEFAULT_HUB_TABLE): NodePath[] {
   const address = ipv4(destination)
   if (address === undefined || !simulation.converged) return []
+  if (source.kind === 'p2sClient') {
+    const client = topology.p2sClients?.find(client => client.id === source.id)
+    const gateway = topology.p2sGateways?.find(gateway => gateway.id === client?.gatewayId)
+    if (!client || !gateway) return []
+    const result = p2sClientRoutes(topology, simulation, client)
+    const stopped = (status: FlowPath['status'], reason: string): NodePath[] => [{
+      hubs: [], status, traceComplete: status !== 'unknown', termination: status === 'unknown' ? 'unknown-context' : 'no-route',
+      steps: [reason, p2sLimitation],
+    }]
+    if (!result.complete) return stopped('unknown', 'P2S client routes or gateway routing are unknown.')
+    if (!client.connected || !gateway.enabled) return stopped('unreachable', 'P2S client or gateway is disabled.')
+    if ((topology.p2sGateways ?? []).some(gateway => gateway.configurations.some(config => config.pools.some(pool => contains(pool, address))))) {
+      return stopped('unknown', 'P2S client-to-client traffic is not assessed.')
+    }
+    if (!result.prefixes.some(prefix => contains(prefix, address))) return stopped('unreachable', 'No client-installed or declared route for this destination.')
+    const row = (simulation.bgpTables[gateway.hubId] ?? []).filter(row => contains(row.prefix, address))
+      .sort((a, b) => cidr(b.prefix)!.length - cidr(a.prefix)!.length)[0]
+    if (row?.selected.some(route => route.transport !== 'VNet' && !wanBranchTransit(topology, route.originHubId))) {
+      return stopped('unreachable', 'WAN branch-to-branch propagation does not supply this route to the P2S client.')
+    }
+    return traceFlow(topology, simulation, gateway.hubId, destination).map(path => ({
+      ...path, sourceP2sClientId: client.id,
+      steps: [`P2S client ${client.name} (${client.address}) via ${gateway.name}; client routes: ${client.routes.status}.`, ...path.steps, p2sLimitation],
+    }))
+  }
   if (source.kind !== 'site') {
     const spoke = source.kind === 'spoke' ? topology.spokes.find((s) => s.id === source.id) : undefined
     if (spoke?.prefixes.some((prefix) => contains(prefix, address))) return [{

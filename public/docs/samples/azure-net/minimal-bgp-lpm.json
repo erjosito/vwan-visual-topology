@@ -1,0 +1,29 @@
+{
+  "version": 2,
+  "kind": "azure-network-topology",
+  "name": "Why does BGP bypass a broader inspection route?",
+  "subtitle": "Healthy /16 inspection UDR baseline. Disable that route to see /16 BGP beat the remaining /8 UDR, then re-enable it to restore inspection in both directions.",
+  "vnets": [
+    { "id": "vnet-lpm", "name": "LPM laboratory", "region": "swedencentral", "prefixes": ["10.50.0.0/16"], "role": "standalone",
+      "subnets": [
+        { "id": "sub-work", "name": "Workload subnet", "prefix": "10.50.1.0/24", "routeTableId": "rt-work" },
+        { "id": "sub-nva", "name": "NVA forwarding subnet", "prefix": "10.50.2.0/24" },
+        { "id": "sub-gw", "name": "GatewaySubnet", "prefix": "10.50.3.0/26", "routeTableId": "rt-gateway" }
+      ],
+      "gateways": [{ "id": "gw-vpn", "name": "Branch VPN gateway", "kind": "Vpn", "asn": 65515, "bgpEnabled": true, "activeActive": true, "enabled": true }],
+      "appliances": [{ "id": "nva-lpm", "name": "Inspection NVA", "kind": "nva-vm", "subnetId": "sub-nva", "privateIp": "10.50.2.4",
+        "enableIpForwarding": true, "inspectsTraffic": true, "bgpEnabled": false, "staticRoutes": [] }] }
+  ],
+  "vnetPeerings": [],
+  "udrTables": [
+    { "id": "rt-work", "name": "Workload routes", "disableBgpRoutePropagation": false, "routes": [
+      { "id": "broad-inspection", "name": "Broad inspection /8", "prefix": "10.0.0.0/8", "nextHopType": "VirtualAppliance", "nextHopIp": "10.50.2.4", "enabled": true },
+      { "id": "matching-inspection", "name": "Matching inspection /16", "prefix": "10.250.0.0/16", "nextHopType": "VirtualAppliance", "nextHopIp": "10.50.2.4", "enabled": true }
+    ] },
+    { "id": "rt-gateway", "name": "Gateway return routes", "disableBgpRoutePropagation": false,
+      "routes": [{ "id": "return-inspection", "name": "Inspect workload return", "prefix": "10.50.1.0/24", "nextHopType": "VirtualAppliance", "nextHopIp": "10.50.2.4", "enabled": true }] }
+  ],
+  "sites": [{ "id": "branch-lpm", "name": "Branch workload", "asn": 65120, "prefixes": ["10.250.0.0/16"] }],
+  "vpnConnections": [{ "id": "vpn-lpm", "name": "Branch route exchange", "siteId": "branch-lpm", "targetKind": "vnet-gateway", "targetId": "gw-vpn", "bgpEnabled": true, "enabled": true }],
+  "vwanHubs": [], "erLocations": [], "erLinks": [], "siteLinks": []
+}

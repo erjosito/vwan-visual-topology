@@ -1,8 +1,8 @@
-import { inventoryOwners, namedEndpoints, workloadEndpointKey, type InventoryTopology, type WorkloadIpReference } from './inventory'
+import { inventoryOwners, namedEndpoints, ownsInventoryAddress, workloadEndpointKey, type InventoryOwner, type InventoryTopology, type WorkloadIpReference } from './inventory'
 import { contains, ipv4 } from './validation'
 import { simulate, type Simulation } from './routing'
 import { simulateAzNet, type AzSimulationResult } from './azure-net/engine'
-import { assessEndpointNsg, completePacketNsg, endpointNsg, nsgScope, type NsgCheck } from './packet-security'
+import { assessEndpointNsg, completePacketNsg, endpointNsg, nsgScope, type NsgCheck, type TupleUncertainty } from './packet-security'
 import { traceInventoryPacketLeg } from './packet-ingress'
 import type { FiveTuple, PacketLeg, PacketRequest, PacketResult, WorkloadEndpoint } from './packet-flow'
 
@@ -25,10 +25,8 @@ const unknownRouter = (topology: InventoryTopology, leg: PacketLeg, publicFlow =
     || hop.nodeKind === 'vwan-hub' && topology.version === 2
       && (publicFlow ? topology.vwanHubs.find((hub) => hub.id === hop.nodeId)?.routingIntent.internet
         : topology.vwanHubs.find((hub) => hub.id === hop.nodeId)?.routingIntent.private))
-const knownAddress = (topology: InventoryTopology, address?: string) => !!address
-  && inventoryOwners(topology).filter((owner) => owner.prefixes.some((prefix) => contains(prefix, ipv4(address)!))).length === 1
-
-export function traceLoadBalancer(topology: InventoryTopology, request: PacketRequest, simulation?: Simulation | AzSimulationResult): PacketResult {
+export function traceLoadBalancer(topology: InventoryTopology, request: PacketRequest, simulation?: Simulation | AzSimulationResult,
+  privateLinkSource?: { owner: InventoryOwner; subnetId: string; address: string; uncertainty: TupleUncertainty }): PacketResult {
   const result: PacketResult = { source: request.source, target: request.target, ingress: 'not-assessed',
     forward: { direction: 'forward', routing: 'not-assessed', steps: [], reasons: [] },
     reply: { direction: 'reply', routing: 'not-assessed', steps: [], reasons: [] },
@@ -55,16 +53,19 @@ export function traceLoadBalancer(topology: InventoryTopology, request: PacketRe
   }
   const address = frontend.kind === 'public' ? publicIp?.address : frontend.privateIp
   if (!address) return stop('The original Load Balancer frontend allocation is unknown; no IP is fabricated.')
-  if (frontend.kind === 'private' && !knownAddress(topology, address)) return stop('The original internal frontend address has ambiguous network ownership.')
+  if (frontend.kind === 'private' && !ownsInventoryAddress(topology, lb.owner, frontend.subnetId, address)) return stop('The original internal frontend address has ambiguous network ownership.')
   const source = request.source
   const sourceEndpoint = source.kind === 'workload' ? namedEndpoints(topology).find(({ workload, nic, config }) => same(source,
     { workloadId: workload.id, nicId: nic.id, ipConfigurationId: config.id })) : undefined
   if (frontend.kind === 'public' ? source.kind !== 'external' : source.kind !== 'workload') {
     return stop('Public LB initiation requires an explicit Internet client; internal LB requires an original private client. Additional egress/DNAT translation stages are not inferred.')
   }
-  const sourceAddress = source.kind === 'external' ? source.address : sourceEndpoint?.config.privateIp
+  const sourceAddress = privateLinkSource?.address ?? (source.kind === 'external' ? source.address : sourceEndpoint?.config.privateIp)
   if (!sourceAddress) return stop('The original client NIC addressing is unknown.')
-  if (source.kind === 'workload' && !knownAddress(topology, sourceAddress)) return stop('The original client address has ambiguous network ownership.')
+  if (privateLinkSource ? !ownsInventoryAddress(topology, privateLinkSource.owner, privateLinkSource.subnetId, sourceAddress)
+    : sourceEndpoint && !ownsInventoryAddress(topology, sourceEndpoint.nic.owner, sourceEndpoint.config.subnetId, sourceAddress)) {
+    return stop('The original client address has ambiguous network ownership.')
+  }
   if (source.kind === 'external' && [...inventoryOwners(topology).flatMap((owner) => owner.prefixes), ...topology.sites.flatMap((site) => site.prefixes),
     ...(topology.inventory?.publicIps.flatMap((ip) => ip.address ? [`${ip.address}/32`] : []) ?? []),
     ...(topology.inventory?.publicIpPrefixes?.flatMap((prefix) => prefix.prefix ? [prefix.prefix] : []) ?? []),
@@ -73,9 +74,11 @@ export function traceLoadBalancer(topology: InventoryTopology, request: PacketRe
   const original: FiveTuple = { sourceAddress, destinationAddress: address, protocol: request.protocol,
     sourcePort: request.sourcePort, destinationPort: request.destinationPort }
   const native = simulation ?? (topology.version === 1 ? simulate(topology) : simulateAzNet(topology))
+  const sourceOwner = privateLinkSource?.owner ?? sourceEndpoint?.nic.owner
+  const sourceSubnetId = privateLinkSource?.subnetId ?? sourceEndpoint?.config.subnetId
   result.forward.tuple = original
   if (frontend.kind === 'private') {
-    result.forward = traceInventoryPacketLeg(topology, native, sourceEndpoint!.nic.owner, sourceEndpoint!.config.subnetId, original,
+    result.forward = traceInventoryPacketLeg(topology, native, sourceOwner!, sourceSubnetId!, original,
       'forward', { owner: lb.owner, subnetId: frontend.subnetId })
     if (result.forward.routing !== 'reachable') return stop('Native routing does not reach this internal frontend; the LB creates no BGP or UDR route.', result.forward.routing === 'unreachable')
     if (unknownRouter(topology, result.forward)) {
@@ -94,7 +97,7 @@ export function traceLoadBalancer(topology: InventoryTopology, request: PacketRe
     kind: rule ? 'load-balancing' : 'inbound-nat', eligible: [], probes: [] }
   result.loadBalancer = assessment
   if (pool.membersStatus === 'unknown') return stop('Original Load Balancer backend membership is incomplete; no hidden backend is invented.')
-  if (frontend.kind === 'private' && source.kind === 'workload' && pool.members.some((member) => same(member, source))) {
+  if (frontend.kind === 'private' && source.kind === 'workload' && !privateLinkSource && pool.members.some((member) => same(member, source))) {
     return stop('A backend accessing its own internal Load Balancer frontend is unsupported by Azure; no hairpin delivery is inferred.', true)
   }
   if (rule) {
@@ -103,7 +106,7 @@ export function traceLoadBalancer(topology: InventoryTopology, request: PacketRe
       const entry = namedEndpoints(topology).find(({ workload, nic, config }) => same(target,
         { workloadId: workload.id, nicId: nic.id, ipConfigurationId: config.id }))!
       const declared = probe.health.find((health) => same(health.target, target))?.status ?? 'unknown'
-      const checks = knownAddress(topology, entry.config.privateIp) ? assessEndpointNsg(topology, entry.nic.owner, entry.nic.id, entry.config.subnetId,
+      const checks = ownsInventoryAddress(topology, entry.nic.owner, entry.config.subnetId, entry.config.privateIp) ? assessEndpointNsg(topology, entry.nic.owner, entry.nic.id, entry.config.subnetId,
         'inbound', { ...original, sourceAddress: '168.63.129.16', destinationAddress: entry.config.privateIp!,
           protocol: 'tcp', sourcePort: 49152, destinationPort: probe.port }, {
           ...nsgScope(topology, entry.nic.owner, entry.config.subnetId, native), purpose: 'health-probe',
@@ -130,16 +133,17 @@ export function traceLoadBalancer(topology: InventoryTopology, request: PacketRe
   }
   const target = ref(assessment.selected!), entry = namedEndpoints(topology).find(({ workload, nic, config }) => same(target,
     { workloadId: workload.id, nicId: nic.id, ipConfigurationId: config.id }))!
-  if (!knownAddress(topology, entry.config.privateIp)) return stop('The original selected backend NIC allocation is unknown or ambiguous.')
+  if (!ownsInventoryAddress(topology, entry.nic.owner, entry.config.subnetId, entry.config.privateIp)) return stop('The original selected backend NIC allocation is unknown or ambiguous.')
   const mapped: FiveTuple = { ...original, destinationAddress: entry.config.privateIp!, destinationPort: selectedRule.backendPort }
   result.forward.steps.push({ entity: { kind: 'load-balancer', id: lb.id }, before: original, after: mapped, routeId: selectedRule.id,
     evidence: rule ? 'Ordinary non-floating LB maps the original frontend to an illustrative known-eligible backend, preserving client source. This selection is not an observed Azure hash/session.'
       : 'The original inbound NAT rule targets its specific backend association without requiring or consulting a health probe.' },
   { entity: { kind: 'workload', id: target.workloadId }, before: mapped, after: mapped,
     evidence: 'The original selected private backend NIC receives the mapped tuple subject to its own subnet/NIC NSGs; listener readiness is unassessed.' })
+  if (privateLinkSource) result.forward.steps = result.forward.steps.map((step) => ({ ...step, uncertainty: privateLinkSource.uncertainty }))
   const response = reverse(mapped)
   result.reply = traceInventoryPacketLeg(topology, native, entry.nic.owner, entry.config.subnetId, response, 'reply',
-    frontend.kind === 'private' ? { owner: sourceEndpoint!.nic.owner, subnetId: sourceEndpoint!.config.subnetId } : undefined,
+    frontend.kind === 'private' ? { owner: sourceOwner!, subnetId: sourceSubnetId! } : undefined,
     undefined, undefined, frontend.kind === 'public')
   if (unknownRouter(topology, result.reply, frontend.kind === 'public')) {
     result.reply.routing = 'not-assessed'
@@ -151,7 +155,13 @@ export function traceLoadBalancer(topology: InventoryTopology, request: PacketRe
     result.reply.session = 'conditional-response'
   } else result.reply.steps.push({ entity: { kind: 'load-balancer', id: lb.id }, before: response, after: null,
     evidence: 'A reachable symmetric backend return is not established; no inverse mapping is asserted.' })
-  const sourceNsg = source.kind === 'workload' ? endpointNsg(topology, source, 'outbound', original, native) : { outcome: 'allowed' as const, checks: [] }
+  if (privateLinkSource) result.reply.steps = result.reply.steps.map((step) => ({ ...step, uncertainty: {
+    sourceAddressPrefixes: privateLinkSource.uncertainty.destinationAddressPrefixes,
+    sourcePorts: privateLinkSource.uncertainty.destinationPorts,
+    destinationAddressPrefixes: privateLinkSource.uncertainty.sourceAddressPrefixes,
+    destinationPorts: privateLinkSource.uncertainty.sourcePorts,
+  } }))
+  const sourceNsg = source.kind === 'workload' && !privateLinkSource ? endpointNsg(topology, source, 'outbound', original, native) : { outcome: 'allowed' as const, checks: [] }
   result.nsg = completePacketNsg(topology, target, result.forward, result.reply, sourceNsg, native, 'none', true)
   result.security = result.nsg.forward.outcome === 'denied' ? 'denied' : 'not-assessed'
   result.ingress = result.nsg.forward.outcome === 'denied' ? 'blocked' : result.nsg.forward.outcome === 'allowed' ? 'configured' : 'not-assessed'

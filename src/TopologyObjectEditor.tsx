@@ -11,14 +11,19 @@ import { spokeNvaConnectionForSite, spokeNvaConnectionForSpoke } from './topolog
 import { createExpressRouteAttachment, deleteTopologyObject, syncNvaDownstreamLinks, syncSiteNvaSpokeLinks } from './topology-mutations'
 import { defaultSpokeNvaPeerIp, parseAsPath, validateTopology } from './validation'
 import { CanvasOverlay } from './CanvasOverlay'
-import { ConfigurationEditStatus } from './WorkspacePresentation'
+import { ConfigurationEditStatus, InspectorSection } from './WorkspacePresentation'
 import { measureAzWork } from './azure-net/performance'
 import { useWorkspaceConfigurationPending } from './workspace-context'
 import { applyRoutingIntentEdit } from './native-routing-intent'
 import { RoutingIntentNotice } from './RoutingIntentNotice'
+import { nativeWanId, nativeWans } from './wan-scopes'
+import { materializeWans, moveHubToWan } from './wan-mutations'
+import { ErHubLearningSettings } from './ErRouteLearningSettings'
+import type { ErHubRouteLearning } from './er-route-learning'
 const HubStaticRoutesEditor = lazy(() => import('./HubStaticRoutesEditor').then((module) => ({ default: module.HubStaticRoutesEditor })))
+const P2sGatewayEditor = lazy(() => import('./P2sGatewayEditor'))
 
-export interface EditorRequest { kind: ObjectKind; id?: string; hubId?: string; siteId?: string; locationId?: string; spokeId?: string; nvaSpokeId?: string; deleting?: boolean; focusFirewall?: boolean }
+export interface EditorRequest { kind: ObjectKind; id?: string; wanId?: string; hubId?: string; siteId?: string; locationId?: string; spokeId?: string; nvaSpokeId?: string; deleting?: boolean; focusFirewall?: boolean }
 
 function Field({ title, children }: { title: string; children: ReactElement<{ 'aria-label'?: string }> }) {
   return <label className="field"><span>{title}</span>{cloneElement(children, { 'aria-label': title })}</label>
@@ -34,8 +39,22 @@ export function TopologyObjectEditor({ topology, request, onSave, onClose, onRou
   useWorkspaceConfigurationPending(dirty)
   const item = request.id ? topologyObject(topology, { kind: request.kind, id: request.id }) : undefined
   const hub = topology.hubs.find((h) => h.id === request.id)
+  const wans = nativeWans(topology)
+  const hubWanId = (member: { wanId?: string }) => nativeWanId(topology, member)
+  const [selectedWanId, setSelectedWanId] = useState(request.wanId ?? (hub ? hubWanId(hub) : wans.length === 1 ? wans[0].id : ''))
+  const [moveConfirmed, setMoveConfirmed] = useState(false)
+  const movingWan = !!hub && selectedWanId !== hubWanId(hub)
+  const wanPeers = (wanId: string) => topology.hubs.filter(other => other.id !== hub?.id && hubWanId(other) === wanId).map(other => other.name).join(', ') || t('None')
   const [hubIntent, setHubIntent] = useState(hub?.routingIntent ?? { private: false, internet: false, privatePrefixes: [] })
+  const [hubErLearning, setHubErLearning] = useState<ErHubRouteLearning>(() => hub ? {
+    allowNonVirtualWanTraffic: hub.allowNonVirtualWanTraffic, erVnetRouteTagging: hub.erVnetRouteTagging,
+  } : { allowNonVirtualWanTraffic: false, erVnetRouteTagging: 'unknown' })
   const [hubStatic, setHubStatic] = useState(() => ({ id: hub?.id ?? crypto.randomUUID(), firewall: hub?.firewall, routeTables: hub?.routeTables }))
+  const [p2sGateway, setP2sGateway] = useState(() => topology.p2sGateways?.find(gateway => gateway.hubId === hub?.id))
+  const p2sClient = topology.p2sClients?.find(client => client.id === request.id)
+  const [clientGatewayId, setClientGatewayId] = useState(p2sClient?.gatewayId ?? topology.p2sGateways?.find(gateway => gateway.hubId === request.hubId)?.id ?? topology.p2sGateways?.[0]?.id ?? '')
+  const clientGateway = topology.p2sGateways?.find(gateway => gateway.id === clientGatewayId)
+  const [clientRouteStatus, setClientRouteStatus] = useState(p2sClient?.routes.status ?? 'predicted')
   const spoke = topology.spokes.find((s) => s.id === request.id)
   const site = topology.sites.find((s) => s.id === request.id)
   const connection = topology.connections.find((c) => c.id === request.id)
@@ -58,6 +77,20 @@ export function TopologyObjectEditor({ topology, request, onSave, onClose, onRou
   const connectedSite = request.kind === 'site' && !item && !!request.hubId && !isSpokeNva
   const nvaSpokes = topology.spokes.filter((s) => s.id !== request.id && Boolean(s.hubId) && Boolean(spokeNvaConnectionForSpoke(topology, s.id)))
   const title = request.deleting ? t("Delete {0}", label) : t(item ? 'Edit {0}' : 'Add {0}', connectedSite ? t('connected site') : label)
+  const diagramLabel = (item as { label?: string } | undefined)?.label
+  const spokeDefaultRoute = spoke?.hubId ? spoke.propagateDefaultRoute ?? false : true
+  const spokeRoutingSummary = [
+    spoke?.bgpCommunities?.virtualNetworkCommunity,
+    spoke?.bgpCommunities?.regionalCommunity,
+    selectedSpokeHubId && spokeDefaultRoute ? t('Propagate default route (0.0.0.0/0)') : '',
+  ].filter(Boolean).join(' · ')
+  const nvaConnectionCount = (spoke?.nvaSpokeIds?.length ?? (request.nvaSpokeId ? 1 : 0))
+    + topology.connections.filter((connection) => connection.spokeId === spoke?.id && connection.transport === 'SpokeNVA').length
+  const hubIntentSummary = [
+    hub?.routingIntent.private ? t('Private traffic via Azure Firewall') : '',
+    hub?.routingIntent.internet ? t('Internet traffic via Azure Firewall') : '',
+    hub?.routingIntent.privatePrefixes.length ? t('{0} configured prefixes', hub.routingIntent.privatePrefixes.length) : '',
+  ].filter(Boolean).join(' · ')
 
   const save = (event: FormEvent<HTMLFormElement>) => measureAzWork('editor-submit', () => {
     event.preventDefault()
@@ -74,19 +107,48 @@ export function TopologyObjectEditor({ topology, request, onSave, onClose, onRou
         const text = (name: string) => String(data.get(name) ?? '').trim()
         const name = text('name')
         const customLabel = text('label') || undefined
-        if (request.kind === 'hub') {
+        if (request.kind === 'wan') {
+          materializeWans(next)
+          const index = next.wans!.findIndex(wan => wan.id === id)
+          if (index < 0 && next.wans!.length >= 2) throw new Error('At most two VWANs are supported.')
+          const value = { ...next.wans![index], id, name, allowBranchToBranchTraffic: data.has('wanBranchTransit') }
+          if (index < 0) next.wans!.push(value)
+          else next.wans![index] = value
+        } else if (request.kind === 'hub') {
+          if (movingWan && !moveConfirmed) throw new Error('Confirm the VWAN membership change before saving.')
+          let wanId = hub?.wanId
+          if (topology.wans || !hub || movingWan) {
+            materializeWans(next)
+            if (!next.wans!.length) next.wans!.push({ id: crypto.randomUUID(), name: 'Virtual WAN' })
+            wanId = selectedWanId || (next.wans!.length === 1 ? next.wans![0].id : '')
+            if (!wanId) throw new Error('Select a VWAN for this hub.')
+            if (hub) moveHubToWan(next, id, wanId)
+          }
           const value = {
             ...hub, id, name, label: customLabel, preference: text('preference') as Preference,
+            ...hubErLearning,
             ...(text('region') || hub?.region !== undefined ? { region: text('region') } : {}),
-            ...(topology.wans ? { wanId: text('wan') } : {}),
+            ...(wanId === undefined ? {} : { wanId }),
             firewall: hubStatic.firewall, routeTables: hubStatic.routeTables,
             routingIntent: { private: data.has('privateIntent'), internet: data.has('internetIntent'), privatePrefixes: prefixes(text('privatePrefixes')) },
           }
           if (hub) next.hubs[next.hubs.findIndex((h) => h.id === id)] = value
           else next.hubs.push(value)
+          if (p2sGateway || next.p2sGateways?.some(gateway => gateway.hubId === id)) {
+            const oldIds = new Set(next.p2sGateways?.filter(gateway => gateway.hubId === id).map(gateway => gateway.id))
+            next.p2sGateways = [...(next.p2sGateways ?? []).filter(gateway => gateway.hubId !== id), ...(p2sGateway ? [{ ...p2sGateway, hubId: id }] : [])]
+            next.p2sClients = next.p2sClients?.filter(client => !oldIds.has(client.gatewayId)
+              || p2sGateway?.id === client.gatewayId && p2sGateway.configurations.some(config => config.id === client.configurationId))
+          }
           if (next.interWanVpns) next.interWanVpns = next.interWanVpns.map((vpn) => [vpn.aHubId, vpn.bHubId].includes(id)
             ? { ...vpn, enabled: data.has(`vpn-enabled-${vpn.id}`), status: text(`vpn-status-${vpn.id}`) as 'configured' | 'unknown',
               aToB: prefixes(text(`vpn-a-${vpn.id}`)), bToA: prefixes(text(`vpn-b-${vpn.id}`)) } : vpn)
+        } else if (request.kind === 'p2sClient') {
+          const value = { ...p2sClient, id, name, gatewayId: clientGatewayId, configurationId: text('p2sConfig'),
+            address: text('p2sAddress'), connected: data.has('p2sConnected'),
+            routes: { status: clientRouteStatus, prefixes: clientRouteStatus === 'predicted' ? [] : prefixes(text('p2sRoutes')),
+              ...(clientRouteStatus === 'observed' ? { capturedAt: text('p2sCapturedAt') } : {}) } }
+          next.p2sClients = [...(next.p2sClients ?? []).filter(client => client.id !== id), value]
         } else if (request.kind === 'spoke') {
           const hubIdValue = text('hub') || undefined
           const selectedNvaSpokes = data.getAll('nvaSpokeIds').map(String).filter(Boolean)
@@ -257,8 +319,15 @@ export function TopologyObjectEditor({ topology, request, onSave, onClose, onRou
         {(request.kind === 'hub' || request.kind === 'site' || request.kind === 'erLocation') && <p>{t("Attached ER connections are also removed; the other endpoints are kept.")}</p>}
       </> : <>
         <Field title={t("Name")}><input name="name" required maxLength={120} defaultValue={item?.name ?? (isSpokeNva && hostSpoke ? `${hostSpoke.name} NVA` : '')} autoFocus /></Field>
+        {request.kind === 'wan' && <>
+          <p>{t('Standard VWAN. Membership provides backbone connectivity, not a packet-processing hop.')}</p>
+          <label className="checkbox-field"><input name="wanBranchTransit" type="checkbox" defaultChecked={(topology.wans?.find(wan => wan.id === request.id)?.allowBranchToBranchTraffic ?? topology.allowBranchToBranchTraffic) !== false} />{t('Allow branch-to-branch traffic')}</label>
+          <p>{t('Member hubs')}: {topology.hubs.filter(member => hubWanId(member) === request.id).map(member => member.name).join(', ') || t('None')}</p>
+        </>}
         {(request.kind === 'hub' || request.kind === 'spoke' || request.kind === 'site' || request.kind === 'erLocation') && (
-          <Field title={t("Diagram label (optional)")}><input name="label" maxLength={120} defaultValue={(item as { label?: string } | undefined)?.label ?? ''} placeholder={t("Optional note displayed on diagram node")} /></Field>
+          <InspectorSection title={t('Node labels and annotations')} summary={diagramLabel || t('Optional diagram labels')} initialOpen={!!diagramLabel}>
+            <Field title={t("Diagram label (optional)")}><input name="label" maxLength={120} defaultValue={diagramLabel ?? ''} placeholder={t("Optional note displayed on diagram node")} /></Field>
+          </InspectorSection>
         )}
         {request.kind === 'erLocation' && <>
           <Field title={t("Peering location (Microsoft catalog)")}>
@@ -342,8 +411,30 @@ export function TopologyObjectEditor({ topology, request, onSave, onClose, onRou
             <p className="muted">{t("This attachment imports site advertisements from the location and exports selected Azure, VPN and NVA routes. ER-learned routes and default routes are not exported unless default-route propagation is enabled. Configure advertisements on site attachments and route maps on the hub/site.")}</p>
           </>}
         </>}
+        {request.kind === 'p2sClient' && <>
+          <Field title={t('P2S gateway')}><select aria-label={t('P2S gateway')} value={clientGatewayId} onChange={event => setClientGatewayId(event.target.value)} required>{topology.p2sGateways?.map(gateway => <option key={gateway.id} value={gateway.id}>{gateway.name}</option>)}</select></Field>
+          <Field title={t('P2S connection configuration')}><select key={clientGatewayId} name="p2sConfig" required defaultValue={p2sClient?.configurationId}>{clientGateway?.configurations.map(config => <option key={config.id} value={config.id}>{config.name}</option>)}</select></Field>
+          <Field title={t('Assigned client IPv4')}><input name="p2sAddress" required defaultValue={p2sClient?.address ?? ''} /></Field>
+          <label className="checkbox-field"><input name="p2sConnected" type="checkbox" defaultChecked={p2sClient?.connected ?? true} />{t('Declared connected client')}</label>
+          <Field title={t('Client route evidence')}><select value={clientRouteStatus} onChange={event => setClientRouteStatus(event.target.value as typeof clientRouteStatus)}>
+            <option value="predicted">{t('Predicted from hub routes (assumption)')}</option><option value="configured">{t('Manually declared installed routes')}</option><option value="observed">{t('Observed installed routes')}</option><option value="unknown">{t('Unknown / not assessed')}</option>
+          </select></Field>
+          {clientRouteStatus !== 'predicted' && <Field title={t('Client installed IPv4 routes')}><textarea name="p2sRoutes" defaultValue={p2sClient?.routes.prefixes.join(', ') ?? ''} /></Field>}
+          {clientRouteStatus === 'observed' && <Field title={t('Client route capture timestamp')}><input name="p2sCapturedAt" required defaultValue={p2sClient?.routes.capturedAt ?? ''} placeholder="2026-11-30T12:00:00Z" /></Field>}
+          <p className="muted">{t('Select the connected hub explicitly. Profiles, authentication, geographic selection and OS route metrics are not simulated.')}</p>
+        </>}
         {request.kind === 'hub' && <>
-          {topology.wans && <Field title="Virtual WAN scope"><select name="wan" aria-label="Virtual WAN scope" required defaultValue={hub?.wanId ?? topology.wans[0]?.id}>{topology.wans.map((wan) => <option key={wan.id} value={wan.id}>{wan.name}</option>)}</select></Field>}
+          <Suspense fallback={null}><P2sGatewayEditor hubId={hub?.id ?? hubStatic.id} gateway={p2sGateway} onChange={gateway => { setDirty(true); setP2sGateway(gateway) }} /></Suspense>
+          {wans.length > 0 ? <Field title={t('Virtual WAN scope')}><select name="wan" required value={selectedWanId} onChange={event => { setSelectedWanId(event.target.value); setMoveConfirmed(false) }}>
+            <option value="" disabled>{t('Select a VWAN')}</option>{wans.map(wan => <option key={wan.id} value={wan.id}>{wan.name}</option>)}</select></Field>
+            : <p>{t('Creating this hub also creates its first VWAN.')}</p>}
+          {movingWan && <fieldset><legend>{t('VWAN membership change')}</legend>
+            <p>{t('Previous backbone peers')}: {wanPeers(hubWanId(hub!))}</p>
+            <p>{t('New backbone peers')}: {wanPeers(selectedWanId)}</p>
+            <p>{t('Dependent spoke, branch and P2S routes will be recalculated. This is a simulator design edit, not an Azure resource move.')}</p>
+            {!!topology.interWanVpns?.some(vpn => vpn.aHubId === hub!.id || vpn.bHubId === hub!.id) && <p>{t('This hub has an inter-WAN VPN declaration. A move placing both endpoints in one VWAN is rejected.')}</p>}
+            <label className="checkbox-field"><input type="checkbox" checked={moveConfirmed} onChange={event => setMoveConfirmed(event.target.checked)} required />{t('Confirm VWAN membership change')}</label>
+          </fieldset>}
           {topology.interWanVpns?.filter((vpn) => [vpn.aHubId, vpn.bHubId].includes(request.id ?? '')).map((vpn) => <fieldset key={vpn.id}>
             <legend>Inter-WAN S2S VPN: {vpn.name}</legend>
             <p>A: {topology.hubs.find((entry) => entry.id === vpn.aHubId)?.name} → B: {topology.hubs.find((entry) => entry.id === vpn.bHubId)?.name}</p>
@@ -351,18 +442,21 @@ export function TopologyObjectEditor({ topology, request, onSave, onClose, onRou
             <Field title="VPN model provenance"><select name={`vpn-status-${vpn.id}`} aria-label="VPN model provenance" defaultValue={vpn.status}><option value="configured">Manually configured assumptions</option><option value="unknown">Unknown / not assessed</option></select></Field>
             <Field title="A to B IPv4 export prefixes"><input name={`vpn-a-${vpn.id}`} aria-label="A to B IPv4 export prefixes" defaultValue={vpn.aToB.join(', ')} /></Field>
             <Field title="B to A IPv4 export prefixes"><input name={`vpn-b-${vpn.id}`} aria-label="B to A IPv4 export prefixes" defaultValue={vpn.bToA.join(', ')} /></Field>
-            <p className="muted">Exports selected Default-table routes contained in these prefixes. Empty means no export. P2S clients, authentication and gateway BGP sessions are unsupported.</p>
+            <p className="muted">{t('Exports selected Default-table routes contained in these prefixes. Empty means no export. P2S forwarding requires explicit clients and client routes. Authentication and managed-gateway BGP sessions are not assessed.')}</p>
           </fieldset>)}
           <Field title={t("Region")}><AzureRegionSelect name="region" required={!hub} defaultValue={hub?.region ?? ''} /></Field>
           <Field title={t("Routing preference")}><select name="preference" defaultValue={hub?.preference ?? 'ExpressRoute'}>{Object.entries(preferenceLabels).map(([value, name]) => <option key={value} value={value}>{t(name)}</option>)}</select></Field>
-          <fieldset><legend>{t("Routing intent")}</legend>
+          <ErHubLearningSettings value={{ ...hubErLearning, erRouteLearningStatus: hub?.erRouteLearningStatus }}
+            onChange={(patch) => { setDirty(true); setHubErLearning((current) => ({ ...current, ...patch })) }} />
+          <p className="muted">{t('Standalone VWAN mode has no standalone VNet gateways; this setting is retained for fidelity but does not filter hub-to-hub or on-premises routes.')}</p>
+          <InspectorSection title={t('Routing intent')} summary={hubIntentSummary || t('No routing intent policies')} initialOpen={!!hubIntentSummary}>
             <label className="checkbox-field"><input type="checkbox" name="privateIntent" aria-label={t("Private traffic routing intent")} checked={hubIntent.private}
               onChange={(event) => setHubIntent({ ...hubIntent, private: event.target.checked })} />{t("Private traffic via Azure Firewall")}</label>
             <label className="checkbox-field"><input type="checkbox" name="internetIntent" aria-label={t("Internet traffic routing intent")} checked={hubIntent.internet}
               onChange={(event) => setHubIntent({ ...hubIntent, internet: event.target.checked })} />{t("Internet traffic via Azure Firewall")}</label>
             <Field title={t("Additional private traffic prefixes")}><input name="privatePrefixes" defaultValue={hub?.routingIntent.privatePrefixes.join(', ') ?? ''} placeholder="100.64.0.0/10" /></Field>
             <p className="muted">{t("RFC1918 prefixes are included automatically with private intent. Firewall nodes and route views update when you save.")}</p>
-          </fieldset>
+          </InspectorSection>
           <RoutingIntentNotice hub={{ ...hubStatic, name: hub?.name ?? '', routingIntent: hubIntent }} />
           <Suspense fallback={null}><HubStaticRoutesEditor hub={{ ...hubStatic, routingIntent: hubIntent }} focusFirewall={request.focusFirewall} onChange={(owner) => {
             setDirty(true)
@@ -375,16 +469,22 @@ export function TopologyObjectEditor({ topology, request, onSave, onClose, onRou
           <Field title="Azure region (failure domain)"><input name="region" maxLength={120} defaultValue={spoke?.region ?? ''} placeholder="West Europe" /></Field>
           <p className="muted">Region is explicit, not inferred from hub attachment or ER location. Missing or unrecognized regions are unassessed in failure analysis.</p>
           <Field title={t("Prefixes")}><input name="prefixes" required defaultValue={spoke?.prefixes.join(', ') ?? ''} placeholder="10.50.0.0/16" /></Field>
-          <VnetCommunityEditor value={spoke?.bgpCommunities} formField />
-          {selectedSpokeHubId && <label className="checkbox-field"><input key={selectedSpokeHubId} type="checkbox" name="propagateDefaultRoute" defaultChecked={spoke?.hubId ? spoke.propagateDefaultRoute ?? false : true} />{t("Propagate default route (0.0.0.0/0)")}</label>}
-          {nvaSpokes.length > 0 && <fieldset><legend>{t("Connected NVA spokes")}</legend>
-            <p className="muted">{t("Attach this VNet behind one or more spoke BGP NVAs so those NVAs advertise its prefixes to Virtual WAN.")}</p>
-            {nvaSpokes.map((nvaSpoke) => <label key={nvaSpoke.id} className="checkbox-field"><input type="checkbox" name="nvaSpokeIds" value={nvaSpoke.id} defaultChecked={spoke?.nvaSpokeIds?.includes(nvaSpoke.id) || request.nvaSpokeId === nvaSpoke.id} />{nvaSpoke.name} ({nvaSpoke.prefixes.join(', ')})</label>)}
-          </fieldset>}
-          {(!spoke || spoke.hubId) && <fieldset><legend>{t("BGP NVAs in this spoke")}</legend><p className="muted">{t("VNet address spaces remain system routes. Add an NVA to exchange downstream VNet or site prefixes with the hub over BGP; this is separate from integrated SD-WAN.")}</p>
-            {spoke && <><p>{t("{0} configured BGP peers", topology.connections.filter((connection) => connection.spokeId === spoke.id).length)}</p><button type="button" onClick={() => onAddNva(spoke.id)}>{topology.connections.some((connection) => connection.spokeId === spoke.id && connection.transport === 'SpokeNVA') ? t("Configure BGP NVA") : t("Add BGP NVA")}</button><p className="muted">{t("Save spoke changes before adding an NVA.")}</p></>}
-            {!spoke && <p className="muted">{t("Create the spoke first, then use Add BGP NVA from its menu or editor.")}</p>}
-          </fieldset>}
+          <InspectorSection title={t('Routing options')} summary={spokeRoutingSummary || t('No optional routing settings')} initialOpen={!!spokeRoutingSummary}>
+            <VnetCommunityEditor value={spoke?.bgpCommunities} formField />
+            {selectedSpokeHubId && <label className="checkbox-field"><input key={selectedSpokeHubId} type="checkbox" name="propagateDefaultRoute" defaultChecked={spokeDefaultRoute} />{t("Propagate default route (0.0.0.0/0)")}</label>}
+          </InspectorSection>
+          <p className="muted">{t('Virtual WAN stores VNet communities but does not propagate them.')}</p>
+          {(nvaSpokes.length > 0 || !spoke || spoke.hubId) && <InspectorSection title={t('NVA connectivity')}
+            summary={t('{0} configured NVA connections', nvaConnectionCount)} initialOpen={nvaConnectionCount > 0}>
+            {nvaSpokes.length > 0 && <fieldset><legend>{t("Connected NVA spokes")}</legend>
+              <p className="muted">{t("Attach this VNet behind one or more spoke BGP NVAs so those NVAs advertise its prefixes to Virtual WAN.")}</p>
+              {nvaSpokes.map((nvaSpoke) => <label key={nvaSpoke.id} className="checkbox-field"><input type="checkbox" name="nvaSpokeIds" value={nvaSpoke.id} defaultChecked={spoke?.nvaSpokeIds?.includes(nvaSpoke.id) || request.nvaSpokeId === nvaSpoke.id} />{nvaSpoke.name} ({nvaSpoke.prefixes.join(', ')})</label>)}
+            </fieldset>}
+            {(!spoke || spoke.hubId) && <fieldset><legend>{t("BGP NVAs in this spoke")}</legend><p className="muted">{t("VNet address spaces remain system routes. Add an NVA to exchange downstream VNet or site prefixes with the hub over BGP; this is separate from integrated SD-WAN.")}</p>
+              {spoke && <><p>{t("{0} configured BGP peers", topology.connections.filter((connection) => connection.spokeId === spoke.id).length)}</p><button type="button" onClick={() => onAddNva(spoke.id)}>{topology.connections.some((connection) => connection.spokeId === spoke.id && connection.transport === 'SpokeNVA') ? t("Configure BGP NVA") : t("Add BGP NVA")}</button><p className="muted">{t("Save spoke changes before adding an NVA.")}</p></>}
+              {!spoke && <p className="muted">{t("Create the spoke first, then use Add BGP NVA from its menu or editor.")}</p>}
+            </fieldset>}
+          </InspectorSection>}
         </>}
         {request.kind === 'site' && isSpokeNva && <>
           <Field title={t("NVA ASN")}><input name="asn" type="number" required min={1} max={65534} defaultValue={site?.asn ?? 65001} /></Field>

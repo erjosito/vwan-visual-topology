@@ -5,6 +5,40 @@ import { networkDetailProjection } from './network-detail-projection'
 import type { ApplicationReference, ApplicationService } from './application'
 
 describe('network detail identity projection', () => {
+  it('attaches coexisting gateways only to their owning VNet GatewaySubnet without mutating originals', () => {
+    const topology = createEmptyAzNetTopology()
+    topology.vnets = [
+      { id: 'net', name: 'Network', role: 'hub', region: 'westeurope', prefixes: ['10.0.0.0/16'],
+        subnets: [{ id: 'gateway', name: 'GatewaySubnet', prefix: '10.0.255.0/27' },
+          { id: 'firewall', name: 'AzureFirewallSubnet', prefix: '10.0.1.0/26' }],
+        gateways: [
+          { id: 'vpn', name: 'VPN', kind: 'Vpn', asn: 65515, enabled: true, bgpEnabled: true },
+          { id: 'er', name: 'ER', kind: 'ExpressRoute', asn: 65515, enabled: false, bgpEnabled: true },
+        ],
+        appliances: [{ id: 'fw', name: 'Firewall', kind: 'azure-firewall', subnetId: 'firewall',
+          privateIp: '10.0.1.4', enableIpForwarding: true, staticRoutes: [] }] },
+      { id: 'other', name: 'Network', role: 'hub', region: 'westeurope', prefixes: ['10.1.0.0/16'],
+        subnets: [{ id: 'other-gateway', name: 'GatewaySubnet', prefix: '10.1.255.0/27' }], gateways: [], appliances: [] },
+    ]
+    const owner = { kind: 'vnet' as const, id: 'net' }, before = structuredClone(topology)
+    const entities = networkDetailProjection(topology, owner)
+    for (const gateway of topology.vnets[0].gateways) {
+      const entity = entities.find((entry) => entry.id === gateway.id)!
+      expect(entity.subnetIds).toEqual(['gateway'])
+      expect(entity.original).toBe(gateway)
+      expect(entity.target).toEqual({ kind: 'gateway', id: gateway.id })
+    }
+    expect(entities.find((entity) => entity.id === 'fw')!.subnetIds).toEqual(['firewall'])
+    expect(networkDetailProjection(topology, { kind: 'vnet', id: 'other' })).toEqual([])
+    expect(topology).toEqual(before)
+    topology.vnets[0].subnets = topology.vnets[0].subnets.filter((subnet) => subnet.id !== 'gateway')
+    const withoutSubnet = structuredClone(topology)
+    for (const gateway of networkDetailProjection(topology, owner).filter((entity) => entity.kind === 'gateway')) {
+      expect(gateway.subnetIds).toEqual([])
+    }
+    expect(topology).toEqual(withoutSubnet)
+  })
+
   it('bounds shared application graph traversal while retaining every reachable owner subnet through cycles', () => {
     const topology = createEmptyAzNetTopology(), owner = { kind: 'vnet' as const, id: 'net' }
     topology.vnets = [

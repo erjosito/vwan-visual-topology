@@ -7,6 +7,8 @@ import { validateApplicationInventory } from './application-inventory'
 import type { ApplicationInventory } from './application'
 import { VWAN_LARGE_MAX_PREFIXES, VWAN_LEGACY_SPOKES, VWAN_MAX_LAYOUT_POSITIONS, VWAN_MAX_SPOKES } from './topology-limits'
 import { ipv4, cidr, contains, formatIpv4 } from './ipv4'
+import { parseP2s } from './p2s-admission'
+import { p2sAttachments } from './p2s'
 export { ipv4, cidr, contains, formatIpv4 } from './ipv4'
 
 const canonicalHubTable = (value: string) => value.toLowerCase() === 'defaultroutetable' ? 'defaultRouteTable'
@@ -78,13 +80,13 @@ export function validateTopology(input: unknown): Topology {
     return result
   }
   const root = record(input)
+  if (root.connectedGroups !== undefined) fail('Connected groups require the Hub-and-Spoke or Full Hybrid native provider; standalone VWAN cannot preserve this connectivity.')
   const wans = root.wans === undefined ? undefined : array(root.wans, 2, 'WAN scopes').map((value) => {
     const wan = record(value)
     if (wan.allowBranchToBranchTraffic !== undefined && typeof wan.allowBranchToBranchTraffic !== 'boolean') fail('WAN branch-to-branch traffic must be a boolean.')
     return { ...wan, id: id(wan.id), name: text(wan.name, 'WAN name'),
       ...(wan.allowBranchToBranchTraffic === undefined ? {} : { allowBranchToBranchTraffic: wan.allowBranchToBranchTraffic as boolean }) }
   })
-  if (wans && wans.length !== 2) fail('Explicit federation requires exactly two WAN scopes.')
   for (const entity of [...(Array.isArray(root.hubs) ? root.hubs : []), ...(Array.isArray(root.connections) ? root.connections : [])]) {
     if (entity && typeof entity === 'object' && ('vpnNat' in entity || 'nat' in entity)) {
       fail('VPN NAT requires the Azure/Full Hybrid native provider; legacy VWAN NAT configuration cannot be silently discarded.')
@@ -155,6 +157,9 @@ export function validateTopology(input: unknown): Topology {
     if (typeof intent.private !== 'boolean' || typeof intent.internet !== 'boolean') fail('Routing intent policies must be boolean.')
     const label = optionalLabel(hub.label)
     if (hub.routeTablesStatus !== undefined && !['captured', 'unknown'].includes(hub.routeTablesStatus as string)) fail('Invalid hub route-table inventory provenance.')
+    if (hub.allowNonVirtualWanTraffic !== undefined && typeof hub.allowNonVirtualWanTraffic !== 'boolean') fail('Invalid ExpressRoute allowNonVirtualWanTraffic; expected a boolean.')
+    if (hub.erRouteLearningStatus !== undefined && !['captured', 'unknown'].includes(hub.erRouteLearningStatus as string)) fail('Invalid ExpressRoute route-learning provenance.')
+    if (hub.erVnetRouteTagging !== undefined && !['legacy', 'upgraded', 'unknown'].includes(hub.erVnetRouteTagging as string)) fail('Invalid VWAN ExpressRoute route tagging.')
     const tableIds = new Set<string>()
     const routeTables = hub.routeTables === undefined ? undefined : array(hub.routeTables, 64, 'Hub route tables').map((entry): HubRouteTable => {
       const table = record(entry), tableId = canonicalHubTable(text(table.id, 'Hub route-table ID'))
@@ -444,7 +449,9 @@ export function validateTopology(input: unknown): Topology {
       ...(connection.hubRouting === undefined ? {} : { hubRouting: hubRouting(connection.hubRouting, connection.hubId as string) }),
       ...(connection.propagateDefaultRoute === true ? { propagateDefaultRoute: true } : {}) } as Topology['connections'][number]
   })
-  for (const attachment of [...spokes, ...connections, ...erLinks]) {
+  const p2s = parseP2s(root, { hubs, sites, spokes }, id, hubRouting)
+  const p2sConfigs = (p2s.p2sGateways ?? []).flatMap(gateway => gateway.configurations.map(config => ({ ...config, hubId: gateway.hubId })))
+  for (const attachment of [...spokes, ...connections, ...erLinks, ...p2sConfigs]) {
     const config = attachment.hubRouting
     if ('transport' in attachment && attachment.transport === 'SpokeNVA' && config) {
       fail('Spoke NVA routing context is inherited from its hosting VNet connection.')
@@ -545,7 +552,12 @@ export function validateTopology(input: unknown): Topology {
     if (!['layered', 'constellation'].includes(value.mode as string)) fail('Invalid visualization mode.')
     const positions = record(value.positions ?? {})
     if (Object.keys(positions).some((key) => !['layered', 'constellation'].includes(key))) fail('Invalid position layout.')
-    const nodeIds = new Set([...hubs, ...sites, ...spokes, ...erLocations].map((node) => node.id))
+    const nodeIds = new Set([...hubs, ...sites, ...spokes, ...erLocations, ...(p2s.p2sClients ?? []), ...(wans ?? [])].map((node) => node.id))
+    if (!wans && hubs.length) {
+      let implicitId = 'default-wan'
+      while (ids.has(implicitId)) implicitId += '-wan'
+      nodeIds.add(implicitId)
+    }
     layout = { mode: value.mode as LayoutMode, positions: {} }
     for (const mode of ['layered', 'constellation'] as const) {
       if (positions[mode] === undefined) continue
@@ -663,14 +675,19 @@ export function validateTopology(input: unknown): Topology {
       }
     }
   }
-  const topology: Topology = { version: 1, name: text(root.name, 'Topology name'), hubs, sites, spokes, connections, siteLinks, routeMaps,
+  if (azureImport) for (const pool of p2s.p2sGateways?.flatMap(gateway => gateway.configurations.flatMap(config => config.pools)) ?? []) {
+    if (azureImport.hubs.some(hub => contains(hub.addressPrefix, cidr(pool)!.network) || contains(pool, cidr(hub.addressPrefix)!.network))) {
+      fail('P2S address pools must not overlap captured hub infrastructure prefixes.')
+    }
+  }
+  const topology: Topology = { version: 1, name: text(root.name, 'Topology name'), hubs, sites, spokes, connections, siteLinks, routeMaps, ...p2s,
     ...(wans === undefined ? {} : { wans }), ...(interWanVpns === undefined ? {} : { interWanVpns }),
     ...(root.allowBranchToBranchTraffic === undefined ? {} : { allowBranchToBranchTraffic: root.allowBranchToBranchTraffic as boolean }),
     ...(root.erLocations === undefined && root.erLinks === undefined ? {} : { erLocations, erLinks }), ...(layout ? { layout } : {}), ...(azureImport ? { azureImport } : {}) }
   const warningAcknowledgements = parseWarningAcknowledgements(root.warningAcknowledgements)
   if (warningAcknowledgements?.length) topology.warningAcknowledgements = warningAcknowledgements
   for (const hub of hubs) {
-    const branches = [...connections, ...erLinks]
+    const branches = [...connections, ...erLinks, ...p2sAttachments(topology)]
       .filter((branch) => branch.hubId === hub.id)
     if (branches.some((branch) => {
       const config = attachmentHubRouting(topology, branch.id)

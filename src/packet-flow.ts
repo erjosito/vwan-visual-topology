@@ -1,5 +1,5 @@
 import { cidr, contains, ipv4 } from './validation'
-import { inventoryOwners, namedEndpoints, publicIpv4, workloadEndpointKey } from './inventory'
+import { inventoryOwners, namedEndpoints, ownsInventoryAddress, publicIpv4, sameInventoryOwner, workloadEndpointKey } from './inventory'
 import type { InventoryTopology } from './inventory'
 import { simulate, type Simulation } from './routing'
 import { traceNodePath, type NodePath, type PathNode } from './paths'
@@ -9,10 +9,12 @@ import { completePacketNsg, endpointNsg, type NsgAssessment, type TupleUncertain
 import { tracePublicIngress } from './packet-ingress'
 import { traceLoadBalancer, type LoadBalancerPacketAssessment } from './packet-load-balancer'
 import type { HaPortsAssessment } from './ha-ports'
+import { tracePrivateLink } from './packet-private-link'
 
 export interface WorkloadEndpoint { kind: 'workload'; workloadId: string; nicId: string; ipConfigurationId: string }
 export type PacketEndpoint = WorkloadEndpoint | { kind: 'external'; address: string } | { kind: 'public-ip'; publicIpId: string }
   | { kind: 'load-balancer'; loadBalancerId: string; frontendId: string }
+  | { kind: 'private-endpoint'; privateEndpointId: string }
 export interface FiveTuple {
   sourceAddress: string
   destinationAddress: string
@@ -75,6 +77,11 @@ export function validatePacketRequest(input: unknown): asserts input is PacketRe
         || typeof endpoint.publicIpId !== 'string' || !endpoint.publicIpId || endpoint.publicIpId.length > 120) {
         throw new Error('Public-IP endpoints are destination-only and require an original public-IP ID.')
       }
+    } else if (endpoint.kind === 'private-endpoint') {
+      if (endpoint === request.source || Object.keys(endpoint).some((key) => !['kind', 'privateEndpointId'].includes(key))
+        || typeof endpoint.privateEndpointId !== 'string' || !endpoint.privateEndpointId || endpoint.privateEndpointId.length > 120) {
+        throw new Error('Private Endpoint destinations require an original endpoint identity.')
+      }
     } else if (endpoint.kind === 'load-balancer') {
       if (endpoint === request.source || Object.keys(endpoint).some((key) => !['kind', 'loadBalancerId', 'frontendId'].includes(key))
         || [endpoint.loadBalancerId, endpoint.frontendId].some((id) => typeof id !== 'string' || !id || id.length > 120)) {
@@ -92,9 +99,13 @@ export function validatePacketRequest(input: unknown): asserts input is PacketRe
 export { workloadEndpointKey } from './inventory'
 
 export function packetEndpointOptions(topology: InventoryTopology, unknownAddressLabel = 'address unknown') {
-  return namedEndpoints(topology).map(({ workload, nic, config }) => {
+  const endpoints = namedEndpoints(topology)
+  const owners = inventoryOwners(topology)
+  return endpoints.map(({ workload, nic, config }) => {
     const ref: WorkloadEndpoint = { kind: 'workload', workloadId: workload.id, nicId: nic.id, ipConfigurationId: config.id }
-    return { key: workloadEndpointKey(ref), ref, label: `${workload.name} / ${nic.name} / ${config.name} (${config.privateIp ?? unknownAddressLabel})` }
+    const reused = config.privateIp && endpoints.some((entry) => entry.config.privateIp === config.privateIp && !sameInventoryOwner(entry.nic.owner, nic.owner))
+    const context = reused ? ` [${owners.find((owner) => sameInventoryOwner(owner, nic.owner))?.name ?? nic.owner.id} / ${nic.owner.id}]` : ''
+    return { key: workloadEndpointKey(ref), ref, label: `${workload.name} / ${nic.name} / ${config.name} (${config.privateIp ?? unknownAddressLabel})${context}` }
   })
 }
 
@@ -108,12 +119,14 @@ export function tracePacket(topology: InventoryTopology, request: PacketRequest,
       delivery: 'not-assessed', security: 'not-assessed', translation: 'not-assessed',
       limitations: ['Configuration observation only; no live connectivity, probe health or guest policy is certified.'] }
   }
+  if (request.target.kind === 'private-endpoint') return tracePrivateLink(topology, request, topology.version === 2 ? simulation as AzSimulationResult | undefined : undefined)
   if (request.target.kind === 'load-balancer' || request.target.kind === 'public-ip' && topology.inventory?.loadBalancers?.some((lb) =>
     lb.frontends.some((frontend) => frontend.kind === 'public' && frontend.publicIpId === (request.target as Extract<PacketEndpoint, { kind: 'public-ip' }>).publicIpId))) {
     return traceLoadBalancer(topology, request, simulation)
   }
   if (request.target.kind === 'public-ip') return tracePublicIngress(topology, request, simulation)
   const resolve = (ref: PacketEndpoint) => {
+    if (ref.kind === 'private-endpoint') return { reason: 'Private Endpoints require their explicit bound service path.' }
     if (ref.kind === 'load-balancer') return { reason: 'Load Balancer endpoints require their explicit service path.' }
     if (ref.kind === 'public-ip') return { reason: 'Public-IP endpoints require the explicit ingress path.' }
     if (ref.kind === 'external') {
@@ -129,8 +142,8 @@ export function tracePacket(topology: InventoryTopology, request: PacketRequest,
       workload.id === ref.workloadId && nic.id === ref.nicId && config.id === ref.ipConfigurationId)
     if (!entry) return { reason: 'Workload/NIC/IP configuration ownership is missing.' }
     if (!entry.config.privateIp) return { reason: 'The selected IP configuration has unknown addressing.' }
-    if (inventoryOwners(topology).filter((owner) => owner.prefixes.some((prefix) => contains(prefix, ipv4(entry.config.privateIp!)!))).length !== 1) {
-      return { reason: 'The selected private address has ambiguous network ownership.' }
+    if (!ownsInventoryAddress(topology, entry.nic.owner, entry.config.subnetId, entry.config.privateIp)) {
+      return { reason: 'The selected private address does not have a unique subnet in its original network.' }
     }
     return {
       address: entry.config.privateIp,
@@ -170,7 +183,9 @@ export function tracePacket(topology: InventoryTopology, request: PacketRequest,
         }))), reasons: incomplete ? ['Native routing coverage is incomplete.'] : [],
       }
     }
-    const trace = traceAzNetFlow(topology, nativeSimulation as AzSimulationResult, from.native as AzEndpointRef, to.address!, { sourceAddress: packet.sourceAddress })
+    const trace = traceAzNetFlow(topology, nativeSimulation as AzSimulationResult, from.native as AzEndpointRef, to.address!, {
+      sourceAddress: packet.sourceAddress, destinationEndpoint: to.native as AzEndpointRef,
+    })
     const owned = trace.hops.some((hop) => hop.action === 'delivered' && (to.native!.kind === 'internet'
       ? hop.nodeKind === 'internet' || hop.matchedRoute?.nextHopType === 'Internet'
         || hop.nodeKind === 'vwan-hub' && !!topology.vwanHubs.find((hub) => hub.id === hop.nodeId)?.routingIntent.internet
@@ -178,7 +193,9 @@ export function tracePacket(topology: InventoryTopology, request: PacketRequest,
         && hop.subnetId === (to.native as Extract<AzEndpointRef, { kind: 'subnet' }>).subnetId))
     return {
       direction, tuple: packet, routing: trace.status === 'not-assessed' ? 'not-assessed' : trace.status === 'delivered' && owned ? 'reachable' : 'unreachable',
-      native: trace, reasons: [trace.summaryReason],
+      native: trace, reasons: [trace.status === 'delivered' && !owned
+        ? 'Routing reaches a different network than the selected endpoint; the endpoint identity does not override forwarding.'
+        : trace.summaryReason],
       steps: trace.hops.flatMap((hop) => [{
         entity: { kind: hop.nodeKind, id: hop.nodeId }, before: packet,
         after: to.native!.kind === 'internet' && hop.action === 'delivered' ? null : packet, evidence: hop.detail,

@@ -1,10 +1,9 @@
-import { Fragment, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { lazy, Suspense, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useWorkspaceEditorState } from '../workspace-context'
 import { diagramCurve } from '../diagram-layout'
 import { t } from '../i18n'
 import { CanvasBackground, CanvasControls, CanvasEdgeSelection } from '../CanvasPresentation'
-import { EmptyWorkspacePlatforms } from '../PlatformLinks'
-import { centerOfBox, connectionBend, fitDiagram, reverseCurve } from '../connection-geometry'
+import { centerOfBox, connectionBend, fitDiagram } from '../connection-geometry'
 import { NetworkNodeIcon } from '../NetworkNodeIcon'
 import { DiagramNodeBadge, DiagramNodeText } from '../DiagramNodeLabels'
 import { DiagramButton } from '../DiagramButton'
@@ -12,21 +11,28 @@ import { normalizeAzureRegionName } from '../er-locations-catalog'
 import { azHubGatewayConnections, hubGatewayLabel } from '../hub-gateways'
 import { useCanvasPresentation } from '../useCanvasPresentation'
 import { useCanvasZoom } from '../useCanvasZoom'
-import type { RouteMap, RouteMapAssignment, RouteMapDirection } from '../model'
-import { PathMotion, type MotionFlow, type MotionSegment } from '../PathMotion'
-import { RouteMapPreview } from '../RouteMapPreview'
+import type { RouteMapDirection } from '../model'
 import { azArsPolicyLinks } from './ars-route-maps'
-import { azHubPolicyLinks, azSitePolicyLinks } from './route-maps'
+import { CanvasVisualBoundary } from './CanvasVisualBoundary'
+import type { AzureNetPolicySceneHandle } from './AzureNetPolicyScene'
 import { azInterHubLinks } from './hub-routing'
 import { inventoryCounts } from '../inventory'
 import { azFindingFlows, type AzDiagnosticFinding } from './diagnostics'
 import { subnetAddressError, vnetAddressError } from './addressing'
 import type { AzFlowTrace, AzSimulationResult } from './engine'
 import type { AzNetTopology, AzPeeringDirectionFlags, AzUdrTable, AzVNet } from './model'
+import { resolvedWans } from '../wan-scopes'
 
 const zoomLimits = { minZoom: 0.65, maxZoom: 1.6, zoomStep: 0.15 }
+const WanFabricScene = lazy(() => import('./WanFabricScene').then((module) => ({ default: module.WanFabricScene })))
+const ConnectedGroupScene = lazy(() => import('./ConnectedGroupScene'))
+const AzureNetPathMotion = lazy(() => import('./AzureNetPathMotion'))
+const AzureNetHoverEditor = lazy(() => import('./AzureNetHoverEditor'))
+const AzureNetPolicyScene = lazy(() => import('./AzureNetPolicyScene'))
 
 export type AzSelectedEntity =
+  | { kind: 'connected-group'; groupId: string }
+  | { kind: 'wan'; wanId: string }
   | { kind: 'subnet'; vnetId: string; subnetId: string }
   | { kind: 'vnet'; vnetId: string }
   | { kind: 'gateway'; vnetId: string; gatewayId: string }
@@ -52,6 +58,8 @@ export interface AzRouteMapSelection {
 }
 
 interface AzureNetDiagramProps {
+  emptyActions?: ReactNode
+  selectionActions?: ReactNode
   readOnly?: boolean
   frameRequest?: { vnetId: string; revision: number }
   faults?: import('../failures').FaultMap
@@ -64,7 +72,7 @@ interface AzureNetDiagramProps {
   onClearSelection: () => void
   onContextMenu?: (target: AzContextMenuTarget) => void
   onMoveNode: (
-    nodeKind: 'vnet' | 'vwan-hub' | 'er-location' | 'site',
+    nodeKind: 'connected-group' | 'wan' | 'vnet' | 'vwan-hub' | 'er-location' | 'site',
     nodeId: string,
     x: number,
     y: number,
@@ -86,7 +94,7 @@ interface AzureNetDiagramProps {
     subnetId: string,
     routeTableId: string | undefined,
   ) => void
-  onOpenEditorForEntity?: (entity: AzSelectedEntity) => void
+  onOpenEditorForEntity?: (entity: AzSelectedEntity, section?: 'routes') => void
   onOpenVnetConnection?: (vnetId: string) => void
   onShowRouteMapRules?: (selection: AzRouteMapSelection) => void
   forwardTrace?: AzFlowTrace | null
@@ -163,6 +171,8 @@ function isHubVnetRole(role: string): boolean {
 }
 
 function computePositions(topology: AzNetTopology): {
+  connectedGroups: Record<string, BoxPosition>
+  wans: Record<string, BoxPosition>
   vnets: Record<string, BoxPosition>
   vwanHubs: Record<string, BoxPosition>
   erLocations: Record<string, BoxPosition>
@@ -172,6 +182,12 @@ function computePositions(topology: AzNetTopology): {
   const vwanHubs: Record<string, BoxPosition> = {}
   const erLocations: Record<string, BoxPosition> = {}
   const sites: Record<string, BoxPosition> = {}
+  const wans: Record<string, BoxPosition> = {}
+  const connectedGroups: Record<string, BoxPosition> = {}
+  resolvedWans(topology.wans, topology.vwanHubs).forEach((wan, index) => {
+    const saved = topology.wans ? topology.layout?.positions[topology.layout.mode]?.[wan.id] : undefined
+    wans[wan.id] = { x: saved?.x ?? 190 + index * 480, y: saved?.y ?? 195, width: 250, height: 66 }
+  })
 
   const spokes = topology.vnets.filter((v) => !isHubVnetRole(v.role))
   const hubs = topology.vnets.filter((v) => isHubVnetRole(v.role))
@@ -225,10 +241,12 @@ function computePositions(topology: AzNetTopology): {
     }
   })
 
-  return { vnets, vwanHubs, erLocations, sites }
+  return { connectedGroups, wans, vnets, vwanHubs, erLocations, sites }
 }
 
 export function AzureNetDiagram({
+  emptyActions,
+  selectionActions,
   readOnly = false,
   topology,
   vpnUnderlays,
@@ -263,18 +281,9 @@ export function AzureNetDiagram({
   const svgRef = useRef<SVGSVGElement | null>(null)
   const hoverTimerRef = useRef<number | null>(null)
   const tooltipId = useId()
-  const policyPreviewId = useId()
-  const policyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const [policyPreview, setPolicyPreview] = useState<{ id: string; anchor: SVGGElement }>()
-  const cancelPolicyClose = () => clearTimeout(policyTimer.current)
-  const closePolicyPreview = () => { cancelPolicyClose(); setPolicyPreview(undefined) }
-  const leavePolicyPreview = () => {
-    if (policyPreview?.anchor === document.activeElement) return
-    cancelPolicyClose()
-    policyTimer.current = setTimeout(() => setPolicyPreview(undefined), 150)
-  }
+  const policyScene = useRef<AzureNetPolicySceneHandle>(null)
+  const closePolicyPreview = () => policyScene.current?.close()
   useEffect(() => () => {
-    clearTimeout(policyTimer.current)
     if (hoverTimerRef.current !== null) clearTimeout(hoverTimerRef.current)
   }, [])
   const [zoom, setZoom] = useWorkspaceEditorState('aznet.zoom', 1)
@@ -312,7 +321,7 @@ export function AzureNetDiagram({
   const [dragState, setDragState] = useState<
     | {
         mode: 'node'
-        nodeKind: 'vnet' | 'vwan-hub' | 'er-location' | 'site'
+        nodeKind: 'connected-group' | 'wan' | 'vnet' | 'vwan-hub' | 'er-location' | 'site'
         nodeId: string
         startMouseX: number
         startMouseY: number
@@ -329,7 +338,7 @@ export function AzureNetDiagram({
     | null
   >(null)
 
-  const [preview, setPreview] = useState<{ kind: 'vnet' | 'vwan-hub' | 'er-location' | 'site'; id: string; x: number; y: number } | null>(null)
+  const [preview, setPreview] = useState<{ kind: 'connected-group' | 'wan' | 'vnet' | 'vwan-hub' | 'er-location' | 'site'; id: string; x: number; y: number } | null>(null)
   const dragPointerId = useRef<number | null>(null)
   const suppressBackgroundClick = useRef(false)
   const clearDrag = (event?: { pointerId: number }) => {
@@ -346,7 +355,16 @@ export function AzureNetDiagram({
     window.addEventListener('keydown', cancel)
     return () => window.removeEventListener('keydown', cancel)
   }, [dragState])
+  const [groupScene, setGroupScene] = useState<typeof import('./connected-group-links')>()
+  const hasGroups = !!topology.connectedGroups?.length
+  useEffect(() => {
+    if (!hasGroups || groupScene) return
+    let active = true
+    void import('./connected-group-links').then((module) => { if (active) setGroupScene(module) })
+    return () => { active = false }
+  }, [hasGroups, groupScene])
   const positions = computePositions(topology)
+  positions.connectedGroups = groupScene?.connectedGroupBoxes(topology) ?? {}
   const frameGuidance = useEffectEvent(() => {
     const box = frameRequest && positions.vnets[frameRequest.vnetId]
     if (box) { setZoom(1); setPan({ x: box.x - 100, y: box.y - 100 }) }
@@ -357,7 +375,7 @@ export function AzureNetDiagram({
     return () => cancelAnimationFrame(frame)
   }, [frameRequest])
   if (preview) {
-    const collection = preview.kind === 'vnet' ? positions.vnets : preview.kind === 'vwan-hub' ? positions.vwanHubs : preview.kind === 'er-location' ? positions.erLocations : positions.sites
+    const collection = preview.kind === 'connected-group' ? positions.connectedGroups : preview.kind === 'wan' ? positions.wans : preview.kind === 'vnet' ? positions.vnets : preview.kind === 'vwan-hub' ? positions.vwanHubs : preview.kind === 'er-location' ? positions.erLocations : positions.sites
     if (collection[preview.id]) collection[preview.id] = { ...collection[preview.id], x: preview.x, y: preview.y }
   }
   const openKeyboardContext = (event: KeyboardEvent<SVGGElement>, entity: AzSelectedEntity, onActivate?: () => void) => {
@@ -368,7 +386,9 @@ export function AzureNetDiagram({
     }
     if (!onActivate && event.target === event.currentTarget && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
       if (readOnly) return
-      const node = entity.kind === 'vnet' ? { kind: 'vnet' as const, id: entity.vnetId, box: positions.vnets[entity.vnetId] }
+      const node = entity.kind === 'connected-group' ? { kind: 'connected-group' as const, id: entity.groupId, box: positions.connectedGroups[entity.groupId] }
+        : entity.kind === 'wan' ? { kind: 'wan' as const, id: entity.wanId, box: positions.wans[entity.wanId] }
+        : entity.kind === 'vnet' ? { kind: 'vnet' as const, id: entity.vnetId, box: positions.vnets[entity.vnetId] }
         : entity.kind === 'vwan-hub' ? { kind: 'vwan-hub' as const, id: entity.hubId, box: positions.vwanHubs[entity.hubId] }
           : entity.kind === 'er-location' ? { kind: 'er-location' as const, id: entity.locationId, box: positions.erLocations[entity.locationId] }
             : entity.kind === 'site' ? { kind: 'site' as const, id: entity.siteId, box: positions.sites[entity.siteId] } : null
@@ -495,20 +515,17 @@ export function AzureNetDiagram({
     ...Object.entries(positions.erLocations).map(([id, box]) => [`er-location:${id}`, box] as const),
     ...Object.entries(positions.sites).map(([id, box]) => [`site:${id}`, box] as const),
   ])
-  const fitBounds = fitDiagram([...motionBoxes.values()], 1180 / 790)
-  const fitZoom = 1180 / fitBounds.width
-  const availableZoomLimits = { ...zoomLimits, minZoom: Math.min(zoomLimits.minZoom, fitZoom, zoom) }
-  useCanvasZoom({
-    svgRef, zoom, onZoom: (next) => { closePolicyPreview(); setHoverPopover(null); setZoom(next) }, ...availableZoomLimits,
-    onPan: (delta) => setPan((value) => ({ x: value.x + delta.x, y: value.y + delta.y })),
-    isDragging: () => dragPointerId.current !== null,
-  })
   const deviceOwners = new Map(topology.vnets.flatMap((vnet) =>
     [...vnet.gateways, ...vnet.appliances].map((device) => [device.id, `vnet:${vnet.id}`] as const),
   ))
   const targetKey = (kind: string, id: string) =>
     kind === 'site' || kind === 'vwan-hub' ? `${kind}:${id}` : deviceOwners.get(id)
+  const groupLinks = useMemo(() => groupScene?.connectedGroupLinks(topology) ?? [], [groupScene, topology])
+  const visibleGroupLinks = groupLinks.filter((link) => forwardEdges.has(link.id) || reverseEdges.has(link.id) ||
+    (selected?.kind === 'connected-group' ? link.groupIds.includes(selected.groupId)
+      : selected && 'vnetId' in selected && [link.from, link.to].includes(`vnet:${selected.vnetId}`)))
   const connections = [
+    ...visibleGroupLinks,
     ...azInterHubLinks(topology),
     ...topology.vnetPeerings.map((link) => ({ id: link.id, from: `vnet:${link.vnetAId}`, to: `vnet:${link.vnetBId}` })),
     ...topology.vnets.flatMap((vnet) => vnet.vwanHubAttachment ? [{
@@ -547,6 +564,25 @@ export function AzureNetDiagram({
       at: (t: number) => t < 0.5 ? first.at(t * 2) : second.at((t - 0.5) * 2),
     } })
   }
+  const occupied = [...motionBoxes.values(), ...[...connectionCurves.values()].map(({ curve }) => ({
+    x: curve.label.x - 80, y: curve.label.y - 18, width: 160, height: 36,
+  }))]
+  for (const [id, box] of Object.entries(positions.wans)) {
+    if (topology.wans && topology.layout?.positions[topology.layout.mode]?.[id] || preview?.kind === 'wan' && preview.id === id) continue
+    for (let attempt = 0; attempt < 20 && occupied.some((other) =>
+      box.x < other.x + other.width + 8 && box.x + box.width + 8 > other.x
+      && box.y < other.y + other.height + 8 && box.y + box.height + 8 > other.y); attempt++) box.x += box.width + 30
+    occupied.push(box)
+  }
+  groupScene?.placeConnectedGroupBoxes(topology, positions.connectedGroups, occupied, preview?.kind === 'connected-group' ? preview.id : undefined)
+  const fitBounds = fitDiagram([...motionBoxes.values(), ...Object.values(positions.wans), ...Object.values(positions.connectedGroups)], 1180 / 790)
+  const fitZoom = 1180 / fitBounds.width
+  const availableZoomLimits = { ...zoomLimits, minZoom: Math.min(zoomLimits.minZoom, fitZoom, zoom) }
+  useCanvasZoom({
+    svgRef, zoom, onZoom: (next) => { closePolicyPreview(); setHoverPopover(null); setZoom(next) }, ...availableZoomLimits,
+    onPan: (delta) => setPan((value) => ({ x: value.x + delta.x, y: value.y + delta.y })),
+    isDragging: () => dragPointerId.current !== null,
+  })
   const resolveFocus = (entity?: AzSelectedEntity): { name: string; node?: string; connectionId?: string } | undefined => {
     if (!entity) return
     const nodeKey = 'vnetId' in entity ? `vnet:${entity.vnetId}`
@@ -585,180 +621,15 @@ export function AzureNetDiagram({
     'data-canvas-connection-id': id,
     'data-connection-dimmed': dimmedConnections.has(id) ? 'true' : undefined,
   })
-  const policyMarkers: {
-    id: string; selection: AzRouteMapSelection; ownerName: string; connectionName: string; map: RouteMap; enabled: boolean
-    point: { x: number; y: number }; position: { x: number; y: number }; angle: number
-  }[] = []
-  const addPolicyMarkers = (
-    owner: AzRouteMapSelection['owner'], ownerName: string, connectionId: string, connectionName: string,
-    maps: RouteMap[], bindings: RouteMapAssignment[], enabled: boolean,
-    curve: ReturnType<typeof diagramCurve>, offset = 28, internal = false,
-  ) => {
-    const ownerId = owner.kind === 'site' ? owner.siteId : owner.kind === 'vwan-hub' ? owner.hubId : owner.routeServerId
-    const binding = bindings.find((assignment) => assignment.connectionId === connectionId)
-    const directions = (['inbound', 'outbound'] as const).filter((direction) => maps.some((map) => map.id === binding?.[`${direction}MapId`]))
-    directions.forEach((direction, index) => {
-      const map = maps.find((map) => map.id === binding?.[`${direction}MapId`])!
-      const point = curve.at(0.2 + index * (internal ? 0.4 : 0.18))
-      const length = Math.hypot(point.dx, point.dy) || 1
-      policyMarkers.push({
-        id: `${ownerId}:${connectionId}:${direction}`, selection: { owner, connectionId, direction },
-        ownerName, connectionName, map, enabled: enabled && !faults[ownerId] && !faults[connectionId],
-        point, position: { x: point.x - point.dy / length * offset, y: point.y + point.dx / length * offset },
-        angle: Math.atan2(point.dy, point.dx) * 180 / Math.PI + (direction === 'inbound' ? 180 : 0),
-      })
-    })
-  }
-  for (const site of topology.sites) {
-    const slots = new Map<string, number>()
-    for (const link of azSitePolicyLinks(topology, site.id)) {
-      if (!site.routeMapAssignments?.some((assignment) => assignment.connectionId === link.id)) continue
-      const vpn = topology.vpnConnections.find((connection) => connection.id === link.id)
-      const er = topology.erLinks.find((connection) => connection.id === link.id)
-      const wan = topology.siteLinks.find((connection) => connection.id === link.id)
-      const target = vpn ? targetKey(vpn.targetKind, vpn.targetId) : er ? `er-location:${er.locationId}`
-        : wan ? `site:${wan.siteAId === site.id ? wan.siteBId : wan.siteAId}` : undefined
-      const other = target && motionBoxes.get(target)
-      if (!other || !target) continue
-      const slot = slots.get(target) ?? 0
-      slots.set(target, slot + 1)
-      const edge = connectionCurves.get(link.id)
-      if (!edge) continue
-      const curve = edge.from === `site:${site.id}` ? edge.curve : reverseCurve(edge.curve)
-      const gateway = vpn?.targetKind === 'vnet-gateway' ? topology.vnets.flatMap((vnet) => vnet.gateways).find((gateway) => gateway.id === vpn.targetId) : undefined
-      addPolicyMarkers({ kind: 'site', siteId: site.id }, site.name, link.id, link.name,
-        topology.routeMaps?.filter((map) => map.siteId === site.id) ?? [], site.routeMapAssignments ?? [],
-        Boolean((vpn ?? er ?? wan)?.enabled && link.bgp && (!gateway || gateway.enabled) && !faults[target.slice(target.indexOf(':') + 1)]),
-        curve, 28 + slot * 52)
-    }
-  }
-  for (const hub of topology.vwanHubs) {
-    for (const link of azHubPolicyLinks(topology, hub.id)) {
-      const vnet = topology.vnets.find((vnet) => vnet.id === link.id)
-      const edgeId = vnet ? `vhub-attach:${vnet.id}:${hub.id}` : link.id
-      const edge = connectionCurves.get(edgeId)
-      if (!edge) continue
-      const connection = topology.vpnConnections.find((connection) => connection.id === link.id)
-        ?? topology.erLinks.find((connection) => connection.id === link.id)
-      addPolicyMarkers({ kind: 'vwan-hub', hubId: hub.id }, hub.name, link.id, link.name,
-        topology.routeMaps?.filter((map) => map.hubId === hub.id) ?? [], hub.routeMapAssignments ?? [],
-        Boolean(link.bgp && (vnet ? vnet.vwanHubAttachment?.enabled : connection?.enabled) && !faults[vnet?.id ?? '']),
-        edge.from === `vwan-hub:${hub.id}` ? edge.curve : reverseCurve(edge.curve))
-    }
-  }
-  for (const vnet of topology.vnets) {
-    const ars = vnet.routeServer
-    if (!ars) continue
-    const box = positions.vnets[vnet.id]
-    mappedArsLinks(vnet, topology).forEach((link, index) => {
-      const y = box.y + 82 + index * 44
-      const peer = vnet.appliances.find((app) => app.id === link.targetId)
-      const gateway = vnet.gateways.find((gateway) => gateway.id === link.targetId)
-      addPolicyMarkers({ kind: 'route-server', vnetId: vnet.id, routeServerId: ars.id }, ars.name, link.id, link.name,
-        ars.routeMaps ?? [], ars.routeMapAssignments ?? [],
-        Boolean(ars.enabled && link.bgp && !faults[vnet.id] && !faults[link.targetId] &&
-          (link.id.startsWith('vnet:') ? true : peer ? peer.enableIpForwarding && peer.asn !== 65515 && peer.asn !== 12076 : gateway?.enabled && ars.branchToBranchTraffic)),
-        diagramCurve({ x: box.x + 40, y }, { x: box.x + box.width - 106, y }, { x: 1, y: 1 }, { x: 1, y: 1 }, 0), 18, true)
-    })
-  }
-  const previewMarker = policyMarkers.find((marker) => marker.id === policyPreview?.id)
-  const renderPolicyMarker = (marker: typeof policyMarkers[number]) => {
-    const { direction, owner, connectionId } = marker.selection
-    const ownerId = owner.kind === 'site' ? owner.siteId : owner.kind === 'vwan-hub' ? owner.hubId : owner.routeServerId
-    const label = t("{0} route map rules for {1} on {2}", t(direction === 'inbound' ? 'Inbound' : 'Outbound'), marker.ownerName, marker.connectionName)
-    const activate = () => { closePolicyPreview(); setHoverPopover(null); onShowRouteMapRules?.(marker.selection) }
-    return <Fragment key={marker.id}>
-      <g className={`policy-guide ${direction} ${marker.enabled ? '' : 'is-down'}`} aria-hidden="true">
-        <path d={`M ${marker.point.x} ${marker.point.y} L ${marker.position.x} ${marker.position.y}`} className="policy-leader" />
-        <path transform={`translate(${marker.point.x},${marker.point.y}) rotate(${marker.angle})`} d="M -9 0 H 9 M 4 -4 L 9 0 L 4 4" className="policy-arrow-halo" />
-        <path transform={`translate(${marker.point.x},${marker.point.y}) rotate(${marker.angle})`} d="M -9 0 H 9 M 4 -4 L 9 0 L 4 4" className="policy-arrow" />
-      </g>
-      <DiagramButton className={`policy-marker ${direction} ${marker.enabled ? '' : 'is-down'}`} role="button" tabIndex={0} aria-label={label}
-        data-connection-id={connectionId} data-router-id={ownerId} data-direction={direction}
-        aria-describedby={policyPreview?.id === marker.id ? policyPreviewId : undefined}
-        transform={`translate(${marker.position.x},${marker.position.y})`}
-        onPointerDown={(event) => event.stopPropagation()}
-        onClick={(event) => { event.stopPropagation(); activate() }}
-        onContextMenu={(event) => {
-          event.preventDefault(); event.stopPropagation(); closePolicyPreview()
-          onContextMenu?.({ kind: 'entity', entity: owner, routeMap: marker.selection, x: event.clientX, y: event.clientY })
-        }}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); activate() }
-          else if (event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10') {
-            event.preventDefault(); event.stopPropagation(); closePolicyPreview()
-            const bounds = event.currentTarget.getBoundingClientRect()
-            onContextMenu?.({ kind: 'entity', entity: owner, routeMap: marker.selection, x: bounds.left, y: bounds.bottom })
-          }
-        }}
-        onPointerEnter={(event) => { cancelPolicyClose(); setHoverPopover(null); setPolicyPreview({ id: marker.id, anchor: event.currentTarget }) }}
-        onPointerLeave={leavePolicyPreview}
-        onFocus={(event) => { cancelPolicyClose(); setPolicyPreview({ id: marker.id, anchor: event.currentTarget }) }}
-        onBlur={closePolicyPreview}>
-        <rect x="-23" y="-11" width="46" height="22" rx="7" />
-        <path className="policy-filter" d="M -17 -5 H -7 L -10 0 V 5 L -14 3 V 0 Z" />
-        <text x="7" y="4">{t(direction === 'inbound' ? 'IN' : 'OUT')}</text>
-      </DiagramButton>
-    </Fragment>
-  }
-  const motionEdges = new Map<string, MotionSegment>()
-  const addMotionEdge = (id: string, from: string | undefined, to: string | undefined) => {
-    const edge = connectionCurves.get(id)
-    if (!edge || !from || !to) return
-    const curve = edge.from === from ? edge.curve : reverseCurve(edge.curve)
-    motionEdges.set(id, { id, from, to, start: curve.start, end: curve.end, control: curve.control })
-  }
-  for (const link of azInterHubLinks(topology)) addMotionEdge(link.id, link.from, link.to)
-  for (const peering of topology.vnetPeerings) {
-    if (peering.enabled) addMotionEdge(peering.id, `vnet:${peering.vnetAId}`, `vnet:${peering.vnetBId}`)
-  }
-  for (const vnet of topology.vnets) {
-    const attachment = vnet.vwanHubAttachment
-    if (attachment?.enabled) addMotionEdge(`vhub-attach:${vnet.id}:${attachment.hubId}`, `vnet:${vnet.id}`, `vwan-hub:${attachment.hubId}`)
-  }
-  for (const link of topology.erLinks) {
-    if (link.enabled) addMotionEdge(link.id, `er-location:${link.locationId}`, targetKey(link.targetKind, link.targetId))
-  }
-  for (const link of topology.erGlobalReachLinks ?? []) {
-    if (link.enabled) addMotionEdge(link.id, `er-location:${link.locationAId}`, `er-location:${link.locationBId}`)
-  }
-  for (const connection of topology.vpnConnections) {
-    if (connection.enabled) addMotionEdge(connection.id, `site:${connection.siteId}`, targetKey(connection.targetKind, connection.targetId))
-  }
-  for (const link of topology.siteLinks) {
-    if (link.enabled) addMotionEdge(link.id, `site:${link.siteAId}`, `site:${link.siteBId}`)
-  }
-  const motionFlows: MotionFlow[] = []
-  const motionColors = new Map<string, string>()
-  for (const [direction, traces] of [['forward', forwardTraces], ['return', reverseTraces]] as const) {
-    for (const trace of traces) {
-      const destinationId = `${direction}:${trace.destinationIp}`
-      motionColors.set(destinationId, direction === 'forward' ? 'var(--forward)' : 'var(--return)')
-      let segments: MotionSegment[] = []
-      const finish = (stopped = false) => {
-        if (segments.length) motionFlows.push({ segments, destinationId, direction, stopped })
-        segments = []
-      }
-      for (const hop of trace.hops) {
-        if (hop.action === 'dropped' || hop.action === 'loop') break
-        if (!hop.edgeId) continue
-        const edge = motionEdges.get(hop.edgeId)
-        const from = hop.vnetId ? `vnet:${hop.vnetId}` : `${hop.nodeKind}:${hop.nodeId}`
-        if (!edge || (from !== edge.from && from !== edge.to)) { finish(); continue }
-        const segment = from === edge.from ? edge : { ...edge, from, to: edge.from, start: edge.end, end: edge.start }
-        if (segments.length && segments.at(-1)!.to !== from) finish()
-        segments.push(segment)
-      }
-      finish(trace.status !== 'delivered')
-    }
-  }
-
+  const hasRouteMapPolicies = !!topology.routeMaps?.length || topology.vnets.some((vnet) => !!vnet.routeServer?.routeMaps?.length)
   const viewW = 1180 / zoom
   const viewH = 790 / zoom
+  const unavailableVisual = t('Optional canvas visual unavailable. Reconnect and reload to retry; routing results remain available.')
 
   return (
     <div ref={shellRef} className="aznet-canvas-shell" data-testid="aznet-canvas-shell">
-      {!readOnly && !topology.vnets.length && !topology.vwanHubs.length && !topology.sites.length && !topology.erLocations.length && <EmptyWorkspacePlatforms />}
+      {!readOnly && selectionActions}
+      {!readOnly && !topology.vnets.length && !topology.vwanHubs.length && !topology.sites.length && !topology.erLocations.length && emptyActions}
       <svg
         ref={svgRef}
         className="aznet-diagram-svg"
@@ -770,6 +641,7 @@ export function AzureNetDiagram({
         aria-description={t('Canvas zoom shortcuts: Ctrl+plus/minus or mouse wheel. Gestures apply only inside the canvas.')}
         viewBox={`${pan.x} ${pan.y} ${viewW} ${viewH}`}
         onPointerDownCapture={(event) => {
+          if (!event.currentTarget.contains(event.target as Node)) return
           closePolicyPreview()
           if (readOnly && event.target !== event.currentTarget) { event.stopPropagation(); return }
           if (event.button !== 0 || dragPointerId.current !== null) {
@@ -781,6 +653,7 @@ export function AzureNetDiagram({
           if (event.target instanceof Element) event.target.setPointerCapture(event.pointerId)
         }}
         onPointerDown={(e) => {
+          if (!e.currentTarget.contains(e.target as Node)) return
           setHoverPopover(null)
           if (e.button === 0 && e.target === svgRef.current) {
             setDragState({
@@ -809,6 +682,7 @@ export function AzureNetDiagram({
           onClearSelection()
         }}
         onContextMenu={(e) => {
+          if (!e.currentTarget.contains(e.target as Node)) return
           if (!onContextMenu) return
           e.preventDefault()
           const svg = svgRef.current
@@ -838,6 +712,10 @@ export function AzureNetDiagram({
         />
 
         {/* 1. VNet Peerings */}
+        {!!topology.connectedGroups?.length && <Suspense fallback={null}><ConnectedGroupScene layer="edges"
+          topology={topology} groups={positions.connectedGroups} vnets={positions.vnets} selected={selected}
+          links={visibleGroupLinks} curves={connectionCurves} forwardEdges={forwardEdges} reverseEdges={reverseEdges}
+          dimmedConnections={dimmedConnections} /></Suspense>}
         {topology.vnetPeerings.map((peering) => {
           const boxA = positions.vnets[peering.vnetAId]
           const boxB = positions.vnets[peering.vnetBId]
@@ -951,16 +829,9 @@ export function AzureNetDiagram({
           )
         })}
 
-        {azInterHubLinks(topology).map((link) => {
-          const curve = connectionCurves.get(link.id)?.curve
-          if (!curve) return null
-          const forward = forwardEdges.has(link.id), reverse = reverseEdges.has(link.id)
-          return <path key={link.id} {...focusAttributes(link.id)} data-testid="aznet-inter-hub-edge" className="aznet-edge-path" d={curve.d}
-            fill="none" stroke={forward ? 'var(--forward)' : reverse ? 'var(--return)' : 'var(--link)'}
-            strokeWidth={forward || reverse ? 4 : 2} strokeDasharray={forward ? undefined : '7 4'}>
-            <title>{t('Virtual WAN inter-hub transit')}</title>
-          </path>
-        })}
+        {topology.vwanHubs.length > 1 && <Suspense fallback={null}><WanFabricScene topology={topology}
+          curves={connectionCurves} selected={selected} forwardEdges={forwardEdges} reverseEdges={reverseEdges}
+          dimmedConnections={dimmedConnections} /></Suspense>}
         {/* 2. VNet-to-vWAN Hub Attachments */}
         {topology.vnets.map((vnet) => {
           const att = vnet.vwanHubAttachment
@@ -1358,7 +1229,11 @@ export function AzureNetDiagram({
           )
         })}
 
-        <PathMotion flows={motionFlows} pixelsPerUnit={pixelsPerUnit} colors={motionColors} />
+        {!!(forwardTraces.length || reverseTraces.length) && <CanvasVisualBoundary fallback={<text role="status" x={pan.x + 12} y={pan.y + 24}
+          fill="var(--warning)" fontSize={12}>{unavailableVisual}</text>}>
+          <Suspense fallback={null}><AzureNetPathMotion topology={topology} groupLinks={groupLinks} connectionCurves={connectionCurves}
+            targetKey={targetKey} forwardTraces={forwardTraces} reverseTraces={reverseTraces} pixelsPerUnit={pixelsPerUnit} /></Suspense>
+        </CanvasVisualBoundary>}
 
         {/* 6. Compound VNet Cards */}
         {topology.vnets.map((vnet, vnetIndex) => {
@@ -1758,6 +1633,15 @@ export function AzureNetDiagram({
           )
         })}
 
+        {!!topology.connectedGroups?.length && <Suspense fallback={null}><ConnectedGroupScene layer="nodes"
+          topology={topology} groups={positions.connectedGroups} vnets={positions.vnets} selected={selected}
+          readOnly={readOnly} onSelect={onSelect} onKeyDown={openKeyboardContext}
+          onStartDrag={setDragState} onMenu={onContextMenu} /></Suspense>}
+        {!!Object.keys(positions.wans).length && <Suspense fallback={null}><WanFabricScene topology={topology}
+          wans={positions.wans} hubs={positions.vwanHubs} selected={selected}
+          readOnly={readOnly} onSelect={onSelect} onKeyDown={openKeyboardContext}
+          onStartDrag={setDragState} onMenu={onContextMenu}
+        /></Suspense>}
         {/* 7. Virtual WAN Hubs (Hybrid Mode) */}
         {topology.vwanHubs.map((hub) => {
           const box = positions.vwanHubs[hub.id]
@@ -2088,14 +1972,14 @@ export function AzureNetDiagram({
             </text>
           </g>
         })}
-        {policyMarkers.map(renderPolicyMarker)}
+        {hasRouteMapPolicies && <CanvasVisualBoundary fallback={<text role="status" x={pan.x + 12} y={pan.y + 24}
+          fill="var(--warning)" fontSize={12}>{unavailableVisual}</text>}>
+          <Suspense fallback={null}><AzureNetPolicyScene ref={policyScene} topology={topology} vnetBoxes={positions.vnets}
+            motionBoxes={motionBoxes} connectionCurves={connectionCurves} targetKey={targetKey} mappedArsLinks={mappedArsLinks}
+            faults={faults} pan={pan} onClearHover={() => setHoverPopover(null)} onContextMenu={onContextMenu}
+            onShowRouteMapRules={onShowRouteMapRules} /></Suspense>
+        </CanvasVisualBoundary>}
       </svg>
-
-      {policyPreview && previewMarker && <RouteMapPreview id={policyPreviewId} anchor={policyPreview.anchor}
-        map={previewMarker.map} owner={previewMarker.ownerName} connection={previewMarker.connectionName}
-        direction={previewMarker.selection.direction} enabled={previewMarker.enabled}
-        inactiveReason="BGP exchange inactive (connection, peer, gateway, Branch-to-Branch or simulated failure); policy remains configured."
-        onEnter={cancelPolicyClose} onLeave={leavePolicyPreview} onClose={closePolicyPreview} />}
 
       {hoverPopover?.kind === 'subnet' && (() => {
         const vnet = topology.vnets.find((entry) => entry.id === hoverPopover.vnetId)
@@ -2109,241 +1993,15 @@ export function AzureNetDiagram({
         </div>
       })()}
 
-      {/* Interactive Peering Hover Popover (#38, #48) */}
-      {hoverPopover?.kind === 'peering' && !faults[hoverPopover.peeringId] && (() => {
-        const peering = topology.vnetPeerings.find((p) => p.id === hoverPopover.peeringId)
-        if (!peering) return null
-        const vnetA = topology.vnets.find((v) => v.id === peering.vnetAId)
-        const vnetB = topology.vnets.find((v) => v.id === peering.vnetBId)
-        const vnetAHasGwOrArs = Boolean(
-          vnetA && (vnetA.gateways.some((g) => g.enabled) || vnetA.routeServer?.enabled),
-        )
-        const vnetBHasGwOrArs = Boolean(
-          vnetB && (vnetB.gateways.some((g) => g.enabled) || vnetB.routeServer?.enabled),
-        )
-        return (
-          <div
-            className="aznet-hover-popover"
-            data-testid="aznet-peering-hover-card"
-            style={{ left: hoverPopover.x, top: hoverPopover.y }}
-            onMouseEnter={clearHoverTimer}
-            onMouseLeave={scheduleClosePopover}
-          >
-            <div className="aznet-hover-popover-header">
-              <strong>🔗 {peering.name}</strong>
-              <label className="aznet-hover-toggle">
-                <input
-                  type="checkbox"
-                  checked={peering.enabled}
-                  disabled={!onTogglePeeringEnabled}
-                  onChange={(e) => onTogglePeeringEnabled?.(peering.id, e.target.checked)}
-                />
-                Enabled
-              </label>
-            </div>
-            <div className="aznet-hover-popover-grid">
-              <div className="aznet-hover-popover-col">
-                <div className="aznet-hover-col-title">
-                  {vnetA?.name ?? peering.vnetAId} → {vnetB?.name ?? peering.vnetBId}
-                </div>
-                {(
-                  [
-                    ['allowVirtualNetworkAccess', 'VNet Access'],
-                    ['allowForwardedTraffic', 'Forwarded Traffic'],
-                    ['allowGatewayTransit', 'Allow GW Transit'],
-                    ['useRemoteGateways', 'Use Remote GW'],
-                  ] as const
-                ).map(([flag, label]) => {
-                  const disabledReason =
-                    flag === 'useRemoteGateways' && !peering.aToB.useRemoteGateways && vnetAHasGwOrArs
-                      ? `${vnetA?.name} already has a local Gateway or Route Server`
-                      : flag === 'allowGatewayTransit' && !peering.aToB.allowGatewayTransit && !vnetAHasGwOrArs
-                        ? `${vnetA?.name} has no enabled Gateway or Route Server`
-                        : undefined
-                  return (
-                    <label
-                      key={flag}
-                      className="aznet-hover-check"
-                      title={disabledReason}
-                      style={disabledReason ? { opacity: 0.55 } : undefined}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={peering.aToB[flag]}
-                        disabled={!onUpdatePeeringFlag || Boolean(disabledReason)}
-                        onChange={(e) =>
-                          onUpdatePeeringFlag?.(peering.id, 'aToB', flag, e.target.checked)
-                        }
-                      />
-                      {label}
-                    </label>
-                  )
-                })}
-              </div>
-              <div className="aznet-hover-popover-col">
-                <div className="aznet-hover-col-title">
-                  {vnetB?.name ?? peering.vnetBId} → {vnetA?.name ?? peering.vnetAId}
-                </div>
-                {(
-                  [
-                    ['allowVirtualNetworkAccess', 'VNet Access'],
-                    ['allowForwardedTraffic', 'Forwarded Traffic'],
-                    ['allowGatewayTransit', 'Allow GW Transit'],
-                    ['useRemoteGateways', 'Use Remote GW'],
-                  ] as const
-                ).map(([flag, label]) => {
-                  const disabledReason =
-                    flag === 'useRemoteGateways' && !peering.bToA.useRemoteGateways && vnetBHasGwOrArs
-                      ? `${vnetB?.name} already has a local Gateway or Route Server`
-                      : flag === 'allowGatewayTransit' && !peering.bToA.allowGatewayTransit && !vnetBHasGwOrArs
-                        ? `${vnetB?.name} has no enabled Gateway or Route Server`
-                        : undefined
-                  return (
-                    <label
-                      key={flag}
-                      className="aznet-hover-check"
-                      title={disabledReason}
-                      style={disabledReason ? { opacity: 0.55 } : undefined}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={peering.bToA[flag]}
-                        disabled={!onUpdatePeeringFlag || Boolean(disabledReason)}
-                        onChange={(e) =>
-                          onUpdatePeeringFlag?.(peering.id, 'bToA', flag, e.target.checked)
-                        }
-                      />
-                      {label}
-                    </label>
-                  )
-                })}
-              </div>
-            </div>
-            <div className="aznet-hover-popover-footer">
-              <button
-                type="button"
-                className="aznet-mini-btn"
-                disabled={!onOpenEditorForEntity}
-                onClick={() => {
-                  const entity: AzSelectedEntity = { kind: 'peering', peeringId: peering.id }
-                  onSelect(entity)
-                  onOpenEditorForEntity?.(entity)
-                  setHoverPopover(null)
-                }}
-              >
-                Configure Peering…
-              </button>
-              <button
-                type="button"
-                className="aznet-mini-btn"
-                onClick={() => setHoverPopover(null)}
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        )
-      })()}
-
-      {/* Interactive Subnet Route Table Hover Popover (#41) */}
-      {hoverPopover?.kind === 'route-table' && !faults[hoverPopover.vnetId] && (() => {
-        const rt = topology.udrTables.find((t) => t.id === hoverPopover.routeTableId)
-        const vnet = topology.vnets.find((v) => v.id === hoverPopover.vnetId)
-        const subnet = vnet?.subnets.find((s) => s.id === hoverPopover.subnetId)
-        if (!rt || !vnet || !subnet) return null
-        return (
-          <div
-            className="aznet-hover-popover"
-            data-testid="aznet-rt-hover-card"
-            style={{ left: hoverPopover.x, top: hoverPopover.y }}
-            onMouseEnter={clearHoverTimer}
-            onMouseLeave={scheduleClosePopover}
-          >
-            <div className="aznet-hover-popover-header">
-              <strong>🗂️ {rt.name}</strong>
-              <span className="aznet-hover-subtitle">
-                {vnet.name} / {subnet.name}
-              </span>
-            </div>
-            <div className="aznet-hover-checks-stack">
-              <label className="aznet-hover-check">
-                <input
-                  type="checkbox"
-                  checked={!rt.disableBgpRoutePropagation}
-                  disabled={!onUpdateRouteTable}
-                  onChange={(e) =>
-                    onUpdateRouteTable?.(rt.id, {
-                      disableBgpRoutePropagation: !e.target.checked,
-                    })
-                  }
-                />
-                Propagate Gateway Routes (GWroutes)
-              </label>
-              <label className="aznet-hover-check">
-                <input
-                  type="checkbox"
-                  checked={!rt.disablePeeringRoutePropagation}
-                  disabled={!onUpdateRouteTable}
-                  onChange={(e) =>
-                    onUpdateRouteTable?.(rt.id, {
-                      disablePeeringRoutePropagation: !e.target.checked,
-                    })
-                  }
-                />
-                Propagate Peering Routes
-              </label>
-            </div>
-            <div className="aznet-hover-routes-list">
-              <div className="aznet-hover-col-title">
-                UDR Routes ({rt.routes.length})
-              </div>
-              {rt.routes.length === 0 ? (
-                <div className="aznet-hover-empty">No static UDR routes configured.</div>
-              ) : (
-                rt.routes.slice(0, 5).map((r) => (
-                  <div key={r.id} className="aznet-hover-route-row">
-                    <code>{r.prefix}</code>
-                    <span>
-                      → {r.nextHopType}
-                      {r.nextHopIp ? ` (${r.nextHopIp})` : ''}
-                    </span>
-                  </div>
-                ))
-              )}
-            </div>
-            <div className="aznet-hover-popover-footer">
-              <button
-                type="button"
-                className="aznet-mini-btn"
-                disabled={!onOpenEditorForEntity}
-                onClick={() => {
-                  const entity: AzSelectedEntity = {
-                    kind: 'subnet',
-                    vnetId: vnet.id,
-                    subnetId: subnet.id,
-                  }
-                  onSelect(entity)
-                  onOpenEditorForEntity?.(entity)
-                  setHoverPopover(null)
-                }}
-              >
-                Edit Route Table…
-              </button>
-              <button
-                type="button"
-                className="aznet-mini-btn aznet-danger-btn"
-                disabled={!onAssociateSubnetRouteTable}
-                onClick={() => {
-                  onAssociateSubnetRouteTable?.(vnet.id, subnet.id, undefined)
-                  setHoverPopover(null)
-                }}
-              >
-                Detach
-              </button>
-            </div>
-          </div>
-        )
-      })()}
+      {hoverPopover && hoverPopover.kind !== 'subnet' &&
+        !faults[hoverPopover.kind === 'peering' ? hoverPopover.peeringId : hoverPopover.vnetId] &&
+        <CanvasVisualBoundary fallback={<p role="status">{unavailableVisual}</p>}>
+          <Suspense fallback={null}><AzureNetHoverEditor topology={topology} hoverPopover={hoverPopover}
+            onSelect={onSelect} onTogglePeeringEnabled={onTogglePeeringEnabled} onUpdatePeeringFlag={onUpdatePeeringFlag}
+            onOpenEditorForEntity={onOpenEditorForEntity} onUpdateRouteTable={onUpdateRouteTable}
+            onAssociateSubnetRouteTable={onAssociateSubnetRouteTable} clearHoverTimer={clearHoverTimer}
+            scheduleClosePopover={scheduleClosePopover} onClose={() => setHoverPopover(null)} /></Suspense>
+        </CanvasVisualBoundary>}
 
       <CanvasControls zoom={zoom} onZoom={setZoom} {...availableZoomLimits}
         status={focusSelection && <div className="connection-focus-status" role="status" data-testid="connection-focus-status">
