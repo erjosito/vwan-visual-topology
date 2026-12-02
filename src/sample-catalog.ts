@@ -1,6 +1,27 @@
 export type SampleTrackId = 'foundations-selection' | 'security-inspection' | 'hybrid-bgp'
   | 'multi-region-coexistence' | 'routing-traps-diagnostics'
 export type SampleDifficulty = 'foundational' | 'intermediate' | 'advanced'
+export type SampleRole = 'reference' | 'control' | 'fault-lab' | 'specialist'
+
+export type SampleQualification = {
+  status: 'pending'
+  note: string
+} | {
+  status: 'model-qualified'
+  reviewedOn: string
+  sources: readonly { title: string; url: string }[]
+  adaptation: string
+  witnesses: readonly string[]
+}
+
+export const SAMPLE_ROLE_LABELS: Record<SampleRole, string> = {
+  reference: 'Reference candidate', control: 'Healthy control',
+  'fault-lab': 'Intentional fault lab', specialist: 'Specialist fixture',
+}
+
+export const QUALIFICATION_LABELS: Record<SampleQualification['status'], string> = {
+  pending: 'Not yet qualified', 'model-qualified': 'Model-qualified experiment',
+}
 
 export interface SampleGalleryEntry {
   id: string
@@ -11,6 +32,8 @@ export interface SampleGalleryEntry {
   track: SampleTrackId
   difficulty: SampleDifficulty
   disposition: 'kept' | 'reframed'
+  role: SampleRole
+  qualification: SampleQualification
   purpose: string
   prerequisites: string
   concepts: readonly string[]
@@ -45,6 +68,13 @@ const prefixLesson = { lessonId: 'prefix-outage', title: 'Incident: only one wor
 const wanLesson = { lessonId: 'secured-wan', title: 'Incident: the secured WAN path' }
 const overrideLesson = { lessonId: 'route-override', title: 'Checkpoint: a route overrides peering' }
 const hybridLesson = { lessonId: 'hybrid-incident', title: 'Capstone: two faults, one hybrid network' }
+const inspectionSources = [
+  { title: 'Azure traffic routing: User-defined routes', url: 'https://learn.microsoft.com/en-us/azure/virtual-network/virtual-networks-udr-overview#user-defined-routes' },
+  { title: 'Azure traffic routing: How Azure selects routes', url: 'https://learn.microsoft.com/en-us/azure/virtual-network/virtual-networks-udr-overview#how-azure-selects-routes-for-traffic-routing' },
+]
+const inspectionAdaptation = 'Mechanism references, not a reproduced architecture. Independently authored two-spoke VPN/NVA control and fault pair; explicit UDRs steer both directions. Route Server, the private endpoint and the gateway proxy subnet are outside this experiment. No live Azure or book-figure validation.'
+const inspectionEndpoints = 'Owned endpoints: Spoke1 10.101.1.4 in snet-spoke1-work and Branch-Site-1 10.250.0.100. Trace each direction independently; the intended appliance is nva-hub-router (10.100.2.4).'
+const inspectionControl = 'Control: Spoke2 10.102.1.4 to the same branch remains delivered through nva-hub-router in both directions before and after the edit. The NVA subnet retains its gateway route to 10.250.0.0/16 and direct peering routes to both spokes.'
 
 export const VWAN_SAMPLE_GALLERY: readonly SampleGalleryEntry[] = [
   {
@@ -52,6 +82,7 @@ export const VWAN_SAMPLE_GALLERY: readonly SampleGalleryEntry[] = [
     title: 'Hub Routing Preferences (ExpressRoute vs VPN vs AS Path)',
     summary: 'Two hubs compare ExpressRoute and AS-path preferences for one branch connected by ExpressRoute and VPN.',
     category: 'flagship', track: 'hybrid-bgp', difficulty: 'foundational', disposition: 'kept',
+    role: 'reference', qualification: { status: 'pending', note: 'Transport selection is tested; source mapping and owned-endpoint before/after paths remain unqualified.' },
     purpose: 'Start here to explain why identical prefixes can select different transports.',
     prerequisites: bgpPrerequisites, concepts: ['Hub routing preference', 'AS-path length'],
     capabilities: vwanCapabilities, limitations: [routingLimits, 'Preference compares equal prefixes; longest-prefix match still comes first.'],
@@ -63,6 +94,7 @@ export const VWAN_SAMPLE_GALLERY: readonly SampleGalleryEntry[] = [
     title: 'Secured Virtual Hub with Private & Internet Routing Intent',
     summary: 'One secured East US hub applies private and Internet routing intent to two spokes and two VPN sites.',
     category: 'flagship', track: 'security-inspection', difficulty: 'intermediate', disposition: 'kept',
+    role: 'reference', qualification: { status: 'pending', note: 'Routing-intent source mapping and an isolated policy-change experiment remain unqualified.' },
     purpose: 'Explain how private and Internet routing intent change inspection waypoints.',
     prerequisites: wanPrerequisites, concepts: ['Routing intent', 'Firewall onward routes'],
     capabilities: vwanCapabilities, limitations: [routingLimits],
@@ -74,6 +106,7 @@ export const VWAN_SAMPLE_GALLERY: readonly SampleGalleryEntry[] = [
     title: 'Spoke BGP NVA Transit & Indirect Spoke/Branch Reachability',
     summary: 'A spoke NVA advertises downstream VNet and SD-WAN branch prefixes to the virtual hub.',
     category: 'flagship', track: 'hybrid-bgp', difficulty: 'advanced', disposition: 'kept',
+    role: 'reference', qualification: { status: 'pending', note: 'Downstream endpoint ownership, advertisement withdrawal and independent return routing need qualification.' },
     purpose: 'Distinguish appliance-provided transit from native peering reachability.',
     prerequisites: wanPrerequisites, concepts: ['Spoke BGP NVA', 'Non-transitive peering'],
     capabilities: vwanCapabilities, limitations: [routingLimits, 'Downstream reachability depends on NVA forwarding; VNet peering is not transitive.'],
@@ -85,6 +118,7 @@ export const VWAN_SAMPLE_GALLERY: readonly SampleGalleryEntry[] = [
     title: 'Dual-hub Virtual WAN transport reference',
     summary: 'Two regional hubs combine ExpressRoute, VPN, SD-WAN, route maps and spokes.',
     category: 'flagship', track: 'multi-region-coexistence', difficulty: 'intermediate', disposition: 'reframed',
+    role: 'reference', qualification: { status: 'pending', note: 'Select one inter-hub question and exact route-map edit before qualifying this broad reference.' },
     purpose: 'Explore a broad transport reference after the focused routing-preference example.',
     prerequisites: wanPrerequisites, concepts: ['Inter-hub transit', 'Route maps'],
     capabilities: vwanCapabilities, limitations: [routingLimits, 'A broad reference, not a minimal first exercise or the startup workspace.'],
@@ -96,6 +130,7 @@ export const VWAN_SAMPLE_GALLERY: readonly SampleGalleryEntry[] = [
     title: 'Three-hub diagnostic stress case',
     summary: 'Three regional hubs intentionally combine asymmetric inspection and route-map findings.',
     category: 'validation', track: 'routing-traps-diagnostics', difficulty: 'advanced', disposition: 'reframed',
+    role: 'specialist', qualification: { status: 'pending', note: 'Diagnostic stress fixture only; a bounded fault manifest and per-fault witnesses remain unqualified.' },
     purpose: 'Investigate interacting routing faults instead of treating an all-features showcase as a clean template.',
     prerequisites: wanPrerequisites, concepts: ['Asymmetric inspection', 'Route maps'],
     capabilities: vwanCapabilities, limitations: [routingLimits, 'Intentional faults; diagnostic coverage can be bounded or unassessed.'],
@@ -107,6 +142,7 @@ export const VWAN_SAMPLE_GALLERY: readonly SampleGalleryEntry[] = [
 export const AZURE_NET_SAMPLE_GALLERY: readonly SampleGalleryEntry[] = [
   {
     id: 'azure-vnet-indirect-firewall',
+    role: 'reference', qualification: { status: 'pending', note: 'Exact indirect-spoke source mapping and separate return-route and propagation experiments need qualification.' },
     title: 'Virtual WAN indirect spoke through Azure Firewall',
     summary: 'A connection static route reaches an indirectly peered workload through a spoke Firewall.',
     category: 'flagship', track: 'security-inspection', difficulty: 'intermediate', disposition: 'kept',
@@ -118,6 +154,7 @@ export const AZURE_NET_SAMPLE_GALLERY: readonly SampleGalleryEntry[] = [
   },
   {
     id: 'subnet-peering', title: 'Selected subnet peering',
+    role: 'specialist', qualification: { status: 'pending', note: 'Selected-subnet feature restrictions and source mapping need review; this is not a whole-VNet peering baseline.' },
     summary: 'Two VNets connect selected subnets while other subnets remain outside the forwarding scope.',
     category: 'validation', track: 'foundations-selection', difficulty: 'intermediate', disposition: 'kept',
     purpose: 'Distinguish preview effective-route visibility from permission to cross a subnet peering.',
@@ -128,6 +165,7 @@ export const AZURE_NET_SAMPLE_GALLERY: readonly SampleGalleryEntry[] = [
   },
   {
     id: 'connected-vnet-groups', title: 'Regional and global connected VNet groups',
+    role: 'reference', qualification: { status: 'pending', note: 'Added after the baseline audit; source mapping and a single membership-change experiment need qualification.' },
     summary: 'Applications and shared services share a regional group; shared services and analytics share a global group.',
     category: 'flagship', track: 'multi-region-coexistence', difficulty: 'intermediate', disposition: 'kept',
     purpose: 'Compare same-region and cross-region direct connectivity without treating shared membership as transit.',
@@ -138,6 +176,7 @@ export const AZURE_NET_SAMPLE_GALLERY: readonly SampleGalleryEntry[] = [
   },
   {
     id: 'hub-spoke-firewall-udr', aliases: ['hub-spoke-firewall', 'azfw-hub-spoke'],
+    role: 'reference', qualification: { status: 'pending', note: 'Scope the broad inspection design to one owned spoke/branch pair and exact gateway return-route experiment.' },
     title: 'Hub-and-Spoke + AzFW + GatewaySubnet UDR',
     summary: 'Classic hub-and-spoke inspection with spoke UDRs, gateway return routes and a private endpoint.',
     category: 'flagship', track: 'security-inspection', difficulty: 'intermediate', disposition: 'kept',
@@ -149,6 +188,7 @@ export const AZURE_NET_SAMPLE_GALLERY: readonly SampleGalleryEntry[] = [
   },
   {
     id: 'ars-sdwan-nva-coexistence', aliases: ['ars-sdwan', 'route-server-sdwan'],
+    role: 'reference', qualification: { status: 'pending', note: 'Stage the NVA/gateway route-exchange question with exact receiving RIBs and a real transit pair.' },
     title: 'Azure Route Server + SD-WAN BGP NVA + ER/VPN B2B',
     summary: 'A hub Route Server exchanges routes with an SD-WAN NVA and ExpressRoute/VPN gateways.',
     category: 'flagship', track: 'hybrid-bgp', difficulty: 'intermediate', disposition: 'kept',
@@ -159,6 +199,7 @@ export const AZURE_NET_SAMPLE_GALLERY: readonly SampleGalleryEntry[] = [
   },
   {
     id: 'dual-hub-vnra-global-peering', aliases: ['dual-hub-vnra', 'global-peering-udr'],
+    role: 'reference', qualification: { status: 'pending', note: 'VNRA-specific transit source mapping, each chained next hop and a missing-route experiment remain unqualified.' },
     title: 'Dual-Region Managed VNRA + Chained Global Peering UDRs',
     summary: 'Regional hub appliances provide transit across global peering using chained UDRs.',
     category: 'flagship', track: 'multi-region-coexistence', difficulty: 'advanced', disposition: 'kept',
@@ -169,6 +210,7 @@ export const AZURE_NET_SAMPLE_GALLERY: readonly SampleGalleryEntry[] = [
   },
   {
     id: 'hybrid-vwan-and-hub-spoke', aliases: ['hybrid-coexistence', 'vwan-hub-spoke-coexistence'],
+    role: 'specialist', qualification: { status: 'pending', note: 'Modeled ExpressRoute location transit is not a qualified circuit/coexistence architecture.' },
     title: 'Hybrid Virtual WAN Secured Hub + Classic Hub-and-Spoke',
     summary: 'A secured virtual hub and classic hub-and-spoke network share an ExpressRoute location.',
     category: 'flagship', track: 'multi-region-coexistence', difficulty: 'advanced', disposition: 'kept',
@@ -180,6 +222,7 @@ export const AZURE_NET_SAMPLE_GALLERY: readonly SampleGalleryEntry[] = [
   },
   {
     id: 'enterprise-vnet-all-features-showcase', aliases: ['enterprise-showcase', 'all-features-vnet'],
+    role: 'specialist', qualification: { status: 'pending', note: 'Diagnostic stress fixture only; a bounded fault manifest and per-fault witnesses remain unqualified.' },
     title: 'Multi-region VNet diagnostic stress case',
     summary: 'A dense multi-region fixture combines firewall, Route Server, SD-WAN and private endpoint routing.',
     category: 'validation', track: 'routing-traps-diagnostics', difficulty: 'advanced', disposition: 'reframed',
@@ -191,17 +234,33 @@ export const AZURE_NET_SAMPLE_GALLERY: readonly SampleGalleryEntry[] = [
   },
   {
     id: 'uc1-hub-spoke-nva-ars-baseline', aliases: ['uc1', 'uc1-baseline'],
+    role: 'control',
+    qualification: {
+      status: 'model-qualified', reviewedOn: '2026-12-02', sources: inspectionSources,
+      adaptation: inspectionAdaptation,
+      witnesses: [inspectionEndpoints,
+        'Baseline: both directions are delivered through nva-hub-router. In snet-spoke1-work, 10.250.0.0/16 selects User / VirtualAppliance / 10.100.2.4. In GatewaySubnet, 10.101.0.0/16 selects the same appliance. Disabling only to-spoke1-via-nva changes the return winner to System / VNetPeering; both directions still deliver, but only the return bypasses inspection.',
+        inspectionControl],
+    },
     title: 'UC1 · Hub & Spoke + NVA + Route Server Baseline',
     summary: 'Focused Route Server and NVA baseline for comparison with fault-injection cases.',
     category: 'validation', track: 'security-inspection', difficulty: 'intermediate', disposition: 'kept',
     purpose: 'Use a small control case to compare learned routes and inspection symmetry.',
     prerequisites: bgpPrerequisites, concepts: ['Azure Route Server', 'Gateway transit'],
     capabilities: azCapabilities, limitations: [routingLimits, 'A focused regression fixture, not the broader SD-WAN coexistence reference.'],
-    suggestedExperiment: 'Trace 10.101.1.4 to branch 10.250.0.100 and back; both directions should traverse nva-hub-router.',
+    suggestedExperiment: 'Trace 10.101.1.4 to branch 10.250.0.100 and back, disable to-spoke1-via-nva in rt-aznet-gw-subnet, then verify only the return bypasses nva-hub-router. Re-enable the route to restore the baseline.',
     curriculum: gatewayLesson,
   },
   {
     id: 'uc2-gateway-subnet-missing-udr-asymmetry', aliases: ['uc2', 'uc2-missing-udr'],
+    role: 'fault-lab',
+    qualification: {
+      status: 'model-qualified', reviewedOn: '2026-12-02', sources: inspectionSources,
+      adaptation: inspectionAdaptation,
+      witnesses: [inspectionEndpoints,
+        'Fault: both directions deliver, but only outbound traverses nva-hub-router. In snet-spoke1-work, 10.250.0.0/16 selects User / VirtualAppliance / 10.100.2.4; GatewaySubnet selects 10.101.0.0/16 via System / VNetPeering. Enabling only to-spoke1-via-nva changes the return winner to User / VirtualAppliance / 10.100.2.4 and restores inspection in both directions.',
+        inspectionControl],
+    },
     title: 'UC2 · GatewaySubnet Missing Return UDR Asymmetry',
     summary: 'A missing gateway return UDR lets inbound traffic bypass the intended inspection path.',
     category: 'validation', track: 'security-inspection', difficulty: 'foundational', disposition: 'kept',
@@ -213,6 +272,7 @@ export const AZURE_NET_SAMPLE_GALLERY: readonly SampleGalleryEntry[] = [
   },
   {
     id: 'uc3-bgp-propagation-and-peering-gates', aliases: ['uc3', 'uc3-peering-gates'],
+    role: 'fault-lab', qualification: { status: 'pending', note: 'Stage propagation and forwarding gates separately, with route-present versus forwarding-blocked witnesses.' },
     title: 'UC3 · BGP Route Propagation & Peering Gates',
     summary: 'Compare BGP propagation settings and peering gateway/forwarding flags.',
     category: 'validation', track: 'hybrid-bgp', difficulty: 'foundational', disposition: 'kept',
@@ -223,6 +283,7 @@ export const AZURE_NET_SAMPLE_GALLERY: readonly SampleGalleryEntry[] = [
   },
   {
     id: 'uc4-private-endpoint-udr-override', aliases: ['uc4', 'uc4-private-endpoint'],
+    role: 'reference', qualification: { status: 'pending', note: 'Qualify the exact endpoint-policy toggle and winning route without implying DNS or service authorization.' },
     title: 'UC4 · Private Endpoint /32 System Route vs RouteTableEnabled',
     summary: 'Compare private endpoint system routes with subnet route-table policy overrides.',
     category: 'validation', track: 'foundations-selection', difficulty: 'intermediate', disposition: 'kept',
@@ -234,6 +295,7 @@ export const AZURE_NET_SAMPLE_GALLERY: readonly SampleGalleryEntry[] = [
   },
   {
     id: 'uc5-ars-branch-to-branch-and-bgp-selection', aliases: ['uc5', 'uc5-ars-selection'],
+    role: 'fault-lab', qualification: { status: 'pending', note: 'Route exchange is tested; source mapping and an owned downstream transit witness remain unqualified.' },
     title: 'UC5 · ARS Branch-to-Branch Route Exchange',
     summary: 'Disabled branch-to-branch route exchange keeps an NVA advertisement out of the VPN gateway BGP table.',
     category: 'validation', track: 'hybrid-bgp', difficulty: 'intermediate', disposition: 'kept',
@@ -244,6 +306,7 @@ export const AZURE_NET_SAMPLE_GALLERY: readonly SampleGalleryEntry[] = [
   },
   {
     id: 'uc6-ars-default-route-self-blackhole', aliases: ['uc6', 'uc6-self-loop'],
+    role: 'fault-lab', qualification: { status: 'pending', note: 'Qualify the advertised propagation-disable repair, not only an alternative Internet UDR repair.' },
     title: 'UC6 · ARS 0.0.0.0/0 NVA Self-Loop Blackhole Trap',
     summary: 'An NVA learns its own advertised default route back on its forwarding subnet.',
     category: 'validation', track: 'routing-traps-diagnostics', difficulty: 'intermediate', disposition: 'kept',
@@ -255,6 +318,7 @@ export const AZURE_NET_SAMPLE_GALLERY: readonly SampleGalleryEntry[] = [
   },
   {
     id: 'uc7-bgp-lpm-bypasses-summary-udr', aliases: ['uc7', 'uc7-lpm-bypass'],
+    role: 'fault-lab', qualification: { status: 'pending', note: 'Qualify an owned branch destination and matching inspection UDR with independent return checks; retain for a smaller companion.' },
     title: 'UC7 · BGP /16 LPM Bypassing /8 Summary UDR',
     summary: 'A more-specific BGP route bypasses a broad inspection UDR.',
     category: 'validation', track: 'foundations-selection', difficulty: 'foundational', disposition: 'kept',
@@ -266,6 +330,7 @@ export const AZURE_NET_SAMPLE_GALLERY: readonly SampleGalleryEntry[] = [
   },
   {
     id: 'uc8-udr-next-hop-types-and-vng-transit-trap', aliases: ['uc8', 'uc8-next-hop-types'],
+    role: 'specialist', qualification: { status: 'pending', note: 'Separate introductory next-hop lookups from the invalid gateway-transit trap before qualification.' },
     title: 'UC8 · UDR Next Hops & Invalid Gateway Transit',
     summary: 'Compare four configured UDR next-hop types: appliance, Internet, blackhole and virtual network gateway.',
     category: 'validation', track: 'foundations-selection', difficulty: 'foundational', disposition: 'kept',
@@ -277,6 +342,7 @@ export const AZURE_NET_SAMPLE_GALLERY: readonly SampleGalleryEntry[] = [
   },
   {
     id: 'uc9-expressroute-hairpin-two-vnets', aliases: ['uc9', 'uc9-er-hairpin'],
+    role: 'specialist', qualification: { status: 'pending', note: 'Keep location-level transit specialist-only until exact ExpressRoute circuit/topology mapping is qualified.' },
     title: 'UC9 · Cross-VNet Transit via Shared ExpressRoute Location',
     summary: 'Two unpeered VNets exchange routes through a shared modeled ExpressRoute location.',
     category: 'validation', track: 'multi-region-coexistence', difficulty: 'advanced', disposition: 'kept',

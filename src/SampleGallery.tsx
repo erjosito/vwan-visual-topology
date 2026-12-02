@@ -4,6 +4,8 @@ import { t, useLanguage } from './i18n'
 import { useWorkspaceSession } from './workspace-context'
 import {
   DIFFICULTY_LABELS,
+  QUALIFICATION_LABELS,
+  SAMPLE_ROLE_LABELS,
   SAMPLE_TRACKS,
   VWAN_SAMPLE_GALLERY,
   type SampleDifficulty,
@@ -177,10 +179,13 @@ export function SampleGallery({ entries, currentId, hasWorkspace, testIdPrefix, 
                 data-testid={`${testIdPrefix}-gallery-card-${entry.id}`}>
                 <div className="sample-card-meta-row">
                   <span className={`sample-tier-pill tier-${entry.difficulty}`}>{t(DIFFICULTY_LABELS[entry.difficulty])}</span>
-                  <span className="sample-kind-pill">{t(entry.category === 'flagship' ? 'Reference architecture' : 'Validation case study')}</span>
+                  <span className="sample-kind-pill">{t(SAMPLE_ROLE_LABELS[entry.role])}</span>
                   {currentId === entry.id && <span className="muted">{t('Current sample')}</span>}
                 </div>
                 <h4>{t(entry.title)}</h4>
+                <p data-testid={`${testIdPrefix}-gallery-qualification-${entry.id}`}>
+                  <strong>{t(QUALIFICATION_LABELS[entry.qualification.status])}</strong>
+                </p>
                 <p>{t(entry.summary)}</p>
                 <p className="sample-purpose"><strong>{t('Why inspect this:')}</strong> {t(entry.purpose)}</p>
                 <div className="sample-concepts">
@@ -200,6 +205,21 @@ export function SampleGallery({ entries, currentId, hasWorkspace, testIdPrefix, 
                   <p><strong>{t('Try this after loading:')}</strong> {t(entry.suggestedExperiment)}</p>
                   <p><strong>{t('Supported capabilities:')}</strong> {entry.capabilities.map((cap) => t(cap)).join(' · ')}</p>
                   <p><strong>{t('Scope & limitations:')}</strong> {entry.limitations.map((lim) => t(lim)).join(' ')}</p>
+                  {entry.qualification.status === 'pending'
+                    ? <p><strong>{t('Qualification gap:')}</strong> {t(entry.qualification.note)}</p>
+                    : <>
+                      <p><strong>{t('Source review date:')}</strong> <time dateTime={entry.qualification.reviewedOn}>{entry.qualification.reviewedOn}</time></p>
+                      <p><strong>{t('Source mapping & adaptations:')}</strong> {t(entry.qualification.adaptation)}</p>
+                      <ul aria-label={t('Public sources')}>
+                        {entry.qualification.sources.map((source) => <li key={source.url}>
+                          <a href={source.url} target="_blank" rel="noopener noreferrer">{t(source.title)}</a>
+                        </li>)}
+                      </ul>
+                      <div><strong>{t('Modeled route & path witnesses:')}</strong>
+                        {entry.qualification.witnesses.map((witness) => <p key={witness}>{t(witness)}</p>)}
+                      </div>
+                      <p>{t('Qualification covers only this routing experiment, not the whole architecture, firewall policy, NAT, sessions, application availability, HA or elapsed convergence.')}</p>
+                    </>}
                 </div>}
                 <div className="sample-card-actions">
                   <button type="button" data-testid={`${testIdPrefix}-gallery-details-${entry.id}`}
