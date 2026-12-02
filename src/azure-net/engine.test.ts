@@ -3237,9 +3237,12 @@ describe('AzNetSim VNet Engine & Diagnostics', () => {
         name: 'GlobalReach-FRA-AMS',
         locationAId: grTopo.erLocations[0].id,
         locationBId: 'er-loc-amsterdam',
-        enabled: true,
+        enabled: false,
       },
     ]
+    const withoutGr = simulateAzNet(grTopo)
+    expect(withoutGr.siteRibs['site-munich-hq'].some((route) => route.prefix === '172.20.0.0/16' && route.preferred)).toBe(false)
+    grTopo.erGlobalReachLinks[0].enabled = true
     expect(validateAzNetTopology(grTopo)).toEqual([])
     const simGr = simulateAzNet(grTopo)
     const grTrace = traceAzNetFlow(

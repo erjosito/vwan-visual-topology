@@ -1018,9 +1018,8 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
               r.nextHopKind !== 'er-location',
           )
           for (const lr of locRoutes) {
-            // Preserve the existing circuit eligibility independently of receiving-gateway filters.
-            const isVwanToAzure = lr.nextHopKind === 'vwan-hub'
-            if (isVwanToAzure && !loc.globalReachEnabled) continue
+            // Direct same-circuit VWAN VNet learning needs no Global Reach; keep transit eligibility unchanged.
+            if (lr.nextHopKind === 'vwan-hub' && lr.erOrigin?.kind !== 'vwan-vnet' && !loc.globalReachEnabled) continue
             if (!receivesErRoute(gw, vnet.id, lr)) continue
             entries.push({
               ...lr,
