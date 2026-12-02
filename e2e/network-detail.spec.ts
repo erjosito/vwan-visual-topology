@@ -131,6 +131,43 @@ test('isolated overlapping VNets retain distinct endpoint choices, local routing
   await expect(packet.getByRole('heading', { name: 'Forward routing: reachable', exact: true })).toBeVisible()
 })
 
+for (const mode of ['hub-spoke', 'full']) {
+  test(`${mode}: VNet details attach coexisting gateways to the original GatewaySubnet`, async ({ page }) => {
+    const topology = createEmptyAzNetTopology()
+    topology.vnets = [{ id: 'network', name: 'Network', role: 'hub', region: 'westeurope', prefixes: ['10.0.0.0/16'],
+      subnets: [{ id: 'gateway', name: 'GatewaySubnet', prefix: '10.0.255.0/27' },
+        { id: 'firewall', name: 'AzureFirewallSubnet', prefix: '10.0.1.0/26' }],
+      gateways: [
+        { id: 'vpn', name: 'Original VPN', kind: 'Vpn', asn: 65515, enabled: true, bgpEnabled: true },
+        { id: 'er', name: 'Original ER', kind: 'ExpressRoute', asn: 65515, enabled: true, bgpEnabled: true },
+      ], appliances: [{ id: 'fw', name: 'Original firewall', kind: 'azure-firewall', subnetId: 'firewall',
+        privateIp: '10.0.1.4', enableIpForwarding: true, staticRoutes: [] }] }]
+    await page.addInitScript(topology => {
+      if (!localStorage.getItem('aznet-visual-topology:v1')) localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
+    }, topology)
+    await page.goto(`/?mode=${mode}`)
+    const open = async () => {
+      await page.getByTestId('aznet-vnet-network').click()
+      await page.getByRole('button', { name: 'VNet detail', exact: true }).click()
+      const dialog = page.getByTestId('network-detail-dialog')
+      const subnet = dialog.locator('[data-subnet-id="gateway"]')
+      for (const id of ['vpn', 'er']) {
+        await expect(subnet.locator(`[data-entity-id="${id}"]`)).toHaveCount(1)
+        await expect(subnet.locator(`[data-attachment-edge="gateway:${id}"]`)).toHaveAttribute('d', /^M /)
+        await expect(dialog.locator(`[data-original-entity="gateway:${id}"]`)).toHaveCount(1)
+      }
+      await expect(dialog.locator('[data-subnet-id="firewall"] [data-entity-id="fw"]')).toHaveCount(1)
+      await expect(subnet.locator('[data-entity-id="fw"]')).toHaveCount(0)
+      await expect(dialog.getByRole('region', { name: 'Network-level associations', exact: true })).toHaveCount(0)
+      await dialog.getByRole('button', { name: 'Close VNet detail', exact: true }).click()
+    }
+    await open()
+    await page.reload()
+    await open()
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology)).toEqual(topology)
+  })
+}
+
 function design(mode: string): Topology | AzNetTopology {
   const subnets = [{ id: 'app', name: 'App subnet', prefix: '10.1.1.0/24' }]
   const inventory: NetworkInventory = {
