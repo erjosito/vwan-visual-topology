@@ -16,6 +16,62 @@ import { vpnErTopology } from '../tests/fixtures/vpn-er'
 import { vpnInstanceTopology, vpnMigrationSnapshots } from '../tests/fixtures/vpn-instance'
 import { privateLinkTopology, privateLinkRequest } from '../tests/fixtures/private-link'
 import { connectedGroupTopology } from '../tests/fixtures/connected-groups'
+import { erRouteLearningTopology } from '../tests/fixtures/coexistence'
+
+it('retains ER controls, filtered route evidence and the unknown-upgrade caveat through real MCP workers', async () => {
+  const client = new Client({ name: 'er-route-learning-test', version: '1' })
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [serverPath], stderr: 'pipe' }))
+  const call = async (name: string, args: Record<string, unknown> = {}) => {
+    const response = await client.callTool({ name, arguments: args })
+    const data = response.structuredContent
+    if (response.isError || !data || typeof data !== 'object' || Array.isArray(data)) throw new Error(JSON.stringify(response.content))
+    return data as Record<string, unknown>
+  }
+  try {
+    expect((await call('get_capabilities')).erRouteLearning).toMatchObject({
+      standaloneGateway: ['allowRemoteVnetTraffic', 'allowVirtualWanTraffic'], modes: ['hub-spoke', 'full', 'vwan'],
+    })
+    expect((await call('get_schema', { mode: 'full' })).optionalErRouteLearning).toMatchObject({
+      standaloneGateway: { allowRemoteVnetTraffic: false, allowVirtualWanTraffic: false },
+      vwanHub: { allowNonVirtualWanTraffic: false },
+    })
+    const topology = erRouteLearningTopology()
+    Object.assign(topology.vnets[0].gateways[0], { allowRemoteVnetTraffic: false, allowVirtualWanTraffic: false })
+    for (const operation of ['validate', 'evaluate', 'evaluate'] as const) {
+      const request = { contractVersion: 2 as const, operation, document: { mode: 'full' as const, topology },
+        ...(operation === 'evaluate' ? { requirements: [
+          { id: 'wan-filter', kind: 'route' as const, table: 'a-subnet', prefix: '10.3.0.0/16', expectation: 'absent' as const },
+          { id: 'remote-filter', kind: 'route' as const, table: 'a-subnet', prefix: '10.2.0.0/16', expectation: 'absent' as const },
+          { id: 'customer', kind: 'route' as const, table: 'a-subnet', prefix: '10.90.0.0/16', expectation: 'present' as const },
+        ] } : {}) }
+      const expected = executePlatform(request)
+      if (operation === 'evaluate') expect(expected.assessments[0].outcome)
+        .toBe(topology.vwanHubs[0].erVnetRouteTagging === 'legacy' ? 'satisfied' : 'not assessed')
+      const { handle } = await call('start_simulation', { request })
+      let state
+      for (let attempt = 0; attempt < 100; attempt++) {
+        state = await call('get_job', { handle })
+        if (state.status === 'finished') break
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      }
+      expect(state?.status).toBe('finished')
+      for (const section of ['document', 'assessments'] as const) {
+        const chunks: string[] = []
+        let complete = false
+        for (let offset = 0; offset < 1_000_000;) {
+          const chunk = await call('get_evidence', { handle, section, offset, limit: 4000 })
+          if (typeof chunk.jsonText !== 'string' || !chunk.jsonText.length) throw new Error('Missing ExpressRoute evidence chunk.')
+          chunks.push(chunk.jsonText)
+          if (chunk.complete) { complete = true; break }
+          offset += chunk.jsonText.length
+        }
+        expect(complete).toBe(true)
+        expect(JSON.parse(chunks.join(''))).toEqual(expected[section])
+      }
+      if (operation === 'evaluate') topology.vwanHubs[0].erVnetRouteTagging = 'unknown'
+    }
+  } finally { await client.close() }
+}, 20000)
 
 const serverPath = resolve(process.env.MCP_PACKAGE_DIR ?? 'platform-dist', 'mcp.cjs')
 

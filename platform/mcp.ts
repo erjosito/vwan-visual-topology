@@ -45,6 +45,13 @@ server.registerTool('get_schema', {
     { id: 'unique-route-id', kind: 'route', table: mode === 'vwan' ? 'hub ID' : 'simulation subnet table key, or hub ID with explicit hubTableId', prefix: 'canonical IPv4 CIDR', expectation: 'present or absent', optional: 'hubTableId: exact owned table ID, subject to complete modeled coverage' },
   ],
   example: mode === 'vwan' ? vwanExample : mode === 'hub-spoke' ? hubSpokeExample : fullExample,
+  optionalErRouteLearning: {
+    ...(mode === 'vwan' ? {} : { standaloneGateway: { allowRemoteVnetTraffic: false, allowVirtualWanTraffic: false } }),
+    vwanHub: { allowNonVirtualWanTraffic: false, erVnetRouteTagging: 'unknown' },
+    scope: 'Receiving ER gateways only; not packet ACLs or per-connection controls. Standalone VWAN mode cannot originate a standalone VNet gateway.',
+    defaults: 'New authored gateways disable controls; omitted legacy settings retain enabled behavior. Capture omissions carry erRouteLearningStatus:unknown, never verified defaults.',
+    caveat: 'Source tagging is legacy, upgraded or unknown. VWAN route-map upgrades bypass the standalone remote-VWAN filter. Unknown tagging with filtering disabled is not assessed. Transit rules and HRP are not overridden.',
+  },
   ...(mode === 'vwan' ? {} : { optionalConnectedGroups: {
     connectedGroups: [{ id: 'group', name: 'Applied mesh', scope: 'regional', memberVnetIds: ['original-vnet-a', 'original-vnet-b'] }],
     boundary: capabilities.connectedGroups,

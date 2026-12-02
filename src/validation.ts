@@ -157,6 +157,9 @@ export function validateTopology(input: unknown): Topology {
     if (typeof intent.private !== 'boolean' || typeof intent.internet !== 'boolean') fail('Routing intent policies must be boolean.')
     const label = optionalLabel(hub.label)
     if (hub.routeTablesStatus !== undefined && !['captured', 'unknown'].includes(hub.routeTablesStatus as string)) fail('Invalid hub route-table inventory provenance.')
+    if (hub.allowNonVirtualWanTraffic !== undefined && typeof hub.allowNonVirtualWanTraffic !== 'boolean') fail('Invalid ExpressRoute allowNonVirtualWanTraffic; expected a boolean.')
+    if (hub.erRouteLearningStatus !== undefined && !['captured', 'unknown'].includes(hub.erRouteLearningStatus as string)) fail('Invalid ExpressRoute route-learning provenance.')
+    if (hub.erVnetRouteTagging !== undefined && !['legacy', 'upgraded', 'unknown'].includes(hub.erVnetRouteTagging as string)) fail('Invalid VWAN ExpressRoute route tagging.')
     const tableIds = new Set<string>()
     const routeTables = hub.routeTables === undefined ? undefined : array(hub.routeTables, 64, 'Hub route tables').map((entry): HubRouteTable => {
       const table = record(entry), tableId = canonicalHubTable(text(table.id, 'Hub route-table ID'))

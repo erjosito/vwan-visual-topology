@@ -115,6 +115,14 @@ export const platformLimits = {
 }
 
 export const capabilities = {
+  erRouteLearning: {
+    modes: ['hub-spoke', 'full', 'vwan'],
+    standaloneGateway: ['allowRemoteVnetTraffic', 'allowVirtualWanTraffic'],
+    vwanHub: ['allowNonVirtualWanTraffic', 'erVnetRouteTagging'],
+    routing: 'Receiving-gateway import of eligible MSEE Azure-origin routes, independently per direction. Customer routes and hub routing preference are unchanged. Native VWAN retains metadata but has no standalone VNet gateway source class.',
+    defaults: 'New authors disable controls. Absent legacy settings preserve enabled behavior. Capture omissions are unknown.',
+    caveat: 'Source hub route-map upgrade status is explicit legacy/upgraded/unknown evidence. Upgraded tagging bypasses the standalone remote-VWAN filter; unknown status cannot certify filtering. Transit-origin exceptions remain not assessed, never enabled by a toggle.',
+  },
   connectedGroups: {
     modes: ['hub-spoke', 'full'], topologyVersion: 2,
     field: 'connectedGroups[]: {id,name,scope?:regional|global,memberVnetIds:originalVnetIds[]}',

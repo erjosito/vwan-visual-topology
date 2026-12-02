@@ -84,6 +84,7 @@ const schema = object({
     })),
     gateways: array(object({ ...named, kind: choice('ExpressRoute', 'Vpn'), asn, bgpEnabled: bool, enabled: bool }, {
       activeActive: bool, vpnType: choice('RouteBased', 'PolicyBased'), sku: text,
+      allowRemoteVnetTraffic: bool, allowVirtualWanTraffic: bool, erRouteLearningStatus: choice('captured', 'unknown'),
       publicIpSku: choice('Basic', 'Standard'), enablePrivateIpAddress: bool, privateIpAddresses: strings,
       vpnGatewayGeneration: choice('Generation1', 'Generation2'),
       vpnInstances: array(object({
@@ -128,7 +129,9 @@ const schema = object({
   }, { region: text, disablePeeringRoutePropagation: bool })),
   vwanHubs: array(object({
     ...named, preference: choice('ExpressRoute', 'VPN', 'ASPath'), routingIntent: object({ private: bool, internet: bool }, { privatePrefixes: strings }),
-  }, { ...positioned, wanId: id, region: text, prefix: text, firewall: object({ id: (v, p) => {
+  }, { ...positioned, wanId: id, region: text, prefix: text,
+    allowNonVirtualWanTraffic: bool, erRouteLearningStatus: choice('captured', 'unknown'),
+    erVnetRouteTagging: choice('legacy', 'upgraded', 'unknown'), firewall: object({ id: (v, p) => {
     text(v, p)
     if (!(v as string).trim() || (v as string).length > 2048) fail(p, 'expected a nonempty local Firewall ID of at most 2048 characters')
   }, name: text }), routeTables: hubTables, routeTablesStatus: choice('captured', 'unknown'), routeMapAssignments: array(assignment) })),
@@ -300,6 +303,11 @@ export function parseAzNetTopology(input: unknown): AzNetTopology {
       }
     }
     unique([...vnet.subnets, ...vnet.gateways, ...vnet.appliances, ...(vnet.routeServer ? [vnet.routeServer] : [])])
+    for (const gateway of vnet.gateways) {
+      if (gateway.kind !== 'ExpressRoute' && (gateway.allowRemoteVnetTraffic !== undefined || gateway.allowVirtualWanTraffic !== undefined || gateway.erRouteLearningStatus !== undefined)) {
+        fail(gateway.id, 'ExpressRoute route-learning controls cannot be assigned to a VPN gateway')
+      }
+    }
     for (const subnet of vnet.subnets) {
       ref(subnet.routeTableId, topology.udrTables, 'Subnet route table')
       unique(subnet.privateEndpoints ?? [])

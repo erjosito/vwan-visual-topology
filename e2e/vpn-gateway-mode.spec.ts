@@ -1,7 +1,66 @@
 import { expect, test } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { vpnGatewayModeTopology } from '../tests/fixtures/vpn-gateway-mode'
-import { coexistenceTopology } from '../tests/fixtures/coexistence'
+import { coexistenceTopology, erRouteLearningTopology } from '../tests/fixtures/coexistence'
+
+for (const mode of ['hub-spoke', 'full']) {
+  test(`${mode} authors receiving ExpressRoute filters and restores route learning through Undo and reload`, async ({ page }) => {
+    const topology = erRouteLearningTopology()
+    if (mode === 'hub-spoke') {
+      topology.vnets = topology.vnets.filter((vnet) => vnet.id !== 'wan')
+      topology.vwanHubs = []
+      topology.erLinks = topology.erLinks.filter((link) => link.targetKind !== 'vwan-hub')
+    }
+    await page.goto(`/?mode=${mode}`)
+    await page.locator('input[data-desktop-import]').setInputFiles({
+      name: 'er-controls.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(topology)),
+    })
+    const configure = async () => {
+      await page.getByTestId('aznet-chip-a-gw').focus()
+      await page.keyboard.press('Shift+F10')
+      await page.getByRole('menuitem', { name: 'Configure Gateway & Peerings', exact: true }).click()
+    }
+    const inspect = async () => {
+      await page.getByTestId('aznet-chip-a-gw').focus()
+      await page.keyboard.press('Shift+F10')
+      await page.getByRole('menuitem', { name: 'Inspect Gateway BGP table', exact: true }).click()
+    }
+    await configure()
+    const settings = page.getByTestId('vpn-gateway-settings-a-gw')
+    const remote = settings.getByRole('checkbox', { name: /^Allow traffic from remote virtual networks/ })
+    const wan = settings.getByRole('checkbox', { name: /^Allow traffic from remote Virtual WAN network/ })
+    await expect(remote).toBeChecked()
+    await remote.uncheck()
+    await expect(wan).toBeChecked()
+    await inspect()
+    const rib = page.getByTestId('aznet-control-rib-card')
+    await expect(rib.locator('[data-prefix="10.2.0.0/16"]')).toHaveCount(0)
+    await expect(rib.locator('[data-prefix="10.90.0.0/16"]')).toBeVisible()
+    await page.getByRole('button', { name: 'Close BGP table', exact: true }).click()
+    await page.getByRole('button', { name: /^(↶ )?Undo$/, exact: true }).click()
+    await inspect()
+    await expect(rib.locator('[data-prefix="10.2.0.0/16"]')).toBeVisible()
+    await page.getByRole('button', { name: 'Close BGP table', exact: true }).click()
+    await page.getByRole('button', { name: /^(↷ )?Redo$/, exact: true }).click()
+    await page.reload()
+    await configure()
+    await expect(remote).not.toBeChecked()
+    await expect(wan).toBeChecked()
+    await expect(settings).toContainText('Upgraded VWAN hubs')
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology)
+    expect(saved.vnets[0].gateways[0].allowRemoteVnetTraffic).toBe(false)
+    expect(saved.vnets[1].gateways[0].allowRemoteVnetTraffic).toBeUndefined()
+    expect(saved.erLinks).toEqual(topology.erLinks)
+    await page.getByTestId('aznet-remove-gw-a-gw').click()
+    await page.getByRole('button', { name: /^VNet VNet a / }).focus()
+    await page.keyboard.press('Shift+F10')
+    await page.getByRole('menuitem', { name: 'Configure VNet & Elements', exact: true }).click()
+    await page.getByTestId('aznet-add-ergw-a').click()
+    await expect.poll(() => page.evaluate(() =>
+      JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.vnets[0].gateways[0]),
+    ).toMatchObject({ allowRemoteVnetTraffic: false, allowVirtualWanTraffic: false })
+  })
+}
 
 for (const mode of ['hub-spoke', 'full']) {
   test(`${mode} selects gateway SKUs by keyboard and clears only the corrected coexistence warning`, async ({ page }) => {

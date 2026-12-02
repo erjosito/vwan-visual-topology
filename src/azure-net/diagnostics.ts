@@ -28,6 +28,7 @@ export type AzDiagnosticCategory =
   | 'bgp-lpm-bypasses-udr'
   | 'peering-lpm-bypasses-udr'
   | 'expressroute-msee-hairpin'
+  | 'er-route-learning'
   | 'er-sku-regional-mismatch'
   | 'subnet-default-outbound-disabled'
   | 'subnet-internet-bypasses-firewall'
@@ -142,6 +143,17 @@ export function runAzNetStaticDiagnostics(
     return ranges.get(prefix)
   }
   const findings: AzDiagnosticFinding[] = coexistenceFindings(topology)
+  for (const decision of simulation.routingLimitations ?? []) {
+    if (!decision.code.startsWith('ER_ROUTE_LEARNING_')) continue
+    const complete = decision.completeness === 'complete'
+    findings.push({
+      id: decision.id, severity: complete ? 'info' : 'warning',
+      category: complete ? 'er-route-learning' : 'routing-not-assessed',
+      title: 'ExpressRoute route learning', summary: decision.message,
+      remediation: 'Verify receiving gateway controls and source VWAN upgrade status.',
+      vnetId: topology.vnets.find((vnet) => vnet.gateways.some((gateway) => gateway.id === decision.owner.id))?.id,
+    })
+  }
   findings.push(...udrAssociationFindings(topology).map((finding) => ({
     ...finding, id: `udr-region:${finding.subnetId}`, severity: 'error' as const,
     category: 'udr-region-association' as const, title: 'Route-table region association is invalid or unknown',

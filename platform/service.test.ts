@@ -17,7 +17,7 @@ import { resolve } from 'node:path'
 import { largeVwanCapture } from '../tests/large-vwan-fixture'
 import { importAzureCapture } from '../src/azure-import'
 import { bgpNeighborTopology, bgpNeighborVwanTopology } from '../tests/fixtures/bgp-neighbors'
-import { coexistenceTopology } from '../tests/fixtures/coexistence'
+import { coexistenceTopology, erRouteLearningTopology } from '../tests/fixtures/coexistence'
 import { routeCoverage } from '../src/platform/routing-coverage'
 import { connectedGroupTopology } from '../tests/fixtures/connected-groups'
 
@@ -30,6 +30,35 @@ export const request = (): PlatformRequest => ({
 })
 
 describe('browser-free platform contract', () => {
+  it.each(['hub-spoke', 'full'] as const)('preserves ER receiving controls, scoped route outcomes and uncertainty through the compiled worker (%s)', async (mode) => {
+    const topology = erRouteLearningTopology()
+    Object.assign(topology.vnets[0].gateways[0], { allowRemoteVnetTraffic: false, allowVirtualWanTraffic: false })
+    const input: PlatformRequest = { contractVersion: 2, operation: 'evaluate', document: { mode, topology }, requirements: [
+      { id: 'remote-filtered', kind: 'route', table: 'a-subnet', prefix: '10.2.0.0/16', expectation: 'absent' },
+      { id: 'wan-filtered', kind: 'route', table: 'a-subnet', prefix: '10.3.0.0/16', expectation: 'absent' },
+      { id: 'customer-retained', kind: 'route', table: 'a-subnet', prefix: '10.90.0.0/16', expectation: 'present' },
+      { id: 'other-receiver', kind: 'route', table: 'b-subnet', prefix: '10.1.0.0/16', expectation: 'present' },
+      { id: 'remote-denied', kind: 'flow', source: { kind: 'subnet', vnetId: 'a', subnetId: 'a-subnet' },
+        target: { kind: 'subnet', vnetId: 'b', subnetId: 'b-subnet' },
+        sourceAddress: '10.1.1.4', destinationAddress: '10.2.1.4', expectation: 'deny' },
+      { id: 'customer-allowed', kind: 'flow', source: { kind: 'subnet', vnetId: 'a', subnetId: 'a-subnet' },
+        target: { kind: 'site', siteId: 'site' }, sourceAddress: '10.1.1.4', destinationAddress: '10.90.1.4', expectation: 'allow' },
+    ] }
+    const jobs = new PlatformJobs(resolve('platform-dist', 'worker.cjs'))
+    try {
+      const result = executePlatform(input)
+      expect(result.assessments.map((assessment) => assessment.outcome)).toEqual(Array(6).fill('satisfied'))
+      expect(result.document?.topology).toEqual(topology)
+      expect(compiled.executePlatform(input)).toEqual(result)
+      expect(await jobs.run(input)).toEqual(result)
+      topology.vwanHubs[0].erVnetRouteTagging = 'unknown'
+      const unknown = executePlatform(input)
+      expect(unknown.assessments.find((assessment) => assessment.id === 'wan-filtered')?.outcome).toBe('not assessed')
+      expect(unknown.assessments.find((assessment) => assessment.id === 'remote-denied')?.outcome).toBe('not assessed')
+      expect(await jobs.run(input)).toEqual(unknown)
+    } finally { jobs.close() }
+  })
+
   it.each(['missing-region', 'private-endpoint', 'same-pair-peering'] as const)('does not certify incomplete ConnectedGroup route scopes (%s)', (boundary) => {
     const topology = connectedGroupTopology()
     if (boundary === 'missing-region') topology.vnets[1].region = ''

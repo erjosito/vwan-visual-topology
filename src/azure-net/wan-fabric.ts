@@ -129,6 +129,7 @@ export function createAzHub(topology: AzNetTopology, x?: number, y?: number, own
   topology.vwanHubs.push({
     id, wanId, name: `vWAN-Hub-${index}`, region: 'West Europe', prefix: `10.${190 + index}.0.0/23`,
     preference: 'ExpressRoute', routingIntent: { private: false, internet: false },
+    allowNonVirtualWanTraffic: false, erVnetRouteTagging: 'unknown',
     ...(x === undefined || y === undefined ? {} : { x, y }),
   })
   return id

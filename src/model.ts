@@ -20,6 +20,9 @@ export interface DiagramLayout {
 }
 
 export interface Hub {
+  allowNonVirtualWanTraffic?: boolean
+  erRouteLearningStatus?: 'captured' | 'unknown'
+  erVnetRouteTagging?: 'legacy' | 'upgraded' | 'unknown'
   id: string
   wanId?: string
   name: string
