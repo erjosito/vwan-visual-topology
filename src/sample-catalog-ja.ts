@@ -1,4 +1,11 @@
+import { foundationsJa } from './gallery-foundations-ja'
+import { vwanEvidenceJa } from './gallery-vwan-evidence-ja'
+import { aznetEvidenceJa } from './gallery-aznet-evidence-ja'
+
 export const sampleCatalogJa: Record<string, string> = {
+  ...foundationsJa,
+  ...vwanEvidenceJa,
+  ...aznetEvidenceJa,
   'Reference candidate': 'リファレンス候補',
   'Healthy control': '正常な対照例',
   'Intentional fault lab': '意図的な障害ラボ',

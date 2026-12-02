@@ -44,6 +44,12 @@ describe('curated sample catalog integration', () => {
     expect(Object.keys(simulate(topology).tables).sort()).toEqual(topology.hubs.map((hub) => hub.id).sort())
   })
 
+  it('only leaves explicit specialist fixtures outside model-qualified learner experiments', () => {
+    for (const entry of entries) {
+      if (entry.role !== 'specialist') expect(entry.qualification.status, entry.id).toBe('model-qualified')
+    }
+  })
+
   it.each(AZURE_NET_SAMPLE_GALLERY)('admits and computes subnet routes for $id', (entry) => {
     const embedded = AZURE_NET_SAMPLES.find((sample) => sample.id === entry.id)
     const topology = parseAzNetTopology(embedded ? structuredClone(embedded.topology)
