@@ -107,6 +107,54 @@ for (const mode of ['vwan', 'full'] as const) {
   })
 }
 
+for (const width of [1440, 390]) {
+  test(`${width}px: checkbox columns stay aligned in peering, route popovers and route-table settings`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1000 })
+    await page.goto('/?mode=full&sample=hub-spoke-firewall-udr')
+    const assertCheckboxRows = async (rows: ReturnType<Page['locator']>) => {
+      const positions = await rows.evaluateAll(labels => labels.map(label => {
+        const input = label.querySelector('input')!
+        const box = input.getBoundingClientRect()
+        const row = label.getBoundingClientRect()
+        const range = document.createRange()
+        range.selectNodeContents(label)
+        range.setStartAfter(input)
+        const text = range.getBoundingClientRect()
+        return { x: box.x, width: box.width, offset: box.x - row.x, gap: text.x - box.right }
+      }))
+      expect(positions.length).toBeGreaterThan(1)
+      for (const position of positions) {
+        expect(position.width).toBeGreaterThan(0)
+        expect(position.width).toBeLessThanOrEqual(20)
+        expect(Math.abs(position.offset)).toBeLessThanOrEqual(1)
+        expect(position.gap).toBeGreaterThanOrEqual(4)
+        expect(position.gap).toBeLessThanOrEqual(10)
+        expect(Math.abs(position.x - positions[0].x)).toBeLessThanOrEqual(1)
+      }
+    }
+    await page.getByTestId('aznet-peering-pill-peer-hub-app').hover({ force: true })
+    const peering = page.getByTestId('aznet-peering-hover-card')
+    await expect(peering).toBeVisible()
+    for (const column of await peering.locator('.aznet-hover-popover-col').all()) {
+      await assertCheckboxRows(column.locator('.aznet-hover-check'))
+    }
+    await peering.getByRole('button', { name: 'Close', exact: true }).click()
+    await page.getByTestId('aznet-subnet-rt-badge-sub-app-web').hover({ force: true })
+    const routes = page.getByTestId('aznet-rt-hover-card')
+    await expect(routes).toBeVisible()
+    await assertCheckboxRows(routes.locator('.aznet-hover-check'))
+    await routes.getByRole('button', { name: 'Edit Route Table…', exact: true }).click()
+    const table = page.locator('.udr-table-editor').filter({ has: page.getByRole('checkbox', { name: 'Disable Gateway routes (GWroutes:OFF)', exact: true }) })
+    await expect(table).toBeVisible()
+    await assertCheckboxRows(table.locator(':scope > .aznet-checkbox-row'))
+    const toggle = table.getByRole('checkbox', { name: 'Disable Gateway routes (GWroutes:OFF)', exact: true })
+    const checked = await toggle.isChecked()
+    await toggle.focus()
+    await page.keyboard.press('Space')
+    await expect(toggle).toBeChecked({ checked: !checked })
+  })
+}
+
 for (const [mode, preview] of [['hub-spoke', true], ['full', true], ['full', false]] as const) {
   test(`${mode} ${preview ? 'preview' : 'legacy'}: Edit Route Table opens and reopens Route tables without changing subnet configuration`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 1000 })
