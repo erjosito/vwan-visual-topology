@@ -11,7 +11,7 @@ button:focus-visible, .button-link:focus-visible, input:focus-visible, select:fo
 .diagram g:focus:not(:focus-visible), .aznet-diagram-svg g:focus:not(:focus-visible) { outline: none; }
 input, select, textarea { width: 100%; padding: 9px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font-size: 13px; min-width: 0; }
 input[type="checkbox"], input[type="radio"] { width: auto; flex: none; margin: 0; padding: 0; vertical-align: middle; }
-:where(label:has(> input[type="checkbox"])) { display: flex; flex-direction: row; align-items: center; gap: 8px; margin-block: 4px; }
+:where(label:has(> input[type="checkbox"])) { display: flex; align-items: center; gap: 8px; margin-block: 4px; }
 textarea { resize: vertical; line-height: 1.6; }
 input:disabled { background: var(--surface-muted); }
 h1, h2, h3, p { margin: 0; }
