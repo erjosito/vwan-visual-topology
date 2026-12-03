@@ -107,7 +107,7 @@ function hybridChapters() {
           vnets: [{ id: 'app', subnets: [{ id: 'app-work', prefix: '10.21.1.0/24', routeTableId: 'workload-routes' }] }] }, curriculumV2Requirements[id]),
         [policy('app', 'workload-routes')]),
       t('checkpoint', 15, l('Explain static-to-dynamic transfer', '静的から動的への変化を説明'),
-        l('Explain what changed from C05 and why forward learning alone is insufficient evidence for a conversation.', 'C05 からの変更点と、要求側の学習だけでは通信の証明に不十分な理由を説明してください。'),
+        l('Compare this BGP-learned VPN routing with the earlier static Warehouse VPN, and explain why forward learning alone is insufficient evidence for a conversation.', '今回の BGP で学習した VPN ルートと、前の静的 Warehouse VPN の違いを比較し、要求側の学習だけでは通信の証明に不十分な理由を説明してください。'),
         l('BGP replaces manual remote-prefix publication with neighbor advertisements. Workload propagation still matters, and independently evaluated Warehouse replies—not tunnel enablement alone—support the paired routing result. Timers and live convergence are not assessed.', 'BGP は手動リモート プレフィックス公開を隣接広告に置き換えます。ワークロード伝達も必要です。有効トンネルだけでなく、独立評価した Warehouse 応答が両方向の結果を支えます。タイマーや実収束は評価していません。'),
         quiz(l('What proves the new dynamic routing objective?', '新しい動的ルーティング目標を裏付けるものは？'),
           l('Gateway learning and workload propagation are verified, along with Warehouse’s independent reply.', 'ゲートウェイ学習とワークロード伝達に加え、Warehouse の独立した応答も確認されています。'),
@@ -202,8 +202,8 @@ function hybridChapters() {
   const id = 'v2-vpn-backup', t = (s: string, p: number, title: Localized, instruction: Localized, debrief: Localized, check: CheckSpec, anchors: NativeGuidance[] = []) => task(id, s, p, title, instruction, debrief, check, anchors)
   chapter(id, l('C09 · A backup must be usable', 'C09 · 使用可能なバックアップ'),
     l('Assess equal-prefix ER preference and a bidirectionally usable VPN backup.', '同一プレフィックスの ER 優先と両方向に使える VPN バックアップを評価します。'),
-    l('Reset to a deliberately smaller one-location ER/VPN transport comparison, not a recommendation to replace C08 resilience. Original Warehouse /24 is identical on both transports. ER works; the prepared BGP VPN backup is disabled. No summarization, prefix-length puzzle or ARS is introduced.',
-      'C08 の回復性を置き換える推奨ではなく、意図的に小さい 1 拠点 ER/VPN 比較へ切り替えます。元の Warehouse /24 は両トランスポートで同一です。ER は正常で準備済み BGP VPN バックアップは無効です。要約、プレフィックス長パズル、ARS は導入しません。'), [
+    l('Reset to a deliberately smaller one-location ER/VPN transport comparison, not a recommendation to replace the earlier two-location ExpressRoute resilience design. Original Warehouse /24 is identical on both transports. ER works; the prepared BGP VPN backup is disabled. No summarization, prefix-length puzzle or ARS is introduced.',
+      '前の 2 拠点 ExpressRoute 回復性設計を置き換える推奨ではなく、意図的に小さい 1 拠点 ER/VPN 比較へ切り替えます。元の Warehouse /24 は両トランスポートで同一です。ER は正常で準備済み BGP VPN バックアップは無効です。要約、プレフィックス長パズル、ARS は導入しません。'), [
       t('enable-backup', 25, l('Ready the original VPN backup', '元の VPN バックアップを準備'),
         l('Enable original Warehouse site-to-site VPN with BGP while preserving both working ER A attachments.', '正常な ER A の両接続を維持し、元の Warehouse site-to-site VPN を BGP で有効にしてください。'),
         l('Both transports can advertise the same owned remote /24. Preparing backup connectivity does not require withdrawing the primary.', '両トランスポートが同じ所有リモート /24 を広告できます。バックアップ準備のために主系を撤回する必要はありません。'),
@@ -264,8 +264,8 @@ function configured(id: CurriculumV2LessonId, expected: Record<string, unknown>,
 }
 const vpn = (state: Record<string, unknown>) => ({ vpnConnections: [{ id: 'warehouse-vpn', siteId: 'warehouse', targetKind: 'vnet-gateway', targetId: 'vpn-gateway', ...state }] })
 const erLink = (id: string, enabled: boolean) => ({ erLinks: [{ id, enabled }] })
-const wanAttachment = (id: string, propagatedTableId = 'defaultRouteTable') => ({ vnets: [{ id, vwanHubAttachment: { hubId: 'wan-hub', enabled: true,
-  hubRouting: { status: 'configured', associatedTableId: 'defaultRouteTable', propagatedTableIds: [propagatedTableId], labels: [] } } }] })
+const wanAttachment = (id: string, propagatedTableId?: string) => ({ vnets: [{ id, vwanHubAttachment: { hubId: 'wan-hub', enabled: true,
+  ...(propagatedTableId ? { hubRouting: { status: 'configured', associatedTableId: 'defaultRouteTable', propagatedTableIds: [propagatedTableId], labels: [] } } : {}) } }] })
 const enablePolicy = (table: string, route: string, prefix: string) => ({ udrTables: [{ id: table, routes: [
   { id: route, prefix, nextHopType: 'VirtualAppliance', nextHopIp: '10.20.1.4', enabled: true },
 ] }] })
@@ -295,8 +295,8 @@ const conceptualHints: Partial<Record<string, Localized>> = {
     'トレースで使用した次ホップは確認できますが、その装置の許可規則を評価したことにはなりません。'),
   'v2-wan.transit': l('Look at the hub connection and next hop. Is communication using an ordinary spoke peering or the managed hub?',
     'ハブ接続と次ホップを確認します。通信は通常のスポーク間ピアリングとマネージド ハブのどちらを使っていますか？'),
-  'v2-secured-wan.placement': l('Compare where the steering policy is configured: a subnet route table in C02 or the managed hub here.',
-    '誘導ポリシーの設定場所を比較します。C02 はサブネットのルート テーブル、今回はマネージド ハブです。'),
+  'v2-secured-wan.placement': l('Compare where steering is configured: a workload subnet route table in the customer-managed inspection hub-and-spoke design, or the managed Virtual WAN hub here.',
+    '誘導設定の場所を比較します。顧客管理の検査ハブ アンド スポーク設計ではワークロード サブネットのルート テーブル、今回はマネージド Virtual WAN ハブです。'),
   'v2-secured-wan.verify-original': l('Use the most-specific matching route for the Partner destination; a covering route need not have exactly the Partner /16 prefix.',
     'Partner の宛先に最も具体的に一致するルートを使います。対象ルートのプレフィックスが Partner の /16 と同じとは限りません。'),
   'v2-secured-wan.checkpoint': l('Private and Internet routing intent are separate policies. Check which one is enabled in this scenario.',
@@ -379,6 +379,10 @@ function readableGuidance(lessonId: CurriculumV2LessonId, cue: NativeGuidance): 
   return { ...cue, instruction }
 }
 type CheckSpec = { kind: string; params: Record<string, unknown> }
+const assessmentVersions: Record<string, number> = {
+  'v2-wan.attach-application': 2,
+  'v2-secured-wan.private-intent': 2, 'v2-secured-wan.attach-service': 3,
+}
 function task(lessonId: CurriculumV2LessonId, suffix: string, points: number, title: Localized, instruction: Localized, debrief: Localized,
   check: CheckSpec, anchors: NativeGuidance[] = [], hints: Localized[] = []): CourseTask {
   const id = `${lessonId}.${suffix}`, checkId = `${id}.check`
@@ -388,7 +392,7 @@ function task(lessonId: CurriculumV2LessonId, suffix: string, points: number, ti
     guidance.push({ id: guideId, ...readableGuidance(lessonId, anchor) } as CourseGuidance)
     return guideId
   })
-  return { id, assessmentVersion: lessonId === 'v2-secured-wan' && ['private-intent', 'attach-service'].includes(suffix) ? 2 : 1,
+  return { id, assessmentVersion: assessmentVersions[id] ?? 1,
     awardId: `${id}.award`, points, title, instruction, checkId, guidanceIds,
     hints: hints.length ? hints : conceptualHints[id] ? [conceptualHints[id]!] : [],
     debrief: { paragraphs: [debrief], references: references[lessonId] } }
@@ -460,8 +464,8 @@ function chapter(id: CurriculumV2LessonId, title: Localized, objective: Localize
   ]
   chapter(id, l('C02 · Connected is not inspected', 'C02 · 接続と検査は別'),
     l('Use Azure Firewall, deliberate UDRs and independent reply reasoning.', 'Azure Firewall、意図的な UDR、独立した応答経路の検討を適用します。'),
-    l('Retain Application, Partner, Operations and the direct Application–Partner peering. This snapshot adds Customer-owned inspection hub with Azure Firewall in AzureFirewallSubnet and a Partner–hub peering; Application–hub is missing. A user-defined route (UDR) steers matching destinations to a chosen next hop from a subnet’s associated route table. Azure chooses the most-specific prefix before comparing route sources; an equal-prefix UDR takes priority over peering. The named UDR rows are prepared but disabled. This comparison is not a recommended migration from C01.',
-      'Application、Partner、Operations と Application–Partner の直接ピアリングを維持します。今回の構成では Customer-owned inspection hub に AzureFirewallSubnet の Azure Firewall と Partner–hub ピアリングを追加し、Application–hub は未接続です。ユーザー定義ルート（UDR）は、サブネットに関連付けたテーブルから一致する宛先を指定の次ホップへ誘導します。Azure はルート ソースより先に最も具体的なプレフィックスを選び、同一プレフィックスでは UDR がピアリングより優先されます。指定 UDR は準備済みですが無効です。C01 からの推奨移行を示す比較ではありません。'), [
+    l('Retain Application, Partner, Operations and the direct Application–Partner peering. This snapshot adds Customer-owned inspection hub with Azure Firewall in AzureFirewallSubnet and a Partner–hub peering; Application–hub is missing. A user-defined route (UDR) steers matching destinations to a chosen next hop from a subnet’s associated route table. Azure chooses the most-specific prefix before comparing route sources; an equal-prefix UDR takes priority over peering. The named UDR rows are prepared but disabled. This is a separate inspection comparison, not a recommended migration from the earlier peering-only network.',
+      'Application、Partner、Operations と Application–Partner の直接ピアリングを維持します。今回の構成では Customer-owned inspection hub に AzureFirewallSubnet の Azure Firewall と Partner–hub ピアリングを追加し、Application–hub は未接続です。ユーザー定義ルート（UDR）は、サブネットに関連付けたテーブルから一致する宛先を指定の次ホップへ誘導します。Azure はルート ソースより先に最も具体的なプレフィックスを選び、同一プレフィックスでは UDR がピアリングより優先されます。指定 UDR は準備済みですが無効です。前のピアリングのみのネットワークからの推奨移行ではなく、別の検査比較です。'), [
       t('role', 15, l('Identify managed inspection', 'マネージド検査を識別'),
         l('Find Azure Firewall 10.20.1.4 in AzureFirewallSubnet. Distinguish its routing role from a rule allowing HTTPS.', 'AzureFirewallSubnet の Azure Firewall 10.20.1.4 を確認し、ルーティング上の役割と HTTPS の許可規則を区別してください。'),
         l('Azure Firewall is a managed appliance here, not a vendor VM whose NIC forwarding or instance HA you must configure. Steering toward it does not demonstrate security-rule permission.', 'ここでは Azure Firewall はマネージド アプライアンスです。NIC 転送やインスタンス HA を設定するベンダー VM ではありません。そこへ誘導してもセキュリティ規則の許可は証明されません。'),
@@ -510,27 +514,29 @@ function chapter(id: CurriculumV2LessonId, title: Localized, objective: Localize
   const id = 'v2-wan', t = (s: string, p: number, title: Localized, instruction: Localized, debrief: Localized, check: CheckSpec, anchors: NativeGuidance[] = []) => task(id, s, p, title, instruction, debrief, check, anchors)
   chapter(id, l('C03 · Managed spoke transit', 'C03 · マネージド スポーク転送'),
     l('Attach VNets to a Standard Virtual WAN managed hub and inspect Default transit.', 'Standard Virtual WAN のマネージド ハブへ VNet を接続し、Default 転送を確認します。'),
-    l('Use a separate Standard Virtual WAN managed-hub comparison with the familiar services, Operations and detached tenant. Partner is connected; Application and Local shared service are prepared but disabled. Default is the built-in hub route table: these connections use it for hub lookups and publish their VNet prefixes into it. No classic peerings, customer NVA, BGP or routing intent are present. “Basic” here means introductory routing, not the Basic Virtual WAN product tier.',
-      '元のサービス、Operations、未接続テナントを維持し、別の Standard Virtual WAN マネージド ハブを比較します。Partner は接続済みで、Application と Local shared service は準備済みですが無効です。Default は組み込みのハブ ルート テーブルで、これらの接続はハブでのルックアップに使い、VNet プレフィックスを公開します。通常ピアリング、顧客 NVA、BGP、ルーティング意図はありません。ここでの「基礎」は入門を意味し、Basic Virtual WAN 製品階層ではありません。'), [
+    l('Use a separate Standard Virtual WAN managed-hub comparison with the familiar services, Operations and detached tenant. Partner has an active VNet connection; Application and Local shared service are not connected yet. Create their connections during this chapter. Default is the built-in hub route table: connections use it for hub lookups and publish their VNet prefixes into it. No classic peerings, customer NVA, BGP or routing intent are present. “Basic” here means introductory routing, not the Basic Virtual WAN product tier.',
+      '元のサービス、Operations、未接続テナントを維持し、別の Standard Virtual WAN マネージド ハブを比較します。Partner は接続済みで、Application と Local shared service は未接続です。この章で VNet 接続を作成します。Default は組み込みのハブ ルート テーブルで、接続はハブでのルックアップに使い、VNet プレフィックスを公開します。通常ピアリング、顧客 NVA、BGP、ルーティング意図はありません。ここでの「基礎」は入門を意味し、Basic Virtual WAN 製品階層ではありません。'), [
       t('attach-application', 25, l('Attach Application', 'Application を接続'),
-        l('Enable Application’s prepared VNet connection to Managed regional virtual hub. Keep association and propagation on Default. Virtual WAN is the service; Managed regional virtual hub is its managed regional router; the VNet connection joins Application to it.', 'Application の準備済み Managed regional virtual hub 接続を有効にします。関連付けと伝達は Default のままにしてください。Virtual WAN はサービス、Managed regional virtual hub はマネージド リージョナル ルーター、VNet 接続は Application を結ぶ接続です。'),
+        l('Create a VNet connection from Application to Managed regional virtual hub. Open the hub’s VNet connections and choose Connect Application. Keep association and propagation on Default. Virtual WAN is the service; Managed regional virtual hub is its managed regional router; the new connection joins Application to it.', 'Application から Managed regional virtual hub への VNet 接続を作成します。ハブの VNet 接続を開き、「Application を接続」を選びます。関連付けと伝達は Default のままにしてください。Virtual WAN はサービス、Managed regional virtual hub はマネージド リージョナル ルーターで、新しい接続が Application を結びます。'),
         l('Application now uses managed hub connectivity to Partner without a direct spoke peering or customer transit VM.', 'Application は直接スポーク ピアリングや顧客転送 VM なしで、マネージド ハブ経由で Partner に接続します。'),
-        configured(id, wanAttachment('app'), curriculumV2Requirements[id].slice(0, 4)), [network('app')]),
+        configured(id, wanAttachment('app'), curriculumV2Requirements[id].slice(0, 4)),
+        [g('hub.configure', { hubId: 'wan-hub' }, 'Open VNet connections in Managed regional virtual hub and choose Connect Application.', 'Managed regional virtual hub の VNet 接続で「Application を接続」を選びます。')]),
       t('inspect-default', 10, l('Inspect Default transit', 'Default 転送を確認'),
         l('Open the Default route table in Managed regional virtual hub for Partner 10.22.0.0/16. Identify the VNet connection that supplies this destination.', 'Managed regional virtual hub の Default ルート テーブルで Partner 10.22.0.0/16 を確認し、この宛先を提供する VNet 接続を識別してください。'),
         l('This observation is the hub’s Default lookup context. The hub routes between VNet connections; workload subnets have their own effective-route lookups. One layer’s row is not an inspection of the other layer.', '今回確認したのはハブの Default ルックアップです。ハブは VNet 接続間をルーティングし、ワークロード サブネットは独自の実効ルートを持ちます。一方の行の確認で、もう一方の階層を確認したことにはなりません。'),
         control({ hubId: 'wan-hub', tableId: 'defaultRouteTable', prefix: '10.22.0.0/16' }), [hubRoutes('wan-hub', 'defaultRouteTable', '10.22.0.0/16')]),
       t('transit', 15, l('Explain the managed alternative', 'マネージドの代替を説明'),
-        l('Compare this attached-spoke conversation with the nontransitive ordinary peerings from C01.', 'この接続済みスポーク間の通信と、C01 の推移的でない通常ピアリングを比較してください。'),
+        l('Compare this connected-spoke conversation with the earlier Application–Partner–Restricted tenant peering chain, where ordinary VNet peering did not provide transit.', 'この接続済みスポーク間の通信と、通常 VNet ピアリングが転送を提供しなかった前の Application–Partner–Restricted tenant の連鎖を比較してください。'),
         l('The Standard virtual hub provides managed spoke transit. A VNet connection is not a new direct peering between every pair of spokes.', 'Standard 仮想ハブがマネージド スポーク転送を提供します。VNet 接続はすべてのスポーク間に直接ピアリングを作成するものではありません。'),
         quiz(l('Why can attached spokes communicate here?', '接続済みスポークが通信できる理由は？'),
           l('The hub routes between VNet connections; direct spoke peerings are not required.', 'ハブが VNet 接続間をルーティングするため、直接スポーク ピアリングは不要です。'),
           l('The hub installs direct VNet peerings between spokes; hub transit is not required.', 'ハブがスポーク間に直接 VNet ピアリングを作成するため、ハブ転送は不要です。'),
           l('The hub router supplies the missing transit function.', 'ハブ ルーターが必要な転送機能を提供します。'), l('Ordinary peering behavior has not changed.', '通常ピアリングの動作は変わっていません。'), { id: 'choice-a', position: 'second' })),
       t('checkpoint', 25, l('Add a third spoke without peerings', 'ピアリングなしで 3 つ目を追加'),
-        l('Enable Local shared service’s original Managed regional virtual hub connection on Default. Verify Application–Partner, Application–Local shared service, Operations and both tenant initiation boundaries without direct spoke peerings.', 'Local shared service の元の Managed regional virtual hub 接続を Default で有効にしてください。直接スポーク ピアリングを追加せず、Application–Partner、Application–Local shared service、Operations、両テナント開始境界を検証します。'),
+        l('Create a VNet connection from Local shared service to Managed regional virtual hub using Connect Local shared service in the hub’s VNet connections. Keep association and propagation on Default. Verify Application–Partner, Application–Local shared service, Operations and both tenant initiation boundaries without direct spoke peerings.', 'ハブの VNet 接続で「Local shared service を接続」を選び、Local shared service から Managed regional virtual hub への VNet 接続を作成します。関連付けと伝達は Default のまま、直接スポーク ピアリングを追加せず、Application–Partner、Application–Local shared service、Operations、両テナント開始境界を検証します。'),
         l('A third original spoke now participates in managed transit through its connection. This checkpoint verifies the declared conversations; it does not certify every possible spoke or security policy.', '3 つ目の元のスポークが接続経由でマネージド転送に参加します。このチェックポイントは宣言された通信を検証し、あらゆるスポークやセキュリティ ポリシーを認定するものではありません。'),
-        configured(id, { ...wanAttachment('shared'), vnetPeerings: [] }, curriculumV2Requirements[id]), [network('shared')]),
+        configured(id, { ...wanAttachment('shared'), vnetPeerings: [] }, curriculumV2Requirements[id]),
+        [g('hub.configure', { hubId: 'wan-hub' }, 'Open VNet connections in Managed regional virtual hub and choose Connect Local shared service.', 'Managed regional virtual hub の VNet 接続で「Local shared service を接続」を選びます。')]),
     ])
 }
 
@@ -538,14 +544,14 @@ function chapter(id: CurriculumV2LessonId, title: Localized, objective: Localize
   const id = 'v2-secured-wan', t = (s: string, p: number, title: Localized, instruction: Localized, debrief: Localized, check: CheckSpec, anchors: NativeGuidance[] = []) => task(id, s, p, title, instruction, debrief, check, anchors)
   chapter(id, l('C04 · Managed private inspection', 'C04 · マネージド プライベート検査'),
     l('Apply private routing intent through hub Azure Firewall using Default connections.', 'Default 接続でハブ Azure Firewall のプライベート ルーティング意図を適用します。'),
-    l('Continue the managed pattern in a prepared snapshot: Application and Partner attached, Local shared service disabled, tenant detached, hub Azure Firewall ready. All connections use Default. Private intent is off; no custom tables, hybrid gateways, NVA or Internet policy are introduced.',
-      '準備済みスナップショットでマネージド構成を継続します。Application と Partner は接続済み、Local shared service は無効、テナントは未接続でハブ Azure Firewall は準備済みです。すべて Default を使用します。プライベート意図は無効で、カスタム テーブル、ハイブリッド ゲートウェイ、NVA、インターネット ポリシーは導入しません。'), [
+    l('Continue the managed pattern in a prepared snapshot: Application and Partner have active connections, Local shared service and tenant are not connected, and hub Azure Firewall is ready. Existing connections use Default. Private intent is off; no custom tables, hybrid gateways, NVA or Internet policy are introduced.',
+      '準備済みスナップショットでマネージド構成を継続します。Application と Partner は接続済み、Local shared service とテナントは未接続で、ハブ Azure Firewall は準備済みです。既存の接続は Default を使用します。プライベート意図は無効で、カスタム テーブル、ハイブリッド ゲートウェイ、NVA、インターネット ポリシーは導入しません。'), [
       t('placement', 15, l('Compare Firewall placement', 'Firewall の配置を比較'),
-        l('Identify hub Azure Firewall and compare it with C02’s AzureFirewallSubnet deployment.', 'hub Azure Firewall を識別し、C02 の AzureFirewallSubnet 配置と比較してください。'),
-        l('Both are Azure Firewall, but this one belongs to the managed virtual hub. Private routing intent manages hub steering rather than reproducing C02’s per-workload policies.', 'どちらも Azure Firewall ですが、今回はマネージド仮想ハブに属します。プライベート ルーティング意図がハブ誘導を管理し、C02 のワークロードごとのポリシーを再作成する必要はありません。'),
-        quiz(l('How does firewall steering differ between C02 and this managed hub?', 'C02 と今回のマネージド ハブでは、ファイアウォールへの誘導はどう異なりますか？'), l('C02 uses workload UDRs; this managed-hub deployment uses a hub routing policy.', 'C02 はワークロード UDR を使い、今回のマネージド ハブはハブ ルーティング ポリシーを使います。'),
+        l('Identify Azure Firewall in the managed Virtual WAN hub. Compare it with the earlier customer-managed hub-and-spoke design, where Azure Firewall was deployed in AzureFirewallSubnet and workload UDRs steered traffic to it.', 'マネージド Virtual WAN ハブ内の Azure Firewall を確認します。AzureFirewallSubnet に Azure Firewall を配置し、ワークロード UDR で誘導した前の顧客管理ハブ アンド スポーク設計と比較してください。'),
+        l('Both designs use Azure Firewall, but this firewall belongs to the managed Virtual WAN hub. Private routing intent supplies hub steering instead of the earlier customer-managed hub-and-spoke design’s per-workload UDRs.', 'どちらも Azure Firewall を使いますが、今回はマネージド Virtual WAN ハブに属します。プライベート ルーティング意図がハブ誘導を提供し、前の顧客管理ハブ アンド スポーク設計のようなワークロードごとの UDR は不要です。'),
+        quiz(l('How does this managed Virtual WAN hub steer traffic through Azure Firewall, compared with the earlier customer-managed hub-and-spoke design?', '前の顧客管理ハブ アンド スポーク設計と比べ、今回のマネージド Virtual WAN ハブはどのように Azure Firewall へ誘導しますか？'), l('The customer-managed hub-and-spoke design uses workload UDRs; this Virtual WAN deployment uses a hub routing policy.', '顧客管理ハブ アンド スポーク設計はワークロード UDR を使い、今回の Virtual WAN 構成はハブ ルーティング ポリシーを使います。'),
           l('Both deployments use workload UDRs; the hub policy does not steer private traffic.', '両方ともワークロード UDR を使い、ハブ ポリシーはプライベート トラフィックを誘導しません。'),
-          l('C02 steers at the workload subnet; this deployment steers with the managed hub’s private policy.', 'C02 はワークロード サブネットで誘導し、今回はマネージド ハブのプライベート ポリシーで誘導します。'), l('The hub private policy supplies steering without copying C02’s workload UDRs into this deployment.', 'ハブのプライベート ポリシーが誘導するため、C02 のワークロード UDR を今回の構成に複製する必要はありません。'), { id: 'choice-b', position: 'first' }),
+          l('The customer-managed hub-and-spoke design steers at the workload subnet; this deployment steers with the managed hub’s private policy.', '顧客管理ハブ アンド スポーク設計はワークロード サブネットで誘導し、今回はマネージド ハブのプライベート ポリシーで誘導します。'), l('The hub private policy supplies steering without copying the earlier customer-managed design’s workload UDRs into this deployment.', 'ハブのプライベート ポリシーが誘導するため、前の顧客管理設計のワークロード UDR を今回の構成に複製する必要はありません。'), { id: 'choice-b', position: 'first' }),
         [g('hub.configure', { hubId: 'wan-hub' }, 'Find the prepared hub Azure Firewall.', '準備済みのハブ Azure Firewall を確認します。')]),
       t('private-intent', 25, l('Enable private routing intent', 'プライベート ルーティング意図を有効化'),
         l('Enable Managed regional virtual hub’s private routing intent through hub Azure Firewall. Keep Internet intent off. The policy manages Default association and None propagation; do not override those connection settings.', 'hub Azure Firewall を使用する Managed regional virtual hub のプライベート ルーティング意図を有効にし、インターネット意図は無効のままにします。ポリシーが関連付けを Default、伝達を None に管理します。接続設定を上書きしないでください。'),
@@ -560,9 +566,10 @@ function chapter(id: CurriculumV2LessonId, title: Localized, objective: Localize
         l('Your workload inspection is paired with automatic request and reply routing checks through the hub firewall. The original private paths and retained boundaries qualify; security policy, NAT and live sessions are separate assessments.', 'ワークロードの確認と、ハブ ファイアウォールを通る要求・応答の自動ルーティング確認を合わせています。元のプライベート経路と維持した境界は合格ですが、セキュリティ ポリシー、NAT、実セッションは別の評価です。'),
         inspect('app', 'app-work', '10.22.0.0/16', curriculumV2Requirements[id].slice(0, 4)), [routes('app', 'app-work', '10.22.0.0/16')]),
       t('attach-service', 25, l('Attach the new private spoke', '新しいプライベート スポークを接続'),
-        l('Enable Local shared service’s original connection, retaining policy-managed Default association and None propagation. Do not add a workload firewall UDR or direct spoke peering.', 'Local shared service の元の接続を有効にし、ポリシー管理の関連付け Default と伝達 None を維持します。ワークロード ファイアウォール UDR や直接スポーク ピアリングは追加しないでください。'),
+        l('Create a VNet connection from Local shared service to Managed regional virtual hub using Connect Local shared service in the hub’s VNet connections. The active private routing policy applies Default association and None propagation to the new connection; do not override those settings. Do not add a workload firewall UDR or direct spoke peering.', 'ハブの VNet 接続で「Local shared service を接続」を選び、Local shared service から Managed regional virtual hub への VNet 接続を作成します。有効なプライベート ルーティング ポリシーが新しい接続に Default の関連付けと None の伝達を適用するため、上書きしないでください。ワークロード ファイアウォール UDR や直接スポーク ピアリングは追加しません。'),
         l('The new private spoke inherits managed private steering through the hub policy. No per-spoke UDR was needed for this Default-table pattern.', '新しいプライベート スポークがハブ ポリシーによるマネージド誘導を利用します。この Default 構成にはスポークごとの UDR は不要でした。'),
-        configured(id, { ...wanAttachment('shared', 'noneRouteTable'), udrTables: [], vnetPeerings: [] }, curriculumV2Requirements[id]), [network('shared')]),
+        configured(id, { ...wanAttachment('shared', 'noneRouteTable'), udrTables: [], vnetPeerings: [] }, curriculumV2Requirements[id]),
+        [g('hub.configure', { hubId: 'wan-hub' }, 'Open VNet connections in Managed regional virtual hub and choose Connect Local shared service.', 'Managed regional virtual hub の VNet 接続で「Local shared service を接続」を選びます。')]),
       t('checkpoint', 15, l('Explain policy scope', 'ポリシーの範囲を説明'),
         l('Explain why the newly attached Local shared service communication is privately inspected and what this routing result does not say about Internet traffic.', '新たに接続した Local shared service との通信が検査される理由と、この結果がインターネット トラフィックについて説明しない点を述べてください。'),
         l('Private routing intent governs the declared private Default connections, including Local shared service. Internet policy is still off. Firewall/NSG permission checks are separate from routing evidence.', 'プライベート ルーティング意図は Local shared service を含む宣言済みのプライベート Default 接続に適用されます。インターネット ポリシーは無効のままで、ファイアウォール/NSG の許可はルーティング証拠とは別に確認します。'),
@@ -602,7 +609,7 @@ hybridChapters()
     l('A fictional vendor-only stateful inspection requirement motivates this separate NVA comparison, not an Azure Firewall upgrade or a VWAN prerequisite. The vendor requires request and reply to use the same eligible NVA. Application client 10.81.1.10 and Remote server 10.82.1.10 are the original endpoints; existing ER/Warehouse connectivity is context. Two forwarding-enabled NVAs and an internal Standard load balancer with a floating HA-ports rule are prepared. Its shared VIP (virtual IP) is 10.80.3.10; backend health determines eligibility. The first snapshot has only Preferred NVA eligible; inspect both directions before changing steering or health. Operations works and tenant is detached. Ungraded comparison: Azure Route Server exchanges BGP routes but does not forward traffic or replicate vendor sessions.',
       '架空のベンダー専用ステートフル検査要件のため、Azure Firewall のアップグレードや VWAN の前提ではない別の NVA 比較を行います。ベンダーは要求と応答で同じ適格 NVA を使うことを求めます。元のエンドポイントは Application client 10.81.1.10 と Remote server 10.82.1.10 で、既存 ER/Warehouse 接続は背景です。転送有効の 2 NVA と、浮動 HA ポート規則を持つ内部 Standard ロード バランサーは準備済みです。共有 VIP（仮想 IP）は 10.80.3.10 で、バックエンド ヘルスが適格性を決めます。最初は Preferred NVA だけが適格です。誘導やヘルスの変更前に両方向を確認してください。Operations は正常、テナントは未接続です。無採点の比較として、Azure Route Server は BGP ルートを交換しますが、トラフィック転送やベンダー セッション複製は行いません。'), [
       t('responsibilities', 15, l('Identify customer HA responsibilities', '顧客 HA 責任を識別'),
-        l('Compare the prepared vendor NVA pair with C02/C04 Azure Firewall. Identify which responsibilities now belong to the customer.', '準備済みベンダー NVA ペアと C02/C04 の Azure Firewall を比較し、新たな顧客責任を識別してください。'),
+        l('Compare the prepared vendor NVA pair with the earlier Azure Firewall deployments in a customer-managed hub VNet and a managed Virtual WAN hub. Identify which responsibilities now belong to the customer.', '準備済みベンダー NVA ペアと、前の顧客管理ハブ VNet およびマネージド Virtual WAN ハブの Azure Firewall 配置を比較し、新たな顧客責任を識別してください。'),
         l('NVA instances, health eligibility, forwarding, steering and vendor state compatibility need customer design. Routine NIC forwarding and peering permissions are already prepared; two VMs alone do not create stateful resilience.', 'NVA インスタンス、ヘルス適格性、転送、誘導、ベンダー状態互換性は顧客設計が必要です。通常 NIC 転送とピアリング許可は準備済みで、2 VM だけではステートフル回復性は成立しません。'),
         quiz(l('What changes with customer-managed NVAs?', '顧客管理 NVA で変わるものは？'),
           l('The customer designs health and steering; NVA session continuity depends on vendor capabilities.', '顧客がヘルスと誘導を設計し、NVA のセッション継続はベンダー機能に依存します。'),
@@ -660,8 +667,8 @@ hybridChapters()
   const local = curriculumV2Requirements[id].filter((r) => !['original-regional-service', 'source-regional-route', 'independent-reply-route'].includes(r.id))
   chapter(id, l('C11 · Publish services, not the tenant', 'C11 · テナントでなくサービスを公開'),
     l('Separate lookup association, local propagation and regional label imports.', 'ルックアップ関連付け、ローカル伝達、リージョン間ラベル インポートを区別します。'),
-    l('Use a separate two-hub custom-table comparison with routing intent off, independent of C04. Association selects the lookup table for traffic entering from a connection; propagation publishes that connection’s prefixes into other tables or label scopes. West Application uses Workloads; Local shared service uses Local services; Operations works; the tenant uses a separate Restricted tenant table. Local-service and regional-service routes are incomplete in Workloads. East Regional services already has Application’s return prefix. Solve local publication before regional import, preserving the tenant boundary. This is routing isolation, not enforced security policy.',
-      'C04 と独立した別の 2 ハブ カスタム テーブル比較を行い、ルーティング意図は無効にします。関連付けは接続から入るトラフィックのルックアップ テーブルを選び、伝達はその接続のプレフィックスを他のテーブルやラベル対象へ公開します。West Application は Workloads、Local shared service は Local services を使い、Operations は正常で、テナントは独立した Restricted tenant テーブルを使います。Workloads のローカル/リージョン サービス ルートは未完成です。East の Regional services には Application の応答プレフィックスが既にあります。テナント境界を維持し、先にローカル公開、次にリージョン インポートを解決します。これはルーティング分離であり、セキュリティ強制ではありません。'), [
+    l('Use a separate two-hub custom-table comparison with routing intent off, independent of the earlier managed private-inspection design. Association selects the lookup table for traffic entering from a connection; propagation publishes that connection’s prefixes into other tables or label scopes. West Application uses Workloads; Local shared service uses Local services; Operations works; the tenant uses a separate Restricted tenant table. Local-service and regional-service routes are incomplete in Workloads. East Regional services already has Application’s return prefix. Solve local publication before regional import, preserving the tenant boundary. This is routing isolation, not enforced security policy.',
+      '前のマネージド プライベート検査設計と独立した別の 2 ハブ カスタム テーブル比較を行い、ルーティング意図は無効にします。関連付けは接続から入るトラフィックのルックアップ テーブルを選び、伝達はその接続のプレフィックスを他のテーブルやラベル対象へ公開します。West Application は Workloads、Local shared service は Local services を使い、Operations は正常で、テナントは独立した Restricted tenant テーブルを使います。Workloads のローカル/リージョン サービス ルートは未完成です。East の Regional services には Application の応答プレフィックスが既にあります。テナント境界を維持し、先にローカル公開、次にリージョン インポートを解決します。これはルーティング分離であり、セキュリティ強制ではありません。'), [
       t('inspect-source', 10, l('Inspect the source lookup context', '送信元ルックアップを確認'),
         l('Inspect the Workloads table in West managed hub for Local shared service 10.102.0.0/16. Also note whether Regional shared service 10.103.0.0/16 appears in this same table, for the later regional comparison. Keep Application’s lookup association unchanged.', 'West managed hub の Workloads テーブルで Local shared service 10.102.0.0/16 を確認します。後のリージョン間比較のため、同じテーブルに Regional shared service 10.103.0.0/16 があるかも確認してください。Application のルックアップ関連付けは維持します。'),
         l('You inspected Application’s exact associated lookup table. Local service publication is missing there even though its VNet connection is enabled.', 'Application の正確な関連付けルックアップを確認しました。VNet 接続が有効でも、そこにはローカル サービス公開が不足しています。'),

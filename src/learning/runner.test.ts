@@ -5,6 +5,8 @@ import { exampleCourse } from './course-examples'
 import { scenarioBundle } from './scenario-course'
 import type { CourseBundle, CourseCheck } from './course-contract'
 import type { AzSimulationResult } from '../azure-net/engine'
+import { applyAzWanAction } from '../azure-net/wan-fabric'
+import { applyAzRoutingIntentEdit } from '../azure-net/routing-intent'
 import { requirementDescription } from './runner-content'
 import { createCourseRunner, orderedTasks, type LearningWorkspace, type RunnerOptions, type TaskCompletion } from './runner'
 import { createProgressLedger, guidedProgressKey } from './progress-ledger'
@@ -78,6 +80,42 @@ function checkHarness(check: CourseCheck, document: PlatformDocument, count = 1)
 }
 
 describe('evidence-gated course runner', () => {
+  it.each([
+    ['v2-wan', 'attach-application', 'app', 1],
+    ['v2-secured-wan', 'attach-service', 'shared', 2],
+  ] as const)('rechecks %s connection onboarding without repeating XP or revoking belts', async (scenarioId, step, vnetId, oldVersion) => {
+    const taskId = `${scenarioId}.${step}`
+    const completions = orderedTasks(curriculumV2Bundle).map(({ task, lesson }) => ({
+      courseId: curriculumV2Bundle.course.id, contentVersion: 3, lessonId: lesson.id, taskId: task.id,
+      assessmentVersion: task.id === taskId ? oldVersion : task.assessmentVersion,
+      checkId: task.checkId, awardId: task.awardId, points: task.points,
+      title: task.title, sessionId: 'earlier', revision: 1, scope: 1, engineVersion: 'earlier', completedAt: '2026-11-18T12:00:00Z',
+    }))
+    const history = structuredClone(completions)
+    expect(beltProgress({ version: 1, policyVersion: 1, completions }, curriculumV2Bundle.course, curriculumV2Assessments))
+      .toMatchObject({ points: 1345, belt: { id: 'black' } })
+    const h = harness({ completions }, curriculumV2Bundle)
+    h.load(h.bundle.scenarios.findIndex((scenario) => scenario.id === scenarioId))
+    expect(h.state().taskId).toBe(taskId)
+    await h.runner.assess()
+    expect(h.state().canContinue).toBe(false)
+    h.edit((document) => {
+      if (document.mode === 'vwan') throw new Error('Mixed topology required')
+      const topology = document.topology, before = structuredClone(topology)
+      if (scenarioId === 'v2-secured-wan') topology.vwanHubs[0].routingIntent.private = true
+      applyAzWanAction({ kind: 'attach-vnet', vnetId, hubId: 'wan-hub' }, topology, (mutate) => {
+        mutate(topology)
+        applyAzRoutingIntentEdit(before, topology)
+        return true
+      }, () => {}, () => {})
+    })
+    await h.pass()
+    expect(h.state().taskId).toBeUndefined()
+    expect(h.state().celebration?.points).toBe(0)
+    expect(h.completed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ taskId, assessmentVersion: oldVersion + 1 }))
+    expect(completions).toEqual(history)
+  })
+
   it('reopens historical C02 UDR assessments without repeating awards or completed checkpoints', async () => {
     const steps = ['summary', 'forward', 'return'].map((step) => `v2-firewall.${step}`)
     const completions = orderedTasks(curriculumV2Bundle).map(({ task, lesson }) => ({

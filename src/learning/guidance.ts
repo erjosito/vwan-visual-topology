@@ -6,19 +6,8 @@ export const guidanceAnchor = (...scope: string[]) => JSON.stringify(scope)
 export type GuidanceReason = 'provider' | 'entity' | 'association' | 'peered' | 'capture'
 export type GuidancePlan = { anchors: string[]; reason?: undefined } | { reason: GuidanceReason; anchors?: undefined }
 
-export function resolvePeeringGuidance(document: PlatformDocument, cue: CourseGuidance): CourseGuidance {
-  if (document.mode === 'vwan' || cue.action !== 'peering.command') return cue
-  const { vnetAId, vnetBId } = cue.params
-  const existing = document.topology.vnetPeerings.find((peering) =>
-    peering.vnetAId === vnetAId && peering.vnetBId === vnetBId
-    || peering.vnetAId === vnetBId && peering.vnetBId === vnetAId)
-  return existing && (!existing.enabled || !existing.aToB.allowVirtualNetworkAccess || !existing.bToA.allowVirtualNetworkAccess)
-    ? { ...cue, action: 'peering.configure', params: { peeringId: existing.id } } : cue
-}
-
 export function resolveGuidance(document: PlatformDocument, cue: CourseGuidance): GuidancePlan {
   if (document.mode === 'vwan') return { reason: 'provider' }
-  cue = resolvePeeringGuidance(document, cue)
   const topology = document.topology
   if (cue.action === 'peering.configure') return topology.vnetPeerings.some((peering) => peering.id === cue.params.peeringId)
     ? { anchors: [guidanceAnchor('peering-editor', cue.params.peeringId)] } : { reason: 'entity' }

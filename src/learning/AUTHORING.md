@@ -73,6 +73,18 @@ direct peerings must remain enabled with VNet access in both directions. Earlier
 awards are retained without duplicate XP; compatible completed checkpoints stay
 unchanged.
 
+Teach Virtual WAN VNet onboarding by creating missing connections, not by
+toggling prepared connections. Existing connections in onboarding starters are
+enabled. Guide learners to the hub's VNet connections and its Connect action;
+new secured-hub connections inherit the active routing intent. Simulator-only
+controls belong in lessons only when their simulation value is explicit (for
+example, a declared failure comparison), not as substitutes for Azure setup.
+C03's Application connection assessment is version 2 and C04's new-spoke
+assessment is version 3. The C03 checkpoint still verifies the same completed
+transit objective, so its version and existing belts stay unchanged.
+Cross-scenario questions, hints and explanations describe the earlier design
+in words; chapter codes can label headings but must not be required recall.
+
 The milestone ladder alternates mixed and full colors: White/yellow, Yellow,
 Yellow/orange, Orange, Orange/green, Green, Green/blue, Blue, Blue/brown,
 Brown, Brown/black and Black. Mixed milestones celebrate inline; full colors

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { exampleCourse } from './course-examples'
 import { guidanceAnchor, resolveGuidance } from './guidance'
-import { selectPrimaryGuidance } from './task-guidance'
+import { resolvePeeringGuidance, selectPrimaryGuidance } from './task-guidance'
 import type { CourseBundle, CourseGuidance } from './course-contract'
 import { scenarioBundle } from './scenario-course'
 import { hybridLessonTopology } from './hybrid-scenario'
@@ -86,7 +86,7 @@ describe('semantic guidance admission', () => {
     expect(selectPrimaryGuidance(input, check, cues)?.action).toBe('route-table.configure')
     input.topology.vnetPeerings.at(-1)!.enabled = false
     expect(selectPrimaryGuidance(input, check, cues)?.action).toBe('peering.command')
-    expect(resolveGuidance(input, selectPrimaryGuidance(input, check, cues)!)).toEqual({
+    expect(resolveGuidance(input, resolvePeeringGuidance(input, selectPrimaryGuidance(input, check, cues)!))).toEqual({
       anchors: [guidanceAnchor('peering-editor', 'learner-hub')],
     })
   })

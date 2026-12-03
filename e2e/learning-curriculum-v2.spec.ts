@@ -67,12 +67,16 @@ async function configure(page: Page, task: CourseTask, check: Extract<CourseChec
     const original = (await topology(page)).vnets.find((item) => item.id === vnet.id)!
     if (matchesConfiguration(original, vnet)) continue
     const attachment = vnet.vwanHubAttachment
-    if (attachment?.enabled !== undefined && attachment.enabled !== original.vwanHubAttachment?.enabled) {
-      await show(page, task, language, (cue) => cue.action === 'network.configure' && cue.params.vnetId === vnet.id)
-      await page.getByTestId(`aznet-vwan-connection-enabled-${vnet.id}`).setChecked(attachment.enabled)
+    if (attachment && !original.vwanHubAttachment) {
+      await show(page, task, language, (cue) => cue.action === 'hub.configure' && cue.params.hubId === attachment.hubId)
+      await page.getByTestId('aznet-hub-tables-editor').getByRole('button', {
+        name: translate(language, 'Connect {0}', original.name), exact: true,
+      }).click()
+      await expect.poll(async () => (await topology(page)).vnets.find((item) => item.id === vnet.id)!.vwanHubAttachment?.enabled).toBe(true)
     }
-    if (attachment?.hubRouting && !matchesConfiguration(original.vwanHubAttachment?.hubRouting, attachment.hubRouting)) {
-      const hub = before.vwanHubs.find((hub) => hub.id === original.vwanHubAttachment!.hubId)!
+    const connected = (await topology(page)).vnets.find((item) => item.id === vnet.id)!
+    if (attachment?.hubRouting && !matchesConfiguration(connected.vwanHubAttachment?.hubRouting, attachment.hubRouting)) {
+      const hub = before.vwanHubs.find((hub) => hub.id === connected.vwanHubAttachment!.hubId)!
       await show(page, task, language, (cue) => cue.action === 'hub.configure' && cue.params.hubId === hub.id)
       const group = page.getByTestId('aznet-hub-tables-editor').getByRole('group', { name: original.name, exact: true })
       if (attachment.hubRouting.propagatedTableIds) {
