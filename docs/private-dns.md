@@ -1,18 +1,84 @@
-# Bounded private DNS evaluator
+# Resource-driven private DNS
 
 The first internal evaluator for [#212](https://github.com/erjosito/vwan-visual-topology/issues/212)
 is `evaluatePrivateDns(topology, request)` in `src/private-dns.ts`.
 It accepts an already-admitted native v1/v2 document as read-only identity context
 and a separate, strictly validated version-1 DNS request/configuration.
 
-This is **not yet a saved-document extension, public platform/MCP operation,
-worker operation, DNS authoring UI or graded exercise**. Do not put this request
-into native JSON or reinterpret the existing Traffic Manager `kind: 'dns'`
-application request. Existing application contracts, advertised providers,
-routing, saves and default UI are unchanged. Public discovery, versioned storage,
-worker integration and UI require their own subsequent compatibility work.
+The native web and Electron editors expose **Tools / Workspace controls > DNS**.
+Choose a client VNet and a modeled target from a dropdown; lookup never requires
+typing an FQDN. Configuration stays in a lazy dialog, not on the topology canvas.
+An answer does not establish DNS transport, packet reachability or application
+availability. Results invalidate when their configuration or original resources
+change. Draft lookups are labeled as such; Apply saves one normal, undoable edit.
+Closing an unfinished draft requires an explicit discard decision.
+
+This is **not a public platform/MCP lookup operation or graded exercise**.
+The existing Traffic Manager `kind: 'dns'` request and advertised application
+providers retain their meanings. Platform/worker admission and native JSON
+round trips preserve the optional configuration, but do not evaluate DNS as a
+side effect of routing.
+
+## Resources and persistence
+
+The strictly validated optional `application.privateDns` extension contains:
+
+```typescript
+{
+  version: 1,
+  configuration: { version: 1, coverage: 'complete', zones: [], links: [] },
+  clients: [],              // explicit VNet/spoke owner and DNS-server setting
+  registrationLinkIds: [], // at most one registration zone per original VNet
+  resources: []             // typed Blob, VM and on-premises DNS identities
+}
+```
+
+Documents without this extension remain unchanged. No migration adds DNS
+settings or assumes Azure-provided DNS for existing networks. Earlier clients
+reject the new strict application field instead of silently ignoring it.
+Native saves and Undo/Redo retain the full extension; Bicep export explicitly
+warns that it does not deploy DNS. Removing original VNets, workloads, private
+endpoints or sites removes only their dependent DNS bindings, not the zones.
+
+- **Blob:** declare the storage account name and bind an original private
+  endpoint. Its dropdown target is `<account>.blob.core.windows.net`.
+  The Azure public-cloud service-name rule maps the lookup to
+  `<account>.privatelink.blob.core.windows.net`; this is modeled service
+  behavior, not a live public DNS observation. An explicitly assigned Blob
+  private-zone group generates its A record from the current endpoint IP.
+  An endpoint IP, generic service label or VNet peering alone creates no
+  DNS visibility. Completion must be declared; unknown completion cannot answer.
+- **VM:** declare a DNS host label on an original workload and enable
+  autoregistration on its VNet's zone link. The dropdown derives the qualified
+  name. Managed A records are rebuilt from current resources, never saved as
+  stale IP snapshots. This bounded subset requires a single modeled VM NIC
+  with an unambiguous primary IPv4 and explicit running state. Stopped VMs
+  contribute no autoregistered record. Missing primary/running facts leave
+  resolution unassessed and managed record coverage incomplete.
+- **On-premises:** declare the original site, DNS server name/address,
+  hosted zone and host label. The resulting name is selectable, but forwarding
+  and resolver transport remain explicitly unassessed. This is a catalog
+  declaration, not a working on-premises resolver.
+- **Authored records:** exact private A/CNAME record sets also appear
+  automatically as modeled DNS targets. Zone names and relative record labels
+  are entered during resource/configuration authoring, not retyped for lookup.
+
+Managed record sets use a simulator TTL of 300 seconds; elapsed cache behavior
+is not modeled. Conflicting manual/managed names are rejected rather than
+overwritten. Autoregistration and zone groups do not create links implicitly.
+Unknown/partial link, coverage and fallback settings survive unrelated edits;
+they are editable under Advanced DNS settings. The resource catalog is bounded
+to 128 identities, and managed records share the evaluator's existing limits.
+DNS resource identities and zones also count toward the platform node budget.
+
+The service-name and registration rules follow
+[Azure Storage private endpoints](https://learn.microsoft.com/en-us/azure/storage/common/storage-private-endpoints)
+and [private-zone autoregistration](https://learn.microsoft.com/en-us/azure/dns/private-dns-autoregistration).
 
 ## Input
+
+The low-level evaluator remains callable independently. Its explicit request
+is not itself the saved workspace shape:
 
 ```typescript
 const result = evaluatePrivateDns(admittedTopology, {

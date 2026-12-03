@@ -2,39 +2,14 @@ import { inventoryOwners, namedEndpoints, ownsInventoryAddress, sameInventoryOwn
 import type { InventoryOwner, InventoryTopology } from './inventory'
 import type { ApplicationReference, FirewallProxyConfiguration } from './application'
 import { cidr, formatIpv4 } from './ipv4'
+import { fail, object, text, list, normalizeApplicationHost } from './application-admission'
+import { validatePrivateDnsWorkspace } from './private-dns-workspace'
+export { fail, object, text, list, normalizeApplicationHost } from './application-admission'
 
 export const applicationLimits = {
   maxServices: 32, maxDnsProfiles: 32, maxReferences: 64, maxFeatures: 32,
   maxListeners: 64, maxRules: 64, maxMembers: 64, maxDnsEndpoints: 64,
 } as const
-export const fail = (reason: string): never => { throw new Error(`Application: ${reason}`) }
-export function object(value: unknown, fields: string[]): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value) || Object.getPrototypeOf(value) !== Object.prototype) return fail('plain object required')
-  const record = value as Record<string, unknown>
-  for (const [key, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(record))) {
-    if (!fields.includes(key) || !('value' in descriptor)) fail(`unknown or unsafe field ${key}`)
-  }
-  return record
-}
-export function text(value: unknown, max = 120): string {
-  if (typeof value !== 'string' || !value.trim() || value.length > max || [...value].some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127)
-    || ['__proto__', 'constructor', 'prototype'].includes(value)) return fail('bounded nonempty text required')
-  return value
-}
-export function list(value: unknown, max: number): unknown[] {
-  if (!Array.isArray(value) || value.length > max || Object.keys(value).length !== value.length) return fail(`dense array of at most ${max} entries required`)
-  for (let index = 0; index < value.length; index++) {
-    const descriptor = Object.getOwnPropertyDescriptor(value, String(index))
-    if (!descriptor || !('value' in descriptor)) fail('plain array values required')
-  }
-  return value
-}
-export function normalizeApplicationHost(value: unknown): string {
-  const host = text(value, 253).toLowerCase().replace(/\.$/, '')
-  if (!host || host.split('.').some((label) => label.length > 63 || !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(label))
-    || /^\d+(?:\.\d+){3}$/.test(host)) return fail('explicit DNS hostname required; URLs, IP literals and wildcards are not request hosts')
-  return host
-}
 function owner(value: unknown): InventoryOwner {
   const entry = object(value, ['kind', 'id'])
   if (!['vnet', 'spoke'].includes(entry.kind as string)) fail('original VNet/spoke owner required')
@@ -81,8 +56,9 @@ export function applicationReferenceExists(topology: InventoryTopology, ref: App
 }
 export function validateApplicationInventory(topology: InventoryTopology): void {
   if (topology.application === undefined) return
-  const application = object(topology.application, ['version', 'services', 'dnsProfiles'])
+  const application = object(topology.application, ['version', 'services', 'dnsProfiles', 'privateDns'])
   if (application.version !== 1) fail('unsupported inventory version')
+  if (application.privateDns !== undefined) validatePrivateDnsWorkspace(topology, application.privateDns)
   const services = list(application.services, applicationLimits.maxServices)
   const profiles = list(application.dnsProfiles, applicationLimits.maxDnsProfiles)
   const ids = new Set<string>()

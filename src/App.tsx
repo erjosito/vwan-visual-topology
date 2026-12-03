@@ -56,9 +56,11 @@ import { projectVwanFailures, regionKey, failureKey, failureLabel, resilienceMar
 import type { ResilienceReport } from './failure-analysis'
 import { FailurePanel } from './FailurePanel'
 import { pruneDeletedInventory } from './inventory'
+import { pruneDeletedPrivateDns } from './private-dns-workspace'
 import { measureAzWork, useMeasuredRender } from './azure-net/performance'
 
 const NetworkDetail = lazy(() => import('./NetworkDetail').then((module) => ({ default: module.NetworkDetail })))
+const PrivateDnsDialog = lazy(() => import('./PrivateDnsDialog'))
 const CanvasSelectionActions = lazy(() => import('./CanvasSelectionActions').then(module => ({ default: module.CanvasSelectionActions })))
 const VwanVnetConnectionPanel = lazy(() => import('./VwanVnetConnectionPanel'))
 const VpnRoutingWizard = lazy(() => import('./VpnRoutingWizard').then((module) => ({ default: module.VpnRoutingWizard })))
@@ -115,6 +117,13 @@ function App() {
     return true
   }
   const [snatHubId, setSnatHubId] = useState<string>()
+  const [dnsOpen, setDnsOpen] = useState(false)
+  const [dnsReturnFocus, setDnsReturnFocus] = useState<Element | null>(null)
+  const openDns = () => {
+    const panel = document.activeElement?.closest('aside')
+    setDnsReturnFocus(panel ? document.querySelector(`button[aria-controls="${CSS.escape(panel.id)}"]`) : document.activeElement)
+    setDnsOpen(true)
+  }
   const openVnetConnection = (spokeId: string) => {
     if (!confirmConfigurationSwitch('.app.mode-vwan .object-editor')) return
     setEditorRequestState(undefined)
@@ -347,12 +356,14 @@ function App() {
         const draft = structuredClone(topology)
         mutate(draft)
         pruneDeletedInventory(draft, topology)
+        pruneDeletedPrivateDns(draft, topology)
         applyRoutingIntentEdit(topology, draft)
         return validateTopology(draft)
       })
       save(next)
+      return true
     }
-    catch (error) { setError(message(error)) }
+    catch (error) { setError(message(error)); return false }
   }
   const acknowledgeWarning = (finding: DiagnosticsFinding, acknowledged: boolean) => {
     if (!canAcknowledgeWarning(finding)) return
@@ -730,6 +741,7 @@ function App() {
   const closePanel = () => setPanel(undefined)
 
   return <div className="app canvas-app mode-vwan" data-testid="vwan-app" data-inventory-selection={inventorySelection} data-revision={import.meta.env.VITE_APP_REVISION || 'development'}>
+    {dnsOpen && <Suspense fallback={null}><PrivateDnsDialog topology={topology} returnFocus={dnsReturnFocus} commit={(mutate) => update((next) => mutate(next))} onClose={() => setDnsOpen(false)} /></Suspense>}
     {snatHubId && <Suspense fallback={null}><RouterSnatDialog topology={topology} owner={{ kind: 'hub', id: snatHubId }}
       name={topology.hubs.find((hub) => hub.id === snatHubId)?.name ?? snatHubId} commit={(mutate) => update((next) => mutate(next))}
       onClose={() => setSnatHubId(undefined)} /></Suspense>}
@@ -761,11 +773,13 @@ function App() {
         {!workspaceSession?.presentationPreview && <button type="button" data-testid="workspace-azure-button" onClick={() => setPanel('azure')}>{t('Azure')}</button>}
       </div>
       <div className="actions unified-topbar-controls">
-        <WorkspaceCommandBar tools={<WorkspaceTools openRequest={toolsOpenRequest} resourceActions={workspaceSession?.presentationPreview ? [
+        <WorkspaceCommandBar tools={<WorkspaceTools openRequest={toolsOpenRequest} resourceActions={[
+          { label: 'DNS', testId: 'private-dns-open', run: openDns },
+          ...(workspaceSession?.presentationPreview ? [
           { label: t('ER Locations'), testId: 'vwan-topbar-er-locations-btn', run: () => setErLocationModal({ open: true, hasOpened: true }) },
           ...(selection?.kind === 'spoke' ? [{ label: t('VNet detail'), run: () => setDetailOwner(selection.id) }] : []),
           ...(selection?.kind === 'hub' ? [{ label: t('Firewall SNAT'), run: () => setSnatHubId(selection.id) }] : []),
-        ] : []} creationActions={[
+        ] : [])]} creationActions={[
           { label: t('+ Hub'), run: () => setEditorRequest({ kind: 'hub', ...(selection?.kind === 'wan' ? { wanId: selection.id } : {}) }) },
           { label: t('+ VWAN'), disabled: nativeWans(topology).length >= 2, run: () => setEditorRequest({ kind: 'wan' }) },
           { label: t('+ VNet'), run: () => setEditorRequest({ kind: 'spoke' }) },

@@ -1,6 +1,8 @@
 import type { ObjectSelection, Topology } from './model'
 import { isEmbeddedSpokeNvaSite, spokeNvaConnectionForSite, spokeNvaConnectionForSpoke } from './topology-graph'
 import { materializeWans } from './wan-mutations'
+import { pruneDeletedInventory } from './inventory'
+import { pruneDeletedPrivateDns } from './private-dns-workspace'
 
 export function deleteTopologyObject(topology: Topology, selection: ObjectSelection): Topology {
   const next = structuredClone(topology)
@@ -82,6 +84,8 @@ export function deleteTopologyObject(topology: Topology, selection: ObjectSelect
       site.vpnStaticRoutes = site.vpnStaticRoutes.filter((r) => remaining.has(r.connectionId))
     }
   }
+  pruneDeletedInventory(next, topology)
+  pruneDeletedPrivateDns(next, topology)
   return next
 }
 

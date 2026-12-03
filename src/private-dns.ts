@@ -1,4 +1,4 @@
-import { object, list, text, normalizeApplicationHost } from './application-inventory'
+import { object, list, text, normalizeApplicationHost } from './application-admission'
 import { inventoryOwners, sameInventoryOwner } from './inventory'
 import type { InventoryOwner, InventoryTopology } from './inventory'
 import { ipv4 } from './ipv4'
@@ -79,32 +79,40 @@ export type PrivateDnsResult = PrivateDnsOutcome & {
   limitations: string[]
 }
 
-const fail = (reason: string): never => { throw new Error(`Private DNS: ${reason}`) }
-function choice<T extends string>(value: unknown, choices: readonly T[]): T {
+export const privateDnsFail = (reason: string): never => { throw new Error(`Private DNS: ${reason}`) }
+const fail = privateDnsFail
+export function privateDnsChoice<T extends string>(value: unknown, choices: readonly T[]): T {
   for (const option of choices) if (value === option) return option
   return fail(`expected ${choices.join(', ')}`)
 }
-function fqdn(value: unknown): string {
+export function privateDnsName(value: unknown): string {
   const name = normalizeApplicationHost(value)
   if (!name.includes('.')) return fail('absolute multi-label DNS name required; search suffixes are not modeled')
   return name
 }
 const recordName = (zone: PrivateDnsZone, record: PrivateDnsRecordSet) => record.name === '@' ? zone.name : `${record.name}.${zone.name}`
 const inZone = (name: string, zone: string) => name === zone || name.endsWith(`.${zone}`)
+const choice = privateDnsChoice, fqdn = privateDnsName
+
+export function validatePrivateDnsOwner(topology: InventoryTopology, value: unknown): InventoryOwner {
+  const entry = object(value, ['kind', 'id'])
+  const scope = { kind: choice(entry.kind, ['vnet', 'spoke'] as const), id: text(entry.id) }
+  if (!inventoryOwners(topology).some((candidate) => sameInventoryOwner(candidate, scope))) fail('missing original VNet/spoke owner')
+  return scope
+}
 
 /** Accept explicit DNS facts against an already-admitted native document, without modifying that document. */
 export function validatePrivateDnsRequest(topology: InventoryTopology, value: unknown): PrivateDnsRequest {
   const request = object(value, ['version', 'name', 'type', 'cache', 'resolver', 'configuration'])
   if (request.version !== 1 || request.type !== 'A' || request.cache !== 'fresh') fail('version 1 fresh A queries required')
-  const owners = inventoryOwners(topology)
-  const owner = (value: unknown): InventoryOwner => {
-    const entry = object(value, ['kind', 'id'])
-    const scope = { kind: choice(entry.kind, ['vnet', 'spoke'] as const), id: text(entry.id) }
-    if (!owners.some((candidate) => sameInventoryOwner(candidate, scope))) fail('missing original VNet/spoke owner')
-    return scope
-  }
   const resolver = object(request.resolver, ['owner', 'dnsServers'])
-  const configuration = object(request.configuration, ['version', 'coverage', 'zones', 'links'])
+  return { version: 1, name: fqdn(request.name), type: 'A', cache: 'fresh',
+    resolver: { owner: validatePrivateDnsOwner(topology, resolver.owner), dnsServers: choice(resolver.dnsServers, ['azure-provided', 'custom', 'unknown'] as const) },
+    configuration: validatePrivateDnsConfiguration(topology, request.configuration) }
+}
+
+export function validatePrivateDnsConfiguration(topology: InventoryTopology, value: unknown): PrivateDnsConfiguration {
+  const configuration = object(value, ['version', 'coverage', 'zones', 'links'])
   if (configuration.version !== 1) fail('unsupported configuration version')
   const zoneIds = new Set<string>()
   let totalRecordSets = 0
@@ -143,7 +151,7 @@ export function validatePrivateDnsRequest(topology: InventoryTopology, value: un
   const linkIds = new Set<string>(), bindings = new Set<string>()
   const links = list(configuration.links, privateDnsLimits.maxLinks).map((value): PrivateDnsLink => {
     const link = object(value, ['id', 'zoneId', 'owner', 'state', 'resolutionPolicy'])
-    const id = text(link.id), zoneId = text(link.zoneId), scope = owner(link.owner)
+    const id = text(link.id), zoneId = text(link.zoneId), scope = validatePrivateDnsOwner(topology, link.owner)
     const binding = JSON.stringify([zoneId, scope.kind, scope.id])
     if (!zoneIds.has(zoneId)) fail('link references a missing private zone')
     if (linkIds.has(id) || bindings.has(binding)) fail('duplicate link ID or zone/VNet binding')
@@ -151,9 +159,7 @@ export function validatePrivateDnsRequest(topology: InventoryTopology, value: un
     return { id, zoneId, owner: scope, state: choice(link.state, ['completed', 'unknown'] as const),
       resolutionPolicy: choice(link.resolutionPolicy, ['Default', 'NxDomainRedirect', 'unknown'] as const) }
   })
-  return { version: 1, name: fqdn(request.name), type: 'A', cache: 'fresh',
-    resolver: { owner: owner(resolver.owner), dnsServers: choice(resolver.dnsServers, ['azure-provided', 'custom', 'unknown'] as const) },
-    configuration: { version: 1, coverage: choice(configuration.coverage, ['complete', 'partial'] as const), zones, links } }
+  return { version: 1, coverage: choice(configuration.coverage, ['complete', 'partial'] as const), zones, links }
 }
 
 export function evaluatePrivateDns(topology: InventoryTopology, input: unknown): PrivateDnsResult {

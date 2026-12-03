@@ -49,9 +49,13 @@ migration, public contract change or UI control.
 
 The [bounded private DNS evaluator](docs/private-dns.md) is a separate internal
 versioned contract for explicit private-zone/link facts and fresh A/CNAME
-lookups against original native network identities. It is not yet a public
-platform operation, advertised provider or saved-document extension; the
-existing Traffic Manager DNS placeholder is unchanged.
+lookups against original native network identities. Native editors provide a
+lazy, resource-selected lookup/configuration dialog with optional strict
+`application.privateDns` storage, normal save/Undo, Blob service identities,
+bounded VM autoregistration and catalog-only on-premises names. It is not a
+public lookup operation or advertised application provider; the existing
+Traffic Manager DNS placeholder is unchanged. Earlier clients reject the new
+application field instead of silently losing DNS configuration.
 
 Native H&S and Full Hybrid also accept [applied connected VNet groups](docs/azure-files.md#applied-connected-vnet-groups).
 MCP `get_schema` exposes their original-ID membership shape and explicit limits.

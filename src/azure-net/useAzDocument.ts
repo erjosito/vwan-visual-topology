@@ -3,6 +3,7 @@ import { useWorkspaceSession, useWorkspaceStorage } from '../workspace-context'
 import { resolveSampleIdAlias } from '../sample-aliases'
 import { validateVpnNat } from '../vpn-nat'
 import { pruneDeletedInventory, validateInventory } from '../inventory'
+import { pruneDeletedPrivateDns } from '../private-dns-workspace'
 import { validateApplicationInventory } from '../application-inventory'
 import { parseAzNetTopology } from './admission'
 import { AZNET_STORAGE_KEY, consumeAzSnapshotUrl, loadAzWorkspace, workspaceError } from './workspace'
@@ -103,6 +104,7 @@ export function useAzDocument(onError: (message: string) => void, onChange: (nex
         pruneAzSiteRouteMaps(draft)
         pruneAzArsRouteMaps(draft)
         pruneDeletedInventory(draft, topology)
+        pruneDeletedPrivateDns(draft, topology)
         validateInventory(draft)
         validateApplicationInventory(draft)
         validateVpnNat(draft)

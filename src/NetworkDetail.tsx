@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { t } from './i18n'
 import { inventoryOwners, pruneDeletedInventory, sameInventoryOwner, validateInventory, type InventoryOwner, type InventoryTopology } from './inventory'
+import { pruneDeletedPrivateDns } from './private-dns-workspace'
 import { PacketFlowPanel } from './PacketFlowPanel'
 import { NatGatewayEditor } from './NatGatewayEditor'
 import { RouterSnatEditor } from './RouterSnatEditor'
@@ -115,6 +116,7 @@ export function NetworkDetail({ topology, owner, simulation, selectedId, selecte
       const candidate = structuredClone(topology)
       update(candidate)
       pruneDeletedInventory(candidate, topology)
+      pruneDeletedPrivateDns(candidate, topology)
       validateInventory(candidate)
       validateApplicationInventory(candidate)
       commit(update)
