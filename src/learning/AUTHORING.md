@@ -71,6 +71,8 @@ expectations, original resource scopes and explicit engine requirements, never
 per-lesson grading callbacks. Selected transport checks can bind an original
 destination address; it must belong to the declared prefix and its native
 lookup must select the expected original gateway or managed hub.
+Only anchor keys stay eager; native guidance resolution loads with task guidance
+on demand, keeping optional curriculum logic outside normal startup budgets.
 
 Route-edit instructions name the VNet, subnet, attached route table and existing
 route row, as well as the destination and next hop. Distinguish enabling a
