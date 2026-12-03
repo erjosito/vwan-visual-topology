@@ -612,6 +612,7 @@ for (const mode of ['vwan', 'full'] as const) for (const language of ['en', 'ja'
     await page.addInitScript((language) => {
       localStorage.setItem('vwan-visual-topology:language:v1', language)
       localStorage.setItem('aznet-ui-preview:v1', String(language === 'en'))
+      localStorage.setItem('aznet-theme', language === 'en' ? 'light' : 'dark')
     }, language)
     await page.setViewportSize({ width: 1440, height: 1100 })
     await page.goto(`/?mode=${mode}`)
@@ -629,6 +630,32 @@ for (const mode of ['vwan', 'full'] as const) for (const language of ['en', 'ja'
     await expect(panel).toContainText(text('Microsoft-managed peering'))
     await expect(panel).toContainText(text('Additional ordinary VNet peerings are allowed; they must not consume another remote gateway or Route Server. Peering alone does not extend Virtual WAN transit to an indirect VNet.'))
     await expect(panel.getByLabel(/Use Remote Gateways|Allow Gateway Transit/)).toHaveCount(0)
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 1100 })
+      const rows = await panel.locator('label:has(> input[type="checkbox"])').evaluateAll((labels) => labels.map((label) => {
+        const checkbox = label.querySelector('input')!.getBoundingClientRect()
+        const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT)
+        let text = walker.nextNode()
+        while (text && !text.textContent?.trim()) text = walker.nextNode()
+        if (!text) throw new Error('Checkbox label has no text')
+        const range = document.createRange()
+        range.selectNodeContents(text)
+        const bounds = range.getBoundingClientRect()
+        const row = label.getBoundingClientRect()
+        return { gap: bounds.left - checkbox.right, top: row.top, bottom: row.bottom,
+          right: row.right, checkboxTop: checkbox.top, checkboxBottom: checkbox.bottom }
+      }))
+      expect(rows.length).toBeGreaterThan(1)
+      for (const [index, row] of rows.entries()) {
+        expect(row.gap).toBeGreaterThanOrEqual(6)
+        expect(row.gap).toBeLessThanOrEqual(16)
+        expect(row.right).toBeLessThanOrEqual(width)
+        expect(row.checkboxTop).toBeGreaterThanOrEqual(row.top)
+        expect(row.checkboxBottom).toBeLessThanOrEqual(row.bottom)
+        if (index > 0) expect(row.top).toBeGreaterThanOrEqual(rows[index - 1].bottom)
+      }
+    }
+    await page.setViewportSize({ width: 1440, height: 1100 })
     expect(await saved(page, mode)).toEqual(original)
     expect((await new AxeBuilder({ page }).include('[data-testid="vwan-vnet-connection-panel"]').analyze()).violations).toEqual([])
     const flag = panel.getByLabel(text('Propagate default route (0.0.0.0/0)'), { exact: true })

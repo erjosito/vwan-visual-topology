@@ -2,6 +2,7 @@ import { publicIpv4, sameInventoryOwner } from './inventory'
 import type { InventoryOwner, InventoryTopology, WorkloadIpReference } from './inventory'
 import type { FiveTuple, PacketLeg, WorkloadEndpoint } from './packet-flow'
 import type { NsgAssessment } from './packet-security'
+import type { PrivateDnsWorkspace } from './private-dns-workspace'
 import { evaluateTcpProxy } from './application-tcp'
 import { evaluateFirewallProxy } from './application-firewall'
 import { ipv4 } from './validation'
@@ -78,6 +79,7 @@ export interface ApplicationInventory {
   version: 1
   services: ApplicationService[]
   dnsProfiles: ApplicationDnsProfile[]
+  privateDns?: PrivateDnsWorkspace
 }
 export type ApplicationClient = WorkloadEndpoint | { kind: 'external'; address: string }
 type FirewallProxyRequest = {

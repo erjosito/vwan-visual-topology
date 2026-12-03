@@ -53,6 +53,8 @@ These are bounded planning models, not the Azure control plane, live packet deli
 
 ## Features
 
+- **Resource-selected DNS:** **Tools > DNS** (legacy: **Workspace controls > DNS**) authors private zones, A/CNAME records and VNet links, then resolves a modeled resource chosen from a dropdown. Blob account identities derive their service names; VM identities support bounded private-zone autoregistration. On-prem DNS names are cataloged without claiming forwarding support. Save/Undo and EN/JA web/offline Electron use the same local model; no free-text lookup FQDN, live DNS or new canvas clutter. See [the workflow and exact limits](docs/private-dns.md).
+
 - **Standalone ER/VPN coexistence:** gateway type/SKU/subnet checks, GatewaySubnet BGP-route diagnostics, qualified no-ARS preference/fallback behavior and scoped ARS route exchange, including static VPN prefixes. Return preference and unsupported Microsoft-peering/Internet-underlay behavior stay explicit; see [configuration, evidence and boundaries](docs/gateway-coexistence.md).
 
 - **Simulated BGP neighbors:** original-resource context menus open a resource/one-local-instance summary with scoped route evidence, prefix/neighbor filtering, peer-side navigation and copyable logical counts. ARS/NVA dual-endpoint roles and explicit standalone VPN active/active versus active/standby stay distinct. Unknown managed ER/VWAN mappings, absent legacy mode and historical Azure observations are not fabricated as established sessions or native counters. Available in EN/JA on web and offline Electron; see [scope, identity and the reference matrix](docs/bgp-neighbors.md).
