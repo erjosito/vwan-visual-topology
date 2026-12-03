@@ -8,6 +8,7 @@ import { concepts, text, type ConceptId } from './content'
 import type { CourseGuidance } from './course-contract'
 import { Explain } from './Explain'
 import { GuidanceHighlight } from './GuidanceHighlight'
+import { LearningInspection } from './LearningInspection'
 import { focusGuidanceTarget } from './guidance-anchors'
 import { resolveGuidance } from './guidance'
 import { resolvePeeringGuidance, selectPrimaryGuidance } from './task-guidance'
@@ -159,6 +160,8 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
     </span>
   }
   return createPortal(<>
+    {foreground && inPractice && !reviewing && check.kind === 'configuration.inspected' && state.observation
+      && <LearningInspection observation={state.observation} prefixPresent={false} onObserve={(event) => runner.observe(event)} />}
     {!reviewing && state.awaitingNext && state.celebration?.belt && !state.celebration.beltDismissed
       && !bundle.course.belts.find((belt) => belt.id === state.celebration?.belt?.beltId)?.secondaryColor && <BeltAchievementDialog
       achievement={state.celebration.belt} onClose={() => runner.dismissBelt()} />}

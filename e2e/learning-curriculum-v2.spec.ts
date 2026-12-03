@@ -53,9 +53,19 @@ async function configure(page: Page, task: CourseTask, check: Extract<CourseChec
     await editor.getByRole('button', { name: translate(language, 'Save connection routing'), exact: true }).click()
   }
   for (const hub of expected.vwanHubs ?? []) {
-    if (matchesConfiguration(before.vwanHubs.find((item) => item.id === hub.id), hub)) continue
-    await show(page, task, language, (cue) => cue.action === 'hub.configure' && cue.params.hubId === hub.id)
-    if (hub.routingIntent?.private !== undefined) await page.getByTestId(`aznet-private-routing-intent-${hub.id}`).setChecked(hub.routingIntent.private)
+    const original = before.vwanHubs.find((item) => hub.id ? item.id === hub.id : item.name === hub.name)
+    if (matchesConfiguration(original, hub)) continue
+    let hubId = original?.id
+    if (!hubId) {
+      await show(page, task, language, (cue) => cue.action === 'wan.configure')
+      await page.getByTestId('aznet-wan-config').getByRole('button', { name: translate(language, 'Add hub to this WAN'), exact: true }).click()
+      await expect.poll(async () => (await topology(page)).vwanHubs.length).toBe(before.vwanHubs.length + 1)
+      hubId = (await topology(page)).vwanHubs.at(-1)!.id
+      const editor = page.getByTestId(`aznet-vwanhub-config-${hubId}`)
+      await editor.getByLabel(translate(language, 'Hub name'), { exact: true }).fill(hub.name!)
+      await editor.getByRole('combobox', { name: translate(language, 'Azure Region'), exact: true }).selectOption({ label: hub.region! })
+    } else await show(page, task, language, (cue) => cue.action === 'hub.configure' && 'hubId' in cue.params && cue.params.hubId === hubId)
+    if (hub.routingIntent?.private !== undefined) await page.getByTestId(`aznet-private-routing-intent-${hubId}`).setChecked(hub.routingIntent.private)
     for (const table of hub.routeTables ?? []) {
       const labels = page.getByTestId('aznet-hub-tables-editor').getByLabel(`${translate(language, 'Table labels')} ${table.id}`, { exact: true })
       const original = before.vwanHubs.find((item) => item.id === hub.id)!.routeTables!.find((item) => item.id === table.id)!
@@ -63,12 +73,19 @@ async function configure(page: Page, task: CourseTask, check: Extract<CourseChec
       await labels.press('Tab')
     }
   }
+  for (const scope of check.params.hubConnections ?? []) {
+    await show(page, task, language, (cue) => cue.action === 'hub.configure' && 'hubName' in cue.params && cue.params.hubName === scope.hubName)
+    for (const vnetId of scope.vnetIds) {
+      const vnet = (await topology(page)).vnets.find((vnet) => vnet.id === vnetId)!
+      await page.getByTestId('aznet-hub-tables-editor').getByRole('button', { name: translate(language, 'Connect {0}', vnet.name), exact: true }).click()
+    }
+  }
   for (const vnet of expected.vnets ?? []) {
     const original = (await topology(page)).vnets.find((item) => item.id === vnet.id)!
     if (matchesConfiguration(original, vnet)) continue
     const attachment = vnet.vwanHubAttachment
     if (attachment && !original.vwanHubAttachment) {
-      await show(page, task, language, (cue) => cue.action === 'hub.configure' && cue.params.hubId === attachment.hubId)
+      await show(page, task, language, (cue) => cue.action === 'hub.configure' && 'hubId' in cue.params && cue.params.hubId === attachment.hubId)
       await page.getByTestId('aznet-hub-tables-editor').getByRole('button', {
         name: translate(language, 'Connect {0}', original.name), exact: true,
       }).click()
@@ -77,7 +94,7 @@ async function configure(page: Page, task: CourseTask, check: Extract<CourseChec
     const connected = (await topology(page)).vnets.find((item) => item.id === vnet.id)!
     if (attachment?.hubRouting && !matchesConfiguration(connected.vwanHubAttachment?.hubRouting, attachment.hubRouting)) {
       const hub = before.vwanHubs.find((hub) => hub.id === connected.vwanHubAttachment!.hubId)!
-      await show(page, task, language, (cue) => cue.action === 'hub.configure' && cue.params.hubId === hub.id)
+      await show(page, task, language, (cue) => cue.action === 'hub.configure' && 'hubId' in cue.params && cue.params.hubId === hub.id)
       const group = page.getByTestId('aznet-hub-tables-editor').getByRole('group', { name: original.name, exact: true })
       if (attachment.hubRouting.propagatedTableIds) {
         for (const table of hub.routeTables!) await group.getByRole('checkbox', { name: table.name, exact: true })
@@ -282,6 +299,13 @@ for (const language of ['en', 'ja'] as const) for (const firstChapterOnly of [tr
           await configure(page, task, check, language)
         } else if (check.kind === 'packet.inspected') {
           await inspectPacket(page, task, check, language)
+        } else if (check.kind === 'configuration.inspected') {
+          await show(page, task, language, (cue) => cue.action === 'connection-routing.open')
+          const connection = learningAnchor(page, 'connection-routing', check.params.hubId, check.params.vnetId)
+          await connection.locator('[data-learning-evidence]').first().scrollIntoViewIfNeeded()
+          await expect(connection.getByRole('combobox', { name: `${translate(language, 'Associated table')} Application`, exact: true }))
+            .toHaveValue('defaultRouteTable')
+          await expect(connection.getByRole('checkbox', { name: 'None', exact: true })).toBeChecked()
         } else if (check.kind === 'routes.inspected' || check.kind === 'control-routes.inspected') {
           for (const id of task.guidanceIds) {
             const cue = curriculumV2Bundle.guidance.find((cue) => cue.id === id)!
@@ -309,9 +333,9 @@ for (const language of ['en', 'ja'] as const) for (const firstChapterOnly of [tr
       }
     }
     const record = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), guidedProgressKey)
-    expect(record.completions).toHaveLength(firstChapterOnly ? 5 : 72)
+    expect(record.completions).toHaveLength(firstChapterOnly ? 5 : 79)
     expect(record.completions.every((entry: { courseId: string }) => entry.courseId === curriculumV2Bundle.course.id)).toBe(true)
-    expect(points).toBe(firstChapterOnly ? 80 : 1345)
+    expect(points).toBe(firstChapterOnly ? 80 : 1445)
     await expect(page.getByTestId('learning-status')).toHaveAccessibleName(new RegExp(language === 'en' ? `${points} points` : `${points} ポイント`))
     expect(await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(normal)
     await page.reload()

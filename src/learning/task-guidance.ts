@@ -18,7 +18,12 @@ export function packetObservationKey(packet: PacketRequest) {
 }
 
 export function inspectionScope(check?: CourseCheck) {
-  if (check?.kind === 'routes.inspected' || check?.kind === 'control-routes.inspected') return check.params
+  if (check?.kind === 'configuration.inspected') return { hubId: check.params.hubId, vnetId: check.params.vnetId, prefix: 'connection-routing' }
+  if (check?.kind === 'routes.inspected') {
+    const { vnetId, subnetId, prefix } = check.params
+    return { vnetId, subnetId, prefix }
+  }
+  if (check?.kind === 'control-routes.inspected') return check.params
   if (check?.kind === 'scenario.loaded') return check.params.inspection
   if (check?.kind === 'packet.inspected') return { vnetId: check.params.vnetId, prefix: packetObservationKey(check.params.packet) }
 }

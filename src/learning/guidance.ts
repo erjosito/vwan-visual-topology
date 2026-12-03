@@ -1,6 +1,7 @@
 import type { CourseGuidance } from './course-contract'
 import type { PlatformDocument } from '../platform/contract'
 import { hubRouteTables } from '../hub-routing'
+import { resolvedWans } from '../wan-scopes'
 
 export const guidanceAnchor = (...scope: string[]) => JSON.stringify(scope)
 export type GuidanceReason = 'provider' | 'entity' | 'association' | 'peered' | 'capture'
@@ -32,8 +33,16 @@ export function resolveGuidance(document: PlatformDocument, cue: CourseGuidance)
     ? { anchors: [guidanceAnchor('site-effective-table', cue.params.siteId)] } : { reason: 'entity' }
   if (cue.action === 'packet-probe.open') return topology.vnets.some((vnet) => vnet.id === cue.params.vnetId)
     ? { anchors: [guidanceAnchor('packet-probe', cue.params.vnetId)] } : { reason: 'entity' }
-  if (cue.action === 'hub.configure') return topology.vwanHubs.some((hub) => hub.id === cue.params.hubId)
-    ? { anchors: [guidanceAnchor('hub-editor', cue.params.hubId)] } : { reason: 'entity' }
+  if (cue.action === 'wan.configure') return resolvedWans(topology.wans, topology.vwanHubs).some((wan) => wan.id === cue.params.wanId)
+    ? { anchors: [guidanceAnchor('wan-editor', cue.params.wanId)] } : { reason: 'entity' }
+  if (cue.action === 'connection-routing.open') return topology.vnets.some((vnet) =>
+    vnet.id === cue.params.vnetId && vnet.vwanHubAttachment?.hubId === cue.params.hubId)
+    ? { anchors: [guidanceAnchor('connection-routing', cue.params.hubId, cue.params.vnetId)] } : { reason: 'entity' }
+  if (cue.action === 'hub.configure') {
+    const params = cue.params
+    const hubs = topology.vwanHubs.filter((hub) => 'hubId' in params ? hub.id === params.hubId : hub.name === params.hubName)
+    return hubs.length === 1 ? { anchors: [guidanceAnchor('hub-editor', hubs[0].id)] } : { reason: 'entity' }
+  }
   if (cue.action === 'network.configure') return topology.vnets.some((vnet) => vnet.id === cue.params.vnetId)
     ? { anchors: [guidanceAnchor('network-editor', cue.params.vnetId)] } : { reason: 'entity' }
   if (cue.action === 'hub-routes.open') {

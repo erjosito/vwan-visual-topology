@@ -121,7 +121,7 @@ export function HubTablesEditor({ hub, topology, commit, onAttach, focusFirewall
           }
         }
       })
-      return <fieldset key={attachment.id}>
+      return <fieldset key={attachment.id} data-learning-anchor={JSON.stringify(['connection-routing', hub.id, attachment.id])}>
         <legend>{attachment.name}</legend>
         {!attachment.branch && <label className="aznet-toggle-row"><input type="checkbox"
           checked={topology.vnets.find((entry) => entry.id === attachment.id)!.vwanHubAttachment!.propagateDefaultRoute === true}
@@ -131,13 +131,13 @@ export function HubTablesEditor({ hub, topology, commit, onAttach, focusFirewall
           }} />{t('Propagate default route (0.0.0.0/0)')}</label>}
         {!attachment.branch && <p>{t('Receives an available hub default route into this VNet. This does not create a default route or enable Internet routing intent.')}</p>}
         <fieldset disabled={managed}><legend>{t(managed ? 'Managed by routing intent' : 'Hub routing tables')}</legend>
-        <label>{t('Associated table')} <select className="aznet-select" aria-label={`${t('Associated table')} ${attachment.name}`}
+        <label data-learning-evidence>{t('Associated table')} <select className="aznet-select" aria-label={`${t('Associated table')} ${attachment.name}`}
           value={config.associatedTableId ?? ''} onChange={(event) => change({ associatedTableId: event.target.value })}>
           <option value="" disabled>{t('Unknown')}</option>
           {tables.filter((table) => !attachment.branch || table.id === DEFAULT_HUB_TABLE)
             .map((table) => <option key={table.id} value={table.id}>{table.name} · {table.id}</option>)}
         </select></label>
-        <div>{t('Propagated tables')}{tables.map((table) => <label key={table.id} className="aznet-toggle-row">
+        <div data-learning-evidence>{t('Propagated tables')}{tables.map((table) => <label key={table.id} className="aznet-toggle-row">
           <input type="checkbox" checked={config.propagatedTableIds.includes(table.id)} onChange={(event) => change({
             propagatedTableIds: event.target.checked ? [...config.propagatedTableIds, table.id] : config.propagatedTableIds.filter((id) => id !== table.id),
           })} />{table.name}

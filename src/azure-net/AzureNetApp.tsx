@@ -2114,6 +2114,14 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                 openDetail(cue.params.vnetId)
                 setDetailLoadBalancer(cue.params.loadBalancerId)
               } else if (cue.action === 'hub.configure') {
+                const params = cue.params
+                const hub = topology.vwanHubs.find((hub) => 'hubId' in params ? hub.id === params.hubId : hub.name === params.hubName)
+                if (!hub || !setSelected({ kind: 'vwan-hub', hubId: hub.id })) return
+                setActiveTab('editor')
+              } else if (cue.action === 'wan.configure') {
+                if (!setSelected({ kind: 'wan', wanId: cue.params.wanId })) return
+                setActiveTab('editor')
+              } else if (cue.action === 'connection-routing.open') {
                 if (!setSelected({ kind: 'vwan-hub', hubId: cue.params.hubId })) return
                 setActiveTab('editor')
               } else if (cue.action === 'hub-routes.open') {
