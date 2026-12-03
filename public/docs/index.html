@@ -339,7 +339,12 @@
         <li><a href="#cloud-backup-sharing">Cloud Library, Backups &amp; Sharing</a></li>
         <li><a href="#optional-editors">Configuration &amp; Optional Sections</a></li>
         <li><a href="#routing-configuration">Hybrid Routing Configuration</a></li>
+        <li><a href="#vwan-fabrics">VWAN Fabrics &amp; Backbone Scope</a></li>
+        <li><a href="#p2s-remote-access">Bounded P2S Remote Access</a></li>
+        <li><a href="#connected-vnet-groups">Applied Connected VNet Groups</a></li>
+        <li><a href="#er-route-learning">ExpressRoute Receiving Controls</a></li>
         <li><a href="#packet-application-scope">Packet &amp; Application Scope</a></li>
+        <li><a href="#ha-ports-steering">Internal HA-ports NVA Steering</a></li>
         <li><a href="#learning">Learning &amp; Practice</a></li>
         <li><a href="#mcp-server">Local MCP Server Setup</a></li>
         <li><a href="#samples-catalog">3. Sample JSON Files</a></li>
@@ -357,7 +362,12 @@
         <li><a href="#cloud-backup-sharing">クラウド、バックアップ、共有</a></li>
         <li><a href="#optional-editors">構成と省略可能なセクション</a></li>
         <li><a href="#routing-configuration">ハイブリッド ルーティング</a></li>
+        <li><a href="#vwan-fabrics">VWAN ファブリックとバックボーン</a></li>
+        <li><a href="#p2s-remote-access">限定 P2S リモート アクセス</a></li>
+        <li><a href="#connected-vnet-groups">適用済み接続 VNet グループ</a></li>
+        <li><a href="#er-route-learning">ExpressRoute 受信側設定</a></li>
         <li><a href="#packet-application-scope">パケットとアプリケーションの対応範囲</a></li>
+        <li><a href="#ha-ports-steering">内部 HA ポート NVA 転送</a></li>
         <li><a href="#learning">学習と練習</a></li>
         <li><a href="#mcp-server">ローカル MCP の設定</a></li>
         <li><a href="#samples-catalog">3. サンプル JSON ファイル一覧</a></li>
@@ -549,12 +559,113 @@
         </div>
       </section>
 
+      <section class="card" id="vwan-fabrics">
+        <div data-i18n-lang="en">
+          <h2>VWAN Fabrics &amp; Backbone Scope</h2>
+          <p><strong>Prerequisite:</strong> native VWAN or Full Hybrid virtual hubs. The unified workspace preserves distinct providers; native v1 samples open their compatible editor. At most two WAN scopes are modeled, not an Azure quota.</p>
+          <ol>
+            <li>Use <strong>Add VWAN</strong> on the canvas to create a Standard WAN. Creating the first hub also creates its WAN. Additional hubs join the only existing WAN or ask for an owner.</li>
+            <li>Select a WAN to rename it or add hubs. Native VWAN uses <strong>Allow branch-to-branch traffic</strong>; Full Hybrid uses <strong>WAN branch-to-branch route propagation</strong> and <strong>Add hub to this WAN</strong>. In native VWAN edit the hub's <strong>Virtual WAN scope</strong>, review previous/new peers and confirm the membership change before saving. In Full Hybrid use <strong>Virtual WAN membership</strong>, review peers and choose <strong>Move hub</strong>.</li>
+            <li>Inspect routes and trace both directions after moving. Automatic backbone transit stays within each WAN. Capsules and dashed membership links show ownership, not packet hops. Move all member hubs before deleting a WAN.</li>
+            <li>For an existing explicit native-VWAN inter-WAN VPN declaration, such as a reviewed two-capture composition, edit either endpoint hub's <strong>S2S tunnel enabled</strong>, <strong>VPN model provenance</strong> and <strong>A to B / B to A IPv4 export prefixes</strong>. These allowlists export selected Default-table routes; empty means no export. Declare destination and return exports independently.</li>
+          </ol>
+          <p>This edits the simulator, not Azure resources or negotiated gateway sessions. Unknown provenance stays unassessed. Full Hybrid does not author or infer this inter-WAN VPN. Native JSON and Undo/Redo preserve fabric edits. Native VWAN multi-WAN and Full Hybrid explicit-WAN Bicep export are blocked rather than flattening ownership. <a href="https://github.com/erjosito/vwan-visual-topology/blob/main/docs/azure-files.md#authoring-vwan-fabrics">Technical contract</a>.</p>
+        </div>
+        <div data-i18n-lang="ja">
+          <h2>VWAN ファブリックとバックボーン</h2>
+          <p><strong>前提:</strong> ネイティブ VWAN または Full Hybrid の仮想ハブです。統合ワークスペースでもプロバイダーは別で、v1 サンプルは互換エディターで開きます。最大 2 WAN はアプリの制限で Azure クォータではありません。</p>
+          <ol>
+            <li>キャンバスの <strong>VWAN を追加</strong>で Standard WAN を作成します。最初のハブ追加でも WAN が作成され、以後のハブは唯一の WAN に所属するか、所有者を選択します。</li>
+            <li>WAN を選択して名前やハブ追加を操作します。ネイティブ VWAN は <strong>ブランチ間トラフィックを許可</strong>、Full Hybrid は <strong>WAN ブランチ間のルート伝達</strong>と <strong>この WAN にハブを追加</strong>を使用します。ネイティブ VWAN はハブの <strong>Virtual WAN スコープ</strong>で新旧ピアと所属変更を確認して保存します。Full Hybrid は <strong>Virtual WAN メンバーシップ</strong>でピアを確認し、<strong>ハブを移動</strong>を選びます。</li>
+            <li>移動後はルートと両方向の追跡を確認します。自動バックボーンは同一 WAN 内のみです。カプセルと破線は所有権でパケット ホップではありません。WAN 削除前に全ハブを移動します。</li>
+            <li>確認済みの 2 キャプチャ合成などで既存のネイティブ VWAN 間 VPN 宣言がある場合、どちらかのハブで <strong>S2S tunnel enabled</strong>、<strong>VPN model provenance</strong>、<strong>A to B / B to A IPv4 export prefixes</strong> を編集します。この欄は英語表示です。選択済み Default ルートを方向別にエクスポートし、空欄はエクスポートなしです。宛先と復路を別々に宣言します。</li>
+          </ol>
+          <p>これはシミュレーター編集で Azure リソース変更やセッション確立ではありません。不明な根拠は未評価です。Full Hybrid はこの WAN 間 VPN を作成／推測しません。ネイティブ JSON と元に戻す／やり直しで保持します。複数 WAN のネイティブ VWAN と明示 WAN の Full Hybrid の Bicep は平坦化せず拒否します。<a href="https://github.com/erjosito/vwan-visual-topology/blob/main/docs/azure-files.md#authoring-vwan-fabrics">契約（英語）</a>。</p>
+        </div>
+      </section>
+
+      <section class="card" id="p2s-remote-access">
+        <div data-i18n-lang="en">
+          <h2>Bounded P2S Remote Access</h2>
+          <p><strong>Prerequisite:</strong> native VWAN only, not Classic or Full Hybrid. Explicitly open a native VWAN file/sample if the current design uses the mixed native-v2 provider.</p>
+          <ol>
+            <li>Right-click a hub, choose <strong>Configure P2S gateway</strong>, then <strong>Add P2S gateway</strong>. Review gateway provenance, connection configurations and non-overlapping IPv4 <strong>Client address pools</strong>. Save the hub first.</li>
+            <li>Choose <strong>Add P2S client</strong> from the hub menu. Select the gateway/configuration, one exact pool address and <strong>Declared connected client</strong>.</li>
+            <li>Choose <strong>Client route evidence</strong>: <strong>predicted</strong> derives non-default routes from the hub's Default domain as an assumption; <strong>configured</strong> declares installed routes; <strong>observed</strong> requires a capture timestamp; <strong>unknown</strong> cannot certify forwarding. Inspect prefixes through <strong>Client routes</strong>.</li>
+            <li>Trace client-to-destination and destination-to-client independently. Across an explicit inter-WAN VPN, both destination exports and reply exports for the P2S pool are required. Forward success alone is insufficient.</li>
+          </ol>
+          <p>Native JSON retains clients and evidence modes. Opt-in collector <code>-IncludeP2s</code> reads allowlisted gateway/configuration/pool facts, not authentication, sessions, representative clients or installed client routes. Bicep export is blocked. Automatic landscape diagnostics still enumerate spokes/sites; request explicit headless <code>p2sClient</code> flow requirements. Split-tunnel IPv4 only: no profile download, authentication, geographic hub selection, client-to-client, forced tunneling, OS metrics, live sessions or packet-delivery certification. <a href="https://github.com/erjosito/vwan-visual-topology/blob/main/docs/azure-files.md#bounded-p2s-remote-access">Full boundaries</a>.</p>
+        </div>
+        <div data-i18n-lang="ja">
+          <h2>限定 P2S リモート アクセス</h2>
+          <p><strong>前提:</strong> ネイティブ VWAN のみで、Classic／Full Hybrid は対象外です。現在の設計が混在 v2 の場合は、ネイティブ VWAN ファイル／サンプルを明示的に開いてください。</p>
+          <ol>
+            <li>ハブを右クリックして <strong>P2S ゲートウェイを構成</strong>、<strong>P2S ゲートウェイを追加</strong>を選びます。根拠、接続構成、重複しない IPv4 クライアント アドレス プールを確認し、先にハブを保存します。</li>
+            <li>ハブの <strong>P2S クライアントを追加</strong>で、ゲートウェイ／構成、プール内の正確な 1 アドレス、接続済みクライアントの宣言を指定します。</li>
+            <li>ルート証拠の <strong>predicted</strong> はハブの Default ドメインから非既定ルートを予測する仮定、<strong>configured</strong> はインストール済みルートの手動宣言、<strong>observed</strong> は取得時刻付き実測、<strong>unknown</strong> は転送を保証しない不明です。<strong>クライアント ルート</strong>でプレフィックスを確認します。</li>
+            <li>クライアントから宛先と、宛先からクライアントを別々に追跡します。明示 WAN 間 VPN では宛先のエクスポートと P2S プールへの復路エクスポートが両方必要で、往路成功だけでは不十分です。</li>
+          </ol>
+          <p>ネイティブ JSON はクライアントと証拠モードを保持します。コレクターの任意指定 <code>-IncludeP2s</code> は許可リスト内のゲートウェイ／構成／プールを取得しますが、認証、セッション、代表クライアント、インストール済みルートは取得しません。Bicep は拒否します。全体診断はスポーク／サイトが対象で、ヘッドレスは <code>p2sClient</code> フロー要件を明示します。スプリット トンネル IPv4 のみで、プロファイル取得、認証、地理的ハブ選択、クライアント間、強制トンネル、OS メトリック、実セッションや配信認定は対象外です。<a href="https://github.com/erjosito/vwan-visual-topology/blob/main/docs/azure-files.md#bounded-p2s-remote-access">制限（英語）</a>。</p>
+        </div>
+      </section>
+
+      <section class="card" id="connected-vnet-groups">
+        <div data-i18n-lang="en">
+          <h2>Applied Connected VNet Groups</h2>
+          <p><strong>Prerequisite:</strong> Classic/Full Hybrid native-v2 VNets. This declares already-applied whole-VNet IPv4 connectivity, not AVNM discovery rules or deployment.</p>
+          <ol>
+            <li>Right-click blank canvas and choose <strong>Add connected group here</strong>. Set <strong>Connected group name</strong>, <strong>Connectivity scope</strong> and <strong>Member VNets</strong>. A VNet's <strong>Connected group memberships</strong> section also edits membership.</li>
+            <li>Use <strong>Regional</strong> only with known matching member regions; select <strong>Global</strong> for cross-region direct connectivity. A VNet can join at most two groups.</li>
+            <li>Select the group to highlight all declared members, including ineligible ones. Inspect original subnet effective routes and actual direct links, then trace both directions. Group/membership graphics are not forwarding hops.</li>
+            <li>Remove one membership and rerun the same flow. Shared membership gives direct connectivity, not transit between different groups. Deleting a group preserves VNets, explicit peerings and hub attachments.</li>
+          </ol>
+          <p>Native saves and Undo/Redo retain membership; no AVNM capture/deployment is provided. Unsupported Bicep/native-VWAN conversion is rejected. Identical overlapping address spaces withdraw affected mesh routes even with disjoint subnets. Missing region, partial overlap, same-pair peering priority, Private Endpoint and appliance/gateway transit cases remain unassessed. The <a href="./samples/azure-net/connected-vnet-groups.json" download>native group example</a> illustrates application/services versus services/analytics non-transitivity; save current work before loading it. <a href="https://github.com/erjosito/vwan-visual-topology/blob/main/docs/azure-files.md#applied-connected-vnet-groups">Exact contract</a>.</p>
+        </div>
+        <div data-i18n-lang="ja">
+          <h2>適用済み接続 VNet グループ</h2>
+          <p><strong>前提:</strong> Classic／Full Hybrid のネイティブ v2 VNet です。適用済みの VNet 全体の IPv4 接続を宣言し、AVNM の検出ルールやデプロイではありません。</p>
+          <ol>
+            <li>空白キャンバスを右クリックして <strong>ここに接続グループを追加</strong>を選び、<strong>接続グループ名</strong>、<strong>接続スコープ</strong>、メンバー VNet を設定します。VNet の <strong>接続グループのメンバーシップ</strong>からも編集できます。</li>
+            <li><strong>リージョン内</strong>は既知の同一リージョン、<strong>グローバル</strong>はリージョン間の直接接続です。1 VNet の所属は最大 2 グループです。</li>
+            <li>グループ選択は直接接続が対象外のメンバーも強調します。元サブネットの有効ルートと実際の直接リンクを確認し、両方向を追跡します。グループや所属の線は転送ホップではありません。</li>
+            <li>所属を 1 つ削除して同じフローを再評価します。共通所属は直接接続であり、異なるグループ間のトランジットにはなりません。グループ削除は VNet、ピアリング、ハブ接続を保持します。</li>
+          </ol>
+          <p>ネイティブ保存と元に戻す／やり直しに対応しますが、AVNM 取得／デプロイはありません。未対応 Bicep／ネイティブ VWAN 変換は拒否します。アドレス空間が同一重複するとサブネットが異なっても該当ルートを撤回します。リージョン不明、部分重複、同一ペアのピアリング優先順位、Private Endpoint、アプライアンス／ゲートウェイ トランジットは未評価です。<a href="./samples/azure-net/connected-vnet-groups.json" download>グループの例</a>はアプリ／サービスとサービス／分析の非推移性を示します。読み込み前に現在の設計を保存してください。<a href="https://github.com/erjosito/vwan-visual-topology/blob/main/docs/azure-files.md#applied-connected-vnet-groups">契約（英語）</a>。</p>
+        </div>
+      </section>
+
+      <section class="card" id="er-route-learning">
+        <div data-i18n-lang="en">
+          <h2>ExpressRoute Receiving Controls</h2>
+          <p><strong>Prerequisite:</strong> eligible Azure-origin routes on an existing private-peering circuit. These route-learning controls belong to each receiving gateway, not the circuit/link, and are not packet ACLs.</p>
+          <ol>
+            <li>Select the standalone VNet's configuration and locate its ExpressRoute gateway's <strong>ExpressRoute route learning</strong>. Set <strong>Allow traffic from remote virtual networks</strong> (<code>allowRemoteVnetTraffic</code>) and <strong>Allow traffic from remote Virtual WAN network</strong> (<code>allowVirtualWanTraffic</code>) independently.</li>
+            <li>In a Full Hybrid virtual hub's configuration set <strong>Allow traffic from non Virtual WAN networks</strong> (<code>allowNonVirtualWanTraffic</code>). Native VWAN retains this setting but has no standalone VNet gateway source class; it does not filter hub-to-hub or customer routes there.</li>
+            <li>For VWAN-to-standalone filtering review source-hub <strong>VWAN ExpressRoute route tagging</strong>: <code>legacy</code> is an explicit assumption, <code>upgraded</code> carries a known filtering-bypass caveat, and <code>unknown</code> cannot certify filtering when the receiver's remote-VWAN control is disabled.</li>
+            <li>Disable one receiver, inspect imported Azure prefixes and trace both directions, then restore and repeat. Customer routes and reverse receiver settings are separate. Same-circuit directly attached VWAN/standalone VNet exchange in Full Hybrid does not require Global Reach.</li>
+          </ol>
+          <p>New gateways/hubs disable relevant controls; omitted legacy JSON keeps enabled behavior. Captures retain booleans or visibly unknown evidence, not guessed defaults. Native saves preserve controls. Standalone gateway Bicep emits both properties but rejects unknown capture settings; VWAN starters reject declared controls they cannot deploy. A receiver switch does not enable transitive routing or change HRP. <a href="https://github.com/erjosito/vwan-visual-topology/blob/main/docs/azure-files.md#expressroute-azure-origin-route-learning">Field and evidence contract</a>.</p>
+        </div>
+        <div data-i18n-lang="ja">
+          <h2>ExpressRoute 受信側設定</h2>
+          <p><strong>前提:</strong> 既存プライベート ピアリング回線上の対象 Azure 起点ルートです。設定は回線やリンクではなく受信ゲートウェイごとの経路学習であり、パケット ACL ではありません。</p>
+          <ol>
+            <li>スタンドアロン VNet の構成でゲートウェイの <strong>ExpressRoute の経路学習</strong>を開きます。<strong>リモート仮想ネットワークからのトラフィックを許可</strong> (<code>allowRemoteVnetTraffic</code>) と <strong>リモート Virtual WAN ネットワークからのトラフィックを許可</strong> (<code>allowVirtualWanTraffic</code>) を別々に設定します。</li>
+            <li>Full Hybrid ハブでは <strong>Virtual WAN 以外のネットワークからのトラフィックを許可</strong> (<code>allowNonVirtualWanTraffic</code>) を設定します。ネイティブ VWAN も値を保持しますが、スタンドアロン VNet ゲートウェイ起点はなく、ハブ間／顧客ルートはフィルターしません。</li>
+            <li>VWAN からスタンドアロンへのフィルターでは送信元ハブの <strong>VWAN ExpressRoute の経路タグ</strong>を確認します。<code>legacy</code> は明示仮定、<code>upgraded</code> は既知のフィルター迂回の注意、<code>unknown</code> は受信側のリモート VWAN 許可が無効でもフィルターを保証できない状態です。</li>
+            <li>受信側を 1 つ無効にして取り込み Azure プレフィックスと両方向の追跡を確認し、戻して再確認します。顧客ルートと逆方向の設定は別です。Full Hybrid の同一回線に直接接続した VWAN／スタンドアロン VNet 間交換は Global Reach を必要としません。</li>
+          </ol>
+          <p>新規ゲートウェイ／ハブは対象設定を無効にし、従来 JSON の省略値は有効な動作を維持します。取得値は真偽値または明示的不明で、既定値を推測しません。ネイティブ保存は設定を保持します。スタンドアロン Bicep は両プロパティを出力しますが未取得設定は拒否し、VWAN スターターはデプロイできない宣言を拒否します。受信許可は推移ルーティングの許可や HRP の変更ではありません。<a href="https://github.com/erjosito/vwan-visual-topology/blob/main/docs/azure-files.md#expressroute-azure-origin-route-learning">フィールドと根拠（英語）</a>。</p>
+        </div>
+      </section>
+
       <section class="card" id="packet-application-scope">
         <div data-i18n-lang="en">
           <h2>Packet &amp; Application Scope</h2>
           <p>Routes alone do not establish permission, NAT, DNS or availability. Packet requests use original workload/NIC/IP-configuration identities. Inspect before/after tuples, both subnet/NIC NSG layers and independent returns. NSG allow creates neither a route nor NAT; deny does not remove effective routes. A <strong>conditional response</strong> is not a new reverse initiation or live session.</p>
           <ul>
             <li><strong>Explicit egress/ingress:</strong> owned NAT Gateway, instance public IP, declared Firewall/NVA SNAT/DNAT and regional Standard LB. UDRs take precedence; NAT Gateway cannot publish ingress. LB frontends, NIC pools and probe health are original declarations, not live readiness. Generic HA ports, Floating IP and proprietary hashing are not inferred.</li>
+            <li><strong>Bounded HA-ports steering:</strong> native v2 can steer a UDR through one internal floating HA-ports LB to original NVA backends with an explicit tuple-preserving guest assumption. Follow the <a href="#ha-ports-steering">configuration and evidence workflow</a>; direct VIP destinations and arbitrary Floating IP layouts are not thereby supported.</li>
             <li><strong>Composed private NVA SNAT:</strong> native v2 workload-to-workload TCP/UDP through up to four original NVA interfaces with explicit guest rules. Later rules see translated tuples; inverse mappings require independently reaching each original translator. Managed hubs, gateways, VPN NAT, HA-port steering and arbitrary multi-router composition are outside this slice.</li>
             <li><strong>Approved Private Link Service:</strong> native v2 original consumer Private Endpoint bound to a provider Standard internal NIC-backed LB, one NAT configuration and ordinary TCP/UDP rules. Approval, policy and both return sides are required. Not VNet transit, generic PaaS delivery, Proxy Protocol v2 or intermediate-router composition.</li>
             <li><strong>Private Application Gateway TCP:</strong> native v2 Standard_v2/WAF_v2 private passthrough, one declared instance and original healthy workload backend. Client/proxy and proxy/backend are separate connections with separate returns. No HTTP/WAF inspection, TLS termination, public frontend, autoscale, extra routers or Private Link composition.</li>
@@ -567,12 +678,38 @@
           <p>ルートだけでは許可、NAT、DNS、可用性は成立しません。要求は元のワークロード／NIC／IP 構成 ID を使用します。変換前後タプル、サブネット／NIC NSG、独立復路を確認します。NSG 許可はルート／NAT を作らず、拒否でもルートは残ります。<strong>条件付き応答</strong>は新しい逆方向開始や実測セッションではありません。</p>
           <ul>
             <li><strong>明示的送受信:</strong> NAT Gateway、インスタンス パブリック IP、宣言済み Firewall／NVA SNAT／DNAT、Standard LB。UDR が優先し NAT Gateway は受信公開しません。LB、NIC プール、正常性は宣言で実測ではありません。汎用 HA ports、Floating IP、実際のハッシュは推測しません。</li>
+            <li><strong>限定 HA ポート転送:</strong> ネイティブ v2 は内部 Floating HA ポート LB 1 つと明示的なタプル保持の仮定で元 NVA へ UDR 転送できます。<a href="#ha-ports-steering">構成と根拠</a>を確認してください。VIP 直接宛先や任意の Floating IP 構成の対応を意味しません。</li>
             <li><strong>複数 NVA SNAT:</strong> v2 ワークロード間 TCP／UDP、最大 4 個の元の NVA と明示的ゲスト ルール。後続は変換後タプルを参照し、逆変換には各元インターフェイスへ独立到達が必要です。管理ハブ、ゲートウェイ、VPN NAT、HA ports、任意複数ルーターは対象外です。</li>
             <li><strong>承認済み Private Link Service:</strong> 元の v2 Private Endpoint、プロバイダー Standard 内部 NIC ベース LB、1 NAT 構成、通常 TCP／UDP。承認、ポリシー、両側復路が必要です。VNet トランジット、汎用 PaaS 配信、Proxy Protocol v2、中間ルーターは対象外です。</li>
             <li><strong>プライベート Application Gateway TCP:</strong> v2 Standard_v2／WAF_v2、1 宣言インスタンスと正常な元ワークロード。クライアント側／バックエンド側は別接続で復路も別です。HTTP／WAF 検査、TLS 終端、パブリック、自動スケール、追加ルーター、Private Link 合成は対象外です。</li>
             <li><strong>Firewall プロキシ:</strong> 元の v2 Standard／Premium ポリシーと宣言済み DNS に対応するプライベート ワークロード。明示 HTTP／HTTPS CONNECT またはネイティブ捕捉 HTTP／非検査 HTTPS。ネットワーク ルールが先です。HTTP Host は宣言先へ変更できますが HTTPS SNI は元宛先を保持します。実 DNS、TLS 検査、継承ポリシー、IDPS、パブリック上流、追加ルーター／Private Link 合成は対象外です。</li>
           </ul>
           <p>アプリケーション宣言／要求は限定契約で、全フィールドの画面エディターを保証しません。MCP スキーマ／例を使用します。未知 JSON の保持だけでは新機能は成立しません。割り当て、承認、ポリシー、キャプチャが不完全なら失敗または未評価です。変換ポート／インスタンス値は例示の場合があります。汎用 HTTP、Front Door、Traffic Manager／DNS 実行は未対応です。実正常性、認証、容量、収束、全体可用性は保証しません。<a href="https://github.com/erjosito/vwan-visual-topology/blob/main/src/application-capabilities.ts">アプリケーション契約（英語）</a>と<a href="https://github.com/erjosito/vwan-visual-topology/blob/main/PLATFORM.md">制限（英語）</a>。</p>
+        </div>
+      </section>
+
+      <section class="card" id="ha-ports-steering">
+        <div data-i18n-lang="en">
+          <h2>Internal HA-ports NVA Steering</h2>
+          <p><strong>Prerequisite:</strong> native v2, one internal Standard LB/frontend/pool and original single-NIC/single-IP <code>nva-vm</code> backends. Multiple NVAs alone do not configure HA.</p>
+          <ol>
+            <li>Open the owner's <strong>VNet detail &gt; Standard Load Balancers</strong>, choose <strong>Select original LB</strong> and expand <strong>Ordinary LB rules</strong>. Name the rule, enable <strong>Internal HA ports with Floating IP</strong> and <strong>Declare tuple-preserving NVA forwarding (unverified)</strong>, bind the original frontend/pool/probe and choose <strong>Save LB rule</strong>.</li>
+            <li>Review <strong>Independent LB health probes</strong> and original backends. Declare health explicitly; unknown eligibility is not healthy. Probe NSGs and client-data NSGs are separate checks.</li>
+            <li>Associate a source-subnet UDR with next-hop type <code>VirtualAppliance</code> and the internal frontend's private IP. Configure the selected NVA's forwarding/onward route and an independent return path through the same required backend.</li>
+            <li>In the packet panel choose original source/destination workloads and <strong>Trace packet routing</strong>. Inspect both legs, selected backend, probe evidence and symmetry. <strong>Highlight original backend</strong> locates the actual workload. The route next hop stays the VIP and the tuple is preserved, not DNATed.</li>
+          </ol>
+          <p>Native JSON retains the rule/guest assumption. Capturing/importing an HA rule alone does not establish that assumption or deployment support. No proprietary hashing, live probes, failover timing, state replication or session continuity is simulated. Direct VIP destinations, nonfloating/public HA ports, multi-NIC, chained steering and extra backend NAT remain unsupported/unassessed. <a href="https://github.com/erjosito/vwan-visual-topology/blob/main/PLATFORM.md#bounded-internal-ha-ports-nva-forwarding-245">Bounded contract</a>.</p>
+        </div>
+        <div data-i18n-lang="ja">
+          <h2>内部 HA ポート NVA 転送</h2>
+          <p><strong>前提:</strong> ネイティブ v2、内部 Standard LB／フロントエンド／プールが各 1 つ、元の単一 NIC／単一 IP の <code>nva-vm</code> バックエンドです。複数 NVA だけでは HA になりません。</p>
+          <ol>
+            <li>所有 VNet の <strong>VNet の詳細 &gt; Standard Load Balancer</strong> で <strong>元の LB を選択</strong>し、<strong>通常の LB ルール</strong>を開いてルール名を入力します。<strong>Floating IP を使用する内部 HA ポート</strong>と <strong>NVA がタプルを保持して転送すると宣言する（未検証）</strong>を有効にし、元フロントエンド／プール／プローブを指定して LB ルールを保存します。</li>
+            <li><strong>独立した LB 正常性プローブ</strong>と元バックエンドを確認します。正常性を明示し、不明を正常と見なしません。プローブ NSG とクライアント データ NSG は別に評価します。</li>
+            <li>送信元サブネットの UDR で <code>VirtualAppliance</code> と内部フロントエンドのプライベート IP を指定します。選択 NVA の転送と次のルート、および同じ必要バックエンドを通る独立復路を構成します。</li>
+            <li>パケット パネルで元の送信元／宛先ワークロードを選び <strong>パケット ルーティングを追跡</strong>します。両方向、選択バックエンド、プローブ根拠、対称性を確認し、<strong>元のバックエンドを強調表示</strong>で場所を確認します。次ホップは VIP のまま、タプルは保持され DNAT されません。</li>
+          </ol>
+          <p>ネイティブ JSON はルールとゲスト仮定を保持します。HA ルールの取得／インポートだけでは仮定やデプロイ対応は成立しません。独自ハッシュ、実プローブ、切替時間、状態複製、セッション継続はシミュレーションしません。VIP 直接宛先、非 Floating／パブリック HA ポート、複数 NIC、連鎖転送、追加バックエンド NAT は未対応／未評価です。<a href="https://github.com/erjosito/vwan-visual-topology/blob/main/PLATFORM.md#bounded-internal-ha-ports-nva-forwarding-245">限定契約（英語）</a>。</p>
         </div>
       </section>
 
@@ -639,10 +776,12 @@ npm run mcp</code></pre>
           <h3>First evaluation and privacy</h3>
           <ol>
             <li>Read <code>get_capabilities</code> and <code>get_schema</code> for the intended topology/provider. Use installed native examples and discovered operations, not a copied feature list or invented fields.</li>
-            <li>Call <code>start_simulation</code> with <code>operation: "validate"</code>, then read <code>get_job</code>. Correct admission errors first.</li>
+            <li>Call <code>start_simulation</code> with <code>operation: "validate"</code>, then read <code>get_job</code>. Correct admission errors first. Retrieve needed evidence, then call <code>release_job</code> to reclaim the validation slot.</li>
             <li>Evaluate explicit supported flow/exact-route assertions. Retrieve job/evidence chunks, distinguish pass/fail/unassessed and assemble all JSON chunks before parsing. Optional rendering is discovered through capabilities and uses separate bounded jobs/artifacts.</li>
           </ol>
+          <p>Completed/cancelled simulations retain one of eight job slots for up to ten minutes. <code>cancel_job</code> stops work but retains results; <code>release_job</code> cancels unfinished work, waits for worker termination and removes the handle/evidence. Retrieve evidence and start required renders before release; existing render jobs/artifacts remain independent. Released, expired and unknown handles are errors. <code>get_job.sections</code> lists present evidence sections. Its limitations preview has at most 20 entries: retrieve full <code>limitations</code> and available <code>routingLimitations</code> through bounded <code>get_evidence</code> chunks. An absent optional section returns <code>available:false</code> and JSON <code>null</code>, not an empty verified result.</p>
           <p>The server does not read/write arbitrary files, run shell commands, collect/deploy Azure or mutate the UI. Your client may separately have those powers. Inputs/results can reach your AI provider: local MCP does <strong>not</strong> make hosted Copilot offline. Review inventory, addresses, names, retained fields and evidence against your data policy. Results model steady-state configuration, not live delivery, convergence, DNS or application availability.</p>
+          <p>For focused troubleshooting, <code>query_evidence</code> accepts a finished job handle and <code>query:{kind:"assessment",assessmentId:"original-id"}</code>, or <code>query:{kind:"routes",table:{kind:"hub",hubId:"original-hub",tableId:"defaultRouteTable"}}</code>. Native Hub-and-Spoke/Full Hybrid also support <code>table:{kind:"subnet",vnetId:"original-vnet",subnetId:"original-subnet"}</code>. Route queries optionally match an exact canonical IPv4 <code>prefix</code>; they do not perform destination lookup. Selected, alternative and suppressed routes keep their original evidence. Concatenate <code>jsonText</code> chunks by <code>nextOffset</code> (maximum 16,000 characters each). <code>complete</code> means retrieval completion; <code>scopeComplete</code> describes modeled coverage, never delivery or a new passing grade. Missing evidence is <code>available:false</code>, distinct from an available empty result. Invalid selectors/owners are errors. No arbitrary JSON paths or BGP peer queries; full-section <code>get_evidence</code> is unchanged.</p>
           <p>Secondary online references: <a href="https://github.com/erjosito/vwan-visual-topology/blob/main/PLATFORM.md#local-mcp--copilot-skill">MCP contract</a>, <a href="https://github.com/erjosito/vwan-visual-topology/blob/main/docs/releasing.md">packaging</a> and <a href="https://github.com/erjosito/vwan-visual-topology/blob/main/PRIVACY.md">privacy</a>. External links need connectivity and desktop Docs blocks external navigation; open online references separately in your browser. This setup text and relative guide assets remain bundled offline.</p>
         </div>
         <div data-i18n-lang="ja">
@@ -650,10 +789,12 @@ npm run mcp</code></pre>
           <h3>最初の評価とプライバシー</h3>
           <ol>
             <li>目的のトポロジ／プロバイダーについて <code>get_capabilities</code> と <code>get_schema</code> を取得し、インストール済み例と操作を使用します。</li>
-            <li><code>start_simulation</code> を <code>operation: "validate"</code> で呼び <code>get_job</code> を確認し、入力エラーを先に修正します。</li>
+            <li><code>start_simulation</code> を <code>operation: "validate"</code> で呼び <code>get_job</code> を確認し、入力エラーを先に修正します。必要な証拠を取得後、<code>release_job</code> で検証ジョブの枠を解放します。</li>
             <li>対応するフロー／正確なルート条件を明示して評価し、証拠チャンクを取得して合格／失敗／未評価を区別します。JSON は全チャンク連結後に解析します。任意描画は機能情報で確認し別の制限付きジョブ／成果物を使用します。</li>
           </ol>
+          <p>完了／キャンセル済みのシミュレーションも、最大 8 件のジョブ枠を最長 10 分間使用します。<code>cancel_job</code> は処理を停止して結果を保持します。<code>release_job</code> は未完了処理をキャンセルし、ワーカー終了後にハンドルと証拠を削除します。必要な証拠の取得と描画の開始を先に行ってください。開始済みの描画ジョブ／成果物には影響しません。解放済み、期限切れ、不明なハンドルはエラーです。<code>get_job.sections</code> は存在する証拠セクションを示します。制限事項の要約は最大 20 件のため、全件は <code>get_evidence</code> の制限付きチャンクで <code>limitations</code> と利用可能な <code>routingLimitations</code> を取得します。存在しない任意セクションは <code>available:false</code> と JSON <code>null</code> を返し、検証済みの空結果ではありません。</p>
           <p>サーバーは任意ファイル読み書き、シェル、Azure 収集／デプロイ、UI 変更を行いません。クライアントは別途その権限を持つ場合があります。入力／結果は AI プロバイダーへ送られる可能性があり、ローカル MCP はホスト Copilot を<strong>オフライン化しません</strong>。情報、アドレス、名前、保持フィールド、証拠をデータ ポリシーに照らして確認します。結果は定常モデルで実配信、収束、DNS、アプリケーション可用性ではありません。</p>
+          <p>個別の調査には <code>query_evidence</code> を使用します。完了済みジョブのハンドルと <code>query:{kind:"assessment",assessmentId:"original-id"}</code>、または <code>query:{kind:"routes",table:{kind:"hub",hubId:"original-hub",tableId:"defaultRouteTable"}}</code> を指定します。Hub-and-Spoke／Full Hybrid では <code>table:{kind:"subnet",vnetId:"original-vnet",subnetId:"original-subnet"}</code> も使用できます。任意の <code>prefix</code> は正規 IPv4 CIDR の完全一致で、宛先のルート検索ではありません。選択済み／代替／抑制済みルートの元の証拠を保持します。<code>nextOffset</code> 順に <code>jsonText</code> を連結します（各チャンク最大 16,000 文字）。<code>complete</code> は取得完了、<code>scopeComplete</code> はモデルの評価範囲の完全性であり、実配信や新しい合格判定ではありません。証拠不足の <code>available:false</code> と、利用可能な空結果を区別してください。不正な条件／所有者はエラーです。任意 JSON パスや BGP ピア検索には非対応で、全セクション取得の <code>get_evidence</code> は変更されません。</p>
           <p>オンライン資料（英語）: <a href="https://github.com/erjosito/vwan-visual-topology/blob/main/PLATFORM.md#local-mcp--copilot-skill">MCP 契約</a>、<a href="https://github.com/erjosito/vwan-visual-topology/blob/main/docs/releasing.md">配布</a>、<a href="https://github.com/erjosito/vwan-visual-topology/blob/main/PRIVACY.md">プライバシー</a>。外部リンクには接続が必要で、デスクトップ Docs は外部移動を制限します。オンライン資料は別途ブラウザーで開いてください。この設定説明と相対パスのアセットはオフラインでも同梱しています。</p>
         </div>
       </section>

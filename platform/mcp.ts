@@ -3,6 +3,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
 import { PlatformJobs } from './jobs'
 import { RenderJobs } from './render-jobs'
+import { evidenceQuerySchema, queryEvidence } from './evidence'
 import { capabilities, engineVersion, platformLimits, platformModes, platformOperations, supportedContractVersions } from '../src/platform/contract'
 import vwanExample from '../public/docs/samples/hub-routing-preferences.json'
 import hubSpokeExample from '../public/docs/samples/azure-net/hub-spoke-firewall-udr.json'
@@ -16,6 +17,7 @@ const reply = (data: Record<string, unknown>) => ({
   content: [{ type: 'text' as const, text: JSON.stringify(data) }], structuredContent: data,
 })
 const annotations = { readOnlyHint: true, destructiveHint: false, openWorldHint: false }
+const evidenceSections = ['document', 'simulation', 'bgpNeighbors', 'assessments', 'packet', 'vpnPacket', 'vpnTransition', 'application', 'limitations', 'routingLimitations'] as const
 
 server.registerTool('get_capabilities', {
   description: 'Discover supported modes, contract/engine versions, limits and privacy boundaries. No network or Azure access.',
@@ -230,26 +232,43 @@ server.registerTool('get_job', {
       contractVersion: result.contractVersion, engineVersion: result.engineVersion, revision: result.revision,
       resultStatus: result.status, errors: result.errors, limitations: result.limitations.slice(0, 20),
       assessments: result.assessments.map(({ id, outcome, reasons }) => ({ id, outcome, reasons })),
-      sections: ['document', 'simulation', 'bgpNeighbors', 'assessments', 'packet', 'vpnPacket', 'vpnTransition', 'application'],
+      sections: evidenceSections.filter((section) => result[section] !== undefined),
     } : {}),
   })
 })
 
 server.registerTool('get_evidence', {
-  description: 'Retrieve bounded JSON-text chunks of a completed job section. Concatenate all chunks in offset order before parsing; a partial chunk is not complete evidence.',
-  inputSchema: { handle: z.string().uuid(), section: z.enum(['document', 'simulation', 'bgpNeighbors', 'assessments', 'packet', 'vpnPacket', 'vpnTransition', 'application']), offset: z.number().int().min(0).default(0), limit: z.number().int().min(1).max(16000).default(8000) }, annotations,
+  description: 'Retrieve bounded JSON-text chunks of a completed job section, including full limitations and routingLimitations. Concatenate all chunks in offset order before parsing; a partial chunk is not complete evidence. Absent optional sections return available:false and JSON null.',
+  inputSchema: { handle: z.string().uuid(), section: z.enum(evidenceSections), offset: z.number().int().min(0).default(0), limit: z.number().int().min(1).max(16000).default(8000) }, annotations,
 }, async ({ handle, section, offset, limit }) => {
   const { result } = jobs.get(handle)
   if (!result) throw new Error('Job is still running.')
   const text = JSON.stringify(result[section] ?? null)
   if (offset > text.length) throw new Error('Offset outside evidence.')
-  return reply({ section, offset, nextOffset: Math.min(offset + limit, text.length), totalCharacters: text.length, complete: offset + limit >= text.length, jsonText: text.slice(offset, offset + limit) })
+  return reply({ section, available: result[section] !== undefined, offset, nextOffset: Math.min(offset + limit, text.length), totalCharacters: text.length, complete: offset + limit >= text.length, jsonText: text.slice(offset, offset + limit) })
+})
+
+server.registerTool('query_evidence', {
+  description: 'Filter retained evidence by exact assessment ID or original owned subnet/hub table, optionally an exact canonical IPv4 prefix. Preserves selected, non-selected and suppressed routes. No BGP peer queries, JSON paths or recomputation. Concatenate bounded jsonText chunks before parsing. complete means retrieval completion; scopeComplete describes modeled coverage, never live delivery.',
+  inputSchema: {
+    handle: z.string().uuid(), query: evidenceQuerySchema,
+    offset: z.number().int().min(0).default(0), limit: z.number().int().min(1).max(16000).default(8000),
+  }, annotations,
+}, async ({ handle, query, offset, limit }) => {
+  const { result } = jobs.get(handle)
+  if (!result) throw new Error('Job is still running.')
+  return reply(queryEvidence(result, query, offset, limit))
 })
 
 server.registerTool('cancel_job', {
-  description: 'Cancel one session-owned job. It returns not-assessed results, never a partial passing grade.',
+  description: 'Cancel one session-owned job. It returns not-assessed results, never a partial passing grade. Results remain retained; use release_job to reclaim their slot.',
   inputSchema: { handle: z.string().uuid() }, annotations,
 }, async ({ handle }) => { jobs.cancel(handle); return reply({ handle, cancellationRequested: true }) })
+
+server.registerTool('release_job', {
+  description: 'Release one simulation job and its evidence after retrieval. Cancels unfinished work and waits for worker termination before reclaiming capacity. Unknown, released or expired handles are errors. Existing independent render jobs/artifacts are unchanged. No filesystem changes.',
+  inputSchema: { handle: z.string().uuid() }, annotations,
+}, async ({ handle }) => { await jobs.release(handle); return reply({ handle, released: true }) })
 
 server.registerTool('start_render', {
   description: 'Render one existing evaluated flow as a bounded GIF/SVG/PNG using its actual forward/return evidence. Local worker; no arbitrary HTML, URLs, paths or UI mutation.',

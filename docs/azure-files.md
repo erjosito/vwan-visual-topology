@@ -15,6 +15,18 @@ connections, not to an ER connection or circuit. They filter eligible
 Azure-origin route learning through the MSEE, not packets or customer routes.
 Reverse routing uses the other receiving gateway's settings independently.
 
+In Full Hybrid, directly attached VWAN VNets and standalone ER VNets on the
+same private-peering circuit can learn each other's routes without Global Reach
+(`globalReachEnabled: false` or omitted), when their respective receiving
+controls allow it. Global Reach remains separate for customer site/circuit
+transit; enabling a receiver does not enable transit.
+The [December 2 live qualification](https://github.com/erjosito/vwan-visual-topology/issues/527#issuecomment-7347087083)
+confirmed both directions and independent receiver disable/restore on one shared
+circuit. Disabling either receiver removed only its imported routes, but broke
+round-trip pings initiated from either end; an initial one-way trace can still
+be delivered. This evidence does not qualify inter-hub transit, cross-WAN
+federation, genuine on-premises workload preservation or provider redundancy.
+
 Newly authored gateways/hubs set their relevant controls to `false`. Existing
 JSON with omitted fields retains historical enabled behavior; it is not silently
 migrated to Azure's new-resource defaults. Azure capture imports preserve actual
@@ -30,6 +42,8 @@ retains those directly attached VNet routes with a caveat; `legacy` applies the
 filter. `unknown` with filtering disabled produces not-assessed evidence, not a
 claim that route absence establishes isolation. Capture does not infer a software
 upgrade from an existing route-map assignment.
+The shared-circuit qualification observed filtering with the standalone control
+disabled, but did not reproduce or disprove the documented upgraded-source bypass.
 
 The controls do not override Azure's separate transitive-origin restrictions.
 The older blog and current Learn differ in their description of some transit

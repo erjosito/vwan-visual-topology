@@ -9,6 +9,69 @@ import { basicGatewayFix } from './basic-gateway-fix'
 import { lookupSubnetEffectiveRoute, simulateAzNet, traceAzNetPair } from './engine'
 import { runAzNetStaticDiagnostics } from './diagnostics'
 
+it.each([false, undefined])('learns same-circuit VWAN and standalone routes with independent receivers and Global Reach=%s', (globalReach) => {
+  const topology = erRouteLearningTopology()
+  if (globalReach === undefined) delete topology.erLocations[0].globalReachEnabled
+  else topology.erLocations[0].globalReachEnabled = globalReach
+  const gateway = topology.vnets[0].gateways[0]
+  const hub = topology.vwanHubs[0]
+  Object.assign(gateway, { allowRemoteVnetTraffic: true, allowVirtualWanTraffic: true })
+  Object.assign(topology.vnets[1].gateways[0], { allowRemoteVnetTraffic: true, allowVirtualWanTraffic: false })
+  hub.allowNonVirtualWanTraffic = true
+  const check = (standaloneReceives: boolean, hubReceives: boolean) => {
+    const result = simulateAzNet(topology)
+    expect(result.controlPlaneComplete).toBe(true)
+    expect(result.gatewayRibs['a-gw'].some((route) => route.preferred && route.prefix === '10.3.0.0/16')).toBe(standaloneReceives)
+    expect(result.gatewayRibs['b-gw'].some((route) => route.prefix === '10.3.0.0/16')).toBe(false)
+    for (const prefix of ['10.1.0.0/16', '10.2.0.0/16']) {
+      expect(result.vwanHubRibs.hub.some((route) => route.preferred && route.prefix === prefix)).toBe(hubReceives)
+    }
+    expect(lookupSubnetEffectiveRoute(result.subnetTables['a-subnet'], '10.3.1.4')?.source === 'VirtualNetworkGateway').toBe(standaloneReceives)
+    expect(lookupSubnetEffectiveRoute(result.subnetTables['wan-subnet'], '10.1.1.4')?.source === 'VirtualNetworkGateway').toBe(hubReceives)
+    expect(result.erLocationRibs.msee).toEqual(expect.arrayContaining([
+      expect.objectContaining({ prefix: '10.1.0.0/16', preferred: true, erOrigin: { kind: 'standalone-vnet' } }),
+      expect.objectContaining({ prefix: '10.2.0.0/16', preferred: true, erOrigin: { kind: 'standalone-vnet' } }),
+      expect.objectContaining({ prefix: '10.3.0.0/16', preferred: true, erOrigin: { kind: 'vwan-vnet', hubId: 'hub' } }),
+    ]))
+    for (const [source, destination, sourceIp, destinationIp] of [
+      ['a', 'wan', '10.1.1.4', '10.3.1.4'], ['wan', 'a', '10.3.1.4', '10.1.1.4'],
+    ]) {
+      const pair = traceAzNetPair(topology, result, { kind: 'subnet', vnetId: source, subnetId: `${source}-subnet` },
+        sourceIp, { kind: 'subnet', vnetId: destination, subnetId: `${destination}-subnet` }, destinationIp)
+      const outbound = source === 'a' ? standaloneReceives : hubReceives
+      const inbound = source === 'a' ? hubReceives : standaloneReceives
+      expect(pair.forward.status).toBe(outbound ? 'delivered' : 'dropped-blackhole')
+      expect(pair.reverse.status).toBe(inbound ? 'delivered' : 'dropped-blackhole')
+    }
+    const standalone = traceAzNetPair(topology, result, { kind: 'subnet', vnetId: 'a', subnetId: 'a-subnet' },
+      '10.1.1.4', { kind: 'subnet', vnetId: 'b', subnetId: 'b-subnet' }, '10.2.1.4')
+    expect([standalone.forward.status, standalone.reverse.status]).toEqual(['delivered', 'delivered'])
+    expect(result.gatewayRibs['a-gw']).toContainEqual(expect.objectContaining({ prefix: '10.90.0.0/16', preferred: true }))
+    expect(result.vwanHubRibs.hub).toContainEqual(expect.objectContaining({ prefix: '10.90.0.0/16', preferred: true }))
+  }
+  check(true, true)
+  gateway.allowVirtualWanTraffic = false
+  check(false, true)
+  gateway.allowVirtualWanTraffic = true
+  check(true, true)
+  hub.allowNonVirtualWanTraffic = false
+  check(true, false)
+  hub.allowNonVirtualWanTraffic = true
+  check(true, true)
+})
+
+it.each([false, undefined, true])('keeps customer site transit dependent on Global Reach=%s', (globalReach) => {
+  const topology = erRouteLearningTopology()
+  if (globalReach === undefined) delete topology.erLocations[0].globalReachEnabled
+  else topology.erLocations[0].globalReachEnabled = globalReach
+  topology.sites.push({ id: 'other-site', name: 'Other customer', asn: 65002, prefixes: ['10.91.0.0/16'] })
+  topology.erLinks.push({ id: 'other-site-er', name: 'Other customer circuit', locationId: 'msee',
+    targetKind: 'site', targetId: 'other-site', enabled: true })
+  const result = simulateAzNet(topology)
+  expect(result.siteRibs.site.some((route) => route.prefix === '10.91.0.0/16' && route.preferred)).toBe(globalReach === true)
+  expect(result.siteRibs['other-site'].some((route) => route.prefix === '10.90.0.0/16' && route.preferred)).toBe(globalReach === true)
+})
+
 it.each([
   [false, false], [true, false], [false, true], [true, true],
 ])('independently filters remote VNet=%s and VWAN=%s routes on the receiving ER gateway', (remote, wan) => {
@@ -152,6 +215,7 @@ it.each(['ExpressRoute', 'ASPath'] as const)('does not apply the non-VWAN contro
 
 it('does not relabel an inter-hub transit export as a directly attached VWAN VNet', () => {
   const topology = erRouteLearningTopology()
+  topology.erLocations[0].globalReachEnabled = true
   topology.vwanHubs.push({ id: 'remote', name: 'Remote hub', region: 'West Europe', preference: 'ExpressRoute',
     routingIntent: { private: false, internet: false }, erVnetRouteTagging: 'legacy' })
   topology.vnets.push({ id: 'remote-vnet', name: 'Remote VNet', role: 'standalone', region: 'West Europe',
@@ -163,6 +227,8 @@ it('does not relabel an inter-hub transit export as a directly attached VWAN VNe
   expect(result.erRouteLearningDecisions).toContainEqual(expect.objectContaining({
     owner: { kind: 'gateway', id: 'a-gw' }, prefix: '10.4.0.0/16', complete: false,
   }))
+  topology.erLocations[0].globalReachEnabled = false
+  expect(simulateAzNet(topology).gatewayRibs['a-gw'].some((route) => route.prefix === '10.4.0.0/16')).toBe(false)
 })
 
 it('imports actual ER controls from ARM and CLI shapes and keeps omissions unknown', () => {
