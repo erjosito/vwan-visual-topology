@@ -6,8 +6,10 @@ eligible remote standalone-VNet and directly attached VWAN-VNet advertisements.
 Full Hybrid hub `allowNonVirtualWanTraffic` filters standalone-VNet
 advertisements, not customer/on-prem routes or VWAN-to-VWAN traffic. Origin
 classes are carried through MSEE reflection; ARS and inter-hub reexports remain
-transit, not direct VNet routes. Existing circuit eligibility and HRP remain
-unchanged. New authoring disables controls; absent legacy flags preserve enabled
+transit, not direct VNet routes. Same-circuit directly attached VWAN-VNet and
+standalone-VNet learning does not require Global Reach, including when its flag
+is false or omitted. Customer site/circuit transit eligibility and HRP remain
+unchanged. New authoring disables controls; absent legacy receiver flags preserve enabled
 behavior. Missing captures and the unknown source route-map upgrade caveat do
 not certify filtering. See [field mapping, examples and export boundaries](docs/azure-files.md#expressroute-azure-origin-route-learning).
 

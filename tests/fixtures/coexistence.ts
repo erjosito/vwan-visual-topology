@@ -35,7 +35,7 @@ export function erRouteLearningTopology() {
   }))
   topology.vwanHubs = [{ id: 'hub', name: 'VWAN hub', region: 'West Europe', preference: 'ExpressRoute',
     routingIntent: { private: false, internet: false }, erVnetRouteTagging: 'legacy' }]
-  topology.erLocations = [{ id: 'msee', name: 'London', peeringLocation: 'London', sku: 'Standard', globalReachEnabled: true }]
+  topology.erLocations = [{ id: 'msee', name: 'London', peeringLocation: 'London', sku: 'Standard', globalReachEnabled: false }]
   topology.sites = [{ id: 'site', name: 'Customer branch', asn: 65001, prefixes: ['10.90.0.0/16'] }]
   topology.erLinks = [
     ...['a', 'b'].map((id) => ({ id: `${id}-er`, name: `Circuit to ${id}`, locationId: 'msee', targetKind: 'vnet-gateway' as const, targetId: `${id}-gw`, enabled: true })),
