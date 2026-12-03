@@ -47,6 +47,12 @@ compatible. Selection ordering, explanations, provenance and limitations retain
 their existing meaning; this extraction adds no network capability, document
 migration, public contract change or UI control.
 
+The [bounded private DNS evaluator](docs/private-dns.md) is a separate internal
+versioned contract for explicit private-zone/link facts and fresh A/CNAME
+lookups against original native network identities. It is not yet a public
+platform operation, advertised provider or saved-document extension; the
+existing Traffic Manager DNS placeholder is unchanged.
+
 Native H&S and Full Hybrid also accept [applied connected VNet groups](docs/azure-files.md#applied-connected-vnet-groups).
 MCP `get_schema` exposes their original-ID membership shape and explicit limits.
 Validation, worker execution, exact-route/flow assessments and canonical flow
