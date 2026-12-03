@@ -1,5 +1,12 @@
 # Routing logic, route selection, and application critique
 
+**Reading this document:** this file preserves revision-specific reviews and
+later calibration notes, not a consolidated current feature inventory.
+For current provider support, workflows, capture/export limits and focused
+evidence, start with the [capability/documentation map](docs/capability-documentation-map.md).
+Historical findings below retain their original scope; they are not automatically
+open defects in today's engine.
+
 **ExpressRoute receiving controls:** standalone gateway
 `allowRemoteVnetTraffic` and `allowVirtualWanTraffic` independently filter
 eligible remote standalone-VNet and directly attached VWAN-VNet advertisements.
