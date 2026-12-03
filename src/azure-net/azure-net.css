@@ -636,6 +636,15 @@
   color: var(--text-muted);
 }
 
+.aznet-hover-route-disabled {
+  color: var(--text-muted);
+}
+
+.aznet-hover-route-disabled code,
+.aznet-hover-route-disabled .aznet-hover-route-row > span {
+  text-decoration: line-through;
+}
+
 .aznet-hover-popover-footer {
   display: flex;
   justify-content: flex-end;

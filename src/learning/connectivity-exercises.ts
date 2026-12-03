@@ -90,8 +90,8 @@ export const connectivityExercises: Exercise[] = [
     id: 'udr-before-nat', version: 1, title: { en: 'Repair a route before changing NAT', ja: 'NAT を変える前にルートを修復' },
     objective: { en: 'The original NAT Gateway/public allocation is present, but a selected default UDR drops the same server flow. Restore supported explicit egress without changing bound IDs or addresses. NAT must not override a route.', ja: '元の NAT Gateway とパブリック割り当ては存在しますが、選択された既定 UDR がサーバーのフローを破棄します。固定された ID とアドレスを変えずに明示的な送信を復元してください。NAT はルートを上書きできません。' },
     requirements: [egressGoal], concepts: ['selection', 'coverage'], prerequisites: ['private-explicit-egress'],
-    hints: [{ en: 'Inspect the application subnet route table before changing the public address.', ja: 'パブリック アドレスを変える前に、アプリ サブネットのルート テーブルを確認してください。' },
-      { en: 'Remove/disable the drop or explicitly select a supported Internet route; the source-subnet NAT method applies only after route selection.', ja: '破棄ルートを削除または無効化するか、サポートされる Internet ルートを選択します。送信元サブネットの NAT はルート選択後にのみ適用されます。' }],
+    hints: [{ en: 'In VNet Application network, inspect Selected default route, the route table attached to subnet Application, before changing the public address.', ja: 'パブリック アドレスを変える前に、VNet Application network の Application サブネットに関連付いた Selected default route ルート テーブルを確認してください。' },
+      { en: 'Delete the Drop Internet UDR (0.0.0.0/0 → None), clear its simulator-only On checkbox, or explicitly select a supported Internet route. The source-subnet NAT method applies only after route selection.', ja: 'Drop Internet UDR (0.0.0.0/0 → None) を削除するか、シミュレーター専用 On チェックを外すか、サポートされる Internet ルートを明示的に選択します。送信元サブネットの NAT はルート選択後にのみ適用されます。' }],
     starter: routedNat,
   },
   {
@@ -115,7 +115,7 @@ export const connectivityExercises: Exercise[] = [
     objective: { en: 'The NVA maps the declared public client to the original server, but the backend return does not traverse that translation owner. Restore a supported symmetric configuration while preserving bound IDs/addresses. Guest rules and live state remain unverified.', ja: 'NVA は宣言されたパブリック クライアントを元のサーバーに変換しますが、バックエンドの戻り経路は変換の所有者を通りません。固定された ID とアドレスを維持して、サポートされる対称構成を復元してください。ゲストのルールと実際の状態は未検証のままです。' },
     requirements: [ingressGoal()], concepts: ['selection', 'inspection', 'coverage'], prerequisites: ['public-ingress-nsg'],
     hints: [{ en: 'Inspect the backend reply route independently from the configured forward DNAT tuple.', ja: '構成済みの往路 DNAT タプルとは別に、バックエンドの応答ルートを確認してください。' },
-      { en: 'A supported UDR from app through original router 10.1.2.4 can restore a source-preserving return; an explicit interface-SNAT design also requires compatible backend NSGs.', ja: 'app から元のルーター 10.1.2.4 へのサポートされる UDR で送信元を保持した戻り経路を復元できます。インターフェイス SNAT を明示する設計では、対応するバックエンド NSG も必要です。' }],
+      { en: 'One solution is to create a route table, associate it with subnet Application in VNet Application network, and add an enabled UDR covering client 8.8.8.8 with next hop VirtualAppliance 10.1.2.4 (Original NVA). An alternative explicit interface-SNAT design also requires compatible backend NSGs.', ja: '解の一つは、VNet Application network の Application サブネットにルート テーブルを作成して関連付け、クライアント 8.8.8.8 に一致する有効な UDR を VirtualAppliance 次ホップ 10.1.2.4 (Original NVA) へ追加する方法です。別の明示的インターフェイス SNAT 設計では、対応するバックエンド NSG も必要です。' }],
     starter: asymmetric,
   },
   {

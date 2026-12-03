@@ -78,6 +78,32 @@ function checkHarness(check: CourseCheck, document: PlatformDocument, count = 1)
 }
 
 describe('evidence-gated course runner', () => {
+  it('requires C02 private-summary in Application’s table, not a matching route in Partner’s table', async () => {
+    const h = harness({ completions: beforeTask(curriculumV2Bundle, 'v2-firewall.summary') }, curriculumV2Bundle)
+    h.load(h.bundle.scenarios.findIndex((scenario) => scenario.id === 'v2-firewall'))
+    await h.runner.assess()
+    expect(h.state()).toMatchObject({ feedback: 'requirements', unmet: [], canContinue: false })
+    expect(h.completed).not.toHaveBeenCalled()
+    h.edit((document) => {
+      if (document.mode === 'vwan') throw new Error('Mixed topology required')
+      const partner = document.topology.udrTables.find((table) => table.id === 'partner-policy')!
+      const app = document.topology.udrTables.find((table) => table.id === 'app-policy')!
+      partner.routes.push({ ...structuredClone(app.routes.find((route) => route.id === 'private-summary')!), enabled: true })
+    })
+    await h.runner.assess()
+    expect(h.state()).toMatchObject({ feedback: 'requirements', unmet: [], canContinue: false })
+    expect(h.evaluate).not.toHaveBeenCalled()
+    expect(h.runner.advance()).toBe(false)
+    expect(h.completed).not.toHaveBeenCalled()
+    h.edit((document) => {
+      if (document.mode === 'vwan') throw new Error('Mixed topology required')
+      document.topology.udrTables.find((table) => table.id === 'app-policy')!
+        .routes.find((route) => route.id === 'private-summary')!.enabled = true
+    })
+    await h.pass()
+    expect(h.completed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ taskId: 'v2-firewall.summary' }))
+  })
+
   it.each([
     ['v2-peering.address', 'choice-a'], ['v2-peering.predict', 'choice-b'], ['v2-peering.checkpoint', 'choice-a'],
     ['v2-firewall.role', 'choice-b'], ['v2-firewall.predict-prefix', 'choice-a'], ['v2-firewall.checkpoint', 'choice-b'],

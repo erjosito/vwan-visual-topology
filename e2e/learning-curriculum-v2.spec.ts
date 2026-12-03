@@ -148,6 +148,62 @@ async function inspectPacket(page: Page, task: CourseTask, check: Extract<Course
   await page.getByTestId('network-detail-dialog').getByRole('button', { name: translate(language, 'Close VNet detail'), exact: true }).click()
 }
 
+for (const language of ['en', 'ja'] as const) {
+  test(`${language}: C02 distinguishes a prepared disabled UDR from an enabled route`, async ({ page }) => {
+    test.setTimeout(180_000)
+    await loadLanguage(language)
+    await page.addInitScript((language) => {
+      localStorage.setItem('vwan-visual-topology:language:v1', language)
+    }, language)
+    await page.goto('/?mode=full')
+    await openLearning(page)
+    await loadLearningNetwork(page, language)
+    await completeLearningTasks(page, 5, language)
+    await expect.poll(() => page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).scenarioId, practiceWorkspaceKey))
+      .toBe('v2-firewall')
+    await completeLearningTasks(page, 2, language)
+    const sidebar = learningSidebar(page)
+    const task = curriculumV2Bundle.lessons.find((lesson) => lesson.id === 'v2-firewall')!
+      .tasks.find((task) => task.id === 'v2-firewall.summary')!
+    await expect(sidebar.getByTestId('learning-task')).toHaveAttribute('data-task-id', task.id)
+    await expect(sidebar.getByTestId('learning-task-instruction')).toHaveText(task.instruction[language])
+    const badge = page.getByTestId('aznet-subnet-rt-badge-app-work')
+    await badge.hover({ force: true })
+    const hover = page.getByTestId('aznet-rt-hover-card')
+    await expect(hover.getByTestId('aznet-hover-route-private-summary')).toContainText(translate(language, 'Disabled'))
+    await expect(hover.getByTestId('aznet-hover-route-private-summary').locator('code')).toHaveCSS('text-decoration-line', 'line-through')
+    await expect(hover.getByTestId('aznet-hover-route-partner-inspection')).toContainText(translate(language, 'Disabled'))
+    await page.mouse.move(0, 0)
+    await show(page, task, language, (cue) => cue.action === 'route-table.configure')
+    const row = learningAnchor(page, 'udr-route', 'app', 'app-work', 'app-policy', 'private-summary')
+    await expect(row.getByRole('checkbox')).not.toBeChecked()
+    await expect(row.getByRole('textbox').first()).toHaveCSS('text-decoration-line', 'line-through')
+    const toggleHelp = translate(language, 'Simulator-only: include or exclude this route when testing. Azure UDRs have no enabled/disabled setting. New routes are enabled by default.')
+    await expect(row.getByRole('checkbox')).toHaveAttribute('title', toggleHelp)
+    const ip = row.getByRole('textbox', { name: translate(language, 'Route next-hop IP {0}', 'private-summary'), exact: true })
+    await ip.fill('10.20.1.5')
+    await ip.press('Tab')
+    await expect(sidebar.getByTestId('learning-feedback')).toContainText(runnerLabels.configuration[language])
+    await expect(sidebar.getByTestId('learning-feedback')).not.toContainText(runnerLabels.requirements[language])
+    await row.getByRole('checkbox').check()
+    await expect(row.getByRole('textbox').first()).toHaveCSS('text-decoration-line', 'none')
+    await expect(sidebar.getByTestId('learning-feedback')).toContainText(runnerLabels.configuration[language])
+    await expect(sidebar.getByTestId('learning-debrief')).toHaveCount(0)
+    await ip.fill('10.20.1.4')
+    await ip.press('Tab')
+    await expect(sidebar.getByTestId('learning-debrief')).toBeVisible()
+    const table = page.getByTestId('aznet-rt-card-app-policy')
+    await table.getByRole('button', { name: '+ Add UDR Row', exact: true }).click()
+    await expect(table.locator('tbody tr').last().getByRole('checkbox')).toBeChecked()
+    await page.reload()
+    await expect(page.getByTestId('aznet-diagram-svg')).toBeVisible()
+    await badge.hover({ force: true })
+    await expect(hover.getByTestId('aznet-hover-route-private-summary')).toContainText(translate(language, 'Enabled'))
+    await expect(hover.getByTestId('aznet-hover-route-private-summary').locator('code')).toHaveCSS('text-decoration-line', 'none')
+    await expect(hover.getByTestId('aznet-hover-route-partner-inspection')).toContainText(translate(language, 'Disabled'))
+  })
+}
+
 for (const language of ['en', 'ja'] as const) for (const firstChapterOnly of [true, false]) {
   test(`${language}: ${firstChapterOnly ? 'peering chain demonstrates non-transitivity' : 'all twelve revised chapters qualify'} through native actions and fresh evidence`, async ({ page }) => {
     test.setTimeout(900_000)

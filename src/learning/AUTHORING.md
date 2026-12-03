@@ -51,6 +51,21 @@ per-lesson grading callbacks. Selected transport checks can bind an original
 destination address; it must belong to the declared prefix and its native
 lookup must select the expected original gateway.
 
+Route-edit instructions name the VNet, subnet, attached route table and existing
+route row, as well as the destination and next hop. Distinguish enabling a
+prepared row from creating a new route. Configuration failures without unmet
+engine requirement IDs show configuration guidance, not an empty list of
+networking conditions. Route-table hover summaries include each row's name
+and enabled/disabled state: a visible prepared row is not evidence that it is enabled.
+The route editor's On tooltip identifies the switch as simulator-only, not an
+Azure UDR property. New UDR rows are enabled by default; prepared disabled rows
+are an explicit exercise setup. Disabled route text is muted and struck through
+in both the editor and hover summary, without disabling the editing controls.
+Use visible resource names, not just internal IDs. Propagation tasks distinguish
+subnet BGP settings from hub connection association/propagation and identify
+the owning VNet or hub. Open-ended incident tasks still name the relevant
+resource scopes without prescribing the faulty row or eliminating valid repairs.
+
 The milestone ladder alternates mixed and full colors: White/yellow, Yellow,
 Yellow/orange, Orange, Orange/green, Green, Green/blue, Blue, Blue/brown,
 Brown, Brown/black and Black. Mixed milestones celebrate inline; full colors

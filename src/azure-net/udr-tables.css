@@ -5,6 +5,10 @@
 .udr-library-entry[aria-current="true"] { border-color: var(--accent); }
 .udr-table-editor input[type="text"], .udr-table-editor select { max-width: 100%; width: 145px; }
 .udr-table-editor p { overflow-wrap: anywhere; }
+.udr-table-editor .udr-route-disabled input[type="text"], .udr-table-editor .udr-route-disabled select {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
 @media (max-width: 700px) {
   .udr-manager-layout { grid-template-columns: minmax(0, 1fr); }
 }
