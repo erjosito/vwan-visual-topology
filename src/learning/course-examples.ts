@@ -166,7 +166,7 @@ export const exampleCourse: CourseBundle = {
   ],
   guidance: [
     { id: 'routes-a', action: 'routes.open', params: { vnetId: 'a', subnetId: 'work-a', prefix: '10.2.0.0/16' },
-      instruction: { en: 'Open effective routes for Workload A / work-a and inspect this prefix, including its absence.', ja: 'Workload A / work-a の有効なルートを開き、このプレフィックスの有無を調べます。' } },
+      instruction: { en: 'Open effective routes for the Workload subnet in VNet Workload A and inspect this prefix, including its absence.', ja: 'VNet Workload A の Workload サブネットの有効なルートを開き、このプレフィックスの有無を調べます。' } },
     { id: 'peer-command', action: 'peering.command', params: { vnetAId: 'a', vnetBId: 'b' },
       instruction: { en: 'Locate Workload A, open Peer with VNet, and highlight Workload B. You execute the command.', ja: 'Workload A の「Peer with VNet」を開き、Workload B を強調表示します。コマンドは自分で実行します。' } },
     { id: 'repair-drop', action: 'route-table.configure',

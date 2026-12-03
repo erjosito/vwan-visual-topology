@@ -36,7 +36,7 @@ export const wanLessons: CourseBundle['lessons'] = [
       {
         id: 'wan.inspect-return', assessmentVersion: 1, awardId: 'wan.inspect-return', points: 10,
         title: { en: 'Inspect the other workload return scope', ja: '相手のワークロードの復路を調べる' },
-        instruction: { en: 'Inspect 10.1.0.0/16 in Workload B / work-b. Do not reuse the source table as evidence for a different subnet.', ja: 'Workload B / work-b で 10.1.0.0/16 を調べます。別のサブネットの根拠として送信元のテーブルを使わないでください。' },
+        instruction: { en: 'Inspect 10.1.0.0/16 in effective routes for the Workload subnet in VNet Workload B. Do not reuse the source table as evidence for a different subnet.', ja: 'VNet Workload B の Workload サブネットの有効なルートで 10.1.0.0/16 を調べます。別のサブネットの根拠として送信元のテーブルを使わないでください。' },
         checkId: 'inspect-workload-return', guidanceIds: ['workload-return-routes'], hints: [],
       },
       {
@@ -80,7 +80,7 @@ export const wanLessons: CourseBundle['lessons'] = [
       {
         id: 'capstone.inspect-branch', assessmentVersion: 1, awardId: 'capstone.inspect-branch', points: 10,
         title: { en: 'Localize the branch’s forward blocker', ja: '拠点への往路の遮断箇所を特定する' },
-        instruction: { en: 'Inspect 172.16.0.0/24 in A / work-a. Keep the independent workload-return problem separate.', ja: 'A / work-a で 172.16.0.0/24 を調べます。独立したワークロードの復路の問題とは分けて考えてください。' },
+        instruction: { en: 'Inspect 172.16.0.0/24 in effective routes for the Workload subnet in VNet Workload A. Keep the independent workload-return problem separate.', ja: 'VNet Workload A の Workload サブネットの有効なルートで 172.16.0.0/24 を調べます。独立したワークロードの復路の問題とは分けて考えてください。' },
         checkId: 'inspect-branch', guidanceIds: ['branch-routes'], hints: [],
       },
       {
@@ -93,7 +93,7 @@ export const wanLessons: CourseBundle['lessons'] = [
       {
         id: 'capstone.inspect-return', assessmentVersion: 1, awardId: 'capstone.inspect-return', points: 10,
         title: { en: 'Find the remaining reverse-path fault', ja: '残った復路の障害を探す' },
-        instruction: { en: 'Inspect B / work-b for 10.1.0.0/16. The forward path to B can be valid while this return decision still discards replies.', ja: 'B / work-b で 10.1.0.0/16 を調べます。B への往路が有効でも、この復路の判断では応答が破棄されます。' },
+        instruction: { en: 'Inspect effective routes for the Workload subnet in VNet Workload B for 10.1.0.0/16. The forward path to B can be valid while this return decision still discards replies.', ja: 'VNet Workload B の Workload サブネットの有効なルートで 10.1.0.0/16 を調べます。B への往路が有効でも、この復路の判断では応答が破棄されます。' },
         checkId: 'inspect-workload-return', guidanceIds: ['workload-return-routes'], hints: [],
       },
       {
@@ -222,7 +222,7 @@ export const wanGuidance: CourseBundle['guidance'] = [
   { id: 'hybrid-default-routes', action: 'hub-routes.open', params: { hubId: 'wan', tableId: 'defaultRouteTable', prefix: '10.1.0.0/16' },
     instruction: { en: 'Open this WAN hub’s Default table and highlight A’s advertised 10.1.0.0/16 prefix.', ja: 'この WAN ハブの Default テーブルを開き、A が広告した 10.1.0.0/16 を強調表示します。' } },
   { id: 'workload-return-routes', action: 'routes.open', params: { vnetId: 'b', subnetId: 'work-b', prefix: '10.1.0.0/16' },
-    instruction: { en: 'Open Workload B / work-b and highlight the return prefix to A.', ja: 'Workload B / work-b を開き、A への復路のプレフィックスを強調表示します。' } },
+    instruction: { en: 'Open effective routes for the Workload subnet in VNet Workload B and highlight the return prefix to A.', ja: 'VNet Workload B の Workload サブネットの有効なルートを開き、A への復路のプレフィックスを強調表示します。' } },
   { id: 'hybrid-branch-repair', action: 'route-table.configure', params: { vnetId: 'a', subnetId: 'work-a', routeTableId: 'branch-policy', routeId: 'drop-branch' },
     instruction: { en: 'Reveal A’s exact branch quarantine, not the gateway or B’s table.', ja: 'ゲートウェイや B のテーブルではなく、A の拠点の隔離を表示します。' } },
   { id: 'hybrid-return-repair', action: 'route-table.configure', params: { vnetId: 'b', subnetId: 'work-b', routeTableId: 'return-policy', routeId: 'drop-return' },

@@ -43,7 +43,8 @@ C03 starts with single-hub transit, then requires native creation of a second
 same-WAN regional hub and two regional VNet connections, followed by local and
 inter-hub spoke-route observations before the comparison question. The new hub
 is matched by its authored name and WAN ownership, never a generated resource ID.
-C04 requires fresh Application/Workload observations for the same Partner address
+C04 requires fresh observations from the Workload subnet in VNet Application
+for the same Partner address
 before and after private intent: the selected prefix changes from `/16` to `/8`.
 The managed hub is the spoke-side next-hop resource in both states; private intent
 adds firewall steering inside it. A separate visible connection inspection reads

@@ -19,10 +19,10 @@ export function addScenarioFoundations(bundle: CourseBundle) {
     'VNet は、アドレス空間内のサブネットをまとめます。Application は 10.21.0.0/16 を使い、Workload と Operations サブネットを含みます。VNet Application の Workload サブネットで「有効なルート」を開き、10.21.0.0/16 の Source（生成元）と Next hop（ネクストホップ）を確認してください。')
   opening.guidanceIds = ['private-link.local-guide']
   bundle.guidance.push({ id: 'private-link.local-guide', action: 'routes.open', params: localScope,
-    instruction: l('Open Application / Workload’s local 10.21.0.0/16 route.', 'Application / Workload のローカルな 10.21.0.0/16 ルートを開く。') })
+    instruction: l('Open the local 10.21.0.0/16 route for the Workload subnet in VNet Application.', 'VNet Application の Workload サブネットのローカルな 10.21.0.0/16 ルートを開く。') })
   const scope = { vnetId: 'a', subnetId: 'a-work', prefix: '10.0.0.0/8' }
   bundle.guidance.push({ id: 'private-link.default-guide', action: 'routes.open', params: scope,
-    instruction: l('Open Application / Workload effective routes at the private 10.0.0.0/8 range.', 'Application / Workload の有効なルートで、プライベート範囲 10.0.0.0/8 を開く。') })
+    instruction: l('Open effective routes for the Workload subnet in VNet Application at the private 10.0.0.0/8 range.', 'VNet Application の Workload サブネットの有効なルートで、プライベート範囲 10.0.0.0/8 を開く。') })
   bundle.checks.push(
     { id: 'private-link.address-check', kind: 'quiz.answered', params: {
       question: l('Partner owns 10.22.0.0/16. Which service address belongs to that VNet?', 'Partner は 10.22.0.0/16 を所有します。この VNet に含まれるサービス アドレスはどれですか。'),
