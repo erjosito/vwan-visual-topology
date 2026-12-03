@@ -960,7 +960,7 @@ server runs locally, tool inputs and results may reach your selected AI provider
 local MCP does not make hosted Copilot offline. Follow your data policy.
 
 The simulation tools are `get_capabilities`, `get_schema`, `start_simulation`,
-`get_job`, `get_evidence`, `cancel_job`, `release_job`. They provide native examples,
+`get_job`, `get_evidence`, `query_evidence`, `cancel_job`, `release_job`. They provide native examples,
 bounded JSON evidence chunks (up to 16,000 characters), explicit job status
 and requirement assessments. Concatenate all requested chunks before parsing
 JSON. `get_job.sections` lists sections present in that result. Its `limitations`
@@ -970,6 +970,54 @@ coverage records. `get_evidence.available` distinguishes absent optional section
 (`false`, JSON `null`) from present empty arrays (`true`, JSON `[]`).
 Existing section names, offsets and chunk limits are unchanged. Transport
 buffering is bounded independently of job admission.
+
+### Targeted retained evidence
+
+Use `query_evidence` on a finished job to retrieve one existing assessment or
+an original owned route table without downloading the entire result section.
+It does not recompute routing, create an assessment or mutate retained evidence.
+Select exactly one of:
+
+```json
+[
+  {"kind":"assessment","assessmentId":"original-requirement-id"},
+  {"kind":"routes","table":{"kind":"subnet","vnetId":"original-vnet-id","subnetId":"original-subnet-id"},"prefix":"10.50.0.0/16"},
+  {"kind":"routes","table":{"kind":"hub","hubId":"original-hub-id","tableId":"defaultRouteTable"}}
+]
+```
+
+Pass the selector as `query` alongside the job `handle`. Standalone VWAN uses
+hub tables only; Hub-and-Spoke/Full Hybrid support owned subnet and hub tables.
+Hub table IDs are explicit, including custom tables; there is no fallback to
+Default or another owner's table. Optional `prefix` is an exact canonical IPv4
+CIDR match, not a destination lookup, containment test or longest-prefix match.
+Omit it to retrieve the whole selected table.
+
+The response echoes the selector, source revision/engine and result status.
+`jsonText` contains only the selected evidence and its coverage/limitations,
+plus job errors. Concatenate chunks using `offset` / `nextOffset` before parsing.
+Limits are 1-16,000 characters, default 8,000, so even one large assessment can
+be retrieved without truncation. **`complete` means retrieval completion;
+`scopeComplete` describes modeled coverage, not live delivery or a new grade.**
+An assessed violation is still a complete assessment.
+
+`available:false` means the requested assessment or simulation evidence is
+missing, with an explicit reason; it never certifies absence of a route.
+A valid owned table with no matching prefix is `available:true` with empty
+route collections, and can still have `scopeComplete:false`.
+Subnet queries preserve native table metadata, inactive routes and separate
+suppressed BGP/peering collections. Hub queries preserve native decisions and
+all their selected/alternative candidates, or mixed-provider BGP entries and
+their original `preferred` flags. No candidates are re-ranked.
+
+Azure route queries reuse the existing exact-table coverage rules and scoped
+limitations. Assessments retain their original outcome, reasons and coverage;
+when no scoped coverage exists, limitations are conservatively document-wide
+and labeled as such. VWAN table coverage and convergence remain explicit.
+Malformed/combined selectors, mismatched owners, unknown tables, invalid prefixes
+and out-of-range offsets are errors. Released/expired/unknown job handles are
+errors as before. BGP peer inspection and arbitrary JSON paths are not supported;
+`get_evidence` remains unchanged for full-section exports.
 
 ### Animated flow artifacts
 

@@ -3,6 +3,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
 import { PlatformJobs } from './jobs'
 import { RenderJobs } from './render-jobs'
+import { evidenceQuerySchema, queryEvidence } from './evidence'
 import { capabilities, engineVersion, platformLimits, platformModes, platformOperations, supportedContractVersions } from '../src/platform/contract'
 import vwanExample from '../public/docs/samples/hub-routing-preferences.json'
 import hubSpokeExample from '../public/docs/samples/azure-net/hub-spoke-firewall-udr.json'
@@ -245,6 +246,18 @@ server.registerTool('get_evidence', {
   const text = JSON.stringify(result[section] ?? null)
   if (offset > text.length) throw new Error('Offset outside evidence.')
   return reply({ section, available: result[section] !== undefined, offset, nextOffset: Math.min(offset + limit, text.length), totalCharacters: text.length, complete: offset + limit >= text.length, jsonText: text.slice(offset, offset + limit) })
+})
+
+server.registerTool('query_evidence', {
+  description: 'Filter retained evidence by exact assessment ID or original owned subnet/hub table, optionally an exact canonical IPv4 prefix. Preserves selected, non-selected and suppressed routes. No BGP peer queries, JSON paths or recomputation. Concatenate bounded jsonText chunks before parsing. complete means retrieval completion; scopeComplete describes modeled coverage, never live delivery.',
+  inputSchema: {
+    handle: z.string().uuid(), query: evidenceQuerySchema,
+    offset: z.number().int().min(0).default(0), limit: z.number().int().min(1).max(16000).default(8000),
+  }, annotations,
+}, async ({ handle, query, offset, limit }) => {
+  const { result } = jobs.get(handle)
+  if (!result) throw new Error('Job is still running.')
+  return reply(queryEvidence(result, query, offset, limit))
 })
 
 server.registerTool('cancel_job', {
