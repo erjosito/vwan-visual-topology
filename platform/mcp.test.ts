@@ -76,6 +76,80 @@ it('retains ER controls, filtered route evidence and the unknown-upgrade caveat 
 
 const serverPath = resolve(process.env.MCP_PACKAGE_DIR ?? 'platform-dist', 'mcp.cjs')
 
+it('queries exact assessment and owned route evidence through stdio with bounded, revision-bound pages', async () => {
+  const client = new Client({ name: 'targeted-evidence-test', version: '1' })
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [serverPath], stderr: 'pipe' }))
+  const call = async (name: string, args: Record<string, unknown> = {}) => {
+    const response = await client.callTool({ name, arguments: args })
+    const data = response.structuredContent
+    if (response.isError || !data || typeof data !== 'object' || Array.isArray(data)) throw new Error(JSON.stringify(response.content))
+    return data as Record<string, unknown>
+  }
+  const read = async (handle: unknown, query: Record<string, unknown>) => {
+    let text = ''
+    for (let offset = 0; offset < 100_000;) {
+      const chunk = await call('query_evidence', { handle, query, offset, limit: 97 })
+      if (typeof chunk.jsonText !== 'string' || typeof chunk.nextOffset !== 'number') throw new Error('Invalid query chunk.')
+      expect(chunk).toMatchObject({ query, offset })
+      expect(chunk.jsonText.length).toBeLessThanOrEqual(97)
+      expect(chunk.nextOffset).toBe(offset + chunk.jsonText.length)
+      text += chunk.jsonText
+      if (chunk.complete) return { ...chunk, data: JSON.parse(text) }
+      expect(chunk.nextOffset).toBeGreaterThan(offset)
+      offset = chunk.nextOffset
+    }
+    throw new Error('Targeted evidence exceeded the test bound.')
+  }
+  try {
+    for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
+      const request = { contractVersion: 1, operation: 'evaluate', document: {
+        mode, topology: mode === 'vwan' ? hubFirewallTopology() : erRouteLearningTopology(),
+      }, requirements: [
+        { id: 'wanted', kind: 'route', table: mode === 'vwan' ? 'hub-local' : 'a-subnet', prefix: '10.10.0.0/16', expectation: 'absent' },
+        { id: 'other', kind: 'route', table: 'missing', prefix: '10.99.0.0/16', expectation: 'absent' },
+      ] }
+      const expected = JSON.parse(JSON.stringify(executePlatform(request)))
+      const { handle } = await call('start_simulation', { request })
+      await expect.poll(async () => (await call('get_job', { handle })).status, { timeout: 5000 }).toBe('finished')
+      const assessmentQuery = { kind: 'assessment', assessmentId: 'wanted' }
+      const selected = await read(handle, assessmentQuery)
+      expect(selected).toMatchObject({
+        available: true, scopeComplete: true, revision: expected.revision,
+        engineVersion: expected.engineVersion, resultStatus: expected.status,
+        data: { assessment: expected.assessments[0] },
+      })
+      expect(selected.data).not.toHaveProperty('assessments')
+      const full = await call('get_evidence', { handle, section: 'assessments', limit: 16000 })
+      expect(full.complete).toBe(true)
+      expect(JSON.parse(String(full.jsonText))).toEqual(expected.assessments)
+      const table = mode === 'vwan' ? { kind: 'hub', hubId: 'hub-local', tableId: 'defaultRouteTable' }
+        : { kind: 'subnet', vnetId: 'a', subnetId: 'a-subnet' }
+      const routes = await read(handle, { kind: 'routes', table })
+      expect(routes).toMatchObject({ available: true, scopeComplete: true, revision: expected.revision })
+      if (mode === 'vwan') expect(routes.data.routes).toEqual(expected.simulation.hubTables['hub-local'].defaultRouteTable)
+      else {
+        expect(routes.data.table).toEqual(expected.simulation.subnetTables['a-subnet'])
+        const hub = await read(handle, { kind: 'routes', table: { kind: 'hub', hubId: 'hub', tableId: 'defaultRouteTable' } })
+        expect(hub.data.routes).toEqual(expected.simulation.vwanHubTables.hub.defaultRouteTable)
+      }
+      const empty = await read(handle, { kind: 'routes', table, prefix: '203.0.113.0/24' })
+      expect(empty).toMatchObject({ available: true, scopeComplete: true })
+      expect(mode === 'vwan' ? empty.data.routes : empty.data.table.routes).toEqual([])
+      expect(await read(handle, { kind: 'assessment', assessmentId: 'unknown' })).toMatchObject({ available: false, scopeComplete: false })
+      for (const query of [
+        { ...assessmentQuery, prefix: '10.0.0.0/8' }, { kind: 'routes', table, prefix: '10.0.0.1/8' },
+        { kind: 'routes', table, jsonPath: '$.routes' },
+      ]) expect((await client.callTool({ name: 'query_evidence', arguments: { handle, query } })).isError).toBe(true)
+      await expect(call('query_evidence', { handle, query: { kind: 'routes', table: { kind: 'hub', hubId: 'missing', tableId: 'defaultRouteTable' } } })).rejects.toThrow('owned hub table')
+      await call('release_job', { handle })
+      await expect(call('query_evidence', { handle, query: assessmentQuery })).rejects.toThrow('Unknown or expired')
+    }
+    await expect(call('query_evidence', {
+      handle: '11111111-1111-4111-8111-111111111111', query: { kind: 'assessment', assessmentId: 'wanted' },
+    })).rejects.toThrow('Unknown or expired')
+  } finally { await client.close() }
+}, 30000)
+
 it('reclaims finished, cancelled and running job slots through stdio without losing other jobs', async () => {
   const client = new Client({ name: 'job-release-test', version: '1' })
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [serverPath], stderr: 'pipe' }))
@@ -533,7 +607,7 @@ it('serves actual stdio discovery, validation, grading, bounded evidence and can
   }
   try {
     const list = await client.listTools()
-    expect(list.tools.map((tool) => tool.name).sort()).toEqual(['cancel_job', 'cancel_render', 'get_artifact', 'get_capabilities', 'get_evidence', 'get_job', 'get_render_job', 'get_schema', 'release_job', 'release_render', 'start_render', 'start_simulation'])
+    expect(list.tools.map((tool) => tool.name).sort()).toEqual(['cancel_job', 'cancel_render', 'get_artifact', 'get_capabilities', 'get_evidence', 'get_job', 'get_render_job', 'get_schema', 'query_evidence', 'release_job', 'release_render', 'start_render', 'start_simulation'])
     expect((await call('get_capabilities')).modes).toEqual(['vwan', 'hub-spoke', 'full'])
     const topology = {
       version: 1, name: 'MCP owned spokes',
