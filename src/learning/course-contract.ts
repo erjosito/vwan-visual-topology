@@ -19,6 +19,11 @@ const routeScope = subnet.extend({ prefix: z.string() })
 const selectedRouteScope = routeScope.extend({ nextHopResourceId: entityId, destinationAddress: z.string().optional() })
 const peering = z.strictObject({ vnetAId: entityId, vnetBId: entityId })
 const inspectedRequirements = z.array(z.custom<Requirement>()).min(1).max(64).optional()
+const expectedConfiguration = z.record(z.string(), z.unknown()).refine((value) => Object.keys(value).length > 0)
+const hubTarget = z.union([z.strictObject({ hubId: entityId }), z.strictObject({ hubName: entityId })])
+const hubConnections = z.array(z.strictObject({
+  hubName: entityId, wanId: entityId, vnetIds: z.array(entityId).min(1).max(16),
+})).min(1).max(16).optional()
 const controlRouteScope = z.union([
   z.strictObject({ siteId: entityId, prefix: z.string(), requirements: inspectedRequirements }),
   z.strictObject({ hubId: entityId, tableId: entityId, prefix: z.string(), requirements: inspectedRequirements }),
@@ -32,14 +37,23 @@ const connectionState = z.discriminatedUnion('kind', [
 
 export const courseCheckSchema = z.discriminatedUnion('kind', [
   z.strictObject({ id, kind: z.literal('scenario.loaded'), params: z.strictObject({ scenarioId: id, inspection: routeScope.optional() }) }),
-  z.strictObject({ id, kind: z.literal('routes.inspected'), params: routeScope.extend({ requirements: inspectedRequirements }) }),
+  z.strictObject({ id, kind: z.literal('routes.inspected'), params: routeScope.extend({
+    requirements: inspectedRequirements, expected: expectedConfiguration.optional(),
+    selectedRoutes: z.array(selectedRouteScope).min(1).max(16).optional(),
+    hubConnections,
+  }) }),
+  z.strictObject({ id, kind: z.literal('configuration.inspected'), params: z.strictObject({
+    hubId: entityId, vnetId: entityId, expected: expectedConfiguration,
+    requirements: z.array(z.custom<Requirement>()).min(1).max(64),
+  }) }),
   z.strictObject({ id, kind: z.literal('control-routes.inspected'), params: controlRouteScope }),
   z.strictObject({ id, kind: z.literal('packet.inspected'), params: z.strictObject({
     vnetId: entityId, packet: z.custom<PacketRequest>(),
     requirements: z.array(z.custom<Requirement>()).min(1).max(64),
   }) }),
   z.strictObject({ id, kind: z.literal('topology.configured'), params: z.strictObject({
-    expected: z.record(z.string(), z.unknown()).refine((value) => Object.keys(value).length > 0),
+    expected: expectedConfiguration,
+    hubConnections,
     peerings: z.array(peering).min(1).max(16).optional(),
     selectedRoutes: z.array(selectedRouteScope).min(1).max(16).optional(),
     requirements: z.array(z.custom<Requirement>()).min(1).max(64),
@@ -94,7 +108,10 @@ export const courseGuidanceSchema = z.discriminatedUnion('action', [
   z.strictObject({ id, action: z.literal('peering.configure'), params: z.strictObject({ peeringId: entityId }), instruction: localized }),
   z.strictObject({ id, action: z.literal('load-balancer.configure'),
     params: z.strictObject({ vnetId: entityId, loadBalancerId: entityId }), instruction: localized }),
-  z.strictObject({ id, action: z.literal('hub.configure'), params: z.strictObject({ hubId: entityId }), instruction: localized }),
+  z.strictObject({ id, action: z.literal('hub.configure'), params: hubTarget, instruction: localized }),
+  z.strictObject({ id, action: z.literal('wan.configure'), params: z.strictObject({ wanId: entityId }), instruction: localized }),
+  z.strictObject({ id, action: z.literal('connection-routing.open'),
+    params: z.strictObject({ hubId: entityId, vnetId: entityId }), instruction: localized }),
   z.strictObject({ id, action: z.literal('hub-routes.open'), params: z.strictObject({ hubId: entityId, tableId: entityId, prefix: z.string().optional() }), instruction: localized }),
   z.strictObject({ id, action: z.literal('routes.open'), params: routeScope, instruction: localized }),
   z.strictObject({ id, action: z.literal('peering.command'), params: peering, instruction: localized }),

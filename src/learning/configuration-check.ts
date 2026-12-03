@@ -1,3 +1,5 @@
+import { normalizeAzureRegionName } from '../er-locations-catalog'
+
 /** Declarative native fields only; array entries retain their original identities. */
 export function matchesConfiguration(actual: unknown, expected: unknown): boolean {
   if (Array.isArray(expected)) {
@@ -13,8 +15,13 @@ export function matchesConfiguration(actual: unknown, expected: unknown): boolea
   }
   if (expected !== null && typeof expected === 'object') {
     return actual !== null && typeof actual === 'object' && !Array.isArray(actual)
-      && Object.entries(expected).every(([key, value]) => Object.hasOwn(actual, key)
-        && matchesConfiguration((actual as Record<string, unknown>)[key], value))
+      && Object.entries(expected).every(([key, value]) => {
+        if (!Object.hasOwn(actual, key)) return false
+        const candidate = (actual as Record<string, unknown>)[key]
+        return key === 'region' && typeof candidate === 'string' && typeof value === 'string'
+          ? normalizeAzureRegionName(candidate) === normalizeAzureRegionName(value)
+          : matchesConfiguration(candidate, value)
+      })
   }
   return actual === expected
 }

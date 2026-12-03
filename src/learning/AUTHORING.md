@@ -25,8 +25,8 @@ engine payload is shown; legacy storage stays untouched.
 
 ## Revised Azure networking journey
 
-`curriculum-v2.ts` publishes `azure-routing-v2`: 72 assessed tasks in twelve
-linear chapters, 1,345 XP and a checkpoint after every chapter. The order is
+`curriculum-v2.ts` publishes `azure-routing-v2`: 79 assessed tasks in twelve
+linear chapters, 1,445 available XP and a checkpoint after every chapter. The order is
 private peering, Azure Firewall/UDRs, introductory Standard Virtual WAN,
 secured private Virtual WAN, static VPN, VPN BGP, ExpressRoute foundations,
 ExpressRoute location resilience, ER/VPN backup, two-snapshot NVA HA,
@@ -39,9 +39,30 @@ chapter and presents its first substantive task. Native actions and fresh,
 visible inspections supply evidence; quizzes still require explicit submission.
 Verification inspections can also require the complete live-engine assertion
 set, so an already repaired topology alone does not earn a separate viewing award.
-C04's private-intent and attach-service assessments are version 2: they require
-policy-managed Default association and None propagation, not manual Default
-propagation. Existing award identities/prices and checkpoint versions are unchanged.
+C03 starts with single-hub transit, then requires native creation of a second
+same-WAN regional hub and two regional VNet connections, followed by local and
+inter-hub spoke-route observations before the comparison question. The new hub
+is matched by its authored name and WAN ownership, never a generated resource ID.
+C04 requires fresh Application/Workload observations for the same Partner address
+before and after private intent: the selected prefix changes from `/16` to `/8`.
+The managed hub is the spoke-side next-hop resource in both states; private intent
+adds firewall steering inside it. A separate visible connection inspection reads
+Default association and None propagation before the comparison quiz. It does not
+substitute connection configuration for subnet routes or hub table contents.
+`routes.inspected` can constrain native configuration and selected-route identity;
+`configuration.inspected` binds the visible original hub/VNet connection controls
+to the task, practice scope and current revision, including undo invalidation.
+These checks use the same shared routing evaluator; unknown outcomes never pass.
+
+Content version 5 adds seven distinct awards (100 XP). Historical point thresholds,
+checkpoint assessment versions, award identities and prices stay unchanged.
+Fresh learners must complete the added tasks in sequence before the unchanged
+chapter checkpoints; returning learners retain already earned belts and XP while
+the runner resumes newly unmet evidence tasks. Thresholds remain mastery-gated
+minimums, not the current sum of chapter prices. Rechecking the revised C04
+workload observation (assessment version 2) never pays its existing award again.
+C04 private-intent (version 2) and attach-service (version 3) require policy-managed
+Default association and None propagation, not manual Default propagation.
 
 The small eager `curriculum-v2-profile.ts` owns identity, checkpoints and XP
 thresholds. Teaching, native starters and stage narratives stay lazy in the
@@ -49,7 +70,9 @@ other `curriculum-v2-*` files. Reusable checks contain declarative native-field
 expectations, original resource scopes and explicit engine requirements, never
 per-lesson grading callbacks. Selected transport checks can bind an original
 destination address; it must belong to the declared prefix and its native
-lookup must select the expected original gateway.
+lookup must select the expected original gateway or managed hub.
+Only anchor keys stay eager; native guidance resolution loads with task guidance
+on demand, keeping optional curriculum logic outside normal startup budgets.
 
 Route-edit instructions name the VNet, subnet, attached route table and existing
 route row, as well as the destination and next hop. Distinguish enabling a

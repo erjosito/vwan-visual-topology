@@ -169,7 +169,16 @@ export function createCourseRunner(bundle: CourseBundle, options: RunnerOptions)
         const document = structuredClone(live.practice.document)
         let configured = true
         let missingPeering = false
-        if (check.kind === 'topology.configured') configured = matchesConfiguration(document.topology, check.params.expected)
+        if ('expected' in check.params && check.params.expected) configured = matchesConfiguration(document.topology, check.params.expected)
+        if ('hubConnections' in check.params && check.params.hubConnections) {
+          configured &&= document.mode !== 'vwan' && check.params.hubConnections.every((scope) => {
+            const hubs = document.topology.vwanHubs.filter((hub) => hub.name === scope.hubName && hub.wanId === scope.wanId)
+            return hubs.length === 1 && scope.vnetIds.every((id) => {
+              const attachment = document.topology.vnets.find((vnet) => vnet.id === id)?.vwanHubAttachment
+              return attachment?.enabled && attachment.hubId === hubs[0].id
+            })
+          })
+        }
         if (check.kind === 'udrs.configured') {
           configured = document.mode !== 'vwan' && check.params.routes.every((scope) => {
             const subnet = document.topology.vnets.find((vnet) => vnet.id === scope.vnetId)?.subnets.find((entry) => entry.id === scope.subnetId)
@@ -223,8 +232,7 @@ export function createCourseRunner(bundle: CourseBundle, options: RunnerOptions)
                 failures = evaluated.assessments.filter((entry) => entry.outcome !== 'satisfied').map((entry) => entry.id)
                 result = failures.length ? 'requirements' : 'passed'
               }
-              if (result === 'passed' && (check.kind === 'connections.configured'
-                || check.kind === 'topology.configured' && check.params.selectedRoutes)) {
+              if (result === 'passed' && 'selectedRoutes' in check.params && check.params.selectedRoutes) {
                 const simulation = evaluated.document.mode !== 'vwan' && evaluated.simulation
                   && 'subnetTables' in evaluated.simulation ? evaluated.simulation : undefined
                 const selected = check.params.selectedRoutes!.every((scope) => {

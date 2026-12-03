@@ -42,7 +42,7 @@ export function WanFabricEditor(props: {
   const wan = resolvedWans(topology.wans, topology.vwanHubs).find((entry) => entry.id === wanId)
   if (!wan) return null
   const hubs = topology.vwanHubs.filter((hub) => resolvedWanId(hub) === wanId)
-  return <section className="aznet-card" data-testid="aznet-wan-config">
+  return <section className="aznet-card" data-testid="aznet-wan-config" data-learning-anchor={JSON.stringify(['wan-editor', wanId])}>
     <h3>{t('Virtual WAN fabric')}</h3>
     <label className="field">{t('WAN name')}<input value={wan.name} maxLength={120} onChange={(event) => {
       const name = event.target.value

@@ -10,7 +10,9 @@ export function LearningInspection({ observation, prefixPresent, onObserve }: {
 }) {
   const report = useEffectEvent((event: LearningObservation) => onObserve?.(event))
   useEffect(() => {
-    const key = observation.vnetId && observation.subnetId
+    const configuration = observation.hubId && observation.vnetId && observation.prefix === 'connection-routing'
+    const key = configuration ? guidanceAnchor('connection-routing', observation.hubId!, observation.vnetId!)
+      : observation.vnetId && observation.subnetId
       ? prefixPresent ? guidanceAnchor('effective-prefix', observation.vnetId, observation.subnetId, observation.prefix)
         : guidanceAnchor('effective-table', observation.vnetId, observation.subnetId)
       : observation.hubId && observation.tableId
@@ -32,6 +34,13 @@ export function LearningInspection({ observation, prefixPresent, onObserve }: {
     const timer = setInterval(() => {
       const visible = document.visibilityState === 'visible' && key && registeredGuidanceAnchors().some((element) => {
         if (element.getAttribute('data-learning-anchor') !== key) return false
+        if (configuration) {
+          const fields = Array.from(element.querySelectorAll('[data-learning-evidence]'))
+          return fields.length === 2 && fields.every((field) => {
+            const box = visibleGuidanceBox(field), bounds = field.getBoundingClientRect()
+            return box && box.width + 1 >= bounds.width && box.height + 1 >= bounds.height
+          })
+        }
         const evidence = prefixPresent ? Array.from(element.querySelectorAll('code'))
           .find((candidate) => candidate.textContent === observation.prefix) : element
         if (!evidence) return false

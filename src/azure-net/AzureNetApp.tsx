@@ -21,7 +21,7 @@ import { t, translate, useLanguage, documentTitles, localizeDiagnostic } from '.
 import { LearningTools } from '../learning/LearningTools'
 import { AZURE_NET_SAMPLE_OPTIONS, resolveSampleIdAlias } from '../sample-aliases'
 import type { SampleGalleryEntry } from '../sample-catalog'
-import { guidanceAnchor, resolveGuidance } from '../learning/guidance'
+import { guidanceAnchor } from '../learning/guidance'
 import type { SimulatorMode } from '../SimulatorModeSwitch'
 import { WorkspaceAccountStatus, WorkspaceMenu } from '../WorkspaceSession'
 import { SelectionEditActions, WorkspaceCommandBar } from '../WorkspaceCommandBar'
@@ -2094,7 +2094,8 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
               onClick={openErLocations}>🌍 ER Locations</button>
           </>}
           <LearningTools key={simulatorMode} document={{ mode: simulatorMode === 'hub-spoke' ? 'hub-spoke' : 'full', topology }}
-            onGuide={(cue) => {
+            onGuide={async (cue) => {
+              const { resolveGuidance } = await import('../learning/task-guidance')
               if (resolveGuidance({ mode: 'full', topology }, cue).reason) return
               setRouteTableConfiguration(false)
               setContextMenu(null)
@@ -2113,8 +2114,13 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
               } else if (cue.action === 'load-balancer.configure') {
                 openDetail(cue.params.vnetId)
                 setDetailLoadBalancer(cue.params.loadBalancerId)
-              } else if (cue.action === 'hub.configure') {
-                if (!setSelected({ kind: 'vwan-hub', hubId: cue.params.hubId })) return
+              } else if (cue.action === 'hub.configure' || cue.action === 'connection-routing.open') {
+                const params = cue.params
+                const hub = topology.vwanHubs.find((hub) => 'hubId' in params ? hub.id === params.hubId : hub.name === params.hubName)
+                if (!hub || !setSelected({ kind: 'vwan-hub', hubId: hub.id })) return
+                setActiveTab('editor')
+              } else if (cue.action === 'wan.configure') {
+                if (!setSelected({ kind: 'wan', wanId: cue.params.wanId })) return
                 setActiveTab('editor')
               } else if (cue.action === 'hub-routes.open') {
                 if (!inspectRoutes({ kind: 'vwan-hub', hubId: cue.params.hubId })) return
