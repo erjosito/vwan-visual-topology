@@ -70,6 +70,26 @@ describe('semantic guidance admission', () => {
       }
     }
   })
+  it.each(['summary', 'forward', 'return'])('prioritizes missing direct C02 peering before %s route-table navigation', (step) => {
+    const input = structuredClone(curriculumV2Bundle.scenarios.find((scenario) => scenario.id === 'v2-firewall')!.document)
+    if (input.mode === 'vwan') throw new Error('Mixed topology required')
+    const task = curriculumV2Bundle.lessons.find((lesson) => lesson.id === 'v2-firewall')!.tasks.find((task) => task.id === `v2-firewall.${step}`)!
+    const check = curriculumV2Bundle.checks.find((check) => check.id === task.checkId)!
+    const cues = task.guidanceIds.map((id) => curriculumV2Bundle.guidance.find((cue) => cue.id === id)!)
+    const before = structuredClone(input)
+    expect(selectPrimaryGuidance(input, check, cues)).toMatchObject({
+      action: 'peering.command', params: { vnetAId: 'app', vnetBId: 'hub' },
+    })
+    expect(input).toEqual(before)
+    const original = input.topology.vnetPeerings.find((peering) => peering.vnetBId === 'hub')!
+    input.topology.vnetPeerings.push({ ...structuredClone(original), id: 'learner-hub', vnetAId: 'hub', vnetBId: 'app' })
+    expect(selectPrimaryGuidance(input, check, cues)?.action).toBe('route-table.configure')
+    input.topology.vnetPeerings.at(-1)!.enabled = false
+    expect(selectPrimaryGuidance(input, check, cues)?.action).toBe('peering.command')
+    expect(resolveGuidance(input, selectPrimaryGuidance(input, check, cues)!)).toEqual({
+      anchors: [guidanceAnchor('peering-editor', 'learner-hub')],
+    })
+  })
   it('reveals only the original peering without changing directional gateway settings', () => {
     const input = { mode: 'full' as const, topology: hybridLessonTopology() }
     const before = structuredClone(input)

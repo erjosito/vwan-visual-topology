@@ -9,7 +9,7 @@ import type { CourseGuidance } from './course-contract'
 import { Explain } from './Explain'
 import { GuidanceHighlight } from './GuidanceHighlight'
 import { focusGuidanceTarget } from './guidance-anchors'
-import { resolveGuidance } from './guidance'
+import { resolveGuidance, resolvePeeringGuidance } from './guidance'
 import { selectPrimaryGuidance } from './task-guidance'
 import { sidebarLabels as labels } from './sidebar-content'
 import { learningLabels, practiceLabels } from './practice-content'
@@ -139,7 +139,7 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
   }, [foreground, done, reviewing, state.awaitingNext, inPractice, check.kind, task.id, lesson.taskOrder, bundle.course.preparation,
     session?.practice?.active, session?.practice?.courseId, bundle.course.id])
   const guideButton = (id: string, primary = false) => {
-    const guidance = bundle.guidance.find((item) => item.id === id)!
+    const guidance = resolvePeeringGuidance(workspace, bundle.guidance.find((item) => item.id === id)!)
     return <span className="learning-guide" key={id}
       onMouseEnter={() => setHelpId(id)} onMouseLeave={(event) => { if (!event.currentTarget.contains(document.activeElement)) setHelpId(undefined) }}>
       <button type="button" data-testid={`learning-guide-${id}`} aria-describedby={`${id}-help`}

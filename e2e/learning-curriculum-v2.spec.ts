@@ -167,6 +167,24 @@ for (const language of ['en', 'ja'] as const) {
       .tasks.find((task) => task.id === 'v2-firewall.summary')!
     await expect(sidebar.getByTestId('learning-task')).toHaveAttribute('data-task-id', task.id)
     await expect(sidebar.getByTestId('learning-task-instruction')).toHaveText(task.instruction[language])
+    const appHub = (await topology(page)).vnetPeerings.find((peering) =>
+      [peering.vnetAId, peering.vnetBId].includes('app') && [peering.vnetAId, peering.vnetBId].includes('hub'))!
+    await page.getByTestId(`aznet-peering-pill-${appHub.id}`).hover({ force: true })
+    await page.getByTestId('aznet-peering-hover-card').getByRole('checkbox').first().uncheck()
+    await page.mouse.move(0, 0)
+    await expect(sidebar.getByTestId('learning-feedback')).toContainText(runnerLabels.peering[language])
+    await sidebar.getByRole('button', { name: sidebarLabels.show[language], exact: true }).click()
+    const peeringCard = page.getByTestId(`aznet-peering-card-${appHub.id}`)
+    await expect(peeringCard).toBeVisible()
+    await peeringCard.getByRole('checkbox').first().check()
+    await page.getByTestId(`aznet-delete-peering-${appHub.id}`).click()
+    await expect(sidebar.getByTestId('learning-feedback')).toContainText(runnerLabels.peering[language])
+    await createLessonPeering(page, language, 'app', 'hub')
+    await expect.poll(async () => (await topology(page)).vnetPeerings.some((peering) =>
+      peering.enabled && [peering.vnetAId, peering.vnetBId].includes('app') && [peering.vnetAId, peering.vnetBId].includes('hub'))).toBe(true)
+    await page.reload()
+    await openLearning(page)
+    await expect(sidebar.getByTestId('learning-task')).toHaveAttribute('data-task-id', task.id)
     const badge = page.getByTestId('aznet-subnet-rt-badge-app-work')
     await badge.hover({ force: true })
     const hover = page.getByTestId('aznet-rt-hover-card')

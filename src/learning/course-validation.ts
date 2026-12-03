@@ -47,7 +47,7 @@ function checkScope(
         && document.topology.vwanHubs.some((hub) => hub.id === scope.hubId
           && hubRouteTables(hub).some((table) => table.id === scope.tableId))),
     `${definition.id} needs distinct original VNet attachments and owned hub/table associations`)
-  } else if ('peerings' in params) {
+  } else if ('peerings' in params && params.peerings && !('expected' in params)) {
     requireContent(document.mode !== 'vwan' && params.peerings.every((pair) => pair.vnetAId !== pair.vnetBId
       && [pair.vnetAId, pair.vnetBId].every((id) => document.topology.vnets.some((vnet) => vnet.id === id))),
     `${definition.id} needs distinct owned peering endpoints`)
@@ -93,6 +93,8 @@ function checkScope(
     requireContent(document.mode !== 'vwan'
       && Object.keys(params.expected).every((key) => Object.hasOwn(document.topology, key)),
     `${definition.id} needs native topology configuration fields`)
+    if (params.peerings) checkScope({ id: definition.id, kind: 'peerings.configured',
+      params: { peerings: params.peerings, requirements: params.requirements } }, document, scenarioId)
     for (const scope of params.selectedRoutes ?? []) {
       requireContent(!!cidr(scope.prefix) && selectedDestination(scope)
         && document.topology.vnets.some((vnet) => vnet.id === scope.vnetId

@@ -17,8 +17,9 @@ export function inspectionScope(check?: CourseCheck) {
 export function selectPrimaryGuidance(document: PlatformDocument, check: CourseCheck, cues: CourseGuidance[]) {
   if (document.mode !== 'vwan') {
     const topology = document.topology
-    if (check.kind === 'peerings.configured' || check.kind === 'routes.inspected') {
-      const pairs = check.kind === 'peerings.configured' ? check.params.peerings
+    if (check.kind === 'peerings.configured' || check.kind === 'routes.inspected'
+      || check.kind === 'topology.configured' && check.params.peerings) {
+      const pairs = check.kind === 'peerings.configured' || check.kind === 'topology.configured' ? check.params.peerings!
         : cues.flatMap((cue) => cue.action === 'peering.command' ? [cue.params] : [])
       const pending = pairs.find((pair) => !topology.vnetPeerings.some((peering) =>
         peering.enabled && peering.aToB.allowVirtualNetworkAccess && peering.bToA.allowVirtualNetworkAccess

@@ -445,7 +445,19 @@ function chapter(id: CurriculumV2LessonId, title: Localized, objective: Localize
 }
 
 {
-  const id = 'v2-firewall', t = (s: string, p: number, title: Localized, instruction: Localized, debrief: Localized, check: CheckSpec, anchors: NativeGuidance[] = []) => task(id, s, p, title, instruction, debrief, check, anchors)
+  const id = 'v2-firewall', t = (s: string, p: number, title: Localized, instruction: Localized, debrief: Localized, check: CheckSpec, anchors: NativeGuidance[] = [], assessmentVersion = 1) =>
+    ({ ...task(id, s, p, title, instruction, debrief, check, anchors), assessmentVersion })
+  const peerings = [{ vnetAId: 'app', vnetBId: 'hub' }, { vnetAId: 'partner', vnetBId: 'hub' }, { vnetAId: 'app', vnetBId: 'partner' }]
+  const policyCheck = (table: string, row: string, prefix: string, requirements = invariantRequirements(id)) => {
+    const check = configured(id, enablePolicy(table, row, prefix), requirements)
+    return { ...check, params: { ...check.params, peerings } }
+  }
+  const policyGuidance = (vnet: string, table: string, row: string) => [
+    policy(vnet, table, row),
+    ...peerings.map((pair) => g('peering.command', pair,
+      'Restore this required direct peering before editing the UDR. Peering through another VNet does not provide transit.',
+      'UDR の編集前に必要な直接ピアリングを復元します。他の VNet を経由するピアリングは転送を提供しません。')),
+  ]
   chapter(id, l('C02 · Connected is not inspected', 'C02 · 接続と検査は別'),
     l('Use Azure Firewall, deliberate UDRs and independent reply reasoning.', 'Azure Firewall、意図的な UDR、独立した応答経路の検討を適用します。'),
     l('Retain Application, Partner, Operations and the direct Application–Partner peering. This snapshot adds Customer-owned inspection hub with Azure Firewall in AzureFirewallSubnet and a Partner–hub peering; Application–hub is missing. A user-defined route (UDR) steers matching destinations to a chosen next hop from a subnet’s associated route table. Azure chooses the most-specific prefix before comparing route sources; an equal-prefix UDR takes priority over peering. The named UDR rows are prepared but disabled. This comparison is not a recommended migration from C01.',
@@ -458,15 +470,15 @@ function chapter(id: CurriculumV2LessonId, title: Localized, objective: Localize
           l('A next hop to the firewall plus a network rule that implicitly permits HTTPS.', 'ファイアウォールへの次ホップと、HTTPS を暗黙に許可するネットワーク規則です。'),
           l('Routing and security authorization are different checks.', 'ルーティングとセキュリティの許可は別々に確認します。'), l('A next hop is not an allow rule.', '次ホップは許可規則ではありません。'), { id: 'choice-b', position: 'second' }), [network('hub')]),
       t('connect-hub', 25, l('Connect Application to the hub', 'Application をハブへ接続'),
-        l('Create the Application–hub whole-VNet peering. Leave the Application–Partner peering in place for the next comparison.', 'Application–hub の VNet 全体のピアリングを作成してください。次の比較のため Application–Partner のピアリングは残します。'),
+        l('Create a direct whole-VNet peering between Application and Customer-owned inspection hub, allowing VNet access in both directions. Application–Partner–hub is not transit. Keep the existing Application–Partner and Partner–hub peerings; later UDR steps require all three.', 'Application と Customer-owned inspection hub の直接 VNet 全体ピアリングを作成し、両方向の VNet アクセスを許可してください。Application–Partner–hub の連鎖は転送を提供しません。既存の Application–Partner と Partner–hub も維持します。後続の UDR ステップには 3 つとも必要です。'),
         l('The firewall is now reachable as a next hop, but the original direct service route remains. Infrastructure reachability is not inspection policy.', 'ファイアウォールへ次ホップとして到達できますが、元の直接サービス ルートは残っています。インフラへの到達性だけでは検査ポリシーにはなりません。'),
         { kind: 'vnet.peered', params: { vnetAId: 'app', vnetBId: 'hub', requirements: invariantRequirements(id) } },
         [g('peering.command', { vnetAId: 'app', vnetBId: 'hub' }, 'Create Application–hub peering.', 'Application–hub のピアリングを作成します。')]),
-      t('summary', 25, l('Enable a broad inspection policy', '広い検査ポリシーを有効化'),
-        l('Configure a user-defined route (UDR) for subnet Workload (10.21.1.0/24) in VNet Application. Open its attached route table, app inspection policy (a route table, not a firewall ruleset). Tick On for the prepared private-summary row: destination 10.0.0.0/8, next hop VirtualAppliance, IP 10.20.1.4 (Azure Firewall). The row already exists but is disabled; do not add another route. Leave Partner’s table and direct peering unchanged.',
-          'VNet Application の Workload サブネット (10.21.1.0/24) にユーザー定義ルート (UDR) を設定します。関連付け済みの app inspection policy を開いてください。これはルート テーブルであり、ファイアウォール規則セットではありません。準備済みの private-summary 行の「オン」にチェックを入れます。宛先は 10.0.0.0/8、次ホップは VirtualAppliance、IP は 10.20.1.4 (Azure Firewall) です。この行は既存ですが無効です。別のルートを追加しないでください。Partner のテーブルと直接ピアリングは変更しません。'),
+      t('summary', 25, l('Enable the broad inspection UDR', '広い検査 UDR を有効化'),
+        l('Keep the direct Application–hub, Partner–hub and Application–Partner peerings. Configure a user-defined route (UDR) for subnet Workload (10.21.1.0/24) in VNet Application. Open its attached route table, app inspection policy (not a firewall ruleset). Tick On for the prepared private-summary row: 10.0.0.0/8, next hop VirtualAppliance, IP 10.20.1.4 (Azure Firewall). Do not add a duplicate or edit Partner’s table. Show me where guides repair of a missing peering first.',
+          'Application–hub、Partner–hub、Application–Partner の直接ピアリングを維持します。VNet Application の Workload サブネット (10.21.1.0/24) にユーザー定義ルート (UDR) を設定します。関連付け済みの app inspection policy (ファイアウォール規則ではなくルート テーブル) を開き、準備済み private-summary 行の「オン」にチェックを入れます。宛先 10.0.0.0/8、次ホップ VirtualAppliance、IP 10.20.1.4 (Azure Firewall) とします。重複行の追加や Partner のテーブルの編集は不要です。「場所を表示」は不足したピアリングを先に案内します。'),
         l('The broad UDR is configured. It is not yet proof that the more-specific Partner destination uses the firewall.', '広い UDR を設定しました。ただし、より具体的な Partner の宛先がファイアウォールを通る証明にはなっていません。'),
-        configured(id, enablePolicy('app-policy', 'private-summary', '10.0.0.0/8')), [policy('app', 'app-policy', 'private-summary')]),
+        policyCheck('app-policy', 'private-summary', '10.0.0.0/8'), policyGuidance('app', 'app-policy', 'private-summary'), 2),
       t('predict-prefix', 15, l('Compare competing prefixes', '競合するプレフィックスを比較'),
         l('Inspect the Workload subnet’s routes in VNet Application after enabling the /8 UDR. Compare that UDR with the /16 Partner peering route and decide which matches 10.22.1.10 most specifically.', '/8 UDR を有効にした後の VNet Application の Workload サブネットのルートを確認します。その UDR と Partner ピアリングの /16 を比較し、10.22.1.10 に最も具体的に一致するものを判断してください。'),
         l('Azure first compares prefix length. Partner /16 beats private-summary /8 even though the latter is a UDR. Equal-prefix route source precedence is a separate comparison.', 'Azure はまずプレフィックス長を比較します。Partner /16 は UDR の private-summary /8 より優先されます。同じプレフィックスでのルート ソース優先順位は別の比較です。'),
@@ -476,15 +488,15 @@ function chapter(id: CurriculumV2LessonId, title: Localized, objective: Localize
           l('Longest-prefix matching happens before route-source precedence.', '最長プレフィックス一致はルート ソース優先順位より先です。'), l('UDR priority applies after matching prefix specificity.', 'UDR の優先順位はプレフィックスの具体性を比較した後に適用されます。'), { id: 'choice-a', position: 'second' }),
         [routes('app', 'app-work', '10.22.0.0/16')]),
       t('forward', 25, l('Steer the original request', '元の要求を誘導'),
-        l('In VNet Application, edit app inspection policy attached to subnet Workload (10.21.1.0/24). Enable the existing partner-inspection UDR row: 10.22.0.0/16, next hop VirtualAppliance, IP 10.20.1.4. Keep private-summary enabled and direct peering in place. Do not edit Partner return yet.',
-          'VNet Application の Workload サブネット (10.21.1.0/24) に関連付け済みの app inspection policy を編集します。既存の partner-inspection 行を有効にしてください。宛先は 10.22.0.0/16、次ホップは VirtualAppliance、IP は 10.20.1.4 です。private-summary を有効のままにし、直接ピアリングは残してください。Partner の応答はまだ編集しません。'),
+        l('In VNet Application, edit app inspection policy attached to subnet Workload (10.21.1.0/24). Enable the existing partner-inspection UDR row: 10.22.0.0/16, next hop VirtualAppliance, IP 10.20.1.4. Keep private-summary enabled and all three direct peerings: Application–hub, Partner–hub and Application–Partner. If one is missing, Show me where guides its repair first. Do not edit Partner return yet.',
+          'VNet Application の Workload サブネット (10.21.1.0/24) に関連付け済みの app inspection policy を編集します。既存の partner-inspection 行を有効にし、宛先 10.22.0.0/16、次ホップ VirtualAppliance、IP 10.20.1.4 とします。private-summary と Application–hub、Partner–hub、Application–Partner の直接ピアリングを維持します。不足したピアリングは「場所を表示」が先に案内します。Partner の応答はまだ編集しません。'),
         l('The destination-specific request policy now overrides equal-prefix peering selection. Partner still chooses its reply independently; one repaired direction is not the completed inspection objective.', '宛先固有の要求ポリシーが同じプレフィックスのピアリングより優先されます。Partner は応答を独立して選択するため、一方向の修復だけでは検査目標は完了しません。'),
-        configured(id, enablePolicy('app-policy', 'partner-inspection', '10.22.0.0/16')), [policy('app', 'app-policy', 'partner-inspection')]),
-      t('return', 25, l('Repair independent reply steering', '独立した応答誘導を修復'),
-        l('Now switch to VNet Partner and edit partner inspection policy attached to subnet Workload (10.22.1.0/24). Enable the existing application-return UDR row: 10.21.0.0/16, next hop VirtualAppliance, IP 10.20.1.4. Keep Application’s routes and direct peering in place. Verify the original service pair through Azure Firewall on both legs and retain Operations and tenant boundaries.',
-          'ここで VNet Partner に切り替え、Workload サブネット (10.22.1.0/24) に関連付け済みの partner inspection policy を編集します。既存の application-return 行を有効にしてください。宛先は 10.21.0.0/16、次ホップは VirtualAppliance、IP は 10.20.1.4 です。Application のルートと直接ピアリングは維持してください。元の通信が両方向で Azure Firewall を通り、Operations とテナント境界を維持することを検証します。'),
+        policyCheck('app-policy', 'partner-inspection', '10.22.0.0/16'), policyGuidance('app', 'app-policy', 'partner-inspection'), 2),
+      t('return', 25, l('Enable Application’s return UDR in Partner', 'Partner で Application への応答 UDR を有効化'),
+        l('Keep direct Application–hub and Partner–hub peering; the Application–Partner–hub chain cannot reach the firewall transitively. Show me where guides repair of a missing peering first. In VNet Partner, open partner inspection policy attached to subnet Workload (10.22.1.0/24). Tick On for the prepared application-return UDR: 10.21.0.0/16 → VirtualAppliance 10.20.1.4. Keep Application’s UDRs and Application–Partner peering. Verify both service directions through Azure Firewall, preserving Operations and tenant boundaries.',
+          'Application–hub と Partner–hub の直接ピアリングを維持します。Application–Partner–hub の連鎖ではファイアウォールへの推移的な接続はできません。不足したピアリングは「場所を表示」が先に案内します。VNet Partner の Workload サブネット (10.22.1.0/24) に関連付いた partner inspection policy を開き、準備済み application-return UDR (10.21.0.0/16 → VirtualAppliance 10.20.1.4) の「オン」にチェックを付けます。Application の UDR と Application–Partner ピアリングを維持し、Operations とテナント境界を保って両方向の Azure Firewall 経由を確認してください。'),
         l('Both modeled routing traces now include Azure Firewall. The reply needed its own policy; the request UDR did not install that return policy automatically.', 'モデル化された両ルーティング トレースに Azure Firewall が含まれます。応答には独自のポリシーが必要で、要求 UDR がその応答ポリシーを自動導入するわけではありません。'),
-        configured(id, enablePolicy('partner-policy', 'application-return', '10.21.0.0/16'), curriculumV2Requirements[id]), [policy('partner', 'partner-policy', 'application-return')]),
+        policyCheck('partner-policy', 'application-return', '10.21.0.0/16', curriculumV2Requirements[id]), policyGuidance('partner', 'partner-policy', 'application-return'), 2),
       t('checkpoint', 15, l('State the evidence boundary', '証拠の範囲を説明'),
         l('State what the paired firewall routing evidence supports before handing this comparison to a security reviewer.', 'セキュリティ レビューへ渡す前に、両方向のファイアウォール経路の証拠が裏付ける範囲を述べてください。'),
         l('The managed inspection waypoint is on both modeled routing legs. Actual firewall/NSG permissions, NAT, stateful session handling and application delivery still need independent validation.', 'マネージド検査の経由点がモデル化された両経路に存在します。実際のファイアウォール/NSG 許可、NAT、ステートフル セッション処理、アプリケーション配信には独立した検証が必要です。'),

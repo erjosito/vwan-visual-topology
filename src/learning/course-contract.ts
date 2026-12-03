@@ -40,6 +40,7 @@ export const courseCheckSchema = z.discriminatedUnion('kind', [
   }) }),
   z.strictObject({ id, kind: z.literal('topology.configured'), params: z.strictObject({
     expected: z.record(z.string(), z.unknown()).refine((value) => Object.keys(value).length > 0),
+    peerings: z.array(peering).min(1).max(16).optional(),
     selectedRoutes: z.array(selectedRouteScope).min(1).max(16).optional(),
     requirements: z.array(z.custom<Requirement>()).min(1).max(64),
   }) }),

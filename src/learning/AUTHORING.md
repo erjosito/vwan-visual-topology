@@ -65,6 +65,13 @@ Use visible resource names, not just internal IDs. Propagation tasks distinguish
 subnet BGP settings from hub connection association/propagation and identify
 the owning VNet or hub. Open-ended incident tasks still name the relevant
 resource scopes without prescribing the faulty row or eliminating valid repairs.
+Configuration checks can declare required direct `peerings` alongside native
+field expectations. Recheck these against the live canvas, not historical task
+completion, and provide matching peering guidance before route-table guidance.
+C02's summary, forward and return UDR assessments are version 2: all three
+direct peerings must remain enabled with VNet access in both directions. Earlier
+awards are retained without duplicate XP; compatible completed checkpoints stay
+unchanged.
 
 The milestone ladder alternates mixed and full colors: White/yellow, Yellow,
 Yellow/orange, Orange, Orange/green, Green, Green/blue, Blue, Blue/brown,
