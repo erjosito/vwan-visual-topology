@@ -17,7 +17,9 @@ import {
   simulateAzNet,
   traceAzNetFlow,
   traceAzNetPair,
+  type AzBgpRibEntry,
 } from './engine'
+import { chooseBgpWinners, chooseHubWinners } from './route-selection'
 import {
   AZURE_NET_SAMPLES,
   createEmptyAzNetTopology,
@@ -37,6 +39,98 @@ import { AZNET_STORAGE_KEY, loadAzWorkspace } from './workspace'
 import { azDisplayResult, azRoutingInput } from './routing-input'
 import { analyzeAzResilience } from '../failure-analysis'
 import { dualExpressRouteTopology } from '../../tests/fixtures/dual-expressroute'
+
+describe('native route-selection compatibility', () => {
+  const route = (id: string, fields: Partial<AzBgpRibEntry> = {}): AzBgpRibEntry => ({
+    id, prefix: '10.20.0.0/16', asPath: [12076, 65010], nextHopName: id, nextHopKind: 'er-location',
+    nextHopId: id, originProtocol: 'ExpressRoute', preferred: false, explanation: 'Before selection', ...fields,
+  })
+
+  it.each([
+    ['ExpressRoute', 'er'],
+    ['VpnGateway', 'vpn'],
+    ['VPN', 'vpn'],
+    ['ASPath', 'vpn'],
+  ] as const)('preserves %s preference, candidates and input state', (preference, winner) => {
+    const entries = [
+      route('long-er', { asPath: [12076, 64496, 65010] }),
+      route('nva', { originProtocol: 'BGP-NVA', asPath: [65020, 65030] }),
+      route('vpn', { originProtocol: 'VPN', asPath: [65040] }),
+      route('er'),
+    ]
+    const before = structuredClone(entries)
+    const selected = chooseBgpWinners(entries, preference)
+    expect(selected.filter((entry) => entry.preferred).map((entry) => entry.id)).toEqual([winner])
+    expect(selected.map((entry) => entry.id)).toEqual([winner, ...entries.filter((entry) => entry.id !== winner).map((entry) => entry.id)])
+    expect(entries).toEqual(before)
+  })
+
+  it('keeps site local preference separate from Azure weight and retains exact rejection reasons', () => {
+    const entries = [
+      route('weighted', { weight: 200, localPreference: 90, asPath: [12076] }),
+      route('default', { asPath: [12076, 64496, 65010] }),
+      route('site-preferred', { localPreference: 200, asPath: [12076, 64496, 64496, 65010] }),
+    ]
+    const azure = chooseBgpWinners(entries, 'ASPath')
+    expect(azure.map((entry) => [entry.id, entry.preferred, entry.explanation])).toEqual([
+      ['weighted', true, 'Won via shortest AS path (1 hops)'],
+      ['default', false, 'Lower ExpressRoute link weight (0 < 200)'],
+      ['site-preferred', false, 'Lower ExpressRoute link weight (0 < 200)'],
+    ])
+    const site = chooseBgpWinners(entries, 'ASPath', true)
+    expect(site.map((entry) => [entry.id, entry.preferred, entry.explanation])).toEqual([
+      ['site-preferred', true, 'Won via shortest AS path (4 hops)'],
+      ['weighted', false, 'Lower site local preference (90 < 200)'],
+      ['default', false, 'Lower site local preference (100 < 200)'],
+    ])
+  })
+
+  it('preserves local and tunnel-static site origins ahead of learned alternatives', () => {
+    const entries = [
+      route('learned', { localPreference: 500, weight: 100 }),
+      route('tunnel-static', { originProtocol: 'Static', vpnTunnelId: 'original-tunnel', asPath: [] }),
+      route('local', { nextHopKind: 'local', asPath: [65010, 65010] }),
+    ]
+    expect(chooseBgpWinners(entries, 'ASPath', true).filter((entry) => entry.preferred).map((entry) => entry.id)).toEqual(['local'])
+    expect(chooseBgpWinners(entries.slice(0, 2), 'ASPath', true).filter((entry) => entry.preferred).map((entry) => entry.id)).toEqual(['tunnel-static'])
+    expect(chooseBgpWinners([route('learned', { weight: 100 }), route('vnet', { originProtocol: 'VNet', asPath: [] })], 'ExpressRoute')
+      .filter((entry) => entry.preferred).map((entry) => entry.id)).toEqual(['vnet'])
+  })
+
+  it('retains ECMP order, prefix ordering and summary/policy provenance without dropping losing routes', () => {
+    const entries = [
+      route('later-network', { prefix: '10.30.0.0/16' }),
+      route('longer', { asPath: [12076, 64496, 65010] }),
+      route('tie-b', { advertisedSummaryFrom: 'Original gateway', routeMapTrace: ['Inbound permit', 'Community retained'] }),
+      route('tie-a'),
+      route('more-specific', { prefix: '10.20.0.0/24' }),
+    ]
+    const output = chooseBgpWinners(entries, 'ExpressRoute')
+    expect(output.map((entry) => entry.id)).toEqual(['tie-b', 'tie-a', 'longer', 'more-specific', 'later-network'])
+    expect(output[0]).toEqual({
+      ...entries[2], preferred: true,
+      explanation: 'Won via ExpressRoute routing preference (AS path len 2). ECMP eligible; deterministic representative trace, not packet distribution. · Advertised gateway summary from Original gateway; not a local forwarding route · Inbound permit; Community retained',
+    })
+    expect(output[2].explanation).toBe('Longer AS path (3 > 2 hops)')
+  })
+
+  it('preserves native hub grouping, original route metadata and shared locality decisions', () => {
+    const entries = [
+      route('remote', { originHubTableId: 'remote-table', nextHopId: 'remote-hub', asPath: [12076] }),
+      route('other-prefix', { prefix: '10.1.0.0/16' }),
+      route('local', { connectionId: 'original-link', communities: ['12076:20001'], routeMapTrace: ['Inbound permit'] }),
+    ]
+    const before = structuredClone(entries)
+    expect(chooseHubWinners({ id: 'local-hub', preference: 'ExpressRoute' }, entries)).toEqual([
+      { ...entries[0], preferred: false, explanation: 'Not selected: Local connections are preferred over remote-hub connections.' },
+      { ...entries[2], preferred: true, explanation: 'Selected: Local connections are preferred over remote-hub connections. · Inbound permit' },
+      { ...entries[1], preferred: true, explanation: 'Selected: Only available path, or all paths have equal modeled preference.' },
+    ])
+    expect(chooseHubWinners({ id: 'local-hub', preference: 'ASPath' }, entries).filter((entry) => entry.preferred)
+      .map((entry) => entry.id)).toEqual(['remote', 'other-prefix'])
+    expect(entries).toEqual(before)
+  })
+})
 
 describe('dual ExpressRoute private peering', () => {
   const source = { kind: 'subnet', vnetId: 'azure', subnetId: 'workload' } as const
