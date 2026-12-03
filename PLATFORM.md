@@ -34,6 +34,19 @@ The [2026-11-21 assessment](docs/software-architecture-analysis-2026-11-21.md)
 is a dated analysis pinned to its recorded commit. Its metrics and backlog
 statements are historical, not assertions about current source.
 
+### Incremental engine evolution
+
+[Architecture evolution](https://github.com/erjosito/vwan-visual-topology/issues/544)
+prioritizes compatibility, feasibility and unchanged default usability. The
+first extraction isolates native Azure BGP and hub winner selection in
+`src/azure-net/route-selection.ts`; advertisement production, settlement,
+effective tables and tracing remain in the existing engine. The module reuses
+the shared VWAN hub selector without merging the native provider models.
+Existing `engine.ts` entry points and its `AzBgpRibEntry` type export remain
+compatible. Selection ordering, explanations, provenance and limitations retain
+their existing meaning; this extraction adds no network capability, document
+migration, public contract change or UI control.
+
 Native H&S and Full Hybrid also accept [applied connected VNet groups](docs/azure-files.md#applied-connected-vnet-groups).
 MCP `get_schema` exposes their original-ID membership shape and explicit limits.
 Validation, worker execution, exact-route/flow assessments and canonical flow
