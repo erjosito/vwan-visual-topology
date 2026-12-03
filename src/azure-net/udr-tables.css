@@ -9,6 +9,13 @@
   color: var(--text-muted);
   text-decoration: line-through;
 }
+.aznet-hover-route-disabled {
+  color: var(--text-muted);
+}
+.aznet-hover-route-disabled code,
+.aznet-hover-route-disabled .aznet-hover-route-row > span {
+  text-decoration: line-through;
+}
 @media (max-width: 700px) {
   .udr-manager-layout { grid-template-columns: minmax(0, 1fr); }
 }

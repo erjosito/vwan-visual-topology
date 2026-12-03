@@ -2,6 +2,7 @@ import type { ComponentProps } from 'react'
 import type { AzureNetDiagram, AzSelectedEntity } from './AzureNetDiagram'
 import { peeringFlagUnavailableReason } from './model'
 import { t } from '../i18n'
+import './udr-tables.css'
 
 type Props = Pick<ComponentProps<typeof AzureNetDiagram>,
   'topology' | 'onSelect' | 'onTogglePeeringEnabled' | 'onUpdatePeeringFlag' | 'onOpenEditorForEntity' |
