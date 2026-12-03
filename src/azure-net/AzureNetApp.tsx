@@ -93,6 +93,7 @@ interface AzureNetAppProps {
 }
 
 const NetworkDetail = lazy(() => import('../NetworkDetail').then((module) => ({ default: module.NetworkDetail })))
+const PrivateDnsDialog = lazy(() => import('../PrivateDnsDialog'))
 const CanvasSelectionActions = lazy(() => import('../CanvasSelectionActions').then(module => ({ default: module.CanvasSelectionActions })))
 const AzurePanel = lazy(() => import('./AzurePanel').then((module) => ({ default: module.AzurePanel })))
 const Explain = lazy(() => import('../learning/Explain').then((module) => ({ default: module.Explain })))
@@ -177,6 +178,13 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
   const [detailOwner, setDetailOwner] = useWorkspaceEditorState<string>('aznet.detail')
   const [detailLoadBalancer, setDetailLoadBalancer] = useState<string>()
   const [snatHubId, setSnatHubId] = useState<string>()
+  const [dnsOpen, setDnsOpen] = useState(false)
+  const [dnsReturnFocus, setDnsReturnFocus] = useState<Element | null>(null)
+  const openDns = () => {
+    const panel = document.activeElement?.closest('aside')
+    setDnsReturnFocus(panel ? document.querySelector(`button[aria-controls="${CSS.escape(panel.id)}"]`) : document.activeElement)
+    setDnsOpen(true)
+  }
   const [detailReturnFocus, setDetailReturnFocus] = useState<Element | null>(null)
   const [contextReturnFocus, setContextReturnFocus] = useState<Element | null>(null)
   const openDetail = (id: string) => {
@@ -1974,6 +1982,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
       {pendingWanHub && <Suspense fallback={null}><WanFabricEditor topology={topology}
         onChoose={(wanId) => { addVwanHub(pendingWanHub.x, pendingWanHub.y, wanId); setPendingWanHub(null) }}
         onClose={() => setPendingWanHub(null)} /></Suspense>}
+      {dnsOpen && <Suspense fallback={null}><PrivateDnsDialog topology={topology} returnFocus={dnsReturnFocus} commit={(mutate) => commitTopology((next) => mutate(next))} onClose={() => setDnsOpen(false)} /></Suspense>}
       {snatHubId && <Suspense fallback={null}><RouterSnatDialog topology={topology} owner={{ kind: 'hub', id: snatHubId }}
         name={topology.vwanHubs.find((hub) => hub.id === snatHubId)?.name ?? snatHubId}
         commit={(mutate) => commitTopology((next) => mutate(next))} onClose={() => setSnatHubId(undefined)} /></Suspense>}
@@ -2047,6 +2056,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
         <div className="aznet-topbar-controls">
           <WorkspaceCommandBar tools={<WorkspaceTools openRequest={toolsOpenRequest} dismissRequest={guidanceRevision + toolsDismissRequest}
             resourceActions={[
+            { label: 'DNS', testId: 'private-dns-open', run: openDns },
             ...(workspaceSession?.presentationPreview ? [{ label: t('ER Locations'), testId: 'aznet-open-er-locations-btn', run: openErLocations }] : []),
             ...(workspaceSession?.presentationPreview && canvasSelection && 'vnetId' in canvasSelection ? [{ label: t('VNet detail'), run: () => {
               if (canvasSelection && 'vnetId' in canvasSelection) openDetail(canvasSelection.vnetId)

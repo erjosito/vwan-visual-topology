@@ -234,6 +234,7 @@ with Electron. These stable sections contain the same user-facing workflows:
 | Tuple-preserving NVA steering through an internal LB frontend | [Bounded HA ports](#ha-ports-steering) |
 | Routes, BGP neighbors, scoped checks, warning attention and flow exports | [Inspection and checks](https://aznet-simulator.com/docs/#diagnostics-and-trace) |
 | NSGs, NAT, Standard LB, approved Private Link and private proxies | [Packet/application scope](https://aznet-simulator.com/docs/#packet-application-scope) |
+| Resource-selected private DNS, Blob identities and VM autoregistration | [Private DNS](#resource-selected-dns) |
 | Isolated practice, revised editions, evidence and curriculum credit | [Learning](https://aznet-simulator.com/docs/#learning) |
 
 **Save is not recovery:** first Save asks for a destination; repeated Save uses
@@ -253,6 +254,22 @@ history and local file capabilities, but do not redact secrets embedded in JSON.
 Web shared links expose the latest saved version for 30 days, not unsaved edits
 or a pinned snapshot; owner revocation cannot recall downloaded copies. Electron
 shares local JSON, not cloud links. See [cloud account details](./cloud-accounts.md).
+
+### Resource-selected DNS
+
+Open **Tools > DNS** (legacy: **Workspace controls > DNS**). In **DNS
+configuration**, add a private zone, exact A/CNAME records and explicit VNet
+links. Declare the client VNet's DNS setting; legacy settings are not silently
+assumed to be Azure-provided. Select a modeled target and choose **Resolve
+selected resource**; no FQDN is typed for lookup.
+
+Bind a Blob storage account name to an original private endpoint to derive its
+service FQDN; optionally select its private DNS zone group. Bind a VM host label
+to an original workload and enable **VM autoregistration** on its VNet link.
+On-prem server/site/zone declarations also create selectable targets, but
+forwarding and DNS-server transport remain unassessed. Apply retains one normal
+save/Undo edit; unfinished drafts require explicit discard. Answers are not
+packet or application availability checks. See [supported states and bounds](private-dns.md).
 
 **Configuration is preserved when hidden:** optional VWAN sections retain mounted
 inputs and drafts, summarize configured values and do not hide surrounding

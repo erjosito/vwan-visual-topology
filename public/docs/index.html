@@ -688,6 +688,21 @@
         </div>
       </section>
 
+      <section class="card" id="private-dns">
+        <div data-i18n-lang="en">
+          <h2>Resource-selected Private DNS</h2>
+          <p>Open <strong>Tools &gt; DNS</strong> (legacy: <strong>Workspace controls &gt; DNS</strong>). Configure private zones, exact A/CNAME records and VNet links, and explicitly select the client VNet's DNS setting. Choose a modeled target from the dropdown and select <strong>Resolve selected resource</strong>; no lookup FQDN needs typing.</p>
+          <p>Blob identities bind a storage account name to an original private endpoint and optionally a private-zone group. VM identities bind a host label to an original workload; enable <strong>VM autoregistration</strong> on its VNet link. On-premises server/site/hosted-zone identities create selectable names, but forwarding and DNS-server transport remain unassessed. Unknown client settings are not assumed to be Azure-provided.</p>
+          <p><strong>Apply DNS changes</strong> retains normal native save/Undo behavior; closing an unfinished draft requires an explicit discard. DNS answers do not establish packet or application availability. There is no live DNS, public recursive lookup, DNS deployment or new graded provider. See <a href="https://github.com/erjosito/vwan-visual-topology/blob/main/docs/private-dns.md">the exact supported subset</a>.</p>
+        </div>
+        <div data-i18n-lang="ja">
+          <h2>リソースを選択するプライベート DNS</h2>
+          <p><strong>ツール &gt; DNS</strong>（従来 UI: <strong>ワークスペースの操作 &gt; DNS</strong>）を開きます。プライベート ゾーン、A/CNAME レコード、VNet リンクとクライアント VNet の DNS 設定を明示します。対象をドロップダウンから選び、<strong>選択したリソースを名前解決</strong>を実行します。検索時の FQDN 入力は不要です。</p>
+          <p>Blob はアカウント名と元のプライベート エンドポイント、必要に応じてゾーン グループを関連付けます。VM は元のワークロードにホスト名ラベルを設定し、VNet リンクの<strong>VM の自動登録</strong>を有効にします。オンプレミス DNS のサーバー／サイト／ゾーンからも名前を選べますが、この段階では転送と DNS 通信を評価しません。不明な設定を Azure 提供の DNS と仮定しません。</p>
+          <p><strong>DNS の変更を適用</strong>で通常の保存／元に戻すに反映します。未保存の編集を閉じる場合は明示的に破棄します。回答は通信や可用性を保証しません。実 DNS、汎用再帰検索、DNS デプロイや新しい採点プロバイダーは含みません。<a href="https://github.com/erjosito/vwan-visual-topology/blob/main/docs/private-dns.md">対応範囲（英語）</a>を参照してください。</p>
+        </div>
+      </section>
+
       <section class="card" id="ha-ports-steering">
         <div data-i18n-lang="en">
           <h2>Internal HA-ports NVA Steering</h2>

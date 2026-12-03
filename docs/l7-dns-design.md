@@ -6,15 +6,16 @@ a current feature inventory and do not deploy resources or certify availability.
 
 ## Current implementation status
 
-Reviewed against source baseline `3431cff` on 2026-12-03. The foundation has
-advanced beyond identity-only inventory:
+Reviewed on 2026-12-03, including the resource-selected private-DNS slice.
+The foundation has advanced beyond identity-only inventory:
 
 | Area | Current status |
 | --- | --- |
 | Private Application Gateway TCP | Implemented bounded native v2 Standard_v2/WAF_v2 passthrough with one declared instance, original workload backend, separate connections and independent replies. This is not the HTTP listener/path-routing design below. |
 | Firewall explicit/intercepted application proxy | Implemented bounded native v2 Standard/Premium original policy and DNS-bound private workload. Explicit HTTP/HTTPS CONNECT and intercepted HTTP/non-inspected HTTPS are distinct; declared bindings are not DNS execution. |
+| Resource-selected private DNS | Native v1/v2 editor supports explicit zones, A/CNAME records, links, Blob service identities and bounded VM autoregistration with save/Undo. On-prem targets are catalog-only. This is separate from application requests, Traffic Manager, forwarding, live DNS and grading. See [the current DNS contract](private-dns.md). |
 | Generic HTTP Application Gateway routing | Planned design below; TCP passthrough does not implement host/path routing, HTTP/WAF inspection or TLS termination. |
-| Front Door and Traffic Manager/DNS execution | Unavailable. Retained inventory/request identities do not constitute an enabled provider. |
+| Front Door and Traffic Manager DNS selection | Unavailable. Retained application inventory/request identities do not constitute an enabled provider. |
 
 Use [`application-capabilities.ts`](../src/application-capabilities.ts), installed
 MCP discovery and the [current platform contract](../PLATFORM.md#applicationdns-contracts-foundation-156)
