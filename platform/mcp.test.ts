@@ -17,6 +17,7 @@ import { vpnInstanceTopology, vpnMigrationSnapshots } from '../tests/fixtures/vp
 import { privateLinkTopology, privateLinkRequest } from '../tests/fixtures/private-link'
 import { connectedGroupTopology } from '../tests/fixtures/connected-groups'
 import { erRouteLearningTopology } from '../tests/fixtures/coexistence'
+import { vpnGatewayModeTopology } from '../tests/fixtures/vpn-gateway-mode'
 
 it('retains ER controls, filtered route evidence and the unknown-upgrade caveat through real MCP workers', async () => {
   const client = new Client({ name: 'er-route-learning-test', version: '1' })
@@ -74,6 +75,103 @@ it('retains ER controls, filtered route evidence and the unknown-upgrade caveat 
 }, 20000)
 
 const serverPath = resolve(process.env.MCP_PACKAGE_DIR ?? 'platform-dist', 'mcp.cjs')
+
+it('reclaims finished, cancelled and running job slots through stdio without losing other jobs', async () => {
+  const client = new Client({ name: 'job-release-test', version: '1' })
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [serverPath], stderr: 'pipe' }))
+  const call = async (name: string, args: Record<string, unknown> = {}) => {
+    const response = await client.callTool({ name, arguments: args })
+    const data = response.structuredContent
+    if (response.isError || !data || typeof data !== 'object' || Array.isArray(data)) throw new Error(JSON.stringify(response.content))
+    return data as Record<string, unknown>
+  }
+  const request = { contractVersion: 1, operation: 'validate', document: { mode: 'vwan', topology: hubFirewallTopology() } }
+  const start = async () => {
+    const { handle } = await call('start_simulation', { request })
+    if (typeof handle !== 'string') throw new Error('Missing simulation handle.')
+    return handle
+  }
+  try {
+    const retained = await start()
+    await call('cancel_job', { handle: retained })
+    for (let index = 0; index < 10; index++) {
+      const handle = await start()
+      await expect.poll(async () => (await call('get_job', { handle })).status).toBe('finished')
+      expect(await call('release_job', { handle })).toEqual({ handle, released: true })
+      await expect(call('get_job', { handle })).rejects.toThrow('Unknown or expired result handle.')
+    }
+    const running = await start()
+    await call('release_job', { handle: running })
+    const replacement = await start()
+    await call('cancel_job', { handle: replacement })
+    expect(await call('get_job', { handle: replacement })).toMatchObject({ resultStatus: 'not assessed', errors: [{ code: 'CANCELLED' }] })
+    await call('release_job', { handle: replacement })
+    await expect(call('get_evidence', { handle: replacement, section: 'assessments' })).rejects.toThrow('Unknown or expired result handle.')
+    await expect(call('cancel_job', { handle: replacement })).rejects.toThrow('Unknown or expired result handle.')
+    await expect(call('release_job', { handle: replacement })).rejects.toThrow('Unknown or expired result handle.')
+    expect(await call('get_job', { handle: retained })).toMatchObject({ resultStatus: 'not assessed', errors: [{ code: 'CANCELLED' }] })
+    await call('release_job', { handle: retained })
+    await expect(call('release_job', { handle: '11111111-1111-4111-8111-111111111111' })).rejects.toThrow('Unknown or expired result handle.')
+  } finally { await client.close() }
+}, 20000)
+
+it('retrieves full limitation envelopes beyond the summary and identifies absent optional sections', async () => {
+  const client = new Client({ name: 'limitation-evidence-test', version: '1' })
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [serverPath], stderr: 'pipe' }))
+  const call = async (name: string, args: Record<string, unknown> = {}) => {
+    const response = await client.callTool({ name, arguments: args })
+    const data = response.structuredContent
+    if (response.isError || !data || typeof data !== 'object' || Array.isArray(data)) throw new Error(JSON.stringify(response.content))
+    return data as Record<string, unknown>
+  }
+  try {
+    const topology = vpnGatewayModeTopology()
+    const template = topology.vnets[0]
+    topology.sites = []
+    topology.vpnConnections = []
+    topology.vnets = Array.from({ length: 24 }, (_, index) => ({
+      ...template, id: `vnet-${index}`, name: `VNet ${index}`, prefixes: [`10.${index}.0.0/16`],
+      subnets: template.subnets.map((subnet) => ({ ...subnet, id: `${subnet.id}-${index}`, prefix: subnet.prefix.replace('10.0.', `10.${index}.`) })),
+      gateways: template.gateways.map((gateway) => ({ ...gateway, id: `${gateway.id}-${index}`, name: `VPN ${index}` })),
+      routeServer: { ...template.routeServer!, id: `ars-${index}`, subnetId: `ars-subnet-${index}` },
+    }))
+    const request = { contractVersion: 1, operation: 'simulate', document: { mode: 'full', topology } }
+    const expected = executePlatform(request)
+    expect(expected.status).not.toBe('invalid')
+    expect(expected.limitations.length).toBeGreaterThan(20)
+    expect(expected.routingLimitations!.length).toBeGreaterThan(20)
+    const { handle } = await call('start_simulation', { request })
+    await expect.poll(async () => (await call('get_job', { handle })).status).toBe('finished')
+    const summary = await call('get_job', { handle })
+    expect(summary.limitations).toEqual(expected.limitations.slice(0, 20))
+    expect(summary.sections).toEqual(expect.arrayContaining(['limitations', 'routingLimitations']))
+    expect(summary.sections).not.toContain('packet')
+    for (const section of ['limitations', 'routingLimitations'] as const) {
+      let text = ''
+      let complete = false
+      for (let offset = 0; offset < 1_000_000;) {
+        const chunk = await call('get_evidence', { handle, section, offset, limit: 137 })
+        expect(chunk).toMatchObject({ section, available: true, offset })
+        if (typeof chunk.jsonText !== 'string' || typeof chunk.nextOffset !== 'number') throw new Error('Invalid evidence chunk.')
+        expect(chunk.jsonText.length).toBeGreaterThan(0)
+        expect(chunk.jsonText.length).toBeLessThanOrEqual(137)
+        expect(chunk.nextOffset).toBe(offset + chunk.jsonText.length)
+        text += chunk.jsonText
+        if (chunk.complete) { complete = true; break }
+        offset = chunk.nextOffset
+      }
+      expect(complete).toBe(true)
+      expect(JSON.parse(text)).toEqual(expected[section])
+    }
+    expect(await call('get_evidence', { handle, section: 'packet' })).toMatchObject({ available: false, complete: true, jsonText: 'null' })
+    await call('release_job', { handle })
+    const validated = await call('start_simulation', { request: { ...request, operation: 'validate' } })
+    await expect.poll(async () => (await call('get_job', { handle: validated.handle })).status).toBe('finished')
+    expect(await call('get_evidence', { handle: validated.handle, section: 'limitations' })).toMatchObject({ available: true, jsonText: '[]' })
+    expect(await call('get_evidence', { handle: validated.handle, section: 'routingLimitations' })).toMatchObject({ available: false, jsonText: 'null' })
+    await call('release_job', { handle: validated.handle })
+  } finally { await client.close() }
+}, 20000)
 
 it('validates, evaluates and round-trips original connected groups through real MCP worker evidence', async () => {
   const client = new Client({ name: 'connected-group-contract-test', version: '1' })
@@ -435,7 +533,7 @@ it('serves actual stdio discovery, validation, grading, bounded evidence and can
   }
   try {
     const list = await client.listTools()
-    expect(list.tools.map((tool) => tool.name).sort()).toEqual(['cancel_job', 'cancel_render', 'get_artifact', 'get_capabilities', 'get_evidence', 'get_job', 'get_render_job', 'get_schema', 'release_render', 'start_render', 'start_simulation'])
+    expect(list.tools.map((tool) => tool.name).sort()).toEqual(['cancel_job', 'cancel_render', 'get_artifact', 'get_capabilities', 'get_evidence', 'get_job', 'get_render_job', 'get_schema', 'release_job', 'release_render', 'start_render', 'start_simulation'])
     expect((await call('get_capabilities')).modes).toEqual(['vwan', 'hub-spoke', 'full'])
     const topology = {
       version: 1, name: 'MCP owned spokes',
@@ -625,7 +723,11 @@ it('exports real custom-routing bypass and inspected GIF artifacts through bound
     await expect(call('start_render', { handle, assessmentId: 'vnet-bypass' })).rejects.toThrow('capacity')
     await call('release_render', { handle: retained[0] })
     const replacement = await call('start_render', { handle, assessmentId: 'vnet-bypass', options: { format: 'svg' } })
+    await call('release_job', { handle })
+    await expect(call('get_job', { handle })).rejects.toThrow()
     expect((await wait('get_render_job', replacement.handle)).status).toBe('finished')
+    expect((await call('get_artifact', { handle: replacement.handle })).data).toBeTruthy()
+    expect((await call('get_artifact', { handle: retained[1] })).data).toBeTruthy()
   } finally { await client.close() }
 }, 60000)
 

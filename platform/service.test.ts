@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { executePlatform } from '../src/platform/service'
@@ -445,7 +445,59 @@ describe('browser-free platform contract', () => {
     try {
       jobs.start(request())
       jobs.start(request())
-      expect(() => jobs.start(request())).toThrow('capacity')
+      expect(() => jobs.start(request())).toThrow('Active worker capacity')
+    } finally { jobs.close() }
+  })
+
+  it('distinguishes retained capacity from concurrency and cancellation from release', async () => {
+    const jobs = new PlatformJobs(resolve('platform-dist', 'worker.cjs'))
+    const handles: string[] = []
+    try {
+      for (let index = 0; index < 8; index++) {
+        const handle = await vi.waitFor(() => jobs.start(request()), { interval: 10 })
+        handles.push(handle)
+        jobs.cancel(handle)
+        expect(jobs.get(handle).result).toMatchObject({ status: 'not assessed', errors: [{ code: 'CANCELLED' }] })
+      }
+      await vi.waitFor(() => expect(() => jobs.start(request())).toThrow('Retained result capacity'), { interval: 10 })
+      await jobs.release(handles[0])
+      expect(() => jobs.get(handles[0])).toThrow('Unknown or expired result handle.')
+      const replacement = jobs.start(request())
+      await jobs.release(replacement)
+      expect(() => jobs.get(replacement)).toThrow('Unknown or expired result handle.')
+      await expect(jobs.release(replacement)).rejects.toThrow('Unknown or expired result handle.')
+      expect(jobs.get(handles[1]).result?.errors[0].code).toBe('CANCELLED')
+    } finally { jobs.close() }
+  })
+
+  it('waits for running worker capacity to be reclaimed before release resolves', async () => {
+    const jobs = new PlatformJobs(resolve('platform-dist', 'worker.cjs'))
+    try {
+      const first = jobs.start(request())
+      const second = jobs.start(request())
+      await jobs.release(first)
+      const replacement = jobs.start(request())
+      expect(() => jobs.get(first)).toThrow('Unknown or expired result handle.')
+      await Promise.all([jobs.release(second), jobs.release(replacement)])
+      const next = jobs.start(request())
+      await jobs.release(next)
+    } finally { jobs.close() }
+  })
+
+  it('rejects expired lifecycle handles and reclaims their retained slots', async () => {
+    const jobs = new PlatformJobs(resolve('platform-dist', 'worker.cjs'))
+    try {
+      const handle = jobs.start(request())
+      await vi.waitFor(() => expect(jobs.get(handle).status).toBe('finished'), { interval: 10 })
+      const now = Date.now()
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 600_001)
+      try {
+        expect(() => jobs.get(handle)).toThrow('Unknown or expired result handle.')
+        expect(() => jobs.cancel(handle)).toThrow('Unknown or expired result handle.')
+        await expect(jobs.release(handle)).rejects.toThrow('Unknown or expired result handle.')
+      } finally { clock.mockRestore() }
+      const replacement = jobs.start(request())
+      await jobs.release(replacement)
     } finally { jobs.close() }
   })
 })

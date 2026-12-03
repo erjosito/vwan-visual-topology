@@ -16,7 +16,8 @@ export class PlatformJobs {
   start(input: unknown): string {
     const request = validateRequest(input)
     this.prune()
-    if (this.active >= platformLimits.maxConcurrency || this.jobs.size >= 8) throw new Error('Job capacity reached; cancel or wait for existing jobs to expire.')
+    if (this.active >= platformLimits.maxConcurrency) throw new Error('Active worker capacity reached; wait for running jobs or cancel_job/release_job before retrying.')
+    if (this.jobs.size >= 8) throw new Error('Retained result capacity reached; use release_job or wait for existing jobs to expire. cancel_job retains results.')
     const handle = randomUUID()
     const worker = new Worker(this.workerFile, { workerData: request, resourceLimits: { maxOldGenerationSizeMb: 192, maxYoungGenerationSizeMb: 32 } })
     this.active++
@@ -59,16 +60,19 @@ export class PlatformJobs {
   }
 
   get(handle: string) {
-    this.prune()
-    const job = this.jobs.get(handle)
-    if (!job) throw new Error('Unknown or expired result handle.')
+    const job = this.lookup(handle)
     return { status: job.result ? 'finished' : 'running', result: job.result }
   }
 
   cancel(handle: string) {
-    const job = this.jobs.get(handle)
-    if (!job) throw new Error('Unknown result handle.')
+    this.lookup(handle).cancel()
+  }
+
+  async release(handle: string) {
+    const job = this.lookup(handle)
     job.cancel()
+    await job.done
+    this.jobs.delete(handle)
   }
 
   close() {
@@ -78,6 +82,13 @@ export class PlatformJobs {
 
   private prune() {
     for (const [handle, job] of this.jobs) if (job.expires <= Date.now()) { job.cancel(); this.jobs.delete(handle) }
+  }
+
+  private lookup(handle: string) {
+    this.prune()
+    const job = this.jobs.get(handle)
+    if (!job) throw new Error('Unknown or expired result handle.')
+    return job
   }
 
   private incomplete(request: PlatformRequest, code: string): PlatformResult {
