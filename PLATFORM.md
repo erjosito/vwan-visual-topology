@@ -809,7 +809,14 @@ is released after worker termination. Timed-out/cancelled/output-limited jobs
 mark unchecked goals `not assessed`, never partially passed.
 
 Node/MCP handles are process-local, limited to eight and expire after ten
-minutes. Evidence handles are not resumable computation or a semantic cache.
+minutes. Completed and cancelled jobs still occupy retained slots. Use
+`release_job` after retrieving evidence and starting any required renders;
+it cancels unfinished work, waits for worker termination and removes the handle
+and evidence. Unknown, already released and expired handles are errors.
+Existing independent render jobs and artifacts remain usable. Active-worker
+capacity and retained-result capacity have separate error guidance; cancellation
+alone does not free a retained slot.
+Evidence handles are not resumable computation or a semantic cache.
 The document revision is an informational non-cryptographic fingerprint,
 not a provenance/security hash. Existing UI diagnostic continuation remains
 available through its existing UI, not this initial service contract.
@@ -909,21 +916,31 @@ For a first simulation, ask the connected client to:
 1. Read `get_capabilities` and `get_schema` for the intended topology mode, using
    the schema's native example rather than inventing fields.
 2. Run `start_simulation` with `operation: "validate"`, then read `get_job`.
-   Correct admission errors before interpreting routing results.
+   Correct admission errors before interpreting routing results. Retrieve any
+   needed evidence, then `release_job` to free the validation job's slot.
 3. Run `operation: "evaluate"` with explicit supported flow or exact-route
    assertions. Read the job and bounded evidence, distinguishing pass, fail
    and unassessed requirements. Results model steady-state configuration, not
    live Azure delivery or convergence.
+4. Retrieve needed evidence and start any required renders before calling
+   `release_job`. Cancel unwanted computation with `cancel_job` if its
+   not-assessed result must remain available; release it when no longer needed.
 
 The tools do not deploy Azure resources or edit an open canvas. Although the
 server runs locally, tool inputs and results may reach your selected AI provider;
 local MCP does not make hosted Copilot offline. Follow your data policy.
 
 The simulation tools are `get_capabilities`, `get_schema`, `start_simulation`,
-`get_job`, `get_evidence`, `cancel_job`. They provide native examples,
+`get_job`, `get_evidence`, `cancel_job`, `release_job`. They provide native examples,
 bounded JSON evidence chunks (up to 16,000 characters), explicit job status
 and requirement assessments. Concatenate all requested chunks before parsing
-JSON. Transport buffering is bounded independently of job admission.
+JSON. `get_job.sections` lists sections present in that result. Its `limitations`
+summary contains at most 20 entries; retrieve the `limitations` evidence section
+for the complete list, and `routingLimitations` for available typed routing
+coverage records. `get_evidence.available` distinguishes absent optional sections
+(`false`, JSON `null`) from present empty arrays (`true`, JSON `[]`).
+Existing section names, offsets and chunk limits are unchanged. Transport
+buffering is bounded independently of job admission.
 
 ### Animated flow artifacts
 
@@ -942,6 +959,8 @@ MCP workflow:
 1. Evaluate an explicit `flow` requirement and retain its job handle and ID.
 2. Call `start_render` with `handle`, `assessmentId`, and optional
    `options: {format: "gif", durationMs: 2000, width: 1200}`.
+   Once all required renders have started and simulation evidence is retrieved,
+   `release_job` may remove the simulation without affecting those renders.
 3. Read `get_render_job` until finished; it reports the source engine/revision,
    assessment outcome, per-leg logical nodes, artifact length and SHA-256.
 4. Fetch `get_artifact` byte chunks (maximum 12,000 bytes). **Decode each base64

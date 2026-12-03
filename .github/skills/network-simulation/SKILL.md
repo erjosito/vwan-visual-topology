@@ -28,12 +28,22 @@ to an open simulator canvas. No generic shell or collection tool is provided.
    separately. Never silently omit a goal and claim the whole request passed.
 3. Construct JSON from the documented example and run `start_simulation` with
    `operation: validate`. Read `get_job`; fix configuration errors before grading.
+   Retrieve any needed evidence, then `release_job` to reclaim its retained slot.
 4. Start `operation: evaluate` with the reviewed explicit assertions. Read job
    status with sensible waits, not tight polling. Read bounded `get_evidence`
    chunks for failed or unknown assertions and relevant routes. Concatenate all
    chunks before interpreting JSON; a partial chunk is not a complete result.
+   `get_job.sections` lists present sections. Its limitations summary is capped
+   at 20 entries; fetch `limitations` and available `routingLimitations` evidence
+   for full uncertainty/coverage. `available:false` with JSON `null` means an
+   optional section is absent, not a verified empty result.
 5. Revise at most three times, recording which assumption/configuration changed.
-   Cancel unwanted work with `cancel_job`. Budget exhaustion, missing ownership,
+   Cancel unwanted work with `cancel_job` when retaining its result is useful.
+   Completed/cancelled jobs still occupy one of eight retained slots for up to
+   ten minutes. Use `release_job` after evidence retrieval and starting required
+   renders; it cancels unfinished work, waits for termination and removes the
+   handle/evidence. Unknown, released and expired handles are errors.
+   Budget exhaustion, missing ownership,
    unsupported controls and `not assessed` never count as successful checks.
 6. Present the native JSON for deliberate import through the existing web or
    desktop UI. Include engine/contract version, per-requirement outcomes,
@@ -53,6 +63,9 @@ then fetch all `get_artifact` chunks. Decode each base64 chunk separately and
 concatenate bytes by offset; verify total length and SHA-256 before handing off.
 Use `release_render` after retrieval or `cancel_render` to stop unwanted work.
 Saving an artifact requires separate caller file-write authorization.
+After starting all needed renders and retrieving simulation evidence,
+`release_job` may remove the source simulation; existing independent renders
+and their artifacts remain available.
 
 The shared logical scene expands Firewall hops and preserves independent
 forward/return and unknown/stopped states. It is not a screenshot of the current
