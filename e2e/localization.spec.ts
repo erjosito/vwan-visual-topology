@@ -284,7 +284,8 @@ test('Interactive documentation supports English and Japanese and syncs with sim
   await expect(page.getByRole('heading', { name: '1. Overview & Key Concepts', exact: true })).toBeHidden()
   expect(await page.evaluate((key) => localStorage.getItem(key), languageKey)).toBe('ja')
   const documentationSections = ['save-recovery', 'cloud-backup-sharing', 'optional-editors',
-    'routing-configuration', 'packet-application-scope', 'learning', 'mcp-server', 'diagnostics-and-trace']
+    'routing-configuration', 'vwan-fabrics', 'p2s-remote-access', 'connected-vnet-groups',
+    'er-route-learning', 'packet-application-scope', 'ha-ports-steering', 'learning', 'mcp-server', 'diagnostics-and-trace']
   for (const id of documentationSections) {
     await expect(page.locator(`#${id} > [data-i18n-lang="ja"] > h2`)).toBeVisible()
     await expect(page.locator(`#${id} > [data-i18n-lang="en"] > h2`)).toBeHidden()
