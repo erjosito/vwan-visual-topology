@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { t } from './i18n'
 import { inventoryOwners, pruneDeletedInventory, sameInventoryOwner, validateInventory, type InventoryOwner, type InventoryTopology } from './inventory'
-import { pruneDeletedPrivateDns } from './private-dns-workspace'
+import { pruneDeletedPrivateDns } from './dns-workspace-admission'
 import { PacketFlowPanel } from './PacketFlowPanel'
 import { NatGatewayEditor } from './NatGatewayEditor'
 import { RouterSnatEditor } from './RouterSnatEditor'

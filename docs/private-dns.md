@@ -19,6 +19,15 @@ providers retain their meanings. Platform/worker admission and native JSON
 round trips preserve the optional configuration, but do not evaluate DNS as a
 side effect of routing.
 
+Synchronous saved-document admission lives in `src/dns-admission.ts` and
+`src/dns-workspace-admission.ts`. The resource catalog, query evaluator and dialog
+remain lazy; normal startup does not load DNS lookup or presentation code.
+The existing `private-dns.ts` and `private-dns-workspace.ts` exports are retained.
+The per-workspace compressed-startup ceiling increases from 300,000 to 303,000
+local gzip bytes for mandatory strict admission, not lookup UI. The separated
+build measured about 302,000 bytes for hub-and-spoke/Full Hybrid; this is a local
+asset-size measurement, not an observed browser delay or Azure transfer size.
+
 ## Resources and persistence
 
 The strictly validated optional `application.privateDns` extension contains:

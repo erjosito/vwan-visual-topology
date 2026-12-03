@@ -2,7 +2,7 @@ import type { ObjectSelection, Topology } from './model'
 import { isEmbeddedSpokeNvaSite, spokeNvaConnectionForSite, spokeNvaConnectionForSpoke } from './topology-graph'
 import { materializeWans } from './wan-mutations'
 import { pruneDeletedInventory } from './inventory'
-import { pruneDeletedPrivateDns } from './private-dns-workspace'
+import { pruneDeletedPrivateDns } from './dns-workspace-admission'
 
 export function deleteTopologyObject(topology: Topology, selection: ObjectSelection): Topology {
   const next = structuredClone(topology)

@@ -56,7 +56,7 @@ import { projectVwanFailures, regionKey, failureKey, failureLabel, resilienceMar
 import type { ResilienceReport } from './failure-analysis'
 import { FailurePanel } from './FailurePanel'
 import { pruneDeletedInventory } from './inventory'
-import { pruneDeletedPrivateDns } from './private-dns-workspace'
+import { pruneDeletedPrivateDns } from './dns-workspace-admission'
 import { measureAzWork, useMeasuredRender } from './azure-net/performance'
 
 const NetworkDetail = lazy(() => import('./NetworkDetail').then((module) => ({ default: module.NetworkDetail })))

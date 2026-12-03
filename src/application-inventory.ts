@@ -3,7 +3,7 @@ import type { InventoryOwner, InventoryTopology } from './inventory'
 import type { ApplicationReference, FirewallProxyConfiguration } from './application'
 import { cidr, formatIpv4 } from './ipv4'
 import { fail, object, text, list, normalizeApplicationHost } from './application-admission'
-import { validatePrivateDnsWorkspace } from './private-dns-workspace'
+import { validatePrivateDnsWorkspace } from './dns-workspace-admission'
 export { fail, object, text, list, normalizeApplicationHost } from './application-admission'
 
 export const applicationLimits = {
