@@ -24,7 +24,7 @@ versions and capability lists into feature narratives:
 | Contract | Authoritative source and interpretation |
 | --- | --- |
 | Native documents, request versions, engine and execution budgets | [`src/platform/contract.ts`](src/platform/contract.ts), with admission in [`service.ts`](src/platform/service.ts). Native topology versions, platform contract versions and engine revisions are separate. Discover the installed build through MCP `get_capabilities` / `get_schema`, rather than copying an engine revision from a feature's introduction. |
-| Provider support | [`src/workspace-capabilities.ts`](src/workspace-capabilities.ts) and the platform capability response. [`applicationCapabilities`](src/application-inventory.ts) advertises identity-only application/DNS inventory with no implemented service providers; retaining a service name is not simulation support. |
+| Provider support | [`src/workspace-capabilities.ts`](src/workspace-capabilities.ts), [`applicationCapabilities`](src/application-capabilities.ts) and the platform capability response. Native v2 has bounded Application Gateway TCP and Firewall explicit/intercepted proxy providers; retained service identities do not imply generic HTTP/DNS support. The [capability/documentation map](docs/capability-documentation-map.md) links current workflows, export boundaries and focused evidence. |
 | Uncertainty and evidence authority | [Scoped routing evidence](#scoped-routing-evidence-386), [`routing-evidence.ts`](src/routing-evidence.ts) and platform request/result validation. Captured observations remain distinct from modeled results. Unknown, incomplete or stale evidence cannot earn a pass; warning severity and acknowledgement cannot authorize grading. |
 | Document ownership, recovery and artifact saving | [Document lifecycle](docs/document-lifecycle.md), including the implemented tabs/Save integration for #364/#374. Recovery storage, an acknowledged file/cloud save and routing/evidence revisions have different authority. |
 | Hosts and optional online services | [Clients and data flow](#clients-and-data-flow), [cloud accounts](docs/cloud-accounts.md) and [privacy](PRIVACY.md). Local execution does not imply an AI client keeps tool inputs/results offline. |
@@ -123,8 +123,13 @@ preferences and inactive native payloads are not reset by workspace selection.
 ## Application/DNS contracts foundation (#156)
 
 Platform contract **2** adds the separate `application` operation and result
-section. Capabilities report `supportedContractVersions: [1, 2]`, application
-inventory/request version 1 and **`application.providers: []`**. Contract 1
+section. The #156 foundation originally supplied identity-only inventory;
+subsequent native v2 providers implement private Application Gateway TCP and
+Standard/Premium Firewall explicit/intercepted application proxy evaluation.
+Capabilities report `supportedContractVersions: [1, 2]` and application
+inventory/request version 1. Discover the installed provider list through
+`get_capabilities`; [`application-capabilities.ts`](src/application-capabilities.ts)
+is the source contract. Contract 1
 remains supported for existing native/packet operations but explicitly rejects
 application declarations/requests. Unknown future versions and unknown fields
 inside the application contracts fail admission rather than disappearing.
@@ -147,8 +152,8 @@ Native v1/v2 documents may optionally retain `topology.application`:
 }
 ```
 
-This is **identity-only inventory**, not service configuration or support.
-`services.kind` admits `application-gateway`/`front-door`; DNS profile identities
+This example is **identity-only inventory**, not a configured service.
+`services.kind` admits `application-gateway`/`front-door`/`azure-firewall`; DNS profile identities
 use `traffic-manager`. Optional service `owner` is an existing
 `{kind: "vnet" | "spoke", id}`. References are discriminated original service,
 DNS-profile, public-IP, owned subnet, workload/NIC/IP-configuration tuple, or
@@ -157,9 +162,21 @@ owned Load Balancer frontend/pool references (see `src/application.ts` and
 edits cannot delete a referenced endpoint while leaving a broken save.
 There are at most 32 services, 32 profiles, 64 references and 32 bounded
 unsupported-feature names per entry. Application entities count against the
-existing aggregate platform node bound. Listener/rule/member/endpoint bounds
-are reserved for provider children; those configuration fields are currently
-rejected, not silently accepted as functioning services.
+existing aggregate platform node bound. Native v2 service declarations can carry
+strictly admitted `tcpProxy` or `firewallProxy` configuration. Arbitrary
+listener/rule/member/endpoint fields are not thereby enabled.
+
+| Implemented provider slice | Required declarations and limits |
+| --- | --- |
+| Private Application Gateway TCP | Original Standard_v2/WAF_v2 gateway subnet, one private frontend/declared instance and an original workload backend. TCP passthrough uses separate client/proxy and proxy/backend connections and independent replies. No HTTP/WAF inspection, TLS termination, public frontend, autoscale or Private Link/extra-router composition. |
+| Firewall explicit/application proxy | Original native v2 Standard/Premium Firewall, policy and declared DNS-bound private workload. Explicit HTTP/HTTPS CONNECT or intercepted HTTP/non-inspected HTTPS. Network rules precede application rules; HTTP Host can retarget through a declared binding while HTTPS SNI retains the original destination. No live DNS, TLS inspection, inherited policies, IDPS, public upstream or Private Link/extra-router composition. |
+
+[`application.ts`](src/application.ts) and
+[`application-inventory.ts`](src/application-inventory.ts) define admitted
+configuration/request shapes; [`application.test.ts`](src/application.test.ts)
+qualifies the bounded providers. Generic HTTP delivery, Front Door and Traffic
+Manager/DNS execution remain unavailable. Service-name retention alone cannot
+produce a configured result.
 
 An application request uses `contractVersion: 2`, `operation: "application"`,
 the original native `document`, and one `application` field:
@@ -172,29 +189,41 @@ the original native `document`, and one `application` field:
   queries/fragments, backslashes, dot segments and ambiguous encoded
   separators/control characters. Percent escapes are uppercased, not decoded
   into a guessed provider-specific matching algorithm.
+- TCP: `{version: 1, kind: "tcp", serviceId, client, sourcePort, port}` for the
+  private Application Gateway provider. Both ports are explicit integers 1–65535.
+- Firewall proxy: `{version: 1, kind: "firewall-proxy", serviceId, client,
+  sourcePort, scheme, host, port, mode}`. Explicit mode adds `proxyPort` and
+  forbids `destinationAddress`; transparent mode instead requires the original
+  `destinationAddress` and forbids `proxyPort`. Declared bindings are not live
+  DNS resolution.
 - DNS: `{version: 1, kind: "dns", profileId, resolver, name, evaluatedAt,
   cache: "fresh"}`. Resolver uses the same original client identity shape;
   time is caller-supplied canonical UTC, e.g. `2026-11-16T00:00:00.000Z`.
   No wall clock, cached answer or failover timing is inferred.
 
-The ordered evidence separates DNS selection, listener matching, request
-routing, two original IPv4 TCP network legs, and conditional response
-assumptions. Absent provider facts remain explicit `null`/empty candidates,
+The ordered evidence separates the applicable DNS selection, listener matching,
+request routing or Firewall policy decisions, original IPv4 TCP network legs,
+and conditional response assumptions. Implemented proxies expose independent
+forward/reply evidence for both connections. Absent provider facts remain explicit `null`/empty candidates,
 never fabricated addresses or packet evidence. Configuration and availability
 are separate; availability is always `not-assessed`. Unsupported providers and
 unknown prerequisites cannot produce a configured result or training grade.
 Independent definite failures may still aggregate as violations. Existing
 packet requests and native routing engines are unchanged.
 
-The EN/JA VNet detail panel inspects imported identities and highlights original
-subnet/workload cards for the selected request. These are references, not extra
+The EN/JA VNet detail panel inspects identities, exposes bounded TCP/Firewall
+proxy editors and highlights original subnet/workload cards for the selected
+request. Full request/configuration shapes remain discoverable through MCP;
+an implemented contract does not promise a UI editor for every field.
+These are references, not extra
 routers, global edges, or evidence that a proxy forwards an unchanged tuple.
 Inspection uses the same bounded/cancellable browser worker and headless
 executor; native export/reload/undo retains the optional inventory. Request
 drafts/results are ephemeral. No DNS, probes, TLS checks, arbitrary origin
-fetches, cloud calls or telemetry are introduced. Application Gateway,
-Traffic Manager and Front Door providers remain #157–159; no exercises, capture
-or deployment support are enabled by this foundation.
+fetches, cloud calls or telemetry are introduced. The broader HTTP Application
+Gateway, Traffic Manager and Front Door designs remain separate from these
+bounded providers; no exercises, Azure capture or deployment support are implied
+by their application contracts. See the [design status](docs/l7-dns-design.md#current-implementation-status).
 
 ## On-demand explanations and local practice
 
