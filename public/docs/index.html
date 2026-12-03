@@ -639,9 +639,10 @@ npm run mcp</code></pre>
           <h3>First evaluation and privacy</h3>
           <ol>
             <li>Read <code>get_capabilities</code> and <code>get_schema</code> for the intended topology/provider. Use installed native examples and discovered operations, not a copied feature list or invented fields.</li>
-            <li>Call <code>start_simulation</code> with <code>operation: "validate"</code>, then read <code>get_job</code>. Correct admission errors first.</li>
+            <li>Call <code>start_simulation</code> with <code>operation: "validate"</code>, then read <code>get_job</code>. Correct admission errors first. Retrieve needed evidence, then call <code>release_job</code> to reclaim the validation slot.</li>
             <li>Evaluate explicit supported flow/exact-route assertions. Retrieve job/evidence chunks, distinguish pass/fail/unassessed and assemble all JSON chunks before parsing. Optional rendering is discovered through capabilities and uses separate bounded jobs/artifacts.</li>
           </ol>
+          <p>Completed/cancelled simulations retain one of eight job slots for up to ten minutes. <code>cancel_job</code> stops work but retains results; <code>release_job</code> cancels unfinished work, waits for worker termination and removes the handle/evidence. Retrieve evidence and start required renders before release; existing render jobs/artifacts remain independent. Released, expired and unknown handles are errors. <code>get_job.sections</code> lists present evidence sections. Its limitations preview has at most 20 entries: retrieve full <code>limitations</code> and available <code>routingLimitations</code> through bounded <code>get_evidence</code> chunks. An absent optional section returns <code>available:false</code> and JSON <code>null</code>, not an empty verified result.</p>
           <p>The server does not read/write arbitrary files, run shell commands, collect/deploy Azure or mutate the UI. Your client may separately have those powers. Inputs/results can reach your AI provider: local MCP does <strong>not</strong> make hosted Copilot offline. Review inventory, addresses, names, retained fields and evidence against your data policy. Results model steady-state configuration, not live delivery, convergence, DNS or application availability.</p>
           <p>Secondary online references: <a href="https://github.com/erjosito/vwan-visual-topology/blob/main/PLATFORM.md#local-mcp--copilot-skill">MCP contract</a>, <a href="https://github.com/erjosito/vwan-visual-topology/blob/main/docs/releasing.md">packaging</a> and <a href="https://github.com/erjosito/vwan-visual-topology/blob/main/PRIVACY.md">privacy</a>. External links need connectivity and desktop Docs blocks external navigation; open online references separately in your browser. This setup text and relative guide assets remain bundled offline.</p>
         </div>
@@ -650,9 +651,10 @@ npm run mcp</code></pre>
           <h3>最初の評価とプライバシー</h3>
           <ol>
             <li>目的のトポロジ／プロバイダーについて <code>get_capabilities</code> と <code>get_schema</code> を取得し、インストール済み例と操作を使用します。</li>
-            <li><code>start_simulation</code> を <code>operation: "validate"</code> で呼び <code>get_job</code> を確認し、入力エラーを先に修正します。</li>
+            <li><code>start_simulation</code> を <code>operation: "validate"</code> で呼び <code>get_job</code> を確認し、入力エラーを先に修正します。必要な証拠を取得後、<code>release_job</code> で検証ジョブの枠を解放します。</li>
             <li>対応するフロー／正確なルート条件を明示して評価し、証拠チャンクを取得して合格／失敗／未評価を区別します。JSON は全チャンク連結後に解析します。任意描画は機能情報で確認し別の制限付きジョブ／成果物を使用します。</li>
           </ol>
+          <p>完了／キャンセル済みのシミュレーションも、最大 8 件のジョブ枠を最長 10 分間使用します。<code>cancel_job</code> は処理を停止して結果を保持します。<code>release_job</code> は未完了処理をキャンセルし、ワーカー終了後にハンドルと証拠を削除します。必要な証拠の取得と描画の開始を先に行ってください。開始済みの描画ジョブ／成果物には影響しません。解放済み、期限切れ、不明なハンドルはエラーです。<code>get_job.sections</code> は存在する証拠セクションを示します。制限事項の要約は最大 20 件のため、全件は <code>get_evidence</code> の制限付きチャンクで <code>limitations</code> と利用可能な <code>routingLimitations</code> を取得します。存在しない任意セクションは <code>available:false</code> と JSON <code>null</code> を返し、検証済みの空結果ではありません。</p>
           <p>サーバーは任意ファイル読み書き、シェル、Azure 収集／デプロイ、UI 変更を行いません。クライアントは別途その権限を持つ場合があります。入力／結果は AI プロバイダーへ送られる可能性があり、ローカル MCP はホスト Copilot を<strong>オフライン化しません</strong>。情報、アドレス、名前、保持フィールド、証拠をデータ ポリシーに照らして確認します。結果は定常モデルで実配信、収束、DNS、アプリケーション可用性ではありません。</p>
           <p>オンライン資料（英語）: <a href="https://github.com/erjosito/vwan-visual-topology/blob/main/PLATFORM.md#local-mcp--copilot-skill">MCP 契約</a>、<a href="https://github.com/erjosito/vwan-visual-topology/blob/main/docs/releasing.md">配布</a>、<a href="https://github.com/erjosito/vwan-visual-topology/blob/main/PRIVACY.md">プライバシー</a>。外部リンクには接続が必要で、デスクトップ Docs は外部移動を制限します。オンライン資料は別途ブラウザーで開いてください。この設定説明と相対パスのアセットはオフラインでも同梱しています。</p>
         </div>
