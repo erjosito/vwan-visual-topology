@@ -167,6 +167,7 @@ export const ja: Record<string, string> = {
   'The subnet is no longer available.': 'サブネットは存在しません。',
   'The route table could not be saved. Review the workspace notice.': 'ルート テーブルを保存できません。ワークスペースの通知を確認してください。',
   'Enable route {0}': 'ルート {0} を有効化',
+  'Simulator-only: include or exclude this route when testing. Azure UDRs have no enabled/disabled setting. New routes are enabled by default.': 'シミュレーター専用: テスト時にこのルートを含めるか除外するかを切り替えます。Azure の UDR には有効・無効の設定はありません。新しいルートは既定で有効です。',
   'Route name {0}': 'ルート {0} の名前',
   'Route prefix {0}': 'ルート {0} のプレフィックス',
   'Route next hop {0}': 'ルート {0} のネクスト ホップ',

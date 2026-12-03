@@ -10,7 +10,7 @@ import { Explain } from './Explain'
 import { GuidanceHighlight } from './GuidanceHighlight'
 import { focusGuidanceTarget } from './guidance-anchors'
 import { resolveGuidance } from './guidance'
-import { selectPrimaryGuidance } from './task-guidance'
+import { resolvePeeringGuidance, selectPrimaryGuidance } from './task-guidance'
 import { sidebarLabels as labels } from './sidebar-content'
 import { learningLabels, practiceLabels } from './practice-content'
 import { practiceConflict, practiceReadFailure, practiceSaveFailure } from './practice-workspace'
@@ -139,7 +139,7 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
   }, [foreground, done, reviewing, state.awaitingNext, inPractice, check.kind, task.id, lesson.taskOrder, bundle.course.preparation,
     session?.practice?.active, session?.practice?.courseId, bundle.course.id])
   const guideButton = (id: string, primary = false) => {
-    const guidance = bundle.guidance.find((item) => item.id === id)!
+    const guidance = resolvePeeringGuidance(workspace, bundle.guidance.find((item) => item.id === id)!)
     return <span className="learning-guide" key={id}
       onMouseEnter={() => setHelpId(id)} onMouseLeave={(event) => { if (!event.currentTarget.contains(document.activeElement)) setHelpId(undefined) }}>
       <button type="button" data-testid={`learning-guide-${id}`} aria-describedby={`${id}-help`}
@@ -234,7 +234,8 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
         {task.hints.reduceRight<ReactNode>((next, hint, index) =>
           <details data-testid={`learning-hint-${index + 1}`}><summary>{text(learningLabels.hint, language)} {index + 1}</summary><p>{text(hint, language)}</p>{next}</details>, null)}
         {showFeedback && <div role="status" data-testid="learning-feedback">
-          <p>{text(runnerText[state.feedback!], language)}</p>
+          <p>{text(state.feedback === 'requirements' && !state.unmet.length
+            ? runnerText.configuration : runnerText[state.feedback!], language)}</p>
           {state.explanation && state.feedback !== 'passed' && <p>{text(state.explanation, language)}</p>}
           {!!state.unmet.length && <details><summary>{text(runnerText.conditions, language)}</summary><ul>{state.unmet.map((id) => {
             const requirement = requirements.find((entry) => entry.id === id)

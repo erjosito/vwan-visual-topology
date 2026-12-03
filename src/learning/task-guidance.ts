@@ -2,6 +2,16 @@ import type { CourseCheck, CourseGuidance } from './course-contract'
 import type { PlatformDocument } from '../platform/contract'
 import type { PacketRequest } from '../packet-flow'
 
+export function resolvePeeringGuidance(document: PlatformDocument, cue: CourseGuidance): CourseGuidance {
+  if (document.mode === 'vwan' || cue.action !== 'peering.command') return cue
+  const { vnetAId, vnetBId } = cue.params
+  const existing = document.topology.vnetPeerings.find((peering) =>
+    peering.vnetAId === vnetAId && peering.vnetBId === vnetBId
+    || peering.vnetAId === vnetBId && peering.vnetBId === vnetAId)
+  return existing && (!existing.enabled || !existing.aToB.allowVirtualNetworkAccess || !existing.bToA.allowVirtualNetworkAccess)
+    ? { ...cue, action: 'peering.configure', params: { peeringId: existing.id } } : cue
+}
+
 export function packetObservationKey(packet: PacketRequest) {
   const endpoint = (value: PacketRequest['source']) => Object.entries(value).sort(([a], [b]) => a.localeCompare(b))
   return JSON.stringify([endpoint(packet.source), endpoint(packet.target), packet.protocol, packet.sourcePort, packet.destinationPort])
@@ -17,8 +27,9 @@ export function inspectionScope(check?: CourseCheck) {
 export function selectPrimaryGuidance(document: PlatformDocument, check: CourseCheck, cues: CourseGuidance[]) {
   if (document.mode !== 'vwan') {
     const topology = document.topology
-    if (check.kind === 'peerings.configured' || check.kind === 'routes.inspected') {
-      const pairs = check.kind === 'peerings.configured' ? check.params.peerings
+    if (check.kind === 'peerings.configured' || check.kind === 'routes.inspected'
+      || check.kind === 'topology.configured' && check.params.peerings) {
+      const pairs = check.kind === 'peerings.configured' || check.kind === 'topology.configured' ? check.params.peerings!
         : cues.flatMap((cue) => cue.action === 'peering.command' ? [cue.params] : [])
       const pending = pairs.find((pair) => !topology.vnetPeerings.some((peering) =>
         peering.enabled && peering.aToB.allowVirtualNetworkAccess && peering.bToA.allowVirtualNetworkAccess

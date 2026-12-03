@@ -67,12 +67,16 @@ async function configure(page: Page, task: CourseTask, check: Extract<CourseChec
     const original = (await topology(page)).vnets.find((item) => item.id === vnet.id)!
     if (matchesConfiguration(original, vnet)) continue
     const attachment = vnet.vwanHubAttachment
-    if (attachment?.enabled !== undefined && attachment.enabled !== original.vwanHubAttachment?.enabled) {
-      await show(page, task, language, (cue) => cue.action === 'network.configure' && cue.params.vnetId === vnet.id)
-      await page.getByTestId(`aznet-vwan-connection-enabled-${vnet.id}`).setChecked(attachment.enabled)
+    if (attachment && !original.vwanHubAttachment) {
+      await show(page, task, language, (cue) => cue.action === 'hub.configure' && cue.params.hubId === attachment.hubId)
+      await page.getByTestId('aznet-hub-tables-editor').getByRole('button', {
+        name: translate(language, 'Connect {0}', original.name), exact: true,
+      }).click()
+      await expect.poll(async () => (await topology(page)).vnets.find((item) => item.id === vnet.id)!.vwanHubAttachment?.enabled).toBe(true)
     }
-    if (attachment?.hubRouting && !matchesConfiguration(original.vwanHubAttachment?.hubRouting, attachment.hubRouting)) {
-      const hub = before.vwanHubs.find((hub) => hub.id === original.vwanHubAttachment!.hubId)!
+    const connected = (await topology(page)).vnets.find((item) => item.id === vnet.id)!
+    if (attachment?.hubRouting && !matchesConfiguration(connected.vwanHubAttachment?.hubRouting, attachment.hubRouting)) {
+      const hub = before.vwanHubs.find((hub) => hub.id === connected.vwanHubAttachment!.hubId)!
       await show(page, task, language, (cue) => cue.action === 'hub.configure' && cue.params.hubId === hub.id)
       const group = page.getByTestId('aznet-hub-tables-editor').getByRole('group', { name: original.name, exact: true })
       if (attachment.hubRouting.propagatedTableIds) {
@@ -146,6 +150,80 @@ async function inspectPacket(page: Page, task: CourseTask, check: Extract<Course
   await expect(panel.getByTestId('packet-flow-result')).toBeVisible()
   await expect(learningSidebar(page).getByTestId('learning-debrief')).toBeVisible({ timeout: 15_000 })
   await page.getByTestId('network-detail-dialog').getByRole('button', { name: translate(language, 'Close VNet detail'), exact: true }).click()
+}
+
+for (const language of ['en', 'ja'] as const) {
+  test(`${language}: C02 distinguishes a prepared disabled UDR from an enabled route`, async ({ page }) => {
+    test.setTimeout(180_000)
+    await loadLanguage(language)
+    await page.addInitScript((language) => {
+      localStorage.setItem('vwan-visual-topology:language:v1', language)
+    }, language)
+    await page.goto('/?mode=full')
+    await openLearning(page)
+    await loadLearningNetwork(page, language)
+    await completeLearningTasks(page, 5, language)
+    await expect.poll(() => page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).scenarioId, practiceWorkspaceKey))
+      .toBe('v2-firewall')
+    await completeLearningTasks(page, 2, language)
+    const sidebar = learningSidebar(page)
+    const task = curriculumV2Bundle.lessons.find((lesson) => lesson.id === 'v2-firewall')!
+      .tasks.find((task) => task.id === 'v2-firewall.summary')!
+    await expect(sidebar.getByTestId('learning-task')).toHaveAttribute('data-task-id', task.id)
+    await expect(sidebar.getByTestId('learning-task-instruction')).toHaveText(task.instruction[language])
+    const appHub = (await topology(page)).vnetPeerings.find((peering) =>
+      [peering.vnetAId, peering.vnetBId].includes('app') && [peering.vnetAId, peering.vnetBId].includes('hub'))!
+    await page.getByTestId(`aznet-peering-pill-${appHub.id}`).hover({ force: true })
+    await page.getByTestId('aznet-peering-hover-card').getByRole('checkbox').first().uncheck()
+    await page.mouse.move(0, 0)
+    await expect(sidebar.getByTestId('learning-feedback')).toContainText(runnerLabels.peering[language])
+    await sidebar.getByRole('button', { name: sidebarLabels.show[language], exact: true }).click()
+    const peeringCard = page.getByTestId(`aznet-peering-card-${appHub.id}`)
+    await expect(peeringCard).toBeVisible()
+    await peeringCard.getByRole('checkbox').first().check()
+    await page.getByTestId(`aznet-delete-peering-${appHub.id}`).click()
+    await expect(sidebar.getByTestId('learning-feedback')).toContainText(runnerLabels.peering[language])
+    await createLessonPeering(page, language, 'app', 'hub')
+    await expect.poll(async () => (await topology(page)).vnetPeerings.some((peering) =>
+      peering.enabled && [peering.vnetAId, peering.vnetBId].includes('app') && [peering.vnetAId, peering.vnetBId].includes('hub'))).toBe(true)
+    await page.reload()
+    await openLearning(page)
+    await expect(sidebar.getByTestId('learning-task')).toHaveAttribute('data-task-id', task.id)
+    const badge = page.getByTestId('aznet-subnet-rt-badge-app-work')
+    await badge.hover({ force: true })
+    const hover = page.getByTestId('aznet-rt-hover-card')
+    await expect(hover.getByTestId('aznet-hover-route-private-summary')).toContainText(translate(language, 'Disabled'))
+    await expect(hover.getByTestId('aznet-hover-route-private-summary').locator('code')).toHaveCSS('text-decoration-line', 'line-through')
+    await expect(hover.getByTestId('aznet-hover-route-partner-inspection')).toContainText(translate(language, 'Disabled'))
+    await page.mouse.move(0, 0)
+    await show(page, task, language, (cue) => cue.action === 'route-table.configure')
+    const row = learningAnchor(page, 'udr-route', 'app', 'app-work', 'app-policy', 'private-summary')
+    await expect(row.getByRole('checkbox')).not.toBeChecked()
+    await expect(row.getByRole('textbox').first()).toHaveCSS('text-decoration-line', 'line-through')
+    const toggleHelp = translate(language, 'Simulator-only: include or exclude this route when testing. Azure UDRs have no enabled/disabled setting. New routes are enabled by default.')
+    await expect(row.getByRole('checkbox')).toHaveAttribute('title', toggleHelp)
+    const ip = row.getByRole('textbox', { name: translate(language, 'Route next-hop IP {0}', 'private-summary'), exact: true })
+    await ip.fill('10.20.1.5')
+    await ip.press('Tab')
+    await expect(sidebar.getByTestId('learning-feedback')).toContainText(runnerLabels.configuration[language])
+    await expect(sidebar.getByTestId('learning-feedback')).not.toContainText(runnerLabels.requirements[language])
+    await row.getByRole('checkbox').check()
+    await expect(row.getByRole('textbox').first()).toHaveCSS('text-decoration-line', 'none')
+    await expect(sidebar.getByTestId('learning-feedback')).toContainText(runnerLabels.configuration[language])
+    await expect(sidebar.getByTestId('learning-debrief')).toHaveCount(0)
+    await ip.fill('10.20.1.4')
+    await ip.press('Tab')
+    await expect(sidebar.getByTestId('learning-debrief')).toBeVisible()
+    const table = page.getByTestId('aznet-rt-card-app-policy')
+    await table.getByRole('button', { name: '+ Add UDR Row', exact: true }).click()
+    await expect(table.locator('tbody tr').last().getByRole('checkbox')).toBeChecked()
+    await page.reload()
+    await expect(page.getByTestId('aznet-diagram-svg')).toBeVisible()
+    await badge.hover({ force: true })
+    await expect(hover.getByTestId('aznet-hover-route-private-summary')).toContainText(translate(language, 'Enabled'))
+    await expect(hover.getByTestId('aznet-hover-route-private-summary').locator('code')).toHaveCSS('text-decoration-line', 'none')
+    await expect(hover.getByTestId('aznet-hover-route-partner-inspection')).toContainText(translate(language, 'Disabled'))
+  })
 }
 
 for (const language of ['en', 'ja'] as const) for (const firstChapterOnly of [true, false]) {

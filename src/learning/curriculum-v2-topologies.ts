@@ -50,7 +50,9 @@ function wan(secured = false) {
   t.vnets.push(net('shared', 'Local shared service', 24))
   t.vwanHubs = [{ id: 'wan-hub', name: 'Managed regional virtual hub', region: 'swedencentral', preference: 'ExpressRoute',
     routingIntent: { private: false, internet: false }, ...(secured ? { firewall: { id: 'hub-firewall', name: 'Hub Azure Firewall' } } : {}) }]
-  for (const v of t.vnets.filter((v) => v.id !== 'tenant')) v.vwanHubAttachment = attachment('wan-hub', v.id === 'partner' || (secured && v.id === 'app'))
+  for (const v of t.vnets.filter((v) => v.id === 'partner' || (secured && v.id === 'app'))) {
+    v.vwanHubAttachment = attachment('wan-hub', true)
+  }
   return t
 }
 function hybrid(kind: 'static' | 'bgp' | 'er' | 'locations' | 'backup') {

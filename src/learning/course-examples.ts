@@ -38,7 +38,7 @@ export const exampleCourse: CourseBundle = {
         {
           id: 'peering.connect', assessmentVersion: 2, awardId: 'peering.connect', points: 30,
           title: { en: 'Peer VNet A with VNet B', ja: 'VNet A と VNet B をピアリングする' },
-          instruction: { en: 'Create a direct enabled peering with virtual network access allowed in both directions.', ja: '両方向の仮想ネットワーク アクセスを許可した直接ピアリングを作成して有効にします。' },
+          instruction: { en: 'Create a direct peering between VNet Workload A and VNet Workload B. Keep it enabled and allow virtual network access in both directions.', ja: 'VNet Workload A と VNet Workload B の直接ピアリングを作成します。有効のままにし、両方向の仮想ネットワーク アクセスを許可してください。' },
           checkId: 'peer-a-b', guidanceIds: ['peer-command'],
           hints: [{ en: 'Use Show me where to locate the command. Navigation help never costs points.', ja: '「場所を表示」でコマンドを探せます。操作場所の案内でポイントは減りません。' }],
         },
@@ -83,7 +83,7 @@ export const exampleCourse: CourseBundle = {
         {
           id: 'override.repair', assessmentVersion: 1, awardId: 'override.repair', points: 40,
           title: { en: 'Restore the modeled paths', ja: 'モデルの経路を復元する' },
-          instruction: { en: 'Repair the routing policy without changing endpoint ownership. A valid supported alternative forwarding design may also pass.', ja: 'エンドポイントの所有関係を変えずにルーティング ポリシーを修復します。別の有効でサポートされる転送設計でも達成できます。' },
+          instruction: { en: 'In VNet Workload A, open the Conflicting UDR route table attached to subnet Workload. Retire the Drop B user-defined route (UDR), 10.2.0.0/16 with next hop None, by deleting it or clearing its simulator-only On checkbox. Restore the original endpoints’ bidirectional connection without moving their addresses. A valid supported alternative forwarding design may also pass.', ja: 'VNet Workload A の Workload サブネットに関連付いた Conflicting UDR ルート テーブルを開きます。Drop B ユーザー定義ルート (UDR、10.2.0.0/16、次ホップ None) を削除するか、シミュレーター専用の On チェックを外して解除します。元のアドレスを移動せず双方向接続を復旧してください。別の有効でサポートされる転送設計でも達成できます。' },
           checkId: 'flow-restored', guidanceIds: ['repair-drop'],
           hints: [{ en: 'The exact-prefix UDR with next hop None is selected ahead of peering. Inspect its association before changing peering flags.', ja: 'ネクストホップ None の完全一致 UDR はピアリングより優先されます。ピアリングの設定を変える前に関連付けを調べてください。' }],
         },

@@ -51,6 +51,40 @@ per-lesson grading callbacks. Selected transport checks can bind an original
 destination address; it must belong to the declared prefix and its native
 lookup must select the expected original gateway.
 
+Route-edit instructions name the VNet, subnet, attached route table and existing
+route row, as well as the destination and next hop. Distinguish enabling a
+prepared row from creating a new route. Configuration failures without unmet
+engine requirement IDs show configuration guidance, not an empty list of
+networking conditions. Route-table hover summaries include each row's name
+and enabled/disabled state: a visible prepared row is not evidence that it is enabled.
+The route editor's On tooltip identifies the switch as simulator-only, not an
+Azure UDR property. New UDR rows are enabled by default; prepared disabled rows
+are an explicit exercise setup. Disabled route text is muted and struck through
+in both the editor and hover summary, without disabling the editing controls.
+Use visible resource names, not just internal IDs. Propagation tasks distinguish
+subnet BGP settings from hub connection association/propagation and identify
+the owning VNet or hub. Open-ended incident tasks still name the relevant
+resource scopes without prescribing the faulty row or eliminating valid repairs.
+Configuration checks can declare required direct `peerings` alongside native
+field expectations. Recheck these against the live canvas, not historical task
+completion, and provide matching peering guidance before route-table guidance.
+C02's summary, forward and return UDR assessments are version 2: all three
+direct peerings must remain enabled with VNet access in both directions. Earlier
+awards are retained without duplicate XP; compatible completed checkpoints stay
+unchanged.
+
+Teach Virtual WAN VNet onboarding by creating missing connections, not by
+toggling prepared connections. Existing connections in onboarding starters are
+enabled. Guide learners to the hub's VNet connections and its Connect action;
+new secured-hub connections inherit the active routing intent. Simulator-only
+controls belong in lessons only when their simulation value is explicit (for
+example, a declared failure comparison), not as substitutes for Azure setup.
+C03's Application connection assessment is version 2 and C04's new-spoke
+assessment is version 3. The C03 checkpoint still verifies the same completed
+transit objective, so its version and existing belts stay unchanged.
+Cross-scenario questions, hints and explanations describe the earlier design
+in words; chapter codes can label headings but must not be required recall.
+
 The milestone ladder alternates mixed and full colors: White/yellow, Yellow,
 Yellow/orange, Orange, Orange/green, Green, Green/blue, Blue, Blue/brown,
 Brown, Brown/black and Black. Mixed milestones celebrate inline; full colors

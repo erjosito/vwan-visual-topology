@@ -1,6 +1,8 @@
 import type { ComponentProps } from 'react'
 import type { AzureNetDiagram, AzSelectedEntity } from './AzureNetDiagram'
 import { peeringFlagUnavailableReason } from './model'
+import { t } from '../i18n'
+import './udr-tables.css'
 
 type Props = Pick<ComponentProps<typeof AzureNetDiagram>,
   'topology' | 'onSelect' | 'onTogglePeeringEnabled' | 'onUpdatePeeringFlag' | 'onOpenEditorForEntity' |
@@ -133,9 +135,15 @@ export default function AzureNetHoverEditor({
         {rt.routes.length === 0 ? (
           <div className="aznet-hover-empty">No static UDR routes configured.</div>
         ) : rt.routes.slice(0, 5).map((r) => (
-          <div key={r.id} className="aznet-hover-route-row">
-            <code>{r.prefix}</code>
-            <span>→ {r.nextHopType}{r.nextHopIp ? ` (${r.nextHopIp})` : ''}</span>
+          <div key={r.id} className={r.enabled ? undefined : 'aznet-hover-route-disabled'} data-testid={`aznet-hover-route-${r.id}`}>
+            <div className="aznet-hover-route-row">
+              <span>{r.name}</span>
+              <strong>{t(r.enabled ? 'Enabled' : 'Disabled')}</strong>
+            </div>
+            <div className="aznet-hover-route-row">
+              <code>{r.prefix}</code>
+              <span>→ {r.nextHopType}{r.nextHopIp ? ` (${r.nextHopIp})` : ''}</span>
+            </div>
           </div>
         ))}
       </div>

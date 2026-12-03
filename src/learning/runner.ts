@@ -168,6 +168,7 @@ export function createCourseRunner(bundle: CourseBundle, options: RunnerOptions)
       else {
         const document = structuredClone(live.practice.document)
         let configured = true
+        let missingPeering = false
         if (check.kind === 'topology.configured') configured = matchesConfiguration(document.topology, check.params.expected)
         if (check.kind === 'udrs.configured') {
           configured = document.mode !== 'vwan' && check.params.routes.every((scope) => {
@@ -176,12 +177,14 @@ export function createCourseRunner(bundle: CourseBundle, options: RunnerOptions)
               route.enabled && route.prefix === scope.prefix && route.nextHopType === 'VirtualAppliance' && route.nextHopIp === scope.nextHopIp)
           })
         }
-        if (check.kind === 'vnet.peered' || check.kind === 'peerings.configured') {
+        if (check.kind === 'vnet.peered' || check.kind === 'peerings.configured'
+          || check.kind === 'topology.configured' && check.params.peerings) {
           const pairs = check.kind === 'vnet.peered' ? [check.params] : check.params.peerings
-          configured = document.mode !== 'vwan' && pairs.every((pair) => document.topology.vnetPeerings.some((peering) =>
+          missingPeering = document.mode === 'vwan' || !pairs!.every((pair) => document.topology.vnetPeerings.some((peering) =>
             peering.enabled && peering.aToB.allowVirtualNetworkAccess && peering.bToA.allowVirtualNetworkAccess
             && ((peering.vnetAId === pair.vnetAId && peering.vnetBId === pair.vnetBId)
               || (peering.vnetBId === pair.vnetAId && peering.vnetAId === pair.vnetBId))))
+          configured &&= !missingPeering
         }
         if (check.kind === 'hub-associations.configured') {
           configured = document.mode !== 'vwan' && check.params.associations.every((scope) => {
@@ -204,7 +207,7 @@ export function createCourseRunner(bundle: CourseBundle, options: RunnerOptions)
               && (state.kind !== 'vpn-connection' || 'bgpEnabled' in actual && actual.bgpEnabled === state.bgpEnabled)
           })
         }
-        if (!configured) result = check.kind === 'vnet.peered' ? 'peering' : 'requirements'
+        if (!configured) result = check.kind === 'vnet.peered' || check.kind === 'topology.configured' && missingPeering ? 'peering' : 'requirements'
         else {
           const requirements = 'requirements' in check.params ? check.params.requirements : undefined
           const evaluated = await options.evaluate(createPlatformRequest({ contractVersion, engineVersion, document,

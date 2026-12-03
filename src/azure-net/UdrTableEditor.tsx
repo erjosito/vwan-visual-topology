@@ -54,6 +54,7 @@ export default function UdrTableEditor({ topology, table, commit, onClone, onLib
 }) {
   const [error, setError] = useState('')
   const associations = udrAssociations(topology, table.id)
+  const toggleHelp = t('Simulator-only: include or exclude this route when testing. Azure UDRs have no enabled/disabled setting. New routes are enabled by default.')
   const update = (edit: (target: AzUdrTable, draft: AzNetTopology) => void) => {
     const saved = commit((draft) => {
       const target = draft.udrTables.find((candidate) => candidate.id === table.id)
@@ -108,14 +109,17 @@ export default function UdrTableEditor({ topology, table, commit, onClone, onLib
       }} /><span>{t('Disable Peering route propagation (Preview; requires an active covering UDR)')}</span></label>
     <div style={{ overflowX: 'auto' }}>
       <table className="aznet-route-table"><thead><tr>
-        {['On', 'Name', 'Prefix', 'Next Hop Type', 'Next Hop IP', 'Actions'].map((label) => <th key={label}>{t(label)}</th>)}
+        {['On', 'Name', 'Prefix', 'Next Hop Type', 'Next Hop IP', 'Actions'].map((label) =>
+          <th key={label} title={label === 'On' ? toggleHelp : undefined}>{t(label)}</th>)}
       </tr></thead><tbody>{table.routes.map((route) => {
         const edit = (change: Partial<typeof route>) => update((target) => {
           const current = target.routes.find((candidate) => candidate.id === route.id)
           if (current) Object.assign(current, change)
         })
-        return <tr key={route.id} data-learning-anchor={anchor ? guidanceAnchor('udr-route', anchor.vnetId, anchor.subnetId, table.id, route.id) : undefined}>
-          <td><input type="checkbox" aria-label={t('Enable route {0}', route.name)} checked={route.enabled} onChange={(event) => edit({ enabled: event.target.checked })} /></td>
+        return <tr key={route.id} className={route.enabled ? undefined : 'udr-route-disabled'}
+          data-learning-anchor={anchor ? guidanceAnchor('udr-route', anchor.vnetId, anchor.subnetId, table.id, route.id) : undefined}>
+          <td><input type="checkbox" aria-label={t('Enable route {0}', route.name)} title={toggleHelp}
+            checked={route.enabled} onChange={(event) => edit({ enabled: event.target.checked })} /></td>
           <td><input type="text" className="aznet-input" aria-label={t('Route name {0}', route.name)} value={route.name} onChange={(event) => edit({ name: event.target.value })} /></td>
           <td><input type="text" className="aznet-input" aria-label={t('Route prefix {0}', route.name)} value={route.prefix} onChange={(event) => edit({ prefix: event.target.value })} /></td>
           <td><select className="aznet-select" aria-label={t('Route next hop {0}', route.name)} value={route.nextHopType} onChange={(event) => edit({ nextHopType: event.target.value as AzUdrNextHopType })}>
