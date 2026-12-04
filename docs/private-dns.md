@@ -5,9 +5,16 @@ is `evaluatePrivateDns(topology, request)` in `src/private-dns.ts`.
 It accepts an already-admitted native v1/v2 document as read-only identity context
 and a separate, strictly validated version-1 DNS request/configuration.
 
-The native web and Electron editors expose **Tools / Workspace controls > DNS**.
-Choose a client VNet and a modeled target from a dropdown; lookup never requires
-typing an FQDN. Saved private DNS zones appear as global resources below the
+The native web and Electron editors separate **Checks > DNS assessment** from
+**Tools / Workspace controls > DNS configuration**. Assessment is read-only and
+uses saved configuration. Choose a client VNet and a modeled target from
+dropdowns; lookup never requires typing an FQDN. **Configure DNS** opens the
+configuration view for deliberate edits. Missing client DNS settings, including
+those in older documents, stay unspecified rather than silently becoming
+Azure-provided DNS. The assessment shows the current setting and directs users
+to configure it explicitly.
+
+Saved private DNS zones appear as global resources below the
 network in all three canvas modes. Dashed DNS links show only explicitly declared
 VNet links, with unknown completion labeled separately. They do not represent
 packet paths, forwarding connectivity or proof of successful name resolution.
@@ -18,8 +25,26 @@ only after **Apply DNS changes**, with the usual Undo, Redo and reload behavior.
 Documents without saved zones do not load the optional DNS canvas scene.
 An answer does not establish DNS transport, packet reachability or application
 availability. Results invalidate when their configuration or original resources
-change. Draft lookups are labeled as such; Apply saves one normal, undoable edit.
+change. Apply saves one normal, undoable configuration edit.
 Closing an unfinished draft requires an explicit discard decision.
+
+The assessment grades **private-zone resolution**, not arbitrary public DNS:
+an Azure-provided client with complete zone/link inventory and no initial
+matching private-zone link fails that private-resolution requirement. It does
+not fabricate an NXDOMAIN response. Custom/unknown client DNS, partial inventory,
+unknown matching links, ambiguous authorities, unmodeled fallback and CNAME
+handoffs outside the private model remain unassessed.
+
+For an explicitly modeled, completed Blob endpoint in that complete, unlinked,
+Azure-provided-DNS case, the typed lookup additionally reports **Public resolution
+expected** with `<account>.blob.core.windows.net`. This is a symbolic expectation,
+not a live lookup or numeric A answer; no public IP is invented or passed to
+routing/packet evaluation. Linked private authorities still take precedence,
+including private overrides of the public service name. A linked complete zone
+missing its record can return NXDOMAIN, while enabled/unknown internet fallback
+retains uncertainty. Public DNS resolution does not establish access or bypass
+Storage public-network restrictions. See
+[Storage private endpoint DNS behavior](https://learn.microsoft.com/en-us/azure/storage/common/storage-private-endpoints#dns-changes-for-private-endpoints).
 
 This is **not a public platform/MCP lookup operation or graded exercise**.
 The existing Traffic Manager `kind: 'dns'` request and advertised application
