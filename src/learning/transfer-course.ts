@@ -12,14 +12,14 @@ export function appendTransferLesson(bundle: CourseBundle) {
   bundle.scenarios.push({ id, document: { mode: 'full', topology: transferLessonTopology() } })
   bundle.guidance.push(
     { id: `${id}.orders-routes`, action: 'routes.open', params: forward,
-      instruction: l('Open Orders / Application effective routes.', 'Orders / Application の有効なルートを開く。') },
+      instruction: l('Open effective routes for the Application subnet in VNet Orders.', 'VNet Orders の Application サブネットの有効なルートを開く。') },
     { id: `${id}.supplier-routes`, action: 'routes.open', params: reverse,
-      instruction: l('Open Supplier / Service effective routes.', 'Supplier / Service の有効なルートを開く。') },
+      instruction: l('Open effective routes for the Service subnet in VNet Supplier.', 'VNet Supplier の Service サブネットの有効なルートを開く。') },
     ...[{ vnetId: 'orders', subnetId: 'orders-app', routeTableId: 'orders-policy' },
       { vnetId: 'supplier', subnetId: 'supplier-api', routeTableId: 'service-policy' }].map((params) => ({
       id: `${id}.${params.vnetId}-policy`, action: 'route-table.configure' as const, params,
-      instruction: params.vnetId === 'orders' ? l('Open Orders / Application routing policy.', 'Orders / Application のルーティング ポリシーを開く。')
-        : l('Open Supplier / Service routing policy.', 'Supplier / Service のルーティング ポリシーを開く。'),
+      instruction: params.vnetId === 'orders' ? l('Open the routing policy attached to the Application subnet in VNet Orders.', 'VNet Orders の Application サブネットに関連付いたルーティング ポリシーを開く。')
+        : l('Open the routing policy attached to the Service subnet in VNet Supplier.', 'VNet Supplier の Service サブネットに関連付いたルーティング ポリシーを開く。'),
     })),
   )
   bundle.checks.push(
