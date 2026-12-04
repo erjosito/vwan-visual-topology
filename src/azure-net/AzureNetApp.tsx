@@ -2710,7 +2710,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                         </div>
                       </div>
 
-                      <div className="table-scroll"><table className="aznet-route-table" data-testid="aznet-effective-route-table"
+                      <div className="table-scroll" role="region" aria-label={t('Effective routes')} tabIndex={0}><table className="aznet-route-table" data-testid="aznet-effective-route-table"
                         data-learning-anchor={routeSelection.kind === 'subnet' ? guidanceAnchor('effective-table', routeSelection.vnetId, routeSelection.subnetId) : undefined}>
                         <thead>
                           <tr>

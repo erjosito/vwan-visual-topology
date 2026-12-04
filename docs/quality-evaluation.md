@@ -132,7 +132,7 @@ is evidence, not necessarily a passing accessibility gate.
 
 The pinned development dependency is `@axe-core/playwright` **4.14.0**, with
 lockfile-resolved `axe-core` **4.14.0**. It is not shipped in the application.
-Accessibility evidence version **2** registers the Cartesian product:
+Accessibility evidence version **3** registers the Cartesian product:
 
 - EN and JA, verified through the application's language selector and HTML lang;
 - desktop **1440 x 1000/light** and narrow **390 x 844/dark**;
@@ -140,10 +140,12 @@ Accessibility evidence version **2** registers the Cartesian product:
   one locally created VNet; opened **Workspace controls** searchable command
   palette (unfiltered, not a fictional separate command dialog); and the
   dedicated VWAN `hub-routing-preferences` sample; guided-learning sidebar;
-  protected-practice confirmation; and loaded two-VNet prediction task.
+  protected-practice confirmation; and the loaded current-curriculum route-scope
+  question after a real effective-route inspection.
 
 The last three states add twelve samples beyond the historical evidence-v1
-corpus. The loaded task retains the real original VNet/subnet controls and the
+corpus. Version 3 replaces retired-edition setup with the single current curriculum,
+without seeding completion history. The loaded task retains the real original VNet/subnet controls and the
 learning sidebar. Their whole-document audits must not be replaced with empty
 initial-state checks. Focused clipped-hub and loaded-practice regressions also
 run against the exact built production artifact in `test:production`.
