@@ -94,6 +94,7 @@ interface AzureNetAppProps {
 
 const NetworkDetail = lazy(() => import('../NetworkDetail').then((module) => ({ default: module.NetworkDetail })))
 const PrivateDnsDialog = lazy(() => import('../PrivateDnsDialog'))
+const VwanRoutingMatrix = lazy(() => import('../VwanRoutingMatrix'))
 const PrivateEndpointDialog = lazy(() => import('../PrivateEndpointDialog'))
 const CanvasSelectionActions = lazy(() => import('../CanvasSelectionActions').then(module => ({ default: module.CanvasSelectionActions })))
 const AzurePanel = lazy(() => import('./AzurePanel').then((module) => ({ default: module.AzurePanel })))
@@ -180,6 +181,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
   const [detailLoadBalancer, setDetailLoadBalancer] = useState<string>()
   const [snatHubId, setSnatHubId] = useState<string>()
   const [dnsOpen, setDnsOpen] = useState(false)
+  const [routingMatrixWanId, setRoutingMatrixWanId] = useState<string>()
   const [dnsReturnFocus, setDnsReturnFocus] = useState<Element | null>(null)
   const [dnsInitialZone, setDnsInitialZone] = useState<string>()
   const [dnsMode, setDnsMode] = useState<'configuration' | 'assessment'>('configuration')
@@ -1304,7 +1306,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
     }
     if (fabricContextKinds.includes(target.kind)) {
       return deferred?.fabricContextMenuSpec({
-        topology, wanScopes, setSelected, setActiveTab, addVwanHub, removeWan, openHubConnections,
+        topology, wanScopes, setSelected, setActiveTab, addVwanHub, removeWan, openHubConnections, openRoutingMatrix: setRoutingMatrixWanId,
         setCapabilitiesHubId, attachVnetToHub, setRouteMapInspection, setRouteMapSiteId,
         setRouteMapArsId, setRouteMapHubId, inspectRoutes, commitTopology, setErLocationModalState,
         deleteErLocationById, deleteSiteById, pathContextActions, endpointOptions,
@@ -2005,6 +2007,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
   })
   return (
     <div ref={guidanceRoot} className="aznet-app" data-testid="aznet-app" data-learning-scope="azure-net" data-inventory-selection={inventorySelection}>
+      {routingMatrixWanId && <Suspense fallback={null}><VwanRoutingMatrix topology={topology} wanId={routingMatrixWanId} onClose={() => setRoutingMatrixWanId(undefined)} /></Suspense>}
       {pendingWanHub && <Suspense fallback={null}><WanFabricEditor topology={topology}
         onChoose={(wanId) => { addVwanHub(pendingWanHub.x, pendingWanHub.y, wanId); setPendingWanHub(null) }}
         onClose={() => setPendingWanHub(null)} /></Suspense>}

@@ -61,6 +61,7 @@ import { measureAzWork, useMeasuredRender } from './azure-net/performance'
 
 const NetworkDetail = lazy(() => import('./NetworkDetail').then((module) => ({ default: module.NetworkDetail })))
 const PrivateDnsDialog = lazy(() => import('./PrivateDnsDialog'))
+const VwanRoutingMatrix = lazy(() => import('./VwanRoutingMatrix'))
 const CanvasSelectionActions = lazy(() => import('./CanvasSelectionActions').then(module => ({ default: module.CanvasSelectionActions })))
 const VwanVnetConnectionPanel = lazy(() => import('./VwanVnetConnectionPanel'))
 const VpnRoutingWizard = lazy(() => import('./VpnRoutingWizard').then((module) => ({ default: module.VpnRoutingWizard })))
@@ -118,6 +119,7 @@ function App() {
   }
   const [snatHubId, setSnatHubId] = useState<string>()
   const [dnsOpen, setDnsOpen] = useState(false)
+  const [routingMatrixWanId, setRoutingMatrixWanId] = useState<string>()
   const [dnsReturnFocus, setDnsReturnFocus] = useState<Element | null>(null)
   const [dnsInitialZone, setDnsInitialZone] = useState<string>()
   const [dnsMode, setDnsMode] = useState<'configuration' | 'assessment'>('configuration')
@@ -526,6 +528,7 @@ function App() {
   }))
   const getContextActions = (contextSelection?: ObjectSelection, routeMap?: DiagramContextMenu['routeMap'], fullActions = false): ContextAction[] => {
     if (contextSelection?.kind === 'wan') return [
+      { label: t('Association and propagation'), menuGroup: 'inspect', run: () => setRoutingMatrixWanId(contextSelection.id) },
       { label: t('Edit configuration'), run: () => setEditorRequest(contextSelection) },
       { label: t('Add hub'), run: () => setEditorRequest({ kind: 'hub', wanId: contextSelection.id }) },
       { label: t('Add existing hub'), children: topology.hubs.filter(hub => nativeWanId(topology, hub) !== contextSelection.id).map(hub => ({
@@ -744,6 +747,7 @@ function App() {
   const closePanel = () => setPanel(undefined)
 
   return <div className="app canvas-app mode-vwan" data-testid="vwan-app" data-inventory-selection={inventorySelection} data-revision={import.meta.env.VITE_APP_REVISION || 'development'}>
+    {routingMatrixWanId && <Suspense fallback={null}><VwanRoutingMatrix topology={topology} wanId={routingMatrixWanId} onClose={() => setRoutingMatrixWanId(undefined)} /></Suspense>}
     {dnsOpen && <Suspense fallback={null}><PrivateDnsDialog topology={topology} mode={dnsMode} onConfigure={() => setDnsMode('configuration')}
       initialZoneId={dnsInitialZone} returnFocus={dnsReturnFocus} commit={(mutate) => update((next) => mutate(next))} onClose={() => setDnsOpen(false)} /></Suspense>}
     {snatHubId && <Suspense fallback={null}><RouterSnatDialog topology={topology} owner={{ kind: 'hub', id: snatHubId }}
