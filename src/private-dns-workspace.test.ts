@@ -4,7 +4,7 @@ import { validateApplicationInventory } from './application-inventory'
 import { inventoryOwners, pruneDeletedInventory } from './inventory'
 import type { InventoryTopology } from './inventory'
 import { executePlatform } from './platform/service'
-import { blobPrivateZone, emptyPrivateDnsWorkspace, materializePrivateDns, privateDnsTargets,
+import { assessPrivateDnsTarget, blobPrivateZone, emptyPrivateDnsWorkspace, materializePrivateDns, privateDnsTargets,
   pruneDeletedPrivateDns, resolvePrivateDnsTarget, validatePrivateDnsWorkspace } from './private-dns-workspace'
 import type { PrivateDnsWorkspace } from './private-dns-workspace'
 import { deleteTopologyObject } from './topology-mutations'
@@ -30,6 +30,77 @@ function addBlob(topology: InventoryTopology, workspace: PrivateDnsWorkspace) {
 }
 
 describe('persisted resource-first DNS', () => {
+  it.each([
+    ['azure-provided', 'complete', 'completed', 'passed'],
+    ['azure-provided', 'complete', 'missing', 'failed'],
+    ['azure-provided', 'complete', 'unknown', 'not-assessed'],
+    ['azure-provided', 'partial', 'missing', 'not-assessed'],
+    ['unknown', 'complete', 'missing', 'not-assessed'],
+    ['custom', 'complete', 'missing', 'not-assessed'],
+  ] as const)('assesses private authority with %s DNS, %s inventory and %s link as %s without inventing public answers', (dnsServers, coverage, linkState, verdict) => {
+    const { topology, workspace, owner } = fixture()
+    workspace.resources = []
+    workspace.registrationLinkIds = []
+    workspace.clients = [{ owner, dnsServers }]
+    workspace.configuration.coverage = coverage
+    workspace.configuration.zones[0].recordSets = [{ id: 'record', name: 'app', type: 'A', ttl: 300, addresses: ['10.1.1.9'] }]
+    if (linkState === 'missing') workspace.configuration.links = []
+    else workspace.configuration.links[0].state = linkState
+    const before = structuredClone(workspace)
+    const assessment = assessPrivateDnsTarget(topology, workspace, JSON.stringify(['record', 'zone', 'record']), owner)
+    expect(assessment.verdict).toBe(verdict)
+    if (linkState === 'missing') expect(assessment.result).toMatchObject({ status: 'not-assessed', rcode: null, answers: [] })
+    expect(assessment.publicResolution).toBeNull()
+    expect(workspace).toEqual(before)
+  })
+
+  it('keeps a CNAME handoff outside modeled private DNS unassessed rather than claiming the full resolution failed', () => {
+    const { topology, workspace, owner } = fixture()
+    workspace.configuration.zones[0].recordSets = [{ id: 'alias', name: 'alias', type: 'CNAME', ttl: 300, target: 'public.example.com' }]
+    expect(assessPrivateDnsTarget(topology, workspace, JSON.stringify(['record', 'zone', 'alias']), owner))
+      .toMatchObject({ verdict: 'not-assessed', result: { status: 'not-assessed', rcode: null } })
+  })
+
+  it.each(['unlinked', 'custom', 'unknown-dns', 'partial', 'unknown-link', 'unknown-endpoint', 'overlap',
+    'negative', 'fallback', 'unknown-fallback', 'public-override'] as const)('limits symbolic public Blob resolution to explicit complete unlinked Azure DNS: %s', (scenario) => {
+    const { topology, workspace, owner } = fixture()
+    addBlob(topology, workspace)
+    if (['unlinked', 'custom', 'unknown-dns', 'partial'].includes(scenario)) {
+      workspace.configuration.links = workspace.configuration.links.filter((link) => link.id !== 'blob-link')
+    }
+    if (scenario === 'custom') workspace.clients[0].dnsServers = 'custom'
+    if (scenario === 'unknown-dns') workspace.clients = []
+    if (scenario === 'partial') workspace.configuration.coverage = 'partial'
+    if (scenario === 'unknown-link') workspace.configuration.links[1].state = 'unknown'
+    const resource = workspace.resources.find((entry) => entry.kind === 'blob')!
+    if (resource.kind !== 'blob') throw new Error('Blob required')
+    if (scenario === 'unknown-endpoint') resource.state = 'unknown'
+    if (scenario === 'overlap') {
+      workspace.configuration.zones.push({ id: 'overlapping-zone', name: blobPrivateZone, recordSetCoverage: 'complete', recordSets: [] })
+      workspace.configuration.links.push({ ...workspace.configuration.links[1], id: 'overlapping-link', zoneId: 'overlapping-zone' })
+    }
+    if (['negative', 'fallback', 'unknown-fallback'].includes(scenario)) delete resource.zoneId
+    if (scenario === 'fallback') workspace.configuration.links[1].resolutionPolicy = 'NxDomainRedirect'
+    if (scenario === 'unknown-fallback') workspace.configuration.links[1].resolutionPolicy = 'unknown'
+    if (scenario === 'public-override') {
+      workspace.configuration.zones.push({ id: 'public-override', name: 'blob.core.windows.net', recordSetCoverage: 'complete', recordSets: [] })
+      workspace.configuration.links.push({ ...workspace.configuration.links[0], id: 'public-override-link', zoneId: 'public-override' })
+    }
+    const before = structuredClone(workspace)
+    const resolution = assessPrivateDnsTarget(topology, workspace, JSON.stringify(['resource', resource.id]), owner)
+    if (scenario === 'unlinked') {
+      expect(resolution).toMatchObject({ verdict: 'failed',
+        publicResolution: { status: 'expected', endpoint: 'mystorage123.blob.core.windows.net', address: null },
+        result: { status: 'not-assessed', rcode: null, answers: [] } })
+    } else {
+      expect(resolution.publicResolution).toBeNull()
+      if (scenario === 'negative' || scenario === 'public-override') {
+        expect(resolution).toMatchObject({ verdict: 'failed', result: { status: 'negative', rcode: 'NXDOMAIN' } })
+      } else expect(resolution.verdict).toBe('not-assessed')
+    }
+    expect(workspace).toEqual(before)
+  })
+
   it.each(['vwan', 'hub-spoke', 'full'] as const)('round-trips %s and derives VM names and current primary addresses without mutating saved DNS', (mode) => {
     const { topology, workspace, owner } = fixture(mode), before = JSON.stringify(topology)
     validateApplicationInventory(topology)
@@ -55,6 +126,7 @@ describe('persisted resource-first DNS', () => {
     if (resource.kind !== 'blob') throw new Error('blob required')
     delete resource.zoneId
     expect(resolvePrivateDnsTarget(topology, workspace, target.key, owner).result).toMatchObject({ status: 'negative', negative: 'nxdomain' })
+    expect(assessPrivateDnsTarget(topology, workspace, target.key, owner).verdict).toBe('failed')
     workspace.configuration.links = workspace.configuration.links.filter((link) => link.id !== 'blob-link')
     expect(resolvePrivateDnsTarget(topology, workspace, target.key, owner).result?.status).toBe('not-assessed')
     resource.state = 'unknown'

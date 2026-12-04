@@ -312,6 +312,8 @@ export const ja: Record<string, string> = {
   'Private DNS zone {0}': 'プライベート DNS ゾーン {0}',
   '{0} VNet links': 'VNet リンク {0} 件',
   'DNS link': 'DNS リンク',
+  'DNS configuration': 'DNS 設定',
+  'DNS assessment': 'DNS 評価',
   'Completed': '完了',
   'Resolution policy': '名前解決ポリシー',
   'Autoregistration': '自動登録',
