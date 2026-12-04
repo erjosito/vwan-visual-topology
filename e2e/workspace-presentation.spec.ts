@@ -1225,7 +1225,7 @@ for (const mode of ['hub-spoke', 'full']) for (const language of ['en', 'ja']) {
         const endpointDialog = page.getByTestId('private-endpoint-dialog')
         await endpointDialog.getByLabel(language === 'ja' ? 'プライベート エンドポイント名' : 'Private endpoint name', { exact: true }).fill('Created endpoint')
         await endpointDialog.getByLabel(language === 'ja' ? 'プライベート IPv4 アドレス' : 'Private IPv4 address', { exact: true }).fill('10.0.1.9')
-        await endpointDialog.getByRole('button', { name: language === 'ja' ? 'プライベート エンドポイントを作成' : 'Create private endpoint', exact: true }).click()
+        await endpointDialog.getByRole('button', { name: language === 'ja' ? '保存して閉じる' : 'Save and close', exact: true }).click()
         await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.vnets[0].subnets[0].privateEndpoints.length)).toBe(1)
         expect((await new AxeBuilder({ page }).include('[data-testid="aznet-subnet-row-app"]').analyze()).violations).toEqual([])
         const createdEndpoint = await page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.vnets[0].subnets[0].privateEndpoints[0])
@@ -1233,7 +1233,7 @@ for (const mode of ['hub-spoke', 'full']) for (const language of ['en', 'ja']) {
         await expect(endpointDialog.getByRole('combobox', { name: 'VNet', exact: true })).toBeDisabled()
         await expect(endpointDialog.getByRole('combobox', { name: language === 'ja' ? 'サブネット' : 'Subnet', exact: true })).toBeDisabled()
         await endpointDialog.getByLabel(language === 'ja' ? 'プライベート エンドポイント名' : 'Private endpoint name', { exact: true }).fill('Edited endpoint')
-        await endpointDialog.getByRole('button', { name: language === 'ja' ? 'プライベート エンドポイントを保存' : 'Save private endpoint', exact: true }).click()
+        await endpointDialog.getByRole('button', { name: language === 'ja' ? '保存して閉じる' : 'Save and close', exact: true }).click()
         await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.vnets[0].subnets[0].privateEndpoints)).toEqual([
           { ...createdEndpoint, name: 'Edited endpoint' },
         ])
