@@ -26,7 +26,8 @@ function base() {
   t.vnets[0].subnets.push({ id: 'app-ops', name: 'Operations', prefix: '10.21.2.0/24' })
   return t
 }
-const attachment = (hubId: string, enabled: boolean, table = 'defaultRouteTable', propagated = [table], labels: string[] = []) => ({
+const attachment = (hubId: string, enabled: boolean, table = 'defaultRouteTable', propagated = [table],
+  labels: string[] = table === 'defaultRouteTable' ? ['default'] : []) => ({
   hubId, enabled, hubRouting: { status: 'configured' as const, associatedTableId: table, propagatedTableIds: propagated, labels },
 })
 function firewall() {

@@ -99,6 +99,22 @@ export function curriculumV2Reference(id: CurriculumV2LessonId, throughTask?: st
 }
 
 describe('curriculum v2 native routing references', () => {
+  it('publishes all four managed-transit spokes to every peer subnet through the same WAN', () => {
+    const topology = curriculumV2Reference('v2-wan', 'connect-regional-spokes')
+    const connected = topology.vnets.filter((vnet) => vnet.vwanHubAttachment?.enabled)
+    expect(connected).toHaveLength(4)
+    const simulation = simulateAzNet(topology)
+    for (const vnet of connected) {
+      const expected = connected.filter((peer) => peer.id !== vnet.id).flatMap((peer) => peer.prefixes).sort()
+      for (const subnet of vnet.subnets) {
+        const routes = simulation.subnetTables[subnet.id].routes
+          .filter((route) => route.active && route.source === 'VirtualNetworkGateway')
+        expect(routes.map((route) => route.prefix).sort(), `${vnet.name}/${subnet.name}`).toEqual(expected)
+        expect(routes.every((route) => route.nextHopResourceId === vnet.vwanHubAttachment!.hubId)).toBe(true)
+      }
+    }
+  })
+
   it('requires a distinct same-WAN hub while accepting native Azure region display names', () => {
     const check = curriculumV2Bundle.checks.find((check) => check.id === 'v2-wan.create-regional-hub.check')!
     if (check.kind !== 'topology.configured') throw new Error('Configuration required')
