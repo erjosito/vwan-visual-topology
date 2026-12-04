@@ -5,6 +5,11 @@ and dynamic propagation to table IDs and labels. It does not derive these contro
 from an effective-route snapshot. See [#22](https://github.com/erjosito/vwan-visual-topology/issues/22)
 for the design contract, calibration and scope.
 
+Use **Connect to virtual hub** on a VNet or **Connect to spoke** on a hub to
+create a connection without opening an additional configuration panel.
+Choose **Configure virtual hub connection** on the connected VNet when you
+want to edit its association, propagation or default-route settings.
+
 ## Model and compatibility
 
 Existing version-1 authored designs without these optional properties retain

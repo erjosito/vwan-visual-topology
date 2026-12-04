@@ -53,6 +53,7 @@ export function fabricContextMenuSpec({
     return {
       title: `Virtual WAN Hub · ${hub.name}`,
       actions: [
+        { label: 'Configure Hub & Labels', onSelect: () => openHubConnections(hub.id) },
         { label: t(hub.firewall ? 'Configure Azure Firewall' : 'Add Azure Firewall'), onSelect: () => openHubConnections(hub.id, true) },
         { label: t('Gateway capabilities (modeled)'), onSelect: () => setCapabilitiesHubId(hub.id) },
         {
@@ -62,7 +63,7 @@ export function fabricContextMenuSpec({
               ? t('{0} (connected to {1})', vnet.name, topology.vwanHubs.find((entry) => entry.id === vnet.vwanHubAttachment!.hubId)?.name ?? vnet.vwanHubAttachment.hubId)
               : vnet.name,
             disabled: !!vnet.vwanHubAttachment && vnet.vwanHubAttachment.hubId !== hub.id,
-            onSelect: () => { if (!vnet.vwanHubAttachment) attachVnetToHub(vnet.id, hub.id); openHubConnections(hub.id) },
+            onSelect: () => { if (!vnet.vwanHubAttachment) attachVnetToHub(vnet.id, hub.id) },
           })) : [{ label: t('No VNets. Add a VNet first.'), disabled: true }],
         },
         {
@@ -71,6 +72,7 @@ export function fabricContextMenuSpec({
         },
         {
           label: t('Inspect Virtual WAN Hub BGP table'),
+          menuGroup: 'inspect',
           onSelect: () => {
             inspectRoutes({ kind: 'vwan-hub', hubId: hub.id })
           },
@@ -108,10 +110,6 @@ export function fabricContextMenuSpec({
               })
             },
           })),
-        },
-        {
-          label: 'Configure Hub & Labels',
-          onSelect: () => openHubConnections(hub.id),
         },
         {
           label: 'Delete Virtual WAN Hub',
@@ -169,7 +167,15 @@ export function fabricContextMenuSpec({
       title: `ER location · ${loc.name} (${currentSku})`,
       actions: [
         {
+          label: t('Inspect ExpressRoute Location BGP table'),
+          menuGroup: 'inspect',
+          onSelect: () => {
+            inspectRoutes({ kind: 'er-location', locationId: loc.id })
+          },
+        },
+        {
           label: 'Show ER Location Info & Providers...',
+          menuGroup: 'inspect',
           onSelect: () => {
             setErLocationModalState({
               open: true,
@@ -181,9 +187,10 @@ export function fabricContextMenuSpec({
           },
         },
         {
-          label: t('Inspect ExpressRoute Location BGP table'),
+          label: 'Configure ER Location & Labels',
           onSelect: () => {
-            inspectRoutes({ kind: 'er-location', locationId: loc.id })
+            setSelected({ kind: 'er-location', locationId: loc.id })
+            setActiveTab('editor')
           },
         },
         {
@@ -207,13 +214,6 @@ export function fabricContextMenuSpec({
               const l = draft.erLocations.find((x) => x.id === loc.id)
               if (l) l.globalReachEnabled = !l.globalReachEnabled
             })
-          },
-        },
-        {
-          label: 'Configure ER Location & Labels',
-          onSelect: () => {
-            setSelected({ kind: 'er-location', locationId: loc.id })
-            setActiveTab('editor')
           },
         },
         {
@@ -347,6 +347,7 @@ export function fabricContextMenuSpec({
         ...pathContextActions(endpointOptions.filter((e) => e.ref.kind === 'site' && e.ref.siteId === site.id)),
         {
           label: 'Inspect Site BGP Route Table',
+          menuGroup: 'inspect',
           onSelect: () => {
             inspectRoutes({ kind: 'site', siteId: site.id })
           },
@@ -511,6 +512,7 @@ export function fabricContextMenuSpec({
     return {
       title: `${label} · ${link.name}`,
       actions: [
+        { label: `Configure ${label} (${loc?.name ?? link.locationId})`, onSelect: configure },
         {
           label: `${link.enabled ? 'Disable' : 'Enable'} ${label}`,
           onSelect: () => {
@@ -524,10 +526,6 @@ export function fabricContextMenuSpec({
           label: 'Set Routing Weight',
           onSelect: configure,
         }]),
-        {
-          label: `Configure ${label} (${loc?.name ?? link.locationId})`,
-          onSelect: configure,
-        },
         {
           label: `Delete ${label}`,
           danger: true,
