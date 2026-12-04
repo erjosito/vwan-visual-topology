@@ -1215,12 +1215,6 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
       ]
     }
     return [
-      ...(['to', 'from'] as const).map((direction) => ({
-        label: `Show path ${direction}`,
-        disabled: anchors.length === 0,
-        children: anchors.length === 1 ? forAnchor(anchors[0], direction) :
-          anchors.map((anchor) => ({ label: anchor.label, children: forAnchor(anchor, direction) })),
-      })),
       {
         label: 'Open path explorer',
         selectionAction: 'trace',
@@ -1235,6 +1229,13 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
           setActiveTab('tracer')
         },
       },
+      ...(['to', 'from'] as const).map((direction) => ({
+        label: `Show path ${direction}`,
+        menuGroup: 'troubleshoot' as const,
+        disabled: anchors.length === 0,
+        children: anchors.length === 1 ? forAnchor(anchors[0], direction) :
+          anchors.map((anchor) => ({ label: anchor.label, children: forAnchor(anchor, direction) })),
+      })),
     ]
   }
 
@@ -1383,7 +1384,16 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
       return {
         title: `VNet · ${vnet.name} (${vnet.region})`,
         actions: [
-          { label: t('Open VNet detail'), previewPrimary: true, onSelect: () => openDetail(vnet.id) },
+          {
+            label: 'Configure VNet & Elements',
+            previewPrimary: true,
+            selectionAction: 'configure',
+            onSelect: () => {
+              setSelected({ kind: 'vnet', vnetId: vnet.id })
+              setActiveTab('editor')
+            },
+          },
+          { label: t('Open VNet detail'), menuGroup: 'inspect', previewPrimary: true, onSelect: () => openDetail(vnet.id) },
           { label: t('Clone VNet...'), previewPrimary: true, onSelect: () => setCloneVnetId(vnet.id) },
           { label: t('Connected group memberships'), previewPrimary: true,
             onSelect: () => { if (setSelected({ kind: 'vnet', vnetId: vnet.id })) setActiveTab('editor') } },
@@ -1415,6 +1425,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
             ? [
                 {
                   label: 'Inspect Subnet',
+                  menuGroup: 'inspect' as const,
                   children: vnet.subnets.map((sub) => ({
                     label: `${sub.name} (${sub.prefix})`,
                     onSelect: () => {
@@ -1535,15 +1546,6 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
             })),
           },
           {
-            label: 'Configure VNet & Elements',
-            previewPrimary: true,
-            selectionAction: 'configure',
-            onSelect: () => {
-              setSelected({ kind: 'vnet', vnetId: vnet.id })
-              setActiveTab('editor')
-            },
-          },
-          {
             label: 'Delete VNet',
             danger: true,
             onSelect: () => deleteVnetById(vnet.id),
@@ -1562,7 +1564,15 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
       return {
         title: `Subnet · ${vnet.name} / ${subnet.name}`,
         actions: [
-          { label: t('Open VNet detail'), previewPrimary: true, onSelect: () => openDetail(vnet.id) },
+          {
+            label: 'Inspect Subnet Effective Routes',
+            previewPrimary: true,
+            selectionAction: 'inspect',
+            onSelect: () => {
+              inspectRoutes({ kind: 'subnet', vnetId: vnet.id, subnetId: subnet.id })
+            },
+          },
+          { label: t('Open VNet detail'), menuGroup: 'inspect', previewPrimary: true, onSelect: () => openDetail(vnet.id) },
           ...pathContextActions(endpointOptions.filter((e) => e.key === `subnet:${vnet.id}:${subnet.id}`)).map((action) => ({ ...action, previewPrimary: true })),
           {
             label: 'Configure Subnet (Name, Prefix, Route Table, PE Policies)...',
@@ -1571,14 +1581,6 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
             onSelect: () => {
               setSelected({ kind: 'subnet', vnetId: vnet.id, subnetId: subnet.id })
               setActiveTab('editor')
-            },
-          },
-          {
-            label: 'Inspect Subnet Effective Routes',
-            previewPrimary: true,
-            selectionAction: 'inspect',
-            onSelect: () => {
-              inspectRoutes({ kind: 'subnet', vnetId: vnet.id, subnetId: subnet.id })
             },
           },
           {
@@ -1685,13 +1687,14 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
       return {
         title: `Gateway · ${gw.name} (${gw.kind.toUpperCase()})`,
         actions: [
-          ...(workspaceSession?.presentationPreview ? [{ label: t('Open VNet detail'), onSelect: () => openDetail(vnet.id) }] : []),
           {
             label: t('Inspect Gateway BGP table'),
+            menuGroup: 'inspect',
             onSelect: () => {
               inspectRoutes({ kind: 'gateway', vnetId: vnet.id, gatewayId: gw.id })
             },
           },
+          ...(workspaceSession?.presentationPreview ? [{ label: t('Open VNet detail'), menuGroup: 'inspect' as const, onSelect: () => openDetail(vnet.id) }] : []),
           {
             label: 'Configure Gateway & Peerings',
             onSelect: () => {
@@ -1715,9 +1718,17 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
       return {
         title: `Azure Route Server · ${ars.name}`,
         actions: [
+          {
+            label: 'Configure Route Server',
+            onSelect: () => {
+              setSelected({ kind: 'route-server', vnetId: vnet.id, routeServerId: ars.id })
+              setActiveTab('editor')
+            },
+          },
           { label: 'Manage ARS Route Maps', onSelect: () => { setActiveTab(null); setRouteMapInspection(undefined); setRouteMapHubId(undefined); setRouteMapSiteId(undefined); setRouteMapArsId(ars.id) } },
           {
             label: t('Inspect Route Server BGP table (ASN 65515)'),
+            menuGroup: 'inspect',
             onSelect: () => {
               inspectRoutes({ kind: 'route-server', vnetId: vnet.id, routeServerId: ars.id })
             },
@@ -1751,13 +1762,6 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
             })),
           },
           {
-            label: 'Configure Route Server',
-            onSelect: () => {
-              setSelected({ kind: 'route-server', vnetId: vnet.id, routeServerId: ars.id })
-              setActiveTab('editor')
-            },
-          },
-          {
             label: 'Remove Azure Route Server',
             danger: true,
             onSelect: () => removeRouteServerFromVnet(vnet.id),
@@ -1773,8 +1777,16 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
       return {
         title: `Appliance · ${app.name} (${app.privateIp})`,
         actions: [
+          {
+            label: 'Configure Appliance',
+            onSelect: () => {
+              setSelected({ kind: 'appliance', vnetId: vnet.id, applianceId: app.id })
+              setActiveTab('editor')
+            },
+          },
           ...(app.kind === 'nva-vm' ? [{
             label: t('Inspect NVA Learned BGP Routes'),
+            menuGroup: 'inspect' as const,
             onSelect: () => {
               setToolsDismissRequest((request) => request + 1)
               setActiveTab(null)
@@ -1783,6 +1795,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
           }] : []),
           {
             label: 'Inspect Appliance Subnet Effective Routes',
+            menuGroup: 'inspect',
             onSelect: () => {
               inspectRoutes({ kind: 'appliance', vnetId: vnet.id, applianceId: app.id })
             },
@@ -1799,13 +1812,6 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
               })
             },
           }]),
-          {
-            label: 'Configure Appliance',
-            onSelect: () => {
-              setSelected({ kind: 'appliance', vnetId: vnet.id, applianceId: app.id })
-              setActiveTab('editor')
-            },
-          },
           {
             label: 'Remove Appliance',
             danger: true,
@@ -1934,8 +1940,8 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
     })) }
     const ordinary = getOrdinaryContextMenuSpec(target, deferred)
     let presented = ordinary ? [
-      ...(bgpResourceFor(target) ? [{ label: t('BGP neighbors'), onSelect: () => openBgpNeighbors(target) }] : []),
       ...ordinary.actions,
+      ...(bgpResourceFor(target) ? [{ label: t('BGP neighbors'), menuGroup: 'inspect' as const, onSelect: () => openBgpNeighbors(target) }] : []),
     ] : []
     if (ordinary && workspaceSession?.presentationPreview && !fullActions) {
       if (target.kind === 'vnet') presented = previewVnetActions(ordinary.actions, () => setToolsOpenRequest((request) => request + 1))
@@ -1949,8 +1955,8 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
       (f.kind === 'site' && target.kind === 'site' || f.kind === 'er-location' && target.kind === 'er-location') && f.id === id ||
       f.kind === 'region' && ['vnet', 'subnet', 'gateway', 'route-server', 'appliance', 'vwan-hub'].includes(target.kind) &&
         f.id === regionKey([...topology.vnets, ...topology.vwanHubs].find((n) => n.id === id)?.region))
-    return ordinary && { ...ordinary, actions: [...(domain ? [{ label: `Simulate failure of ${failureLabel(domain)}`, onSelect: () => addFault(domain) }]
-      : ['vnet', 'subnet', 'gateway', 'route-server', 'appliance', 'vwan-hub'].includes(target.kind) ? [{ label: 'Azure region failure unassessed — set an explicit recognized region', disabled: true }] : []), ...presented] }
+    return ordinary && { ...ordinary, actions: [...presented, ...(domain ? [{ label: `Simulate failure of ${failureLabel(domain)}`, menuGroup: 'troubleshoot' as const, onSelect: () => addFault(domain) }]
+      : ['vnet', 'subnet', 'gateway', 'route-server', 'appliance', 'vwan-hub'].includes(target.kind) ? [{ label: 'Azure region failure unassessed — set an explicit recognized region', menuGroup: 'troubleshoot' as const, disabled: true }] : [])] }
   }
   const openRouteMapRules = (selection: AzRouteMapSelection) => {
     setActiveTab(null)
@@ -1966,7 +1972,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
   const policyContext = contextMenu?.kind === 'entity' ? contextMenu.routeMap : undefined
   const contextMenuSpec = ordinaryContextMenuSpec && policyContext ? {
     ...ordinaryContextMenuSpec,
-    actions: [{ label: 'Show route map rules', onSelect: () => openRouteMapRules(policyContext) }, ...ordinaryContextMenuSpec.actions],
+    actions: [{ label: 'Show route map rules', menuGroup: 'inspect' as const, onSelect: () => openRouteMapRules(policyContext) }, ...ordinaryContextMenuSpec.actions],
   } : ordinaryContextMenuSpec
   const deletionSpec = deleteTarget && getContextMenuSpec(deleteTarget)
   const deletionAction = deletionSpec?.actions.find((action) => action.danger && !action.disabled && action.onSelect)
