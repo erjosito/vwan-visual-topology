@@ -310,7 +310,8 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
-      - run: npm run test:platform
+      # Serialize cold native font discovery and subprocess-heavy suites on the hosted Windows runner.
+      - run: npm run test:platform -- --maxWorkers=1
       - run: npm run test:desktop-cli
       - name: Read candidate semantic version from package.json
         run: node scripts/release-candidate.mjs prepare-desktop
