@@ -1,5 +1,5 @@
 import type { CourseBundle } from './course-contract'
-import { previewCourse } from './course-profile'
+import { beltColors } from './belt-colors'
 
 const lessons = ['peering', 'firewall', 'wan', 'secured-wan', 'static-vpn', 'bgp', 'expressroute', 'er-locations', 'vpn-backup', 'nva-ha', 'segmentation', 'handover'].map((id) => `v2-${id}`)
 export const curriculumV2Assessments = lessons.map((id) => ({
@@ -10,8 +10,8 @@ export const curriculumV2Course: CourseBundle['course'] = {
   id: 'azure-routing-v2', contentVersion: 5, publication: 'complete', preparation: 'ungraded',
   title: { en: 'Azure routing: foundations to handover', ja: 'Azure ルーティング：基礎から引き継ぎまで' },
   lessonOrder: lessons,
-  belts: [previewCourse.belts[0], ...thresholds.map((pointsRequired, index) => {
-    const lower = previewCourse.belts[Math.floor(index / 2)], upper = previewCourse.belts[Math.floor(index / 2) + 1]
+  belts: [{ ...beltColors[0], pointsRequired: 0, checkpointTaskIds: [] }, ...thresholds.map((pointsRequired, index) => {
+    const lower = beltColors[Math.floor(index / 2)], upper = beltColors[Math.floor(index / 2) + 1]
     const mixed = index % 2 === 0
     return {
       id: mixed ? `${lower.id}-${upper.id}` : upper.id,

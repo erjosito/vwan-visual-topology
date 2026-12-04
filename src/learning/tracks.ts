@@ -1,5 +1,5 @@
 import type { Localized } from './content'
-import { previewCourse } from './course-profile'
+import { curriculumV2Course } from './curriculum-v2-profile'
 
 type LearningTrack = {
   id: string
@@ -9,10 +9,10 @@ type LearningTrack = {
 
 export const learningTracks: readonly LearningTrack[] = [
   {
-    id: 'routing-foundations', title: previewCourse.title, status: 'available', courseId: previewCourse.id,
+    id: 'routing-foundations', title: { en: 'Routing foundations', ja: 'ルーティングの基礎' }, status: 'available', courseId: curriculumV2Course.id,
     summary: {
-      en: 'Address ownership, route selection and hybrid/Virtual WAN troubleshooting. In the scenario edition, black belt marks the eight core mission checkpoints; specialist practice and a different-address completion challenge finish the journey. Editions retain separate progress.',
-      ja: 'アドレスの所有関係、ルート選択、ハイブリッドと Virtual WAN の問題解決。シナリオ版の黒帯は基礎 8 ミッションのチェックポイントを示し、専門演習と異なるアドレスでの修了課題が全課程を完成させます。各版の進捗は別に保持します。',
+      en: 'Twelve chapters from VNet peering and Azure Firewall to Virtual WAN, VPN, BGP, ExpressRoute, NVA HA and independent-fault handover. Chapter checkpoints mark the white-to-black routing journey.',
+      ja: 'VNet ピアリングと Azure Firewall から Virtual WAN、VPN、BGP、ExpressRoute、NVA HA、独立障害の引き継ぎまでの 12 章。各章のチェックポイントで白帯から黒帯へ進みます。',
     },
   },
   {

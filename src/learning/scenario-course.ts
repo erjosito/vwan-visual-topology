@@ -1,7 +1,7 @@
 import type { CourseBundle, CourseGuidance } from './course-contract'
 import type { Localized } from './content'
 import type { FlowRequirement } from '../platform/contract'
-import { scenarioCourse } from './editions'
+import { previewCourse } from './course-profile'
 import { scenarioTopologies } from './scenario-topologies'
 import { haLessonRequirements } from './ha-scenario'
 import { appendHybridLesson } from './hybrid-course'
@@ -9,6 +9,17 @@ import { appendMultihubLesson } from './multihub-course'
 import { teachCourse } from './course-teaching'
 import { addScenarioFoundations } from './scenario-foundations'
 import { appendTransferLesson } from './transfer-course'
+
+const scenarioLessonOrder = ['private-link', 'inspection-bypass', 'colocated-chain', 'dedicated-chain', 'branch-advertisement', 'wan-isolation', 'tiered-incident', 'ha-return-path', 'hybrid-preference', 'multihub-labels', 'routing-handover']
+export const scenarioAssessments = scenarioLessonOrder.map((id) => ({ taskId: `${id}.explain`, assessmentVersion: 1, checkId: `${id}.quiz` }))
+const scenarioCourse: CourseBundle['course'] = {
+  id: 'azure-routing-scenarios', contentVersion: 9, publication: 'complete',
+  title: previewCourse.title, lessonOrder: scenarioLessonOrder,
+  belts: previewCourse.belts.map((belt, index) => ({
+    ...belt, pointsRequired: [0, 100, 225, 425, 675, 1075, 1575][index],
+    checkpointTaskIds: index === 0 ? [] : scenarioAssessments.slice(0, [0, 1, 2, 3, 4, 6, 8][index]).map((entry) => entry.taskId),
+  })),
+}
 
 const l = (en: string, ja: string): Localized => ({ en, ja })
 const subnet = (vnetId: string, subnetId = `${vnetId}-work`) => ({ kind: 'subnet' as const, vnetId, subnetId })

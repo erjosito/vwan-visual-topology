@@ -89,7 +89,6 @@ describe('account-only cloud progress synchronization', () => {
     { name: 'older cloud history', remote: { ...empty(), enrollment: exampleCourse.course.id, completions: [] } },
     { name: 'unrelated additional completions', remote: { ...empty(), enrollment: exampleCourse.course.id, completions: [completion(1), completion(2)] } },
     { name: 'changed completion records', remote: { ...empty(), enrollment: exampleCourse.course.id, completions: [{ ...completion(0), points: 999 }, completion(1)] } },
-    { name: 'different curriculum enrollment', remote: { ...empty(), enrollment: 'azure-routing-v2', completions: [completion(0), completion(1)] } },
   ])('does not automatically replace local history with $name', async ({ remote }) => {
     const local = store()
     const original = { ...empty(), enrollment: exampleCourse.course.id, completions: [completion(0)] }
@@ -100,6 +99,18 @@ describe('account-only cloud progress synchronization', () => {
     await vi.waitFor(() => expect(sync.getSnapshot()).toBe('conflict'))
     expect(local.getSnapshot().ledger).toEqual(original)
     expect(apply).not.toHaveBeenCalled()
+    expect(saveProgress).not.toHaveBeenCalled()
+  })
+  it.each([false, true])('ignores retired enrollment differences when cloud preserves all completion records (additional history: %s)', async (additional) => {
+    const local = store()
+    local.replace({ ...empty(), enrollment: 'azure-networking-preview', completions: [completion(0)] }, true)
+    const remote = { ...empty(), enrollment: 'azure-routing-scenarios',
+      completions: additional ? [completion(0), completion(1)] : [completion(0)] }
+    const saveProgress = vi.fn(async () => '"2"')
+    const sync = start({ getProgress: async () => ({ value: remote, etag: '"1"' }), saveProgress },
+      local, async value => local.replace(value, true))
+    await vi.waitFor(() => expect(sync.getSnapshot()).toBe('synced'))
+    expect(local.getSnapshot().ledger).toEqual(remote)
     expect(saveProgress).not.toHaveBeenCalled()
   })
   it('retries unsaved device changes when the remote version did not change', async () => {

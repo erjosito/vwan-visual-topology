@@ -11,7 +11,8 @@ import { requirementDescription } from './runner-content'
 import { createCourseRunner, orderedTasks, type LearningWorkspace, type RunnerOptions, type TaskCompletion } from './runner'
 import { createProgressLedger, guidedProgressKey } from './progress-ledger'
 import { newBeltAchievement } from './belt-achievement'
-import { achievedStages, beltStages } from './belt-stages'
+import { achievedStages } from './belt-stages'
+import { beltStages } from './legacy-belt-stages'
 import { haLessonPacket, haLessonRequirements, haLessonTopology } from './ha-scenario'
 import { hybridLessonRequirements, hybridLessonTopology } from './hybrid-scenario'
 import { packetObservationKey } from './task-guidance'
@@ -535,15 +536,15 @@ describe('evidence-gated course runner', () => {
   })
 
   it('summarizes every newly crossed stage when one missing checkpoint unlocks several historical XP thresholds', () => {
-    const all = beforeTask(exampleCourse, 'capstone.explain')
-    const { lesson, task } = orderedTasks(exampleCourse).at(-1)!
+    const { lesson, task } = orderedTasks(curriculumV2Bundle).at(-1)!
+    const all = beforeTask(curriculumV2Bundle, task.id)
     all.push({ ...all[0], lessonId: lesson.id, taskId: task.id, checkId: task.checkId, awardId: task.awardId, points: task.points })
-    const before = all.filter((entry) => entry.taskId !== 'peering.explain')
-    const achievement = newBeltAchievement(exampleCourse, before, all)!
+    const before = all.filter((entry) => entry.taskId !== curriculumV2Assessments[0].taskId)
+    const achievement = newBeltAchievement(curriculumV2Bundle, before, all)!
     expect(achievement).toMatchObject({ previousBeltId: 'white', beltId: 'black' })
-    expect(achievedStages(achievement).map((stage) => stage.lessonIds)).toEqual(exampleCourse.course.lessonOrder.map((id) => [id]))
-    expect(newBeltAchievement(exampleCourse, all, before)).toBeUndefined()
-    expect(newBeltAchievement(exampleCourse, all, all)).toBeUndefined()
+    expect(achievedStages(achievement).map((stage) => stage.lessonIds)).toEqual(curriculumV2Bundle.course.lessonOrder.map((id) => [id]))
+    expect(newBeltAchievement(curriculumV2Bundle, all, before)).toBeUndefined()
+    expect(newBeltAchievement(curriculumV2Bundle, all, all)).toBeUndefined()
   })
 
   it.each([exampleCourse, scenarioBundle])('aligns authored stages with actual opening debriefs and existing terminal checkpoints: $course.id', (bundle) => {

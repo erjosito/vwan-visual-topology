@@ -72,7 +72,7 @@ runner, protected-practice ownership and anonymous local progress-ledger contrac
 practice isolation/status workflows and SVG accessibility regressions. Version 6
 registers the routing missions; version 7 includes the completed WAN curriculum
 contracts and updated guided workflows from #202 and #208. Subsequent expansions
-include HA-ports contracts/workflows, learning editions and the revised curriculum.
+include HA-ports contracts/workflows, retired-learning-history handling and the current curriculum.
 A tracked-file inventory guard fails closed if new
 learning contracts or critical learning/accessibility workflows are unregistered.
 The combined plan hash includes all manifests; the expanded corpus is not
@@ -86,7 +86,7 @@ numerically comparable to version 4:
 | Persistence/local-boundary regressions | Workspace originals/recovery, inventory, platform service and MCP tests |
 | Localization-contract regressions | Message/localization contract tests |
 | Scripted UI workflows | Canvas presentation, accessibility labels, original VNet detail, single-workspace, VPN NAT and HA-ports tests |
-| Scripted training workflows | Learning/practice browser tests, including protected-practice isolation, editions and revised curriculum |
+| Scripted training workflows | Learning/practice browser tests, including protected-practice isolation, retired history and the current curriculum |
 | Scripted localization workflows | Localization browser tests |
 | Static Firewall model contracts | Hand-authored published/candidate matrices and conservative negatives in both native providers; synthetic, not live-Azure-qualified |
 | Static Firewall native workflows | Original IDs/static authoring, ingress/onward tables, per-leg worker parity, path evidence and EN/JA persistence |
