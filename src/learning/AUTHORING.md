@@ -25,6 +25,17 @@ engine payload is shown; legacy storage stays untouched.
 
 ## Revised Azure networking journey
 
+Tasks may include localized `orientation` text for optional, ungraded native-tool
+exploration before the assessed instruction. C01 introduces the local paired
+path results first, then the actual canvas peering highlight after the learner
+creates Application-Partner peering. Same-VNet paths have no inter-VNet line to
+animate. Orientation never records an observation or awards credit; preserve
+task/check/award identities, assessment versions and XP when changing it.
+Inspection failures must remain visible after restoring a saved network:
+recognizing the requested view does not waive configuration or routing checks.
+The shared configuration matcher supplies mismatch diagnostics; an unexpected
+saved UDR table is named with the route-table-library action needed to remove it.
+
 `curriculum-v2.ts` publishes `azure-routing-v2`: 79 assessed tasks in twelve
 linear chapters, 1,445 available XP and a checkpoint after every chapter. The order is
 private peering, Azure Firewall/UDRs, introductory Standard Virtual WAN,
