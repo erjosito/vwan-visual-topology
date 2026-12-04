@@ -308,7 +308,7 @@ export const ja: Record<string, string> = {
   'PE Route Policies:': 'PE ルート ポリシー:',
   '+ Private Endpoint': '+ プライベート エンドポイント',
   'Edit private endpoint': 'プライベート エンドポイントを編集',
-  'Edit private endpoint {0}': 'プライベート エンドポイント {0} を編集',
+  'Edit private endpoint {0}': 'プライベート エンドポイントを編集: {0}',
   'Private endpoint name {0}': 'プライベート エンドポイント名 {0}',
   'Private endpoint address {0}': 'プライベート エンドポイント アドレス {0}',
   'Remove private endpoint {0}': 'プライベート エンドポイント {0} を削除',
