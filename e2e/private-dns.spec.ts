@@ -58,8 +58,11 @@ for (const mode of ['hub-spoke', 'full'] as const) for (const preview of [false,
       expect.objectContaining({ name: 'Created from tools', ipAddress: '10.1.1.9' }),
     ])
     expect((await saved()).application).toEqual(before.application)
-    if (preview) await page.locator('.presentation-group').filter({ has: page.locator('summary', { hasText: /^Edit$/ }) }).locator('summary').click()
-    await page.getByRole('button', { name: preview ? 'Undo' : '↶ Undo', exact: true }).click()
+    if (preview) {
+      const edit = page.locator('.presentation-group').filter({ has: page.locator('summary', { hasText: /^Edit$/ }) })
+      await edit.locator('summary').click()
+      await edit.getByRole('button', { name: 'Undo', exact: true }).click()
+    } else await page.getByRole('button', { name: '↶ Undo', exact: true }).click()
     await expect.poll(saved).toEqual(before)
   })
 }
