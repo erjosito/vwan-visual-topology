@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { applicationFixture } from '../tests/fixtures/application'
 import { blobPrivateZone, emptyPrivateDnsWorkspace } from '../src/private-dns-workspace'
+import { openWorkspaceActions } from './document-action-helpers'
 
 async function openDns(page: Page, preview = false) {
   const tools = page.getByRole('button', { name: preview ? 'Tools' : 'Workspace controls', exact: true })
@@ -62,6 +63,29 @@ for (const mode of ['hub-spoke', 'full'] as const) for (const preview of [false,
     await expect.poll(saved).toEqual(before)
   })
 }
+
+test('narrow Japanese tools entry requires explicit PE ownership without a canvas selection', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.addInitScript(() => localStorage.setItem('vwan-visual-topology:language:v1', 'ja'))
+  await seed(page, 'full', { preview: true })
+  const before = await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))
+  await openWorkspaceActions(page)
+  const tools = page.getByRole('button', { name: 'ツール', exact: true })
+  if (await tools.getAttribute('aria-expanded') === 'false') await tools.click()
+  await page.getByRole('searchbox').fill('プライベート')
+  await page.getByTestId('aznet-add-private-endpoint-btn').click()
+  const dialog = page.getByTestId('private-endpoint-dialog')
+  await expect(dialog.getByRole('combobox', { name: 'VNet', exact: true })).toHaveValue('')
+  await expect(dialog.getByRole('combobox', { name: 'サブネット', exact: true })).toHaveValue('')
+  await expect(dialog.getByRole('combobox', { name: '対象サービス', exact: true })).toHaveValue('generic')
+  const bounds = await dialog.boundingBox()
+  expect(bounds).not.toBeNull()
+  expect(bounds!.x).toBeGreaterThanOrEqual(0)
+  expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(390)
+  await dialog.getByRole('button', { name: 'キャンセル', exact: true }).click()
+  await expect(tools).toBeFocused()
+  expect(await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(before)
+})
 
 for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
   test(`${mode}: resource-only DNS lookup authors records, invalidates answers and persists through Undo, Redo and reload`, async ({ page }) => {
