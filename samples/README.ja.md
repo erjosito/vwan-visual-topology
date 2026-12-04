@@ -10,6 +10,9 @@
 （2 つの全機能複合障害ケースを含む）は別のコレクションで選択します。
 サンプルの読み込みは自由な探索用であり、採点付き演習ではありません。
 
+クラシック構成と混在構成の単一編集、独立した復路、対照、復元は
+[実践実験](../docs/README.ja.md#worked-experiments)を参照してください。
+
 | ファイル | シナリオ | シミュレーター ライブ リンク |
 | :--- | :--- | :--- |
 | [`hub-routing-preferences.json`](./hub-routing-preferences.json) | **サンプル 1:** ExpressRoute と BGP VPN の二重接続における `ExpressRoute` 優先と `ASPath` 優先の比較 | [シミュレーターで開く](https://aznet-simulator.com/?sample=hub-routing-preferences) |

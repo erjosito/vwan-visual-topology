@@ -339,6 +339,12 @@
         <li><a href="#cloud-backup-sharing">Cloud Library, Backups &amp; Sharing</a></li>
         <li><a href="#optional-editors">Configuration &amp; Optional Sections</a></li>
         <li><a href="#routing-configuration">Hybrid Routing Configuration</a></li>
+        <li><a href="#routing-reference">Current Routing Reference</a></li>
+        <li><a href="#worked-experiments">Classic &amp; Mixed-network Experiments</a></li>
+        <li><a href="#example-peering-override">Example 5: Peering Override</a></li>
+        <li><a href="#example-gateway-return">Example 6: Gateway Return Inspection</a></li>
+        <li><a href="#example-indirect-return">Example 7: Indirect Firewall Spoke</a></li>
+        <li><a href="#private-dns">Resource-selected Private DNS</a></li>
         <li><a href="#vwan-fabrics">VWAN Fabrics &amp; Backbone Scope</a></li>
         <li><a href="#p2s-remote-access">Bounded P2S Remote Access</a></li>
         <li><a href="#connected-vnet-groups">Applied Connected VNet Groups</a></li>
@@ -362,6 +368,12 @@
         <li><a href="#cloud-backup-sharing">クラウド、バックアップ、共有</a></li>
         <li><a href="#optional-editors">構成と省略可能なセクション</a></li>
         <li><a href="#routing-configuration">ハイブリッド ルーティング</a></li>
+        <li><a href="#routing-reference">現在のルーティング リファレンス</a></li>
+        <li><a href="#worked-experiments">従来型と混在ネットワークの実験</a></li>
+        <li><a href="#example-peering-override">サンプル 5: ピアリング経路の上書き</a></li>
+        <li><a href="#example-gateway-return">サンプル 6: ゲートウェイの復路検査</a></li>
+        <li><a href="#example-indirect-return">サンプル 7: 間接 Firewall スポーク</a></li>
+        <li><a href="#private-dns">リソースを選択するプライベート DNS</a></li>
         <li><a href="#vwan-fabrics">VWAN ファブリックとバックボーン</a></li>
         <li><a href="#p2s-remote-access">限定 P2S リモート アクセス</a></li>
         <li><a href="#connected-vnet-groups">適用済み接続 VNet グループ</a></li>
@@ -387,7 +399,7 @@
           <p>
             <strong>Azure Network Simulator (AzNetSim)</strong> is a local-first topology designer and explainable planning simulator for classic Azure VNets, hub-and-spoke, Virtual WAN, and hybrid/on-premises networks. Simulation runs locally in the browser or Windows desktop without requiring Azure credentials. It is not a live Azure control plane or proof of packet delivery.
           </p>
-          <p>The detailed worked examples below focus on Virtual WAN. Explore <a href="/?sample=hub-spoke-firewall-udr" style="color:var(--accent)">classic hub-and-spoke</a> or a <a href="/?sample=hybrid-vwan-and-hub-spoke" style="color:var(--accent)">mixed Virtual WAN and VNet topology</a> for the broader scope. Saved designs stay separate per website origin; legacy files and links remain compatible.</p>
+          <p>Start with the <a href="#worked-experiments">controlled classic and mixed-network experiments</a> or the original Virtual WAN examples. Explore <a href="/?mode=full&amp;sample=hub-spoke-firewall-udr" style="color:var(--accent)">classic hub-and-spoke</a> or the <a href="#example-indirect-return">mixed Virtual WAN and indirect-spoke reference</a>. Saved designs stay separate per website origin; legacy files and links remain compatible.</p>
           <div class="grid-2">
             <div class="feature-box">
               <h4>Classic VNets &amp; Hybrid Networks</h4>
@@ -420,7 +432,7 @@
           <p>
             <strong>Azure Network Simulator (AzNetSim)</strong> は、クラシック Azure VNet、ハブ＆スポーク、Virtual WAN、ハイブリッド／オンプレミス ネットワークを対象とする、ローカル ファーストのトポロジ デザイナー兼説明可能な計画用シミュレーターです。シミュレーションは Azure の資格情報を必要とせず、ブラウザーまたは Windows デスクトップ上で実行されます。実際の Azure コントロール プレーンやパケット配信を保証するものではありません。
           </p>
-          <p>以下の詳細サンプルは Virtual WAN を中心に説明します。より広い対応範囲は、<a href="/?sample=hub-spoke-firewall-udr" style="color:var(--accent)">クラシック ハブ＆スポーク</a>や<a href="/?sample=hybrid-vwan-and-hub-spoke" style="color:var(--accent)">Virtual WAN と VNet の混在構成</a>で確認できます。保存データは Web サイトのオリジンごとに独立し、既存のファイルとリンクは引き続き利用できます。</p>
+          <p><a href="#worked-experiments">従来型・混在ネットワークの対照付き実験</a>または従来の Virtual WAN サンプルから開始します。<a href="/?mode=full&amp;sample=hub-spoke-firewall-udr" style="color:var(--accent)">クラシック ハブ＆スポーク</a>と<a href="#example-indirect-return">Virtual WAN と間接スポークの混在構成</a>も確認できます。保存データはオリジンごとに独立し、既存のファイルとリンクは互換性を保持します。</p>
           <div class="grid-2">
             <div class="feature-box">
               <h4>クラシック VNet とハイブリッド ネットワーク</h4>
@@ -557,6 +569,125 @@
           <p>独立 VNet はアドレスを再利用できますが、それだけで接続や所有権を共有しません。直接重複するピアリングは拒否し、共通トランジットの曖昧性は診断または未評価です。リモート ワークロード ID でローカル ルートを上書きしません。これは接続ごとの IngressSNAT／EgressSNAT を明示する<a href="https://github.com/erjosito/vwan-visual-topology/blob/main/docs/VPN-OVERLAP-NAT.md">VPN 重複 NAT（英語）</a>とは別です。静的ルールは両方向開始、動的ルールは内部開始と条件付き応答のみです。</p>
           <p>VNet BGP コミュニティと VWAN ルート マップ操作は別です。取得済みリージョン値を保持しますが、リージョン名から推測しません。カスタム VNet 値は VWAN／VPN／NVA 広告へ自動付与しません。<a href="https://github.com/erjosito/vwan-visual-topology/blob/main/ROUTING-LOGIC.md">ルーティング ロジック（英語）</a>。</p>
         </div>
+      </section>
+
+      <section class="card" id="routing-reference">
+        <div data-i18n-lang="en">
+          <h2>Current Routing Reference</h2>
+          <p>Native v1 Virtual WAN selects routes in an explicit hub/table context. Native v2 classic and mixed networks retain original subnets, gateways, Route Servers and appliances. A unified canvas does not convert providers. Inspect the exact source table, not a similarly named resource.</p>
+          <p>For an equal prefix, VWAN prefers hub statics, then local spoke system routes; secure remote-origin filtering follows. ASPath preference compares shortest received paths before locality. Next come local attachments and the ER versus S2S VPN preference. Other preferences then compare ER weight and shortest paths. Remaining ties are modeled ECMP, not a predicted hash. Destination lookups still use longest-prefix match.</p>
+          <p>Classic subnet lookups also start with longest-prefix match, then equal-prefix route-source preference. Ordinary equal-prefix UDRs beat BGP/system routes; private endpoint overrides have separate policy rules. Follow the winning next hop through its own onward table and independently inspect the return. Visible peering routes do not prove forwarding permission.</p>
+          <p>Route-level delivery does not prove NSG permission, NAT ownership, Firewall policy, application service availability or live sessions. Missing, unsupported and not-assessed results never pass. Recalculation is immediate steady-state modeling, not elapsed Azure convergence.</p>
+          <p>Use the <a href="#worked-experiments">controlled experiments</a> below. Online source detail: <a href="https://github.com/erjosito/vwan-visual-topology/blob/main/docs/routing-reference.md">current routing reference</a>. ROUTING-LOGIC.md preserves historical critiques and anchors, not today's feature inventory. Essential instructions on this page and relative sample/image assets also work in the desktop offline guide.</p>
+        </div>
+        <div data-i18n-lang="ja">
+          <h2>現在のルーティング リファレンス</h2>
+          <p>ネイティブ v1 Virtual WAN は明示的なハブとテーブルで経路を選択します。v2 の従来型・混在ネットワークは元のサブネット、ゲートウェイ、Route Server、アプライアンスを保持します。統合キャンバスはプロバイダーを変換しません。似た名前ではなく、正しい送信元テーブルを確認してください。</p>
+          <p>同一プレフィックスの VWAN 選択では、ハブ静的経路、ローカル スポークのシステム経路、保護されたリモート起点によるフィルターの順に適用します。ASPath では最短 AS パスをローカル優先より先に比較し、その後ローカル接続、ER と S2S VPN の優先順位を適用します。他の優先設定では ER の重みと最短パスを比較します。同順位は ECMP として保持し、ハッシュを予測しません。宛先の検索は最長プレフィックス一致です。</p>
+          <p>従来型サブネットも最長プレフィックス一致を先に行い、同一プレフィックスでは通常 UDR が BGP やシステム経路より優先されます。Private Endpoint の上書きは別のポリシー規則です。次ホップ自身の転送テーブルと独立した復路を確認します。ピアリング経路の表示は転送許可の証明ではありません。</p>
+          <p>ルート上の到達性は NSG、NAT、Firewall ポリシー、アプリケーション、実セッションを保証しません。欠落、未対応、not-assessed は合格ではありません。再計算は即時の定常状態モデルであり、Azure の経過時間付き収束ではありません。</p>
+          <p>以下の<a href="#worked-experiments">対照付き実験</a>を使用してください。オンラインのソース詳細: <a href="https://github.com/erjosito/vwan-visual-topology/blob/main/docs/routing-reference.md">現在のリファレンス</a>。ROUTING-LOGIC.md は過去のレビューとアンカーを保持します。このページの基本手順、相対参照のサンプルと画像はデスクトップのオフライン ガイドでも使用できます。</p>
+        </div>
+      </section>
+
+      <section class="card" id="worked-experiments">
+        <div data-i18n-lang="en">
+          <h2>Classic &amp; Mixed-network Worked Experiments</h2>
+          <p>Save your design first. Open an existing gallery sample with <strong>Learn &gt; Sample topologies</strong> or the launch links below. Desktop users can load the bundled JSON through <strong>File &gt; Load</strong>. These are model-qualified routing experiments, not graded practice, production templates or new live Azure tests. Original resource names and IDs remain English in either UI language.</p>
+          <p>Select the original subnet, then <strong>Inspect routes</strong> or its context menu. Use <strong>Trace path</strong> / <strong>Open path explorer</strong> with the owned endpoints below. Record the exact winning prefix, source, next hop, original appliance IDs and both directions. Open the VNet configuration and its subnet/UDR controls for the named edit. Change only that route's enabled state, check the unaffected control, then restore or use <strong>Edit &gt; Undo</strong>.</p>
+        </div>
+        <div data-i18n-lang="ja">
+          <h2>従来型と混在ネットワークの実践サンプル</h2>
+          <p>設計を保存してから<strong>学習 &gt; サンプル トポロジ</strong>または以下のリンクで開きます。デスクトップでは同梱 JSON を<strong>ファイル &gt; 読み込み</strong>で使用できます。既存のモデル検証済みルーティング実験であり、採点付き練習、運用テンプレート、新しい Azure 実機検証ではありません。リソース名と ID は英語のままです。</p>
+          <p>元のサブネットを選び、ルート確認またはコンテキスト メニューを使用します。パス エクスプローラーで以下の所有済みエンドポイントを選び、選択プレフィックス、経路ソース、次ホップ、元のアプライアンス ID、往路と復路を記録します。VNet 構成のサブネット/UDR で指定ルートの有効状態だけを変更し、対照を確認後に復元するか<strong>編集 &gt; 元に戻す</strong>を使用します。</p>
+        </div>
+      </section>
+
+      <section class="card" id="example-peering-override">
+        <div data-i18n-lang="en">
+          <h2>Example 5: A /32 Overrides VNet Peering</h2>
+          <p>Prerequisites: IPv4 CIDRs, whole-VNet peering and UDRs. <a href="/?mode=full&amp;sample=minimal-peering-route-override">Open the sample</a> or <a href="./samples/azure-net/minimal-peering-route-override.json" download>download JSON</a>.</p>
+          <ol>
+            <li>Trace <code>sub-a</code> (<code>10.40.1.4</code>) to <code>sub-b</code> (<code>10.41.1.4</code>). In the source subnet, <code>10.41.1.4/32</code>, User / None beats the peering /16. Forward is <code>dropped-blackhole</code>; reverse is independently <code>delivered</code>.</li>
+            <li>Disable only that /32 in the source UDR table. The winner becomes <code>10.41.0.0/16</code>, System / VNetPeering; both directions deliver without an appliance.</li>
+            <li>Control: neighboring <code>10.41.1.5</code> delivers both ways before and after. Re-enable the /32 and confirm only the original target fails again.</li>
+          </ol>
+          <p>This isolates longest-prefix match, not an NSG rule or peering outage. Native evidence: gallery-foundations.test.ts, the peering-override experiment.</p>
+        </div>
+        <div data-i18n-lang="ja">
+          <h2>サンプル 5: /32 によるピアリング経路の上書き</h2>
+          <p>前提: IPv4 CIDR、VNet 全体のピアリング、UDR。<a href="/?mode=full&amp;sample=minimal-peering-route-override">サンプルを開く</a> / <a href="./samples/azure-net/minimal-peering-route-override.json" download>JSON</a>。</p>
+          <ol>
+            <li><code>sub-a</code> (<code>10.40.1.4</code>) から <code>sub-b</code> (<code>10.41.1.4</code>) を確認します。送信元では <code>10.41.1.4/32</code>、User / None がピアリング /16 より優先されます。往路は <code>dropped-blackhole</code>、復路は独立して <code>delivered</code> です。</li>
+            <li>送信元 UDR のその /32 だけを無効にします。選択経路は <code>10.41.0.0/16</code>、System / VNetPeering となり、両方向がアプライアンスなしで到達します。</li>
+            <li>対照の <code>10.41.1.5</code> は変更前後とも両方向が到達します。/32 を再度有効にして元の宛先だけが失敗することを確認します。</li>
+          </ol>
+          <p>最長プレフィックス一致の実験であり、NSG やピアリング障害ではありません。根拠: gallery-foundations.test.ts の peering-override 実験。</p>
+        </div>
+        <figure>
+          <img src="./images/09-peering-override.png" data-src-en="./images/09-peering-override.png" data-src-ja="./images/09-peering-override.ja.png"
+               alt="Classic peering override sample in the compact workspace" data-alt-en="Classic peering override sample in the compact workspace" data-alt-ja="コンパクト ワークスペースのピアリング経路上書きサンプル" />
+          <figcaption data-i18n-lang="en">The two-VNet control/fault topology before the /32 edit.</figcaption>
+          <figcaption data-i18n-lang="ja">/32 変更前の 2 VNet 対照・障害トポロジ。</figcaption>
+        </figure>
+      </section>
+
+      <section class="card" id="example-gateway-return">
+        <div data-i18n-lang="en">
+          <h2>Example 6: Repair GatewaySubnet Return Inspection</h2>
+          <p>Prerequisites: gateway transit, UDRs, inspection versus reachability. <a href="/?mode=full&amp;sample=hub-spoke-firewall-udr">Open classic hub-and-spoke</a> or <a href="./samples/azure-net/hub-spoke-firewall-udr.json" download>download JSON</a>.</p>
+          <ol>
+            <li>Trace Data <code>sub-data-db</code> (<code>10.2.1.4</code>) to Zurich <code>site-zurich-br</code> (<code>172.16.50.4</code>). Forward uses <code>172.16.0.0/12</code>, User / VirtualAppliance / <code>10.0.1.4</code>, through <code>app-hub-azfw</code>. Return delivers but bypasses inspection: <code>sub-hub-gw</code> selects <code>10.2.0.0/16</code>, System / VNetPeering.</li>
+            <li>Enable only <strong>spoke-data-via-azfw</strong> (<code>udr-gw-to-data</code>) in <strong>RT-GatewaySubnet-Return</strong> (<code>rt-gw-subnet</code>). Return now selects <code>10.2.0.0/16</code>, User / VirtualAppliance / <code>10.0.1.4</code>; both directions traverse <code>app-hub-azfw</code>.</li>
+            <li>Control: Application <code>10.1.1.4</code> to the same branch remains inspected both ways. Disable the route again to restore.</li>
+          </ol>
+          <p>Initial routing already delivers in both directions. This repairs return inspection, not demonstrated application failure or ER/VPN symmetry. Native evidence: gallery-aznet-evidence.test.ts, the data-spoke GatewaySubnet experiment.</p>
+        </div>
+        <div data-i18n-lang="ja">
+          <h2>サンプル 6: GatewaySubnet の復路検査を修復</h2>
+          <p>前提: ゲートウェイ トランジット、UDR、検査と到達性の違い。<a href="/?mode=full&amp;sample=hub-spoke-firewall-udr">サンプルを開く</a> / <a href="./samples/azure-net/hub-spoke-firewall-udr.json" download>JSON</a>。</p>
+          <ol>
+            <li>Data の <code>sub-data-db</code> (<code>10.2.1.4</code>) と Zurich の <code>site-zurich-br</code> (<code>172.16.50.4</code>) を確認します。往路は <code>172.16.0.0/12</code>、User / VirtualAppliance / <code>10.0.1.4</code> で <code>app-hub-azfw</code> を通ります。復路は到達しますが、<code>sub-hub-gw</code> が <code>10.2.0.0/16</code>、System / VNetPeering を選んで迂回します。</li>
+            <li><strong>RT-GatewaySubnet-Return</strong> (<code>rt-gw-subnet</code>) の <strong>spoke-data-via-azfw</strong> (<code>udr-gw-to-data</code>) だけを有効にします。復路は <code>10.2.0.0/16</code>、User / VirtualAppliance / <code>10.0.1.4</code> となり、両方向が <code>app-hub-azfw</code> を通ります。</li>
+            <li>対照の Application <code>10.1.1.4</code> と同じ支店の通信は両方向とも検査されたままです。ルートを無効にして復元します。</li>
+          </ol>
+          <p>初期状態でも両方向はルート上で到達します。変更対象は復路検査であり、アプリケーション障害や ER/VPN の対称性ではありません。根拠: gallery-aznet-evidence.test.ts の data-spoke GatewaySubnet 実験。</p>
+        </div>
+        <figure>
+          <img src="./images/10-gateway-return.png" data-src-en="./images/10-gateway-return.png" data-src-ja="./images/10-gateway-return.ja.png"
+               alt="Classic hub-and-spoke Firewall and gateway sample" data-alt-en="Classic hub-and-spoke Firewall and gateway sample" data-alt-ja="従来型ハブとスポークの Firewall とゲートウェイのサンプル" />
+          <figcaption data-i18n-lang="en">Original hub, gateway and Firewall owners remain distinct from the spokes.</figcaption>
+          <figcaption data-i18n-lang="ja">元のハブ、ゲートウェイ、Firewall はスポークと区別して保持されます。</figcaption>
+        </figure>
+      </section>
+
+      <section class="card" id="example-indirect-return">
+        <div data-i18n-lang="en">
+          <h2>Example 7: Mixed VWAN and an Indirect Firewall Spoke</h2>
+          <p>Prerequisites: Full Hybrid native v2, connection static routes and peering. <a href="/?mode=full&amp;sample=azure-vnet-indirect-firewall">Open the reference</a> or <a href="./samples/azure-net/azure-vnet-indirect-firewall.json" download>download JSON</a>. This is a spoke Firewall, not a secured virtual hub.</p>
+          <ol>
+            <li>Keep <strong>Propagate static routes</strong> enabled on the security VNet attachment. Trace <code>direct-work</code> (<code>10.1.1.4</code>) to <code>indirect-work</code> (<code>10.2.1.4</code>). Both deliver through <code>fw</code> (<code>10.0.0.4</code>). The direct subnet selects <code>10.2.0.0/16</code> / VirtualNetworkGateway, then the Firewall subnet selects the peering route.</li>
+            <li>Disable only <strong>Return through Firewall</strong> (<code>return</code>) in <strong>Indirect return through Firewall</strong> (<code>return-routes</code>). Forward stays delivered through <code>fw</code>. Reverse selects <code>10.0.0.0/8</code>, System / None and becomes <code>dropped-blackhole</code>.</li>
+            <li>Control: direct-spoke local <code>10.1.1.4</code> to <code>10.1.1.5</code> stays delivered without appliances. Restore the return UDR and repeat.</li>
+          </ol>
+          <p>Disabling static-route propagation is separately <strong>not-assessed</strong>, not a qualified withdrawal outcome. Routing intent, hosting-VNet overlap, Internet egress and Firewall policy/session behavior are outside this experiment. Native evidence: gallery-aznet-evidence.test.ts, indirect return UDR withdrawal.</p>
+        </div>
+        <div data-i18n-lang="ja">
+          <h2>サンプル 7: VWAN と間接 Firewall スポーク</h2>
+          <p>前提: Full Hybrid ネイティブ v2、接続の静的ルート、ピアリング。<a href="/?mode=full&amp;sample=azure-vnet-indirect-firewall">サンプルを開く</a> / <a href="./samples/azure-net/azure-vnet-indirect-firewall.json" download>JSON</a>。Firewall はスポーク内にあり、保護された仮想ハブではありません。</p>
+          <ol>
+            <li>セキュリティ VNet 接続の静的ルートの伝達は有効のままにします。<code>direct-work</code> (<code>10.1.1.4</code>) と <code>indirect-work</code> (<code>10.2.1.4</code>) は両方向とも <code>fw</code> (<code>10.0.0.4</code>) を通って到達します。直接スポークは <code>10.2.0.0/16</code> / VirtualNetworkGateway を選び、Firewall サブネットはピアリング経路を選びます。</li>
+            <li><strong>Indirect return through Firewall</strong> (<code>return-routes</code>) の <strong>Return through Firewall</strong> (<code>return</code>) だけを無効にします。往路は <code>fw</code> 経由で到達しますが、復路は <code>10.0.0.0/8</code>、System / None を選び <code>dropped-blackhole</code> となります。</li>
+            <li>対照: 直接スポーク内の <code>10.1.1.4</code> と <code>10.1.1.5</code> はアプライアンスなしで到達します。復路 UDR を復元して再確認します。</li>
+          </ol>
+          <p>静的ルートの伝達を無効にした構成は別の <strong>not-assessed</strong> ケースです。経路撤回の検証結果ではありません。ルーティング インテント、ホスト VNet の重複、インターネット送信、Firewall ポリシーやセッションは対象外です。根拠: gallery-aznet-evidence.test.ts の indirect return UDR withdrawal。</p>
+        </div>
+        <figure>
+          <img src="./images/11-indirect-return.png" data-src-en="./images/11-indirect-return.png" data-src-ja="./images/11-indirect-return.ja.png"
+               alt="Mixed virtual hub and indirect spoke Firewall reference" data-alt-en="Mixed virtual hub and indirect spoke Firewall reference" data-alt-ja="仮想ハブと間接スポーク Firewall の混在リファレンス" />
+          <figcaption data-i18n-lang="en">Mixed native v2 keeps the virtual hub and the spoke Firewall as separate routing owners.</figcaption>
+          <figcaption data-i18n-lang="ja">混在ネイティブ v2 は仮想ハブとスポーク Firewall を別の経路所有者として保持します。</figcaption>
+        </figure>
       </section>
 
       <section class="card" id="vwan-fabrics">
@@ -817,7 +948,7 @@ npm run mcp</code></pre>
       <section class="card" id="samples-catalog">
         <div data-i18n-lang="en">
           <h2>3. Sample Topology JSON Files</h2>
-          <p>Download a sample JSON and open it through <strong>Load</strong>, or choose <strong>Open in Simulator</strong>. Save current work before replacing it. Screenshots illustrate sample scenarios and may show older controls; they are not verified captures of the current compact UI.</p>
+          <p>Download a sample JSON and open it through <strong>Load</strong>, or choose <strong>Open in Simulator</strong>. Save current work before replacing it. Screenshots capture the compact UI in both languages; they are not Azure validation evidence. For classic and mixed networks, start with <a href="#worked-experiments">Examples 5-7</a>.</p>
           <table>
             <thead>
               <tr>
@@ -857,7 +988,7 @@ npm run mcp</code></pre>
         </div>
         <div data-i18n-lang="ja">
           <h2>3. サンプル JSON ファイル一覧</h2>
-          <p>以下の JSON をダウンロードして<strong>読み込み (Load)</strong>から開くか、シミュレーターで開くを使用します。置換前に現在の設計を保存してください。画像はシナリオ説明用で古い操作を含む場合があります。現在のコンパクト UI の確認済みキャプチャではありません。</p>
+          <p>JSON を<strong>読み込み</strong>から開くか、シミュレーターで開くを使用します。置換前に設計を保存してください。画像は両言語のコンパクト UI のキャプチャであり、Azure 検証の証拠ではありません。従来型・混在ネットワークは<a href="#worked-experiments">サンプル 5-7</a>から開始します。</p>
           <table>
             <thead>
               <tr>
@@ -901,11 +1032,11 @@ npm run mcp</code></pre>
         <div data-i18n-lang="en">
           <h2>4. Example 1: Hub Routing Preferences (ExpressRoute vs VPN vs ASPath)</h2>
           <p>
-            In this scenario, <strong>Dublin Campus</strong> (<code>10.50.0.0/16</code>, ASN <code>65050</code>) is dual-connected to two Virtual WAN hubs via both an <strong>ExpressRoute location</strong> (with an outbound route map prepending <code>65050 65050</code>, making the ExpressRoute AS path 3 hops long) and a <strong>BGP S2S VPN</strong> connection (1 hop).
+            <strong>Dublin Campus</strong> (<code>10.50.0.0/16</code>, ASN <code>65050</code>) advertises the same prefix over ExpressRoute and BGP S2S VPN. At the receiving hub the modeled ER AS path is <code>12076 65050 65050 65050</code> (four ASNs including the provider); the local VPN path is <code>65050</code>.
           </p>
           <ul>
-            <li><strong>West Europe Hub (ER Preference)</strong> prefers the <strong>ExpressRoute</strong> path to <code>10.50.0.0/16</code> despite its longer 3-hop AS path because the hub's routing preference is set to <code>ExpressRoute</code>.</li>
-            <li><strong>North Europe Hub (ASPath Preference)</strong> prefers the <strong>BGP S2S VPN</strong> path because its routing preference is set to <code>ASPath</code> and 1 hop beats 3 hops.</li>
+            <li><strong>West Europe Hub (ER Preference)</strong> selects ExpressRoute despite the longer AS path. Change only its preference to <code>ASPath</code> to select local VPN, then restore ExpressRoute.</li>
+            <li><strong>North Europe Hub (ASPath Preference)</strong> stays on local VPN. Trace owned WEU <code>10.10.1.4</code> and Dublin <code>10.50.1.4</code> independently both ways; hub preference does not remove Dublin's three equal-cost return options.</li>
           </ul>
           <div class="sample-actions">
             <a class="btn primary" href="/?sample=hub-routing-preferences">Open Example 1 in Simulator</a>
@@ -915,11 +1046,11 @@ npm run mcp</code></pre>
         <div data-i18n-lang="ja">
           <h2>4. サンプル 1: ハブのルーティングの優先順位 (ExpressRoute / VPN / ASPath)</h2>
           <p>
-            このシナリオでは、<strong>Dublin Campus</strong>（<code>10.50.0.0/16</code>、ASN <code>65050</code>）が <strong>ExpressRoute ピアリングの場所</strong>（アウトバウンド ルート マップで <code>65050 65050</code> をプリペンドし、AS パス長が 3 ホップ）と <strong>BGP S2S VPN</strong>（AS パス長 1 ホップ）の両方で 2 つの Virtual WAN ハブに二重接続されています。
+            <strong>Dublin Campus</strong>（<code>10.50.0.0/16</code>、ASN <code>65050</code>）は ExpressRoute と BGP S2S VPN で同じプレフィックスを広告します。受信ハブの ER AS パスは <code>12076 65050 65050 65050</code>（プロバイダーを含む 4 ASN）、ローカル VPN は <code>65050</code> です。
           </p>
           <ul>
-            <li><strong>West Europe Hub (ER Preference)</strong> はハブのルーティングの優先順位が <code>ExpressRoute</code> に設定されているため、AS パスが 3 ホップであっても <code>10.50.0.0/16</code> への経路として <strong>ExpressRoute</strong> を優先します。</li>
-            <li><strong>North Europe Hub (ASPath Preference)</strong> はハブのルーティングの優先順位が <code>ASPath</code> に設定されているため、AS パスが短い（1 ホップの）<strong>BGP S2S VPN</strong> を優先します。</li>
+            <li><strong>West Europe Hub (ER Preference)</strong> は長い AS パスでも ER を選択します。優先順位だけを <code>ASPath</code> に変えるとローカル VPN を選びます。確認後に復元します。</li>
+            <li><strong>North Europe Hub (ASPath Preference)</strong> はローカル VPN のままです。WEU <code>10.10.1.4</code> と Dublin <code>10.50.1.4</code> の両方向を独立に確認します。ハブの優先順位は Dublin の 3 つの同順位復路を削除しません。</li>
           </ul>
           <div class="sample-actions">
             <a class="btn primary" href="/?sample=hub-routing-preferences">サンプル 1 をシミュレーターで開く</a>
@@ -928,6 +1059,7 @@ npm run mcp</code></pre>
         </div>
         <figure>
           <img src="./images/01-hub-routing-preferences.png"
+               data-src-en="./images/01-hub-routing-preferences.png" data-src-ja="./images/01-hub-routing-preferences.ja.png"
                alt="Example 1 showing West Europe Hub highlighting preferred ExpressRoute paths"
                data-alt-en="Example 1 showing West Europe Hub highlighting preferred ExpressRoute paths"
                data-alt-ja="サンプル 1: West Europe Hub で優先される ExpressRoute 経路の強調表示" />
@@ -967,6 +1099,7 @@ npm run mcp</code></pre>
         </div>
         <figure>
           <img src="./images/02-secured-hub-routing-intent.png"
+               data-src-en="./images/02-secured-hub-routing-intent.png" data-src-ja="./images/02-secured-hub-routing-intent.ja.png"
                alt="Example 2 showing Secured Virtual Hub effective Azure Firewall routes"
                data-alt-en="Example 2 showing Secured Virtual Hub effective Azure Firewall routes"
                data-alt-ja="サンプル 2: セキュリティで保護された仮想ハブにおける Azure Firewall の有効なルート" />
@@ -1006,6 +1139,7 @@ npm run mcp</code></pre>
         </div>
         <figure>
           <img src="./images/03-spoke-bgp-nva-transit.png"
+               data-src-en="./images/03-spoke-bgp-nva-transit.png" data-src-ja="./images/03-spoke-bgp-nva-transit.ja.png"
                alt="Example 3 showing Path Explorer tracing through a Spoke BGP NVA"
                data-alt-en="Example 3 showing Path Explorer tracing through a Spoke BGP NVA"
                data-alt-ja="サンプル 3: スポーク BGP NVA を経由するパス エクスプローラーのフロー追跡" />
@@ -1018,11 +1152,11 @@ npm run mcp</code></pre>
         <div data-i18n-lang="en">
           <h2>7. Example 4: 3-Hub All-Features Enterprise Showcase (with Asymmetric Routing)</h2>
           <p>
-            This comprehensive 3-hub topology exercises every capability of the simulator across <strong>West Europe Hub</strong> (Secured, <code>ExpressRoute</code> preference), <strong>East US Hub</strong> (<code>VPN</code> preference), and <strong>Japan East Hub</strong> (Secured, <code>ASPath</code> preference), including an intentional <strong>asymmetric routing</strong> issue between Azure and <strong>Amsterdam Core DC</strong> (<code>10.100.0.0/16</code>):
+            This specialist three-hub diagnostic fixture combines West Europe (secured, ExpressRoute preference), East US (VPN) and Japan East (secured, ASPath). It is not an all-capabilities or clean production template. Its bounded F1 experiment compares EMEA ERP <code>10.10.1.4</code> and Amsterdam <code>10.110.1.4</code>:
           </p>
           <ul>
-            <li><strong>Forward path (Azure → Amsterdam Core DC)</strong>: <code>West Europe Hub</code> has <code>preference: "ExpressRoute"</code>, so traffic from <code>EMEA ERP Spoke</code> (<code>10.10.0.0/16</code>) to <code>Amsterdam Core DC</code> (<code>10.100.0.0/16</code>) exits over <strong>ExpressRoute</strong> via <code>Equinix AM5 Amsterdam</code>.</li>
-            <li><strong>Return path (Amsterdam Core DC → Azure)</strong>: An outbound route map on <code>West Europe Hub</code>'s ExpressRoute link prepends <code>64496 64496</code> to routes advertised over ExpressRoute. Consequently, <code>Amsterdam Core DC</code> sees a 1-hop AS path over its <strong>BGP VPN</strong> backup link (<code>65515</code>) vs. a 3-hop AS path over ExpressRoute (<code>65515 64496 64496</code>) and sends return traffic back over <strong>BGP VPN</strong>.</li>
+            <li><strong>Forward</strong> delivers over ExpressRoute via Equinix AM5; the independent return uses BGP VPN. Both directions still traverse the same WEU Firewall, so transport asymmetry is not asymmetric inspection.</li>
+            <li>Clear only <code>64496 64496</code> in <code>WEU-ER-Out-Prepend-64496</code>. Forward stays ER; return gains an equal-cost ER option alongside VPN, not guaranteed single-path symmetry. Tokyo <code>10.30.1.4</code> and SD-WAN <code>10.140.1.4</code> remain inspected at Japan East both ways. Restore the prepends.</li>
           </ul>
           <div class="sample-actions">
             <a class="btn primary" href="/?sample=three-hub-all-features-asymmetric">Open 3-Hub Showcase in Simulator</a>
@@ -1032,11 +1166,11 @@ npm run mcp</code></pre>
         <div data-i18n-lang="ja">
           <h2>7. サンプル 4: 3 ハブ全機能ショーケース（非対称ルーティングを含む）</h2>
           <p>
-            この 3 ハブ構成のエンタープライズ トポロジは、<strong>West Europe Hub</strong>（Secured、<code>ExpressRoute</code> 優先）、<strong>East US Hub</strong>（<code>VPN</code> 優先）、<strong>Japan East Hub</strong>（Secured、<code>ASPath</code> 優先）にまたがり、シミュレーターの全機能を網羅しています。さらに、Azure スポークと <strong>Amsterdam Core DC</strong>（<code>10.100.0.0/16</code>）の間に意図的な <strong>非対称ルーティング</strong> が組み込まれています。
+            West Europe（保護、ER 優先）、East US（VPN）、Japan East（保護、ASPath）の専門的な診断フィクスチャです。全機能の検証や正常な運用テンプレートではありません。限定 F1 実験は EMEA ERP <code>10.10.1.4</code> と Amsterdam <code>10.110.1.4</code> を比較します。
           </p>
           <ul>
-            <li><strong>往路（Azure → Amsterdam Core DC）</strong>: <code>West Europe Hub</code> のルーティングの優先順位は <code>ExpressRoute</code> のため、<code>EMEA ERP Spoke</code>（<code>10.10.0.0/16</code>）から <code>Amsterdam Core DC</code>（<code>10.100.0.0/16</code>）への通信は <code>Equinix AM5 Amsterdam</code> 経由の <strong>ExpressRoute</strong> を通ります。</li>
-            <li><strong>復路（Amsterdam Core DC → Azure）</strong>: <code>West Europe Hub</code> の ExpressRoute リンクに適用されたアウトバウンド ルート マップが <code>64496 64496</code> をプリペンドするため、<code>Amsterdam Core DC</code> から見ると ExpressRoute 経由は 3 ホップ（<code>65515 64496 64496</code>）、バックアップの <strong>BGP VPN</strong> 経由は 1 ホップ（<code>65515</code>）となり、復路トラフィックは <strong>BGP VPN</strong> を通って戻ります。</li>
+            <li>往路は Equinix AM5 の ER、独立した復路は BGP VPN です。両方向とも同じ WEU Firewall を通り、トランスポート非対称は検査経路の非対称を意味しません。</li>
+            <li><code>WEU-ER-Out-Prepend-64496</code> の <code>64496 64496</code> だけを消すと往路は ER のまま、復路は VPN と同順位の ER が加わります。単一パスの対称性は保証しません。Tokyo <code>10.30.1.4</code> と SD-WAN <code>10.140.1.4</code> は両方向で Japan East の検査を保持します。確認後に復元します。</li>
           </ul>
           <div class="sample-actions">
             <a class="btn primary" href="/?sample=three-hub-all-features-asymmetric">3 ハブ ショーケースをシミュレーターで開く</a>
@@ -1045,6 +1179,7 @@ npm run mcp</code></pre>
         </div>
         <figure>
           <img src="./images/04-three-hub-all-features.png"
+               data-src-en="./images/04-three-hub-all-features.png" data-src-ja="./images/04-three-hub-all-features.ja.png"
                alt="3-Hub All-Features Enterprise Showcase topology on the main canvas"
                data-alt-en="3-Hub All-Features Enterprise Showcase topology on the main canvas"
                data-alt-ja="メイン キャンバス上の 3 ハブ全機能エンタープライズ ショーケース トポロジ" />
@@ -1076,6 +1211,7 @@ npm run mcp</code></pre>
         </div>
         <figure>
           <img src="./images/05-effective-routes-modal.png"
+               data-src-en="./images/05-effective-routes-modal.png" data-src-ja="./images/05-effective-routes-modal.ja.png"
                alt="Effective Routes and BGP table modal on West Europe Hub"
                data-alt-en="Effective Routes and BGP table modal on West Europe Hub"
                data-alt-ja="West Europe Hub の有効なルートおよび BGP テーブル モーダル" />
@@ -1097,11 +1233,12 @@ npm run mcp</code></pre>
         </div>
         <figure>
           <img src="./images/06-routing-diagnostics-asymmetric.png"
-               alt="Routing issues panel reporting asymmetric routing between EMEA spokes and Amsterdam Core DC"
-               data-alt-en="Routing issues panel reporting asymmetric routing between EMEA spokes and Amsterdam Core DC"
-               data-alt-ja="EMEA スポークと Amsterdam Core DC 間の非対称ルーティングを報告するルーティングの問題パネル" />
-          <figcaption data-i18n-lang="en">The <strong>Routing issues</strong> drawer pinpointing the asymmetric path between Azure spokes and <strong>Amsterdam Core DC</strong> (Forward via ExpressRoute, Return via BGP VPN).</figcaption>
-          <figcaption data-i18n-lang="ja">Azure スポークと <strong>Amsterdam Core DC</strong> 間の非対称パス（往路は ExpressRoute、復路は BGP VPN）を特定した <strong>ルーティングの問題</strong> ドロワー。</figcaption>
+               data-src-en="./images/06-routing-diagnostics-asymmetric.png" data-src-ja="./images/06-routing-diagnostics-asymmetric.ja.png"
+               alt="Routing issues drawer showing grouped findings filtered by Amsterdam"
+               data-alt-en="Routing issues drawer showing grouped findings filtered by Amsterdam"
+               data-alt-ja="Amsterdam で絞ったグループ化済み所見を表示するルーティングの問題ドロワー" />
+          <figcaption data-i18n-lang="en">Grouped <strong>Routing issues</strong> filtered by <code>Amsterdam</code>. This overview is not one selected EMEA-to-Amsterdam witness; open a group's evidence to inspect its individual paths.</figcaption>
+          <figcaption data-i18n-lang="ja"><code>Amsterdam</code> で絞ったグループ化済み所見です。単一の EMEA 間パスではなく、個々のパスはグループの根拠から開きます。</figcaption>
         </figure>
 
         <div data-i18n-lang="en">
@@ -1118,6 +1255,7 @@ npm run mcp</code></pre>
         </div>
         <figure>
           <img src="./images/07-trace-flow-canvas.png"
+               data-src-en="./images/07-trace-flow-canvas.png" data-src-ja="./images/07-trace-flow-canvas.ja.png"
                alt="Path Explorer tracing EMEA ERP Spoke to Amsterdam Core DC"
                data-alt-en="Path Explorer tracing EMEA ERP Spoke to Amsterdam Core DC"
                data-alt-ja="EMEA ERP Spoke から Amsterdam Core DC への経路を追跡するパス エクスプローラー" />
@@ -1159,6 +1297,7 @@ npm run mcp</code></pre>
         </div>
         <figure>
           <img src="./images/08-azure-files-export-import.png"
+               data-src-en="./images/08-azure-files-export-import.png" data-src-ja="./images/08-azure-files-export-import.ja.png"
                alt="Azure files panel showing Bicep export and Azure CLI capture script download"
                data-alt-en="Azure files panel showing Bicep export and Azure CLI capture script download"
                data-alt-ja="Bicep エクスポートと Azure CLI 収集スクリプトのダウンロードを表示する Azure ファイル パネル" />

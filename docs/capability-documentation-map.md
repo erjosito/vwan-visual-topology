@@ -46,10 +46,16 @@ retained in native JSON is not automatically implemented semantics, UI authoring
 capture, deployment or live qualification. Do not copy volatile capability
 arrays into historical design sections as if they were current contracts.
 
+Use the [current routing reference](routing-reference.md) for provider-specific
+selection and forwarding, and the [classic/mixed worked experiments](README.md#worked-experiments)
+for controlled gallery walkthroughs with independent returns and unaffected
+controls. [Documentation maintenance](documentation-maintenance.md) records
+the EN/JA screenshot procedure and the focused CI drift checks.
+
 The dated sections of [ROUTING-LOGIC.md](../ROUTING-LOGIC.md) and the
 [2026-11-21 architecture review](software-architecture-analysis-2026-11-21.md)
 remain historical evidence. The [L7/DNS design](l7-dns-design.md) separates its
-current implementation status from proposed HTTP/DNS slices. Existing screenshots
-are scenario illustrations, not verified captures of current controls.
-Example expansion, screenshot replacement and additional anti-drift automation
-are separate follow-up work; this checklist does not claim those are complete.
+current implementation status from proposed HTTP/DNS slices. Screenshots are
+reproducible EN/JA captures with source-baseline and artifact provenance, not
+Azure qualification. Structural checks cannot prove every prose claim is current;
+review this map when a capability changes.
