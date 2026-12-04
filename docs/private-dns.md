@@ -30,6 +30,24 @@ asset-size measurement, not an observed browser delay or Azure transfer size.
 
 ## Resources and persistence
 
+In VNet-based workspaces, **Add private endpoint** opens the same authoring
+dialog from the subnet context menu, Workspace controls/Tools, or subnet
+configuration. Select the VNet/subnet, name and private IPv4 address, then choose
+**Generic / unknown** or **Azure Storage Blob** explicitly. A generic endpoint's
+service label never implies a Blob account or creates DNS configuration.
+
+For Blob, enter the storage account name, completion state and optional
+**Private DNS zone group**. Choose an existing Blob private zone, or explicitly
+create one if none exists. Saving writes the endpoint and its existing-model
+DNS identity together as one undoable document edit, referencing the same
+endpoint ID. **Edit private endpoint** reuses that identity rather than creating
+a second one. Switching to generic removes only that endpoint's Blob identity.
+Cancellation leaves both the topology and DNS unchanged.
+
+A zone group generates managed A records but does not create VNet links or
+change client DNS settings. Configure those deliberately under **DNS resources**.
+A newly created zone alone therefore does not establish name resolution.
+
 The strictly validated optional `application.privateDns` extension contains:
 
 ```typescript
