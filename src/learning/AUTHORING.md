@@ -206,18 +206,17 @@ completion records are not deleted or rewritten, but do not grant HA credit.
 Normal saved designs remain protected. This is an explicit beta exception to the
 published-threshold policy above, not a general migration policy.
 
-`editions.ts` is the lightweight edition catalog. Fresh learners start
-`azure-routing-v2`; the original and scenario editions remain playable archives.
-Historical original-course completions
-retain the original edition unless the learner explicitly opts in through
-**Progress, review & options** or header status details. A retained original practice
-canvas also retains its edition when no enrollment/history selects otherwise.
-The optional `enrollment` field extends the existing v1 ledger; old backups
-remain readable. Enrollment uses the same exclusive writer/CAS protection as
-awards. Switching editions neither loads a starter nor rewrites achievements.
-The original belt and points remain visible separately after opting in, and
-switching back restores the original journey. Reset explicitly clears all
-editions' progress; it is not an edition-switch mechanism.
+`curriculum.ts` identifies the single supported journey, `azure-routing-v2`.
+`learning-session.ts` loads only that curriculum. Original and Scenario are
+retired, with no edition selector or enrollment step. Their source bundles remain
+test fixtures for reusable checks, runner behavior and shared topologies, not
+playable courses. Historical descriptions in this guide document those fixtures.
+Old v1 backups and optional `enrollment` values remain readable without rewriting
+or deleting records. Retired completions grant no current points, belts or task
+credit, and old enrollment never selects a runtime course. Mixed histories retain
+their current-curriculum progress. Reset still explicitly clears all guided history.
+A saved retired practice network remains a protected design draft; starting the
+current curriculum requires the normal starter-replacement confirmation.
 
 `runner.ts` is the single progression authority. Supported check kinds dispatch
 to reusable checks, never lesson-ID branches. A passing candidate is bound to

@@ -131,11 +131,6 @@ export function createProgressLedger(storage: StorageAccess) {
       try { next = parseProgressLedger(JSON.stringify(ledger)) } catch { return false }
       return write(next, owned)
     },
-    enroll(courseId: string, owned: boolean) {
-      if (!state.ledger || !['saved', 'session', 'ownership'].includes(state.status)
-        || !enrollmentCourses.includes(courseId)) return false
-      return write({ ...state.ledger, enrollment: courseId }, owned)
-    },
     retry: (owned: boolean) => !!state.ledger && !['corrupt', 'conflict', 'limit'].includes(state.status) && write(state.ledger, owned),
     reset(owned: boolean) {
       if (!owned) { publish({ ...state, status: 'ownership' }); return false }

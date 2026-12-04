@@ -24,16 +24,11 @@ export async function auditAccessibility({ baseURL, artifacts }) {
           // Fail on external requests rather than permitting topology or audit uploads.
           await context.route('**/*', (route) => new URL(route.request().url()).origin === new URL(baseURL).origin
             ? route.continue() : route.abort('blockedbyclient'))
-          await context.addInitScript(({ language, originalLearning }) => {
+          await context.addInitScript(({ language }) => {
             localStorage.setItem('vwan-visual-topology:language:v1', language)
             localStorage.setItem('aznet-workspace-tools:v1', 'closed')
-            // Preserve the versioned two-vnets prediction fixture despite the new default edition.
-            if (originalLearning) localStorage.setItem('network-simulator:learning-progress:v1', JSON.stringify({
-              version: 1, policyVersion: 1, completions: [], enrollment: 'azure-networking-preview',
-            }))
           }, {
             language: sample.state.startsWith('learning-') ? 'en' : sample.language,
-            originalLearning: sample.state.startsWith('learning-'),
           })
           const page = await context.newPage()
           page.setDefaultTimeout(10_000)
@@ -51,9 +46,12 @@ export async function auditAccessibility({ baseURL, artifacts }) {
               await sidebar.getByRole('button', { name: 'Load practice network', exact: true }).click()
               if (sample.state === 'learning-prediction') {
                 await sidebar.getByRole('button', { name: 'Open protected practice workspace', exact: true }).click()
+                await sidebar.locator('[data-testid^="learning-guide-"]').first().click()
+                await expect(sidebar.getByTestId('learning-debrief')).toBeVisible()
                 await sidebar.getByRole('button', { name: 'Next', exact: true }).click()
-                await expect(sidebar.getByRole('heading', { name: 'Predict connectivity', exact: true })).toBeVisible()
-                await expect(page.getByTestId('aznet-subnet-work-a')).toBeVisible()
+                await expect(sidebar.getByTestId('learning-task')).toHaveAttribute('data-task-id', 'v2-peering.address')
+                await expect(sidebar.getByRole('radio')).toHaveCount(2)
+                await expect(page.getByTestId('aznet-subnet-app-work')).toBeVisible()
               } else await expect(sidebar.getByRole('button', { name: 'Open protected practice workspace', exact: true })).toBeVisible()
             }
           }
@@ -91,7 +89,7 @@ export async function auditAccessibility({ baseURL, artifacts }) {
               document: 'whole document', url: page.url(), language: sample.language,
               viewport: sample.viewport, state: sample.state,
               fixture: sample.state === 'original-inspector' ? 'one locally created original VNet, no imported/customer data'
-                : sample.state.startsWith('learning-') ? `built-in two-vnets protected-practice course: ${sample.state}` : sample.path,
+                : sample.state.startsWith('learning-') ? `built-in azure-routing-v2 protected-practice course: ${sample.state}` : sample.path,
               exclusions: [], disabledRules: [],
             },
           })

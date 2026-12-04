@@ -3,14 +3,13 @@ import { createPortal } from 'react-dom'
 import { useLanguage } from '../i18n'
 import type { BeltAchievement } from './belt-achievement'
 import { achievedStages } from './belt-stages'
-import { editions } from './editions'
+import { curriculum } from './curriculum'
 import { BeltIcon } from './BeltIcon'
 import './belt-achievement.css'
 
 export function BeltAchievementDialog({ achievement, onClose }: { achievement: BeltAchievement; onClose: () => void }) {
   const language = useLanguage(), dialog = useRef<HTMLDialogElement>(null)
-  const edition = editions.find((entry) => entry.course.id === achievement.courseId)!
-  const belt = edition.course.belts.find((entry) => entry.id === achievement.beltId)!
+  const belt = curriculum.course.belts.find((entry) => entry.id === achievement.beltId)!
   const stages = achievedStages(achievement)
   const topics = stages.length === 1 ? stages[0].topics : stages.map((stage) => stage.title)
   useEffect(() => {
@@ -35,7 +34,7 @@ export function BeltAchievementDialog({ achievement, onClose }: { achievement: B
     <div className="belt-confetti" aria-hidden="true">{Array.from({ length: 12 }, (_, index) => <i key={index} />)}</div>
     <BeltIcon belt={belt} width={96} height={80} />
     <h2 id="belt-achievement-title">{language === 'ja' ? `${belt.name.ja}を獲得！` : `${belt.name.en} earned!`}</h2>
-    <p>{edition.course.title[language]} · {edition.name[language]}</p>
+    <p>{curriculum.course.title[language]}</p>
     <p id="belt-achievement-summary">{language === 'ja' ? '前の帯からここまでに練習したトピック：' : 'Topics you practiced since your previous belt:'}</p>
     <ul>{topics.map((topic) => <li key={topic.en}>{topic[language]}</li>)}</ul>
     {belt.id === 'black' && <p>{language === 'ja'

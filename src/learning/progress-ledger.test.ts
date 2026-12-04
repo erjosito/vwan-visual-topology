@@ -1,14 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import { exampleCourse } from './course-examples'
+import { scenarioBundle } from './scenario-course'
 import { checkpointAssessments, previewCourse } from './course-profile'
 import { beltProgress, createProgressLedger, earnedAwards, guidedProgressKey, legacyProgressKey,
   parseProgressLedger, progressLimits, recordCompletion, type ProgressLedger } from './progress-ledger'
 import { orderedTasks, type TaskCompletion } from './runner'
 import { learningTracks } from './tracks'
-import { editions, highestTrackBelt, scenarioAssessments, scenarioCourse, selectedEdition } from './editions'
+import { curriculum } from './curriculum'
+import { createLearningSession } from './learning-session'
+import { curriculumV2Bundle } from './curriculum-v2'
 import { nextBeltLabel } from './belt-progress-label'
 import { loadLanguage } from '../messages'
-import { curriculumV2Assessments, curriculumV2Course } from './curriculum-v2-profile'
 
 const empty = (): ProgressLedger => ({ version: 1, policyVersion: 1, completions: [] })
 const completion = (index = 0, changes: Partial<TaskCompletion> = {}): TaskCompletion => {
@@ -27,91 +29,37 @@ const storage = () => {
 }
 
 describe('versioned completion and first-award ledger', () => {
-  it('summarizes the highest earned belt independently of enrollment without counting editions as tracks', () => {
-    expect(highestTrackBelt(empty())).toMatchObject({ belt: { id: 'white' }, trackCount: 1 })
-    const historical = { ...empty(), enrollment: scenarioCourse.id,
-      completions: orderedTasks(exampleCourse).map((_, index) => completion(index)) }
-    expect(beltProgress(historical, scenarioCourse, scenarioAssessments)).toMatchObject({ belt: { id: 'white' } })
-    expect(highestTrackBelt(historical)).toMatchObject({ belt: { id: 'black' }, trackCount: 1 })
-    expect(highestTrackBelt({ ...empty(), completions: [completion(0, { courseId: 'future-dns', points: 9999 })] }))
-      .toMatchObject({ belt: { id: 'white' }, trackCount: 1 })
-  })
-  it('defaults new learners to v2 but preserves explicit/historical edition enrollment and black belts', () => {
-    expect(selectedEdition(empty()).course.id).toBe(curriculumV2Course.id)
-    const historical = { ...empty(), completions: orderedTasks(exampleCourse).map((_, index) => completion(index)) }
+  it.each([exampleCourse, scenarioBundle])('ignores retired $course.id enrollment and awards without corrupting stored history', (bundle) => {
     const raw = storage()
-    raw.setItem(guidedProgressKey, JSON.stringify(historical))
+    const historical = { ...empty(), enrollment: bundle.course.id,
+      completions: orderedTasks(bundle).map(({ task, lesson }) => completion(0, {
+        courseId: bundle.course.id, contentVersion: bundle.course.contentVersion, lessonId: lesson.id,
+        taskId: task.id, assessmentVersion: task.assessmentVersion, checkId: task.checkId,
+        awardId: task.awardId, title: task.title, points: task.points,
+      })) }
+    const backup = JSON.stringify(historical)
+    raw.setItem(guidedProgressKey, backup)
     const store = createProgressLedger(() => raw)
-    const previous = store.getSnapshot().ledger!.completions
-    expect(selectedEdition(store.getSnapshot().ledger).course.id).toBe(previewCourse.id)
-    expect(store.enroll(scenarioCourse.id, false)).toBe(false)
-    expect(store.enroll(scenarioCourse.id, true)).toBe(true)
-    expect(selectedEdition(createProgressLedger(() => raw).getSnapshot().ledger).course.id).toBe(scenarioCourse.id)
-    expect(store.getSnapshot().ledger!.completions).toEqual(previous)
-    expect(beltProgress(store.getSnapshot().ledger!, scenarioCourse, editions[1].assessments)).toMatchObject({ points: 0, belt: { id: 'white' } })
-    expect(beltProgress(store.getSnapshot().ledger!, previewCourse, checkpointAssessments)).toMatchObject({ points: 1325, belt: { id: 'black' } })
-    expect(store.enroll(previewCourse.id, true)).toBe(true)
-    expect(store.getSnapshot().ledger!.completions).toEqual(previous)
+    const runner = createLearningSession({ completions: store.getSnapshot().ledger!.completions,
+      workspace: () => undefined, changed: () => {} })
+    expect(runner.bundle.course.id).toBe(curriculum.course.id)
+    expect(runner.getSnapshot().taskId).toBe(curriculumV2Bundle.lessons[0].taskOrder[0])
+    expect(beltProgress(store.getSnapshot().ledger!, curriculum.course, curriculum.assessments))
+      .toMatchObject({ belt: { id: 'white' }, points: 0 })
+    expect(raw.getItem(guidedProgressKey)).toBe(backup)
+    expect(store.backup(false)).toBe(backup)
   })
-  it('accepts v2 enrollment without rewriting prior prices or granting new competency', () => {
-    const raw = storage()
-    const historical = { ...empty(), completions: orderedTasks(exampleCourse).map((_, index) => completion(index)) }
-    raw.setItem(guidedProgressKey, JSON.stringify(historical))
-    const store = createProgressLedger(() => raw)
-    expect(store.enroll(curriculumV2Course.id, true)).toBe(true)
-    expect(selectedEdition(store.getSnapshot().ledger).course.id).toBe(curriculumV2Course.id)
-    expect(store.getSnapshot().ledger!.completions).toEqual(historical.completions)
-    expect(highestTrackBelt(store.getSnapshot().ledger!)).toMatchObject({ belt: { id: 'black' }, trackCount: 1 })
-    expect(beltProgress(store.getSnapshot().ledger!, curriculumV2Course, curriculumV2Assessments))
-      .toMatchObject({ points: 0, belt: { id: 'white' } })
-    expect(createProgressLedger(() => raw).getSnapshot().ledger).toEqual(store.getSnapshot().ledger)
-  })
-  it('restores revised activity from a mixed backup without overriding explicit historical enrollment', () => {
-    const ledger = { ...empty(), completions: [completion(), completion(0, { courseId: curriculumV2Course.id })] }
-    const before = structuredClone(ledger)
-    expect(selectedEdition(ledger).course.id).toBe(curriculumV2Course.id)
-    expect(selectedEdition({ ...ledger, enrollment: previewCourse.id }).course.id).toBe(previewCourse.id)
-    expect(ledger).toEqual(before)
-  })
-  it.each(['yellow', 'green', 'black'])('compares mixed/full milestones by color, not ladder index, preserving historical %s', (color) => {
-    const fullIndex = previewCourse.belts.findIndex((belt) => belt.id === color)
-    const v2Index = fullIndex * 2
-    const price = curriculumV2Course.belts[v2Index].pointsRequired
-    const v2 = curriculumV2Assessments.slice(0, v2Index).map((entry, index) =>
-      completion(0, { ...entry, courseId: curriculumV2Course.id, lessonId: curriculumV2Course.lessonOrder[index],
-        awardId: entry.taskId, points: index === 0 ? price : 1 }))
-    const old = orderedTasks(exampleCourse).map((_, index) => completion(index))
-      .filter((entry) => exampleCourse.course.lessonOrder.indexOf(entry.lessonId) < fullIndex)
-    const ledger = { ...empty(), completions: [...old, ...v2] }
-    expect(highestTrackBelt(ledger)).toMatchObject({ belt: { id: color }, trackCount: 1 })
-    ledger.completions = [...old, ...v2.slice(0, -1)]
-    expect(highestTrackBelt(ledger)).toMatchObject({ belt: { id: color } })
-  })
-  it('does not enroll on corrupt data, conflicting writes or unknown edition identities', () => {
-    const raw = storage()
-    const store = createProgressLedger(() => raw)
-    expect(store.enroll('unknown-course', true)).toBe(false)
-    raw.setItem(guidedProgressKey, 'preserve external bytes')
-    expect(store.enroll(scenarioCourse.id, true)).toBe(false)
-    expect(raw.getItem(guidedProgressKey)).toBe('preserve external bytes')
-    const broken = createProgressLedger(() => raw)
-    expect(broken.enroll(scenarioCourse.id, true)).toBe(false)
+  it('retains current progress in a mixed ledger regardless of legacy enrollment', () => {
+    const { task, lesson } = orderedTasks(curriculumV2Bundle)[0]
+    const current = completion(0, { courseId: curriculum.course.id, lessonId: lesson.id,
+      contentVersion: curriculum.course.contentVersion, taskId: task.id, assessmentVersion: task.assessmentVersion,
+      checkId: task.checkId, awardId: task.awardId, title: task.title, points: task.points })
+    const ledger = parseProgressLedger(JSON.stringify({ ...empty(), enrollment: previewCourse.id,
+      completions: [completion(), current] }))
+    const runner = createLearningSession({ completions: ledger.completions, workspace: () => undefined, changed: () => {} })
+    expect(runner.getSnapshot().taskId).toBe(curriculumV2Bundle.lessons[0].taskOrder[1])
+    expect(beltProgress(ledger, curriculum.course, curriculum.assessments).points).toBe(task.points)
     expect(() => parseProgressLedger(JSON.stringify({ ...empty(), enrollment: 'unknown-course' }))).toThrow()
-  })
-  it('retains explicit session-only enrollment through failed writes and persists it on retry', () => {
-    const raw = storage()
-    let quota = true
-    const store = createProgressLedger(() => ({ ...raw, setItem: (key, value) => {
-      if (quota) throw new Error('quota')
-      raw.setItem(key, value)
-    } }))
-    expect(store.enroll(previewCourse.id, true)).toBe(true)
-    expect(store.getSnapshot().status).toBe('session')
-    expect(selectedEdition(store.getSnapshot().ledger).course.id).toBe(previewCourse.id)
-    expect(raw.getItem(guidedProgressKey)).toBeNull()
-    quota = false
-    expect(store.retry(true)).toBe(true)
-    expect(selectedEdition(createProgressLedger(() => raw).getSnapshot().ledger).course.id).toBe(previewCourse.id)
   })
   it('reads a pre-track black-belt backup unchanged, without credit from another course', () => {
     const raw = storage()
@@ -126,12 +74,12 @@ describe('versioned completion and first-award ledger', () => {
     const store = createProgressLedger(() => raw)
     const track = learningTracks.find((entry) => entry.status === 'available')
     if (track?.status !== 'available') throw new Error('Playable track required')
-    expect(beltProgress(store.getSnapshot().ledger!, { ...previewCourse, id: track.courseId }, checkpointAssessments))
-      .toMatchObject({ belt: { id: 'black' }, points: 1325, next: undefined })
+    expect(beltProgress(store.getSnapshot().ledger!, curriculum.course, curriculum.assessments))
+      .toMatchObject({ belt: { id: 'white' }, points: 0 })
     expect(store.getSnapshot().ledger?.completions).toEqual(ledger.completions)
     expect(raw.getItem(guidedProgressKey)).toBe(backup)
     expect(JSON.parse(store.backup(false)!).completions).toEqual(ledger.completions)
-    expect(earnedAwards(recordCompletion(store.getSnapshot().ledger!, completion(39)), track.courseId)).toHaveLength(40)
+    expect(earnedAwards(recordCompletion(store.getSnapshot().ledger!, completion(39)), track.courseId)).toHaveLength(0)
   })
 
   it('deduplicates retries, repeated events, refresh and reassessment without repricing earned or retired awards', () => {

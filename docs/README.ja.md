@@ -317,7 +317,7 @@ Firewall はスポーク内にあり、セキュリティで保護された仮�
 | 内部 LB フロントエンド経由のタプル保持 NVA 転送 | [限定 HA ポート](#ha-ports-steering) |
 | ルート、BGP 隣接、診断、警告注意、フロー出力 | [確認と診断](https://aznet-simulator.com/docs/?lang=ja#diagnostics-and-trace) |
 | NSG、NAT、LB、Private Link、プライベート プロキシ | [パケット／アプリケーション](https://aznet-simulator.com/docs/?lang=ja#packet-application-scope) |
-| 独立練習、改訂版、証拠、カリキュラム実績 | [学習](https://aznet-simulator.com/docs/?lang=ja#learning) |
+| 独立練習、現行カリキュラム、証拠、カリキュラム実績 | [学習](https://aznet-simulator.com/docs/?lang=ja#learning) |
 
 **保存と復元は別です。** 初回 Save は保存先を選び、以後は確認済み保存先を使用します。
 Save As は成功確認後に変更します。詳細で復元用コピー、確認済みファイル、一致するクラウド
