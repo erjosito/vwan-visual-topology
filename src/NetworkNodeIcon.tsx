@@ -2,7 +2,7 @@ import virtualWanHubIcon from './assets/azure/virtual-wan-hub.svg'
 import securedHubIcon from './assets/azure/secured-virtual-hub.png'
 import virtualNetworkIcon from './assets/azure/virtual-network.svg'
 import expressRouteIcon from './assets/azure/expressroute.svg'
-import virtualWansIcon from './assets/azure/virtual-wans.svg'
+import virtualWansIcon from './assets/azure/virtual-wans.svg?no-inline'
 
 export function NetworkNodeIcon({ kind, secured = false, x = -79, y = -21, size = 28 }: {
   kind: 'hub' | 'spoke' | 'site' | 'erLocation' | 'wan'; secured?: boolean; x?: number; y?: number; size?: number
