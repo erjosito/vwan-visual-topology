@@ -15,7 +15,7 @@ export interface PrivateEndpointInput {
   name: string
   ipAddress: string
   service: { kind: 'generic'; serviceName: string }
-    | { kind: 'blob'; accountName: string; state: 'completed' | 'unknown'; zoneId?: string; createZone?: boolean }
+    | { kind: 'blob'; accountName: string; state: 'completed' | 'unknown'; zoneId?: string; createZone?: boolean; linkVnetIds?: string[] }
 }
 
 export function savePrivateEndpoint(topology: AzNetTopology, input: PrivateEndpointInput): AzNetTopology {
@@ -58,6 +58,15 @@ export function savePrivateEndpoint(topology: AzNetTopology, input: PrivateEndpo
         ...(zoneId ? { zoneId } : {}) }
       if (binding) workspace.resources[workspace.resources.indexOf(binding)] = resource
       else workspace.resources.push(resource)
+      const linkVnetIds = [...new Set(input.service.linkVnetIds)]
+      if (linkVnetIds.length && !zoneId) throw new Error('Choose a private DNS zone group before adding VNet links.')
+      for (const vnetId of linkVnetIds) {
+        if (!next.vnets.some((entry) => entry.id === vnetId)) throw new Error('Choose an existing VNet for each private DNS link.')
+        if (!workspace.configuration.links.some((link) => link.zoneId === zoneId && link.owner.kind === 'vnet' && link.owner.id === vnetId)) {
+          workspace.configuration.links.push({ id: `link-${crypto.randomUUID()}`, zoneId: zoneId!,
+            owner: { kind: 'vnet', id: vnetId }, state: 'completed', resolutionPolicy: 'Default' })
+        }
+      }
     } else {
       workspace.resources = workspace.resources.filter((entry) => entry.kind !== 'blob' || entry.privateEndpointId !== id)
     }

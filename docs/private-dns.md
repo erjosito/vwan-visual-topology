@@ -38,15 +38,21 @@ service label never implies a Blob account or creates DNS configuration.
 
 For Blob, enter the storage account name, completion state and optional
 **Private DNS zone group**. Choose an existing Blob private zone, or explicitly
-create one if none exists. Saving writes the endpoint and its existing-model
-DNS identity together as one undoable document edit, referencing the same
+create one if none exists, then select the modeled VNets to link. Existing links
+keep their current completion, fallback and autoregistration settings.
+**Review private endpoint** shows the endpoint, Blob identity, zone group,
+new zone and new links without saving. Return to configuration to revise choices,
+or confirm **Create private endpoint** / **Save private endpoint** to write them
+together as one undoable document edit, referencing the same
 endpoint ID. **Edit private endpoint** reuses that identity rather than creating
 a second one. Switching to generic removes only that endpoint's Blob identity.
 Cancellation leaves both the topology and DNS unchanged.
 
-A zone group generates managed A records but does not create VNet links or
-change client DNS settings. Configure those deliberately under **DNS resources**.
-A newly created zone alone therefore does not establish name resolution.
+A zone group generates managed A records; VNet links are added only when explicitly
+selected and reviewed. Client DNS settings and autoregistration are not changed.
+Manage those deliberately under **DNS resources**, which remains the shared
+authority for zones, records and links. A new zone alone does not establish name
+resolution. These edits model a design; they do not provision Azure resources.
 
 The strictly validated optional `application.privateDns` extension contains:
 
