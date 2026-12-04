@@ -43,6 +43,8 @@
         var img = images[i];
         var alt = img.getAttribute(lang === 'ja' ? 'data-alt-ja' : 'data-alt-en');
         if (alt) img.setAttribute('alt', alt);
+        var src = img.getAttribute(lang === 'ja' ? 'data-src-ja' : 'data-src-en');
+        if (src) img.setAttribute('src', src);
       }
       if (updateUrl && window.history && window.history.replaceState) {
         try {

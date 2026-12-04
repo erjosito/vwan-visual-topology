@@ -7,7 +7,7 @@
 
 **Azure Network Simulator (AzNetSim)** は、クラシック Azure VNet、ハブ＆スポーク、Virtual WAN、ハイブリッド／オンプレミス ネットワークを対象とする、ローカル ファーストのトポロジ デザイナー兼説明可能な計画用シミュレーターです。ブラウザー版と Windows デスクトップ版は共通のシミュレーション基盤を使用し、シミュレーションに Azure の資格情報は不要です。有効なルート、BGP／UDR、Route Server、Firewall／NVA の経路、対応するパケット フローを確認できます。実際の Azure コントロール プレーンやパケット配信を保証するものではありません。
 
-以下の実践サンプルは、AzNetSim の一部である **Virtual WAN** を中心に説明します。クラシック VNet と混在構成は[サンプル カタログ（英語）](./sample-catalog.md)、[Azure VNet サンプル](../samples/README.ja.md)、[現在の対応範囲と制限（英語）](../README.md#scope)を参照してください。`vwan-simulator.com` と既存のファイル／リンクは引き続き利用できます。保存データは Web サイトのオリジンごとに独立しています。
+実践サンプルは **Virtual WAN、従来型 VNet、混在ネットワーク**を扱います。[対照付き実験](#worked-experiments)、[サンプル カタログ（英語）](./sample-catalog.md)、[現在のルーティング リファレンス（英語）](routing-reference.md)から開始してください。`vwan-simulator.com` と既存のファイル／リンクは引き続き利用できます。保存データは Web サイトのオリジンごとに独立しています。
 
 [機能とドキュメントの対応表（英語）](./capability-documentation-map.md)は、
 ネイティブ プロバイダー、UI／ヘッドレス評価、取得／出力の制限と根拠を結び付けます。
@@ -26,6 +26,7 @@
 8. [Azure Bicep エクスポートと実環境スナップショット比較](#8-azure-bicep-エクスポートと実環境スナップショット比較)
 9. [現在のワークスペースとモデル](#9-現在のワークスペースとモデル)
 10. [ローカル MCP の設定](#10-ローカル-mcp-の設定)
+11. [従来型 VNet と混在ネットワークの実践サンプル](#worked-experiments)
 
 ---
 
@@ -83,8 +84,8 @@ Web 版では、**ヘルプ > Windows アプリ**から [Microsoft Store の製�
 
 ## 2. ダウンロード可能なサンプル JSON トポロジ
 
-画像はサンプルのシナリオ説明用で古い操作を含む場合があり、現在のコンパクト UI の
-確認済みキャプチャではありません。JSON をダウンロードして **読み込み (Load)** で
+画像は英語と日本語のコンパクト UI の再現可能なキャプチャであり、Azure 検証の証拠ではありません。
+[取得と保守の手順（英語）](documentation-maintenance.md)を参照してください。JSON をダウンロードして **読み込み (Load)** で
 開くか、シミュレーターで開くを使用します。置換前に現在の設計を保存してください。
 
 | サンプル | シナリオ | サンプル JSON ファイル | ワンクリック起動 |
@@ -101,12 +102,12 @@ Web 版では、**ヘルプ > Windows アプリ**から [Microsoft Store の製�
 - **サンプル JSON:** [`samples/hub-routing-preferences.json`](../samples/hub-routing-preferences.json)
 - **ライブ リンク:** [https://aznet-simulator.com/?sample=hub-routing-preferences](https://aznet-simulator.com/?sample=hub-routing-preferences)
 
-このシナリオでは、**Dublin Campus**（`10.50.0.0/16`、ASN `65050`）が **ExpressRoute**（アウトバウンド ルート マップで `65050 65050` をプリペンドし、AS パス長が 3 ホップ）と **BGP S2S VPN**（1 ホップ）の両方で 2 つの Virtual WAN ハブに同一プレフィックスをアドバタイズしています。
+**Dublin Campus**（`10.50.0.0/16`、ASN `65050`）は ExpressRoute と BGP S2S VPN で同じプレフィックスを広告します。受信ハブの ER AS パスは `12076 65050 65050 65050`（プロバイダーを含む 4 ASN）、ローカル VPN は `65050` です。
 
-- **West Europe Hub (ER Preference)** はハブのルーティングの優先順位が `ExpressRoute` のため、AS パスが 3 ホップであっても `10.50.0.0/16` への経路として **ExpressRoute** を選択します。
+- **West Europe Hub (ER Preference)** は長い AS パスでも ExpressRoute を選択します。優先順位だけを `ASPath` に変えるとローカル VPN を選びます。確認後に `ExpressRoute` に戻します。
 - **North Europe Hub (ASPath Preference)** はハブのルーティングの優先順位が `ASPath` のため、1 ホップの **BGP S2S VPN** 経路を選択します。
 
-![サンプル 1: ハブのルーティングの優先順位](./images/01-hub-routing-preferences.png)
+![サンプル 1: ハブのルーティングの優先順位](./images/01-hub-routing-preferences.ja.png)
 
 ---
 
@@ -120,7 +121,7 @@ Web 版では、**ヘルプ > Windows アプリ**から [Microsoft Store の製�
 - スポーク間、スポーク・ブランチ間、およびインターネット宛てのトラフィックはすべて **Azure Firewall** を経由します。
 - **Boston Retail Branch** は `既定ルートの伝達 (0.0.0.0/0)` を有効化した **静的 S2S VPN** で接続し、Secured Hub から `0.0.0.0/0` を学習します。
 
-![サンプル 2: セキュリティで保護された仮想ハブとルーティング インテント](./images/02-secured-hub-routing-intent.png)
+![サンプル 2: セキュリティで保護された仮想ハブとルーティング インテント](./images/02-secured-hub-routing-intent.ja.png)
 
 ---
 
@@ -133,7 +134,7 @@ Web 版では、**ヘルプ > Windows アプリ**から [Microsoft Store の製�
 - **AI Shared Services VNet (Downstream)**（`10.99.0.0/16`）— Virtual WAN に直接接続せず、NVA スポークにピアリングされたスタンドアロン Azure VNet。
 - **Chicago Partner Enclave**（`172.30.0.0/16`、ASN `65050`）— NVA に収容されたダウンストリームのオンプレミス パートナー サイト。
 
-![サンプル 3: スポーク BGP NVA トランジット](./images/03-spoke-bgp-nva-transit.png)
+![サンプル 3: スポーク BGP NVA トランジット](./images/03-spoke-bgp-nva-transit.ja.png)
 
 ---
 
@@ -144,11 +145,14 @@ Web 版では、**ヘルプ > Windows アプリ**から [Microsoft Store の製�
 
 この 3 ハブ構成のエンタープライズ トポロジは、**West Europe Hub**（Secured、`ExpressRoute` 優先）、**East US Hub**（`VPN` 優先）、**Japan East Hub**（Secured、`ASPath` 優先）と、ExpressRoute、BGP VPN、静的 VPN、SD-WAN、スポーク BGP NVA、オンプレミス サイト間 WAN リンク、インバウンド / アウトバウンド ルート マップを組み合わせています。
 
-また、Azure スポークと **Amsterdam Core DC**（`10.100.0.0/16`）の間に意図的な **非対称ルーティング** が含まれています。
+**EMEA ERP Spoke** (`10.10.1.4`) と **Amsterdam Core DC** (`10.110.1.4`、`10.110.0.0/16` 内) には意図的なトランスポート非対称があります。
 - **往路（`EMEA ERP Spoke` → `Amsterdam Core DC`）**: `West Europe Hub` が `ExpressRoute` を優先するため、**ExpressRoute**（`Equinix AM5 Amsterdam`）を通ります。
-- **復路（`Amsterdam Core DC` → `EMEA ERP Spoke`）**: `West Europe Hub` の ExpressRoute リンクに適用されたアウトバウンド ルート マップ `WEU-ER-Out-Prepend`（`64496 64496`）により、ExpressRoute 経由の AS パスが 3 ホップ（`65515 64496 64496`）になる一方、バックアップの BGP VPN リンクは 1 ホップ（`65515`）のままとなるため、復路は **BGP VPN** を通ります。
+- **復路（`Amsterdam Core DC` → `EMEA ERP Spoke`）**: `WEU-ER-Out-Prepend-64496` の `64496 64496` により BGP VPN を選択します。両方向は同じ WEU Firewall を通ります。このプリペンドだけを消すと VPN に加え同順位の ER 復路が現れますが、単一パスの対称性は保証しません。確認後に復元します。
 
-![サンプル 4: 3 ハブ全機能ショーケース](./images/04-three-hub-all-features.png)
+これは専門的な診断フィクスチャであり、全機能の検証や正常な運用テンプレートではありません。
+[ギャラリーの根拠](../src/gallery-vwan-evidence.ts)は限定 F1 実験と Tokyo の対照を記録します。
+
+![サンプル 4: 3 ハブ全機能ショーケース](./images/04-three-hub-all-features.ja.png)
 
 ---
 
@@ -157,12 +161,13 @@ Web 版では、**ヘルプ > Windows アプリ**から [Microsoft Store の製�
 ### 有効なルートと BGP テーブル インスペクター
 任意のハブ、サイト、または ExpressRoute ピアリングの場所を右クリックし、**BGP テーブル (BGP table)**、**学習したルート (Learned routes)**、または **アドバタイズしたルート (Advertised routes)** を選択すると、すべての候補ルート、AS パス、および選択理由（タイブレーカー）を確認できます。
 
-![有効なルート モーダル](./images/05-effective-routes-modal.png)
+![有効なルート モーダル](./images/05-effective-routes-modal.ja.png)
 
 ### 自動ルーティング診断（非対称パスの検出）
 **Checks > ルーティングを診断 (Check routing)**、続いて **ルーティングの問題を確認 (Review routing issues)** を開き、Azure スポークと **Amsterdam Core DC** 間のモデル化した非対称パスを確認します。範囲と完了を確認し、中断や未評価を問題なしと解釈しないでください。
+画像は `Amsterdam` で絞ったグループ化済み所見であり、単一の EMEA 間パスではありません。
 
-![ルーティング診断の非対称パス検出](./images/06-routing-diagnostics-asymmetric.png)
+![ルーティング診断の非対称パス検出](./images/06-routing-diagnostics-asymmetric.ja.png)
 
 ### 確認済みの警告
 対象の警告で **警告を確認済みにする** を選ぶと、重要度、ルーティング、
@@ -185,7 +190,7 @@ Web 版では、**ヘルプ > Windows アプリ**から [Microsoft Store の製�
 ### インタラクティブなパス エクスプローラー
 任意のノードを右クリックして **パス エクスプローラーを開く (Open path explorer)** を選択すると、送信元から宛先へのフローを追跡し、ホップごとの詳細な選択理由を確認できます。
 
-![インタラクティブなパス エクスプローラー](./images/07-trace-flow-canvas.png)
+![インタラクティブなパス エクスプローラー](./images/07-trace-flow-canvas.ja.png)
 
 ---
 
@@ -206,7 +211,94 @@ Azure CLI 収集を明示的に使用できます。資格情報はキャンバ�
 アドレス、リソース ID、メモ、元の収集メタデータは匿名化しません。
 [Azure ファイルと再現バンドル（英語）](./azure-files.md)を参照してください。
 
-![Azure ファイル ドロワー](./images/08-azure-files-export-import.png)
+![Azure ファイル ドロワー](./images/08-azure-files-export-import.ja.png)
+
+<a id="worked-experiments"></a>
+## 従来型 VNet と混在ネットワークの実践サンプル
+
+[現在のルーティング リファレンス](routing-reference.md)と併せて使用してください。
+以下は採点付き練習や新しい Azure 実機検証ではなく、既存ギャラリーの限定実験です。
+設計を保存してから **学習 > サンプル トポロジ**またはリンクで開きます。
+デスクトップでは JSON をダウンロードし、**ファイル > 読み込み**を使用できます。
+リソース名とネイティブ ID は日本語 UI でも英語のままです。
+
+元のサブネットを選び、ルート確認またはコンテキスト メニューを使用します。
+パス エクスプローラーで指定した所有済みエンドポイントを選び、往路と復路を別々に記録します。
+UDR を変更する場合は元の VNet の構成でサブネットのルート テーブルを開き、
+指定したルートの有効状態だけを変更します。各実験後に復元するか、**編集 > 元に戻す**を使用します。
+
+<a id="example-peering-override"></a>
+### サンプル 5: /32 による VNet ピアリング経路の上書き
+
+[シミュレーターで開く](https://aznet-simulator.com/?mode=full&sample=minimal-peering-route-override) /
+[JSON](../public/docs/samples/azure-net/minimal-peering-route-override.json)。
+前提: IPv4 CIDR、VNet 全体のピアリング、UDR。
+
+1. `sub-a` の `10.40.1.4` から `sub-b` の `10.41.1.4` をトレースします。
+   送信元では User / `None` の `10.41.1.4/32` がピアリングの `/16` より優先されます。
+   往路は `dropped-blackhole`、独立した復路は `delivered` です。
+2. 送信元 UDR テーブルでその `/32` だけを無効にします。選択経路は
+   `10.41.0.0/16`、System / `VNetPeering` に変わり、両方向がアプライアンスなしで到達します。
+3. 対照: 隣接する `10.41.1.5` への通信は変更前後とも両方向が到達します。
+   `/32` を再度有効にして、元の宛先だけが再び失敗することを確認します。
+
+これは最長プレフィックス一致の実験であり、NSG やピアリング障害の検証ではありません。
+根拠: [変更前・変更後・復元のネイティブ テスト](../src/gallery-foundations.test.ts)。
+
+![従来型ピアリング経路上書きのワークスペース](images/09-peering-override.ja.png)
+
+<a id="example-gateway-return"></a>
+### サンプル 6: GatewaySubnet の復路検査だけを修復
+
+[シミュレーターで開く](https://aznet-simulator.com/?mode=full&sample=hub-spoke-firewall-udr) /
+[JSON](../public/docs/samples/azure-net/hub-spoke-firewall-udr.json)。
+前提: ゲートウェイ トランジット、UDR、到達性と検査経路の違い。
+
+1. Data の `sub-data-db` (`10.2.1.4`) と Zurich の `site-zurich-br`
+   (`172.16.50.4`) をトレースします。往路は `172.16.0.0/12`、
+   User / `VirtualAppliance` / `10.0.1.4` を選び `app-hub-azfw` を通ります。
+   復路は到達しますが、`sub-hub-gw` が `10.2.0.0/16`、
+   System / `VNetPeering` を選ぶため Firewall を迂回します。
+2. `RT-GatewaySubnet-Return` (`rt-gw-subnet`) の
+   `spoke-data-via-azfw` (`udr-gw-to-data`) だけを有効にします。
+   復路は `10.2.0.0/16`、User / `VirtualAppliance` / `10.0.1.4` となり、
+   両方向が `app-hub-azfw` を通ります。
+3. 対照: Application の `10.1.1.4` と同じ支店の通信は両方向とも検査されたままです。
+   ルートを無効にして元に戻します。
+
+初期状態でも両方向はルーティング モデル上で到達します。変更対象は復路の検査であり、
+アプリケーション障害や ER/VPN の対称性を修復した証拠ではありません。
+根拠: [ギャラリーの経路・パス テスト](../src/gallery-aznet-evidence.test.ts)。
+
+![従来型 Firewall とゲートウェイのワークスペース](images/10-gateway-return.ja.png)
+
+<a id="example-indirect-return"></a>
+### サンプル 7: VWAN と間接スポークの Firewall
+
+[シミュレーターで開く](https://aznet-simulator.com/?mode=full&sample=azure-vnet-indirect-firewall) /
+[JSON](../public/docs/samples/azure-net/azure-vnet-indirect-firewall.json)。
+前提: Full Hybrid ネイティブ v2、接続の静的ルート、ピアリング。
+Firewall はスポーク内にあり、セキュリティで保護された仮想ハブではありません。
+
+1. セキュリティ VNet 接続の静的ルートの伝達を有効のままにします。
+   `direct-work` (`10.1.1.4`) と `indirect-work` (`10.2.1.4`) は
+   両方向とも `fw` (`10.0.0.4`) を通って到達します。直接スポークは
+   `10.2.0.0/16`、`VirtualNetworkGateway` を選び、
+   Firewall のサブネットからは間接 VNet へのピアリング経路を使用します。
+2. `Indirect return through Firewall` (`return-routes`) の
+   `Return through Firewall` (`return`) だけを無効にします。
+   往路は `fw` 経由で到達したままですが、復路は `10.0.0.0/8`、
+   System / `None` を選び `dropped-blackhole` となります。
+3. 対照: 直接スポーク内の `10.1.1.4` と `10.1.1.5` はアプライアンスなしで到達します。
+   復路 UDR を復元して元の組を再確認します。
+
+静的ルートの伝達を無効にした構成は別の **not-assessed** ケースであり、
+検証済みの経路撤回結果ではありません。ルーティング インテント、ホスト VNet の重複、
+インターネット送信、Firewall ポリシーやセッションは対象外です。
+根拠: [ネイティブ実験](../src/gallery-aznet-evidence.test.ts) /
+[対応範囲](indirect-spoke-firewall.md)。
+
+![仮想ハブと間接 Firewall スポークの混在構成](images/11-indirect-return.ja.png)
 
 ## 9. 現在のワークスペースとモデル
 

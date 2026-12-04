@@ -1,0 +1,142 @@
+{
+  "revision": "f94aa53456f28d18920b0e846fd8d78a4c41157c",
+  "capturedAt": "2026-12-04T07:59:24.115Z",
+  "viewport": {
+    "width": 1440,
+    "height": 1000
+  },
+  "images": [
+    {
+      "file": "01-hub-routing-preferences.png",
+      "language": "en",
+      "sample": "hub-routing-preferences",
+      "sha256": "46c072e493734cdb262abe475ec071750e57c5d1c9849696a6ed15b720370aad"
+    },
+    {
+      "file": "01-hub-routing-preferences.ja.png",
+      "language": "ja",
+      "sample": "hub-routing-preferences",
+      "sha256": "c1cbd4cba5421f597a2b479b78aba78ef69440e2e88d562ffbd916ff239f8aa4"
+    },
+    {
+      "file": "02-secured-hub-routing-intent.png",
+      "language": "en",
+      "sample": "secured-hub-routing-intent",
+      "sha256": "067439931933c7fa99e72bc4c0421b9e9f217cc95191ac2c4b407dd0ccbb4514"
+    },
+    {
+      "file": "02-secured-hub-routing-intent.ja.png",
+      "language": "ja",
+      "sample": "secured-hub-routing-intent",
+      "sha256": "15f6ff2f6b91d5a4a80c62ac76b4134d04563beb89e83c48cc19068263482882"
+    },
+    {
+      "file": "03-spoke-bgp-nva-transit.png",
+      "language": "en",
+      "sample": "spoke-bgp-nva-transit",
+      "sha256": "1acdd28a11a6e7230b1d00f9ef96624a520846f70d8abadd244af6cb7ef0059f"
+    },
+    {
+      "file": "03-spoke-bgp-nva-transit.ja.png",
+      "language": "ja",
+      "sample": "spoke-bgp-nva-transit",
+      "sha256": "ea9564a99897f473c598aebe1e984f90126a5c9b6b814e6c7be86bd5b67955bc"
+    },
+    {
+      "file": "04-three-hub-all-features.png",
+      "language": "en",
+      "sample": "three-hub-all-features-asymmetric",
+      "sha256": "9b60289d0468c23f85c7dd7b45119ba2db86ce352f1e1df6637ba2dc35276c6a"
+    },
+    {
+      "file": "04-three-hub-all-features.ja.png",
+      "language": "ja",
+      "sample": "three-hub-all-features-asymmetric",
+      "sha256": "fb130add914077346e7e45a458fd6d6a387119443eb492f359dbb66b1f676007"
+    },
+    {
+      "file": "05-effective-routes-modal.png",
+      "language": "en",
+      "sample": "hub-routing-preferences",
+      "sha256": "ba4b156153afbf5cd3529e11a3128ff1c926f582da183e2479240f17d13484c0"
+    },
+    {
+      "file": "05-effective-routes-modal.ja.png",
+      "language": "ja",
+      "sample": "hub-routing-preferences",
+      "sha256": "226b99759c0372823d6276f7a29e96003afab7ed0e23d07dea80f6c7cbcb85e8"
+    },
+    {
+      "file": "06-routing-diagnostics-asymmetric.png",
+      "language": "en",
+      "sample": "three-hub-all-features-asymmetric",
+      "sha256": "b4e9a1265968b1a51f8af62411835145ea39810b4d0868332fa7d0b8cb5b500a"
+    },
+    {
+      "file": "06-routing-diagnostics-asymmetric.ja.png",
+      "language": "ja",
+      "sample": "three-hub-all-features-asymmetric",
+      "sha256": "8a008841e61f1e08159caca1e7957c852092b3402ab56d6781ca82bdce71fe22"
+    },
+    {
+      "file": "07-trace-flow-canvas.png",
+      "language": "en",
+      "sample": "three-hub-all-features-asymmetric",
+      "sha256": "0845c50d8c90f0e4824c82fa5a1f1d9d9c45ee6a2153c067b80517586049bb63"
+    },
+    {
+      "file": "07-trace-flow-canvas.ja.png",
+      "language": "ja",
+      "sample": "three-hub-all-features-asymmetric",
+      "sha256": "066cf59aee4a89c82276f37141ab303f79f45fee8b556d3e1fc37b0438458a95"
+    },
+    {
+      "file": "08-azure-files-export-import.png",
+      "language": "en",
+      "sample": "hub-routing-preferences",
+      "sha256": "93f6ad8ed042e250a9d2c494f958e0dac859fee582373a8c26cf8162b2489b3a"
+    },
+    {
+      "file": "08-azure-files-export-import.ja.png",
+      "language": "ja",
+      "sample": "hub-routing-preferences",
+      "sha256": "8634c910ff68d21394b72dc7e2663dc31bab957ab0e3452331fbdc60b049d8b5"
+    },
+    {
+      "file": "09-peering-override.png",
+      "language": "en",
+      "sample": "minimal-peering-route-override",
+      "sha256": "573c778ecef5d0e63537c39110a32f67ec5833d2423543df65f1ff8703a8482b"
+    },
+    {
+      "file": "09-peering-override.ja.png",
+      "language": "ja",
+      "sample": "minimal-peering-route-override",
+      "sha256": "4ac38a0dd02f64fb2b9e0e4ddba066854adf946e42560218182260fb410b0726"
+    },
+    {
+      "file": "10-gateway-return.png",
+      "language": "en",
+      "sample": "hub-spoke-firewall-udr",
+      "sha256": "f889bec18a51980063549c8d4228f9923a552740c3b5de2f6094938b130624a1"
+    },
+    {
+      "file": "10-gateway-return.ja.png",
+      "language": "ja",
+      "sample": "hub-spoke-firewall-udr",
+      "sha256": "9753f7f51c187502fb54f60393104c40759fca37652f4554297df64f1c41d4ac"
+    },
+    {
+      "file": "11-indirect-return.png",
+      "language": "en",
+      "sample": "azure-vnet-indirect-firewall",
+      "sha256": "6685ba7c459400846170bda5f775a4cdb8c3fa959b85e898c70dba790ad7a992"
+    },
+    {
+      "file": "11-indirect-return.ja.png",
+      "language": "ja",
+      "sample": "azure-vnet-indirect-firewall",
+      "sha256": "3667b15232f83cfaeb4d8d61df3ec10979a3faeac2c6f9f825dde3627eaa8bf8"
+    }
+  ]
+}
