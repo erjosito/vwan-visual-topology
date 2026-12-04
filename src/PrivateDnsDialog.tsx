@@ -3,8 +3,8 @@ import type { FormEvent, ReactNode } from 'react'
 import { useLanguage } from './i18n'
 import { inventoryOwners, sameInventoryOwner } from './inventory'
 import type { InventoryTopology } from './inventory'
-import { blobPrivateZone, dnsPrivateEndpoints, emptyPrivateDnsWorkspace, privateDnsTargets,
-  resolvePrivateDnsTarget, validatePrivateDnsWorkspace } from './private-dns-workspace'
+import { assessPrivateDnsTarget, blobPrivateZone, dnsPrivateEndpoints, emptyPrivateDnsWorkspace, privateDnsTargets,
+  validatePrivateDnsWorkspace } from './private-dns-workspace'
 import type { DnsResource, PrivateDnsWorkspace } from './private-dns-workspace'
 import { useWorkspaceConfigurationPending } from './workspace-context'
 import './private-dns.css'
@@ -28,19 +28,23 @@ const reasonJa: Record<string, string> = {
   'The declared CNAME chain revisits a name. No resolver response code is inferred.': 'CNAME チェーンにループがあります。リゾルバーの応答コードは推測しません。',
   'The CNAME chain exceeds the simulator hop limit. The remaining resolution is not assessed.': 'CNAME チェーンがシミュレーターの上限を超えています。それ以降の名前解決は評価しません。',
 }
-export default function PrivateDnsDialog({ topology, commit, onClose, returnFocus }: {
+export default function PrivateDnsDialog({ topology, commit, onClose, returnFocus, initialZoneId, mode = 'configuration', onConfigure }: {
   topology: InventoryTopology
   commit: (mutate: (next: InventoryTopology) => void) => boolean
   onClose: () => void
   returnFocus?: Element | null
+  initialZoneId?: string
+  mode?: 'configuration' | 'assessment'
+  onConfigure?: () => void
 }) {
   const language = useLanguage(), l = (en: string, ja: string) => language === 'ja' ? ja : en
   const dialog = useRef<HTMLDialogElement>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
   const [draft, setDraft] = useState(() => validatePrivateDnsWorkspace(topology, stored(topology)))
   const [baseline, setBaseline] = useState(() => JSON.stringify(validatePrivateDnsWorkspace(topology, stored(topology))))
   const [error, setError] = useState('')
   const [discard, setDiscard] = useState(false)
-  const [zoneId, setZoneId] = useState(draft.configuration.zones[0]?.id ?? '')
+  const [zoneId, setZoneId] = useState(draft.configuration.zones.find((zone) => zone.id === initialZoneId)?.id ?? draft.configuration.zones[0]?.id ?? '')
   const [zoneName, setZoneName] = useState('')
   const [recordName, setRecordName] = useState('')
   const [recordType, setRecordType] = useState<'A' | 'CNAME'>('A')
@@ -66,7 +70,7 @@ export default function PrivateDnsDialog({ topology, commit, onClose, returnFocu
   const dirty = JSON.stringify(draft) !== baseline || pendingForm
   useWorkspaceConfigurationPending(dirty)
   const signature = JSON.stringify([topology, draft, targetKey, clientKey])
-  const [lookup, setLookup] = useState<{ signature: string; value: ReturnType<typeof resolvePrivateDnsTarget> }>()
+  const [lookup, setLookup] = useState<{ signature: string; value: ReturnType<typeof assessPrivateDnsTarget> }>()
   const answer = lookup?.signature === signature ? lookup.value : undefined
   const reason = answer?.reason ?? answer?.result?.steps.at(-1)?.reason
   useEffect(() => {
@@ -74,9 +78,10 @@ export default function PrivateDnsDialog({ topology, commit, onClose, returnFocu
     element.showModal()
     return () => {
       element.close()
-      if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true })
+      if ((previous instanceof HTMLElement || previous instanceof SVGElement) && previous.isConnected && 'focus' in previous) previous.focus({ preventScroll: true })
     }
   }, [returnFocus])
+  useEffect(() => { heading.current?.focus() }, [mode])
   const showError = (error: unknown) => setError(error instanceof Error ? error.message : String(error))
   const edit = (mutate: (next: PrivateDnsWorkspace) => void): boolean => {
     try {
@@ -118,49 +123,76 @@ export default function PrivateDnsDialog({ topology, commit, onClose, returnFocu
       setResourceName(''); setServerName(''); setServerAddress(''); setServerZone('')
     }
   }
-  return <dialog ref={dialog} className="object-dialog private-dns-dialog" aria-label={l('DNS resources', 'DNS リソース')} data-testid="private-dns-dialog"
+  const assessment = mode === 'assessment'
+  const title = assessment ? l('DNS assessment', 'DNS 評価') : l('DNS configuration', 'DNS 設定')
+  const clientField = field(l('Client VNet', 'クライアント VNet'), <select value={clientKey} onChange={(event) => setClientKey(event.target.value)}>
+    <option value="">{l('Choose a VNet', 'VNet を選択')}</option>
+    {owners.map((owner) => <option key={JSON.stringify([owner.kind, owner.id])} value={JSON.stringify([owner.kind, owner.id])}>{owner.name}</option>)}
+  </select>)
+  return <dialog ref={dialog} className="object-dialog private-dns-dialog" aria-label={title} data-testid={assessment ? 'private-dns-assessment-dialog' : 'private-dns-dialog'}
     onCancel={(event) => { event.preventDefault(); close() }}>
-    <div className="row dialog-heading"><h2>{l('DNS resources', 'DNS リソース')}</h2><button type="button" onClick={close}>{l('Close', '閉じる')}</button></div>
-    <p>{l('Choose a modeled resource and the client VNet. DNS answers do not establish network or application reachability.',
-      'モデル化したリソースとクライアント VNet を選択します。DNS の回答はネットワークやアプリケーションの到達性を保証しません。')}</p>
+    <div className="row dialog-heading"><h2 ref={heading} tabIndex={-1}>{title}</h2><button type="button" onClick={close}>{l('Close', '閉じる')}</button></div>
+    <p>{assessment ? l('Assess saved private DNS configuration for a modeled resource and client VNet. A failed private-resolution check does not prove public DNS failure or network unreachability.',
+      'モデル化したリソースとクライアント VNet の保存済みプライベート DNS 設定を評価します。プライベート名前解決の失敗は、パブリック DNS の失敗や通信不可を意味しません。')
+      : l('Manage private zones, records, VNet links and client DNS settings. Run DNS assessment separately from Checks.',
+        'プライベート ゾーン、レコード、VNet リンク、クライアント DNS 設定を管理します。DNS 評価は「確認」から別途実行します。')}</p>
     {error && <p role="alert">{error}</p>}
     {discard && <div role="alert" className="dns-discard">
       <p>{l('Discard unapplied DNS changes?', '未適用の DNS の変更を破棄しますか？')}</p>
       <button type="button" onClick={() => setDiscard(false)}>{l('Keep editing', '編集を続ける')}</button>
       <button type="button" onClick={onClose}>{l('Discard changes', '変更を破棄')}</button>
     </div>}
-    <section aria-label={l('DNS lookup', 'DNS 検索')}>
+    {assessment && <section aria-label={l('DNS lookup', 'DNS 検索')}>
       <div className="dns-fields">
-        {field(l('Client VNet', 'クライアント VNet'), <select value={clientKey} onChange={(event) => setClientKey(event.target.value)}>
-          <option value="">{l('Choose a VNet', 'VNet を選択')}</option>
-          {owners.map((owner) => <option key={JSON.stringify([owner.kind, owner.id])} value={JSON.stringify([owner.kind, owner.id])}>{owner.name}</option>)}
-        </select>)}
+        {clientField}
         {field(l('DNS target resource', 'DNS 対象リソース'), <select value={targetKey} onChange={(event) => setTargetKey(event.target.value)}>
           <option value="">{l('Choose a modeled resource', 'モデル化したリソースを選択')}</option>
           {targets.map((target) => <option key={target.key} value={target.key}>{target.label}{target.name && !target.label.includes(target.name) ? ` / ${target.name}` : ''}</option>)}
         </select>)}
       </div>
+      {owner && <p>{l('Client DNS setting', 'クライアント DNS 設定')}: <strong>{dnsServers === 'azure-provided' ? l('Azure-provided DNS', 'Azure 提供の DNS')
+        : dnsServers === 'custom' ? l('Custom DNS (forwarding not assessed)', 'カスタム DNS (転送は未評価)') : l('Not specified', '未指定')}</strong></p>}
+      {owner && dnsServers === 'unknown' && <p role="status">{l('No DNS setting is recorded for this VNet. Older topologies do not declare it automatically. Open DNS configuration and explicitly select Azure-provided DNS if that matches your design.',
+        'この VNet の DNS 設定は未登録です。古いトポロジには自動で追加されません。設計で Azure 提供の DNS を使用する場合は、DNS 設定を開いて明示的に選択してください。')}</p>}
+      {onConfigure && <button type="button" onClick={onConfigure}>{l('Configure DNS', 'DNS を設定')}</button>}
       {target?.name && <p><code>{target.name}</code></p>}
       <button type="button" disabled={!owner || !target} onClick={() => {
         try {
           if (!owner) throw new Error(l('Choose a client VNet.', 'クライアント VNet を選択してください。'))
-          setLookup({ signature, value: resolvePrivateDnsTarget(topology, draft, targetKey, { kind: owner.kind, id: owner.id }) }); setError('')
+          setLookup({ signature, value: assessPrivateDnsTarget(topology, draft, targetKey, { kind: owner.kind, id: owner.id }) }); setError('')
         } catch (error) { showError(error) }
       }}>{l('Resolve selected resource', '選択したリソースを名前解決')}</button>
-      {!targets.length && <p>{l('Add resource DNS identities or zone records below. No FQDN entry is needed for lookup.',
-        '以下でリソースの DNS 情報またはゾーンのレコードを追加してください。検索時の FQDN 入力は不要です。')}</p>}
-      {dirty && <p>{l('Lookup uses this unsaved draft. Apply to keep the configuration.', '検索には未保存の編集内容を使用します。設定を保持するには適用してください。')}</p>}
-      {answer && <div role="status" data-testid="dns-result">
-        <strong>{answer.result?.status === 'answered' ? answer.result.answers.map((entry) => entry.address).join(', ')
+      {!targets.length && <p>{l('Add resource DNS identities or zone records in DNS configuration, then apply the changes. No FQDN entry is needed for lookup.',
+        'DNS 設定でリソースの DNS 情報またはゾーンのレコードを追加し、変更を適用してください。検索時の FQDN 入力は不要です。')}</p>}
+      {answer && <div role="status" data-testid="dns-result" data-verdict={answer.verdict}>
+        {answer.publicResolution && <div data-testid="dns-public-result">
+          <strong>{l('Public resolution expected', 'パブリック名前解決が見込まれます')}</strong>
+          <p><code>{answer.publicResolution.endpoint}</code></p>
+          <p>{l('No matching private DNS zone is linked. Normal public DNS is expected to resolve the Blob service endpoint. The numeric public IP is not modeled and no live DNS lookup was performed. Public resolution does not establish access or bypass Storage public-network restrictions.',
+            '一致するプライベート DNS ゾーンがリンクされていません。通常のパブリック DNS では Blob サービス エンドポイントの名前解決が見込まれます。パブリック IP アドレスはモデル化せず、実際の DNS 検索も実行していません。名前解決はアクセスや Storage のパブリック ネットワーク制限の回避を保証しません。')}</p>
+        </div>}
+        <strong>{answer.verdict === 'passed' ? l('Private resolution passed', 'プライベート名前解決に成功')
+          : answer.verdict === 'failed' ? l('Private resolution failed', 'プライベート名前解決に失敗')
+            : l('Resolution not assessed', '名前解決を評価できません')}</strong>
+        <p>{answer.result?.status === 'answered' ? answer.result.answers.map((entry) => entry.address).join(', ')
           : answer.result?.negative === 'nxdomain' ? l('Name does not exist in this private zone (NXDOMAIN).', 'このプライベート ゾーンに名前が存在しません (NXDOMAIN)。')
             : answer.result?.negative === 'nodata' ? l('The name has no A record.', 'この名前に A レコードはありません。')
-              : l('Resolution not assessed', '名前解決を評価できません')}</strong>
+              : answer.verdict === 'failed' ? l('No matching private zone is linked to this Azure-DNS VNet in the complete declared inventory. Public DNS may still return an address; no NXDOMAIN response is inferred.',
+                '完全として登録された情報では、この Azure DNS VNet に一致するプライベート ゾーンがリンクされていません。パブリック DNS がアドレスを返す可能性があるため、NXDOMAIN 応答とは判断しません。') : null}</p>
         {answer.target.name !== answer.target.lookupName && answer.target.lookupName && <p>{l('Private Link DNS name', 'Private Link DNS 名')}: <code>{answer.target.lookupName}</code></p>}
-        {(answer.reason || answer.result?.status === 'not-assessed') && <p>{language === 'ja' && reason ? reasonJa[reason] ?? reason : reason}</p>}
+        {answer.verdict === 'not-assessed' && <p>{language === 'ja' && reason ? reasonJa[reason] ?? reason : reason}</p>}
       </div>}
-    </section>
-    <details open={!topology.application?.privateDns}>
-      <summary>{l('DNS configuration', 'DNS 設定')}</summary>
+    </section>}
+    {!assessment && <section aria-label={l('DNS configuration', 'DNS 設定')}>
+      <h3>{l('Client DNS settings', 'クライアント DNS 設定')}</h3>
+      {clientField}
+      <p>{l('Missing settings remain unspecified, including in older topologies. Select Azure-provided DNS only when it matches the VNet design; settings are never migrated implicitly.',
+        '古いトポロジを含め、未登録の設定は未指定のままです。VNet の設計に一致する場合のみ Azure 提供の DNS を選択してください。自動的に設定を移行することはありません。')}</p>
+      {owner ? field(owner.name, <select value={dnsServers} onChange={(event) => edit((next) => {
+        next.clients = next.clients.filter((client) => !sameInventoryOwner(client.owner, owner))
+        next.clients.push({ owner: { kind: owner.kind, id: owner.id }, dnsServers: event.target.value === 'azure-provided' ? 'azure-provided' : event.target.value === 'custom' ? 'custom' : 'unknown' })
+      })}><option value="unknown">{l('Not specified', '未指定')}</option><option value="azure-provided">{l('Azure-provided DNS', 'Azure 提供の DNS')}</option><option value="custom">{l('Custom DNS (forwarding not assessed)', 'カスタム DNS (転送は未評価)')}</option></select>)
+        : <p>{l('Select a client VNet above.', '上でクライアント VNet を選択してください。')}</p>}
       <h3>{l('Private zones and records', 'プライベート ゾーンとレコード')}</h3>
       <form className="dns-fields" onSubmit={submit(() => {
         const id = uid()
@@ -266,12 +298,6 @@ export default function PrivateDnsDialog({ topology, commit, onClose, returnFocu
         })}><option value="completed">{l('Completed', '完了')}</option><option value="unknown">{l('Unknown', '不明')}</option></select>)}
         <button type="button" aria-label={`${l('Remove resource', 'リソースを削除')} ${targets.find((target) => target.resourceId === resource.id)?.label}`} onClick={() => edit((next) => { next.resources = next.resources.filter((entry) => entry.id !== resource.id) })}>{l('Remove', '削除')}</button>
       </div>)}
-      <h3>{l('Client DNS settings', 'クライアント DNS 設定')}</h3>
-      {owner ? field(owner.name, <select value={dnsServers} onChange={(event) => edit((next) => {
-        next.clients = next.clients.filter((client) => !sameInventoryOwner(client.owner, owner))
-        next.clients.push({ owner: { kind: owner.kind, id: owner.id }, dnsServers: event.target.value === 'azure-provided' ? 'azure-provided' : event.target.value === 'custom' ? 'custom' : 'unknown' })
-      })}><option value="unknown">{l('Not specified', '未指定')}</option><option value="azure-provided">{l('Azure-provided DNS', 'Azure 提供の DNS')}</option><option value="custom">{l('Custom DNS (forwarding not assessed)', 'カスタム DNS (転送は未評価)')}</option></select>)
-        : <p>{l('Select a client VNet above.', '上でクライアント VNet を選択してください。')}</p>}
       <details>
         <summary>{l('Advanced DNS settings', 'DNS の詳細設定')}</summary>
         {field(l('Zone/link inventory', 'ゾーン/リンクの情報'), <select value={draft.configuration.coverage} onChange={(event) => edit((next) => { next.configuration.coverage = event.target.value === 'complete' ? 'complete' : 'partial' })}>
@@ -289,7 +315,7 @@ export default function PrivateDnsDialog({ topology, commit, onClose, returnFocu
           })}><option value="Default">{l('Disabled', '無効')}</option><option value="NxDomainRedirect">{l('Enabled', '有効')}</option><option value="unknown">{l('Unknown', '不明')}</option></select>)}
         </fieldset>)}
       </details>
-    </details>
-    <div className="dns-footer"><button type="button" disabled={!dirty} onClick={apply}>{l('Apply DNS changes', 'DNS の変更を適用')}</button></div>
+    </section>}
+    {!assessment && <div className="dns-footer"><button type="button" disabled={!dirty} onClick={apply}>{l('Apply DNS changes', 'DNS の変更を適用')}</button></div>}
   </dialog>
 }

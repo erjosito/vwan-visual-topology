@@ -48,7 +48,8 @@ export function privateDnsTargets(topology: InventoryTopology, workspace: Privat
 }
 
 export function resolvePrivateDnsTarget(topology: InventoryTopology, input: unknown, key: string, owner: InventoryOwner):
-  { target: DnsTarget; result: PrivateDnsResult | null; reason: string | null } {
+  { target: DnsTarget; result: PrivateDnsResult | null; reason: string | null;
+    publicResolution: { status: 'expected'; endpoint: string; address: null } | null } {
   const workspace = validatePrivateDnsWorkspace(topology, input)
   const selected = privateDnsTargets(topology, workspace).find((target) => target.key === key)
   if (!selected) return fail('select an existing modeled DNS target')
@@ -59,10 +60,23 @@ export function resolvePrivateDnsTarget(topology: InventoryTopology, input: unkn
   const override = blob && publicName && workspace.configuration.links.some((link) => sameInventoryOwner(link.owner, owner)
     && workspace.configuration.zones.some((zone) => zone.id === link.zoneId && (publicName === zone.name || publicName.endsWith(`.${zone.name}`))))
   const target = override ? { ...selected, lookupName: publicName, unavailable: undefined } : selected
-  if (target.unavailable || !target.lookupName) return { target, result: null, reason: target.unavailable ?? 'DNS name is not configured.' }
+  if (target.unavailable || !target.lookupName) return { target, result: null, reason: target.unavailable ?? 'DNS name is not configured.', publicResolution: null }
   const dnsServers = workspace.clients.find((client) => sameInventoryOwner(client.owner, owner))?.dnsServers ?? 'unknown'
-  return { target, reason: null, result: evaluatePrivateDns(topology, {
+  const result = evaluatePrivateDns(topology, {
     version: 1, name: target.lookupName, type: 'A', cache: 'fresh', resolver: { owner, dnsServers },
     configuration: materializePrivateDns(topology, workspace),
-  }) }
+  })
+  const publicEndpoint = blob && result.steps.length === 1 && result.steps[0].code === 'no-linked-zone' ? target.name : null
+  return { target, reason: null, result,
+    publicResolution: publicEndpoint ? { status: 'expected', endpoint: publicEndpoint, address: null } : null }
+}
+
+export function assessPrivateDnsTarget(topology: InventoryTopology, input: unknown, key: string, owner: InventoryOwner) {
+  const resolution = resolvePrivateDnsTarget(topology, input, key, owner)
+  const result = resolution.result
+  // A complete inventory proves absence of an initial private authority, not a public DNS response code.
+  const missingPrivateAuthority = result?.steps.length === 1 && result.steps[0].code === 'no-linked-zone'
+  const verdict: 'passed' | 'failed' | 'not-assessed' = result?.status === 'answered' ? 'passed'
+    : result?.status === 'negative' || missingPrivateAuthority ? 'failed' : 'not-assessed'
+  return { ...resolution, verdict }
 }

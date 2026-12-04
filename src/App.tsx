@@ -119,9 +119,14 @@ function App() {
   const [snatHubId, setSnatHubId] = useState<string>()
   const [dnsOpen, setDnsOpen] = useState(false)
   const [dnsReturnFocus, setDnsReturnFocus] = useState<Element | null>(null)
-  const openDns = () => {
+  const [dnsInitialZone, setDnsInitialZone] = useState<string>()
+  const [dnsMode, setDnsMode] = useState<'configuration' | 'assessment'>('configuration')
+  const openDns = (zoneId?: string, mode: 'configuration' | 'assessment' = 'configuration') => {
     const panel = document.activeElement?.closest('aside')
-    setDnsReturnFocus(panel ? document.querySelector(`button[aria-controls="${CSS.escape(panel.id)}"]`) : document.activeElement)
+    setDnsReturnFocus(panel ? document.querySelector(`button[aria-controls="${CSS.escape(panel.id)}"]`)
+      : document.activeElement?.closest('.presentation-group')?.querySelector('summary') ?? document.activeElement)
+    setDnsMode(mode)
+    setDnsInitialZone(zoneId)
     setDnsOpen(true)
   }
   const openVnetConnection = (spokeId: string) => {
@@ -741,7 +746,8 @@ function App() {
   const closePanel = () => setPanel(undefined)
 
   return <div className="app canvas-app mode-vwan" data-testid="vwan-app" data-inventory-selection={inventorySelection} data-revision={import.meta.env.VITE_APP_REVISION || 'development'}>
-    {dnsOpen && <Suspense fallback={null}><PrivateDnsDialog topology={topology} returnFocus={dnsReturnFocus} commit={(mutate) => update((next) => mutate(next))} onClose={() => setDnsOpen(false)} /></Suspense>}
+    {dnsOpen && <Suspense fallback={null}><PrivateDnsDialog topology={topology} mode={dnsMode} onConfigure={() => setDnsMode('configuration')}
+      initialZoneId={dnsInitialZone} returnFocus={dnsReturnFocus} commit={(mutate) => update((next) => mutate(next))} onClose={() => setDnsOpen(false)} /></Suspense>}
     {snatHubId && <Suspense fallback={null}><RouterSnatDialog topology={topology} owner={{ kind: 'hub', id: snatHubId }}
       name={topology.hubs.find((hub) => hub.id === snatHubId)?.name ?? snatHubId} commit={(mutate) => update((next) => mutate(next))}
       onClose={() => setSnatHubId(undefined)} /></Suspense>}
@@ -774,7 +780,7 @@ function App() {
       </div>
       <div className="actions unified-topbar-controls">
         <WorkspaceCommandBar tools={<WorkspaceTools openRequest={toolsOpenRequest} resourceActions={[
-          { label: 'DNS', testId: 'private-dns-open', run: openDns },
+          { label: t('DNS configuration'), testId: 'private-dns-open', run: openDns },
           ...(workspaceSession?.presentationPreview ? [
           { label: t('ER Locations'), testId: 'vwan-topbar-er-locations-btn', run: () => setErLocationModal({ open: true, hasOpened: true }) },
           ...(selection?.kind === 'spoke' ? [{ label: t('VNet detail'), run: () => setDetailOwner(selection.id) }] : []),
@@ -804,10 +810,13 @@ function App() {
           <button onClick={() => setPanel('samples')}>{t("Sample topologies")}</button>
           {!workspaceSession?.presentationPreview && <button onClick={() => window.open(language === 'ja' ? '/docs/index.html?lang=ja' : '/docs/index.html', '_blank', 'noopener,noreferrer')}>{t("Docs")}</button>}
         </>}
-        checks={workspaceSession?.presentationPreview && <PresentationGroup label={t('Checks')} title={t('Routing checks')}>
+        checks={<PresentationGroup label={t('Checks')} title={t('Routing checks')}>
+          {workspaceSession?.presentationPreview && <>
           <button disabled={currentCheck?.status === 'running'} onClick={checkRouting}
             title={t('Check connectivity across the modeled landscape')}>{t('Check routing')}</button>
           <button onClick={openDiagnostics} title={t('Inspect findings and assess declared connectivity requirements')}>{t('Advanced checks')}</button>
+          </>}
+          <button data-testid="private-dns-assessment-open" onClick={() => openDns(undefined, 'assessment')}>{t('DNS assessment')}</button>
         </PresentationGroup>}
         file={<>
           <DocumentActions />
@@ -903,7 +912,7 @@ function App() {
             if (source.mode !== 'vwan') throw new Error('Expected a VWAN issue bundle.')
             reset(source.topology); setComparisonSession(source.session); setPanel('comparison')
           }} onImportFile={() => importer.current?.click()} onCompare={() => { finishCaptureImport(); setHighlighting(false); setTracing(false); setPanel('comparison') }} onConfirmImport={() => { if (pendingAzureImport) { reset(validateTopology(pendingAzureImport.topology)); finishCaptureImport() } }} onCancelImport={() => { finishCaptureImport(); setPanel(undefined) }} onClose={() => { finishCaptureImport(); closePanel() }} /></Suspense>}
-          <TopologyDiagram topology={topology} faults={scenario.affected} risks={risks} onRisk={setResilienceEndpoint} onClearSelection={() => setSelection(undefined)}
+          <TopologyDiagram topology={topology} onOpenDns={openDns} faults={scenario.affected} risks={risks} onRisk={setResilienceEndpoint} onClearSelection={() => setSelection(undefined)}
             selectionActions={selectionActionsVisible && selection && selectedObject && <Suspense fallback={null}><CanvasSelectionActions key={`${selection.kind}:${selection.id}`}
               title={selectedObject.name} actions={getContextActions(selection, undefined, true)}
               onRun={() => setContextMenu(undefined)} onAll={() => setToolsOpenRequest(request => request + 1)} /></Suspense>}
