@@ -18,7 +18,6 @@ import { practiceOwnershipFailure } from './practice-ownership'
 import { orderedTasks, taskCompleted } from './runner'
 import { requirementDescription, runnerLabels as runnerText } from './runner-content'
 import { TrackOverview } from './TrackOverview'
-import { editions } from './editions'
 import { prepareCourseScenario, scenarioTransitionConflict } from './course-transition'
 import { BeltProgressSummary } from './BeltProgressSummary'
 import { BeltAchievementDialog } from './BeltAchievementDialog'
@@ -168,7 +167,7 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
       if (event.key === 'Escape') { event.stopPropagation(); onPause() }
     }}>
       <header><h2 id="learning-title" tabIndex={-1}>{text(learningLabels.learn, language)}</h2><button type="button" onClick={onPause}>{text(labels.pause, language)}</button></header>
-      <p data-testid="learning-active-track"><strong>{text(bundle.course.title, language)}</strong> · {text(editions.find((entry) => entry.course.id === bundle.course.id)!.name, language)}</p>
+      <p data-testid="learning-active-track"><strong>{text(bundle.course.title, language)}</strong></p>
       <p data-testid="learning-completion-count">{instructions.filter(({ task }) => taskCompleted(bundle, state.completions, task)).length} / {instructions.length} {text(runnerText.completed, language)}</p>
       <BeltProgressSummary lessonId={lesson.id} />
       {state.replayLessonId && <p>{text(runnerText.replaying, language)}</p>}
@@ -264,7 +263,7 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
         {task.guidanceIds.map((id) => id === primaryGuide?.id || !inPractice || reviewing || done || state.awaitingNext
           ? <p key={id}>{text(bundle.guidance.find((entry) => entry.id === id)!.instruction, language)}</p> : guideButton(id))}
       </details>}
-      <button type="button" onClick={() => session?.setLearningDetailsOpen?.(true)}>{language === 'ja' ? 'カリキュラムの版と学習データ' : 'Curriculum editions & learning data'}</button>
+      <button type="button" onClick={() => session?.setLearningDetailsOpen?.(true)}>{language === 'ja' ? '学習の進捗とデータ' : 'Learning progress & data'}</button>
       <TrackOverview />
       <div className="learning-actions">
         {cue && <button type="button" onClick={() => setCue(undefined)}>{text(labels.stop, language)}</button>}

@@ -277,10 +277,10 @@ repairs are open-ended; no guest/listener or live-session readiness is certified
 
 The lazy, non-modal learning sidebar runs the **Routing foundations** track's
 revised Azure networking journey from `curriculum-v2.ts`: twelve linear chapters,
-72 assessed tasks and 1,345 XP, with mixed/full belt checkpoints through black.
+79 assessed tasks and 1,445 XP, with mixed/full belt checkpoints through black.
 Topics progress from peering, Firewall/UDRs and Standard/secured Virtual WAN
 through static VPN, BGP, ExpressRoute resilience, VPN backup, NVA HA and
-multi-hub handover. The original and scenario editions remain playable archives.
+multi-hub handover. This is the only supported learning journey.
 `runner.ts` is the single progression authority: scoped
 setup, observation, direct-peering configuration plus engine outcome, open-design
 requirements, and quizzes unlock the next task only after a passing current
@@ -333,14 +333,14 @@ that today's canvas is still valid. Explicit lesson replay preserves history
 and cannot emit duplicate completion events. Newly inserted/revised unmet
 tasks gate the next uncompleted task even if later historical records exist.
 
-Routing foundations has separately versioned revised, original and scenario editions.
-New learners start `azure-routing-v2`. Existing completion history
-keeps its archived edition until explicit, confirmed enrollment; old points
-and belts remain historical achievements, not credit in the new edition.
-Enrollment is an optional field in the existing v1 progress ledger and uses
-the same writer ownership and optimistic conflict checks as completion writes.
-Changing editions does not replace the current practice canvas. Each chapter
-still requires the existing explicit starter/replacement confirmation.
+Routing foundations always uses `azure-routing-v2`, without an edition selector.
+The Original and Scenario editions are retired; their useful source fixtures
+remain for engine and runner regression coverage. Existing v1 records, including
+legacy enrollment and completions, remain readable and available in backups,
+but grant no current-curriculum points, belts or task credit. Mixed histories
+retain their current-curriculum progress without conversion. Existing protected
+practice networks are not deleted. Starting the current journey from an old
+practice draft requires the normal explicit starter/replacement confirmation.
 
 Mixed flow requirements can declare
 `applianceChain: { forward: ["firewall-id", "sdwan-id"], reverse: ["sdwan-id", "firewall-id"] }`.

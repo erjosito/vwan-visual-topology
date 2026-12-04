@@ -189,7 +189,7 @@ function computePositions(topology: AzNetTopology): {
   const connectedGroups: Record<string, BoxPosition> = {}
   resolvedWans(topology.wans, topology.vwanHubs).forEach((wan, index) => {
     const saved = topology.wans ? topology.layout?.positions[topology.layout.mode]?.[wan.id] : undefined
-    wans[wan.id] = { x: saved?.x ?? 190 + index * 480, y: saved?.y ?? 195, width: 250, height: 66 }
+    wans[wan.id] = { x: saved?.x ?? 190 + index * 480, y: saved?.y ?? 195, width: 180, height: 52 }
   })
 
   const spokes = topology.vnets.filter((v) => !isHubVnetRole(v.role))

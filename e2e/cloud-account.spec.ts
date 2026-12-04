@@ -546,11 +546,12 @@ for (const language of ['en', 'ja'] as const) {
     const closeLearning = () => learning.getByRole('button', { name: text('Close learning status', '学習状態を閉じる'), exact: true }).click()
     const account = page.getByRole('dialog', { name: text('Cloud account', 'クラウド アカウント'), exact: true })
     const closeAccount = () => account.getByRole('button', { name: text('Close', '閉じる'), exact: true }).click()
-    const edition = async (original: boolean) => {
+    const complete = async () => {
+      await closeLearning()
+      await openLearning(page)
+      await completeLearningTasks(page, 1, language)
+      await summary.click()
       await learningAdvancedOptions(page)
-      await learning.getByRole('button', { name: original
-        ? text('Switch to Original edition', '従来版に切り替える') : text('Switch to Scenario edition', 'シナリオ版に切り替える'), exact: true }).click()
-      await learning.getByRole('button', { name: text('Confirm edition switch', '版の切り替えを確認'), exact: true }).click()
     }
     await page.getByTestId('learning-status').click()
     await expect(learning.getByRole('status')).toHaveText(text('Saved locally', 'ローカルに保存済み'))
@@ -568,10 +569,10 @@ for (const language of ['en', 'ja'] as const) {
     await expect(refresh).toBeDisabled()
     releaseRead()
     await expect(sync).toHaveText(text('Cloud progress: Synced', 'クラウドの進捗: 同期済み'))
-    await edition(true)
+    await complete()
     await expect(sync).toContainText(text('Saving', '保存中'))
     await expect(summary).toHaveAccessibleName(new RegExp(text('Saving', '保存中')))
-    expect(await page.evaluate(key => JSON.parse(localStorage.getItem(`${key}:account:alice`)!).enrollment, guidedProgressKey)).toBe(exampleCourse.course.id)
+    expect(await page.evaluate(key => JSON.parse(localStorage.getItem(`${key}:account:alice`)!).completions.length, guidedProgressKey)).toBe(1)
     releaseWrite()
     await expect(sync).toContainText(text('Not synced', '未同期'))
     await expect(summary).toHaveAccessibleName(new RegExp(text('Not synced', '未同期')))
@@ -581,16 +582,17 @@ for (const language of ['en', 'ja'] as const) {
     await expect(sync).toHaveText(text('Cloud progress: Synced', 'クラウドの進捗: 同期済み'))
     await expect(summary).toHaveAccessibleName(new RegExp(text('Synced', '同期済み')))
     const cloudKey = `users/${testOwner('alice')}/progress.json`
-    expect(JSON.parse(service.data.get(cloudKey)!.raw).enrollment).toBe(exampleCourse.course.id)
+    expect(JSON.parse(service.data.get(cloudKey)!.raw).completions).toHaveLength(1)
     writeError = 412
-    await edition(false)
+    await complete()
     await expect(sync).toContainText(text('Conflict: no cloud overwrite was made', '競合: クラウドは上書きしていません'))
     await expect(summary).toHaveAccessibleName(new RegExp(text('Conflict', '競合')))
     await expect(summary.locator('.learning-status-warning')).toBeVisible()
-    expect(JSON.parse(service.data.get(cloudKey)!.raw).enrollment).toBe(exampleCourse.course.id)
+    expect(JSON.parse(service.data.get(cloudKey)!.raw).completions).toHaveLength(1)
     expect((await new AxeBuilder({ page }).include('.learning-status-panel').analyze()).violations).toEqual([])
     expect(await learning.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
     await closeLearning()
+    await page.getByTestId('practice-workspace-bar').getByRole('button', { name: text('Return to my design', '自分の設計に戻る'), exact: true }).click()
     await page.getByTestId('cloud-account-open').click()
     await expect(page.getByTestId('cloud-progress-status')).toContainText(text('Conflict', '競合'))
     await page.evaluate(() => sessionStorage.setItem('mock-cloud-user', 'bob'))
@@ -1146,7 +1148,7 @@ test.describe('new UI account and belt summary', () => {
     await expect(page.getByTestId('learning-cloud-status')).toContainText('Not synced')
   })
 
-  test('shows highest local belt independently of enrollment and updates on account changes', async ({ page }) => {
+  test('does not present a retired black belt as current progress on account changes', async ({ page }) => {
     await setup(page)
     const raw = JSON.stringify({ version: 1, policyVersion: 1, enrollment: 'azure-routing-scenarios',
       completions: orderedTasks(exampleCourse).map(({ task, lesson }) => ({
@@ -1161,14 +1163,14 @@ test.describe('new UI account and belt summary', () => {
     await page.goto('/?mode=full')
     const status = page.getByTestId('account-belt-status')
     await expect(status).toContainText('Not signed in')
-    await expect(status.getByTestId('learning-status')).toHaveAccessibleName(/Black belt/)
+    await expect(status.getByTestId('learning-status')).toHaveAccessibleName(/White belt.*0 points/)
     await expect(status).not.toContainText('x2')
     await signIn(page)
     await expect(status).toContainText('Test Alice')
     await expect(status.getByTestId('learning-status')).toHaveAccessibleName(/White belt/)
     await page.getByRole('button', { name: 'Sign out of this app', exact: true }).click()
     await expect(status).toContainText('Not signed in')
-    await expect(status.getByTestId('learning-status')).toHaveAccessibleName(/Black belt/)
+    await expect(status.getByTestId('learning-status')).toHaveAccessibleName(/White belt.*0 points/)
     await page.getByRole('dialog', { name: 'Cloud account', exact: true }).getByRole('button', { name: 'Close', exact: true }).click()
     await page.getByTestId('learning-status').click()
     await learningAdvancedOptions(page)
@@ -1256,9 +1258,9 @@ test('anonymous history requires import consent; reload, switching and sign-out 
   const service = await setup(page)
   const requests: string[] = []
   page.on('request', request => { if (/\/api\/cloud\/|\/cloud\/microsoft\.ts/.test(request.url())) requests.push(request.url()) })
-  const { task, lesson } = orderedTasks(exampleCourse)[0]
-  const original = JSON.stringify({ version: 1, policyVersion: 1, enrollment: exampleCourse.course.id, completions: [{
-    courseId: exampleCourse.course.id, contentVersion: 2, lessonId: lesson.id, taskId: task.id,
+  const { task, lesson } = orderedTasks(curriculumV2Bundle)[0]
+  const original = JSON.stringify({ version: 1, policyVersion: 1, enrollment: curriculumV2Bundle.course.id, completions: [{
+    courseId: curriculumV2Bundle.course.id, contentVersion: curriculumV2Bundle.course.contentVersion, lessonId: lesson.id, taskId: task.id,
     assessmentVersion: task.assessmentVersion, checkId: task.checkId, awardId: task.awardId, points: task.points,
     title: task.title, sessionId: 'original-local', revision: 1, scope: 1, engineVersion: 'test',
     completedAt: '2026-11-17T12:00:00Z',
@@ -1303,26 +1305,26 @@ test('anonymous history requires import consent; reload, switching and sign-out 
 
 test('reopening a stale account cache automatically restores a newer cloud belt without uploading', async ({ page }) => {
   const service = await setup(page)
-  const completions = orderedTasks(exampleCourse).slice(0, exampleCourse.lessons[0].taskOrder.length).map(({ task, lesson }) => ({
-    courseId: exampleCourse.course.id, contentVersion: 6, lessonId: lesson.id, taskId: task.id,
+  const completions = orderedTasks(curriculumV2Bundle).slice(0, curriculumV2Bundle.lessons[0].taskOrder.length).map(({ task, lesson }) => ({
+    courseId: curriculumV2Bundle.course.id, contentVersion: curriculumV2Bundle.course.contentVersion, lessonId: lesson.id, taskId: task.id,
     assessmentVersion: task.assessmentVersion, checkId: task.checkId, awardId: task.awardId, points: task.points,
     title: task.title, sessionId: 'other-computer', revision: 1, scope: 1, engineVersion: 'test',
     completedAt: '2026-12-03T12:00:00Z',
   }))
   const key = `users/${testOwner('alice')}/progress.json`
-  const original = { version: 1, policyVersion: 1, enrollment: exampleCourse.course.id, completions: completions.slice(0, 1) }
+  const original = { version: 1, policyVersion: 1, enrollment: 'azure-networking-preview', completions: completions.slice(0, 1) }
   service.data.set(key, { raw: JSON.stringify(original), etag: '"original"' })
   await page.goto('/?mode=full')
   await signIn(page)
   await expect(page.getByTestId('learning-status')).toContainText('White belt')
-  const advanced = { ...original, completions }
+  const advanced = { ...original, enrollment: 'azure-routing-scenarios', completions }
   service.data.set(key, { raw: JSON.stringify(advanced), etag: '"advanced"' })
   const uploads: string[] = []
   page.on('request', request => {
     if (request.url().endsWith('/api/cloud/progress') && request.method() === 'PUT') uploads.push(request.postData()!)
   })
   await page.reload()
-  await expect(page.getByTestId('learning-status')).toContainText('Yellow belt')
+  await expect(page.getByTestId('learning-status')).toContainText('White/Yellow belt')
   await page.getByTestId('cloud-account-open').click()
   await expect(page.getByTestId('cloud-progress-status')).toContainText('Synced')
   await expect(page.getByRole('button', { name: 'Use cloud history', exact: true })).toHaveCount(0)
@@ -1331,15 +1333,15 @@ test('reopening a stale account cache automatically restores a newer cloud belt 
   expect(uploads).toEqual([])
   await page.getByRole('dialog', { name: 'Cloud account', exact: true }).getByRole('button', { name: 'Close', exact: true }).click()
   await page.reload()
-  await expect(page.getByTestId('learning-status')).toContainText('Yellow belt')
+  await expect(page.getByTestId('learning-status')).toContainText('White/Yellow belt')
   await expect(page.getByTestId('learning-belt-dialog')).toHaveCount(0)
 })
 
 test('cloud-restored belts and account switches never replay milestone celebrations', async ({ page }) => {
   const service = await setup(page)
-  const raw = JSON.stringify({ version: 1, policyVersion: 1, enrollment: exampleCourse.course.id,
-    completions: orderedTasks(exampleCourse).slice(0, exampleCourse.lessons[0].taskOrder.length).map(({ task, lesson }) => ({
-      courseId: exampleCourse.course.id, contentVersion: 6, lessonId: lesson.id, taskId: task.id,
+  const raw = JSON.stringify({ version: 1, policyVersion: 1, enrollment: curriculumV2Bundle.course.id,
+    completions: orderedTasks(curriculumV2Bundle).slice(0, curriculumV2Bundle.lessons[0].taskOrder.length).map(({ task, lesson }) => ({
+      courseId: curriculumV2Bundle.course.id, contentVersion: curriculumV2Bundle.course.contentVersion, lessonId: lesson.id, taskId: task.id,
       assessmentVersion: task.assessmentVersion, checkId: task.checkId, awardId: task.awardId, points: task.points,
       title: task.title, sessionId: 'historical-cloud', revision: 1, scope: 1, engineVersion: 'test',
       completedAt: '2026-11-17T12:00:00Z',
@@ -1355,7 +1357,7 @@ test('cloud-restored belts and account switches never replay milestone celebrati
   ], practiceWorkspaceKey)
   const originals = await savedDesigns()
   await signIn(page)
-  await expect(page.getByTestId('learning-status')).toContainText('Yellow belt')
+  await expect(page.getByTestId('learning-status')).toContainText('White/Yellow belt')
   await account.getByRole('button', { name: 'Close', exact: true }).click()
   for (const user of ['alice', 'bob']) {
     if (user === 'bob') {
@@ -1366,16 +1368,16 @@ test('cloud-restored belts and account switches never replay milestone celebrati
       await account.getByRole('button', { name: 'Close', exact: true }).click()
     }
     await expect(page.getByTestId('learning-status')).toContainText(user === 'alice' ? 'Test Alice' : 'Test Bob')
-    await expect(page.getByTestId('learning-status')).toContainText('Yellow belt')
+    await expect(page.getByTestId('learning-status')).toContainText('White/Yellow belt')
     await expect(popup).toHaveCount(0)
     await openLearning(page)
-    await expect(learningSidebar(page).getByTestId('learning-task')).toHaveAttribute('data-task-id', 'override.load')
+    await expect(learningSidebar(page).getByTestId('learning-task')).toHaveAttribute('data-task-id', curriculumV2Bundle.lessons[1].taskOrder[0])
     await learningSidebar(page).getByRole('button', { name: 'Pause learning', exact: true }).click()
     expect(await savedDesigns()).toEqual(originals)
     expect(service.data.get(`users/${testOwner(user)}/progress.json`)!.raw).toBe(raw)
   }
   await openLearning(page)
-  await expect(learningSidebar(page).getByTestId('learning-task')).toHaveAttribute('data-task-id', 'override.load')
+  await expect(learningSidebar(page).getByTestId('learning-task')).toHaveAttribute('data-task-id', curriculumV2Bundle.lessons[1].taskOrder[0])
   await expect(popup).toHaveCount(0)
   await completeLearningTasks(page, 1)
   await expect.poll(() => JSON.parse(service.data.get(`users/${testOwner('bob')}/progress.json`)!.raw).completions.length)
@@ -1387,9 +1389,9 @@ test('cloud-restored belts and account switches never replay milestone celebrati
   await expect(popup).toHaveCount(0)
   await page.reload()
   await expect(page.getByTestId('learning-status')).toContainText('Test Bob')
-  await expect(page.getByTestId('learning-status')).toContainText('Yellow belt')
+  await expect(page.getByTestId('learning-status')).toContainText('White/Yellow belt')
   await openLearning(page)
-  const nextTask = orderedTasks(exampleCourse)[JSON.parse(raw).completions.length + 1].task.id
+  const nextTask = orderedTasks(curriculumV2Bundle)[JSON.parse(raw).completions.length + 1].task.id
   await expect(learningSidebar(page).getByTestId('learning-task')).toHaveAttribute('data-task-id', nextTask)
   await expect(popup).toHaveCount(0)
 })
@@ -1476,7 +1478,7 @@ test('switching accounts preserves session-only history when both local and clou
   await expect(page.getByTestId('learning-status')).toContainText(`${points} points`)
 })
 
-test('real curriculum completions, offline resets and enrollment changes synchronize automatically', async ({ page }) => {
+test('real curriculum completions, offline resets and fresh current progress synchronize automatically', async ({ page }) => {
   const service = await setup(page)
   await page.goto('/?mode=full')
   await signIn(page)
@@ -1510,9 +1512,11 @@ test('real curriculum completions, offline resets and enrollment changes synchro
   await page.getByRole('dialog', { name: 'Cloud account', exact: true }).getByRole('button', { name: 'Close', exact: true }).click()
   await page.getByTestId('learning-status').click()
   await learningAdvancedOptions(page)
-  await page.getByRole('button', { name: 'Switch to Original edition', exact: true }).click()
-  await page.getByRole('button', { name: 'Confirm edition switch', exact: true }).click()
-  await expect.poll(() => JSON.parse(service.data.get(key)!.raw).enrollment).toBe(exampleCourse.course.id)
+  await page.getByRole('button', { name: 'Close learning status', exact: true }).click()
+  await openLearning(page)
+  await completeLearningTasks(page, 1)
+  await expect.poll(() => JSON.parse(service.data.get(key)!.raw).completions.length).toBe(1)
+  expect(JSON.parse(service.data.get(key)!.raw).completions[0].courseId).toBe(curriculumV2Bundle.course.id)
   expect(await page.evaluate(key => localStorage.getItem(key), guidedProgressKey)).toBeNull()
 })
 

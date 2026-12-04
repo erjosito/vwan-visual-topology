@@ -1257,7 +1257,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
       await expect(page.getByTestId('account-belt-status')).toContainText('Not signed in')
       await expect(page.getByTestId('account-belt-status')).toContainText('Sign-in unavailable')
       await expect(status).toHaveAccessibleName(/White belt/)
-      await expect(status).toHaveAttribute('aria-description', /Highest belt across tracks: White belt.*Tracks at this belt: 1/)
+      await expect(status).toHaveAttribute('aria-description', /Azure routing: foundations to handover.*White belt.*0 points/)
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
       const bounds = (await page.locator('.workspace-account-status').boundingBox())!
       const header = (await page.locator('header').boundingBox())!
