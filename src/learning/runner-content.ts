@@ -54,6 +54,14 @@ export const runnerLabels = {
   points: { en: 'points', ja: 'ポイント' },
 } satisfies Record<string, Localized>
 
+export function unexpectedUdrTables(tables: readonly { id: string; name: string }[]): Localized {
+  const names = tables.map((table) => `${table.name} (${table.id})`).join(', ')
+  return {
+    en: `This scenario requires no custom UDR tables. Unexpected saved tables: ${names}. Open the route-table library to remove them, or explicitly reload the starter only if you want to discard your practice edits.`,
+    ja: `このシナリオではカスタム UDR テーブルを使用しません。想定外の保存済みテーブル: ${names}。ルート テーブル ライブラリで削除するか、練習中の変更を破棄してよい場合だけ初期構成を明示的に再読み込みしてください。`,
+  }
+}
+
 export function requirementDescription(requirement: Requirement): Localized {
   if (requirement.kind === 'route') return {
     en: `The exact route ${requirement.prefix} must be ${requirement.expectation === 'present' ? 'present' : 'absent'} in the requested route table.`,

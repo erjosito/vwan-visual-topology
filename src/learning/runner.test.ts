@@ -81,6 +81,27 @@ function checkHarness(check: CourseCheck, document: PlatformDocument, count = 1)
 }
 
 describe('evidence-gated course runner', () => {
+  it('identifies unexpected saved UDR tables only after a genuine current C04 inspection', async () => {
+    const taskId = 'v2-secured-wan.inspect-unsecured'
+    const h = harness({ completions: beforeTask(curriculumV2Bundle, taskId) }, curriculumV2Bundle)
+    const scenario = h.bundle.scenarios.findIndex((entry) => entry.id === 'v2-secured-wan')
+    const document = h.bundle.scenarios[scenario].document
+    if (document.mode === 'vwan') throw new Error('Mixed topology required')
+    document.topology.udrTables.push({ id: 'unused-table', name: 'Unused saved table', disableBgpRoutePropagation: false, routes: [] })
+    h.load(scenario)
+    await h.runner.assess()
+    expect(h.state()).toMatchObject({ feedback: 'inspect', explanation: undefined })
+    h.runner.observe(h.state().observation!)
+    await h.runner.assess()
+    expect(h.state().feedback).toBe('requirements')
+    for (const language of ['en', 'ja'] as const) {
+      expect(h.state().explanation?.[language]).toContain('Unused saved table (unused-table)')
+    }
+    expect(h.state().explanation?.en).toContain('Open the route-table library to remove them')
+    expect(h.runner.advance()).toBe(false)
+    expect(h.completed).not.toHaveBeenCalled()
+  })
+
   it('recognizes C04 Partner evidence only for the fresh Workload scope with private intent still off', async () => {
     const taskId = 'v2-secured-wan.inspect-unsecured'
     const completions = beforeTask(curriculumV2Bundle, taskId)

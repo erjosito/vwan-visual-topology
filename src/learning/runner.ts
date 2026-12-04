@@ -5,7 +5,8 @@ import type { Localized } from './content'
 import type { PracticeWorkspace } from './practice-workspace'
 import { createPlatformRequest } from '../platform/request'
 import { newBeltAchievement, type BeltAchievement } from './belt-achievement'
-import { matchesConfiguration } from './configuration-check'
+import { configurationMismatch } from './configuration-check'
+import { unexpectedUdrTables } from './runner-content'
 import { lookupSubnetEffectiveRoute } from '../azure-net/engine'
 
 export type LearningWorkspace = { practice: PracticeWorkspace; revision: number; scope: number }
@@ -169,7 +170,12 @@ export function createCourseRunner(bundle: CourseBundle, options: RunnerOptions)
         const document = structuredClone(live.practice.document)
         let configured = true
         let missingPeering = false
-        if ('expected' in check.params && check.params.expected) configured = matchesConfiguration(document.topology, check.params.expected)
+        if ('expected' in check.params && check.params.expected) {
+          const mismatch = configurationMismatch(document.topology, check.params.expected)
+          configured = !mismatch
+          if (mismatch?.reason === 'expected-empty' && mismatch.path.length === 1 && mismatch.path[0] === 'udrTables'
+            && document.mode !== 'vwan') detail = unexpectedUdrTables(document.topology.udrTables)
+        }
         if ('hubConnections' in check.params && check.params.hubConnections) {
           configured &&= document.mode !== 'vwan' && check.params.hubConnections.every((scope) => {
             const hubs = document.topology.vwanHubs.filter((hub) => hub.name === scope.hubName && hub.wanId === scope.wanId)
