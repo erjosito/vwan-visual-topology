@@ -192,7 +192,8 @@ for (const [index, definition] of definitions.entries()) {
   const { id, before, after } = definition
   const scopeName = (scope: typeof before) => {
     const vnet = scenarioTopologies[id].vnets.find((vnet) => vnet.id === scope.vnetId)!
-    return `${vnet.name} / ${vnet.subnets.find((subnet) => subnet.id === scope.subnetId)!.name}`
+    const subnet = vnet.subnets.find((subnet) => subnet.id === scope.subnetId)!
+    return l(`the ${subnet.name} subnet in VNet ${vnet.name}`, `VNet ${vnet.name} の ${subnet.name} サブネット`)
   }
   const repairGuidance: CourseGuidance[] = []
   for (const [vnetId, subnetId] of repairScopes[id]) {
@@ -201,7 +202,7 @@ for (const [index, definition] of definitions.entries()) {
       const subnet = vnet.subnets.find((entry) => entry.id === subnetId)!
       repairGuidance.push({ id: `${id}.table-${subnet.id}`, action: 'route-table.configure',
         params: { vnetId: vnet.id, subnetId: subnet.id, routeTableId: subnet.routeTableId! },
-        instruction: l(`Open ${vnet.name} / ${subnet.name} routing policy.`, `${vnet.name} / ${subnet.name} のルーティング ポリシーを開く。`) })
+        instruction: l(`Open the routing policy attached to the ${subnet.name} subnet in VNet ${vnet.name}.`, `VNet ${vnet.name} の ${subnet.name} サブネットに関連付いたルーティング ポリシーを開く。`) })
     } else repairGuidance.push({ id: `${id}.configure-${vnet.id}`, action: 'network.configure', params: { vnetId: vnet.id },
       instruction: l(`Open ${vnet.name} appliance settings.`, `${vnet.name} の装置設定を開く。`) })
   }
@@ -239,8 +240,8 @@ for (const [index, definition] of definitions.entries()) {
       instruction: l('Confirm loading this original practice network. Your normal design stays protected; no Azure resources are deployed.', '初期練習ネットワークの読み込みを確認します。通常の設計は保護され、Azure リソースはデプロイされません。'),
       checkId: `${id}.load-check`, guidanceIds: [] },
     { suffix: 'inspect', points: 5, title: l('Read the source routing evidence', '送信元のルートの根拠を読む'),
-      instruction: l(`Open Effective routes for ${scopeName(before)}. Find ${before.prefix} and compare its source and next hop, or note the absence of an exact route.`,
-        `${scopeName(before)} の有効なルートを開き、${before.prefix} の生成元とネクストホップ、または完全一致ルートがないことを確認してください。`),
+      instruction: l(`Open Effective routes for ${scopeName(before).en}. Find ${before.prefix} and compare its source and next hop, or note the absence of an exact route.`,
+        `${scopeName(before).ja} の有効なルートを開き、${before.prefix} の生成元とネクストホップ、または完全一致ルートがないことを確認してください。`),
       checkId: `${id}.before`, guidanceIds: [`${id}.before-guide`] },
     ...(definition.diagnosis ? [{ suffix: 'diagnose', points: 25, title: l('Diagnose the packet evidence', 'パケットの根拠から診断する'),
       instruction: l('Run the unchanged starter packet probe using Show me where. Compare the original tuple and the independent reply before choosing an explanation.', '「場所を表示」で初期構成のパケット プローブを実行します。元のタプルと独立した復路を比較してから、理由を選んでください。'),
@@ -248,8 +249,8 @@ for (const [index, definition] of definitions.entries()) {
     { suffix: 'repair', points: definition.points - 35 - (definition.diagnosis ? 25 : 0), title: l('Meet the network requirements', 'ネットワーク要件を満たす'),
       instruction: definition.repair, checkId: `${id}.repair-check`, guidanceIds: repairGuidance.map((entry) => entry.id) },
     { suffix: 'return', points: 5, title: l('Inspect the independent return scope', '独立した復路の範囲を調べる'),
-      instruction: l(`Inspect ${scopeName(after)} for ${after.prefix}. Compare this scope with the source.`,
-        `${scopeName(after)} で ${after.prefix} を調べ、送信元とこの範囲を比較します。`),
+      instruction: l(`Inspect ${scopeName(after).en} for ${after.prefix}. Compare this scope with the source.`,
+        `${scopeName(after).ja} で ${after.prefix} を調べ、送信元とこの範囲を比較します。`),
       checkId: `${id}.after`, guidanceIds: [`${id}.after-guide`] },
     ...(definition.fundamentals ?? []).map((quiz) => ({ suffix: quiz.id, points: 10, title: quiz.title,
       instruction: quiz.question, checkId: `${id}.${quiz.id}-check`, guidanceIds: [] })),

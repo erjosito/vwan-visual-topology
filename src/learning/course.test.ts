@@ -3,6 +3,7 @@ import { executePlatform } from '../platform/service'
 import type { CourseBundle, CourseCheck } from './course-contract'
 import { exampleCourse } from './course-examples'
 import { scenarioBundle } from './scenario-course'
+import { curriculumV2Bundle } from './curriculum-v2'
 import { teachCourse } from './course-teaching'
 import { courseOutline } from './course-outline'
 import { validateCourse } from './course-validation'
@@ -17,6 +18,31 @@ function outcome(bundle: CourseBundle, lessonIndex: number) {
 }
 
 describe('declarative guided course content', () => {
+  it.each([exampleCourse, scenarioBundle, curriculumV2Bundle])('avoids ambiguous VNet/subnet slash shorthand in $course.id learner prose', (bundle) => {
+    const prose = [
+      ...bundle.guidance.map((cue) => cue.instruction),
+      ...bundle.lessons.flatMap((lesson) => [
+        lesson.context,
+        ...lesson.tasks.flatMap((task) => [task.instruction, ...task.hints, ...(task.debrief?.paragraphs ?? [])]),
+      ]),
+      ...bundle.checks.flatMap((check) => check.kind === 'quiz.answered'
+        ? [check.params.question, ...check.params.choices.flatMap((choice) => [choice.text, choice.feedback])] : []),
+    ]
+    for (const language of ['en', 'ja'] as const) {
+      const text = prose.map((entry) => entry?.[language]).join('\n')
+      for (const { document } of bundle.scenarios) {
+        if (document.mode === 'vwan') continue
+        for (const vnet of document.topology.vnets) for (const subnet of vnet.subnets) {
+          for (const owner of [vnet.name, vnet.id]) for (const child of [subnet.name, subnet.id]) {
+            for (const scope of [`${owner} / ${child}`, `${owner}/${child}`]) {
+              expect(text.includes(scope), `${language}: ${scope}`).toBe(false)
+            }
+          }
+        }
+      }
+    }
+  })
+
   it.each([exampleCourse, scenarioBundle])('provides scenario context, native route instructions and bilingual teaching for every published task in $course.id', (bundle) => {
     expect(() => validateCourse(bundle)).not.toThrow()
     for (const lesson of bundle.lessons) for (const task of lesson.tasks) {

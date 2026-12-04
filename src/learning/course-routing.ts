@@ -151,7 +151,7 @@ export const routingChecks: CourseBundle['checks'] = [
   },
   {
     id: 'predict-gateway', kind: 'quiz.answered', params: {
-      question: { en: 'Does the branch route in work-a prove a successful conversation?', ja: 'work-a に拠点ルートがあれば、通信の成功が証明されますか。' },
+      question: { en: 'Does the branch route in the Workload subnet of VNet Workload A prove a successful conversation?', ja: 'VNet Workload A の Workload サブネットに拠点ルートがあれば、通信の成功が証明されますか。' },
       correctChoiceId: 'check-return',
       choices: [
         { id: 'bgp-guarantees', text: { en: 'Yes: the learned branch prefix also establishes the gateway return decision.', ja: 'はい。学習済みの拠点プレフィックスが、ゲートウェイの復路の判断も確立します。' },
@@ -181,13 +181,13 @@ export const routingChecks: CourseBundle['checks'] = [
 
 export const routingGuidance: CourseBundle['guidance'] = [
   { id: 'prefix-routes', action: 'routes.open', params: { vnetId: 'a', subnetId: 'work-a', prefix: '10.2.1.0/24' },
-    instruction: { en: 'Open Workload A / work-a and highlight the application /24 route.', ja: 'Workload A / work-a を開き、アプリの /24 ルートを強調表示します。' } },
+    instruction: { en: 'Open effective routes for the Workload subnet in VNet Workload A and highlight the application /24 route.', ja: 'VNet Workload A の Workload サブネットの有効なルートを開き、アプリの /24 ルートを強調表示します。' } },
   { id: 'prefix-repair', action: 'route-table.configure', params: { vnetId: 'a', subnetId: 'work-a', routeTableId: 'blocking', routeId: 'drop-b' },
     instruction: { en: 'Reveal the exact retired /24 quarantine route; you make the repair.', ja: '不要になった /24 の隔離ルートを表示します。修復は自分で行います。' } },
   { id: 'branch-routes', action: 'routes.open', params: { vnetId: 'a', subnetId: 'work-a', prefix: '172.16.0.0/24' },
-    instruction: { en: 'Open the branch prefix in Workload A / work-a.', ja: 'Workload A / work-a で拠点のプレフィックスを開きます。' } },
+    instruction: { en: 'Open the branch prefix in effective routes for the Workload subnet in VNet Workload A.', ja: 'VNet Workload A の Workload サブネットの有効なルートで、拠点のプレフィックスを開きます。' } },
   { id: 'gateway-return-routes', action: 'routes.open', params: { vnetId: 'hub', subnetId: 'gateway', prefix: '10.1.0.0/16' },
-    instruction: { en: 'Open Classic hub / GatewaySubnet and highlight the return prefix, not the source subnet.', ja: '送信元ではなく Classic hub / GatewaySubnet を開き、復路のプレフィックスを強調表示します。' } },
+    instruction: { en: 'Open effective routes for GatewaySubnet in VNet Classic hub, not the source subnet, and highlight the return prefix.', ja: '送信元サブネットではなく、VNet Classic hub の GatewaySubnet の有効なルートを開き、復路のプレフィックスを強調表示します。' } },
   { id: 'gateway-return-repair', action: 'route-table.configure', params: { vnetId: 'hub', subnetId: 'gateway', routeTableId: 'return-policy', routeId: 'drop-return' },
     instruction: { en: 'Reveal the obsolete return discard in the GatewaySubnet route table.', ja: 'GatewaySubnet のルート テーブルで、不要な復路の破棄ルートを表示します。' } },
 ]
