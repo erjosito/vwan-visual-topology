@@ -26,6 +26,43 @@ async function seed(page: Page, mode: 'vwan' | 'hub-spoke' | 'full', { preview =
   await page.goto(`/?mode=${mode}`)
 }
 
+for (const mode of ['hub-spoke', 'full'] as const) for (const preview of [false, true]) {
+  test(`${mode} ${preview ? 'current' : 'legacy'}: subnet and tools actions share private endpoint creation with original ownership`, async ({ page }) => {
+    await seed(page, mode, { preview })
+    const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology)
+    const before = await saved()
+    const subnet = page.getByTestId('aznet-subnet-original-subnet')
+    await subnet.focus()
+    await subnet.press('Shift+F10')
+    await page.getByRole('menuitem', { name: '+ Private Endpoint', exact: true }).click()
+    const dialog = page.getByTestId('private-endpoint-dialog')
+    await expect(dialog).toBeVisible()
+    await expect(dialog.getByLabel('VNet', { exact: true })).toHaveValue('original-network')
+    await expect(dialog.getByLabel('Subnet', { exact: true })).toHaveValue('original-subnet')
+    expect(await saved()).toEqual(before)
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(subnet).toBeFocused()
+    expect(await saved()).toEqual(before)
+    const tools = page.getByRole('button', { name: preview ? 'Tools' : 'Workspace controls', exact: true })
+    if (await tools.getAttribute('aria-expanded') === 'false') await tools.click()
+    await page.getByRole('searchbox', { name: 'Search workspace controls', exact: true }).fill('Private Endpoint')
+    await page.getByTestId('aznet-add-private-endpoint-btn').click()
+    await expect(dialog).toBeVisible()
+    await expect(dialog.getByLabel('Subnet', { exact: true })).toHaveValue('original-subnet')
+    await dialog.getByLabel('Private endpoint name', { exact: true }).fill('Created from tools')
+    await dialog.getByLabel('Private IPv4 address', { exact: true }).fill('10.1.1.9')
+    await dialog.getByRole('button', { name: 'Create private endpoint', exact: true }).click()
+    await expect(dialog).not.toBeVisible()
+    await expect.poll(async () => (await saved()).vnets[0].subnets[0].privateEndpoints).toEqual([
+      expect.objectContaining({ name: 'Created from tools', ipAddress: '10.1.1.9' }),
+    ])
+    expect((await saved()).application).toEqual(before.application)
+    if (preview) await page.locator('.presentation-group').filter({ has: page.locator('summary', { hasText: /^Edit$/ }) }).locator('summary').click()
+    await page.getByRole('button', { name: '↶ Undo', exact: true }).click()
+    await expect.poll(saved).toEqual(before)
+  })
+}
+
 for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
   test(`${mode}: resource-only DNS lookup authors records, invalidates answers and persists through Undo, Redo and reload`, async ({ page }) => {
     await seed(page, mode)
