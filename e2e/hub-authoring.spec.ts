@@ -561,13 +561,19 @@ for (const mode of ['vwan', 'full'] as const) for (const language of ['en', 'ja'
     await menu('trusted-a')
     await page.getByRole('menuitem', { name: text('Connect to virtual hub'), exact: true }).click()
     await page.getByRole('menuitem', { name: 'Local secure hub', exact: true }).click()
-    await expect(page.getByRole('dialog')).toBeVisible()
-    await page.keyboard.press('Escape')
+    await expect.poll(async () => {
+      const current = await saved(page, mode)
+      return mode === 'vwan' ? current.spokes[0].hubId : current.vnets[0].vwanHubAttachment?.hubId
+    }).toBe('hub-local')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
     await menu('hub-local', true)
     await page.getByRole('menuitem', { name: text('Connect to spoke'), exact: true }).click()
     await page.getByRole('menuitem', { name: 'trusted-b', exact: true }).click()
-    await expect(page.getByRole('dialog')).toBeVisible()
-    await page.keyboard.press('Escape')
+    await expect.poll(async () => {
+      const current = await saved(page, mode)
+      return mode === 'vwan' ? current.spokes[1].hubId : current.vnets[1].vwanHubAttachment?.hubId
+    }).toBe('hub-local')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
     const connected = await saved(page, mode)
     const originals = mode === 'vwan' ? connected.spokes : connected.vnets
     expect(originals.map((entry: { id: string }) => entry.id)).toEqual(['trusted-a', 'trusted-b', 'untrusted-a', 'untrusted-b'])
