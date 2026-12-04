@@ -7,7 +7,7 @@
 
 **Azure Network Simulator (AzNetSim)** is a local-first topology designer and explainable planning simulator for classic Azure VNets, hub-and-spoke, Virtual WAN, and hybrid/on-premises networks. Browser and Windows desktop clients share the simulation platform; no Azure credentials are needed for simulation. Explore effective routes, BGP/UDRs, Route Server, Firewall/NVA paths, and supported packet-flow declarations. It is not a live Azure control plane or a guarantee of packet delivery.
 
-The worked examples below focus on **Virtual WAN**, one part of AzNetSim. For classic VNet and mixed-network examples, see the [sample catalog](./sample-catalog.md), [Azure VNet samples](../samples/README.md#comprehensive-azure-vnet-topologies-samplesazure-net), and the [current feature scope and limitations](../README.md#scope). `vwan-simulator.com` and legacy files/links remain supported; browser saves remain separate per website origin.
+The examples cover **Virtual WAN, classic VNets and mixed networks**. Start with the [controlled experiments](#worked-experiments), then explore the [sample catalog](./sample-catalog.md) and [current routing reference](./routing-reference.md). `vwan-simulator.com` and legacy files/links remain supported; browser saves remain separate per website origin.
 
 The [capability/documentation map](./capability-documentation-map.md) links current
 provider support, UI/headless assessment, capture/export limits and focused evidence.
@@ -26,6 +26,7 @@ provider support, UI/headless assessment, capture/export limits and focused evid
 8. [Azure Bicep Export & Observed Snapshot Comparison](#8-azure-bicep-export--observed-snapshot-comparison)
 9. [Current Workspace and Modeling Workflows](#9-current-workspace-and-modeling-workflows)
 10. [Local MCP Setup](#10-local-mcp-setup)
+11. [Classic and Mixed-network Worked Experiments](#worked-experiments)
 
 ---
 
@@ -85,8 +86,9 @@ empty canvas, and leave the current design unchanged.
 
 ## 2. Downloadable Sample JSON Topologies
 
-Screenshots illustrate the sample scenarios and may show older controls; they are
-not verified captures of the current compact UI. Download a `.json` file and open
+Screenshots are reproducible captures of the compact UI in English and Japanese,
+not evidence of Azure behavior. See [capture provenance and maintenance](documentation-maintenance.md).
+Download a `.json` file and open
 it through **Load**, or choose **Open in Simulator** at `aznet-simulator.com`.
 Save current work before replacing it:
 
@@ -104,9 +106,9 @@ Save current work before replacing it:
 - **Sample JSON:** [`samples/hub-routing-preferences.json`](../samples/hub-routing-preferences.json)
 - **Live Link:** [https://aznet-simulator.com/?sample=hub-routing-preferences](https://aznet-simulator.com/?sample=hub-routing-preferences)
 
-In this scenario, **Dublin Campus** (`10.50.0.0/16`, ASN `65050`) advertises the same prefix to two Virtual WAN hubs over both **ExpressRoute** (with an outbound route map prepending `65050 65050` so the ExpressRoute AS path is 3 hops long) and **BGP S2S VPN** (1 hop):
+In this scenario, **Dublin Campus** (`10.50.0.0/16`, ASN `65050`) advertises the same prefix to two Virtual WAN hubs over both **ExpressRoute** and **BGP S2S VPN**. At the receiving hub, the modeled ER AS path is `12076 65050 65050 65050` (four ASNs, including the provider); the local VPN path is `65050`:
 
-- **West Europe Hub (ER Preference)** selects the **ExpressRoute** path to `10.50.0.0/16` despite its 3-hop AS path because its hub routing preference is `ExpressRoute`.
+- **West Europe Hub (ER Preference)** selects **ExpressRoute** despite its longer AS path. Change only its preference to `ASPath` to select the local VPN; restore `ExpressRoute` afterward.
 - **North Europe Hub (ASPath Preference)** selects the 1-hop **BGP S2S VPN** path because its hub routing preference is `ASPath`.
 
 ![Example 1: Hub Routing Preferences](./images/01-hub-routing-preferences.png)
@@ -147,9 +149,14 @@ This scenario models **East US Secured Hub** with Azure Firewall Routing Intent 
 
 This 3-hub enterprise topology combines **West Europe Hub** (Secured, `ExpressRoute` preference), **East US Hub** (`VPN` preference), and **Japan East Hub** (Secured, `ASPath` preference) with ExpressRoute, BGP VPN, Static VPN, SD-WAN, a Spoke BGP NVA, on-premises site-to-site WAN links, and inbound/outbound Route Maps.
 
-It also includes an intentional **asymmetric routing** condition between Azure spokes and **Amsterdam Core DC** (`10.100.0.0/16`):
+It also includes intentional **transport asymmetry** between **EMEA ERP Spoke**
+(`10.10.1.4`) and **Amsterdam Core DC** (`10.110.1.4`, in `10.110.0.0/16`):
 - **Forward path (`EMEA ERP Spoke` → `Amsterdam Core DC`)**: Uses **ExpressRoute** (`Equinix AM5 Amsterdam`) because `West Europe Hub` prefers `ExpressRoute`.
-- **Return path (`Amsterdam Core DC` → `EMEA ERP Spoke`)**: Uses **BGP VPN** because `West Europe Hub` applies outbound route map `WEU-ER-Out-Prepend` (`64496 64496`) on its ExpressRoute link, making ExpressRoute a 3-hop AS path (`65515 64496 64496`) while the BGP VPN backup link remains a 1-hop AS path (`65515`).
+- **Return path (`Amsterdam Core DC` → `EMEA ERP Spoke`)**: Uses **BGP VPN** with the configured `64496 64496` prepends in `WEU-ER-Out-Prepend-64496`. Both directions still traverse the same WEU Firewall. Clearing only those prepends adds an equal-cost ER return option alongside VPN; it does not guarantee single-path symmetry. Restore the list after comparing.
+
+This is a specialist diagnostic fixture, not an all-capabilities or clean
+production template. The bounded F1 experiment and Tokyo control are documented
+in the [gallery evidence](../src/gallery-vwan-evidence.ts).
 
 ![Example 4: 3-Hub All-Features Showcase](./images/04-three-hub-all-features.png)
 
@@ -166,6 +173,8 @@ Right-click any hub, site, or ExpressRoute location and select **BGP table**, **
 Use **Checks > Check routing**, then **Review routing issues** to inspect modeled
 asymmetry between Azure spokes and **Amsterdam Core DC**. Review scope and
 completion: interrupted and unassessed runs do not establish a clean result.
+The screenshot shows grouped findings filtered by `Amsterdam`, not one selected
+EMEA-to-Amsterdam witness.
 
 ![Routing Diagnostics Asymmetric Finding](./images/06-routing-diagnostics-asymmetric.png)
 
@@ -215,6 +224,94 @@ resource IDs, notes and original collector metadata are not anonymized.
 See [Azure files and discrepancy replay](./azure-files.md).
 
 ![Azure Files Drawer](./images/08-azure-files-export-import.png)
+
+<a id="worked-experiments"></a>
+## Classic and Mixed-network Worked Experiments
+
+These are open-ended gallery experiments, not graded practice or newly deployed
+Azure labs. Save your design first. Use **Learn > Sample topologies** or the
+launch links below; JSON downloads also work with **File > Load** on desktop.
+Resource names and native IDs stay in English in the Japanese UI.
+
+Select an original subnet and use **Inspect routes** (or its context menu).
+Use **Trace path** / **Open path explorer** for the listed owned endpoints.
+Record forward and return results independently. For a route edit, open the
+original VNet's configuration and its subnet/UDR table controls, change only
+the named route's enabled state, then restore it or use **Edit > Undo**.
+
+<a id="example-peering-override"></a>
+### Example 5: A /32 overrides classic VNet peering
+
+[Open minimal peering override](https://aznet-simulator.com/?mode=full&sample=minimal-peering-route-override)
+or [download JSON](../public/docs/samples/azure-net/minimal-peering-route-override.json).
+Prerequisites: IPv4 CIDRs, whole-VNet peering and UDRs.
+
+1. Trace `sub-a` (`10.40.1.4`) to `sub-b` (`10.41.1.4`). In `sub-a`, the
+   `10.41.1.4/32` User route with next hop `None` wins over the peering `/16`.
+   Forward is `dropped-blackhole`; reverse is independently `delivered`.
+2. Disable only that `/32` route in the source subnet's UDR table. The winner
+   becomes `10.41.0.0/16`, System / `VNetPeering`; both directions deliver
+   without an appliance.
+3. Control: `10.40.1.4` to neighboring `10.41.1.5` delivers both ways before and
+   after. Re-enable the `/32` and confirm only the original target fails again.
+
+This demonstrates longest-prefix match, not an NSG rule or peering outage.
+Evidence: [native before/edit/restore test](../src/gallery-foundations.test.ts).
+
+![Classic peering override workspace](images/09-peering-override.png)
+
+<a id="example-gateway-return"></a>
+### Example 6: Repair only GatewaySubnet return inspection
+
+[Open classic hub-and-spoke](https://aznet-simulator.com/?mode=full&sample=hub-spoke-firewall-udr)
+or [download JSON](../public/docs/samples/azure-net/hub-spoke-firewall-udr.json).
+Prerequisites: gateway transit, UDRs and inspection versus reachability.
+
+1. Trace Data subnet `sub-data-db` (`10.2.1.4`) to Zurich branch
+   `site-zurich-br` (`172.16.50.4`). Forward uses `172.16.0.0/12`,
+   User / `VirtualAppliance` / `10.0.1.4` and traverses `app-hub-azfw`.
+   Return delivers but bypasses that Firewall: `sub-hub-gw` selects
+   `10.2.0.0/16`, System / `VNetPeering`.
+2. In `RT-GatewaySubnet-Return` (`rt-gw-subnet`), enable only
+   `spoke-data-via-azfw` (`udr-gw-to-data`). The return winner becomes
+   `10.2.0.0/16`, User / `VirtualAppliance` / `10.0.1.4`.
+   Both directions now traverse `app-hub-azfw`.
+3. Control: Application `10.1.1.4` to the same branch remains inspected both
+   ways. Disable the route again to restore the initial experiment.
+
+Both initial directions already deliver in the routing model. The edit repairs
+return inspection, not demonstrated application failure or ER/VPN symmetry.
+Evidence: [gallery route/path witnesses](../src/gallery-aznet-evidence.test.ts).
+
+![Classic Firewall and gateway workspace](images/10-gateway-return.png)
+
+<a id="example-indirect-return"></a>
+### Example 7: Mixed VWAN and an indirect Firewall spoke
+
+[Open indirect-spoke reference](https://aznet-simulator.com/?mode=full&sample=azure-vnet-indirect-firewall)
+or [download JSON](../public/docs/samples/azure-net/azure-vnet-indirect-firewall.json).
+Prerequisites: Full Hybrid native v2, connection static routes and peering.
+This is a spoke Firewall, not a secured virtual hub.
+
+1. Keep **Propagate static routes** enabled on the security VNet attachment.
+   Trace `direct-work` (`10.1.1.4`) to `indirect-work` (`10.2.1.4`).
+   Both directions deliver through `fw` (`10.0.0.4`).
+   The direct subnet selects `10.2.0.0/16`, `VirtualNetworkGateway`;
+   the Firewall subnet then selects the peering route to the indirect VNet.
+2. Disable only **Return through Firewall** (`return`) in
+   **Indirect return through Firewall** (`return-routes`). Forward stays
+   delivered through `fw`; reverse selects `10.0.0.0/8`, System / `None`
+   and becomes `dropped-blackhole`.
+3. Control: direct-spoke local `10.1.1.4` to `10.1.1.5` stays delivered
+   without appliances. Restore the return UDR and repeat the original pair.
+
+Disabling static-route propagation is a separate **not-assessed** configuration,
+not a qualified withdrawal outcome. Routing intent, hosting-VNet overlap,
+Internet egress and Firewall policy/session behavior are outside this experiment.
+Evidence: [native gallery experiment](../src/gallery-aznet-evidence.test.ts) and
+[scope contract](indirect-spoke-firewall.md).
+
+![Mixed virtual hub and indirect Firewall spoke](images/11-indirect-return.png)
 
 ## 9. Current Workspace and Modeling Workflows
 
