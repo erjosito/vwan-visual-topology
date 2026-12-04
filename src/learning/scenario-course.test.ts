@@ -13,7 +13,7 @@ import type { PracticeWorkspace } from './practice-workspace'
 import { transferLessonRequirements, transferLessonTopology } from './transfer-scenario'
 import { createCourseRunner, orderedTasks, type LearningWorkspace } from './runner'
 import { beltProgress, recordCompletion, type ProgressLedger } from './progress-ledger'
-import { scenarioAssessments } from './editions'
+import { scenarioAssessments } from './scenario-course'
 
 const check = (id: string) => scenarioBundle.checks.find((entry) => entry.id === `${id}.repair-check`)! as Extract<CourseCheck, { kind: 'requirements.satisfied' }>
 const document = (id: string) => ({ mode: 'full' as const, topology: structuredClone(scenarioTopologies[id]) })

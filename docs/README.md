@@ -332,7 +332,7 @@ with Electron. These stable sections contain the same user-facing workflows:
 | Routes, BGP neighbors, scoped checks, warning attention and flow exports | [Inspection and checks](https://aznet-simulator.com/docs/#diagnostics-and-trace) |
 | NSGs, NAT, Standard LB, approved Private Link and private proxies | [Packet/application scope](https://aznet-simulator.com/docs/#packet-application-scope) |
 | Resource-selected private DNS, Blob identities and VM autoregistration | [Private DNS](#resource-selected-dns) |
-| Isolated practice, revised editions, evidence and curriculum credit | [Learning](https://aznet-simulator.com/docs/#learning) |
+| Isolated practice, current curriculum, evidence and curriculum credit | [Learning](https://aznet-simulator.com/docs/#learning) |
 
 **Save is not recovery:** first Save asks for a destination; repeated Save uses
 the last confirmed one, and Save As changes it only after success. Open save

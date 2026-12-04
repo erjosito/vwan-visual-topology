@@ -15,7 +15,6 @@ import type { PracticeRequest, PracticeWorkspace } from './learning/practice-wor
 import type { PracticeSession } from './learning/practice-session'
 import type { CourseRunner, RunnerState } from './learning/runner'
 import { createProgressLedger, guidedProgressKey, legacyProgressKey, recordCompletion, type ProgressLedger, type ProgressLedgerStore } from './learning/progress-ledger'
-import { editions, selectedEdition } from './learning/editions'
 import { CloudProvider } from './cloud/CloudSession'
 import { useCloudSession } from './cloud/useCloudSession'
 import { cloudDocumentKey, createDocumentSaveState, type CloudDocumentSource } from './cloud/document-state'
@@ -144,7 +143,6 @@ function Workspace({ visible = true }: { visible?: boolean }) {
   const [learningState, setLearningState] = useState<RunnerState>()
   const learningRef = useRef<CourseRunner | undefined>(undefined)
   const learningLoading = useRef<Promise<CourseRunner> | undefined>(undefined)
-  const learningCourse = useRef<string | undefined>(undefined)
   const learningRevision = useRef(0)
   const practiceRef = useRef<PracticeSession | undefined>(undefined)
   const practiceLoading = useRef<Promise<PracticeSession> | undefined>(undefined)
@@ -177,14 +175,8 @@ function Workspace({ visible = true }: { visible?: boolean }) {
   const { style, maximized, headerActionsOpen } = useCanvasPresentation()
   const request = useRef(0)
   const loadLearning = useCallback(() => {
-    const courseId = selectedEdition(progress.getSnapshot().ledger, practiceRef.current?.current?.courseId).course.id
-    if (learningCourse.current !== courseId) {
-      learningRef.current?.cancel()
-      learningLoading.current = undefined
-      learningCourse.current = courseId
-    }
     learningLoading.current ??= import('./learning/learning-session').then(({ createLearningSession }) => {
-      if (learningCourse.current !== courseId || learningIdentity.current !== progress) throw new Error('Curriculum or account selection changed.')
+      if (learningIdentity.current !== progress) throw new Error('Account selection changed.')
       const runner = createLearningSession({
         changed: setLearningState,
         completions: progress.getSnapshot().ledger?.completions,
@@ -199,12 +191,12 @@ function Workspace({ visible = true }: { visible?: boolean }) {
               ? { mode: current.document.mode, topology: cached.topology } : current.document
           return { practice: { ...current, document }, revision: learningRevision.current, scope: request.current }
         },
-      }, courseId)
+      })
       learningRef.current = runner
       setLearning(runner)
       return runner
     }).catch((error) => {
-      if (learningCourse.current === courseId && learningIdentity.current === progress) learningLoading.current = undefined
+      if (learningIdentity.current === progress) learningLoading.current = undefined
       throw error
     })
     return learningLoading.current
@@ -220,9 +212,7 @@ function Workspace({ visible = true }: { visible?: boolean }) {
       const owned = practiceRef.current?.owns === true
       progress.externalChange(owned)
       if (owned) learningRef.current?.cancel()
-      else if (learningRef.current && learningCourse.current !== selectedEdition(progress.getSnapshot().ledger, practiceRef.current?.current?.courseId).course.id) {
-        void loadLearning().catch(() => learningRef.current?.cancel())
-      } else learningRef.current?.replaceProgress(progress.getSnapshot().ledger?.completions ?? [])
+      else learningRef.current?.replaceProgress(progress.getSnapshot().ledger?.completions ?? [])
     }
     window.addEventListener('storage', changed)
     return () => window.removeEventListener('storage', changed)
@@ -268,7 +258,7 @@ function Workspace({ visible = true }: { visible?: boolean }) {
   useLayoutEffect(() => {
     learningIdentity.current = progress
     learningRef.current?.cancel()
-    learningRef.current = undefined; learningLoading.current = undefined; learningCourse.current = undefined
+    learningRef.current = undefined; learningLoading.current = undefined
     // Invalidate account-bound callbacks before the sidebar's passive loading effect runs.
     // oxlint-disable-next-line react/set-state-in-effect
     setLearning(undefined)
@@ -303,22 +293,8 @@ function Workspace({ visible = true }: { visible?: boolean }) {
     try {
       if (reset && progress.getSnapshot() !== expected) return false
       const success = reset ? progress.reset(session.owns) : progress.retry(session.owns)
-      if (success && reset && learningRef.current) {
-        if (learningCourse.current !== selectedEdition(progress.getSnapshot().ledger, session.current?.courseId).course.id) await loadLearning()
-        else learningRef.current.replaceProgress([])
-      }
+      if (success && reset) learningRef.current?.replaceProgress([])
       return success
-    } finally { session.release() }
-  }
-  const selectLearningEdition = async (courseId: string) => {
-    if (!editions.some((entry) => entry.course.id === courseId)) return false
-    const session = await loadPractice()
-    if (!await session.acquire()) return false
-    try {
-      if (!progress.enroll(courseId, session.owns)) return false
-      learningRef.current?.cancel()
-      await loadLearning()
-      return true
     } finally { session.release() }
   }
   const syncProviderUrl = (provider: WorkspaceProvider, preserveQuery = false) => {
@@ -719,7 +695,7 @@ function Workspace({ visible = true }: { visible?: boolean }) {
       }
       if (practicing && changed) { learningRevision.current++; learningRef.current?.workspaceChanged() }
     },
-    selectLearningEdition, learningDetailsOpen, setLearningDetailsOpen,
+    learningDetailsOpen, setLearningDetailsOpen,
     learningView, setLearningView: (view) => {
       if (!view.open) learningRef.current?.cancel()
       setLearningView(view)

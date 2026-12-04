@@ -1,7 +1,7 @@
 import { digest } from './quality-scorecard.mjs'
 
 export const accessibilityPlan = {
-  id: 'automated-accessibility', version: 2,
+  id: 'automated-accessibility', version: 3,
   label: 'Local automated accessibility sample (not WCAG conformance)',
   engine: 'axe-core', engineVersion: '4.14.0',
   rules: 'all default-enabled axe rules; no exclusions or disabled rules',

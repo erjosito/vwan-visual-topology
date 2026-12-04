@@ -42,7 +42,6 @@ export const WorkspaceSessionContext = createContext<{
   learningDetailsOpen?: boolean
   setLearningDetailsOpen?: (open: boolean) => void
   loadLearning?: () => Promise<CourseRunner>
-  selectLearningEdition?: (courseId: string) => Promise<boolean>
   learning?: CourseRunner
   learningState?: RunnerState
   reportLearningObservation?: (event: LearningObservation) => void
