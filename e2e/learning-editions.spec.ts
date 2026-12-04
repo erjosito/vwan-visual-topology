@@ -317,7 +317,8 @@ for (const language of ['en', 'ja'] as const) {
     await learningOptions(page, language)
     await panel.getByText(sidebarLabels.navigationHelp[language], { exact: true }).click()
     await expect(secondary).toHaveText(language === 'en'
-      ? 'Open Indirect workload / Workload routing policy.' : 'Indirect workload / Workload のルーティング ポリシーを開く。')
+      ? 'Open the routing policy attached to the Workload subnet in VNet Indirect workload.'
+      : 'VNet Indirect workload の Workload サブネットに関連付いたルーティング ポリシーを開く。')
     await secondary.focus()
     await page.keyboard.press('Enter')
     await expect(learningAnchor(page, 'udr-route', 'leaf', 'leaf-work', 'indirect-egress', 'partner-service')).toBeVisible()
