@@ -598,8 +598,16 @@ separately under #382. Boundary-preservation requirements remain in the
 ## Conflicts, offline use and privacy
 
 Account progress has a separate local cache per Microsoft home account ID.
-If cloud and cached histories diverge, synchronization stops rather than
-overwriting one silently. Back up the account history through the learning
+On reopening or reconnecting an account, strictly newer cloud history is accepted
+automatically when it preserves every cached completion record and does not
+replace an explicit curriculum enrollment. The belt and local cache update
+without a confirmation or a cloud upload, including after an initial offline
+connection is retried. Completion order and JSON property order do not affect
+this comparison.
+If histories actually diverge, synchronization stops rather than
+overwriting one silently. Local-only completions, changed completion records
+and conflicting explicit curriculum enrollments are not merged automatically.
+Back up the account history through the learning
 status panel, then choose **Use cloud history** or **Use this account cache**.
 Writes made during another save are queued. Connection failures keep local
 history; retry through **Refresh cloud progress**, reconnecting, or the periodic
