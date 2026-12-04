@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { exampleCourse } from './course-examples'
-import { guidanceAnchor, resolveGuidance } from './guidance'
-import { selectPrimaryGuidance } from './task-guidance'
-import type { CourseGuidance } from './course-contract'
+import { guidanceAnchor } from './guidance'
+import { resolveGuidance } from './task-guidance'
+import { resolvePeeringGuidance, selectPrimaryGuidance } from './task-guidance'
+import type { CourseBundle, CourseGuidance } from './course-contract'
 import { scenarioBundle } from './scenario-course'
 import { hybridLessonTopology } from './hybrid-scenario'
 import { haLessonTopology } from './ha-scenario'
@@ -10,6 +11,86 @@ import { curriculumV2Bundle } from './curriculum-v2'
 import { curriculumV2Topologies } from './curriculum-v2-topologies'
 
 describe('semantic guidance admission', () => {
+  it('names the actual attached route-table scope in both languages for the clarified routing tasks', () => {
+    const scopes: Array<[CourseBundle, string, string, string]> = [
+      [exampleCourse, 'override.repair', 'a', 'work-a'],
+      [exampleCourse, 'prefix.repair', 'a', 'work-a'],
+      [exampleCourse, 'gateway.repair', 'hub', 'gateway'],
+      [exampleCourse, 'wan.repair', 'a', 'work-a'],
+      [exampleCourse, 'capstone.repair-branch', 'a', 'work-a'],
+      [exampleCourse, 'capstone.repair-return', 'b', 'work-b'],
+      [scenarioBundle, 'inspection-bypass.summary', 'a', 'a-work'],
+      [scenarioBundle, 'inspection-bypass.summary', 'b', 'b-work'],
+      [scenarioBundle, 'inspection-bypass.forward', 'a', 'a-work'],
+      [scenarioBundle, 'inspection-bypass.repair', 'b', 'b-work'],
+      [scenarioBundle, 'colocated-chain.repair', 'hub', 'hub-work'],
+      [scenarioBundle, 'branch-advertisement.repair', 'a', 'a-work'],
+      [scenarioBundle, 'tiered-incident.entry', 'leaf', 'leaf-work'],
+      [scenarioBundle, 'tiered-incident.repair', 'hub', 'hub-work'],
+      [scenarioBundle, 'ha-return-path.repair', 'remote', 'remote-work'],
+      [scenarioBundle, 'routing-handover.repair', 'orders', 'orders-app'],
+      [scenarioBundle, 'routing-handover.repair', 'supplier', 'supplier-api'],
+      [curriculumV2Bundle, 'v2-firewall.summary', 'app', 'app-work'],
+      [curriculumV2Bundle, 'v2-firewall.forward', 'app', 'app-work'],
+      [curriculumV2Bundle, 'v2-firewall.return', 'partner', 'partner-work'],
+      [curriculumV2Bundle, 'v2-bgp.propagate', 'app', 'app-work'],
+      [curriculumV2Bundle, 'v2-nva-ha.repair-return', 'remote', 'remote-work'],
+    ]
+    for (const [bundle, taskId, vnetId, subnetId] of scopes) {
+      const lesson = bundle.lessons.find((lesson) => lesson.tasks.some((task) => task.id === taskId))!
+      const task = lesson.tasks.find((task) => task.id === taskId)!
+      const document = bundle.scenarios.find((scenario) => scenario.id === lesson.scenarioId)!.document
+      if (document.mode === 'vwan') throw new Error('Subnet route table required')
+      const vnet = document.topology.vnets.find((vnet) => vnet.id === vnetId)!
+      const subnet = vnet.subnets.find((subnet) => subnet.id === subnetId)!
+      const table = document.topology.udrTables.find((table) => table.id === subnet.routeTableId)!
+      for (const language of ['en', 'ja'] as const) {
+        for (const resource of [vnet, subnet, table]) {
+          expect(task.instruction[language], `${taskId} (${language})`).toContain(resource.name)
+        }
+      }
+    }
+  })
+  it('names the owning hub and VNet connection rather than a subnet table for publication repairs', () => {
+    const scopes: Array<[CourseBundle, string, string]> = [
+      [scenarioBundle, 'wan-isolation.repair', 'b'],
+      [curriculumV2Bundle, 'v2-segmentation.publish-local', 'west-local'],
+      [curriculumV2Bundle, 'v2-handover.repair-forward', 'east-service'],
+      [curriculumV2Bundle, 'v2-handover.repair-reply', 'west-app'],
+    ]
+    for (const [bundle, taskId, vnetId] of scopes) {
+      const lesson = bundle.lessons.find((lesson) => lesson.tasks.some((task) => task.id === taskId))!
+      const task = lesson.tasks.find((task) => task.id === taskId)!
+      const document = bundle.scenarios.find((scenario) => scenario.id === lesson.scenarioId)!.document
+      if (document.mode === 'vwan') throw new Error('Mixed topology required')
+      const vnet = document.topology.vnets.find((vnet) => vnet.id === vnetId)!
+      const hub = document.topology.vwanHubs.find((hub) => hub.id === vnet.vwanHubAttachment!.hubId)!
+      for (const language of ['en', 'ja'] as const) {
+        expect(task.instruction[language], `${taskId} (${language})`).toContain(vnet.name)
+        expect(task.instruction[language], `${taskId} (${language})`).toContain(hub.name)
+      }
+    }
+  })
+  it.each(['summary', 'forward', 'return'])('prioritizes missing direct C02 peering before %s route-table navigation', (step) => {
+    const input = structuredClone(curriculumV2Bundle.scenarios.find((scenario) => scenario.id === 'v2-firewall')!.document)
+    if (input.mode === 'vwan') throw new Error('Mixed topology required')
+    const task = curriculumV2Bundle.lessons.find((lesson) => lesson.id === 'v2-firewall')!.tasks.find((task) => task.id === `v2-firewall.${step}`)!
+    const check = curriculumV2Bundle.checks.find((check) => check.id === task.checkId)!
+    const cues = task.guidanceIds.map((id) => curriculumV2Bundle.guidance.find((cue) => cue.id === id)!)
+    const before = structuredClone(input)
+    expect(selectPrimaryGuidance(input, check, cues)).toMatchObject({
+      action: 'peering.command', params: { vnetAId: 'app', vnetBId: 'hub' },
+    })
+    expect(input).toEqual(before)
+    const original = input.topology.vnetPeerings.find((peering) => peering.vnetBId === 'hub')!
+    input.topology.vnetPeerings.push({ ...structuredClone(original), id: 'learner-hub', vnetAId: 'hub', vnetBId: 'app' })
+    expect(selectPrimaryGuidance(input, check, cues)?.action).toBe('route-table.configure')
+    input.topology.vnetPeerings.at(-1)!.enabled = false
+    expect(selectPrimaryGuidance(input, check, cues)?.action).toBe('peering.command')
+    expect(resolveGuidance(input, resolvePeeringGuidance(input, selectPrimaryGuidance(input, check, cues)!))).toEqual({
+      anchors: [guidanceAnchor('peering-editor', 'learner-hub')],
+    })
+  })
   it('reveals only the original peering without changing directional gateway settings', () => {
     const input = { mode: 'full' as const, topology: hybridLessonTopology() }
     const before = structuredClone(input)

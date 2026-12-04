@@ -21,7 +21,7 @@ import { t, translate, useLanguage, documentTitles, localizeDiagnostic } from '.
 import { LearningTools } from '../learning/LearningTools'
 import { AZURE_NET_SAMPLE_OPTIONS, resolveSampleIdAlias } from '../sample-aliases'
 import type { SampleGalleryEntry } from '../sample-catalog'
-import { guidanceAnchor, resolveGuidance } from '../learning/guidance'
+import { guidanceAnchor } from '../learning/guidance'
 import type { SimulatorMode } from '../SimulatorModeSwitch'
 import { WorkspaceAccountStatus, WorkspaceMenu } from '../WorkspaceSession'
 import { SelectionEditActions, WorkspaceCommandBar } from '../WorkspaceCommandBar'
@@ -93,6 +93,8 @@ interface AzureNetAppProps {
 }
 
 const NetworkDetail = lazy(() => import('../NetworkDetail').then((module) => ({ default: module.NetworkDetail })))
+const PrivateDnsDialog = lazy(() => import('../PrivateDnsDialog'))
+const PrivateEndpointDialog = lazy(() => import('../PrivateEndpointDialog'))
 const CanvasSelectionActions = lazy(() => import('../CanvasSelectionActions').then(module => ({ default: module.CanvasSelectionActions })))
 const AzurePanel = lazy(() => import('./AzurePanel').then((module) => ({ default: module.AzurePanel })))
 const Explain = lazy(() => import('../learning/Explain').then((module) => ({ default: module.Explain })))
@@ -177,6 +179,23 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
   const [detailOwner, setDetailOwner] = useWorkspaceEditorState<string>('aznet.detail')
   const [detailLoadBalancer, setDetailLoadBalancer] = useState<string>()
   const [snatHubId, setSnatHubId] = useState<string>()
+  const [dnsOpen, setDnsOpen] = useState(false)
+  const [dnsReturnFocus, setDnsReturnFocus] = useState<Element | null>(null)
+  const [privateEndpointRequest, setPrivateEndpointRequest] = useState<{
+    vnetId?: string; subnetId?: string; privateEndpointId?: string; returnFocus: Element | null
+  }>()
+  const openPrivateEndpoint = (vnetId?: string, subnetId?: string, privateEndpointId?: string) => {
+    const panel = document.activeElement?.closest('aside')
+    const returnFocus = panel ? document.querySelector(`button[aria-controls="${CSS.escape(panel.id)}"]`)
+      : document.activeElement?.closest('[role="menu"]') ? contextReturnFocus : document.activeElement
+    setToolsDismissRequest((request) => request + 1)
+    setPrivateEndpointRequest({ vnetId, subnetId, privateEndpointId, returnFocus })
+  }
+  const openDns = () => {
+    const panel = document.activeElement?.closest('aside')
+    setDnsReturnFocus(panel ? document.querySelector(`button[aria-controls="${CSS.escape(panel.id)}"]`) : document.activeElement)
+    setDnsOpen(true)
+  }
   const [detailReturnFocus, setDetailReturnFocus] = useState<Element | null>(null)
   const [contextReturnFocus, setContextReturnFocus] = useState<Element | null>(null)
   const openDetail = (id: string) => {
@@ -1917,6 +1936,10 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
       if (target.kind === 'vnet') presented = previewVnetActions(ordinary.actions, () => setToolsOpenRequest((request) => request + 1))
       if (target.kind === 'subnet') presented = previewSubnetActions(ordinary.actions)
     }
+    if (ordinary && target.kind === 'subnet') presented.push({
+      label: t('+ Private Endpoint'),
+      onSelect: () => openPrivateEndpoint(target.vnetId, target.subnetId),
+    })
     const domain = failureDomains.find((f) =>
       (f.kind === 'site' && target.kind === 'site' || f.kind === 'er-location' && target.kind === 'er-location') && f.id === id ||
       f.kind === 'region' && ['vnet', 'subnet', 'gateway', 'route-server', 'appliance', 'vwan-hub'].includes(target.kind) &&
@@ -1974,6 +1997,14 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
       {pendingWanHub && <Suspense fallback={null}><WanFabricEditor topology={topology}
         onChoose={(wanId) => { addVwanHub(pendingWanHub.x, pendingWanHub.y, wanId); setPendingWanHub(null) }}
         onClose={() => setPendingWanHub(null)} /></Suspense>}
+      {dnsOpen && <Suspense fallback={null}><PrivateDnsDialog topology={topology} returnFocus={dnsReturnFocus} commit={(mutate) => commitTopology((next) => mutate(next))} onClose={() => setDnsOpen(false)} /></Suspense>}
+      {privateEndpointRequest && <Suspense fallback={null}><PrivateEndpointDialog topology={topology}
+        initialTarget={privateEndpointRequest.vnetId ? {
+          vnetId: privateEndpointRequest.vnetId, subnetId: privateEndpointRequest.subnetId,
+          privateEndpointId: privateEndpointRequest.privateEndpointId,
+        } : undefined}
+        returnFocus={privateEndpointRequest.returnFocus} commit={commitTopology}
+        onClose={() => setPrivateEndpointRequest(undefined)} /></Suspense>}
       {snatHubId && <Suspense fallback={null}><RouterSnatDialog topology={topology} owner={{ kind: 'hub', id: snatHubId }}
         name={topology.vwanHubs.find((hub) => hub.id === snatHubId)?.name ?? snatHubId}
         commit={(mutate) => commitTopology((next) => mutate(next))} onClose={() => setSnatHubId(undefined)} /></Suspense>}
@@ -2047,6 +2078,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
         <div className="aznet-topbar-controls">
           <WorkspaceCommandBar tools={<WorkspaceTools openRequest={toolsOpenRequest} dismissRequest={guidanceRevision + toolsDismissRequest}
             resourceActions={[
+            { label: 'DNS', testId: 'private-dns-open', run: openDns },
             ...(workspaceSession?.presentationPreview ? [{ label: t('ER Locations'), testId: 'aznet-open-er-locations-btn', run: openErLocations }] : []),
             ...(workspaceSession?.presentationPreview && canvasSelection && 'vnetId' in canvasSelection ? [{ label: t('VNet detail'), run: () => {
               if (canvasSelection && 'vnetId' in canvasSelection) openDetail(canvasSelection.vnetId)
@@ -2055,6 +2087,10 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
               setToolsDismissRequest((request) => request + 1); setUdrManager({})
             } }]} creationActions={[
             { label: t('+ VNet'), testId: 'aznet-add-vnet-btn', run: addDefaultVnet },
+            { label: t('+ Private Endpoint'), testId: 'aznet-add-private-endpoint-btn', run: () => openPrivateEndpoint(
+              canvasSelection && 'vnetId' in canvasSelection ? canvasSelection.vnetId : undefined,
+              canvasSelection?.kind === 'subnet' ? canvasSelection.subnetId : undefined,
+            ) },
             { label: t('+ Connected group'), testId: 'aznet-add-connected-group-btn',
               disabled: (topology.connectedGroups?.length ?? 0) >= MAX_CONNECTED_GROUPS, run: () => addConnectedGroup() },
             { label: t('+ Site'), testId: 'aznet-add-site-btn', run: () => addSiteNode() },
@@ -2084,7 +2120,8 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
               onClick={openErLocations}>🌍 ER Locations</button>
           </>}
           <LearningTools key={simulatorMode} document={{ mode: simulatorMode === 'hub-spoke' ? 'hub-spoke' : 'full', topology }}
-            onGuide={(cue) => {
+            onGuide={async (cue) => {
+              const { resolveGuidance } = await import('../learning/task-guidance')
               if (resolveGuidance({ mode: 'full', topology }, cue).reason) return
               setRouteTableConfiguration(false)
               setContextMenu(null)
@@ -2103,8 +2140,13 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
               } else if (cue.action === 'load-balancer.configure') {
                 openDetail(cue.params.vnetId)
                 setDetailLoadBalancer(cue.params.loadBalancerId)
-              } else if (cue.action === 'hub.configure') {
-                if (!setSelected({ kind: 'vwan-hub', hubId: cue.params.hubId })) return
+              } else if (cue.action === 'hub.configure' || cue.action === 'connection-routing.open') {
+                const params = cue.params
+                const hub = topology.vwanHubs.find((hub) => 'hubId' in params ? hub.id === params.hubId : hub.name === params.hubName)
+                if (!hub || !setSelected({ kind: 'vwan-hub', hubId: hub.id })) return
+                setActiveTab('editor')
+              } else if (cue.action === 'wan.configure') {
+                if (!setSelected({ kind: 'wan', wanId: cue.params.wanId })) return
                 setActiveTab('editor')
               } else if (cue.action === 'hub-routes.open') {
                 if (!inspectRoutes({ kind: 'vwan-hub', hubId: cue.params.hubId })) return
@@ -3910,25 +3952,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                                 className="aznet-btn"
                                 data-testid={`aznet-subnet-add-pe-${subnet.id}`}
                                 style={{ fontSize: 11, padding: '2px 7px' }}
-                                onClick={() => {
-                                  commitTopology((draft) => {
-                                    const targetV = draft.vnets.find((v) => v.id === vnet.id)
-                                    const targetS = targetV?.subnets.find(
-                                      (s) => s.id === subnet.id,
-                                    )
-                                    if (!targetS) return
-                                    targetS.privateEndpoints = targetS.privateEndpoints ?? []
-                                    const peIdx = targetS.privateEndpoints.length + 1
-                                    const baseIp = targetS.prefix.split('/')[0].split('.')
-                                    const peIp = `${baseIp[0] ?? '10'}.${baseIp[1] ?? '0'}.${baseIp[2] ?? '1'}.${50 + peIdx}`
-                                    targetS.privateEndpoints.push({
-                                      id: `${targetS.id}-pe-${peIdx}-${Date.now().toString(36).slice(-3)}`,
-                                      name: `pe-service-${peIdx}`,
-                                      ipAddress: peIp,
-                                      serviceName: `paas-${peIdx}.privatelink.azure.net`,
-                                    })
-                                  })
-                                }}
+                                onClick={() => openPrivateEndpoint(vnet.id, subnet.id)}
                               >
                                 {t('+ Private Endpoint')}
                               </button>
@@ -3949,6 +3973,11 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                                   }}
                                 >
                                   <span>🔒 PE:</span>
+                                  <button type="button" className="aznet-btn"
+                                    aria-label={t('Edit private endpoint {0}', pe.name)}
+                                    onClick={() => openPrivateEndpoint(vnet.id, subnet.id, pe.id)}>
+                                    {t('Edit private endpoint')}
+                                  </button>
                                   <input
                                     type="text"
                                     className="aznet-input"

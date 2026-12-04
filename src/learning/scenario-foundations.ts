@@ -15,14 +15,14 @@ export function addScenarioFoundations(bundle: CourseBundle) {
   privateLesson.contentVersion = 2
   opening.assessmentVersion = 2
   opening.title = l('Explore Application’s virtual network', 'Application の仮想ネットワークを調べる')
-  opening.instruction = l('A VNet groups subnets within an address space. Application uses 10.21.0.0/16, with Workload and Operations subnets. Open Effective routes for Application / Workload, find 10.21.0.0/16, and read its Source and Next hop.',
-    'VNet は、アドレス空間内のサブネットをまとめます。Application は 10.21.0.0/16 を使い、Workload と Operations サブネットを含みます。Application / Workload の「有効なルート」を開き、10.21.0.0/16 の Source（生成元）と Next hop（ネクストホップ）を確認してください。')
+  opening.instruction = l('A VNet groups subnets within an address space. Application uses 10.21.0.0/16, with Workload and Operations subnets. Open Effective routes for subnet Workload in VNet Application, find 10.21.0.0/16, and read its Source and Next hop.',
+    'VNet は、アドレス空間内のサブネットをまとめます。Application は 10.21.0.0/16 を使い、Workload と Operations サブネットを含みます。VNet Application の Workload サブネットで「有効なルート」を開き、10.21.0.0/16 の Source（生成元）と Next hop（ネクストホップ）を確認してください。')
   opening.guidanceIds = ['private-link.local-guide']
   bundle.guidance.push({ id: 'private-link.local-guide', action: 'routes.open', params: localScope,
-    instruction: l('Open Application / Workload’s local 10.21.0.0/16 route.', 'Application / Workload のローカルな 10.21.0.0/16 ルートを開く。') })
+    instruction: l('Open the local 10.21.0.0/16 route for the Workload subnet in VNet Application.', 'VNet Application の Workload サブネットのローカルな 10.21.0.0/16 ルートを開く。') })
   const scope = { vnetId: 'a', subnetId: 'a-work', prefix: '10.0.0.0/8' }
   bundle.guidance.push({ id: 'private-link.default-guide', action: 'routes.open', params: scope,
-    instruction: l('Open Application / Workload effective routes at the private 10.0.0.0/8 range.', 'Application / Workload の有効なルートで、プライベート範囲 10.0.0.0/8 を開く。') })
+    instruction: l('Open effective routes for the Workload subnet in VNet Application at the private 10.0.0.0/8 range.', 'VNet Application の Workload サブネットの有効なルートで、プライベート範囲 10.0.0.0/8 を開く。') })
   bundle.checks.push(
     { id: 'private-link.address-check', kind: 'quiz.answered', params: {
       question: l('Partner owns 10.22.0.0/16. Which service address belongs to that VNet?', 'Partner は 10.22.0.0/16 を所有します。この VNet に含まれるサービス アドレスはどれですか。'),
@@ -103,8 +103,8 @@ export function addScenarioFoundations(bundle: CourseBundle) {
   bundle.checks.push(forwardCheck)
   hubLesson.tasks.splice(hubLesson.tasks.findIndex((entry) => entry.id === 'inspection-bypass.repair'), 0,
     task('inspection-bypass.forward', 15, l('Steer the request through inspection', '要求を検査経由にする'),
-      l('In Application / Workload’s policy, add an enabled 10.22.0.0/16 UDR with next hop VirtualAppliance, IP 10.20.1.4. This first change steers the request; leave Partner’s policy for the following step.',
-        'Application / Workload のポリシーに、有効な 10.22.0.0/16 UDR を追加します。ネクストホップは VirtualAppliance、IP は 10.20.1.4 です。まず要求を転送し、Partner のポリシーは次のステップで扱います。'),
+      l('In VNet Application, edit the application-policy route table attached to subnet Workload. Add an enabled 10.22.0.0/16 UDR with next hop VirtualAppliance, IP 10.20.1.4. This steers the request; leave Partner’s route table for the following step.',
+        'VNet Application の Workload サブネットに関連付いた application-policy ルート テーブルを編集します。有効な 10.22.0.0/16 UDR を追加し、次ホップを VirtualAppliance、IP を 10.20.1.4 に設定します。これで要求を転送し、Partner のルート テーブルは次のステップで扱います。'),
       forwardCheck.id, ['inspection-bypass.table-a-work']))
 
   const incident = bundle.lessons.find((lesson) => lesson.id === 'tiered-incident')!
@@ -116,8 +116,8 @@ export function addScenarioFoundations(bundle: CourseBundle) {
   } })
   incident.tasks.splice(incident.tasks.findIndex((entry) => entry.id === 'tiered-incident.repair'), 0,
     task('tiered-incident.entry', 15, l('Connect the new tier’s first stage', '新しい階層の最初の段階を接続する'),
-      l('In Indirect workload / Workload, enable the existing Partner service UDR: 10.22.0.0/16 through Tier router 10.21.3.4. This prepares the new tier’s departure; next diagnose the remaining conversation without breaking the existing one.',
-        'Indirect workload / Workload で、Tier router 10.21.3.4 を通る既存の Partner service UDR (10.22.0.0/16) を有効にします。新しい階層の送信を準備し、次に既存の通信を壊さず、残る問題を診断します。'),
+      l('In VNet Indirect workload, edit the indirect-egress route table attached to subnet Workload. Select the simulator-only On checkbox for the prepared partner-service UDR: 10.22.0.0/16, VirtualAppliance next hop Tier router 10.21.3.4. Do not add a duplicate. Next diagnose the remaining conversation without breaking the existing one.',
+        'VNet Indirect workload の Workload サブネットに関連付いた indirect-egress ルート テーブルを編集します。準備済み partner-service UDR (10.22.0.0/16、VirtualAppliance 次ホップ Tier router 10.21.3.4) のシミュレーター専用 On チェックを付けます。重複する行は追加しません。次に既存の通信を壊さず残る問題を診断します。'),
       'tiered-incident.entry-check', ['tiered-incident.table-leaf-work']))
   for (const lesson of [privateLesson, hubLesson, incident]) lesson.taskOrder = lesson.tasks.map((entry) => entry.id)
 }

@@ -24,7 +24,7 @@ versions and capability lists into feature narratives:
 | Contract | Authoritative source and interpretation |
 | --- | --- |
 | Native documents, request versions, engine and execution budgets | [`src/platform/contract.ts`](src/platform/contract.ts), with admission in [`service.ts`](src/platform/service.ts). Native topology versions, platform contract versions and engine revisions are separate. Discover the installed build through MCP `get_capabilities` / `get_schema`, rather than copying an engine revision from a feature's introduction. |
-| Provider support | [`src/workspace-capabilities.ts`](src/workspace-capabilities.ts) and the platform capability response. [`applicationCapabilities`](src/application-inventory.ts) advertises identity-only application/DNS inventory with no implemented service providers; retaining a service name is not simulation support. |
+| Provider support | [`src/workspace-capabilities.ts`](src/workspace-capabilities.ts), [`applicationCapabilities`](src/application-capabilities.ts) and the platform capability response. Native v2 has bounded Application Gateway TCP and Firewall explicit/intercepted proxy providers; retained service identities do not imply generic HTTP/DNS support. The [capability/documentation map](docs/capability-documentation-map.md) links current workflows, export boundaries and focused evidence. |
 | Uncertainty and evidence authority | [Scoped routing evidence](#scoped-routing-evidence-386), [`routing-evidence.ts`](src/routing-evidence.ts) and platform request/result validation. Captured observations remain distinct from modeled results. Unknown, incomplete or stale evidence cannot earn a pass; warning severity and acknowledgement cannot authorize grading. |
 | Document ownership, recovery and artifact saving | [Document lifecycle](docs/document-lifecycle.md), including the implemented tabs/Save integration for #364/#374. Recovery storage, an acknowledged file/cloud save and routing/evidence revisions have different authority. |
 | Hosts and optional online services | [Clients and data flow](#clients-and-data-flow), [cloud accounts](docs/cloud-accounts.md) and [privacy](PRIVACY.md). Local execution does not imply an AI client keeps tool inputs/results offline. |
@@ -33,6 +33,29 @@ versions and capability lists into feature narratives:
 The [2026-11-21 assessment](docs/software-architecture-analysis-2026-11-21.md)
 is a dated analysis pinned to its recorded commit. Its metrics and backlog
 statements are historical, not assertions about current source.
+
+### Incremental engine evolution
+
+[Architecture evolution](https://github.com/erjosito/vwan-visual-topology/issues/544)
+prioritizes compatibility, feasibility and unchanged default usability. The
+first extraction isolates native Azure BGP and hub winner selection in
+`src/azure-net/route-selection.ts`; advertisement production, settlement,
+effective tables and tracing remain in the existing engine. The module reuses
+the shared VWAN hub selector without merging the native provider models.
+Existing `engine.ts` entry points and its `AzBgpRibEntry` type export remain
+compatible. Selection ordering, explanations, provenance and limitations retain
+their existing meaning; this extraction adds no network capability, document
+migration, public contract change or UI control.
+
+The [bounded private DNS evaluator](docs/private-dns.md) is a separate internal
+versioned contract for explicit private-zone/link facts and fresh A/CNAME
+lookups against original native network identities. Native editors provide a
+lazy, resource-selected lookup/configuration dialog with optional strict
+`application.privateDns` storage, normal save/Undo, Blob service identities,
+bounded VM autoregistration and catalog-only on-premises names. It is not a
+public lookup operation or advertised application provider; the existing
+Traffic Manager DNS placeholder is unchanged. Earlier clients reject the new
+application field instead of silently losing DNS configuration.
 
 Native H&S and Full Hybrid also accept [applied connected VNet groups](docs/azure-files.md#applied-connected-vnet-groups).
 MCP `get_schema` exposes their original-ID membership shape and explicit limits.
@@ -123,8 +146,13 @@ preferences and inactive native payloads are not reset by workspace selection.
 ## Application/DNS contracts foundation (#156)
 
 Platform contract **2** adds the separate `application` operation and result
-section. Capabilities report `supportedContractVersions: [1, 2]`, application
-inventory/request version 1 and **`application.providers: []`**. Contract 1
+section. The #156 foundation originally supplied identity-only inventory;
+subsequent native v2 providers implement private Application Gateway TCP and
+Standard/Premium Firewall explicit/intercepted application proxy evaluation.
+Capabilities report `supportedContractVersions: [1, 2]` and application
+inventory/request version 1. Discover the installed provider list through
+`get_capabilities`; [`application-capabilities.ts`](src/application-capabilities.ts)
+is the source contract. Contract 1
 remains supported for existing native/packet operations but explicitly rejects
 application declarations/requests. Unknown future versions and unknown fields
 inside the application contracts fail admission rather than disappearing.
@@ -147,8 +175,8 @@ Native v1/v2 documents may optionally retain `topology.application`:
 }
 ```
 
-This is **identity-only inventory**, not service configuration or support.
-`services.kind` admits `application-gateway`/`front-door`; DNS profile identities
+This example is **identity-only inventory**, not a configured service.
+`services.kind` admits `application-gateway`/`front-door`/`azure-firewall`; DNS profile identities
 use `traffic-manager`. Optional service `owner` is an existing
 `{kind: "vnet" | "spoke", id}`. References are discriminated original service,
 DNS-profile, public-IP, owned subnet, workload/NIC/IP-configuration tuple, or
@@ -157,9 +185,21 @@ owned Load Balancer frontend/pool references (see `src/application.ts` and
 edits cannot delete a referenced endpoint while leaving a broken save.
 There are at most 32 services, 32 profiles, 64 references and 32 bounded
 unsupported-feature names per entry. Application entities count against the
-existing aggregate platform node bound. Listener/rule/member/endpoint bounds
-are reserved for provider children; those configuration fields are currently
-rejected, not silently accepted as functioning services.
+existing aggregate platform node bound. Native v2 service declarations can carry
+strictly admitted `tcpProxy` or `firewallProxy` configuration. Arbitrary
+listener/rule/member/endpoint fields are not thereby enabled.
+
+| Implemented provider slice | Required declarations and limits |
+| --- | --- |
+| Private Application Gateway TCP | Original Standard_v2/WAF_v2 gateway subnet, one private frontend/declared instance and an original workload backend. TCP passthrough uses separate client/proxy and proxy/backend connections and independent replies. No HTTP/WAF inspection, TLS termination, public frontend, autoscale or Private Link/extra-router composition. |
+| Firewall explicit/application proxy | Original native v2 Standard/Premium Firewall, policy and declared DNS-bound private workload. Explicit HTTP/HTTPS CONNECT or intercepted HTTP/non-inspected HTTPS. Network rules precede application rules; HTTP Host can retarget through a declared binding while HTTPS SNI retains the original destination. No live DNS, TLS inspection, inherited policies, IDPS, public upstream or Private Link/extra-router composition. |
+
+[`application.ts`](src/application.ts) and
+[`application-inventory.ts`](src/application-inventory.ts) define admitted
+configuration/request shapes; [`application.test.ts`](src/application.test.ts)
+qualifies the bounded providers. Generic HTTP delivery, Front Door and Traffic
+Manager/DNS execution remain unavailable. Service-name retention alone cannot
+produce a configured result.
 
 An application request uses `contractVersion: 2`, `operation: "application"`,
 the original native `document`, and one `application` field:
@@ -172,29 +212,41 @@ the original native `document`, and one `application` field:
   queries/fragments, backslashes, dot segments and ambiguous encoded
   separators/control characters. Percent escapes are uppercased, not decoded
   into a guessed provider-specific matching algorithm.
+- TCP: `{version: 1, kind: "tcp", serviceId, client, sourcePort, port}` for the
+  private Application Gateway provider. Both ports are explicit integers 1–65535.
+- Firewall proxy: `{version: 1, kind: "firewall-proxy", serviceId, client,
+  sourcePort, scheme, host, port, mode}`. Explicit mode adds `proxyPort` and
+  forbids `destinationAddress`; transparent mode instead requires the original
+  `destinationAddress` and forbids `proxyPort`. Declared bindings are not live
+  DNS resolution.
 - DNS: `{version: 1, kind: "dns", profileId, resolver, name, evaluatedAt,
   cache: "fresh"}`. Resolver uses the same original client identity shape;
   time is caller-supplied canonical UTC, e.g. `2026-11-16T00:00:00.000Z`.
   No wall clock, cached answer or failover timing is inferred.
 
-The ordered evidence separates DNS selection, listener matching, request
-routing, two original IPv4 TCP network legs, and conditional response
-assumptions. Absent provider facts remain explicit `null`/empty candidates,
+The ordered evidence separates the applicable DNS selection, listener matching,
+request routing or Firewall policy decisions, original IPv4 TCP network legs,
+and conditional response assumptions. Implemented proxies expose independent
+forward/reply evidence for both connections. Absent provider facts remain explicit `null`/empty candidates,
 never fabricated addresses or packet evidence. Configuration and availability
 are separate; availability is always `not-assessed`. Unsupported providers and
 unknown prerequisites cannot produce a configured result or training grade.
 Independent definite failures may still aggregate as violations. Existing
 packet requests and native routing engines are unchanged.
 
-The EN/JA VNet detail panel inspects imported identities and highlights original
-subnet/workload cards for the selected request. These are references, not extra
+The EN/JA VNet detail panel inspects identities, exposes bounded TCP/Firewall
+proxy editors and highlights original subnet/workload cards for the selected
+request. Full request/configuration shapes remain discoverable through MCP;
+an implemented contract does not promise a UI editor for every field.
+These are references, not extra
 routers, global edges, or evidence that a proxy forwards an unchanged tuple.
 Inspection uses the same bounded/cancellable browser worker and headless
 executor; native export/reload/undo retains the optional inventory. Request
 drafts/results are ephemeral. No DNS, probes, TLS checks, arbitrary origin
-fetches, cloud calls or telemetry are introduced. Application Gateway,
-Traffic Manager and Front Door providers remain #157–159; no exercises, capture
-or deployment support are enabled by this foundation.
+fetches, cloud calls or telemetry are introduced. The broader HTTP Application
+Gateway, Traffic Manager and Front Door designs remain separate from these
+bounded providers; no exercises, Azure capture or deployment support are implied
+by their application contracts. See the [design status](docs/l7-dns-design.md#current-implementation-status).
 
 ## On-demand explanations and local practice
 
@@ -796,7 +848,14 @@ is released after worker termination. Timed-out/cancelled/output-limited jobs
 mark unchecked goals `not assessed`, never partially passed.
 
 Node/MCP handles are process-local, limited to eight and expire after ten
-minutes. Evidence handles are not resumable computation or a semantic cache.
+minutes. Completed and cancelled jobs still occupy retained slots. Use
+`release_job` after retrieving evidence and starting any required renders;
+it cancels unfinished work, waits for worker termination and removes the handle
+and evidence. Unknown, already released and expired handles are errors.
+Existing independent render jobs and artifacts remain usable. Active-worker
+capacity and retained-result capacity have separate error guidance; cancellation
+alone does not free a retained slot.
+Evidence handles are not resumable computation or a semantic cache.
 The document revision is an informational non-cryptographic fingerprint,
 not a provenance/security hash. Existing UI diagnostic continuation remains
 available through its existing UI, not this initial service contract.
@@ -896,21 +955,79 @@ For a first simulation, ask the connected client to:
 1. Read `get_capabilities` and `get_schema` for the intended topology mode, using
    the schema's native example rather than inventing fields.
 2. Run `start_simulation` with `operation: "validate"`, then read `get_job`.
-   Correct admission errors before interpreting routing results.
+   Correct admission errors before interpreting routing results. Retrieve any
+   needed evidence, then `release_job` to free the validation job's slot.
 3. Run `operation: "evaluate"` with explicit supported flow or exact-route
    assertions. Read the job and bounded evidence, distinguishing pass, fail
    and unassessed requirements. Results model steady-state configuration, not
    live Azure delivery or convergence.
+4. Retrieve needed evidence and start any required renders before calling
+   `release_job`. Cancel unwanted computation with `cancel_job` if its
+   not-assessed result must remain available; release it when no longer needed.
 
 The tools do not deploy Azure resources or edit an open canvas. Although the
 server runs locally, tool inputs and results may reach your selected AI provider;
 local MCP does not make hosted Copilot offline. Follow your data policy.
 
 The simulation tools are `get_capabilities`, `get_schema`, `start_simulation`,
-`get_job`, `get_evidence`, `cancel_job`. They provide native examples,
+`get_job`, `get_evidence`, `query_evidence`, `cancel_job`, `release_job`. They provide native examples,
 bounded JSON evidence chunks (up to 16,000 characters), explicit job status
 and requirement assessments. Concatenate all requested chunks before parsing
-JSON. Transport buffering is bounded independently of job admission.
+JSON. `get_job.sections` lists sections present in that result. Its `limitations`
+summary contains at most 20 entries; retrieve the `limitations` evidence section
+for the complete list, and `routingLimitations` for available typed routing
+coverage records. `get_evidence.available` distinguishes absent optional sections
+(`false`, JSON `null`) from present empty arrays (`true`, JSON `[]`).
+Existing section names, offsets and chunk limits are unchanged. Transport
+buffering is bounded independently of job admission.
+
+### Targeted retained evidence
+
+Use `query_evidence` on a finished job to retrieve one existing assessment or
+an original owned route table without downloading the entire result section.
+It does not recompute routing, create an assessment or mutate retained evidence.
+Select exactly one of:
+
+```json
+[
+  {"kind":"assessment","assessmentId":"original-requirement-id"},
+  {"kind":"routes","table":{"kind":"subnet","vnetId":"original-vnet-id","subnetId":"original-subnet-id"},"prefix":"10.50.0.0/16"},
+  {"kind":"routes","table":{"kind":"hub","hubId":"original-hub-id","tableId":"defaultRouteTable"}}
+]
+```
+
+Pass the selector as `query` alongside the job `handle`. Standalone VWAN uses
+hub tables only; Hub-and-Spoke/Full Hybrid support owned subnet and hub tables.
+Hub table IDs are explicit, including custom tables; there is no fallback to
+Default or another owner's table. Optional `prefix` is an exact canonical IPv4
+CIDR match, not a destination lookup, containment test or longest-prefix match.
+Omit it to retrieve the whole selected table.
+
+The response echoes the selector, source revision/engine and result status.
+`jsonText` contains only the selected evidence and its coverage/limitations,
+plus job errors. Concatenate chunks using `offset` / `nextOffset` before parsing.
+Limits are 1-16,000 characters, default 8,000, so even one large assessment can
+be retrieved without truncation. **`complete` means retrieval completion;
+`scopeComplete` describes modeled coverage, not live delivery or a new grade.**
+An assessed violation is still a complete assessment.
+
+`available:false` means the requested assessment or simulation evidence is
+missing, with an explicit reason; it never certifies absence of a route.
+A valid owned table with no matching prefix is `available:true` with empty
+route collections, and can still have `scopeComplete:false`.
+Subnet queries preserve native table metadata, inactive routes and separate
+suppressed BGP/peering collections. Hub queries preserve native decisions and
+all their selected/alternative candidates, or mixed-provider BGP entries and
+their original `preferred` flags. No candidates are re-ranked.
+
+Azure route queries reuse the existing exact-table coverage rules and scoped
+limitations. Assessments retain their original outcome, reasons and coverage;
+when no scoped coverage exists, limitations are conservatively document-wide
+and labeled as such. VWAN table coverage and convergence remain explicit.
+Malformed/combined selectors, mismatched owners, unknown tables, invalid prefixes
+and out-of-range offsets are errors. Released/expired/unknown job handles are
+errors as before. BGP peer inspection and arbitrary JSON paths are not supported;
+`get_evidence` remains unchanged for full-section exports.
 
 ### Animated flow artifacts
 
@@ -929,6 +1046,8 @@ MCP workflow:
 1. Evaluate an explicit `flow` requirement and retain its job handle and ID.
 2. Call `start_render` with `handle`, `assessmentId`, and optional
    `options: {format: "gif", durationMs: 2000, width: 1200}`.
+   Once all required renders have started and simulation evidence is retrieved,
+   `release_job` may remove the simulation without affecting those renders.
 3. Read `get_render_job` until finished; it reports the source engine/revision,
    assessment outcome, per-leg logical nodes, artifact length and SHA-256.
 4. Fetch `get_artifact` byte chunks (maximum 12,000 bytes). **Decode each base64

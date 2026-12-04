@@ -211,8 +211,8 @@ const taskTeaching: Record<string, { paragraphs: Localized[]; references: Return
     l('The hub allows gateway transit; Application uses that remote gateway. These preconfigured peering settings share the gateway. A separate route-table setting controls whether its BGP-learned routes reach Workload. After the repair, GatewaySubnet still needs its own route back to Application.',
       'ハブはゲートウェイ転送を許可し、Application はそのリモート ゲートウェイを使用します。これらのピアリング設定は構成済みです。別のルート テーブル設定が、BGP 学習ルートを Workload に伝達するか制御します。修復後も、GatewaySubnet には独立した Application への復路が必要です。')],
     references: [gatewayTransit, customRoutes] },
-  'branch-advertisement.inspect': { paragraphs: [l('The absent exact branch prefix is evidence about Application / Workload, not proof that the gateway learned nothing. Compare the workload table’s BGP propagation setting with the already configured VPN and gateway sharing. Local VnetLocal and peering routes have different sources from gateway-learned routes.',
-    '完全一致の拠点プレフィックスがないことは Application / Workload の根拠であり、ゲートウェイが何も学習していない証明ではありません。ワークロードの BGP 伝達設定を、構成済みの VPN とゲートウェイ共有と比較します。ローカルやピアリングのルートと、ゲートウェイ学習ルートでは生成元が異なります。')],
+  'branch-advertisement.inspect': { paragraphs: [l('The absent exact branch prefix is evidence about the Workload subnet in VNet Application, not proof that the gateway learned nothing. Compare the workload table’s BGP propagation setting with the already configured VPN and gateway sharing. Local VnetLocal and peering routes have different sources from gateway-learned routes.',
+    '完全一致の拠点プレフィックスがないことは VNet Application の Workload サブネットの根拠であり、ゲートウェイが何も学習していない証明ではありません。ワークロードの BGP 伝達設定を、構成済みの VPN とゲートウェイ共有と比較します。ローカルやピアリングのルートと、ゲートウェイ学習ルートでは生成元が異なります。')],
     references: [customRoutes, gatewayTransit] },
   'branch-advertisement.repair': { paragraphs: [l('The original workload and branch now have a usable modeled conversation in both directions while Operations and isolation hold. A learned branch route can supply the workload’s outbound decision, but it does not prove the independent gateway return lookup. Read that separate scope next.',
     '元のワークロードと拠点は、Operations と分離を維持したまま、モデル上で双方向に通信できます。学習した拠点ルートはワークロードの往路を提供できますが、独立したゲートウェイの復路検索を証明しません。次に、その別の範囲を読みます。')],
@@ -309,8 +309,8 @@ const taskTeaching: Record<string, { paragraphs: Localized[]; references: Return
 
 const taskHints: Record<string, Localized[]> = {
   'private-link.inspect': [
-    l('You are reading routes leaving Application / Workload, not configuring a connection. A missing exact Partner row is useful evidence.',
-      '接続の設定ではなく、Application / Workload から出るルートを読みます。Partner の完全一致の行がないことも、大切な根拠です。'),
+    l('You are reading routes leaving the Workload subnet in VNet Application, not configuring a connection. A missing exact Partner row is useful evidence.',
+      '接続の設定ではなく、VNet Application の Workload サブネットから出るルートを読みます。Partner の完全一致の行がないことも、大切な根拠です。'),
     l('Use Show me where to open Effective routes. Look for destination prefix 10.22.0.0/16; the next-hop address is a different field.',
       '「場所を表示」で有効なルートを開きます。宛先プレフィックス 10.22.0.0/16 を探します。ネクストホップのアドレスとは別の項目です。'),
   ],
@@ -329,8 +329,8 @@ const taskHints: Record<string, Localized[]> = {
   'colocated-chain.repair': [
     l('Reaching the first appliance does not establish the next stage. Follow the firewall subnet’s lookup toward Partner, then the transport subnet’s lookup for the reply.',
       '最初の装置への到達だけでは、次の段階は確認できません。ファイアウォールのサブネットから Partner への検索と、転送装置のサブネットでの復路検索を追います。'),
-    l('Check the enabled state of the Partner onward route in Inspection hub / Workload. The transport return policy has a different next stage; do not copy the same rule to both.',
-      'Inspection hub / Workload で、Partner への後続ルートが有効か確認します。転送装置の復路では次の段階が異なるため、同じ規則を両方にコピーしないでください。'),
+    l('Check the enabled state of the Partner onward route for the Workload subnet in VNet Inspection hub. The transport return policy has a different next stage; do not copy the same rule to both.',
+      'VNet Inspection hub の Workload サブネットで、Partner への後続ルートが有効か確認します。転送装置の復路では次の段階が異なるため、同じ規則を両方にコピーしないでください。'),
   ],
   'dedicated-chain.repair': [
     l('A usable route to an appliance does not make the appliance forward transit traffic. Compare the transport boundary with the previous one-hub design.',
@@ -341,8 +341,8 @@ const taskHints: Record<string, Localized[]> = {
   'branch-advertisement.repair': [
     l('Gateway learning and publication into a workload subnet are separate. A healthy VPN does not prove that the workload accepts its BGP routes.',
       'ゲートウェイの学習と、ワークロードへの伝達は別です。VPN が正常でも、ワークロードが BGP ルートを受け取るとは限りません。'),
-    l('Inspect BGP route propagation on Application / Workload’s associated route table. Then check the branch prefix and the independent return scope.',
-      'Application / Workload に関連付いたルート テーブルで BGP ルート伝達を確認し、拠点のプレフィックスと独立した復路を調べます。'),
+    l('Inspect BGP route propagation on the route table associated with the Workload subnet in VNet Application. Then check the branch prefix and the independent return scope.',
+      'VNet Application の Workload サブネットに関連付いたルート テーブルで BGP ルート伝達を確認し、拠点のプレフィックスと独立した復路を調べます。'),
   ],
   'wan-isolation.repair': [
     l('Association chooses a connection’s lookup table; propagation publishes its prefix. Restoring a shared service does not require publishing the restricted tenant.',

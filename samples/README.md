@@ -10,6 +10,9 @@ The gallery opens with reference topologies; validation scenarios (including
 the two all-features diagnostic stress cases) are a separate collection.
 Loading a sample is open-ended exploration, not an assessed practice session.
 
+Follow the [classic and mixed-network walkthroughs](../docs/README.md#worked-experiments)
+for exact endpoint pairs, isolated edits, independent return paths and controls.
+
 | File | Scenario | Live Simulator Link |
 | :--- | :--- | :--- |
 | [`hub-routing-preferences.json`](./hub-routing-preferences.json) | **Example 1:** `ExpressRoute` vs `ASPath` hub routing preference with dual ExpressRoute + BGP VPN connections | [Open in Simulator](https://aznet-simulator.com/?sample=hub-routing-preferences) |
@@ -79,15 +82,19 @@ A multi-region enterprise Azure VNet topology covering a broad set of AzNetSim's
 
 ### Empirical Live-Azure Validation Scenarios (`uc1`–`uc9`)
 
-Each `uc*.json` topology in [`samples/azure-net/`](./azure-net/) corresponds to a live Azure deployment or edge-case routing verification in [`verification/azure-net-2026-11-03/`](../verification/azure-net-2026-11-03/):
+The `uc*.json` scenarios originated from live Azure deployments or edge-case
+routing verification in [`verification/azure-net-2026-11-03/`](../verification/azure-net-2026-11-03/).
+UC1 and UC2 have since been corrected to inspect the actual branch prefix
+`10.250.0.0/16`. Their updated gallery configurations are native-engine tested,
+not newly deployed to Azure. The historic captures remain unchanged.
 
 | File | Routing Mechanism Validated Against Live Azure | Live Simulator Link |
 | :--- | :--- | :--- |
-| [`azure-net/uc1-hub-spoke-nva-ars-baseline.json`](./azure-net/uc1-hub-spoke-nva-ars-baseline.json) | **UC1:** Baseline Hub-and-Spoke with ARS (`ASN 65515`), BGP NVA (`ASN 65001`), VNet Peering (`AllowGatewayTransit` / `UseRemoteGateways`), and symmetric UDR inspection | [Open UC1](https://aznet-simulator.com/?sample=uc1-hub-spoke-nva-ars-baseline) |
+| [`azure-net/uc1-hub-spoke-nva-ars-baseline.json`](./azure-net/uc1-hub-spoke-nva-ars-baseline.json) | **UC1:** ARS (`ASN 65515`) and BGP NVA (`ASN 65010`); both spokes inspect traffic to branch `10.250.0.0/16` in both directions | [Open UC1](https://aznet-simulator.com/?sample=uc1-hub-spoke-nva-ars-baseline) |
 | [`azure-net/uc2-gateway-subnet-missing-udr-asymmetry.json`](./azure-net/uc2-gateway-subnet-missing-udr-asymmetry.json) | **UC2:** Asymmetric firewall bypass when `GatewaySubnet` is missing a return UDR to the spoke prefix | [Open UC2](https://aznet-simulator.com/?sample=uc2-gateway-subnet-missing-udr-asymmetry) |
 | [`azure-net/uc3-bgp-propagation-and-peering-gates.json`](./azure-net/uc3-bgp-propagation-and-peering-gates.json) | **UC3:** Interaction of `disableBgpRoutePropagation`, `allowGatewayTransit`, `useRemoteGateways`, and `allowForwardedTraffic` across 3 spokes | [Open UC3](https://aznet-simulator.com/?sample=uc3-bgp-propagation-and-peering-gates) |
 | [`azure-net/uc4-private-endpoint-udr-override.json`](./azure-net/uc4-private-endpoint-udr-override.json) | **UC4:** Private Endpoint `/32 InterfaceEndpoint` system route overriding a `/16` UDR until `privateEndpointNetworkPolicies: RouteTableEnabled` is set | [Open UC4](https://aznet-simulator.com/?sample=uc4-private-endpoint-udr-override) |
-| [`azure-net/uc5-ars-branch-to-branch-and-bgp-selection.json`](./azure-net/uc5-ars-branch-to-branch-and-bgp-selection.json) | **UC5:** Dual BGP NVAs (`ASN 65001` vs `ASN 65002` with AS-path prepend) peering with ARS and propagating best path + ECMP routes | [Open UC5](https://aznet-simulator.com/?sample=uc5-ars-branch-to-branch-and-bgp-selection) |
+| [`azure-net/uc5-ars-branch-to-branch-and-bgp-selection.json`](./azure-net/uc5-ars-branch-to-branch-and-bgp-selection.json) | **UC5:** Enable ARS branch-to-branch route exchange to propagate the NVA-advertised `192.168.100.0/24` prefix to the VPN gateway; no competing transports | [Open UC5](https://aznet-simulator.com/?sample=uc5-ars-branch-to-branch-and-bgp-selection) |
 | [`azure-net/uc6-ars-default-route-self-blackhole.json`](./azure-net/uc6-ars-default-route-self-blackhole.json) | **UC6:** ARS `0.0.0.0/0` self-blackhole loop when a BGP NVA advertises `0.0.0.0/0` to ARS without a `0.0.0.0/0 -> Internet` UDR on `snet-nva` | [Open UC6](https://aznet-simulator.com/?sample=uc6-ars-default-route-self-blackhole) |
 | [`azure-net/uc7-bgp-lpm-bypasses-summary-udr.json`](./azure-net/uc7-bgp-lpm-bypasses-summary-udr.json) | **UC7:** More-specific `/16` ARS/BGP route (`10.250.0.0/16`) winning by LPM over a summary `10.0.0.0/8` firewall UDR when BGP propagation is enabled | [Open UC7](https://aznet-simulator.com/?sample=uc7-bgp-lpm-bypasses-summary-udr) |
 | [`azure-net/uc8-udr-next-hop-types-and-vng-transit-trap.json`](./azure-net/uc8-udr-next-hop-types-and-vng-transit-trap.json) | **UC8:** `NextHopType=None` blackhole carve-out, `NextHopType=Internet` forced breakout, and invalid `NextHopType=VirtualNetworkGateway` for spoke-to-spoke transit | [Open UC8](https://aznet-simulator.com/?sample=uc8-udr-next-hop-types-and-vng-transit-trap) |

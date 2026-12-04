@@ -5,6 +5,8 @@ import { exampleCourse } from './course-examples'
 import { scenarioBundle } from './scenario-course'
 import type { CourseBundle, CourseCheck } from './course-contract'
 import type { AzSimulationResult } from '../azure-net/engine'
+import { applyAzWanAction } from '../azure-net/wan-fabric'
+import { applyAzRoutingIntentEdit } from '../azure-net/routing-intent'
 import { requirementDescription } from './runner-content'
 import { createCourseRunner, orderedTasks, type LearningWorkspace, type RunnerOptions, type TaskCompletion } from './runner'
 import { createProgressLedger, guidedProgressKey } from './progress-ledger'
@@ -78,6 +80,197 @@ function checkHarness(check: CourseCheck, document: PlatformDocument, count = 1)
 }
 
 describe('evidence-gated course runner', () => {
+  it('requires both regional connections on the uniquely named same-WAN hub, without assuming generated hub identity', async () => {
+    const taskId = 'v2-wan.connect-regional-spokes'
+    const h = harness({ completions: beforeTask(curriculumV2Bundle, taskId) }, curriculumV2Bundle)
+    h.load(h.bundle.scenarios.findIndex((scenario) => scenario.id === 'v2-wan'))
+    h.edit((document) => {
+      if (document.mode === 'vwan') throw new Error('Mixed topology required')
+      const topology = document.topology
+      const commit = (mutate: (draft: typeof topology) => void) => { mutate(topology); return true }
+      applyAzWanAction({ kind: 'add-hub', wanId: 'retail-wan' }, topology, commit, () => {}, () => {})
+      const hub = topology.vwanHubs.at(-1)!
+      Object.assign(hub, { id: 'learner-selected-regional-identity', name: 'Western regional hub', region: 'westeurope' })
+      for (const vnetId of ['app', 'regional-app', 'regional-data']) applyAzWanAction({
+        kind: 'attach-vnet', vnetId, hubId: vnetId === 'regional-data' ? hub.id : 'wan-hub',
+      }, topology, commit, () => {}, () => {})
+    })
+    await h.runner.assess()
+    expect(h.state().feedback).toBe('requirements')
+    h.edit((document) => {
+      if (document.mode === 'vwan') throw new Error('Mixed topology required')
+      document.topology.vnets.find((vnet) => vnet.id === 'regional-app')!.vwanHubAttachment!.hubId = 'learner-selected-regional-identity'
+      document.topology.vwanHubs.find((hub) => hub.name === 'Western regional hub')!.wanId = 'different-wan'
+    })
+    await h.runner.assess()
+    expect(h.state().feedback).toBe('requirements')
+    h.edit((document) => {
+      if (document.mode === 'vwan') throw new Error('Mixed topology required')
+      document.topology.vwanHubs.find((hub) => hub.name === 'Western regional hub')!.wanId = 'retail-wan'
+    })
+    await h.pass()
+    expect(h.completed).toHaveBeenCalledOnce()
+  })
+
+  it('binds managed-connection observations to the original connection and live policy revision', async () => {
+    const taskId = 'v2-secured-wan.inspect-publication'
+    const h = harness({ completions: beforeTask(curriculumV2Bundle, taskId) }, curriculumV2Bundle)
+    h.load(h.bundle.scenarios.findIndex((scenario) => scenario.id === 'v2-secured-wan'))
+    h.edit((document) => {
+      if (document.mode === 'vwan') throw new Error('Mixed topology required')
+      const before = structuredClone(document.topology)
+      document.topology.vwanHubs[0].routingIntent.private = true
+      applyAzRoutingIntentEdit(before, document.topology)
+    })
+    await h.runner.assess()
+    expect(h.state().feedback).toBe('inspect')
+    const stale = h.state().observation!
+    h.edit((document) => {
+      if (document.mode === 'vwan') throw new Error('Mixed topology required')
+      document.topology.vnets.find((vnet) => vnet.id === 'app')!.vwanHubAttachment!.hubRouting!.propagatedTableIds = ['defaultRouteTable']
+    })
+    h.runner.observe(stale)
+    h.runner.observe({ ...h.state().observation!, vnetId: 'partner' })
+    await h.runner.assess()
+    expect(h.state().feedback).toBe('inspect')
+    h.runner.observe(h.state().observation!)
+    await h.runner.assess()
+    expect(h.state().feedback).toBe('requirements')
+    h.edit((document) => {
+      if (document.mode === 'vwan') throw new Error('Mixed topology required')
+      document.topology.vnets.find((vnet) => vnet.id === 'app')!.vwanHubAttachment!.hubRouting!.propagatedTableIds = ['noneRouteTable']
+    })
+    await h.runner.assess()
+    expect(h.state().feedback).toBe('inspect')
+    await h.inspect()
+  })
+
+  it.each([
+    ['v2-wan', 'attach-application', 'app', 1],
+    ['v2-secured-wan', 'attach-service', 'shared', 2],
+  ] as const)('rechecks %s connection onboarding without repeating XP or revoking belts', async (scenarioId, step, vnetId, oldVersion) => {
+    const taskId = `${scenarioId}.${step}`
+    const completions = orderedTasks(curriculumV2Bundle).map(({ task, lesson }) => ({
+      courseId: curriculumV2Bundle.course.id, contentVersion: 3, lessonId: lesson.id, taskId: task.id,
+      assessmentVersion: task.id === taskId ? oldVersion : task.assessmentVersion,
+      checkId: task.checkId, awardId: task.awardId, points: task.points,
+      title: task.title, sessionId: 'earlier', revision: 1, scope: 1, engineVersion: 'earlier', completedAt: '2026-11-18T12:00:00Z',
+    }))
+    const history = structuredClone(completions)
+    expect(beltProgress({ version: 1, policyVersion: 1, completions }, curriculumV2Bundle.course, curriculumV2Assessments))
+      .toMatchObject({ points: 1445, belt: { id: 'black' } })
+    const h = harness({ completions }, curriculumV2Bundle)
+    h.load(h.bundle.scenarios.findIndex((scenario) => scenario.id === scenarioId))
+    expect(h.state().taskId).toBe(taskId)
+    await h.runner.assess()
+    expect(h.state().canContinue).toBe(false)
+    h.edit((document) => {
+      if (document.mode === 'vwan') throw new Error('Mixed topology required')
+      const topology = document.topology, before = structuredClone(topology)
+      if (scenarioId === 'v2-secured-wan') topology.vwanHubs[0].routingIntent.private = true
+      applyAzWanAction({ kind: 'attach-vnet', vnetId, hubId: 'wan-hub' }, topology, (mutate) => {
+        mutate(topology)
+        applyAzRoutingIntentEdit(before, topology)
+        return true
+      }, () => {}, () => {})
+    })
+    await h.pass()
+    expect(h.state().taskId).toBeUndefined()
+    expect(h.state().celebration?.points).toBe(0)
+    expect(h.completed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ taskId, assessmentVersion: oldVersion + 1 }))
+    expect(completions).toEqual(history)
+  })
+
+  it('reopens historical C02 UDR assessments without repeating awards or completed checkpoints', async () => {
+    const steps = ['summary', 'forward', 'return'].map((step) => `v2-firewall.${step}`)
+    const completions = orderedTasks(curriculumV2Bundle).map(({ task, lesson }) => ({
+      courseId: curriculumV2Bundle.course.id, contentVersion: 3, lessonId: lesson.id, taskId: task.id,
+      assessmentVersion: steps.includes(task.id) ? 1 : task.assessmentVersion,
+      checkId: task.checkId, awardId: task.awardId, points: task.points,
+      title: task.title, sessionId: 'earlier', revision: 1, scope: 1, engineVersion: 'earlier', completedAt: '2026-11-18T12:00:00Z',
+    }))
+    const historical = structuredClone(completions)
+    const h = harness({ completions }, curriculumV2Bundle)
+    h.load(h.bundle.scenarios.findIndex((scenario) => scenario.id === 'v2-firewall'))
+    await h.runner.assess()
+    expect(h.state()).toMatchObject({ taskId: steps[0], feedback: 'peering', canContinue: false })
+    h.edit((document) => {
+      if (document.mode === 'vwan') throw new Error('Mixed topology required')
+      const original = document.topology.vnetPeerings.find((peering) => peering.vnetBId === 'hub')!
+      document.topology.vnetPeerings.push({ ...structuredClone(original), id: 'learner-hub', vnetAId: 'app' })
+      for (const table of document.topology.udrTables) for (const route of table.routes) route.enabled = true
+    })
+    for (const taskId of steps) {
+      expect(h.state().taskId).toBe(taskId)
+      await h.pass()
+      expect(h.state().celebration?.points).toBe(0)
+    }
+    expect(h.state().taskId).toBeUndefined()
+    const revised = h.completed.mock.calls.map(([completion]) => completion as TaskCompletion)
+    expect(revised.map((completion) => completion.taskId)).toEqual(steps)
+    expect(earnedAwards({ version: 1, policyVersion: 1, completions: [...completions, ...revised] }, curriculumV2Bundle.course.id)
+      .reduce((sum, entry) => sum + entry.points, 0)).toBe(1445)
+    expect(completions).toEqual(historical)
+  })
+
+  it.each(['summary', 'forward', 'return'])('rechecks live C02 peering prerequisites during the %s UDR task', async (step) => {
+    const h = harness({ completions: beforeTask(curriculumV2Bundle, `v2-firewall.${step}`) }, curriculumV2Bundle)
+    h.load(h.bundle.scenarios.findIndex((scenario) => scenario.id === 'v2-firewall'))
+    h.edit((document) => {
+      if (document.mode === 'vwan') throw new Error('Mixed topology required')
+      for (const table of document.topology.udrTables) for (const route of table.routes) route.enabled = true
+    })
+    await h.runner.assess()
+    expect(h.state()).toMatchObject({ feedback: 'peering', canContinue: false })
+    expect(h.evaluate).not.toHaveBeenCalled()
+    expect(h.completed).not.toHaveBeenCalled()
+    h.edit((document) => {
+      if (document.mode === 'vwan') throw new Error('Mixed topology required')
+      const original = document.topology.vnetPeerings.find((peering) => peering.vnetBId === 'hub')!
+      document.topology.vnetPeerings.push({ ...structuredClone(original), id: 'learner-hub', vnetAId: 'hub', vnetBId: 'app' })
+    })
+    await h.runner.assess()
+    expect(h.state().feedback).toBe('passed')
+    h.edit((document) => {
+      if (document.mode === 'vwan') throw new Error('Mixed topology required')
+      document.topology.vnetPeerings.find((peering) => peering.id === 'learner-hub')!.bToA.allowVirtualNetworkAccess = false
+    })
+    await h.runner.assess()
+    expect(h.state()).toMatchObject({ feedback: 'peering', canContinue: false })
+    expect(h.completed).not.toHaveBeenCalled()
+  })
+
+  it('requires C02 private-summary in Application’s table, not a matching route in Partner’s table', async () => {
+    const h = harness({ completions: beforeTask(curriculumV2Bundle, 'v2-firewall.summary') }, curriculumV2Bundle)
+    h.load(h.bundle.scenarios.findIndex((scenario) => scenario.id === 'v2-firewall'))
+    h.edit((document) => {
+      if (document.mode === 'vwan') throw new Error('Mixed topology required')
+      const original = document.topology.vnetPeerings.find((peering) => peering.vnetBId === 'hub')!
+      document.topology.vnetPeerings.push({ ...structuredClone(original), id: 'learner-hub', vnetAId: 'app' })
+    })
+    await h.runner.assess()
+    expect(h.state()).toMatchObject({ feedback: 'requirements', unmet: [], canContinue: false })
+    expect(h.completed).not.toHaveBeenCalled()
+    h.edit((document) => {
+      if (document.mode === 'vwan') throw new Error('Mixed topology required')
+      const partner = document.topology.udrTables.find((table) => table.id === 'partner-policy')!
+      const app = document.topology.udrTables.find((table) => table.id === 'app-policy')!
+      partner.routes.push({ ...structuredClone(app.routes.find((route) => route.id === 'private-summary')!), enabled: true })
+    })
+    await h.runner.assess()
+    expect(h.state()).toMatchObject({ feedback: 'requirements', unmet: [], canContinue: false })
+    expect(h.evaluate).not.toHaveBeenCalled()
+    expect(h.runner.advance()).toBe(false)
+    expect(h.completed).not.toHaveBeenCalled()
+    h.edit((document) => {
+      if (document.mode === 'vwan') throw new Error('Mixed topology required')
+      document.topology.udrTables.find((table) => table.id === 'app-policy')!
+        .routes.find((route) => route.id === 'private-summary')!.enabled = true
+    })
+    await h.pass()
+    expect(h.completed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ taskId: 'v2-firewall.summary' }))
+  })
+
   it.each([
     ['v2-peering.address', 'choice-a'], ['v2-peering.predict', 'choice-b'], ['v2-peering.checkpoint', 'choice-a'],
     ['v2-firewall.role', 'choice-b'], ['v2-firewall.predict-prefix', 'choice-a'], ['v2-firewall.checkpoint', 'choice-b'],
@@ -112,14 +305,17 @@ describe('evidence-gated course runner', () => {
     expect(completions).toEqual(history)
   })
 
-  it('retains a completed content-version-2 course and its black belt without repeating awards', () => {
-    const completions = orderedTasks(curriculumV2Bundle).map(({ task, lesson }) => ({
-      courseId: curriculumV2Bundle.course.id, contentVersion: 2, lessonId: lesson.id, taskId: task.id,
-      assessmentVersion: task.assessmentVersion, checkId: task.checkId, awardId: task.awardId, points: task.points,
+  it('retains the historical black belt and 1345 XP while reopening only the new evidence work', () => {
+    const newTasks = new Set(['inspect-local-spoke', 'create-regional-hub', 'connect-regional-spokes', 'inspect-regional-local',
+      'inspect-cross-hub'].map((step) => `v2-wan.${step}`).concat(['v2-secured-wan.inspect-unsecured', 'v2-secured-wan.inspect-publication']))
+    const completions = orderedTasks(curriculumV2Bundle).filter(({ task }) => !newTasks.has(task.id)).map(({ task, lesson }) => ({
+      courseId: curriculumV2Bundle.course.id, contentVersion: 4, lessonId: lesson.id, taskId: task.id,
+      assessmentVersion: task.id === 'v2-secured-wan.verify-original' ? 1 : task.assessmentVersion,
+      checkId: task.checkId, awardId: task.awardId, points: task.points,
       title: task.title, sessionId: 'earlier', revision: 1, scope: 1, engineVersion: 'earlier', completedAt: '2026-11-18T12:00:00Z',
     }))
     const history = structuredClone(completions), h = harness({ completions }, curriculumV2Bundle)
-    expect(h.state().taskId).toBeUndefined()
+    expect(h.state().taskId).toBe('v2-wan.inspect-local-spoke')
     expect(h.state().completions).toHaveLength(72)
     expect(beltProgress({ version: 1, policyVersion: 1, completions }, h.bundle.course, curriculumV2Assessments))
       .toMatchObject({ points: 1345, belt: { id: 'black' } })
@@ -136,7 +332,7 @@ describe('evidence-gated course runner', () => {
     const historical = structuredClone(completions)
     const ledger = { version: 1 as const, policyVersion: 1 as const, completions }
     expect(beltProgress(ledger, curriculumV2Bundle.course, curriculumV2Assessments))
-      .toMatchObject({ points: 1345, belt: { id: 'black' } })
+      .toMatchObject({ points: 1445, belt: { id: 'black' } })
     const h = harness({ completions }, curriculumV2Bundle)
     h.load()
     expect(h.state().taskId).toBe('v2-peering.connect')
@@ -166,7 +362,7 @@ describe('evidence-gated course runner', () => {
     const revised = h.completed.mock.calls[0][0] as TaskCompletion
     expect(revised).toMatchObject({ taskId: 'v2-peering.connect', assessmentVersion: 2, awardId: 'v2-peering.connect.award' })
     expect(earnedAwards({ ...ledger, completions: [...completions, revised] }, curriculumV2Bundle.course.id)
-      .reduce((sum, entry) => sum + entry.points, 0)).toBe(1345)
+      .reduce((sum, entry) => sum + entry.points, 0)).toBe(1445)
     expect(completions).toEqual(historical)
   })
   it('requires fresh native inspection and satisfied model requirements for a verification task', async () => {

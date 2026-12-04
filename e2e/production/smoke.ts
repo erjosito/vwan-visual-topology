@@ -150,7 +150,8 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
       'Selection-only styles must stay out of normal startup').toBe(false)
     if (mode !== 'vwan') expect(startupCss.some(css => /\.route-map-preview\b/.test(css)),
       'Optional policy preview styles must stay out of normal Azure-net startup').toBe(false)
-    expect(graph.localGzipBytes).toBeLessThanOrEqual(300_000)
+    // Strict saved-DNS admission is synchronous; query evaluation and its UI must remain lazy.
+    expect(graph.localGzipBytes).toBeLessThanOrEqual(303_000)
     expect(graph.rawBytes).toBeLessThanOrEqual(1_200_000)
     expect(graph.files.some(({ path }: { path: string }) => /\/packet-flow-/.test(path))).toBe(false)
     expect(graph.files.some(({ path }: { path: string }) => /\/(?:japanese-catalog|vnet-community-messages-ja)-/.test(path))).toBe(false)
@@ -159,6 +160,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
     expect(graph.files.some(({ path }: { path: string }) => /\/(?:discrepancy-codec|schema-validation|DiscrepancyTools)-/.test(path))).toBe(false)
     expect(graph.files.some(({ path }: { path: string }) => /\/(?:CanvasSelectionActions|AzureComparisonPanel|BgpNeighborsPanel|bgp-neighbors|ResilienceResults|failure-analysis)-/.test(path))).toBe(false)
     expect(graph.files.some(({ path }: { path: string }) => /\/(?:ConfigurationEditStatus|VwanVnetConnectionPanel|VnetConnectionEditor|GatewayCoexistenceAutoFix)-/.test(path))).toBe(false)
+    expect(graph.files.some(({ path }: { path: string }) => /\/(?:PrivateDnsDialog|private-dns(?:-workspace)?)-/.test(path))).toBe(false)
     expect(graph.files.some(({ path }: { path: string }) => /\/RouteMapsPanel-/.test(path))).toBe(false)
     expect(graph.files.some(({ path }: { path: string }) => /\/VpnRoutingWizard-/.test(path))).toBe(false)
     if (mode !== 'vwan') expect(graph.files.some(({ path }: { path: string }) => /\/sample-catalog-/.test(path))).toBe(false)
@@ -173,6 +175,11 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
     }
     expect(graph.files.some(({ path }: { path: string }) => /\/(?:LearningDialog|task-guidance|LearningStatusDetails|TrackOverview|tracks|concept-bodies|belt-stages)-/.test(path))).toBe(false)
     expect(graph.files.some(({ path }: { path: string }) => mode === 'vwan' ? /\/(?:AzureNetApp|azure-net-schema)-/.test(path) : /\/App-/.test(path))).toBe(false)
+    const toolsButton = page.getByRole('button', { name: 'Workspace controls', exact: true })
+    if (await toolsButton.getAttribute('aria-expanded') === 'false') await toolsButton.click()
+    await page.getByTestId('private-dns-open').click()
+    await expect(page.getByTestId('private-dns-dialog')).toBeVisible()
+    await page.getByTestId('private-dns-dialog').getByRole('button', { name: 'Close', exact: true }).click()
     await page.getByTestId('learning-status').click()
     await expect(page.getByTestId('learning-status-details')).toContainText('Saved locally')
     const trackOverview = page.getByTestId('learning-status-details').getByTestId('learning-tracks')

@@ -28,9 +28,12 @@ export default function ConnectedGroupScene(props: Props) {
     {(topology.connectedGroups ?? []).flatMap((group) => group.memberVnetIds.map((id) => {
       const a = groups[group.id], b = vnets[id]
       if (!a || !b) return null
+      const emphasized = selected?.kind === 'connected-group' ? selected.groupId === group.id
+        : selected && 'vnetId' in selected && selected.vnetId === id
       const curve = diagramCurve(centerOfBox(a), centerOfBox(b), { x: a.width / 2, y: a.height / 2 }, { x: b.width / 2, y: b.height / 2 }, 0)
-      return <path key={`${group.id}:${id}`} data-testid="aznet-connected-group-membership" d={curve.d}
-        fill="none" stroke="var(--info)" strokeWidth={1} strokeDasharray="3 5" pointerEvents="none">
+      return <path key={`${group.id}:${id}`} data-testid="aznet-connected-group-membership"
+        data-connected-group-id={group.id} data-member-vnet-id={id} data-emphasized={emphasized ? 'true' : undefined} d={curve.d}
+        fill="none" stroke="var(--info)" strokeWidth={emphasized ? 2.5 : 1} strokeDasharray="3 5" pointerEvents="none">
         <title>{t('Applied connectivity, not an AVNM network group. Membership links are not packet paths.')}</title>
       </path>
     }))}

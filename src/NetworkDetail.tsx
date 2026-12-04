@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { t } from './i18n'
 import { inventoryOwners, pruneDeletedInventory, sameInventoryOwner, validateInventory, type InventoryOwner, type InventoryTopology } from './inventory'
+import { pruneDeletedPrivateDns } from './dns-workspace-admission'
 import { PacketFlowPanel } from './PacketFlowPanel'
 import { NatGatewayEditor } from './NatGatewayEditor'
 import { RouterSnatEditor } from './RouterSnatEditor'
@@ -115,6 +116,7 @@ export function NetworkDetail({ topology, owner, simulation, selectedId, selecte
       const candidate = structuredClone(topology)
       update(candidate)
       pruneDeletedInventory(candidate, topology)
+      pruneDeletedPrivateDns(candidate, topology)
       validateInventory(candidate)
       validateApplicationInventory(candidate)
       commit(update)
@@ -277,7 +279,7 @@ export function NetworkDetail({ topology, owner, simulation, selectedId, selecte
           </section>}
           {entities.some((entity) => !entity.subnetIds.length) && <section className="detail-network-devices" aria-label={t('Network-level associations')}>
             <h4>{t('Network-level associations')}</h4>
-            <p>{t('No subnet association is declared for these entities. Gateway subnets are not inferred.')}</p>
+            <p>{t('No matching subnet association is available for these entities. Missing subnets are not created.')}</p>
             <NetworkDetailAttachments entities={entities.filter((entity) => !entity.subnetIds.length)}
               workloads={workloads} selectedId={selectedId} selectedTargetId={selectedTargetId} onSelect={selectWorkload} onActions={entityActions} />
           </section>}

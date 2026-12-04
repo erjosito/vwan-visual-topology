@@ -2,6 +2,7 @@ import { expect, test } from './vwan-example-fixture'
 import type { Page } from '@playwright/test'
 import { example } from '../src/model'
 import { downloadTopologyCopy } from './document-action-helpers'
+import { parseAzNetTopology } from '../src/azure-net/admission'
 
 const languageKey = 'vwan-visual-topology:language:v1'
 const topologyKey = 'vwan-visual-topology:v1'
@@ -283,8 +284,10 @@ test('Interactive documentation supports English and Japanese and syncs with sim
   await expect(page.getByRole('heading', { name: '1. 概要と主な概念', exact: true })).toBeVisible()
   await expect(page.getByRole('heading', { name: '1. Overview & Key Concepts', exact: true })).toBeHidden()
   expect(await page.evaluate((key) => localStorage.getItem(key), languageKey)).toBe('ja')
-  const documentationSections = ['save-recovery', 'cloud-backup-sharing', 'optional-editors',
-    'routing-configuration', 'packet-application-scope', 'learning', 'mcp-server', 'diagnostics-and-trace']
+  const documentationSections = await page.locator('main > section[id]').evaluateAll(sections => sections.map(section => section.id))
+  expect(documentationSections).toEqual(expect.arrayContaining([
+    'routing-reference', 'worked-experiments', 'example-peering-override', 'example-gateway-return', 'example-indirect-return',
+  ]))
   for (const id of documentationSections) {
     await expect(page.locator(`#${id} > [data-i18n-lang="ja"] > h2`)).toBeVisible()
     await expect(page.locator(`#${id} > [data-i18n-lang="en"] > h2`)).toBeHidden()
@@ -301,6 +304,14 @@ test('Interactive documentation supports English and Japanese and syncs with sim
     elements.map(element => element.getAttribute('src')!))) {
     expect((await page.request.get(new URL(asset, page.url()).href)).status(), asset).toBe(200)
   }
+  for (const image of await page.locator('img[data-src-ja]').all()) {
+    await expect(image).toHaveAttribute('src', (await image.getAttribute('data-src-ja'))!)
+    expect(await image.evaluate(async element => {
+      await (element as HTMLImageElement).decode()
+      return (element as HTMLImageElement).naturalWidth > 0
+    })).toBe(true)
+    await expect(image).toHaveAttribute('alt', (await image.getAttribute('data-alt-ja'))!)
+  }
 
   await page.locator('header [data-language-selector]').selectOption('en')
   await expect(page.locator('html')).toHaveAttribute('lang', 'en')
@@ -313,6 +324,15 @@ test('Interactive documentation supports English and Japanese and syncs with sim
   for (const id of documentationSections) {
     await expect(page.locator(`#${id} > [data-i18n-lang="en"] > h2`)).toBeVisible()
     await expect(page.locator(`#${id} > [data-i18n-lang="ja"] > h2`)).toBeHidden()
+    await expect(page.locator(`#doc-toc [data-i18n-lang="en"] a[href="#${id}"]`)).toBeVisible()
+  }
+  for (const image of await page.locator('img[data-src-en]').all()) {
+    await expect(image).toHaveAttribute('src', (await image.getAttribute('data-src-en'))!)
+    expect(await image.evaluate(async element => {
+      await (element as HTMLImageElement).decode()
+      return (element as HTMLImageElement).naturalWidth > 0
+    })).toBe(true)
+    await expect(image).toHaveAttribute('alt', (await image.getAttribute('data-alt-en'))!)
   }
   const mcpConfig = JSON.parse(await page.locator('#mcp-server > pre > code').innerText())
   expect(mcpConfig.mcpServers['azure-network-simulator']).toEqual({
@@ -320,19 +340,67 @@ test('Interactive documentation supports English and Japanese and syncs with sim
   })
   await expect(page.locator('#mcp-server')).toContainText('get_capabilities')
   await expect(page.locator('#mcp-server')).toContainText('get_schema')
-  await expect(page.locator('meta[property="og:image"]')).toHaveAttribute('content', 'https://aznet-simulator.com/og-image.png')
+  await expect(page.locator('meta[property="og:image"]')).toHaveAttribute('content', 'https://aznet-simulator.com/og-topology.png')
+  await expect(page.locator('meta[name="twitter:image"]')).toHaveAttribute('content', 'https://aznet-simulator.com/og-topology.png')
+  const previewWidth = await page.locator('meta[property="og:image:width"]').getAttribute('content')
+  const previewHeight = await page.locator('meta[property="og:image:height"]').getAttribute('content')
   await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', /VNets.*hub-and-spoke.*Virtual WAN.*hybrid/)
-  await expect(page.getByRole('link', { name: 'classic hub-and-spoke', exact: true })).toHaveAttribute('href', '/?sample=hub-spoke-firewall-udr')
+  await expect(page.getByRole('link', { name: 'classic hub-and-spoke', exact: true })).toHaveAttribute('href', '/?mode=full&sample=hub-spoke-firewall-udr')
   await expect(page.locator('meta[name="twitter:card"]')).toHaveAttribute('content', 'summary_large_image')
 
   await page.goto('/')
   await expect(page.locator('meta[property="og:title"]')).toHaveAttribute('content', 'Azure Network Simulator (AzNetSim)')
-  await expect(page.locator('meta[property="og:image"]')).toHaveAttribute('content', 'https://aznet-simulator.com/og-image.png')
+  await expect(page.locator('meta[property="og:image"]')).toHaveAttribute('content', 'https://aznet-simulator.com/og-topology.png')
+  await expect(page.locator('meta[name="twitter:image"]')).toHaveAttribute('content', 'https://aznet-simulator.com/og-topology.png')
   await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', /VNets.*hub-and-spoke.*Virtual WAN.*hybrid/)
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', 'https://aznet-simulator.com/')
-  const ogImgResp = await page.request.get('/og-image.png')
+  const ogImgResp = await page.request.get('/og-topology.png')
   expect(ogImgResp.status()).toBe(200)
   expect(ogImgResp.headers()['content-type']).toContain('image/png')
+  const preview = await ogImgResp.body()
+  expect(preview.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+  const width = String(preview.readUInt32BE(16))
+  const height = String(preview.readUInt32BE(20))
+  expect(previewWidth).toBe(width)
+  expect(previewHeight).toBe(height)
+  await expect(page.locator('meta[property="og:image:width"]')).toHaveAttribute('content', width)
+  await expect(page.locator('meta[property="og:image:height"]')).toHaveAttribute('content', height)
+})
+
+test('offline documentation keeps bilingual experiments, downloads and native launches local', async ({ page }) => {
+  const origin = new URL(test.info().project.use.baseURL!).origin
+  const external: string[] = []
+  await page.route('**/*', route => {
+    if (new URL(route.request().url()).origin === origin) return route.continue()
+    external.push(route.request().url())
+    return route.abort()
+  })
+  for (const language of ['en', 'ja'] as const) {
+    for (const [section, sample] of [
+      ['example-peering-override', 'minimal-peering-route-override'],
+      ['example-gateway-return', 'hub-spoke-firewall-udr'],
+      ['example-indirect-return', 'azure-vnet-indirect-firewall'],
+    ]) {
+      await page.goto(`/docs/index.html?lang=${language}#${section}`)
+      const content = page.locator(`#${section} > [data-i18n-lang="${language}"]`)
+      await expect(content.locator('h2')).toBeVisible()
+      const json = await content.locator('a[download]').getAttribute('href')
+      const response = await page.request.get(new URL(json!, page.url()).href)
+      expect(response.status()).toBe(200)
+      const topology = await response.json()
+      expect(topology.version).toBe(2)
+      await content.locator('a[href*="sample="]').click()
+      await expect(page.getByTestId('aznet-app')).toBeVisible()
+      await expect(page.getByRole('tab', { name: topology.name, exact: true, selected: true })).toBeVisible()
+      await expect.poll(() => page.evaluate(() =>
+        JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).sampleId)).toBe(sample)
+      const loaded = await page.evaluate(() =>
+        JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology)
+      expect(parseAzNetTopology(loaded)).toEqual(parseAzNetTopology(topology))
+      await expect(page.getByRole('alert')).toHaveCount(0)
+    }
+  }
+  expect(external).toEqual([])
 })
 
 

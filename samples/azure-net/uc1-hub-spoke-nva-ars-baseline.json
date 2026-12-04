@@ -2,7 +2,7 @@
   "version": 2,
   "kind": "azure-network-topology",
   "name": "UC1: Hub-Spoke with ARS, BGP NVA, GatewaySubnet Proxy & Private Endpoint",
-  "subtitle": "Baseline symmetric Hub-and-Spoke topology with GatewaySubnet proxy subnet (snet-gw-proxy), Azure Route Server (ASN 65515), Active-Active VPN Gateway, and Private Endpoint /32 system route",
+  "subtitle": "Healthy inspection baseline: both spokes route to Branch-Site-1 (10.250.0.0/16) through nva-hub-router, with GatewaySubnet return UDRs keeping both directions inspected",
   "vnets": [
     {
       "id": "vnet-hub",
@@ -207,7 +207,7 @@
         {
           "id": "udr-spoke1-to-branch",
           "name": "to-branch-via-nva",
-          "prefix": "192.168.100.0/24",
+          "prefix": "10.250.0.0/16",
           "nextHopType": "VirtualAppliance",
           "nextHopIp": "10.100.2.4",
           "enabled": true
@@ -238,7 +238,7 @@
         {
           "id": "udr-spoke2-to-branch",
           "name": "to-branch-via-nva",
-          "prefix": "192.168.100.0/24",
+          "prefix": "10.250.0.0/16",
           "nextHopType": "VirtualAppliance",
           "nextHopIp": "10.100.2.4",
           "enabled": true
