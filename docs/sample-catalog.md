@@ -8,6 +8,12 @@ prerequisites and awards. Opening a sample never completes an exercise.
 
 ## Choosing a starting point
 
+For step-by-step classic peering, GatewaySubnet return inspection and mixed
+VWAN indirect-spoke experiments, see the [English](README.md#worked-experiments)
+or [Japanese](README.ja.md#worked-experiments) guide. The same instructions,
+sample downloads and localized screenshots ship in the
+[web/offline guide](../public/docs/index.html#worked-experiments).
+
 The default **Reference topologies** collection contains focused reference
 architectures. **Validation scenarios** is a separate, explicitly selected
 collection containing small control/fault cases and two dense diagnostic stress

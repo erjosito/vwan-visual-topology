@@ -30,6 +30,43 @@ asset-size measurement, not an observed browser delay or Azure transfer size.
 
 ## Resources and persistence
 
+In VNet-based workspaces, **Add private endpoint** opens the same authoring
+dialog from the subnet context menu, Workspace controls/Tools, or subnet
+configuration. Select the VNet/subnet, name and private IPv4 address, then choose
+**Generic / unknown** or **Azure Storage Blob** explicitly. A generic endpoint's
+service label never implies a Blob account or creates DNS configuration.
+
+**Suggest available IP** fills the first unused address in the selected modeled
+subnet. It skips Azure's first four reserved addresses (including the network
+address), the last address, and addresses assigned to modeled NICs, private
+endpoints, appliances and private load-balancer frontends. A subnet starting at
+`10.2.2.0` therefore starts allocating at `10.2.2.4`, not `.1`. Suggestions are
+editable and do not query live Azure availability; an exhausted subnet reports
+an error instead of choosing a reserved address.
+
+The action bar stays visible while configuration scrolls. Blob endpoints use
+**Next: Review and save**, followed by **Save and close**; review alone does not
+save anything. Generic endpoints use **Save and close** directly. **Cancel**
+continues to protect unsaved changes with a discard confirmation.
+
+For Blob, enter the storage account name, completion state and optional
+**Private DNS zone group**. Choose an existing Blob private zone, or explicitly
+create one if none exists, then select the modeled VNets to link. Existing links
+keep their current completion, fallback and autoregistration settings.
+**Review private endpoint** shows the endpoint, Blob identity, zone group,
+new zone and new links without saving. Return to configuration to revise choices,
+or confirm **Create private endpoint** / **Save private endpoint** to write them
+together as one undoable document edit, referencing the same
+endpoint ID. **Edit private endpoint** reuses that identity rather than creating
+a second one. Switching to generic removes only that endpoint's Blob identity.
+Cancellation leaves both the topology and DNS unchanged.
+
+A zone group generates managed A records; VNet links are added only when explicitly
+selected and reviewed. Client DNS settings and autoregistration are not changed.
+Manage those deliberately under **DNS resources**, which remains the shared
+authority for zones, records and links. A new zone alone does not establish name
+resolution. These edits model a design; they do not provision Azure resources.
+
 The strictly validated optional `application.privateDns` extension contains:
 
 ```typescript
