@@ -22,6 +22,7 @@ import { subnetAddressError, vnetAddressError } from './addressing'
 import type { AzFlowTrace, AzSimulationResult } from './engine'
 import type { AzNetTopology, AzPeeringDirectionFlags, AzUdrTable, AzVNet } from './model'
 import { resolvedWans } from '../wan-scopes'
+import { privateDnsZoneBoxes } from '../private-dns-layout'
 
 const zoomLimits = { minZoom: 0.65, maxZoom: 1.6, zoomStep: 0.15 }
 const WanFabricScene = lazy(() => import('./WanFabricScene').then((module) => ({ default: module.WanFabricScene })))
@@ -29,6 +30,7 @@ const ConnectedGroupScene = lazy(() => import('./ConnectedGroupScene'))
 const AzureNetPathMotion = lazy(() => import('./AzureNetPathMotion'))
 const AzureNetHoverEditor = lazy(() => import('./AzureNetHoverEditor'))
 const AzureNetPolicyScene = lazy(() => import('./AzureNetPolicyScene'))
+const PrivateDnsScene = lazy(() => import('../PrivateDnsScene'))
 
 export type AzSelectedEntity =
   | { kind: 'connected-group'; groupId: string }
@@ -96,6 +98,7 @@ interface AzureNetDiagramProps {
   ) => void
   onOpenEditorForEntity?: (entity: AzSelectedEntity, section?: 'routes') => void
   onOpenVnetConnection?: (vnetId: string) => void
+  onOpenDns?: (zoneId: string) => void
   onShowRouteMapRules?: (selection: AzRouteMapSelection) => void
   forwardTrace?: AzFlowTrace | null
   reverseTrace?: AzFlowTrace | null
@@ -266,6 +269,7 @@ export function AzureNetDiagram({
   onAssociateSubnetRouteTable,
   onOpenEditorForEntity,
   onOpenVnetConnection,
+  onOpenDns,
   onShowRouteMapRules,
   forwardTrace,
   reverseTrace,
@@ -578,7 +582,11 @@ export function AzureNetDiagram({
     occupied.push(box)
   }
   groupScene?.placeConnectedGroupBoxes(topology, positions.connectedGroups, occupied, preview?.kind === 'connected-group' ? preview.id : undefined)
-  const fitBounds = fitDiagram([...motionBoxes.values(), ...Object.values(positions.wans), ...Object.values(positions.connectedGroups)], 1180 / 790)
+  const networkBoxes = [...motionBoxes.values(), ...Object.values(positions.wans), ...Object.values(positions.connectedGroups)]
+  const privateDns = topology.application?.privateDns
+  const dnsBoxes = privateDnsZoneBoxes(privateDns?.configuration.zones ?? [], networkBoxes)
+  const dnsOwners = Object.fromEntries(topology.vnets.map((vnet) => [vnet.id, { ...positions.vnets[vnet.id], name: vnet.name }]))
+  const fitBounds = fitDiagram([...networkBoxes, ...Object.values(dnsBoxes)], 1180 / 790)
   const fitZoom = 1180 / fitBounds.width
   const availableZoomLimits = { ...zoomLimits, minZoom: Math.min(zoomLimits.minZoom, fitZoom, zoom) }
   useCanvasZoom({
@@ -632,7 +640,7 @@ export function AzureNetDiagram({
   return (
     <div ref={shellRef} className="aznet-canvas-shell" data-testid="aznet-canvas-shell">
       {!readOnly && selectionActions}
-      {!readOnly && !topology.vnets.length && !topology.vwanHubs.length && !topology.sites.length && !topology.erLocations.length && emptyActions}
+      {!readOnly && !topology.vnets.length && !topology.vwanHubs.length && !topology.sites.length && !topology.erLocations.length && !privateDns?.configuration.zones.length && emptyActions}
       <svg
         ref={svgRef}
         className="aznet-diagram-svg"
@@ -714,6 +722,8 @@ export function AzureNetDiagram({
           height={viewH + 2000}
         />
 
+        {!!privateDns?.configuration.zones.length && <Suspense fallback={null}><PrivateDnsScene layer="edges"
+          workspace={privateDns} boxes={dnsBoxes} owners={dnsOwners} /></Suspense>}
         {/* 1. VNet Peerings */}
         {!!topology.connectedGroups?.length && <Suspense fallback={null}><ConnectedGroupScene layer="edges"
           topology={topology} groups={positions.connectedGroups} vnets={positions.vnets} selected={selected}
@@ -1984,6 +1994,8 @@ export function AzureNetDiagram({
             </text>
           </g>
         })}
+        {!!privateDns?.configuration.zones.length && <Suspense fallback={null}><PrivateDnsScene layer="nodes"
+          workspace={privateDns} boxes={dnsBoxes} owners={dnsOwners} onOpenDns={readOnly ? undefined : onOpenDns} /></Suspense>}
         {hasRouteMapPolicies && <CanvasVisualBoundary fallback={<text role="status" x={pan.x + 12} y={pan.y + 24}
           fill="var(--warning)" fontSize={12}>{unavailableVisual}</text>}>
           <Suspense fallback={null}><AzureNetPolicyScene ref={policyScene} topology={topology} vnetBoxes={positions.vnets}
