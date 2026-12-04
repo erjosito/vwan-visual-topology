@@ -181,6 +181,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
   const [snatHubId, setSnatHubId] = useState<string>()
   const [dnsOpen, setDnsOpen] = useState(false)
   const [dnsReturnFocus, setDnsReturnFocus] = useState<Element | null>(null)
+  const [dnsInitialZone, setDnsInitialZone] = useState<string>()
   const [privateEndpointRequest, setPrivateEndpointRequest] = useState<{
     vnetId?: string; subnetId?: string; privateEndpointId?: string; returnFocus: Element | null
   }>()
@@ -191,9 +192,10 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
     setToolsDismissRequest((request) => request + 1)
     setPrivateEndpointRequest({ vnetId, subnetId, privateEndpointId, returnFocus })
   }
-  const openDns = () => {
+  const openDns = (zoneId?: string) => {
     const panel = document.activeElement?.closest('aside')
     setDnsReturnFocus(panel ? document.querySelector(`button[aria-controls="${CSS.escape(panel.id)}"]`) : document.activeElement)
+    setDnsInitialZone(zoneId)
     setDnsOpen(true)
   }
   const [detailReturnFocus, setDetailReturnFocus] = useState<Element | null>(null)
@@ -1997,7 +1999,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
       {pendingWanHub && <Suspense fallback={null}><WanFabricEditor topology={topology}
         onChoose={(wanId) => { addVwanHub(pendingWanHub.x, pendingWanHub.y, wanId); setPendingWanHub(null) }}
         onClose={() => setPendingWanHub(null)} /></Suspense>}
-      {dnsOpen && <Suspense fallback={null}><PrivateDnsDialog topology={topology} returnFocus={dnsReturnFocus} commit={(mutate) => commitTopology((next) => mutate(next))} onClose={() => setDnsOpen(false)} /></Suspense>}
+      {dnsOpen && <Suspense fallback={null}><PrivateDnsDialog topology={topology} initialZoneId={dnsInitialZone} returnFocus={dnsReturnFocus} commit={(mutate) => commitTopology((next) => mutate(next))} onClose={() => setDnsOpen(false)} /></Suspense>}
       {privateEndpointRequest && <Suspense fallback={null}><PrivateEndpointDialog topology={topology}
         initialTarget={privateEndpointRequest.vnetId ? {
           vnetId: privateEndpointRequest.vnetId, subnetId: privateEndpointRequest.subnetId,
@@ -2424,6 +2426,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
 
           <WorkspaceCanvasTabs />
           <AzureNetDiagram
+            onOpenDns={openDns}
             selectionActions={selectionActionsVisible && canvasSelection && (() => {
               const spec = getContextMenuSpec(canvasSelection, true)
               return spec && <Suspense fallback={null}><CanvasSelectionActions key={JSON.stringify(canvasSelection)} title={spec.title} actions={spec.actions}

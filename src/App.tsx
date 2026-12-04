@@ -119,9 +119,11 @@ function App() {
   const [snatHubId, setSnatHubId] = useState<string>()
   const [dnsOpen, setDnsOpen] = useState(false)
   const [dnsReturnFocus, setDnsReturnFocus] = useState<Element | null>(null)
-  const openDns = () => {
+  const [dnsInitialZone, setDnsInitialZone] = useState<string>()
+  const openDns = (zoneId?: string) => {
     const panel = document.activeElement?.closest('aside')
     setDnsReturnFocus(panel ? document.querySelector(`button[aria-controls="${CSS.escape(panel.id)}"]`) : document.activeElement)
+    setDnsInitialZone(zoneId)
     setDnsOpen(true)
   }
   const openVnetConnection = (spokeId: string) => {
@@ -741,7 +743,7 @@ function App() {
   const closePanel = () => setPanel(undefined)
 
   return <div className="app canvas-app mode-vwan" data-testid="vwan-app" data-inventory-selection={inventorySelection} data-revision={import.meta.env.VITE_APP_REVISION || 'development'}>
-    {dnsOpen && <Suspense fallback={null}><PrivateDnsDialog topology={topology} returnFocus={dnsReturnFocus} commit={(mutate) => update((next) => mutate(next))} onClose={() => setDnsOpen(false)} /></Suspense>}
+    {dnsOpen && <Suspense fallback={null}><PrivateDnsDialog topology={topology} initialZoneId={dnsInitialZone} returnFocus={dnsReturnFocus} commit={(mutate) => update((next) => mutate(next))} onClose={() => setDnsOpen(false)} /></Suspense>}
     {snatHubId && <Suspense fallback={null}><RouterSnatDialog topology={topology} owner={{ kind: 'hub', id: snatHubId }}
       name={topology.hubs.find((hub) => hub.id === snatHubId)?.name ?? snatHubId} commit={(mutate) => update((next) => mutate(next))}
       onClose={() => setSnatHubId(undefined)} /></Suspense>}
@@ -903,7 +905,7 @@ function App() {
             if (source.mode !== 'vwan') throw new Error('Expected a VWAN issue bundle.')
             reset(source.topology); setComparisonSession(source.session); setPanel('comparison')
           }} onImportFile={() => importer.current?.click()} onCompare={() => { finishCaptureImport(); setHighlighting(false); setTracing(false); setPanel('comparison') }} onConfirmImport={() => { if (pendingAzureImport) { reset(validateTopology(pendingAzureImport.topology)); finishCaptureImport() } }} onCancelImport={() => { finishCaptureImport(); setPanel(undefined) }} onClose={() => { finishCaptureImport(); closePanel() }} /></Suspense>}
-          <TopologyDiagram topology={topology} faults={scenario.affected} risks={risks} onRisk={setResilienceEndpoint} onClearSelection={() => setSelection(undefined)}
+          <TopologyDiagram topology={topology} onOpenDns={openDns} faults={scenario.affected} risks={risks} onRisk={setResilienceEndpoint} onClearSelection={() => setSelection(undefined)}
             selectionActions={selectionActionsVisible && selection && selectedObject && <Suspense fallback={null}><CanvasSelectionActions key={`${selection.kind}:${selection.id}`}
               title={selectedObject.name} actions={getContextActions(selection, undefined, true)}
               onRun={() => setContextMenu(undefined)} onAll={() => setToolsOpenRequest(request => request + 1)} /></Suspense>}

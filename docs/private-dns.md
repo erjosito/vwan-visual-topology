@@ -7,7 +7,15 @@ and a separate, strictly validated version-1 DNS request/configuration.
 
 The native web and Electron editors expose **Tools / Workspace controls > DNS**.
 Choose a client VNet and a modeled target from a dropdown; lookup never requires
-typing an FQDN. Configuration stays in a lazy dialog, not on the topology canvas.
+typing an FQDN. Saved private DNS zones appear as global resources below the
+network in all three canvas modes. Dashed DNS links show only explicitly declared
+VNet links, with unknown completion labeled separately. They do not represent
+packet paths, forwarding connectivity or proof of successful name resolution.
+Unlinked zones remain visible. Use **Fit view** to include
+the entire DNS band. Click a zone, or focus it and press Enter or Space, to open
+its records and VNet links in the existing DNS manager. Changes reach the canvas
+only after **Apply DNS changes**, with the usual Undo, Redo and reload behavior.
+Documents without saved zones do not load the optional DNS canvas scene.
 An answer does not establish DNS transport, packet reachability or application
 availability. Results invalidate when their configuration or original resources
 change. Draft lookups are labeled as such; Apply saves one normal, undoable edit.
