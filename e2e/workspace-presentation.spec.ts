@@ -1228,6 +1228,17 @@ for (const mode of ['hub-spoke', 'full']) for (const language of ['en', 'ja']) {
         await endpointDialog.getByRole('button', { name: language === 'ja' ? 'プライベート エンドポイントを作成' : 'Create private endpoint', exact: true }).click()
         await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.vnets[0].subnets[0].privateEndpoints.length)).toBe(1)
         expect((await new AxeBuilder({ page }).include('[data-testid="aznet-subnet-row-app"]').analyze()).violations).toEqual([])
+        const createdEndpoint = await page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.vnets[0].subnets[0].privateEndpoints[0])
+        await row.getByRole('button', { name: language === 'ja' ? 'プライベート エンドポイントを編集: Created endpoint' : 'Edit private endpoint Created endpoint', exact: true }).click()
+        await expect(endpointDialog.getByRole('combobox', { name: 'VNet', exact: true })).toBeDisabled()
+        await expect(endpointDialog.getByRole('combobox', { name: language === 'ja' ? 'サブネット' : 'Subnet', exact: true })).toBeDisabled()
+        await endpointDialog.getByLabel(language === 'ja' ? 'プライベート エンドポイント名' : 'Private endpoint name', { exact: true }).fill('Edited endpoint')
+        await endpointDialog.getByRole('button', { name: language === 'ja' ? 'プライベート エンドポイントを保存' : 'Save private endpoint', exact: true }).click()
+        await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.vnets[0].subnets[0].privateEndpoints)).toEqual([
+          { ...createdEndpoint, name: 'Edited endpoint' },
+        ])
+        await page.getByRole('button', { name: /Undo|元に戻す/ }).click()
+        await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.vnets[0].subnets[0].privateEndpoints)).toEqual([createdEndpoint])
         await page.getByRole('button', { name: /Undo|元に戻す/ }).click()
       }
       await expect.poll(() => page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(before)
