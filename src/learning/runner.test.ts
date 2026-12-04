@@ -81,6 +81,40 @@ function checkHarness(check: CourseCheck, document: PlatformDocument, count = 1)
 }
 
 describe('evidence-gated course runner', () => {
+  it('recognizes C04 Partner evidence only for the fresh Workload scope with private intent still off', async () => {
+    const taskId = 'v2-secured-wan.inspect-unsecured'
+    const completions = beforeTask(curriculumV2Bundle, taskId)
+    expect(completions).toHaveLength(21)
+    expect(completions.reduce((sum, entry) => sum + entry.points, 0)).toBe(380)
+    const h = harness({ completions }, curriculumV2Bundle)
+    const scenario = h.bundle.scenarios.findIndex((entry) => entry.id === 'v2-secured-wan')
+    h.load(scenario)
+    await h.runner.assess()
+    expect(h.state().feedback).toBe('inspect')
+    const stale = h.state().observation!
+    h.load(scenario)
+    h.runner.observe(stale)
+    h.runner.observe({ ...h.state().observation!, subnetId: 'app-ops' })
+    await h.runner.assess()
+    expect(h.state().feedback).toBe('inspect')
+    h.runner.observe(h.state().observation!)
+    await h.runner.assess()
+    expect(h.state().feedback).toBe('passed')
+    h.edit((document) => {
+      if (document.mode === 'vwan') throw new Error('Mixed topology required')
+      const before = structuredClone(document.topology)
+      document.topology.vwanHubs[0].routingIntent.private = true
+      applyAzRoutingIntentEdit(before, document.topology)
+    })
+    h.runner.observe(h.state().observation!)
+    await h.runner.assess()
+    expect(h.state().feedback).toBe('requirements')
+    expect(h.completed).not.toHaveBeenCalled()
+    h.load(scenario)
+    await h.inspect()
+    expect(h.completed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ taskId, points: 10 }))
+  })
+
   it('requires both regional connections on the uniquely named same-WAN hub, without assuming generated hub identity', async () => {
     const taskId = 'v2-wan.connect-regional-spokes'
     const h = harness({ completions: beforeTask(curriculumV2Bundle, taskId) }, curriculumV2Bundle)

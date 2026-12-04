@@ -8,6 +8,7 @@ import { guidedProgressKey } from '../src/learning/progress-ledger'
 import { practiceWorkspaceKey } from '../src/learning/practice-workspace'
 import { sidebarLabels } from '../src/learning/sidebar-content'
 import { runnerLabels } from '../src/learning/runner-content'
+import { orderedTasks } from '../src/learning/runner'
 import { loadLanguage, translate } from '../src/messages'
 import '../src/packet-messages-ja'
 import '../src/network-detail-messages-ja'
@@ -168,6 +169,73 @@ async function inspectPacket(page: Page, task: CourseTask, check: Extract<Course
   await expect(learningSidebar(page).getByTestId('learning-debrief')).toBeVisible({ timeout: 15_000 })
   await page.getByTestId('network-detail-dialog').getByRole('button', { name: translate(language, 'Close VNet detail'), exact: true }).click()
 }
+
+test('C04 recognizes the visible Partner route after resuming at 21 completed tasks', async ({ page }) => {
+  await page.setViewportSize({ width: 1836, height: 913 })
+  const tasks = orderedTasks(curriculumV2Bundle)
+  const index = tasks.findIndex(({ task }) => task.id === 'v2-secured-wan.inspect-unsecured')
+  const completions = tasks.slice(0, index).map(({ task, lesson }) => ({
+    courseId: curriculumV2Bundle.course.id, contentVersion: curriculumV2Bundle.course.contentVersion,
+    lessonId: lesson.id, taskId: task.id, assessmentVersion: task.assessmentVersion, checkId: task.checkId,
+    awardId: task.awardId, points: task.points, title: task.title, sessionId: 'earlier',
+    revision: 1, scope: 1, engineVersion: 'earlier', completedAt: '2026-12-01T12:00:00Z',
+  }))
+  expect(completions).toHaveLength(21)
+  expect(completions.reduce((sum, entry) => sum + entry.points, 0)).toBe(380)
+  await page.addInitScript(({ key, courseId, completions, practiceKey, document }) => {
+    localStorage.setItem('aznet-ui-preview:v1', 'true')
+    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({
+      version: 1, policyVersion: 1, enrollment: courseId, completions,
+    }))
+    if (!localStorage.getItem(practiceKey)) localStorage.setItem(practiceKey, JSON.stringify({
+      version: 1, active: true, returnProvider: 'azure-net', courseId, scenarioId: 'v2-wan', document,
+    }))
+  }, { key: guidedProgressKey, courseId: curriculumV2Bundle.course.id, completions,
+    practiceKey: practiceWorkspaceKey, document: curriculumV2Bundle.scenarios.find((scenario) => scenario.id === 'v2-wan')!.document })
+  await page.goto('/')
+  await openLearning(page)
+  const sidebar = learningSidebar(page)
+  await expect.poll(() => page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).scenarioId, practiceWorkspaceKey))
+    .toBe('v2-secured-wan')
+  await expect(sidebar.getByTestId('learning-task')).toHaveAttribute('data-task-id', 'v2-secured-wan.inspect-unsecured')
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await sidebar.getByRole('button', { name: sidebarLabels.show.en, exact: true }).click()
+  const route = learningAnchor(page, 'effective-prefix', 'app', 'app-work', '10.22.0.0/16')
+  await expect(route).toContainText('VirtualNetworkGateway')
+  await expect(route).toContainText('Managed regional virtual hub')
+  await expect(route).toContainText('65515')
+  await page.waitForTimeout(1800)
+  await expect(sidebar.getByTestId('learning-debrief')).toHaveCount(0)
+  await page.getByTestId('aznet-subnet-selector').selectOption('app-ops')
+  await page.evaluate(() => {
+    Reflect.deleteProperty(document, 'visibilityState')
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await expect(learningAnchor(page, 'effective-prefix', 'app', 'app-ops', '10.22.0.0/16')).toBeVisible()
+  await page.waitForTimeout(1800)
+  await expect(sidebar.getByTestId('learning-debrief')).toHaveCount(0)
+  await page.getByTestId('aznet-subnet-selector').selectOption('app-work')
+  await route.evaluate((element) => {
+    const bounds = element.getBoundingClientRect(), cover = document.createElement('div')
+    cover.id = 'c04-evidence-cover'
+    Object.assign(cover.style, { position: 'fixed', left: `${bounds.left}px`, top: `${bounds.top}px`,
+      width: `${bounds.width}px`, height: `${bounds.height}px`, zIndex: '999999', background: '#fff' })
+    document.body.append(cover)
+  })
+  await page.waitForTimeout(1800)
+  await expect(sidebar.getByTestId('learning-debrief')).toHaveCount(0)
+  await page.evaluate(() => document.getElementById('c04-evidence-cover')!.remove())
+  await expect(sidebar.getByTestId('learning-debrief')).toBeVisible({ timeout: 15_000 })
+  await expect(sidebar.getByTestId('learning-completion-count')).toHaveText('22 / 79 Completed')
+  await expect(page.getByTestId('learning-status')).toHaveAccessibleName(/390 points/)
+  await page.reload()
+  await openLearning(page)
+  await expect(sidebar.getByTestId('learning-task')).toHaveAttribute('data-task-id', 'v2-secured-wan.private-intent')
+  await expect(page.getByTestId('learning-status')).toHaveAccessibleName(/390 points/)
+})
 
 for (const language of ['en', 'ja'] as const) {
   test(`${language}: C02 distinguishes a prepared disabled UDR from an enabled route`, async ({ page }) => {
