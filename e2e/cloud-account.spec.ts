@@ -1301,6 +1301,40 @@ test('anonymous history requires import consent; reload, switching and sign-out 
   expect(errors).toEqual([])
 })
 
+test('reopening a stale account cache automatically restores a newer cloud belt without uploading', async ({ page }) => {
+  const service = await setup(page)
+  const completions = orderedTasks(exampleCourse).slice(0, exampleCourse.lessons[0].taskOrder.length).map(({ task, lesson }) => ({
+    courseId: exampleCourse.course.id, contentVersion: 6, lessonId: lesson.id, taskId: task.id,
+    assessmentVersion: task.assessmentVersion, checkId: task.checkId, awardId: task.awardId, points: task.points,
+    title: task.title, sessionId: 'other-computer', revision: 1, scope: 1, engineVersion: 'test',
+    completedAt: '2026-12-03T12:00:00Z',
+  }))
+  const key = `users/${testOwner('alice')}/progress.json`
+  const original = { version: 1, policyVersion: 1, enrollment: exampleCourse.course.id, completions: completions.slice(0, 1) }
+  service.data.set(key, { raw: JSON.stringify(original), etag: '"original"' })
+  await page.goto('/?mode=full')
+  await signIn(page)
+  await expect(page.getByTestId('learning-status')).toContainText('White belt')
+  const advanced = { ...original, completions }
+  service.data.set(key, { raw: JSON.stringify(advanced), etag: '"advanced"' })
+  const uploads: string[] = []
+  page.on('request', request => {
+    if (request.url().endsWith('/api/cloud/progress') && request.method() === 'PUT') uploads.push(request.postData()!)
+  })
+  await page.reload()
+  await expect(page.getByTestId('learning-status')).toContainText('Yellow belt')
+  await page.getByTestId('cloud-account-open').click()
+  await expect(page.getByTestId('cloud-progress-status')).toContainText('Synced')
+  await expect(page.getByRole('button', { name: 'Use cloud history', exact: true })).toHaveCount(0)
+  expect(await page.evaluate(key => JSON.parse(localStorage.getItem(`${key}:account:alice`)!), guidedProgressKey)).toEqual(advanced)
+  expect(service.data.get(key)).toEqual({ raw: JSON.stringify(advanced), etag: '"advanced"' })
+  expect(uploads).toEqual([])
+  await page.getByRole('dialog', { name: 'Cloud account', exact: true }).getByRole('button', { name: 'Close', exact: true }).click()
+  await page.reload()
+  await expect(page.getByTestId('learning-status')).toContainText('Yellow belt')
+  await expect(page.getByTestId('learning-belt-dialog')).toHaveCount(0)
+})
+
 test('cloud-restored belts and account switches never replay milestone celebrations', async ({ page }) => {
   const service = await setup(page)
   const raw = JSON.stringify({ version: 1, policyVersion: 1, enrollment: exampleCourse.course.id,

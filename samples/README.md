@@ -10,6 +10,9 @@ The gallery opens with reference topologies; validation scenarios (including
 the two all-features diagnostic stress cases) are a separate collection.
 Loading a sample is open-ended exploration, not an assessed practice session.
 
+Follow the [classic and mixed-network walkthroughs](../docs/README.md#worked-experiments)
+for exact endpoint pairs, isolated edits, independent return paths and controls.
+
 | File | Scenario | Live Simulator Link |
 | :--- | :--- | :--- |
 | [`hub-routing-preferences.json`](./hub-routing-preferences.json) | **Example 1:** `ExpressRoute` vs `ASPath` hub routing preference with dual ExpressRoute + BGP VPN connections | [Open in Simulator](https://aznet-simulator.com/?sample=hub-routing-preferences) |
