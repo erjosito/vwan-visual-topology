@@ -3,6 +3,7 @@ import { workspaceCapabilitiesJa } from './workspace-capabilities-ja'
 
 // English source messages are stable catalog keys. Numbered slots contain opaque user data.
 export const ja: Record<string, string> = {
+  'Association and propagation': '関連付けと伝達',
   ...workspaceCapabilitiesJa,
   '+ Connected group': '+ 接続グループ',
   'Connected group': '接続グループ',

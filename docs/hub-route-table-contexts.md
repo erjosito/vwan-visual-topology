@@ -10,6 +10,26 @@ create a connection without opening an additional configuration panel.
 Choose **Configure virtual hub connection** on the connected VNet when you
 want to edit its association, propagation or default-route settings.
 
+Choose **Association and propagation** from the **Virtual WAN node's contextual
+menu** in standalone VWAN or Full Hybrid to inspect the selected WAN's saved
+configuration. The read-only matrix separates each connection's local associated
+table from hub-grouped propagation destinations. Table identity includes WAN,
+hub and table IDs, so repeated names remain separate.
+
+Search connections or filter by origin hub, connection type, configuration state,
+or propagation table name/ID/label. Counts identify hidden rows and columns.
+Activate a row, header or cell with a pointer or keyboard to inspect raw IDs,
+case-sensitive labels, contributing local export tables and unresolved evidence.
+None is shown as a no-propagation control, not an ordinary destination column.
+Disabled connections retain their saved settings. Routing-intent policy
+expectations are shown separately without replacing saved/captured settings;
+private-intent None is not classified as broken isolation.
+
+Markers describe configuration selection, not learned routes, prefix selection,
+packet delivery or live Azure state. Local-only sharing and omitted labels can
+be intentional. The inspector does not change configuration, route results,
+layout or history, and does not infer uncaptured connection types.
+
 ## Model and compatibility
 
 Existing version-1 authored designs without these optional properties retain

@@ -514,7 +514,7 @@ for (const key of ['Delete', 'Shift+F10']) test(`Full Hybrid keeps the first ${k
     await expect(page.getByRole('menu')).toHaveCount(0)
     release()
     if (key === 'Shift+F10') {
-      await expect(page.getByRole('menuitem', { name: 'Configure Virtual WAN', exact: true })).toBeFocused()
+      await expect(page.getByRole('menuitem', { name: 'Association and propagation', exact: true })).toBeFocused()
       await page.keyboard.press('Escape')
       await expect(wan).toBeFocused()
       return

@@ -12,6 +12,7 @@ interface FabricContextBindings {
   setActiveTab: (tab: 'editor' | null) => void
   addVwanHub: (x?: number, y?: number, wanId?: string) => void
   removeWan: (id: string) => void
+  openRoutingMatrix: (wanId: string) => void
   openHubConnections: (id: string, focusFirewall?: boolean) => void
   setCapabilitiesHubId: (id: string) => void
   attachVnetToHub: (vnetId: string, hubId: string) => void
@@ -31,7 +32,7 @@ interface FabricContextBindings {
 }
 
 export function fabricContextMenuSpec({
-  topology, wanScopes, setSelected, setActiveTab, addVwanHub, removeWan, openHubConnections,
+  topology, wanScopes, setSelected, setActiveTab, addVwanHub, removeWan, openHubConnections, openRoutingMatrix,
   setCapabilitiesHubId, attachVnetToHub, setRouteMapInspection, setRouteMapSiteId,
   setRouteMapArsId, setRouteMapHubId, inspectRoutes, commitTopology, setErLocationModalState,
   deleteErLocationById, deleteSiteById, pathContextActions, endpointOptions,
@@ -42,6 +43,7 @@ export function fabricContextMenuSpec({
     const wan = wanScopes.find((entry) => entry.id === target.wanId)
     if (!wan) return null
     return { title: wan.name, actions: [
+      { label: t('Association and propagation'), menuGroup: 'inspect', onSelect: () => openRoutingMatrix(wan.id) },
       { label: t('Configure Virtual WAN'), onSelect: () => { if (setSelected(target)) setActiveTab('editor') } },
       { label: t('Add hub to this WAN'), onSelect: () => addVwanHub(undefined, undefined, wan.id) },
       { label: t('Delete Virtual WAN'), danger: true, onSelect: () => removeWan(wan.id) },
