@@ -2,26 +2,37 @@ import { normalizeAzureRegionName } from '../er-locations-catalog'
 
 /** Declarative native fields only; array entries retain their original identities. */
 export function matchesConfiguration(actual: unknown, expected: unknown): boolean {
+  return configurationMismatch(actual, expected) === undefined
+}
+
+export type ConfigurationMismatch = { path: string[]; reason: 'different' | 'expected-empty' }
+
+export function configurationMismatch(actual: unknown, expected: unknown, path: string[] = []): ConfigurationMismatch | undefined {
   if (Array.isArray(expected)) {
-    if (!Array.isArray(actual)) return false
-    if (!expected.length) return actual.length === 0
+    if (!Array.isArray(actual)) return { path, reason: 'different' }
+    if (!expected.length) return actual.length ? { path, reason: 'expected-empty' } : undefined
     const used = new Set<number>()
-    return expected.every((entry) => {
+    for (const entry of expected) {
       const index = actual.findIndex((candidate, index) => !used.has(index) && matchesConfiguration(candidate, entry))
-      if (index < 0) return false
+      if (index < 0) return { path, reason: 'different' }
       used.add(index)
-      return true
-    })
+    }
+    return undefined
   }
   if (expected !== null && typeof expected === 'object') {
-    return actual !== null && typeof actual === 'object' && !Array.isArray(actual)
-      && Object.entries(expected).every(([key, value]) => {
-        if (!Object.hasOwn(actual, key)) return false
-        const candidate = (actual as Record<string, unknown>)[key]
-        return key === 'region' && typeof candidate === 'string' && typeof value === 'string'
-          ? normalizeAzureRegionName(candidate) === normalizeAzureRegionName(value)
-          : matchesConfiguration(candidate, value)
-      })
+    if (actual === null || typeof actual !== 'object' || Array.isArray(actual)) return { path, reason: 'different' }
+    for (const [key, value] of Object.entries(expected)) {
+      const field = [...path, key]
+      if (!Object.hasOwn(actual, key)) return { path: field, reason: 'different' }
+      const candidate = (actual as Record<string, unknown>)[key]
+      if (key === 'region' && typeof candidate === 'string' && typeof value === 'string') {
+        if (normalizeAzureRegionName(candidate) !== normalizeAzureRegionName(value)) return { path: field, reason: 'different' }
+      } else {
+        const mismatch = configurationMismatch(candidate, value, field)
+        if (mismatch) return mismatch
+      }
+    }
+    return undefined
   }
-  return actual === expected
+  return actual === expected ? undefined : { path, reason: 'different' }
 }

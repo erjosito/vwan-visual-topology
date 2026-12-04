@@ -10,7 +10,7 @@ import { Explain } from './Explain'
 import { GuidanceHighlight } from './GuidanceHighlight'
 import { LearningInspection } from './LearningInspection'
 import { focusGuidanceTarget } from './guidance-anchors'
-import { resolveGuidance, resolvePeeringGuidance, selectPrimaryGuidance } from './task-guidance'
+import { inspectionScope, resolveGuidance, resolvePeeringGuidance, selectPrimaryGuidance } from './task-guidance'
 import { sidebarLabels as labels } from './sidebar-content'
 import { learningLabels, practiceLabels } from './practice-content'
 import { practiceConflict, practiceReadFailure, practiceSaveFailure } from './practice-workspace'
@@ -78,8 +78,9 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
       if (target) focusedGuide.current = { request: guideRequest, target }
     }
   }, [anchorKey, guideRequest])
+  const inspectionBlocked = !!inspectionScope(check) && state.feedback === 'requirements'
   const showFeedback = !reviewing && state.feedback && (['passed', 'incorrect', 'unassessed', 'progress'].includes(state.feedback)
-    || workspace.topology !== initialTopology && ['requirements', 'peering'].includes(state.feedback))
+    || (workspace.topology !== initialTopology || inspectionBlocked) && ['requirements', 'peering'].includes(state.feedback))
   useEffect(() => {
     runner.setAutomatic(foreground && !reviewing && !state.awaitingNext && !running && !confirm && !replayConfirm && !optionsOpen)
     return () => runner.setAutomatic(false)
@@ -183,6 +184,11 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
         {text(runnerText.scenarioProgress, language)}: {scenarioCompleted} / {lesson.tasks.length} {text(runnerText.completed, language)}
         {' · '}{text(runnerText.remaining, language)}: {lesson.tasks.length - scenarioCompleted}
       </p>
+      {task.orientation && !state.awaitingNext && !reviewing
+        && <section data-testid="learning-orientation" aria-labelledby="learning-orientation-title">
+          <h4 id="learning-orientation-title">{text(runnerText.orientation, language)}</h4>
+          <p>{text(task.orientation, language)}</p>
+        </section>}
       <section aria-labelledby="learning-task" data-testid="learning-task" data-task-id={task.id} aria-busy={state.running || running}>
         <h4 id="learning-task" tabIndex={-1} aria-live="polite">{text(task.title, language)}</h4>
         {(check.kind !== 'quiz.answered' || text(task.instruction, language) !== text(check.params.question, language))
@@ -235,6 +241,7 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
         {task.hints.reduceRight<ReactNode>((next, hint, index) =>
           <details data-testid={`learning-hint-${index + 1}`}><summary>{text(learningLabels.hint, language)} {index + 1}</summary><p>{text(hint, language)}</p>{next}</details>, null)}
         {showFeedback && <div role="status" data-testid="learning-feedback">
+          {inspectionBlocked && <p>{text(runnerText.inspectionBlocked, language)}</p>}
           <p>{text(state.feedback === 'requirements' && !state.unmet.length
             ? runnerText.configuration : runnerText[state.feedback!], language)}</p>
           {state.explanation && state.feedback !== 'passed' && <p>{text(state.explanation, language)}</p>}
