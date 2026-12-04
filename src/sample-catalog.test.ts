@@ -1,13 +1,13 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { AZURE_NET_SAMPLE_GALLERY, SAMPLE_TRACKS, VWAN_SAMPLE_GALLERY, resolveSampleIdAlias } from './sample-catalog'
+import { AZURE_NET_SAMPLE_GALLERY, QUALIFICATION_LABELS, SAMPLE_ROLE_LABELS, SAMPLE_TRACKS, VWAN_SAMPLE_GALLERY, resolveSampleIdAlias } from './sample-catalog'
 import { example } from './model'
-import { validateTopology } from './validation'
-import { simulate } from './routing'
+import { contains, ipv4, validateTopology } from './validation'
+import { simulate, traceFlow } from './routing'
 import { AZURE_NET_SAMPLES } from './azure-net/model'
 import { parseAzNetTopology } from './azure-net/admission'
-import { simulateAzNet } from './azure-net/engine'
+import { lookupSubnetEffectiveRoute, simulateAzNet, traceAzNetPair } from './azure-net/engine'
 import { exampleCourse } from './learning/course-examples'
 import { ja } from './i18n-ja'
 import { AZURE_NET_SAMPLE_OPTIONS } from './sample-aliases'
@@ -44,6 +44,12 @@ describe('curated sample catalog integration', () => {
     expect(Object.keys(simulate(topology).tables).sort()).toEqual(topology.hubs.map((hub) => hub.id).sort())
   })
 
+  it('only leaves explicit specialist fixtures outside model-qualified learner experiments', () => {
+    for (const entry of entries) {
+      if (entry.role !== 'specialist') expect(entry.qualification.status, entry.id).toBe('model-qualified')
+    }
+  })
+
   it.each(AZURE_NET_SAMPLE_GALLERY)('admits and computes subnet routes for $id', (entry) => {
     const embedded = AZURE_NET_SAMPLES.find((sample) => sample.id === entry.id)
     const topology = parseAzNetTopology(embedded ? structuredClone(embedded.topology)
@@ -54,10 +60,98 @@ describe('curated sample catalog integration', () => {
     }
   })
 
+  it('switches the advertised Dublin route from ExpressRoute to VPN when West Europe uses ASPath', () => {
+    const topology = validateTopology(json(resolve('public', 'docs', 'samples', 'hub-routing-preferences.json')))
+    const transports = (hubId: string) => simulate(topology).bgpTables[hubId]
+      .find((route) => route.prefix === '10.50.0.0/16')!.selected.map((route) => route.transport)
+    expect(transports('hub-weu')).toEqual(['ExpressRoute'])
+    expect(transports('hub-neu')).toEqual(['VPN'])
+    topology.hubs.find((hub) => hub.id === 'hub-weu')!.preference = 'ASPath'
+    expect(transports('hub-weu')).toEqual(['VPN'])
+    expect(transports('hub-neu')).toEqual(['VPN'])
+  })
+
+  it('inspects the secured East US sample private pair and Internet route through its firewall', () => {
+    const topology = validateTopology(json(resolve('public', 'docs', 'samples', 'secured-hub-routing-intent.json')))
+    const result = simulate(topology)
+    for (const address of ['172.16.10.4', '10.10.1.4', '8.8.8.8']) {
+      const paths = traceFlow(topology, result, 'hub-eus-sec', address)
+      expect(paths.length).toBeGreaterThan(0)
+      for (const path of paths) {
+        expect(path.status).toBe('delivered')
+        expect(path.firewalls).toEqual(['hub-eus-sec'])
+      }
+    }
+  })
+
+  it.each(['uc1-hub-spoke-nva-ars-baseline', 'uc2-gateway-subnet-missing-udr-asymmetry'])(
+    'keeps the downloadable and gallery-loaded %s definitions identical', (id) => {
+      expect(parseAzNetTopology(json(resolve('public', 'docs', 'samples', 'azure-net', `${id}.json`))))
+        .toEqual(parseAzNetTopology(json(resolve('samples', 'azure-net', `${id}.json`))))
+    },
+  )
+
+  it.each([
+    { id: 'uc1-hub-spoke-nva-ars-baseline', initiallyEnabled: true },
+    { id: 'uc2-gateway-subnet-missing-udr-asymmetry', initiallyEnabled: false },
+  ])('qualifies the advertised isolated return-route experiment for $id', ({ id, initiallyEnabled }) => {
+    const topology = parseAzNetTopology(json(resolve('public', 'docs', 'samples', 'azure-net', `${id}.json`)))
+    const entry = AZURE_NET_SAMPLE_GALLERY.find((sample) => sample.id === id)!
+    const table = topology.udrTables.find((table) => table.id === 'rt-gw-subnet')!
+    const route = table.routes.find((route) => route.id === 'udr-gw-to-spoke1')!
+    expect(entry.suggestedExperiment).toContain(table.name)
+    expect(entry.suggestedExperiment).toContain(route.name)
+    expect(route.enabled).toBe(initiallyEnabled)
+    expect(topology.sites.find((site) => site.id === 'site-branch1')!.prefixes
+      .some((prefix) => contains(prefix, ipv4('10.250.0.100')!))).toBe(true)
+    const original = structuredClone(topology)
+
+    for (const enabled of [initiallyEnabled, !initiallyEnabled, initiallyEnabled]) {
+      route.enabled = enabled
+      const simulation = simulateAzNet(topology)
+      expect(lookupSubnetEffectiveRoute(simulation.subnetTables['sub-hub-gw'], '10.101.1.4')).toMatchObject(
+        enabled
+          ? { prefix: '10.101.0.0/16', source: 'User', nextHopType: 'VirtualAppliance', nextHopIp: '10.100.2.4' }
+          : { prefix: '10.101.0.0/16', source: 'System', nextHopType: 'VNetPeering' },
+      )
+      expect(lookupSubnetEffectiveRoute(simulation.subnetTables['sub-hub-nva'], '10.250.0.100')).toMatchObject({
+        prefix: '10.250.0.0/16', source: 'VirtualNetworkGateway', nextHopType: 'VirtualNetworkGateway', nextHopResourceId: 'vng-hub-vpn',
+      })
+      for (const [vnetId, subnetId, ip, prefix] of [
+        ['vnet-spoke1', 'sub-spoke1-work', '10.101.1.4', '10.101.0.0/16'],
+        ['vnet-spoke2', 'sub-spoke2-work', '10.102.1.4', '10.102.0.0/16'],
+      ]) {
+        expect(contains(topology.vnets.find((vnet) => vnet.id === vnetId)!.subnets
+          .find((subnet) => subnet.id === subnetId)!.prefix, ipv4(ip)!)).toBe(true)
+        expect(lookupSubnetEffectiveRoute(simulation.subnetTables[subnetId], '10.250.0.100')).toMatchObject({
+          prefix: '10.250.0.0/16', source: 'User', nextHopType: 'VirtualAppliance', nextHopIp: '10.100.2.4',
+        })
+        expect(lookupSubnetEffectiveRoute(simulation.subnetTables['sub-hub-nva'], ip)).toMatchObject({
+          prefix, source: 'System', nextHopType: 'VNetPeering',
+        })
+        if (vnetId === 'vnet-spoke2') {
+          expect(lookupSubnetEffectiveRoute(simulation.subnetTables['sub-hub-gw'], ip)).toMatchObject({
+            prefix, source: 'User', nextHopType: 'VirtualAppliance', nextHopIp: '10.100.2.4',
+          })
+        }
+        const pair = traceAzNetPair(topology, simulation, { kind: 'subnet', vnetId, subnetId }, ip,
+          { kind: 'site', siteId: 'site-branch1' }, '10.250.0.100')
+        expect(pair.forward.status).toBe('delivered')
+        expect(pair.reverse.status).toBe('delivered')
+        expect(pair.forward.traversedApplianceIds).toEqual(['app-hub-nva'])
+        expect(pair.reverse.traversedApplianceIds).toEqual(enabled || vnetId === 'vnet-spoke2' ? ['app-hub-nva'] : [])
+      }
+    }
+    expect(topology).toEqual(original)
+  })
+
   it('localizes every curated description and study guide, not only the filter controls', () => {
     const messages = [...SAMPLE_TRACKS.flatMap((track) => [track.label, track.description]),
+      ...Object.values(SAMPLE_ROLE_LABELS), ...Object.values(QUALIFICATION_LABELS),
       ...entries.flatMap((entry) => [entry.title, entry.summary, entry.purpose, entry.prerequisites,
         ...entry.concepts, ...entry.capabilities, ...entry.limitations, entry.suggestedExperiment,
+        ...entry.qualification.status === 'pending' ? [entry.qualification.note]
+          : [entry.qualification.adaptation, ...entry.qualification.witnesses, ...entry.qualification.sources.map((source) => source.title)],
         ...entry.curriculum ? [entry.curriculum.title] : []])]
     expect(messages.filter((message) => !ja[message])).toEqual([])
   })

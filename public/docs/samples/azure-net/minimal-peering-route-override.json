@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "kind": "azure-network-topology",
+  "name": "Minimal peering route override",
+  "subtitle": "A /32 None UDR overrides an otherwise healthy direct peering route for one destination. Disable only that UDR to restore the pair.",
+  "vnets": [
+    { "id": "vnet-a", "name": "Workload A", "region": "swedencentral", "prefixes": ["10.40.0.0/16"], "role": "standalone",
+      "subnets": [{ "id": "sub-a", "name": "Workload A subnet", "prefix": "10.40.1.0/24", "routeTableId": "rt-a" }], "gateways": [], "appliances": [] },
+    { "id": "vnet-b", "name": "Workload B", "region": "swedencentral", "prefixes": ["10.41.0.0/16"], "role": "standalone",
+      "subnets": [{ "id": "sub-b", "name": "Workload B subnet", "prefix": "10.41.1.0/24" }], "gateways": [], "appliances": [] }
+  ],
+  "vnetPeerings": [
+    { "id": "peer-a-b", "name": "Direct A-B peering", "vnetAId": "vnet-a", "vnetBId": "vnet-b", "enabled": true, "scope": { "type": "whole-vnet" },
+      "aToB": { "allowVirtualNetworkAccess": true, "allowForwardedTraffic": true, "allowGatewayTransit": false, "useRemoteGateways": false },
+      "bToA": { "allowVirtualNetworkAccess": true, "allowForwardedTraffic": true, "allowGatewayTransit": false, "useRemoteGateways": false } }
+  ],
+  "udrTables": [
+    { "id": "rt-a", "name": "Workload A routes", "disableBgpRoutePropagation": false,
+      "routes": [{ "id": "block-b", "name": "Block only B .4", "prefix": "10.41.1.4/32", "nextHopType": "None", "enabled": true }] }
+  ],
+  "vwanHubs": [], "erLocations": [], "erLinks": [], "sites": [], "vpnConnections": [], "siteLinks": []
+}

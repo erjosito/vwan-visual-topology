@@ -28,13 +28,13 @@ export default defineConfig({
       output: {
         codeSplitting: {
           groups: [{
-            name: 'azure-net-schema',
-            test: /[\\/]src[\\/]azure-net[\\/](?:model|admission|addressing|subnet-peering|ars-route-maps)\.ts$/,
+            name: 'azure-net-core',
+            test: /[\\/]src[\\/]azure-net[\\/](?:model|admission|addressing|subnet-peering|ars-route-maps|engine|diagnostics)\.ts$/,
             // Shared dependencies must not pull the native schema into VWAN startup.
             includeDependenciesRecursively: false,
           }, {
             name: 'shared-network-core',
-            test: /[\\/]src[\\/](?:model|er-locations-catalog|hub-route-selection|warning-acknowledgements|ipv4|routing-intent|hub-routing|inventory|application-inventory|topology-limits|validation|p2s|p2s-admission|bgp|vnet-communities|random-id|workspace-capabilities|workspace-tabs|cloud[\\/](?:document-state|progress-status))\.ts$/,
+            test: /[\\/]src[\\/](?:model|er-locations-catalog|hub-route-selection|warning-acknowledgements|ipv4|routing-intent|hub-routing|inventory|application-inventory|application-admission|dns-admission|dns-workspace-admission|topology-limits|validation|p2s|p2s-admission|bgp|vnet-communities|random-id|workspace-capabilities|workspace-tabs|cloud[\\/](?:document-state|progress-status))\.ts$/,
             // These shared modules already load in every mode; keep optional dependencies lazy.
             includeDependenciesRecursively: false,
           }, {

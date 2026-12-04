@@ -17,7 +17,9 @@ import {
   simulateAzNet,
   traceAzNetFlow,
   traceAzNetPair,
+  type AzBgpRibEntry,
 } from './engine'
+import { chooseBgpWinners, chooseHubWinners } from './route-selection'
 import {
   AZURE_NET_SAMPLES,
   createEmptyAzNetTopology,
@@ -37,6 +39,98 @@ import { AZNET_STORAGE_KEY, loadAzWorkspace } from './workspace'
 import { azDisplayResult, azRoutingInput } from './routing-input'
 import { analyzeAzResilience } from '../failure-analysis'
 import { dualExpressRouteTopology } from '../../tests/fixtures/dual-expressroute'
+
+describe('native route-selection compatibility', () => {
+  const route = (id: string, fields: Partial<AzBgpRibEntry> = {}): AzBgpRibEntry => ({
+    id, prefix: '10.20.0.0/16', asPath: [12076, 65010], nextHopName: id, nextHopKind: 'er-location',
+    nextHopId: id, originProtocol: 'ExpressRoute', preferred: false, explanation: 'Before selection', ...fields,
+  })
+
+  it.each([
+    ['ExpressRoute', 'er'],
+    ['VpnGateway', 'vpn'],
+    ['VPN', 'vpn'],
+    ['ASPath', 'vpn'],
+  ] as const)('preserves %s preference, candidates and input state', (preference, winner) => {
+    const entries = [
+      route('long-er', { asPath: [12076, 64496, 65010] }),
+      route('nva', { originProtocol: 'BGP-NVA', asPath: [65020, 65030] }),
+      route('vpn', { originProtocol: 'VPN', asPath: [65040] }),
+      route('er'),
+    ]
+    const before = structuredClone(entries)
+    const selected = chooseBgpWinners(entries, preference)
+    expect(selected.filter((entry) => entry.preferred).map((entry) => entry.id)).toEqual([winner])
+    expect(selected.map((entry) => entry.id)).toEqual([winner, ...entries.filter((entry) => entry.id !== winner).map((entry) => entry.id)])
+    expect(entries).toEqual(before)
+  })
+
+  it('keeps site local preference separate from Azure weight and retains exact rejection reasons', () => {
+    const entries = [
+      route('weighted', { weight: 200, localPreference: 90, asPath: [12076] }),
+      route('default', { asPath: [12076, 64496, 65010] }),
+      route('site-preferred', { localPreference: 200, asPath: [12076, 64496, 64496, 65010] }),
+    ]
+    const azure = chooseBgpWinners(entries, 'ASPath')
+    expect(azure.map((entry) => [entry.id, entry.preferred, entry.explanation])).toEqual([
+      ['weighted', true, 'Won via shortest AS path (1 hops)'],
+      ['default', false, 'Lower ExpressRoute link weight (0 < 200)'],
+      ['site-preferred', false, 'Lower ExpressRoute link weight (0 < 200)'],
+    ])
+    const site = chooseBgpWinners(entries, 'ASPath', true)
+    expect(site.map((entry) => [entry.id, entry.preferred, entry.explanation])).toEqual([
+      ['site-preferred', true, 'Won via shortest AS path (4 hops)'],
+      ['weighted', false, 'Lower site local preference (90 < 200)'],
+      ['default', false, 'Lower site local preference (100 < 200)'],
+    ])
+  })
+
+  it('preserves local and tunnel-static site origins ahead of learned alternatives', () => {
+    const entries = [
+      route('learned', { localPreference: 500, weight: 100 }),
+      route('tunnel-static', { originProtocol: 'Static', vpnTunnelId: 'original-tunnel', asPath: [] }),
+      route('local', { nextHopKind: 'local', asPath: [65010, 65010] }),
+    ]
+    expect(chooseBgpWinners(entries, 'ASPath', true).filter((entry) => entry.preferred).map((entry) => entry.id)).toEqual(['local'])
+    expect(chooseBgpWinners(entries.slice(0, 2), 'ASPath', true).filter((entry) => entry.preferred).map((entry) => entry.id)).toEqual(['tunnel-static'])
+    expect(chooseBgpWinners([route('learned', { weight: 100 }), route('vnet', { originProtocol: 'VNet', asPath: [] })], 'ExpressRoute')
+      .filter((entry) => entry.preferred).map((entry) => entry.id)).toEqual(['vnet'])
+  })
+
+  it('retains ECMP order, prefix ordering and summary/policy provenance without dropping losing routes', () => {
+    const entries = [
+      route('later-network', { prefix: '10.30.0.0/16' }),
+      route('longer', { asPath: [12076, 64496, 65010] }),
+      route('tie-b', { advertisedSummaryFrom: 'Original gateway', routeMapTrace: ['Inbound permit', 'Community retained'] }),
+      route('tie-a'),
+      route('more-specific', { prefix: '10.20.0.0/24' }),
+    ]
+    const output = chooseBgpWinners(entries, 'ExpressRoute')
+    expect(output.map((entry) => entry.id)).toEqual(['tie-b', 'tie-a', 'longer', 'more-specific', 'later-network'])
+    expect(output[0]).toEqual({
+      ...entries[2], preferred: true,
+      explanation: 'Won via ExpressRoute routing preference (AS path len 2). ECMP eligible; deterministic representative trace, not packet distribution. · Advertised gateway summary from Original gateway; not a local forwarding route · Inbound permit; Community retained',
+    })
+    expect(output[2].explanation).toBe('Longer AS path (3 > 2 hops)')
+  })
+
+  it('preserves native hub grouping, original route metadata and shared locality decisions', () => {
+    const entries = [
+      route('remote', { originHubTableId: 'remote-table', nextHopId: 'remote-hub', asPath: [12076] }),
+      route('other-prefix', { prefix: '10.1.0.0/16' }),
+      route('local', { connectionId: 'original-link', communities: ['12076:20001'], routeMapTrace: ['Inbound permit'] }),
+    ]
+    const before = structuredClone(entries)
+    expect(chooseHubWinners({ id: 'local-hub', preference: 'ExpressRoute' }, entries)).toEqual([
+      { ...entries[0], preferred: false, explanation: 'Not selected: Local connections are preferred over remote-hub connections.' },
+      { ...entries[2], preferred: true, explanation: 'Selected: Local connections are preferred over remote-hub connections. · Inbound permit' },
+      { ...entries[1], preferred: true, explanation: 'Selected: Only available path, or all paths have equal modeled preference.' },
+    ])
+    expect(chooseHubWinners({ id: 'local-hub', preference: 'ASPath' }, entries).filter((entry) => entry.preferred)
+      .map((entry) => entry.id)).toEqual(['remote', 'other-prefix'])
+    expect(entries).toEqual(before)
+  })
+})
 
 describe('dual ExpressRoute private peering', () => {
   const source = { kind: 'subnet', vnetId: 'azure', subnetId: 'workload' } as const
@@ -1984,15 +2078,11 @@ describe('AzNetSim VNet Engine & Diagnostics', () => {
     const topology = JSON.parse(readFileSync(resolve(process.cwd(), 'samples', 'azure-net', 'uc1-hub-spoke-nva-ars-baseline.json'), 'utf8')) as AzNetTopology
     const table = topology.udrTables.find((t) => t.id === 'rt-spoke1')!
     table.disableBgpRoutePropagation = true
-    table.routes.push({
-      id: 'branch', name: 'Branch via NVA', prefix: '10.250.0.0/16', nextHopType: 'VirtualAppliance',
-      nextHopIp: '10.100.2.4', enabled: true,
-    })
     const scope = { scope: 'pair', sourceKey: 'subnet:vnet-spoke1:sub-spoke1-work', destinationKey: 'site:site-branch1:10.250.0.0/16' } as const
     const simulation = simulateAzNet(topology)
     expect(simulation.subnetTables['sub-spoke1-work'].suppressedBgpRoutes.length).toBeGreaterThan(0)
     expect(analyzeAzNetConnectivity(topology, simulation, scope).findings).toEqual([])
-    table.routes = table.routes.filter((r) => r.id !== 'branch')
+    table.routes = table.routes.filter((r) => r.id !== 'udr-spoke1-to-branch')
     const isolatedSimulation = simulateAzNet(topology)
     expect(runAzNetDiagnostics(topology, isolatedSimulation)).toContainEqual(expect.objectContaining({
       category: 'bgp-routes-suppressed', subnetId: 'sub-spoke1-work', severity: 'info',
@@ -2485,15 +2575,27 @@ describe('AzNetSim VNet Engine & Diagnostics', () => {
     expect(proxyRoutes.map((r) => `${r.prefix}:${r.source}:${r.nextHopType}:${r.active}`)).toEqual(
       gwSubRoutes.map((r) => `${r.prefix}:${r.source}:${r.nextHopType}:${r.active}`),
     )
-    const uc1Pair = traceAzNetPair(
-      uc1,
-      sim1,
-      { kind: 'subnet', vnetId: 'vnet-spoke1', subnetId: 'sub-spoke1-work' },
-      '10.101.1.4',
-      { kind: 'site', siteId: 'site-branch1' },
-      '192.168.100.4',
-    )
-    expect(uc1Pair.symmetricInspection).toBe(true)
+    const branchIp = '10.250.0.100'
+    expect(uc1.sites.find((site) => site.id === 'site-branch1')!.prefixes
+      .some((prefix) => addressPrimitives.contains(prefix, addressPrimitives.ipv4(branchIp)!))).toBe(true)
+    for (const [vnetId, subnetId, sourceIp] of [
+      ['vnet-spoke1', 'sub-spoke1-work', '10.101.1.4'],
+      ['vnet-spoke2', 'sub-spoke2-work', '10.102.1.4'],
+    ]) {
+      const subnet = uc1.vnets.find((vnet) => vnet.id === vnetId)!.subnets.find((entry) => entry.id === subnetId)!
+      expect(addressPrimitives.contains(subnet.prefix, addressPrimitives.ipv4(sourceIp)!)).toBe(true)
+      expect(lookupSubnetEffectiveRoute(sim1.subnetTables[subnetId], branchIp)).toMatchObject({
+        prefix: '10.250.0.0/16', source: 'User', nextHopType: 'VirtualAppliance', nextHopIp: '10.100.2.4',
+      })
+      const pair = traceAzNetPair(uc1, sim1,
+        { kind: 'subnet', vnetId, subnetId }, sourceIp,
+        { kind: 'site', siteId: 'site-branch1' }, branchIp)
+      expect(pair.forward.status).toBe('delivered')
+      expect(pair.reverse.status).toBe('delivered')
+      expect(pair.forward.traversedApplianceIds).toEqual(['app-hub-nva'])
+      expect(pair.reverse.traversedApplianceIds).toEqual(['app-hub-nva'])
+      expect(pair.symmetricInspection).toBe(true)
+    }
 
     // UC2: Missing UDR on rt-gw-subnet causes asymmetric bypass on return path
     const uc2 = loaded['uc2-gateway-subnet-missing-udr-asymmetry.json']
@@ -2504,12 +2606,40 @@ describe('AzNetSim VNet Engine & Diagnostics', () => {
       { kind: 'subnet', vnetId: 'vnet-spoke1', subnetId: 'sub-spoke1-work' },
       '10.101.1.4',
       { kind: 'site', siteId: 'site-branch1' },
-      '192.168.100.4',
+      branchIp,
     )
+    expect(uc2Pair.forward.status).toBe('delivered')
+    expect(uc2Pair.reverse.status).toBe('delivered')
+    expect(uc2Pair.forward.traversedApplianceIds).toEqual(['app-hub-nva'])
+    expect(uc2Pair.reverse.traversedApplianceIds).toEqual([])
     expect(uc2Pair.symmetricInspection).toBe(false)
-    // The sample's site prefix is 10.250.0.0/16, not the NVA advertisement above.
-    // An unrelated firewall UDR is not proof of asymmetric site connectivity.
-    expect(runAzNetDiagnostics(uc2, sim2).some((f) => f.category === 'gateway-subnet-missing-udr')).toBe(false)
+    expect(lookupSubnetEffectiveRoute(sim2.subnetTables['sub-hub-gw'], '10.101.1.4')?.source).not.toBe('User')
+    expect(runAzNetDiagnostics(uc2, sim2).some((f) => f.category === 'gateway-subnet-missing-udr')).toBe(true)
+    const unaffectedPair = traceAzNetPair(uc2, sim2,
+      { kind: 'subnet', vnetId: 'vnet-spoke2', subnetId: 'sub-spoke2-work' }, '10.102.1.4',
+      { kind: 'site', siteId: 'site-branch1' }, branchIp)
+    expect(unaffectedPair.forward.status).toBe('delivered')
+    expect(unaffectedPair.reverse.status).toBe('delivered')
+    expect(unaffectedPair.forward.traversedApplianceIds).toEqual(['app-hub-nva'])
+    expect(unaffectedPair.reverse.traversedApplianceIds).toEqual(['app-hub-nva'])
+
+    const repairedUc2 = structuredClone(uc2)
+    repairedUc2.udrTables.find((table) => table.id === 'rt-gw-subnet')!.routes
+      .find((route) => route.id === 'udr-gw-to-spoke1')!.enabled = true
+    expect({ ...repairedUc2, name: uc1.name, subtitle: uc1.subtitle }).toEqual(uc1)
+    const repairedSim = simulateAzNet(repairedUc2)
+    expect(lookupSubnetEffectiveRoute(repairedSim.subnetTables['sub-hub-gw'], '10.101.1.4')).toMatchObject({
+      prefix: '10.101.0.0/16', source: 'User', nextHopType: 'VirtualAppliance', nextHopIp: '10.100.2.4',
+    })
+    const repairedPair = traceAzNetPair(repairedUc2, repairedSim,
+      { kind: 'subnet', vnetId: 'vnet-spoke1', subnetId: 'sub-spoke1-work' }, '10.101.1.4',
+      { kind: 'site', siteId: 'site-branch1' }, branchIp)
+    expect(repairedPair.forward.status).toBe('delivered')
+    expect(repairedPair.reverse.status).toBe('delivered')
+    expect(repairedPair.forward.traversedApplianceIds).toEqual(['app-hub-nva'])
+    expect(repairedPair.reverse.traversedApplianceIds).toEqual(['app-hub-nva'])
+    expect(repairedPair.symmetricInspection).toBe(true)
+    expect(runAzNetDiagnostics(repairedUc2, repairedSim).some((f) => f.category === 'gateway-subnet-missing-udr')).toBe(false)
 
     // UC3: disableBgpRoutePropagation on rt-spoke2 + allowForwardedTraffic=false on vnet-spoke1
     const uc3 = loaded['uc3-bgp-propagation-and-peering-gates.json']
@@ -2539,6 +2669,12 @@ describe('AzNetSim VNet Engine & Diagnostics', () => {
     expect(sim1.gatewayRibs['vng-hub-vpn'].some((r) => r.prefix === '192.168.100.0/24')).toBe(true)
     const vngRib5 = sim5.gatewayRibs['vng-hub-vpn']
     expect(vngRib5.some((r) => r.prefix === '192.168.100.0/24')).toBe(false)
+    const enabledUc5 = structuredClone(uc5)
+    enabledUc5.vnets.find((vnet) => vnet.routeServer?.id === 'ars-hub')!.routeServer!.branchToBranchTraffic = true
+    const enabledSim5 = simulateAzNet(enabledUc5)
+    expect(enabledSim5.gatewayRibs['vng-hub-vpn']).toContainEqual(expect.objectContaining({
+      prefix: '192.168.100.0/24', nextHopId: 'app-hub-nva',
+    }))
   })
 
   it('preserves unknown capture addressing without inventing subnet, VNet, endpoint, site or UDR ownership', () => {
@@ -2809,7 +2945,7 @@ describe('AzNetSim VNet Engine & Diagnostics', () => {
     expect(directCompare.totalMatchedRoutes).toBeGreaterThan(0)
   })
 
-  it('reproduces all 8 empirical live Azure captures (uc1..uc8) with zero effective-route mismatches', () => {
+  it('reproduces all 8 Azure captures and isolates the corrected UC1/UC2 gallery routes', () => {
     const pairs: Array<[string, string]> = [
       ['uc1-capture.json', 'uc1-hub-spoke-nva-ars-baseline.json'],
       ['uc2-capture.json', 'uc2-gateway-subnet-missing-udr-asymmetry.json'],
@@ -2859,7 +2995,24 @@ describe('AzNetSim VNet Engine & Diagnostics', () => {
       const sample = JSON.parse(sampleRaw) as AzNetTopology
       const sampleSim = simulateAzNet(sample)
       const sampleCmp = compareAzNetWithObservations(sample, sampleSim, observations)
-      expect(sampleCmp.totalMismatchedRoutes, `${capFile} vs ${sampleFile} mismatches`).toBe(0)
+      const sampleMismatches = sampleCmp.subnetComparisons.flatMap((comparison) =>
+        comparison.rows.filter((row) => !row.matched).map((row) => ({ subnet: comparison.subnetName, ...row })))
+      // The corrected gallery inspects the actual branch; the immutable captures used the gateway directly.
+      const expectedMismatches = ['uc1-capture.json', 'uc2-capture.json'].includes(capFile)
+        ? ['snet-spoke1-work', 'snet-spoke2-work'].flatMap((subnet) => [
+          expect.objectContaining({
+            subnet, prefix: '10.250.0.0/16', azureSource: 'VirtualNetworkGateway', simSource: 'VirtualNetworkGateway',
+            azureNextHopType: 'VirtualNetworkGateway', simNextHopType: 'VirtualNetworkGateway',
+            azureNextHopIp: '10.100.0.4', azureState: 'Active', simState: 'Invalid',
+          }),
+          expect.objectContaining({
+            subnet, prefix: '10.250.0.0/16', azureSource: 'Missing', simSource: 'User',
+            azureNextHopType: 'Missing', simNextHopType: 'VirtualAppliance', simNextHopIp: '10.100.2.4',
+            azureState: 'Invalid', simState: 'Active',
+          }),
+        ]) : []
+      expect(sampleMismatches, `${capFile} vs ${sampleFile} intentional differences`).toEqual(expectedMismatches)
+      expect(sampleCmp.totalMismatchedRoutes).toBe(expectedMismatches.length)
       expect(sampleCmp.totalUnknownRoutes, `${capFile} vs ${sampleFile} unknown routes`).toBe(0)
       expect(sampleCmp.totalMatchedRoutes, `${capFile} vs ${sampleFile} matches`).toBeGreaterThanOrEqual(25)
     }
@@ -3178,9 +3331,12 @@ describe('AzNetSim VNet Engine & Diagnostics', () => {
         name: 'GlobalReach-FRA-AMS',
         locationAId: grTopo.erLocations[0].id,
         locationBId: 'er-loc-amsterdam',
-        enabled: true,
+        enabled: false,
       },
     ]
+    const withoutGr = simulateAzNet(grTopo)
+    expect(withoutGr.siteRibs['site-munich-hq'].some((route) => route.prefix === '172.20.0.0/16' && route.preferred)).toBe(false)
+    grTopo.erGlobalReachLinks[0].enabled = true
     expect(validateAzNetTopology(grTopo)).toEqual([])
     const simGr = simulateAzNet(grTopo)
     const grTrace = traceAzNetFlow(

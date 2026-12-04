@@ -2,7 +2,7 @@
   "version": 2,
   "kind": "azure-network-topology",
   "name": "UC2: GatewaySubnet Missing Return UDR (Asymmetric Appliance Bypass)",
-  "subtitle": "rt-gw-subnet (shared by GatewaySubnet and snet-gw-proxy) omits the UDR for 10.101.0.0/16 -> NVA, causing inbound Branch-to-Spoke1 traffic to bypass the NVA while outbound Spoke1-to-Branch traverses it",
+  "subtitle": "UC1 with only to-spoke1-via-nva disabled in rt-aznet-gw-subnet: Spoke1 to Branch-Site-1 (10.250.0.0/16) traverses the NVA, but return traffic bypasses it; enable that UDR to restore inspection",
   "vnets": [
     {
       "id": "vnet-hub",
@@ -207,7 +207,7 @@
         {
           "id": "udr-spoke1-to-branch",
           "name": "to-branch-via-nva",
-          "prefix": "192.168.100.0/24",
+          "prefix": "10.250.0.0/16",
           "nextHopType": "VirtualAppliance",
           "nextHopIp": "10.100.2.4",
           "enabled": true
@@ -238,7 +238,7 @@
         {
           "id": "udr-spoke2-to-branch",
           "name": "to-branch-via-nva",
-          "prefix": "192.168.100.0/24",
+          "prefix": "10.250.0.0/16",
           "nextHopType": "VirtualAppliance",
           "nextHopIp": "10.100.2.4",
           "enabled": true

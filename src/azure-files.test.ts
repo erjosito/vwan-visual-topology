@@ -23,6 +23,25 @@ function capture() {
 }
 
 describe('offline Azure capture import', () => {
+  it('retains the captured VWAN ER control and rejects malformed native and capture settings', () => {
+    const input = capture()
+    const source = input.hubs[0]
+    source.gatewayTypes.push('ExpressRoute')
+    const missing = importAzureCapture(input).hubs[0]
+    expect(missing.erRouteLearningStatus).toBe('unknown')
+    expect(missing.allowNonVirtualWanTraffic).toBeUndefined()
+    Object.assign(source, { expressRouteGateway: { allowNonVirtualWanTraffic: false } })
+    const topology = importAzureCapture(input)
+    expect(topology.hubs[0]).toMatchObject({ allowNonVirtualWanTraffic: false, erRouteLearningStatus: 'captured', erVnetRouteTagging: 'unknown' })
+    expect(validateTopology(JSON.parse(JSON.stringify(topology)))).toEqual(topology)
+    const settings = bicepDefaults(topology)
+    settings.hubs[0].addressPrefix = '10.250.0.0/23'
+    expect(() => generateBicep(topology, settings)).toThrow('ExpressRoute route-learning controls')
+    Object.assign(source, { expressRouteGateway: { allowNonVirtualWanTraffic: 'false' } })
+    expect(() => importAzureCapture(input)).toThrow('allowNonVirtualWanTraffic')
+    Object.assign(topology.hubs[0], { allowNonVirtualWanTraffic: 'false' })
+    expect(() => validateTopology(topology)).toThrow('allowNonVirtualWanTraffic')
+  })
   const p2sCapture = () => {
     const input = contextObservationFixture()
     const id = `${base}/p2sVpnGateways/users`

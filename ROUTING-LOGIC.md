@@ -1,5 +1,25 @@
 # Routing logic, route selection, and application critique
 
+**Reading this document:** this file preserves revision-specific reviews and
+later calibration notes, not a consolidated current feature inventory.
+For current provider support, workflows, capture/export limits and focused
+evidence, start with the [capability/documentation map](docs/capability-documentation-map.md).
+Historical findings below retain their original scope; they are not automatically
+open defects in today's engine.
+
+**ExpressRoute receiving controls:** standalone gateway
+`allowRemoteVnetTraffic` and `allowVirtualWanTraffic` independently filter
+eligible remote standalone-VNet and directly attached VWAN-VNet advertisements.
+Full Hybrid hub `allowNonVirtualWanTraffic` filters standalone-VNet
+advertisements, not customer/on-prem routes or VWAN-to-VWAN traffic. Origin
+classes are carried through MSEE reflection; ARS and inter-hub reexports remain
+transit, not direct VNet routes. Same-circuit directly attached VWAN-VNet and
+standalone-VNet learning does not require Global Reach, including when its flag
+is false or omitted. Customer site/circuit transit eligibility and HRP remain
+unchanged. New authoring disables controls; absent legacy receiver flags preserve enabled
+behavior. Missing captures and the unknown source route-map upgrade caveat do
+not certify filtering. See [field mapping, examples and export boundaries](docs/azure-files.md#expressroute-azure-origin-route-learning).
+
 **Later implementation:** explicit custom table contexts, association/propagation,
 scoped comparisons and conservative unknown coverage are described in
 [hub route-table contexts](docs/hub-route-table-contexts.md). Historical

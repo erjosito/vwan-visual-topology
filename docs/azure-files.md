@@ -3,6 +3,75 @@
 These are application modeling bounds, not Azure quotas. No Azure resource or
 live tunnel is created by importing a file.
 
+## ExpressRoute Azure-origin route learning
+
+Standalone ER gateways in H&S/Full Hybrid expose **Allow traffic from remote
+virtual networks** (`allowRemoteVnetTraffic`) and **Allow traffic from remote
+Virtual WAN network** (`allowVirtualWanTraffic`). VWAN hubs in Full Hybrid and
+standalone VWAN expose **Allow traffic from non Virtual WAN networks**
+(`allowNonVirtualWanTraffic`). All three native booleans use the positive ARM
+property polarity. They belong to the receiving gateway, across all its circuit
+connections, not to an ER connection or circuit. They filter eligible
+Azure-origin route learning through the MSEE, not packets or customer routes.
+Reverse routing uses the other receiving gateway's settings independently.
+
+In Full Hybrid, directly attached VWAN VNets and standalone ER VNets on the
+same private-peering circuit can learn each other's routes without Global Reach
+(`globalReachEnabled: false` or omitted), when their respective receiving
+controls allow it. Global Reach remains separate for customer site/circuit
+transit; enabling a receiver does not enable transit.
+The [December 2 live qualification](https://github.com/erjosito/vwan-visual-topology/issues/527#issuecomment-7347087083)
+confirmed both directions and independent receiver disable/restore on one shared
+circuit. Disabling either receiver removed only its imported routes, but broke
+round-trip pings initiated from either end; an initial one-way trace can still
+be delivered. This evidence does not qualify inter-hub transit, cross-WAN
+federation, genuine on-premises workload preservation or provider redundancy.
+
+Newly authored gateways/hubs set their relevant controls to `false`. Existing
+JSON with omitted fields retains historical enabled behavior; it is not silently
+migrated to Azure's new-resource defaults. Azure capture imports preserve actual
+boolean values and mark missing evidence with `erRouteLearningStatus: "unknown"`.
+Unknown settings are visibly labeled and cannot certify Azure-origin isolation.
+No Azure configuration is changed by editing a simulator design.
+
+For VWAN-to-standalone filtering, the source hub's **VWAN ExpressRoute route
+tagging** selects an explicit simulation assumption: `legacy`, `upgraded` or
+`unknown` (also the omitted default). Current Learn documents that hubs upgraded
+for route maps can bypass `allowVirtualWanTraffic: false`. `upgraded` therefore
+retains those directly attached VNet routes with a caveat; `legacy` applies the
+filter. `unknown` with filtering disabled produces not-assessed evidence, not a
+claim that route absence establishes isolation. Capture does not infer a software
+upgrade from an existing route-map assignment.
+The shared-circuit qualification observed filtering with the standalone control
+disabled, but did not reproduce or disprove the documented upgraded-source bypass.
+
+The controls do not override Azure's separate transitive-origin restrictions.
+The older blog and current Learn differ in their description of some transit
+cases, so transit candidates affected by these settings remain explicitly
+not assessed. They are never reclassified as directly attached VNet prefixes.
+Existing same-WAN backbone selection, HRP and qualified cross-WAN ER behavior
+remain independent. Native VWAN has no standalone VNet gateway source class;
+its checkbox is retained for configuration fidelity, not fabricated connectivity.
+
+The [UC9 shared-circuit example](../samples/azure-net/uc9-expressroute-hairpin-two-vnets.json)
+explicitly enables remote-VNet learning on both standalone gateways. Disable it
+on one receiving gateway to withdraw the remote Azure prefixes there while
+retaining customer routes and the opposite direction. No alternative peering is
+created automatically.
+
+The standalone Bicep exporter writes both properties on
+`Microsoft.Network/virtualNetworkGateways@2024-05-01`, including explicit `true`
+for legacy enabled semantics. It rejects uncaptured settings rather than
+substituting Azure defaults. Both VWAN Bicep starters reject declared ER controls
+because they do not deploy the corresponding managed ER gateway. The existing
+Full Hybrid explicit-WAN rejection remains in place. Preserve native JSON.
+
+References: [standalone configuration and known issue](https://learn.microsoft.com/en-us/azure/expressroute/expressroute-howto-add-gateway-portal-resource-manager#enable-vnet-to-vnet-or-vnet-to-virtual-wan-traffic),
+[VWAN configuration](https://learn.microsoft.com/en-us/azure/virtual-wan/virtual-wan-expressroute-portal#enable-or-disable-vnet-to-virtual-wan-traffic-over-expressroute),
+[historical defaults and transit guidance](https://techcommunity.microsoft.com/blog/azurenetworkingblog/customisation-controls-for-connectivity-between-virtual-networks-over-expressrou/4147722),
+[standalone ARM schema](https://learn.microsoft.com/en-us/azure/templates/microsoft.network/2024-05-01/virtualnetworkgateways),
+[VWAN ER ARM schema](https://learn.microsoft.com/en-us/azure/templates/microsoft.network/2025-01-01/expressroutegateways).
+
 ## Applied connected VNet groups
 
 H&S and Full Hybrid native version 2 documents support an optional collection:

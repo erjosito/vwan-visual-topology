@@ -8,6 +8,7 @@ import { HubTablesEditor } from './HubTablesEditor'
 import { WanMembershipEditor } from './WanFabricEditor'
 import { azWanBranchTransit, normalizeAzWans } from './wan-fabric'
 import { resolvedWanId } from '../wan-scopes'
+import { ErHubLearningSettings } from '../ErRouteLearningSettings'
 
 const RouteMaps = lazy(() => import('./RouteMapsPanel').then((module) => ({ default: module.AzRouteMapsPanel })))
 const VpnNat = lazy(() => import('../VpnNatEditor').then((module) => ({ default: module.VpnNatHubEditor })))
@@ -45,6 +46,7 @@ export function HubConfiguration({ hub, topology, commit, onAttach, onFirewallSn
           </select></label>
         </div>
         <WanMembershipEditor key={`${hub.id}:${resolvedWanId(hub)}`} topology={topology} hub={hub} commit={commit} />
+        <ErHubLearningSettings value={hub} onChange={update} />
       </div>
     </InspectorSection>
     <HubTablesEditor hub={hub} topology={topology} commit={commit} onAttach={onAttach}

@@ -77,6 +77,7 @@ export function bicepDefaults(topology: Topology): BicepSettings {
 export function hubExportBlocker(topology: Topology, hubId: string, entry?: HubDeployment): string | undefined {
   const hub = topology.hubs.find((hub) => hub.id === hubId)
   if (!hub) return 'This hub no longer exists.'
+  if (hub.allowNonVirtualWanTraffic !== undefined) return 'Virtual WAN ExpressRoute route-learning controls require an ExpressRoute gateway, which this Bicep starter does not deploy. Preserve native JSON.'
   if (hub.firewall) return 'Declared local hub Firewall identities and static inspection are not exportable yet; preserve native JSON rather than deploy a different design.'
   if (topology.azureImport?.hubs.find((item) => item.hubId === hubId)?.limitations.length) return 'This imported hub has unsupported or incompletely captured configuration; exclude it.'
   if (hub.routeTablesStatus === 'unknown' || hubRouteTables(hub).some((table) => ![DEFAULT_HUB_TABLE, NONE_HUB_TABLE].includes(table.id)
@@ -198,6 +199,7 @@ export function generateBicep(input: Topology, settings: BicepSettings): BicepEx
   const omittedSpokesCount = topology.spokes.length - sortedSpokes.length
   const excludedSpokes = topology.spokes.filter((spoke) => !sortedSpokes.some((entry) => entry.spokeId === spoke.id)).map((spoke) => spoke.name)
   const warnings = [
+    ...(topology.application?.privateDns ? ['DNS zones, records, resource identities, autoregistration and client DNS settings are not deployed by this Bicep starter. Preserve native JSON; this is not an equivalent DNS deployment.'] : []),
     ...(topology.spokes.some((spoke) => spoke.bgpCommunities) ? ['VNet BGP community configuration is preserved in native JSON only. This attachment starter does not modify existing VNets; VNet resource communities are not advertised through Virtual WAN.'] : []),
     ...(topology.spokes.some((spoke) => spoke.subnets) ? ['Existing VNet subnets and their subnet NSG/NAT associations are not modified by this VWAN attachment starter. Preserve native JSON and configure the reviewed target subnets explicitly.'] : []),
     ...(topology.inventory?.natGateways?.length ? ['NAT Gateway metadata is retained in native JSON; this VWAN attachment starter does not modify original VNet subnets or deploy their NAT resources.'] : []),

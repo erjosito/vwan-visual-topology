@@ -11,6 +11,39 @@ import { vpnNatFixture } from '../tests/fixtures/vpn-nat'
 import { ALL_KNOWN_AZURE_REGIONS } from '../src/er-locations-catalog'
 import { projectAzFailures, projectVwanFailures } from '../src/failures'
 import { openWorkspaceActions } from './document-action-helpers'
+import '../src/ErRouteLearningSettings'
+
+for (const mode of ['vwan', 'full'] as const) for (const language of ['en', 'ja'] as const) {
+  test(`${mode} ${language}: retains gateway-scoped ER controls and source tagging without changing attachments`, async ({ page }) => {
+    await loadLanguage(language)
+    const text = (value: string) => translate(language, value)
+    const topology = mode === 'vwan' ? hubFirewallTopology() : azHubFirewallTopology()
+    await page.addInitScript(({ topology, mode, language }) => {
+      localStorage.setItem('vwan-visual-topology:language:v1', language)
+      const key = mode === 'vwan' ? 'vwan-visual-topology:v1' : 'aznet-visual-topology:v1'
+      if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(mode === 'vwan' ? topology : { sampleId: '', topology }))
+    }, { topology, mode, language })
+    await page.setViewportSize({ width: language === 'ja' ? 390 : 1440, height: 1000 })
+    await page.goto(`/?mode=${mode}`)
+    let editor = await openRegionEditor(page, mode, text)
+    const control = () => editor.getByRole('checkbox', { name: new RegExp(`^${text('Allow traffic from non Virtual WAN networks')}`) })
+    await expect(control()).toBeChecked()
+    await control().uncheck()
+    await editor.getByRole('combobox', { name: text('VWAN ExpressRoute route tagging'), exact: true }).selectOption('upgraded')
+    if (mode === 'vwan') await editor.getByRole('button', { name: text('Save changes'), exact: true }).click()
+    await expect.poll(async () => {
+      const value = await saved(page, mode)
+      return (mode === 'vwan' ? value.hubs : value.vwanHubs)[0].allowNonVirtualWanTraffic
+    }).toBe(false)
+    await page.reload()
+    editor = await openRegionEditor(page, mode, text)
+    await expect(control()).not.toBeChecked()
+    await expect(editor.getByRole('combobox', { name: text('VWAN ExpressRoute route tagging'), exact: true })).toHaveValue('upgraded')
+    const value = await saved(page, mode)
+    expect(mode === 'vwan' ? value.connections : value.erLinks).toEqual(mode === 'vwan'
+      ? ('connections' in topology ? topology.connections : []) : ('erLinks' in topology ? topology.erLinks : []))
+  })
+}
 
 async function openRegionEditor(page: Page, mode: string, text: (value: string) => string) {
   const node = mode === 'vwan' ? page.locator('[data-node-id="hub-local"]') : page.getByTestId('aznet-vwanhub-hub-local')
@@ -181,6 +214,8 @@ test('full: creating a hub immediately offers its labeled region dropdown', asyn
   const editor = page.getByTestId('aznet-vwanhub-config-vhub-custom-1')
   const region = editor.getByRole('combobox', { name: 'Azure Region', exact: true })
   await expect(region).toHaveValue('West Europe')
+  await expect(editor.getByRole('checkbox', { name: /^Allow traffic from non Virtual WAN networks/ })).not.toBeChecked()
+  await expect(editor.getByRole('combobox', { name: 'VWAN ExpressRoute route tagging', exact: true })).toHaveValue('unknown')
   await region.selectOption('Japan East')
   await expect.poll(async () => (await saved(page, 'full')).vwanHubs[0].region).toBe('Japan East')
   await page.reload()
@@ -577,6 +612,7 @@ for (const mode of ['vwan', 'full'] as const) for (const language of ['en', 'ja'
     await page.addInitScript((language) => {
       localStorage.setItem('vwan-visual-topology:language:v1', language)
       localStorage.setItem('aznet-ui-preview:v1', String(language === 'en'))
+      localStorage.setItem('aznet-theme', language === 'en' ? 'light' : 'dark')
     }, language)
     await page.setViewportSize({ width: 1440, height: 1100 })
     await page.goto(`/?mode=${mode}`)
@@ -594,6 +630,32 @@ for (const mode of ['vwan', 'full'] as const) for (const language of ['en', 'ja'
     await expect(panel).toContainText(text('Microsoft-managed peering'))
     await expect(panel).toContainText(text('Additional ordinary VNet peerings are allowed; they must not consume another remote gateway or Route Server. Peering alone does not extend Virtual WAN transit to an indirect VNet.'))
     await expect(panel.getByLabel(/Use Remote Gateways|Allow Gateway Transit/)).toHaveCount(0)
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 1100 })
+      const rows = await panel.locator('label:has(> input[type="checkbox"])').evaluateAll((labels) => labels.map((label) => {
+        const checkbox = label.querySelector('input')!.getBoundingClientRect()
+        const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT)
+        let text = walker.nextNode()
+        while (text && !text.textContent?.trim()) text = walker.nextNode()
+        if (!text) throw new Error('Checkbox label has no text')
+        const range = document.createRange()
+        range.selectNodeContents(text)
+        const bounds = range.getBoundingClientRect()
+        const row = label.getBoundingClientRect()
+        return { gap: bounds.left - checkbox.right, top: row.top, bottom: row.bottom,
+          right: row.right, checkboxTop: checkbox.top, checkboxBottom: checkbox.bottom }
+      }))
+      expect(rows.length).toBeGreaterThan(1)
+      for (const [index, row] of rows.entries()) {
+        expect(row.gap).toBeGreaterThanOrEqual(6)
+        expect(row.gap).toBeLessThanOrEqual(16)
+        expect(row.right).toBeLessThanOrEqual(width)
+        expect(row.checkboxTop).toBeGreaterThanOrEqual(row.top)
+        expect(row.checkboxBottom).toBeLessThanOrEqual(row.bottom)
+        if (index > 0) expect(row.top).toBeGreaterThanOrEqual(rows[index - 1].bottom)
+      }
+    }
+    await page.setViewportSize({ width: 1440, height: 1100 })
     expect(await saved(page, mode)).toEqual(original)
     expect((await new AxeBuilder({ page }).include('[data-testid="vwan-vnet-connection-panel"]').analyze()).violations).toEqual([])
     const flag = panel.getByLabel(text('Propagate default route (0.0.0.0/0)'), { exact: true })

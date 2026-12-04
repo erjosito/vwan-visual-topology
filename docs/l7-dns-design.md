@@ -1,10 +1,33 @@
 # L7 and DNS modeling contract
 
 Design follow-up for #136, grounded in the existing packet/inventory contracts.
-This document defines the first implementation slices; it does not enable these
-services, deploy resources or certify application availability.
+The HTTP/DNS slices below preserve the original design direction; they are not
+a current feature inventory and do not deploy resources or certify availability.
 
-## Implemented foundation (#156)
+## Current implementation status
+
+Reviewed on 2026-12-03, including the resource-selected private-DNS slice.
+The foundation has advanced beyond identity-only inventory:
+
+| Area | Current status |
+| --- | --- |
+| Private Application Gateway TCP | Implemented bounded native v2 Standard_v2/WAF_v2 passthrough with one declared instance, original workload backend, separate connections and independent replies. This is not the HTTP listener/path-routing design below. |
+| Firewall explicit/intercepted application proxy | Implemented bounded native v2 Standard/Premium original policy and DNS-bound private workload. Explicit HTTP/HTTPS CONNECT and intercepted HTTP/non-inspected HTTPS are distinct; declared bindings are not DNS execution. |
+| Resource-selected private DNS | Native v1/v2 editor supports explicit zones, A/CNAME records, links, Blob service identities and bounded VM autoregistration with save/Undo. On-prem targets are catalog-only. This is separate from application requests, Traffic Manager, forwarding, live DNS and grading. See [the current DNS contract](private-dns.md). |
+| Generic HTTP Application Gateway routing | Planned design below; TCP passthrough does not implement host/path routing, HTTP/WAF inspection or TLS termination. |
+| Front Door and Traffic Manager DNS selection | Unavailable. Retained application inventory/request identities do not constitute an enabled provider. |
+
+Use [`application-capabilities.ts`](../src/application-capabilities.ts), installed
+MCP discovery and the [current platform contract](../PLATFORM.md#applicationdns-contracts-foundation-156)
+for actual provider/request scope. Native configuration and bounded detail
+editors exist for the implemented proxy slices, not necessarily every field.
+Their implementation does not imply Azure capture/Bicep output, exercises,
+live probes or end-to-end availability. See the [coverage map](capability-documentation-map.md)
+for workflows and focused evidence.
+
+<a id="implemented-foundation-156"></a>
+
+## Implemented foundation (#156) and subsequent providers
 
 The shared foundation is implemented as platform contract 2, optional native
 `application.version: 1` identity inventory, separate HTTP/DNS requests, typed
@@ -14,13 +37,13 @@ legacy documents without the extension retain their native meaning.
 See [the platform contract guide](../PLATFORM.md#applicationdns-contracts-foundation-156)
 and `src/application.ts` for exact admitted shapes and limits.
 
-**No service provider is enabled.** Service-specific configuration fields
-(listeners, rules, pools/groups, DNS methods/endpoints) fail admission until their
-provider children define and test those schemas. Identity declarations do not
-enable service authoring, application exercises, capture or Bicep export.
-Every foundation request reports configuration and availability as unassessed;
-it performs no service matching, DNS lookup, health check or network-leg
-fabrication. The service sections below remain the planned #157–159 boundaries.
+At introduction, the foundation had no enabled provider. Current native v2
+`tcpProxy` and `firewallProxy` schemas now admit the explicitly implemented
+configurations; arbitrary listeners, HTTP routing, origin groups and DNS methods
+are not enabled by accepting those children. Implemented requests can assess
+declared configuration and network legs, while availability remains unassessed.
+Unsupported HTTP/DNS providers cannot produce a configured result. No live DNS
+lookup, health check or network-leg fabrication is performed.
 
 ## Boundary and evaluation
 
@@ -45,7 +68,14 @@ detail dialog and selected-flow boundary overlay project these same objects.
 Do not create a second editable application diagram, global all-to-all edges or
 a separate routing implementation.
 
-### Versioned result envelope (proposed extension)
+<a id="versioned-result-envelope-proposed-extension"></a>
+
+### Original versioned result-envelope design
+
+Contract 2 and the application envelope are implemented. The following records
+the original HTTP/DNS design constraints; consult `src/application.ts` for
+current TCP/Firewall-proxy additions rather than treating this proposal as the
+complete admitted schema.
 
 An optional, versioned `application` document extension and request operation
 must pass admission and capability negotiation before use. Legacy documents
@@ -81,7 +111,12 @@ An illustrative choice, if provided, is explicitly labeled, deterministic and
 does not claim Azure's production load distribution. No live probes, DNS,
 certificate checks, remote fetches, cloud credentials or latency emulation.
 
-## First service slices
+<a id="first-service-slices"></a>
+
+## Planned HTTP/DNS service slices
+
+These are the original proposed slices, not descriptions of the bounded TCP
+and Firewall proxy providers already implemented.
 
 ### 1. Application Gateway
 
@@ -156,7 +191,9 @@ New Azure capture/Bicep output requires its own allowlist, original-ID provenanc
 and tested deployment subset. Initial service authoring does not imply capture,
 deployment, resource existence, live health or imported policy completeness.
 
-## Delivery order
+<a id="delivery-order"></a>
+
+## Original proposed delivery order
 
 Shared contract/admission/evidence first, then Application Gateway, Traffic
 Manager, and Front Door. The latter services reuse proven original-identity and

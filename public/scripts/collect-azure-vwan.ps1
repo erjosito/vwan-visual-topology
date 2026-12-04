@@ -448,6 +448,22 @@ foreach ($hub in $selectedHubs) {
         if ($hub.properties.p2SVpnGateway.id) { 'P2S' }
     )
     $p2s = $null
+    $erGateway = $null
+    if ($hub.properties.expressRouteGateway.id) {
+        $erGatewayId = $hub.properties.expressRouteGateway.id
+        $erGateway = @{}
+        try {
+            if ($erGatewayId -notmatch "^/subscriptions/$subscriptionId/resourceGroups/[^/?#\r\n]+/providers/Microsoft\.Network/expressRouteGateways/[^/?#\r\n]+$") { throw 'Invalid ExpressRoute gateway resource ID.' }
+            $erResource = Invoke-CaptureAz @('rest', '--method', 'get', '--url', "https://management.azure.com${erGatewayId}?api-version=$apiVersion", '--output', 'json', '--only-show-errors')
+            if ($erResource.id -ine $erGatewayId -or $erResource.properties.virtualHub.id -ine $hub.id) { throw 'ExpressRoute gateway ownership does not match its hub.' }
+            if ($erResource.properties.allowNonVirtualWanTraffic -isnot [bool]) { throw 'ExpressRoute route-learning setting is missing.' }
+            $erGateway.allowNonVirtualWanTraffic = $erResource.properties.allowNonVirtualWanTraffic
+        } catch {
+            $script:complete = $false
+            $limitations.Add('ExpressRoute route-learning controls could not be collected; settings remain unknown.')
+            Write-Warning 'ExpressRoute route-learning capture failed; settings remain unknown.'
+        }
+    }
     if ($IncludeP2s -and $hub.properties.p2SVpnGateway.id) {
         $gatewayId = $hub.properties.p2SVpnGateway.id
         $p2s = @{ id = $gatewayId; name = ($gatewayId -split '/')[-1]; status = 'unknown'; enabled = $true; configurations = @() }
@@ -497,6 +513,7 @@ foreach ($hub in $selectedHubs) {
         hubRoutingPreference = $hub.properties.hubRoutingPreference
         routingPolicies = $policies; gatewayTypes = $gateways
         p2sGateway = $p2s
+        expressRouteGateway = $erGateway
         routeTablesStatus = $(if ($tablesKnown) { 'captured' } else { 'unknown' })
         routeTables = $projectedTables
         branchRoutingStatus = $(if ($branchScopeKnown) { 'captured' } else { 'unknown' })

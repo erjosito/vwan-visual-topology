@@ -21,7 +21,7 @@ import { t, translate, useLanguage, documentTitles, localizeDiagnostic } from '.
 import { LearningTools } from '../learning/LearningTools'
 import { AZURE_NET_SAMPLE_OPTIONS, resolveSampleIdAlias } from '../sample-aliases'
 import type { SampleGalleryEntry } from '../sample-catalog'
-import { guidanceAnchor, resolveGuidance } from '../learning/guidance'
+import { guidanceAnchor } from '../learning/guidance'
 import type { SimulatorMode } from '../SimulatorModeSwitch'
 import { WorkspaceAccountStatus, WorkspaceMenu } from '../WorkspaceSession'
 import { SelectionEditActions, WorkspaceCommandBar } from '../WorkspaceCommandBar'
@@ -93,6 +93,7 @@ interface AzureNetAppProps {
 }
 
 const NetworkDetail = lazy(() => import('../NetworkDetail').then((module) => ({ default: module.NetworkDetail })))
+const PrivateDnsDialog = lazy(() => import('../PrivateDnsDialog'))
 const CanvasSelectionActions = lazy(() => import('../CanvasSelectionActions').then(module => ({ default: module.CanvasSelectionActions })))
 const AzurePanel = lazy(() => import('./AzurePanel').then((module) => ({ default: module.AzurePanel })))
 const Explain = lazy(() => import('../learning/Explain').then((module) => ({ default: module.Explain })))
@@ -177,6 +178,13 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
   const [detailOwner, setDetailOwner] = useWorkspaceEditorState<string>('aznet.detail')
   const [detailLoadBalancer, setDetailLoadBalancer] = useState<string>()
   const [snatHubId, setSnatHubId] = useState<string>()
+  const [dnsOpen, setDnsOpen] = useState(false)
+  const [dnsReturnFocus, setDnsReturnFocus] = useState<Element | null>(null)
+  const openDns = () => {
+    const panel = document.activeElement?.closest('aside')
+    setDnsReturnFocus(panel ? document.querySelector(`button[aria-controls="${CSS.escape(panel.id)}"]`) : document.activeElement)
+    setDnsOpen(true)
+  }
   const [detailReturnFocus, setDetailReturnFocus] = useState<Element | null>(null)
   const [contextReturnFocus, setContextReturnFocus] = useState<Element | null>(null)
   const openDetail = (id: string) => {
@@ -1107,6 +1115,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
         enabled: true,
         sku: kind === 'Vpn' ? 'VpnGw1AZ' : 'ErGw1AZ',
         ...(kind === 'Vpn' ? { activeActive: false, vpnType: 'RouteBased', vpnGatewayGeneration: 'Generation1' } : {}),
+        ...(kind === 'ExpressRoute' ? { allowRemoteVnetTraffic: false, allowVirtualWanTraffic: false } : {}),
       })
     })
   }
@@ -1973,6 +1982,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
       {pendingWanHub && <Suspense fallback={null}><WanFabricEditor topology={topology}
         onChoose={(wanId) => { addVwanHub(pendingWanHub.x, pendingWanHub.y, wanId); setPendingWanHub(null) }}
         onClose={() => setPendingWanHub(null)} /></Suspense>}
+      {dnsOpen && <Suspense fallback={null}><PrivateDnsDialog topology={topology} returnFocus={dnsReturnFocus} commit={(mutate) => commitTopology((next) => mutate(next))} onClose={() => setDnsOpen(false)} /></Suspense>}
       {snatHubId && <Suspense fallback={null}><RouterSnatDialog topology={topology} owner={{ kind: 'hub', id: snatHubId }}
         name={topology.vwanHubs.find((hub) => hub.id === snatHubId)?.name ?? snatHubId}
         commit={(mutate) => commitTopology((next) => mutate(next))} onClose={() => setSnatHubId(undefined)} /></Suspense>}
@@ -2046,6 +2056,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
         <div className="aznet-topbar-controls">
           <WorkspaceCommandBar tools={<WorkspaceTools openRequest={toolsOpenRequest} dismissRequest={guidanceRevision + toolsDismissRequest}
             resourceActions={[
+            { label: 'DNS', testId: 'private-dns-open', run: openDns },
             ...(workspaceSession?.presentationPreview ? [{ label: t('ER Locations'), testId: 'aznet-open-er-locations-btn', run: openErLocations }] : []),
             ...(workspaceSession?.presentationPreview && canvasSelection && 'vnetId' in canvasSelection ? [{ label: t('VNet detail'), run: () => {
               if (canvasSelection && 'vnetId' in canvasSelection) openDetail(canvasSelection.vnetId)
@@ -2083,7 +2094,8 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
               onClick={openErLocations}>🌍 ER Locations</button>
           </>}
           <LearningTools key={simulatorMode} document={{ mode: simulatorMode === 'hub-spoke' ? 'hub-spoke' : 'full', topology }}
-            onGuide={(cue) => {
+            onGuide={async (cue) => {
+              const { resolveGuidance } = await import('../learning/task-guidance')
               if (resolveGuidance({ mode: 'full', topology }, cue).reason) return
               setRouteTableConfiguration(false)
               setContextMenu(null)
@@ -2102,8 +2114,13 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
               } else if (cue.action === 'load-balancer.configure') {
                 openDetail(cue.params.vnetId)
                 setDetailLoadBalancer(cue.params.loadBalancerId)
-              } else if (cue.action === 'hub.configure') {
-                if (!setSelected({ kind: 'vwan-hub', hubId: cue.params.hubId })) return
+              } else if (cue.action === 'hub.configure' || cue.action === 'connection-routing.open') {
+                const params = cue.params
+                const hub = topology.vwanHubs.find((hub) => 'hubId' in params ? hub.id === params.hubId : hub.name === params.hubName)
+                if (!hub || !setSelected({ kind: 'vwan-hub', hubId: hub.id })) return
+                setActiveTab('editor')
+              } else if (cue.action === 'wan.configure') {
+                if (!setSelected({ kind: 'wan', wanId: cue.params.wanId })) return
                 setActiveTab('editor')
               } else if (cue.action === 'hub-routes.open') {
                 if (!inspectRoutes({ kind: 'vwan-hub', hubId: cue.params.hubId })) return

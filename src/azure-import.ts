@@ -5,6 +5,7 @@ import { azureObservationEnvelope, parseAzureObservationData } from './azure-obs
 export { azureObjectId } from './azure-identity'
 import { cidr, validateTopology } from './validation'
 import { VWAN_MAX_SPOKES } from './topology-limits'
+import { capturedErControls } from './er-route-learning'
 
 function object(value: unknown, label: string): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`${label} must be an object.`)
@@ -125,6 +126,16 @@ export function importAzureCapture(input: unknown): Topology {
     if (!cidr(addressPrefix)) throw new Error(`Invalid hub infrastructure IPv4 CIDR for ${name}.`)
     const limitations = [...globalLimitations, ...messages(source.unsupportedFeatures)]
     const hub: Hub = { id: stableId('hub', armId), name, region: text(source.location, 'Hub location'), preference, routingIntent: { private: false, internet: false, privatePrefixes: [] } }
+    if (source.expressRouteGateway !== undefined && source.expressRouteGateway !== null) {
+      const gateway = object(source.expressRouteGateway, 'ExpressRoute gateway')
+      Object.assign(hub, capturedErControls(gateway, ['allowNonVirtualWanTraffic']))
+      hub.erRouteLearningStatus = hub.allowNonVirtualWanTraffic === undefined ? 'unknown' : 'captured'
+      hub.erVnetRouteTagging = 'unknown'
+      if (hub.erRouteLearningStatus === 'unknown') warnings.add(`${name}: ExpressRoute route-learning controls were not captured.`)
+    } else if (list(source.gatewayTypes, 'Gateway types', 3).includes('ExpressRoute')) {
+      hub.erRouteLearningStatus = 'unknown'
+      warnings.add(`${name}: ExpressRoute route-learning controls were not captured.`)
+    }
     const localTableReference = (value: unknown) => {
       const result = text(value, 'Hub route-table reference', 2048), prefix = `${armKey(armId)}/hubroutetables/`
       if (!armKey(result).startsWith(prefix)) return

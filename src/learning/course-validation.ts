@@ -47,7 +47,7 @@ function checkScope(
         && document.topology.vwanHubs.some((hub) => hub.id === scope.hubId
           && hubRouteTables(hub).some((table) => table.id === scope.tableId))),
     `${definition.id} needs distinct original VNet attachments and owned hub/table associations`)
-  } else if ('peerings' in params) {
+  } else if ('peerings' in params && params.peerings && !('expected' in params)) {
     requireContent(document.mode !== 'vwan' && params.peerings.every((pair) => pair.vnetAId !== pair.vnetBId
       && [pair.vnetAId, pair.vnetBId].every((id) => document.topology.vnets.some((vnet) => vnet.id === id))),
     `${definition.id} needs distinct owned peering endpoints`)
@@ -89,24 +89,23 @@ function checkScope(
     requireContent(document.mode !== 'vwan' && document.topology.vnets.some((vnet) => vnet.id === params.vnetId),
       `${definition.id} needs an owned native packet inspection view`)
     validateRequest({ contractVersion: 1, operation: 'simulate', document, packet: params.packet })
-  } else if ('expected' in params) {
-    requireContent(document.mode !== 'vwan'
-      && Object.keys(params.expected).every((key) => Object.hasOwn(document.topology, key)),
-    `${definition.id} needs native topology configuration fields`)
-    for (const scope of params.selectedRoutes ?? []) {
-      requireContent(!!cidr(scope.prefix) && selectedDestination(scope)
-        && document.topology.vnets.some((vnet) => vnet.id === scope.vnetId
-          && vnet.subnets.some((subnet) => subnet.id === scope.subnetId))
-        && document.topology.vnets.some((vnet) => vnet.gateways.some((gateway) => gateway.id === scope.nextHopResourceId)),
-      `${definition.id} needs original subnet and gateway selection scopes`)
-    }
+  } else if (kind === 'topology.configured' && 'expected' in params) {
+    if ('peerings' in params && params.peerings) checkScope({ id: definition.id, kind: 'peerings.configured',
+      params: { peerings: params.peerings, requirements: params.requirements } }, document, scenarioId)
   } else if ('siteId' in params) {
     requireContent(document.mode !== 'vwan' && !!cidr(params.prefix)
       && document.topology.sites.some((site) => site.id === params.siteId), `${definition.id} needs an owned site and exact prefix`)
+  } else if ('hubName' in params) {
+    requireContent(kind === 'hub.configure' && document.mode !== 'vwan', `${definition.id} needs a named managed hub`)
+  } else if ('wanId' in params) {
+    requireContent(document.mode !== 'vwan' && document.topology.wans?.some((wan) => wan.id === params.wanId),
+      `${definition.id} needs an original Virtual WAN`)
   } else if ('hubId' in params) {
     requireContent(document.mode !== 'vwan' && document.topology.vwanHubs.some((hub) => hub.id === params.hubId
       && (!('tableId' in params) || hubRouteTables(hub).some((table) => table.id === params.tableId)))
       && (!('prefix' in params) || params.prefix === undefined || !!cidr(params.prefix)), `${definition.id} needs an owned hub/table`)
+    if ('vnetId' in params) requireContent(document.topology.vnets.some((vnet) => vnet.id === params.vnetId && vnet.vwanHubAttachment?.hubId === params.hubId),
+    `${definition.id} needs an original hub connection`)
   } else if ((kind === 'network.configure' || kind === 'packet-probe.open') && 'vnetId' in params) {
     requireContent(document.mode !== 'vwan' && document.topology.vnets.some((vnet) => vnet.id === params.vnetId), `${definition.id} needs an owned VNet`)
   } else if ('vnetAId' in params || 'subnetId' in params) {
@@ -129,6 +128,25 @@ function checkScope(
     }
   } else if (!('requirements' in params)) {
     requireContent(kind === 'quiz.answered', `unsupported check ${definition.id}`)
+  }
+  if ('expected' in params && params.expected) {
+    requireContent(document.mode !== 'vwan'
+      && Object.keys(params.expected).every((key) => Object.hasOwn(document.topology, key)),
+    `${definition.id} needs native topology configuration fields`)
+  }
+  if ('hubConnections' in params && params.hubConnections) {
+    requireContent(document.mode !== 'vwan' && params.hubConnections.every((scope) =>
+      document.topology.wans?.some((wan) => wan.id === scope.wanId)
+      && new Set(scope.vnetIds).size === scope.vnetIds.length
+      && scope.vnetIds.every((id) => document.topology.vnets.some((vnet) => vnet.id === id))),
+    `${definition.id} needs original WAN and distinct original VNet connection owners`)
+  }
+  if ('selectedRoutes' in params) for (const scope of params.selectedRoutes ?? []) {
+    requireContent(document.mode !== 'vwan' && !!cidr(scope.prefix) && selectedDestination(scope)
+      && document.topology.vnets.some((vnet) => vnet.id === scope.vnetId && vnet.subnets.some((subnet) => subnet.id === scope.subnetId))
+      && (document.topology.vnets.some((vnet) => vnet.gateways.some((gateway) => gateway.id === scope.nextHopResourceId))
+        || document.topology.vwanHubs.some((hub) => hub.id === scope.nextHopResourceId)),
+    `${definition.id} needs original subnet and managed hub or gateway selection scopes`)
   }
   if ('requirements' in params && params.requirements) {
     validateRequest({ contractVersion: 1, operation: 'evaluate', document, requirements: params.requirements })
@@ -215,10 +233,21 @@ export function validateCourse(input: unknown): CourseBundle {
         const target = guidance.get(targetId)
         requireContent(target, `unknown guidance target for ${task.id}`)
         checkScope(target, scenario.document, scenario.id)
+        if (target.action === 'hub.configure' && 'hubName' in target.params) {
+          const name = target.params.hubName
+          requireContent(scenario.document.mode !== 'vwan' && (scenario.document.topology.vwanHubs.some((hub) => hub.name === name)
+            || lesson.tasks.some((task) => {
+              const check = checks.get(task.checkId)
+              const hubs = check && 'expected' in check.params ? check.params.expected?.vwanHubs : undefined
+              return Array.isArray(hubs) && hubs.some((hub: unknown) =>
+                hub !== null && typeof hub === 'object' && 'name' in hub && hub.name === name)
+            })), `${target.id} needs an original or declared created hub name`)
+        }
         usedGuidance.add(target.id)
         if (check.kind === 'routes.inspected' && target.action === 'peering.command') continue
         if (inspection || check.kind === 'vnet.peered') {
-          const action = check.kind === 'vnet.peered' ? 'peering.command'
+          const action = check.kind === 'configuration.inspected' ? 'connection-routing.open'
+            : check.kind === 'vnet.peered' ? 'peering.command'
             : check.kind === 'packet.inspected' ? 'packet-probe.open'
             : inspection && 'gatewayId' in inspection ? 'gateway-routes.open'
             : inspection && 'locationId' in inspection ? 'er-routes.open'
@@ -226,7 +255,8 @@ export function validateCourse(input: unknown): CourseBundle {
             : inspection && 'siteId' in inspection ? 'site-routes.open' : 'hub-routes.open'
           const scope = check.kind === 'packet.inspected' ? { vnetId: check.params.vnetId } : inspection ?? check.params
           requireContent(target.action === action
-            && Object.entries(scope).filter(([key]) => key !== 'requirements').every(([key, value]) =>
+            && Object.entries(scope).filter(([key]) => !['requirements', 'expected', 'selectedRoutes'].includes(key)
+              && !(check.kind === 'configuration.inspected' && key === 'prefix')).every(([key, value]) =>
               Object.entries(target.params).some(([targetKey, targetValue]) => targetKey === key && targetValue === value)),
           `mismatched guidance scope for ${task.id}`)
         }

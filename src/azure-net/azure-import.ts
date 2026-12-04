@@ -1,4 +1,5 @@
 import { azureObjectId } from '../azure-import'
+import { capturedErControls } from '../er-route-learning'
 import { parseVnetBgpCommunities } from '../vnet-communities'
 import { cidr, ipv4 } from '../validation'
 import { contains, ipv4 as ipv4Address } from '../ipv4'
@@ -378,6 +379,10 @@ export function importAzNetCapture(input: unknown): AzNetImportResult {
     const props = gw.properties && typeof gw.properties === 'object' ? (gw.properties as Record<string, unknown>) : gw
     const gwType = asString(props.gatewayType ?? gw.gatewayType, 'Vpn')
     const kind: 'ExpressRoute' | 'Vpn' = gwType === 'ExpressRoute' ? 'ExpressRoute' : 'Vpn'
+    const erControls = kind === 'ExpressRoute' ? capturedErControls(props, ['allowRemoteVnetTraffic', 'allowVirtualWanTraffic']) : {}
+    if (kind === 'ExpressRoute' && Object.keys(erControls).length < 2) {
+      warnings.push(`ExpressRoute gateway "${name}" has uncaptured route-learning controls; absent settings are unknown, not verified Azure defaults.`)
+    }
     const bgpSettings =
       props.bgpSettings && typeof props.bgpSettings === 'object'
         ? (props.bgpSettings as Record<string, unknown>)
@@ -445,6 +450,8 @@ export function importAzNetCapture(input: unknown): AzNetImportResult {
       id: `vng-${name.toLowerCase()}`,
       name,
       kind,
+      ...erControls,
+      ...(kind === 'ExpressRoute' ? { erRouteLearningStatus: Object.keys(erControls).length === 2 ? 'captured' as const : 'unknown' as const } : {}),
       asn,
       bgpEnabled,
       ...(kind === 'Vpn' && bgpSettings ? { capturedVpnConfiguration: { source: asString(gw.id), bgpSettings: structuredClone(bgpSettings) } } : {}),

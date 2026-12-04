@@ -29,7 +29,7 @@ export const wanLessons: CourseBundle['lessons'] = [
       {
         id: 'wan.repair', assessmentVersion: 1, awardId: 'wan.repair', points: 75,
         title: { en: 'Restore the secured path, not a bypass', ja: '迂回せず保護された経路を復旧する' },
-        instruction: { en: 'Retire the obsolete discard. Both directions between 10.1.1.4 and 10.2.1.4 must traverse the secured WAN Firewall. A new direct peering is not an acceptable shortcut.', ja: '不要な破棄を解除します。10.1.1.4 と 10.2.1.4 の双方向が保護された WAN ファイアウォールを通る必要があります。直接ピアリングによる迂回は認められません。' },
+        instruction: { en: 'In VNet Workload A, edit the Conflicting UDR route table attached to subnet Workload. Retire the Drop B UDR, 10.2.0.0/16 with next hop None, by deleting it or clearing its simulator-only On checkbox. Both directions between 10.1.1.4 and 10.2.1.4 must traverse the secured WAN Firewall. Do not add a direct peering bypass.', ja: 'VNet Workload A の Workload サブネットに関連付いた Conflicting UDR ルート テーブルを編集します。Drop B UDR (10.2.0.0/16、次ホップ None) を削除するか、シミュレーター専用の On チェックを外して解除します。10.1.1.4 と 10.2.1.4 の双方向を保護された WAN ファイアウォールへ通し、直接ピアリングで迂回しないでください。' },
         checkId: 'secured-workload-path', guidanceIds: ['repair-drop'],
         hints: [{ en: 'Disable the obsolete UDR or remove its association. Keep private routing intent enabled: a delivered path that bypasses inspection fails this condition.', ja: '不要な UDR の無効化や関連付け解除が可能です。プライベート インテントは有効のままにします。検査を迂回して届く経路では達成できません。' }],
       },
@@ -86,7 +86,7 @@ export const wanLessons: CourseBundle['lessons'] = [
       {
         id: 'capstone.repair-branch', assessmentVersion: 1, awardId: 'capstone.repair-branch', points: 85,
         title: { en: 'Restore only the branch conversation first', ja: 'まず拠点との通信を復旧する' },
-        instruction: { en: 'Restore 10.1.1.4 ↔ 172.16.0.4 through the WAN Firewall in both directions. Do not assume that this also repairs Workload B.', ja: '10.1.1.4 と 172.16.0.4 の通信を、双方向とも WAN ファイアウォール経由で復旧します。これで Workload B も直るとは限りません。' },
+        instruction: { en: 'In VNet Workload A, edit the Branch routing policy route table attached to subnet Workload. Retire the Retired branch quarantine UDR for 172.16.0.0/24 (next hop None), by deleting it or clearing its simulator-only On checkbox. Restore 10.1.1.4 ↔ 172.16.0.4 through the WAN Firewall in both directions. Do not assume that this also repairs Workload B.', ja: 'VNet Workload A の Workload サブネットに関連付いた Branch routing policy ルート テーブルを編集します。Retired branch quarantine UDR (172.16.0.0/24、次ホップ None) を削除するか、シミュレーター専用の On チェックを外して解除します。10.1.1.4 と 172.16.0.4 の通信を双方向とも WAN ファイアウォール経由で復旧します。Workload B の修復は別です。' },
         checkId: 'secured-branch-path', guidanceIds: ['hybrid-branch-repair'],
         hints: [{ en: 'The exact branch discard is associated with work-a, not GatewaySubnet. Disable the obsolete route or remove that association; retain the secured transit path.', ja: '完全一致の拠点の破棄は GatewaySubnet ではなく work-a に関連付けられています。不要なルートの無効化や関連付け解除を行い、保護された転送経路は保持します。' }],
       },
@@ -99,7 +99,7 @@ export const wanLessons: CourseBundle['lessons'] = [
       {
         id: 'capstone.repair-return', assessmentVersion: 1, awardId: 'capstone.repair-return', points: 115,
         title: { en: 'Restore the remote workload’s replies', ja: 'リモート ワークロードの応答を復旧する' },
-        instruction: { en: 'Restore both directions between 10.1.1.4 and 10.2.1.4 through the WAN Firewall. A direct peering bypass does not satisfy this design.', ja: '10.1.1.4 と 10.2.1.4 の双方向を WAN ファイアウォール経由で復旧します。直接ピアリングによる迂回では、この設計を達成できません。' },
+        instruction: { en: 'In VNet Workload B, edit the Gateway return policy route table attached to subnet Workload, not Classic hub’s GatewaySubnet. Retire the Retired workload quarantine UDR for 10.1.0.0/16 (next hop None), by deleting it or clearing its simulator-only On checkbox. Restore both directions between 10.1.1.4 and 10.2.1.4 through the WAN Firewall without a direct peering bypass.', ja: 'VNet Workload B の Workload サブネットに関連付いた Gateway return policy ルート テーブルを編集します。Classic hub の GatewaySubnet ではありません。Retired workload quarantine UDR (10.1.0.0/16、次ホップ None) を削除するか、シミュレーター専用の On チェックを外して解除します。直接ピアリングで迂回せず、10.1.1.4 と 10.2.1.4 の双方向を WAN ファイアウォール経由で復旧してください。' },
         checkId: 'secured-workload-path', guidanceIds: ['hybrid-return-repair'],
         hints: [{ en: 'This discard belongs to B’s workload subnet, unlike the earlier GatewaySubnet incident. Disable the obsolete return route or remove its association.', ja: '以前の GatewaySubnet の障害と異なり、この破棄は B のワークロード サブネットにあります。不要な復路ルートの無効化や関連付け解除が可能です。' }],
       },

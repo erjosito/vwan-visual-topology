@@ -31,6 +31,7 @@ export const runnerLabels = {
   observed: { en: 'Requested routes are visible. Verifying this inspection…', ja: '指定されたルートが表示されています。確認内容を検証しています…' },
   peering: { en: 'Create a direct enabled peering between the requested VNets, allowing virtual network access in both directions. An unrelated peering or a disabled direction does not meet this skill check.', ja: '指定された VNet 間に直接ピアリングを作成して有効にし、両方向の仮想ネットワーク アクセスを許可してください。別のピアリングや無効な方向では達成できません。' },
   requirements: { en: 'The current configuration does not yet meet these networking conditions:', ja: '現在の構成は次のネットワーク条件をまだ満たしていません:' },
+  configuration: { en: 'The required configuration is not in place yet. Check the named resource and settings in the task instructions; changing another resource does not satisfy this task.', ja: '必要な構成がまだ整っていません。タスクの説明にあるリソース名と設定を確認してください。別のリソースを変更しても、このタスクは達成できません。' },
   answer: { en: 'Choose an answer to submit. You can retry without losing points.', ja: '送信する回答を選んでください。ポイントを失わずに再試行できます。' },
   incorrect: { en: 'Not yet. Read the feedback and try again; retries never cost points.', ja: 'まだ正解ではありません。説明を読んで再試行してください。ポイントは減りません。' },
   unassessed: { en: 'This check could not be fully assessed. Nothing was completed. Check the current canvas, retry, or explicitly reload the starter. Unsupported or incomplete results never pass.', ja: 'この確認を完全に評価できませんでした。完了は記録されていません。キャンバスを確認し、再試行するか初期構成を明示的に再読み込みしてください。未対応や不完全な結果では合格しません。' },

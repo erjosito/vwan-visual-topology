@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { executePlatform } from '../src/platform/service'
@@ -17,9 +17,10 @@ import { resolve } from 'node:path'
 import { largeVwanCapture } from '../tests/large-vwan-fixture'
 import { importAzureCapture } from '../src/azure-import'
 import { bgpNeighborTopology, bgpNeighborVwanTopology } from '../tests/fixtures/bgp-neighbors'
-import { coexistenceTopology } from '../tests/fixtures/coexistence'
+import { coexistenceTopology, erRouteLearningTopology } from '../tests/fixtures/coexistence'
 import { routeCoverage } from '../src/platform/routing-coverage'
 import { connectedGroupTopology } from '../tests/fixtures/connected-groups'
+import { queryEvidence } from './evidence'
 
 const require = createRequire(import.meta.url)
 const compiled = require('../platform-dist/service.cjs') as { executePlatform: typeof executePlatform }
@@ -29,7 +30,165 @@ export const request = (): PlatformRequest => ({
   document: { mode: 'vwan', topology: sample('hub-routing-preferences.json') },
 })
 
+function queriedEvidence(result: ReturnType<typeof executePlatform>, query: unknown, limit = 137) {
+  let text = ''
+  for (let offset = 0; offset < 100_000;) {
+    const chunk = queryEvidence(result, query, offset, limit)
+    expect(chunk).toMatchObject({ revision: result.revision, engineVersion: result.engineVersion, resultStatus: result.status, offset })
+    expect(chunk.jsonText.length).toBeLessThanOrEqual(limit)
+    expect(chunk.nextOffset).toBe(offset + chunk.jsonText.length)
+    text += chunk.jsonText
+    if (chunk.complete) return { ...chunk, data: JSON.parse(text) }
+    expect(chunk.nextOffset).toBeGreaterThan(offset)
+    offset = chunk.nextOffset
+  }
+  throw new Error('Query exceeded the test evidence bound.')
+}
+
+describe('targeted retained evidence', () => {
+  it('retrieves only the exact assessment, including large and unassessed evidence without changing outcomes', () => {
+    const input = request()
+    input.operation = 'evaluate'
+    input.requirements = ['wanted', 'other'].map(id => ({
+      id, kind: 'route', table: 'hub-weu', prefix: '10.50.0.0/16', expectation: 'present',
+    }))
+    const result = executePlatform(input)
+    expect(result.status).toBe('complete')
+    const before = JSON.stringify(result)
+    const selected = queriedEvidence(result, { kind: 'assessment', assessmentId: 'wanted' })
+    expect(selected).toMatchObject({ available: true, scopeComplete: true, data: { assessment: result.assessments[0] } })
+    expect(selected.data).not.toHaveProperty('assessments')
+    expect(JSON.stringify(result)).toBe(before)
+    result.assessments[0] = { ...result.assessments[0], outcome: 'not assessed', evidence: { detail: 'x'.repeat(17000) } }
+    expect(queriedEvidence(result, { kind: 'assessment', assessmentId: 'wanted' })).toMatchObject({
+      available: true, scopeComplete: false, data: { assessment: result.assessments[0] },
+    })
+    expect(queriedEvidence(result, { kind: 'assessment', assessmentId: 'missing' })).toMatchObject({ available: false, scopeComplete: false })
+  })
+
+  it('keeps native VWAN selected and alternative candidates in exact-prefix decisions', () => {
+    const result = executePlatform(request())
+    if (!result.simulation || 'subnetTables' in result.simulation) throw new Error('Expected native VWAN simulation.')
+    const expected = result.simulation.hubTables!['hub-weu'].defaultRouteTable.filter(route => route.prefix === '10.50.0.0/16')
+    expect(expected.some(route => route.candidates.length > route.selected.length)).toBe(true)
+    const selected = queriedEvidence(result, { kind: 'routes', table: { kind: 'hub', hubId: 'hub-weu', tableId: 'defaultRouteTable' }, prefix: '10.50.0.0/16' })
+    expect(selected).toMatchObject({ available: true, scopeComplete: true, data: { routeShape: 'vwan-decisions', routes: expected } })
+    const empty = queriedEvidence(result, { kind: 'routes', table: { kind: 'hub', hubId: 'hub-weu', tableId: 'noneRouteTable' } })
+    expect(empty).toMatchObject({ available: true, scopeComplete: true, data: { routes: [] } })
+    result.simulation.converged = false
+    expect(queriedEvidence(result, selected.query).scopeComplete).toBe(false)
+  })
+
+  it.each(['hub-spoke', 'full'] as const)('retains inactive and suppressed subnet routes with original ownership (%s)', mode => {
+    const topology = coexistenceTopology()
+    topology.udrTables.push({
+      id: 'query-table', name: 'Query table', disableBgpRoutePropagation: true, disablePeeringRoutePropagation: true,
+      routes: [
+        { id: 'local-drop', name: 'Local override', prefix: '10.0.0.0/16', nextHopType: 'None', enabled: true },
+        { id: 'peer-drop', name: 'Peer override', prefix: '10.20.0.0/16', nextHopType: 'None', enabled: true },
+      ],
+    })
+    topology.vnets.push({
+      id: 'peer', name: 'Peer', role: 'spoke', region: 'West Europe', prefixes: ['10.20.0.0/16'],
+      subnets: [{ id: 'peer-subnet', name: 'Peer workload', prefix: '10.20.1.0/24' }], gateways: [], appliances: [],
+    })
+    const flags = { allowVirtualNetworkAccess: true, allowForwardedTraffic: true, allowGatewayTransit: false, useRemoteGateways: false }
+    topology.vnetPeerings.push({ id: 'peer-link', name: 'Peering', vnetAId: 'hub', vnetBId: 'peer', enabled: true, aToB: flags, bToA: flags })
+    topology.vnets[0].subnets.find(subnet => subnet.id === 'app')!.routeTableId = 'query-table'
+    const result = executePlatform({ contractVersion: 1, operation: 'simulate', document: { mode, topology } })
+    if (!result.simulation || !('subnetTables' in result.simulation)) throw new Error('Expected Azure simulation.')
+    const table = result.simulation.subnetTables.app
+    expect(table.routes.some(route => !route.active)).toBe(true)
+    expect(table.suppressedBgpRoutes.length).toBeGreaterThan(0)
+    expect(table.suppressedPeeringRoutes.length).toBeGreaterThan(0)
+    const query = { kind: 'routes', table: { kind: 'subnet', vnetId: 'hub', subnetId: 'app' } }
+    expect(queriedEvidence(result, query)).toMatchObject({
+      available: true, scopeComplete: true, data: { routeShape: 'azure-effective-routes', table: JSON.parse(JSON.stringify(table)) },
+    })
+    expect(queriedEvidence(result, { ...query, prefix: table.suppressedBgpRoutes[0].prefix }).data.table.suppressedBgpRoutes)
+      .toEqual(table.suppressedBgpRoutes.filter(route => route.prefix === table.suppressedBgpRoutes[0].prefix))
+    expect(queriedEvidence(result, { ...query, prefix: '203.0.113.0/24' })).toMatchObject({
+      available: true, scopeComplete: true, data: { table: { routes: [], suppressedBgpRoutes: [], suppressedPeeringRoutes: [] } },
+    })
+    expect(() => queryEvidence(result, { ...query, table: { ...query.table, vnetId: 'wrong' } })).toThrow('owner')
+    topology.vnets[0].gateways[0].activeActive = false
+    const unknown = executePlatform({ contractVersion: 1, operation: 'simulate', document: { mode, topology } })
+    expect(queriedEvidence(unknown, query)).toMatchObject({
+      available: true, scopeComplete: false, data: { coverage: { complete: false }, routingLimitations: expect.arrayContaining([
+        expect.objectContaining({ code: 'ARS_GATEWAY_EXCHANGE_UNQUALIFIED' }),
+      ]) },
+    })
+    const assessed = executePlatform({
+      contractVersion: 1, operation: 'evaluate', document: { mode, topology },
+      requirements: [{ id: 'unknown-route', kind: 'route', table: 'app', prefix: '10.0.0.0/16', expectation: 'present' }],
+    })
+    const assessment = queriedEvidence(assessed, { kind: 'assessment', assessmentId: 'unknown-route' })
+    expect(assessment).toMatchObject({
+      available: true, scopeComplete: false,
+      data: { assessment: JSON.parse(JSON.stringify(assessed.assessments[0])), limitationScope: 'assessment' },
+    })
+    expect(assessment.data.routingLimitations).toEqual(assessed.routingLimitations?.filter(record =>
+      assessed.assessments[0].coverage!.limitationIds.includes(record.id)))
+  })
+
+  it('queries mixed hub tables without substituting a subnet or default table', () => {
+    const topology = erRouteLearningTopology()
+    const result = executePlatform({ contractVersion: 1, operation: 'simulate', document: { mode: 'full', topology } })
+    if (!result.simulation || !('subnetTables' in result.simulation)) throw new Error('Expected mixed simulation.')
+    const query = { kind: 'routes', table: { kind: 'hub', hubId: 'hub', tableId: 'defaultRouteTable' } }
+    expect(queriedEvidence(result, query)).toMatchObject({
+      available: true, scopeComplete: true, data: { routes: JSON.parse(JSON.stringify(result.simulation.vwanHubTables.hub.defaultRouteTable)) },
+    })
+    expect(() => queryEvidence(result, { ...query, table: { ...query.table, tableId: 'missing' } })).toThrow('owned hub table')
+    const validated = executePlatform({ contractVersion: 1, operation: 'validate', document: { mode: 'full', topology } })
+    expect(queriedEvidence(validated, query)).toMatchObject({ available: false, scopeComplete: false })
+  })
+
+  it('rejects invalid selectors, prefix interpretations and pagination instead of silently ignoring them', () => {
+    const result = executePlatform(request())
+    const query = { kind: 'routes', table: { kind: 'hub', hubId: 'hub-weu', tableId: 'defaultRouteTable' } }
+    for (const invalid of [
+      { ...query, jsonPath: '$.routes' }, { ...query, prefix: '10.50.1.1/16' }, { ...query, prefix: '::/0' },
+      { ...query, prefix: '10.50.0.0' }, { kind: 'assessment', assessmentId: 'wanted', table: query.table },
+      { kind: 'bgp', peerId: 'peer' }, { ...query, table: { ...query.table, subnetId: 'app' } },
+    ]) expect(() => queryEvidence(result, invalid)).toThrow()
+    for (const [offset, limit] of [[-1, 100], [0, 0], [0, 16001], [0.5, 100], [100000, 100]]) {
+      expect(() => queryEvidence(result, query, offset, limit)).toThrow()
+    }
+    expect(() => queryEvidence(result, { ...query, table: { kind: 'subnet', vnetId: 'v', subnetId: 's' } })).toThrow('Standalone VWAN')
+  })
+})
+
 describe('browser-free platform contract', () => {
+  it.each(['hub-spoke', 'full'] as const)('preserves ER receiving controls, scoped route outcomes and uncertainty through the compiled worker (%s)', async (mode) => {
+    const topology = erRouteLearningTopology()
+    Object.assign(topology.vnets[0].gateways[0], { allowRemoteVnetTraffic: false, allowVirtualWanTraffic: false })
+    const input: PlatformRequest = { contractVersion: 2, operation: 'evaluate', document: { mode, topology }, requirements: [
+      { id: 'remote-filtered', kind: 'route', table: 'a-subnet', prefix: '10.2.0.0/16', expectation: 'absent' },
+      { id: 'wan-filtered', kind: 'route', table: 'a-subnet', prefix: '10.3.0.0/16', expectation: 'absent' },
+      { id: 'customer-retained', kind: 'route', table: 'a-subnet', prefix: '10.90.0.0/16', expectation: 'present' },
+      { id: 'other-receiver', kind: 'route', table: 'b-subnet', prefix: '10.1.0.0/16', expectation: 'present' },
+      { id: 'remote-denied', kind: 'flow', source: { kind: 'subnet', vnetId: 'a', subnetId: 'a-subnet' },
+        target: { kind: 'subnet', vnetId: 'b', subnetId: 'b-subnet' },
+        sourceAddress: '10.1.1.4', destinationAddress: '10.2.1.4', expectation: 'deny' },
+      { id: 'customer-allowed', kind: 'flow', source: { kind: 'subnet', vnetId: 'a', subnetId: 'a-subnet' },
+        target: { kind: 'site', siteId: 'site' }, sourceAddress: '10.1.1.4', destinationAddress: '10.90.1.4', expectation: 'allow' },
+    ] }
+    const jobs = new PlatformJobs(resolve('platform-dist', 'worker.cjs'))
+    try {
+      const result = executePlatform(input)
+      expect(result.assessments.map((assessment) => assessment.outcome)).toEqual(Array(6).fill('satisfied'))
+      expect(result.document?.topology).toEqual(topology)
+      expect(compiled.executePlatform(input)).toEqual(result)
+      expect(await jobs.run(input)).toEqual(result)
+      topology.vwanHubs[0].erVnetRouteTagging = 'unknown'
+      const unknown = executePlatform(input)
+      expect(unknown.assessments.find((assessment) => assessment.id === 'wan-filtered')?.outcome).toBe('not assessed')
+      expect(unknown.assessments.find((assessment) => assessment.id === 'remote-denied')?.outcome).toBe('not assessed')
+      expect(await jobs.run(input)).toEqual(unknown)
+    } finally { jobs.close() }
+  })
+
   it.each(['missing-region', 'private-endpoint', 'same-pair-peering'] as const)('does not certify incomplete ConnectedGroup route scopes (%s)', (boundary) => {
     const topology = connectedGroupTopology()
     if (boundary === 'missing-region') topology.vnets[1].region = ''
@@ -89,6 +248,8 @@ describe('browser-free platform contract', () => {
     const result = executePlatform(input)
     expect(result.status).toBe('not assessed')
     expect(result.assessments.map(assessment => assessment.outcome)).toEqual(['satisfied', 'violated', 'not assessed'])
+    expect(queriedEvidence(result, { kind: 'routes', table: { kind: 'subnet', vnetId: 'isolated', subnetId: 'isolated-subnet' } }))
+      .toMatchObject({ resultStatus: 'not assessed', available: true, scopeComplete: true, data: { routingLimitations: [] } })
     expect(result.assessments[2].coverage).toMatchObject({ complete: false, scope: { kind: 'subnet-table', subnetId: 'app' } })
     expect(result.routingLimitations).toContainEqual(expect.objectContaining({
       code: 'ARS_GATEWAY_EXCHANGE_UNQUALIFIED', owner: { kind: 'gateway', id: 'vpn' },
@@ -416,7 +577,59 @@ describe('browser-free platform contract', () => {
     try {
       jobs.start(request())
       jobs.start(request())
-      expect(() => jobs.start(request())).toThrow('capacity')
+      expect(() => jobs.start(request())).toThrow('Active worker capacity')
+    } finally { jobs.close() }
+  })
+
+  it('distinguishes retained capacity from concurrency and cancellation from release', async () => {
+    const jobs = new PlatformJobs(resolve('platform-dist', 'worker.cjs'))
+    const handles: string[] = []
+    try {
+      for (let index = 0; index < 8; index++) {
+        const handle = await vi.waitFor(() => jobs.start(request()), { interval: 10 })
+        handles.push(handle)
+        jobs.cancel(handle)
+        expect(jobs.get(handle).result).toMatchObject({ status: 'not assessed', errors: [{ code: 'CANCELLED' }] })
+      }
+      await vi.waitFor(() => expect(() => jobs.start(request())).toThrow('Retained result capacity'), { interval: 10 })
+      await jobs.release(handles[0])
+      expect(() => jobs.get(handles[0])).toThrow('Unknown or expired result handle.')
+      const replacement = jobs.start(request())
+      await jobs.release(replacement)
+      expect(() => jobs.get(replacement)).toThrow('Unknown or expired result handle.')
+      await expect(jobs.release(replacement)).rejects.toThrow('Unknown or expired result handle.')
+      expect(jobs.get(handles[1]).result?.errors[0].code).toBe('CANCELLED')
+    } finally { jobs.close() }
+  })
+
+  it('waits for running worker capacity to be reclaimed before release resolves', async () => {
+    const jobs = new PlatformJobs(resolve('platform-dist', 'worker.cjs'))
+    try {
+      const first = jobs.start(request())
+      const second = jobs.start(request())
+      await jobs.release(first)
+      const replacement = jobs.start(request())
+      expect(() => jobs.get(first)).toThrow('Unknown or expired result handle.')
+      await Promise.all([jobs.release(second), jobs.release(replacement)])
+      const next = jobs.start(request())
+      await jobs.release(next)
+    } finally { jobs.close() }
+  })
+
+  it('rejects expired lifecycle handles and reclaims their retained slots', async () => {
+    const jobs = new PlatformJobs(resolve('platform-dist', 'worker.cjs'))
+    try {
+      const handle = jobs.start(request())
+      await vi.waitFor(() => expect(jobs.get(handle).status).toBe('finished'), { interval: 10 })
+      const now = Date.now()
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 600_001)
+      try {
+        expect(() => jobs.get(handle)).toThrow('Unknown or expired result handle.')
+        expect(() => jobs.cancel(handle)).toThrow('Unknown or expired result handle.')
+        await expect(jobs.release(handle)).rejects.toThrow('Unknown or expired result handle.')
+      } finally { clock.mockRestore() }
+      const replacement = jobs.start(request())
+      await jobs.release(replacement)
     } finally { jobs.close() }
   })
 })

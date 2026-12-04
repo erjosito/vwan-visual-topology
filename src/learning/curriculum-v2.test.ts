@@ -3,6 +3,7 @@ import { executePlatform } from '../platform/service'
 import type { AzNetTopology, AzVnetPeering } from '../azure-net/model'
 import { lookupSubnetEffectiveRoute, simulateAzNet } from '../azure-net/engine'
 import { applyAzRoutingIntentEdit } from '../azure-net/routing-intent'
+import { applyAzWanAction } from '../azure-net/wan-fabric'
 import { curriculumV2Bundle } from './curriculum-v2'
 import { curriculumV2Assessments } from './curriculum-v2-profile'
 import { curriculumV2Stages } from './curriculum-v2-stages'
@@ -31,7 +32,14 @@ const policy = (table: string, route: string, task: string): CurriculumV2Repair 
   task, apply: (t) => { t.udrTables.find((u) => u.id === table)!.routes.find((r) => r.id === route)!.enabled = true },
 })
 const attach = (id: string, task: string): CurriculumV2Repair => ({
-  task, apply: (t) => { t.vnets.find((v) => v.id === id)!.vwanHubAttachment!.enabled = true },
+  task, apply: (t) => {
+    applyAzWanAction({ kind: 'attach-vnet', vnetId: id, hubId: 'wan-hub' }, t, (mutate) => {
+      const before = structuredClone(t)
+      mutate(t)
+      applyAzRoutingIntentEdit(before, t)
+      return true
+    }, () => {}, () => {})
+  },
 })
 const publish = (id: string, property: 'labels' | 'propagatedTableIds', values: string[], task: string): CurriculumV2Repair => ({
   task, apply: (t) => { t.vnets.find((v) => v.id === id)!.vwanHubAttachment!.hubRouting![property] = [...values] },
@@ -43,7 +51,18 @@ export const curriculumV2Repairs: Record<CurriculumV2LessonId, CurriculumV2Repai
     policy('app-policy', 'private-summary', 'summary'), policy('app-policy', 'partner-inspection', 'forward'),
     policy('partner-policy', 'application-return', 'return'),
   ],
-  'v2-wan': [attach('app', 'attach-application'), attach('shared', 'checkpoint')],
+  'v2-wan': [attach('app', 'attach-application'), {
+    task: 'create-regional-hub', apply: (t) => {
+      applyAzWanAction({ kind: 'add-hub', wanId: 'retail-wan' }, t, (mutate) => { mutate(t); return true }, () => {}, () => {})
+      Object.assign(t.vwanHubs.at(-1)!, { name: 'Western regional hub', region: 'westeurope' })
+    },
+  }, {
+    task: 'connect-regional-spokes', apply: (t) => {
+      const hubId = t.vwanHubs.find((hub) => hub.name === 'Western regional hub')!.id
+      for (const vnetId of ['regional-app', 'regional-data']) applyAzWanAction({ kind: 'attach-vnet', vnetId, hubId }, t,
+        (mutate) => { mutate(t); return true }, () => {}, () => {})
+    },
+  }, attach('shared', 'checkpoint')],
   'v2-secured-wan': [{ task: 'private-intent', apply: (t) => {
     const before = structuredClone(t)
     t.vwanHubs[0].routingIntent.private = true
@@ -80,6 +99,77 @@ export function curriculumV2Reference(id: CurriculumV2LessonId, throughTask?: st
 }
 
 describe('curriculum v2 native routing references', () => {
+  it('requires a distinct same-WAN hub while accepting native Azure region display names', () => {
+    const check = curriculumV2Bundle.checks.find((check) => check.id === 'v2-wan.create-regional-hub.check')!
+    if (check.kind !== 'topology.configured') throw new Error('Configuration required')
+    const topology = curriculumV2Reference('v2-wan', 'create-regional-hub')
+    topology.vwanHubs[1].region = 'West Europe'
+    expect(matchesConfiguration(topology, check.params.expected)).toBe(true)
+    topology.vwanHubs[1].region = 'East US'
+    expect(matchesConfiguration(topology, check.params.expected)).toBe(false)
+    topology.vwanHubs.splice(1)
+    Object.assign(topology.vwanHubs[0], { name: 'Western regional hub', region: 'West Europe' })
+    expect(matchesConfiguration(topology, check.params.expected)).toBe(false)
+  })
+  it.each(['foreign-wan', 'foreign-spoke', 'duplicate-spoke', 'undeclared-hub'])('rejects regional authoring with %s ownership', (change) => {
+    const bundle = structuredClone(curriculumV2Bundle)
+    const check = bundle.checks.find((check) => check.id === 'v2-wan.connect-regional-spokes.check')!
+    if (check.kind !== 'topology.configured') throw new Error('Configuration required')
+    const scope = check.params.hubConnections![0]
+    if (change === 'foreign-wan') scope.wanId = 'foreign-wan'
+    if (change === 'foreign-spoke') scope.vnetIds[0] = 'foreign-spoke'
+    if (change === 'duplicate-spoke') scope.vnetIds[1] = scope.vnetIds[0]
+    if (change === 'undeclared-hub') {
+      const cue = bundle.guidance.find((cue) => cue.id === 'v2-wan.connect-regional-spokes.guide-1')!
+      if (cue.action !== 'hub.configure') throw new Error('Hub guidance required')
+      cue.params = { hubName: 'Not an authored hub' }
+    }
+    expect(() => validateCourse(bundle)).toThrow(/original WAN|declared created hub/)
+  })
+  it('describes cross-scenario comparisons without requiring memorized chapter codes', () => {
+    for (const lesson of curriculumV2Bundle.lessons) {
+      for (const language of ['en', 'ja'] as const) {
+        expect(lesson.context?.[language]).not.toMatch(/\bC\d{2}\b/)
+        for (const task of lesson.tasks) {
+          expect(task.instruction[language]).not.toMatch(/\bC\d{2}\b/)
+          expect(task.hints.map((hint) => hint[language]).join(' ')).not.toMatch(/\bC\d{2}\b/)
+          expect(task.debrief?.paragraphs.map((paragraph) => paragraph[language]).join(' ')).not.toMatch(/\bC\d{2}\b/)
+          const check = curriculumV2Bundle.checks.find((check) => check.id === task.checkId)!
+          if (check.kind === 'quiz.answered') {
+            expect(check.params.question[language]).not.toMatch(/\bC\d{2}\b/)
+            for (const choice of check.params.choices) {
+              expect(choice.text[language]).not.toMatch(/\bC\d{2}\b/)
+              expect(choice.feedback[language]).not.toMatch(/\bC\d{2}\b/)
+            }
+          }
+        }
+      }
+    }
+  })
+
+  it.each(['v2-wan', 'v2-secured-wan'] as const)('starts %s with only active existing connections and creates the missing spokes', (id) => {
+    const starter = curriculumV2Topologies[id]
+    expect(starter.vnets.find((vnet) => vnet.id === 'shared')!.vwanHubAttachment).toBeUndefined()
+    expect(starter.vnets.find((vnet) => vnet.id === 'app')!.vwanHubAttachment?.enabled)
+      .toBe(id === 'v2-secured-wan' ? true : undefined)
+    expect(starter.vnets.filter((vnet) => vnet.vwanHubAttachment).every((vnet) => vnet.vwanHubAttachment!.enabled)).toBe(true)
+    const repaired = curriculumV2Reference(id)
+    expect(repaired.vnets.filter((vnet) => vnet.vwanHubAttachment).map((vnet) => vnet.id))
+      .toEqual(id === 'v2-wan' ? ['app', 'partner', 'shared', 'regional-app', 'regional-data'] : ['app', 'partner', 'shared'])
+    expect(repaired.vnets.find((vnet) => vnet.id === 'shared')!.vwanHubAttachment).toMatchObject({
+      hubId: 'wan-hub', enabled: true,
+    })
+    if (id === 'v2-secured-wan') expect(repaired.vnets.find((vnet) => vnet.id === 'shared')!.vwanHubAttachment!.hubRouting)
+      .toMatchObject({ associatedTableId: 'defaultRouteTable', propagatedTableIds: ['noneRouteTable'] })
+    for (const repair of curriculumV2Repairs[id].filter((repair) => ['attach-application', 'checkpoint', 'attach-service'].includes(repair.task))) {
+      const task = curriculumV2Bundle.lessons.find((lesson) => lesson.id === id)!.tasks.find((task) => task.id === `${id}.${repair.task}`)!
+      const cue = curriculumV2Bundle.guidance.find((cue) => cue.id === task.guidanceIds[0])!
+      expect(cue).toMatchObject({ action: 'hub.configure', params: { hubId: 'wan-hub' } })
+      expect(task.instruction.en).toContain('Create a VNet connection')
+      expect(task.instruction.ja).toContain('VNet 接続を作成')
+    }
+  })
+
   it('cannot clear every quiz by always choosing one position or alternating positions', () => {
     const quizzes = curriculumV2Bundle.checks.filter((check) => check.kind === 'quiz.answered')
     for (const position of [() => 0, () => 1, (index: number) => index % 2, (index: number) => (index + 1) % 2]) {
@@ -148,14 +238,14 @@ describe('curriculum v2 native routing references', () => {
     expect(runner.advance()).toBe(true)
     expect(runner.getSnapshot().completions.at(-1)?.taskId).toBe(taskId)
   })
-  it('publishes 72 substantive bilingual tasks, twelve checkpoints and isolated new awards', () => {
+  it('extends the bilingual tasks while retaining twelve historical checkpoint prices and identities', () => {
     const bundle = validateCourse(curriculumV2Bundle)
     expect(bundle.course.preparation).toBe('ungraded')
     expect(bundle.lessons.map((lesson) => lesson.id)).toEqual([...curriculumV2LessonIds])
     const tasks = bundle.lessons.flatMap((lesson) => lesson.tasks)
-    expect(tasks).toHaveLength(72)
+    expect(tasks).toHaveLength(79)
     expect(bundle.checks.some((check) => check.kind === 'scenario.loaded')).toBe(false)
-    expect(new Set(tasks.map((t) => t.awardId)).size).toBe(72)
+    expect(new Set(tasks.map((t) => t.awardId)).size).toBe(79)
     let xp = 0
     for (const [index, lesson] of bundle.lessons.entries()) {
       const checkpoint = lesson.tasks.at(-1)!
@@ -163,13 +253,15 @@ describe('curriculum v2 native routing references', () => {
       expect(curriculumV2Stages[index].lessonIds).toEqual([lesson.id])
       expect(curriculumV2Stages[index].beltId).toBe(bundle.course.belts[index + 1].id)
       xp += lesson.tasks.reduce((sum, t) => sum + t.points, 0)
-      expect(bundle.course.belts[index + 1].pointsRequired).toBe(xp)
+      expect(bundle.course.belts[index + 1].pointsRequired).toBeLessThanOrEqual(xp)
       for (const t of lesson.tasks) {
         expect(t.points).toBeGreaterThan(0)
         expect(t.debrief?.paragraphs[0].en.length).toBeGreaterThan(40)
         expect(t.debrief?.paragraphs[0].ja.length).toBeGreaterThan(20)
       }
     }
+    expect(xp).toBe(1445)
+    expect(bundle.course.belts.map((belt) => belt.pointsRequired)).toEqual([0, 80, 225, 300, 390, 505, 625, 735, 845, 930, 1080, 1190, 1345])
   })
   it.each(curriculumV2LessonIds)('qualifies every staged native check, rejecting the preceding wrong state in %s', (id) => {
     const lesson = curriculumV2Bundle.lessons.find((l) => l.id === id)!
@@ -178,7 +270,7 @@ describe('curriculum v2 native routing references', () => {
       const check = curriculumV2Bundle.checks.find((c) => c.id === task.checkId)!
       const repair = curriculumV2Repairs[id].find((r) => `${id}.${r.task}` === task.id)
       if (repair) {
-        if (check.kind === 'topology.configured') expect(matchesConfiguration(topology, check.params.expected), task.id).toBe(false)
+        if (check.kind === 'topology.configured' && !check.params.hubConnections) expect(matchesConfiguration(topology, check.params.expected), task.id).toBe(false)
         repair.apply(topology)
       }
       if (check.kind === 'topology.configured') expect(matchesConfiguration(topology, check.params.expected), task.id).toBe(true)
