@@ -111,4 +111,34 @@ describe('shared private endpoint authoring', () => {
     const next = savePrivateEndpoint(fixture(), input)
     expect(() => savePrivateEndpoint(next, { ...input, name: 'Duplicate' })).toThrow('already uses')
   })
+
+  it('adds only deliberately selected VNet links, reuses zones and preserves existing link policy and unknown state on editing', () => {
+    const topology = fixture()
+    topology.vnets.push({ ...structuredClone(topology.vnets[0]), id: 'other-network', name: 'Other network', prefixes: ['10.2.0.0/16'],
+      subnets: [{ id: 'other-subnet', name: 'Other subnet', prefix: '10.2.1.0/24' }] })
+    const next = savePrivateEndpoint(topology, { ...input,
+      service: { kind: 'blob', accountName: 'mystorage123', state: 'completed', createZone: true, linkVnetIds: ['original-network', 'original-network'] } })
+    const workspace = next.application!.privateDns!, endpoint = next.vnets[0].subnets[0].privateEndpoints![0]
+    expect(workspace.configuration.links).toEqual([{ id: expect.any(String), zoneId: workspace.configuration.zones[0].id,
+      owner: { kind: 'vnet', id: 'original-network' }, state: 'completed', resolutionPolicy: 'Default' }])
+    expect(workspace.clients).toEqual([])
+    expect(workspace.registrationLinkIds).toEqual([])
+    workspace.configuration.links[0].state = 'unknown'
+    workspace.configuration.links[0].resolutionPolicy = 'NxDomainRedirect'
+    const edited = savePrivateEndpoint(next, { ...input, privateEndpointId: endpoint.id,
+      service: { kind: 'blob', accountName: 'mystorage123', state: 'completed', createZone: true, linkVnetIds: ['original-network', 'other-network'] } })
+    expect(edited.application!.privateDns!.configuration.zones).toHaveLength(1)
+    expect(edited.application!.privateDns!.configuration.links).toHaveLength(2)
+    expect(edited.application!.privateDns!.configuration.links[0]).toEqual(workspace.configuration.links[0])
+    expect(edited.application!.privateDns!.resources).toHaveLength(1)
+  })
+
+  it('rejects link choices without a zone group or with missing VNet ownership without any partial save', () => {
+    const topology = fixture(), before = structuredClone(topology)
+    expect(() => savePrivateEndpoint(topology, { ...input,
+      service: { kind: 'blob', accountName: 'mystorage123', state: 'completed', linkVnetIds: ['original-network'] } })).toThrow('zone group')
+    expect(() => savePrivateEndpoint(topology, { ...input,
+      service: { kind: 'blob', accountName: 'mystorage123', state: 'completed', createZone: true, linkVnetIds: ['missing'] } })).toThrow('existing VNet')
+    expect(topology).toEqual(before)
+  })
 })
