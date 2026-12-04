@@ -112,7 +112,7 @@ export function TopologyDiagram({ readOnly = false, topology, faults = {}, risks
     }
   }
   const point = (id: string) => positions.get(id)!
-  const hubSize = { x: 112, y: 48 }, nodeSize = { x: 94, y: 44 }
+  const hubSize = { x: 112, y: 48 }, nodeSize = { x: 94, y: 44 }, wanSize = { x: 90, y: 26 }
   const wans = nativeWans(topology)
   const hubWanId = (hub: { wanId?: string }) => nativeWanId(topology, hub)
   const fitted = fitting ? fitDiagram([...positions.values()].map(({ x, y }) => ({
@@ -429,7 +429,7 @@ export function TopologyDiagram({ readOnly = false, topology, faults = {}, risks
     {layout === 'layered' ? <g className="diagram-captions"><text x="24" y="28" className="diagram-caption">{t("AZURE SPOKE NETWORKS")}</text><text x="24" y="225" className="diagram-caption">{t("MICROSOFT GLOBAL BACKBONE")}</text><text x="24" y="465" className="diagram-caption">{topology.erLocations?.length ? t("EXPRESSROUTE LOCATIONS") : t("ON-PREMISES SITES")}</text>{!!topology.erLocations?.length && <text x="24" y="700" className="diagram-caption">{t("ON-PREMISES SITES")}</text>}</g>
       : <g className="constellation-orbits" aria-hidden="true"><ellipse cx={width / 2} cy={height / 2} rx={width / 2 - 130} ry={height / 2 - 80} /><ellipse cx={width / 2} cy={height / 2} rx={Math.max(180, topology.hubs.length * 130)} ry="145" /><text x="24" y="30" className="diagram-caption">{t("VIRTUAL WAN · NETWORK CONSTELLATION")}</text></g>}
     {wans.flatMap(wan => topology.hubs.filter(hub => hubWanId(hub) === wan.id).map(hub => {
-      const edge = diagramCurve(point(wan.id), point(hub.id), nodeSize, hubSize, 25)
+      const edge = diagramCurve(point(wan.id), point(hub.id), wanSize, hubSize, 25)
       return <g key={`membership:${hub.id}`} className="wan-membership" data-testid={`wan-membership-${hub.id}`} aria-label={t('Member of')}>
         <path d={edge.d} fill="none" stroke="var(--muted)" strokeWidth="1.25" strokeDasharray="4 5" />
         <title>{hub.name}: {t('Member of')} {wan.name}. {t('Not a packet path')}</title>
@@ -447,10 +447,10 @@ export function TopologyDiagram({ readOnly = false, topology, faults = {}, risks
       return <DiagramButton key={`wan:${wan.id}`} transform={`translate(${p.x},${p.y})`} className="wan-node draggable-node clickable" data-testid={`wan-node-${wan.id}`} data-node-id={wan.id}
         {...selectable('wan', wan.id, t('Select VWAN {0}', wan.name))} {...movable('wan', wan.id)}>
         <title>{t('Standard VWAN. Membership provides backbone connectivity, not a packet-processing hop.')}</title>
-        <rect x="-100" y="-35" width="200" height="70" rx="35" fill="var(--surface)" stroke={selection?.kind === 'wan' && selection.id === wan.id ? 'var(--accent)' : 'var(--muted)'} strokeWidth="2" />
-        <path d="M -73 -7 L -59 -15 L -45 -7 L -45 7 L -59 15 L -73 7 Z M -73 -7 L -45 7 M -45 -7 L -73 7" fill="none" stroke="var(--accent)" strokeWidth="1.5" />
-        <DiagramNodeText text={wan.name} x={20} y={-3} width={135} fontSize={13} anchor="middle" className="node-name" />
-        <DiagramNodeText text={`${t('Standard VWAN')} · ${t('{0} hubs', count)}`} x={20} y={17} width={135} fontSize={10} anchor="middle" className="node-detail" />
+        <rect x={-wanSize.x} y={-wanSize.y} width={wanSize.x * 2} height={wanSize.y * 2} rx="18" fill="var(--surface)" stroke={selection?.kind === 'wan' && selection.id === wan.id ? 'var(--accent)' : 'var(--muted)'} strokeWidth="2" />
+        <NodeIcon kind="wan" x={-66} y={0} size={24} />
+        <DiagramNodeText text={wan.name} x={18} y={-4} width={122} fontSize={12} anchor="middle" className="node-name" />
+        <DiagramNodeText text={`${t('Standard VWAN')} · ${t('{0} hubs', count)}`} x={18} y={14} width={122} fontSize={10} anchor="middle" className="node-detail" />
       </DiagramButton>
     })}
     {topology.interWanVpns?.map((vpn) => {

@@ -1,6 +1,7 @@
 import type { KeyboardEvent } from 'react'
 import { DiagramButton } from '../DiagramButton'
 import { DiagramNodeText } from '../DiagramNodeLabels'
+import { NetworkNodeIcon } from '../NetworkNodeIcon'
 import { centerOfBox } from '../connection-geometry'
 import { diagramCurve } from '../diagram-layout'
 import { t } from '../i18n'
@@ -68,15 +69,12 @@ export function WanFabricScene(props: WanMeshProps | {
           event.preventDefault(); event.stopPropagation(); onSelect(entity)
           onMenu?.({ kind: 'entity', entity, x: event.clientX, y: event.clientY })
         }} style={{ cursor: readOnly ? 'default' : 'grab' }}>
-        <rect x={box.x} y={box.y} width={box.width} height={box.height} rx={30}
+        <rect x={box.x} y={box.y} width={box.width} height={box.height} rx={18}
           fill="var(--surface-muted)" stroke={isSelected ? 'var(--accent)' : 'var(--info)'} strokeWidth={isSelected ? 2.6 : 1.8} />
-        <g aria-hidden="true" transform={`translate(${box.x + 23},${box.y + 23})`} fill="var(--info)" stroke="var(--info)">
-          <path d="M0 0 L14 0 L7 13 Z" fill="none" />
-          <circle r="3" /><circle cx="14" r="3" /><circle cx="7" cy="13" r="3" />
-        </g>
-        <DiagramNodeText text={wan.name} x={box.x + 48} y={box.y + 27} width={box.width - 62} weight={700} />
+        <NetworkNodeIcon kind="wan" x={box.x + 24} y={box.y + box.height / 2} size={24} />
+        <DiagramNodeText text={wan.name} x={box.x + 44} y={box.y + 22} width={box.width - 56} fontSize={12} weight={700} />
         <DiagramNodeText text={t('{0} member hubs', topology.vwanHubs.filter((hub) => resolvedWanId(hub) === wan.id).length)}
-          x={box.x + 48} y={box.y + 46} width={box.width - 62} fontSize={10} />
+          x={box.x + 44} y={box.y + 40} width={box.width - 56} fontSize={10} />
       </DiagramButton>
     })}
   </>

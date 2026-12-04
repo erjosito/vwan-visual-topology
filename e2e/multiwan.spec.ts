@@ -35,6 +35,23 @@ for (const preview of [false, true]) {
     const svg = page.locator('svg.diagram')
     const fabric = svg.getByTestId('wan-node-default-wan')
     await expect(fabric).toBeVisible()
+    await expect(fabric.locator(':scope > rect')).toHaveAttribute('width', '180')
+    await expect(fabric.locator(':scope > rect')).toHaveAttribute('height', '52')
+    const icon = fabric.locator('.node-icon.wan image')
+    await expect(icon).toHaveAttribute('preserveAspectRatio', 'xMidYMid meet')
+    expect(await icon.evaluate(async element => {
+      const image = new Image()
+      image.src = element.getAttribute('href')!
+      await image.decode()
+      return [image.naturalWidth, image.naturalHeight]
+    })).toEqual([18, 18])
+    const size = await icon.evaluate(element => {
+      const box = element.getBoundingClientRect()
+      const scale = (element.closest('svg') as SVGSVGElement).getScreenCTM()!.a
+      return [box.width / scale, box.height / scale]
+    })
+    expect(size[0]).toBeCloseTo(24)
+    expect(size[1]).toBeCloseTo(24)
     await expect(svg.locator('[data-testid^="interhub-"]')).toHaveCount(0)
     const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('vwan-visual-topology:v1')!))
     expect((await saved()).wans).toBeUndefined()
