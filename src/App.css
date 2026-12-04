@@ -71,6 +71,7 @@ main { max-width: 1900px; margin: auto; padding: 29px 36px; }
 .topology-context-menu > button { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .topology-context-menu > button > span:first-child { overflow-wrap: anywhere; min-width: 0; }
 .topology-context-menu .submenu-active { background: var(--surface-muted); color: var(--accent); }
+.context-menu-separator { border-top: 1px solid var(--border); margin: 4px 3px; }
 .topology-context-menu .context-menu-title { display: flex; align-items: center; gap: 8px; }
 .topology-context-menu .submenu-back { display: grid; place-items: center; padding: 8px; flex-shrink: 0; }
 .menu-chevron { width: 6px; height: 6px; flex-shrink: 0; border-top: 1.5px solid currentColor; border-right: 1.5px solid currentColor; transform: rotate(45deg); margin-right: 3px; }
