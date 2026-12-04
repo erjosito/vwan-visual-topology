@@ -52,7 +52,7 @@ for (const mode of ['hub-spoke', 'full'] as const) for (const preview of [false,
     await expect(dialog.getByRole('combobox', { name: 'Subnet', exact: true })).toHaveValue('original-subnet')
     await dialog.getByLabel('Private endpoint name', { exact: true }).fill('Created from tools')
     await dialog.getByLabel('Private IPv4 address', { exact: true }).fill('10.1.1.9')
-    await dialog.getByRole('button', { name: 'Create private endpoint', exact: true }).click()
+    await dialog.getByRole('button', { name: 'Save and close', exact: true }).click()
     await expect(dialog).not.toBeVisible()
     await expect.poll(async () => (await saved()).vnets[0].subnets[0].privateEndpoints).toEqual([
       expect.objectContaining({ name: 'Created from tools', ipAddress: '10.1.1.9' }),

@@ -3,8 +3,12 @@ import type { Page } from '@playwright/test'
 import { applicationFixture } from '../tests/fixtures/application'
 import { blobPrivateZone, emptyPrivateDnsWorkspace } from '../src/private-dns-workspace'
 
-async function seed(page: Page, zone = true, existing = false) {
+async function seed(page: Page, zone = true, existing = false, addressing?: { prefix: string; usedIp: string }) {
   const topology = applicationFixture('full')
+  if (addressing && topology.version === 2) {
+    topology.vnets[0].subnets[0].prefix = addressing.prefix
+    topology.inventory!.nics[0].ipConfigurations[0].privateIp = addressing.usedIp
+  }
   const workspace = emptyPrivateDnsWorkspace()
   if (zone) {
     workspace.configuration.zones.push({ id: 'blob-zone', name: blobPrivateZone, recordSetCoverage: 'complete', recordSets: [] })
@@ -42,6 +46,77 @@ async function saved(page: Page) {
   return page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology)
 }
 
+test('IP suggestions start at the actual subnet offset and skip modeled NICs and newly created endpoints', async ({ page }) => {
+  await seed(page, true, false, { prefix: '10.1.1.64/26', usedIp: '10.1.1.68' })
+  const before = await saved(page)
+  let dialog = await openCreate(page)
+  await dialog.getByRole('button', { name: 'Suggest available IP', exact: true }).click()
+  await expect(dialog.getByLabel('Private IPv4 address', { exact: true })).toHaveValue('10.1.1.69')
+  expect(await saved(page)).toEqual(before)
+  await dialog.getByLabel('Private endpoint name', { exact: true }).fill('Suggested endpoint')
+  await dialog.getByRole('button', { name: 'Save and close', exact: true }).click()
+  await expect(dialog).not.toBeVisible()
+  expect((await saved(page)).vnets[0].subnets[0].privateEndpoints[0].ipAddress).toBe('10.1.1.69')
+  dialog = await openCreate(page)
+  await dialog.getByRole('button', { name: 'Suggest available IP', exact: true }).click()
+  await expect(dialog.getByLabel('Private IPv4 address', { exact: true })).toHaveValue('10.1.1.70')
+  await dialog.getByLabel('Private IPv4 address', { exact: true }).fill('10.1.1.80')
+  await dialog.getByLabel('Private endpoint name', { exact: true }).fill('Manual override')
+  await dialog.getByRole('button', { name: 'Save and close', exact: true }).click()
+  await expect(dialog).not.toBeVisible()
+  expect((await saved(page)).vnets[0].subnets[0].privateEndpoints[1].ipAddress).toBe('10.1.1.80')
+})
+
+test('exhausted subnet suggestions report the error without selecting Azure-reserved addresses or saving', async ({ page }) => {
+  await seed(page, true, false, { prefix: '10.1.1.0/29', usedIp: '10.1.1.6' })
+  for (const address of ['10.1.1.4', '10.1.1.5']) {
+    const dialog = await openCreate(page)
+    await dialog.getByRole('button', { name: 'Suggest available IP', exact: true }).click()
+    await expect(dialog.getByLabel('Private IPv4 address', { exact: true })).toHaveValue(address)
+    await dialog.getByLabel('Private endpoint name', { exact: true }).fill(`Endpoint ${address}`)
+    await dialog.getByRole('button', { name: 'Save and close', exact: true }).click()
+    await expect(dialog).not.toBeVisible()
+  }
+  const before = await saved(page), dialog = await openCreate(page)
+  await dialog.getByRole('button', { name: 'Suggest available IP', exact: true }).click()
+  await expect(dialog.getByRole('alert')).toContainText('no available usable IPv4 addresses')
+  await expect(dialog.getByLabel('Private IPv4 address', { exact: true })).toHaveValue('')
+  expect(await saved(page)).toEqual(before)
+})
+
+for (const language of ['en', 'ja']) {
+  test(`${language}: review and save actions remain in the viewport while PE configuration scrolls`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 600 })
+    await page.addInitScript((language) => localStorage.setItem('vwan-visual-topology:language:v1', language), language)
+    await seed(page)
+    await page.getByRole('button', { name: language === 'ja' ? 'ワークスペースの操作' : 'Workspace controls', exact: true }).click()
+    await page.getByRole('searchbox').fill(language === 'ja' ? 'エンドポイント' : 'Private endpoint')
+    await page.getByTestId('aznet-add-private-endpoint-btn').click()
+    const dialog = page.getByTestId('private-endpoint-dialog')
+    const action = dialog.locator('.pe-form-actions button')
+    await expect(action).toHaveText(language === 'ja' ? '保存して閉じる' : 'Save and close')
+    await expect(action).toBeInViewport({ ratio: 1 })
+    await dialog.getByLabel('VNet', { exact: true }).selectOption('original-network')
+    await dialog.getByLabel(language === 'ja' ? 'サブネット' : 'Subnet', { exact: true }).selectOption('original-subnet')
+    await dialog.getByLabel(language === 'ja' ? 'プライベート エンドポイント名' : 'Private endpoint name', { exact: true }).fill('Visible save')
+    await dialog.getByRole('button', { name: language === 'ja' ? '使用可能な IP を提案' : 'Suggest available IP', exact: true }).click()
+    await dialog.getByLabel(language === 'ja' ? '対象サービス' : 'Target service', { exact: true }).selectOption('blob')
+    await dialog.getByLabel(language === 'ja' ? 'ストレージ アカウント名' : 'Storage account name', { exact: true }).fill('visiblesavestorage')
+    const before = await saved(page)
+    await dialog.locator('.pe-form-content').evaluate((element) => { element.scrollTop = 0 })
+    await expect(action).toHaveText(language === 'ja' ? '次へ: 確認して保存' : 'Next: Review and save')
+    await expect(action).toBeInViewport({ ratio: 1 })
+    await action.click()
+    await expect(dialog.getByRole('heading', { name: language === 'ja' ? '変更内容を確認' : 'Review changes', exact: true })).toBeFocused()
+    await expect(action).toHaveText(language === 'ja' ? '保存して閉じる' : 'Save and close')
+    await expect(action).toBeInViewport({ ratio: 1 })
+    expect(await saved(page)).toEqual(before)
+    await action.click()
+    await expect(dialog).not.toBeVisible()
+    expect((await saved(page)).vnets[0].subnets[0].privateEndpoints).toHaveLength(1)
+  })
+}
+
 test('Blob creation stores one linked identity and endpoint atomically, resolves through existing DNS, and undoes both', async ({ page }) => {
   await seed(page)
   const dialog = await openCreate(page)
@@ -50,10 +125,10 @@ test('Blob creation stores one linked identity and endpoint atomically, resolves
   await dialog.getByLabel('Target service', { exact: true }).selectOption('blob')
   await dialog.getByLabel('Storage account name', { exact: true }).fill('integratedstorage')
   await dialog.getByLabel('Private DNS zone group', { exact: true }).selectOption('blob-zone')
-  await dialog.getByRole('button', { name: 'Review private endpoint', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Next: Review and save', exact: true }).click()
   await expect(dialog.getByTestId('private-endpoint-review')).toContainText('integratedstorage.blob.core.windows.net')
   expect((await saved(page)).vnets[0].subnets[0].privateEndpoints ?? []).toHaveLength(0)
-  await dialog.getByRole('button', { name: 'Create private endpoint', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Save and close', exact: true }).click()
   await expect(dialog).not.toBeVisible()
   const topology = await saved(page), endpoint = topology.vnets[0].subnets[0].privateEndpoints[0]
   expect(topology.application.privateDns.resources).toEqual([{ id: expect.any(String), kind: 'blob', privateEndpointId: endpoint.id,
@@ -81,7 +156,7 @@ test('invalid PE address cannot persist a partial Blob identity and Escape disca
   await dialog.getByLabel('Target service', { exact: true }).selectOption('blob')
   await dialog.getByLabel('Storage account name', { exact: true }).fill('draftstorage')
   await dialog.getByLabel('Private DNS zone group', { exact: true }).selectOption('blob-zone')
-  await dialog.getByRole('button', { name: 'Review private endpoint', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Next: Review and save', exact: true }).click()
   await expect(dialog.getByRole('alert')).toBeVisible()
   expect(await saved(page)).toEqual(before)
   await page.keyboard.press('Escape')
@@ -103,7 +178,7 @@ test('assisted Blob setup reviews a new zone and selected VNet link without savi
   await dialog.getByLabel('Private DNS zone group', { exact: true }).selectOption('__create__')
   await dialog.getByRole('checkbox', { name: 'Link VNet Original network', exact: true }).check()
   expect(await saved(page)).toEqual(before)
-  await dialog.getByRole('button', { name: 'Review private endpoint', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Next: Review and save', exact: true }).click()
   const review = dialog.getByTestId('private-endpoint-review')
   await expect(review).toContainText(blobPrivateZone)
   await expect(review).toContainText('Original network')
@@ -111,11 +186,11 @@ test('assisted Blob setup reviews a new zone and selected VNet link without savi
   await dialog.getByRole('button', { name: 'Back to configuration', exact: true }).click()
   await expect(review).not.toBeVisible()
   expect(await saved(page)).toEqual(before)
-  await dialog.getByRole('button', { name: 'Review private endpoint', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Next: Review and save', exact: true }).click()
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
   await dialog.getByRole('button', { name: 'Keep editing', exact: true }).click()
   expect(await saved(page)).toEqual(before)
-  await dialog.getByRole('button', { name: 'Create private endpoint', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Save and close', exact: true }).click()
   await expect(dialog).not.toBeVisible()
   const after = await saved(page)
   expect(after.application.privateDns.configuration.zones).toHaveLength(1)
@@ -139,10 +214,10 @@ test('editing an existing Blob endpoint reuses its DNS identity and preserves un
   await expect(dialog.getByRole('combobox', { name: 'Private endpoint completion', exact: true })).toHaveValue('unknown')
   await dialog.getByLabel('Private IPv4 address', { exact: true }).fill('10.1.1.9')
   await dialog.getByLabel('Storage account name', { exact: true }).fill('editedstorage')
-  await dialog.getByRole('button', { name: 'Review private endpoint', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Next: Review and save', exact: true }).click()
   await expect(dialog.getByTestId('private-endpoint-review')).toContainText('Original network (unknown)')
   expect(await saved(page)).toEqual(before)
-  await dialog.getByRole('button', { name: 'Save private endpoint', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Save and close', exact: true }).click()
   await expect(dialog).not.toBeVisible()
   const after = await saved(page)
   expect(after.vnets[0].subnets[0].privateEndpoints).toEqual([{ id: 'original-pe', name: 'Existing endpoint',
@@ -169,7 +244,7 @@ test('narrow Japanese assisted DNS review stays within the viewport and discards
   await dialog.getByLabel('ストレージ アカウント名', { exact: true }).fill('japanesestorage')
   await dialog.getByLabel('プライベート DNS ゾーン グループ', { exact: true }).selectOption('__create__')
   await dialog.getByRole('checkbox', { name: 'VNet Original network をリンク', exact: true }).check()
-  await dialog.getByRole('button', { name: 'プライベート エンドポイントを確認', exact: true }).click()
+  await dialog.getByRole('button', { name: '次へ: 確認して保存', exact: true }).click()
   await expect(dialog.getByTestId('private-endpoint-review')).toContainText('変更内容を確認')
   expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)

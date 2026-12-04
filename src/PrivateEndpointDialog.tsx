@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { AzNetTopology } from './azure-net/model'
 import { blobPrivateZone } from './dns-workspace-admission'
+import { nextSubnetAddress } from './azure-net/subnet-allocation'
 import { useLanguage } from './i18n'
 import { savePrivateEndpoint } from './private-endpoint-authoring'
 import type { PrivateEndpointInput, PrivateEndpointTarget } from './private-endpoint-authoring'
@@ -16,6 +17,7 @@ export default function PrivateEndpointDialog({ topology, initialTarget, commit,
 }) {
   const language = useLanguage(), l = (en: string, ja: string) => language === 'ja' ? ja : en
   const dialog = useRef<HTMLDialogElement>(null)
+  const reviewHeading = useRef<HTMLHeadingElement>(null)
   const [baseline] = useState(() => JSON.stringify(topology))
   const initialVnet = topology.vnets.find((entry) => entry.id === initialTarget?.vnetId)
   const initialSubnet = initialVnet?.subnets.find((entry) => entry.id === initialTarget?.subnetId)
@@ -42,6 +44,9 @@ export default function PrivateEndpointDialog({ topology, initialTarget, commit,
   const vnet = topology.vnets.find((entry) => entry.id === vnetId)
   const zones = topology.application?.privateDns?.configuration.zones.filter((zone) => zone.name === blobPrivateZone) ?? []
   const reviewed = review?.signature === signature ? review.updated : undefined
+  useEffect(() => {
+    if (reviewed) reviewHeading.current?.focus()
+  }, [reviewed])
   const reviewedEndpoint = reviewed?.vnets.find((entry) => entry.id === vnetId)?.subnets.find((entry) => entry.id === subnetId)?.privateEndpoints
     ?.find((entry, index, entries) => editingId ? entry.id === editingId : index === entries.length - 1)
   const reviewedResource = reviewed?.application?.privateDns?.resources.find((entry) => entry.kind === 'blob' && entry.privateEndpointId === reviewedEndpoint?.id)
@@ -84,18 +89,37 @@ export default function PrivateEndpointDialog({ topology, initialTarget, commit,
       onClose()
     } catch (error) { setError(error instanceof Error ? error.message : String(error)) }
   }
-  return <dialog ref={dialog} className="object-dialog private-dns-dialog" data-testid="private-endpoint-dialog"
+  const suggestAddress = () => {
+    const subnet = vnet?.subnets.find((entry) => entry.id === subnetId)
+    if (!vnet || !subnet) {
+      setError(l('Choose a VNet and subnet before suggesting an address.', 'IP アドレスを提案する前に VNet とサブネットを選択してください。'))
+      return
+    }
+    try {
+      setIpAddress(nextSubnetAddress(topology, vnet, subnet.prefix))
+      setError('')
+    } catch (error) {
+      setError(error instanceof Error ? error.message : String(error))
+    }
+  }
+  return <dialog ref={dialog} className="object-dialog private-dns-dialog private-endpoint-dialog" data-testid="private-endpoint-dialog"
     aria-label={editing ? l('Edit private endpoint', 'プライベート エンドポイントを編集') : l('Add private endpoint', 'プライベート エンドポイントを追加')}
     onCancel={(event) => { event.preventDefault(); close() }}>
     <div className="row dialog-heading"><h2>{editing ? l('Edit private endpoint', 'プライベート エンドポイントを編集') : l('Add private endpoint', 'プライベート エンドポイントを追加')}</h2>
       <button type="button" onClick={close}>{l('Cancel', 'キャンセル')}</button></div>
-    <p>{l('Choose a target service explicitly. Only Azure Storage Blob has integrated DNS identity authoring.',
-      '対象サービスを明示的に選択してください。DNS 情報の統合設定は Azure Storage Blob のみ対応しています。')}</p>
+    <p className="pe-save-guidance">{kind === 'blob'
+      ? l('Review the endpoint and DNS changes, then choose Save and close. Nothing is saved during review.',
+        'エンドポイントと DNS の変更を確認してから「保存して閉じる」を選択してください。確認中は保存されません。')
+      : l('Choose Save and close to create or update this endpoint. Cancel discards unsaved changes.',
+        '「保存して閉じる」でエンドポイントを作成または更新します。キャンセルすると未保存の変更を破棄します。')}</p>
     {error && <p role="alert">{error}</p>}
     {discard && <div role="alert"><p>{l('Discard private endpoint changes?', 'プライベート エンドポイントの変更を破棄しますか？')}</p>
       <button type="button" onClick={() => setDiscard(false)}>{l('Keep editing', '編集を続ける')}</button>
       <button type="button" onClick={onClose}>{l('Discard changes', '変更を破棄')}</button></div>}
     <form onSubmit={(event) => { event.preventDefault(); save() }}>
+      <div className="pe-form-content">
+      <p>{l('Choose a target service explicitly. Only Azure Storage Blob has integrated DNS identity authoring.',
+        '対象サービスを明示的に選択してください。DNS 情報の統合設定は Azure Storage Blob のみ対応しています。')}</p>
       <div className="dns-fields">
         <label>{l('VNet', 'VNet')}<select aria-label="VNet" required disabled={editing} value={vnetId} onChange={(event) => { setVnetId(event.target.value); setSubnetId('') }}>
           <option value="">{l('Choose a VNet', 'VNet を選択')}</option>
@@ -107,6 +131,7 @@ export default function PrivateEndpointDialog({ topology, initialTarget, commit,
         </select></label>
         <label>{l('Private endpoint name', 'プライベート エンドポイント名')}<input required value={name} onChange={(event) => setName(event.target.value)} /></label>
         <label>{l('Private IPv4 address', 'プライベート IPv4 アドレス')}<input required value={ipAddress} onChange={(event) => setIpAddress(event.target.value)} /></label>
+        <button type="button" disabled={!subnetId} onClick={suggestAddress}>{l('Suggest available IP', '使用可能な IP を提案')}</button>
         <label>{l('Target service', '対象サービス')}<select aria-label={l('Target service', '対象サービス')} value={kind} onChange={(event) => setKind(event.target.value === 'blob' ? 'blob' : 'generic')}>
           <option value="generic">{l('Generic / unknown', '汎用 / 不明')}</option><option value="blob">Azure Storage Blob</option>
         </select></label>
@@ -122,6 +147,8 @@ export default function PrivateEndpointDialog({ topology, initialTarget, commit,
           </select></label>
         </>}
       </div>
+      <p>{l('The suggestion uses the first available address in the modeled subnet, skipping the first four addresses, the last address and modeled resource IPs. For example, 10.2.2.0/26 starts at 10.2.2.4. You can enter a different address; live Azure availability is not checked.',
+        'サブネットの先頭 4 個と最後のアドレス、およびモデル内の使用済み IP を除外して、最初の使用可能なアドレスを提案します。例: 10.2.2.0/26 は 10.2.2.4 から開始します。別のアドレスも入力できます。Azure 上の空き状況は確認しません。')}</p>
       {kind === 'blob' && zoneId && <fieldset><legend>{l('Private DNS VNet links', 'プライベート DNS VNet リンク')}</legend>
         <p>{l('Select VNets to link to this private zone. Existing links are retained with their current settings.',
           'このプライベート ゾーンにリンクする VNet を選択してください。既存のリンクと設定は保持されます。')}</p>
@@ -139,7 +166,7 @@ export default function PrivateEndpointDialog({ topology, initialTarget, commit,
       <p>{l('Zone groups generate managed A records from this endpoint IP. Only reviewed VNet links are added. Client DNS settings and autoregistration are not changed; manage them in DNS resources. This models a design, not Azure provisioning or verified reachability.',
         'ゾーン グループはこのエンドポイントの IP から管理対象 A レコードを生成します。確認した VNet リンクのみを追加します。クライアント DNS 設定と自動登録は変更しません。DNS リソースで管理してください。これは設計モデルであり、Azure へのデプロイや到達性の検証ではありません。')}</p>
       {reviewed && <section aria-label={l('Review private endpoint', 'プライベート エンドポイントの確認')} data-testid="private-endpoint-review">
-        <h3>{l('Review changes', '変更内容を確認')}</h3>
+        <h3 ref={reviewHeading} tabIndex={-1}>{l('Review changes', '変更内容を確認')}</h3>
         <dl>
           <dt>{l('Private endpoint', 'プライベート エンドポイント')}</dt><dd>{name} / {ipAddress} / {vnet?.name} / {vnet?.subnets.find((entry) => entry.id === subnetId)?.name}</dd>
           <dt>{l('Blob DNS identity', 'Blob DNS 情報')}</dt><dd>{accountName}.blob.core.windows.net ({state})</dd>
@@ -154,8 +181,13 @@ export default function PrivateEndpointDialog({ topology, initialTarget, commit,
       </section>}
       {identity && kind === 'generic' && <p role="status">{l('Saving as generic removes the Blob DNS identity for this endpoint, but keeps private zones and VNet links.',
         '汎用として保存すると、このエンドポイントの Blob DNS 情報を削除します。プライベート ゾーンと VNet リンクは保持します。')}</p>}
-      <button type="submit">{kind === 'blob' && !reviewed ? l('Review private endpoint', 'プライベート エンドポイントを確認')
-        : editing ? l('Save private endpoint', 'プライベート エンドポイントを保存') : l('Create private endpoint', 'プライベート エンドポイントを作成')}</button>
+      </div>
+      <div className="pe-form-actions">
+        <span>{kind === 'blob' ? reviewed ? l('Step 2 of 2: Save changes', 'ステップ 2/2: 変更を保存')
+          : l('Step 1 of 2: Configure', 'ステップ 1/2: 設定') : l('Save this endpoint and close the form.', 'エンドポイントを保存してフォームを閉じます。')}</span>
+        <button type="submit">{kind === 'blob' && !reviewed ? l('Next: Review and save', '次へ: 確認して保存')
+          : l('Save and close', '保存して閉じる')}</button>
+      </div>
     </form>
   </dialog>
 }
