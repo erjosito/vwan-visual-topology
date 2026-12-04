@@ -13,7 +13,7 @@ export function appendHybridLesson(bundle: CourseBundle) {
   bundle.scenarios.push({ id, document: { mode: 'full', topology: hybridLessonTopology() } })
   bundle.guidance.push(
     { id: `${id}.source-guide`, action: 'routes.open', params: before,
-      instruction: l('Inspect Application / Workload, not the gateway table.', 'ゲートウェイではなく Application / Workload のテーブルを調べます。') },
+      instruction: l('Inspect effective routes for the Workload subnet in VNet Application, not the gateway table.', 'ゲートウェイではなく、VNet Application の Workload サブネットの有効なルートを調べます。') },
     { id: `${id}.specific-guide`, action: 'routes.open', params: specific,
       instruction: l('Compare the VPN /24 with the ER /16 and the other ER /24.', 'VPN の /24 を、ER の /16 ともう一方の ER の /24 と比較します。') },
     { id: `${id}.vpn-guide`, action: 'connection.configure', params: { kind: 'vpn-connection', connectionId: 'branch-vpn' },
@@ -70,7 +70,7 @@ export function appendHybridLesson(bundle: CourseBundle) {
     task('load', 5, l('Open the hybrid incident', 'ハイブリッド障害を開く'),
       l('Confirm loading this original practice network. Your normal design stays protected. No Azure resources are deployed.', '初期練習ネットワークの読み込みを確認します。通常の設計は保護され、Azure リソースはデプロイされません。'), 'load-check'),
     task('inspect', 5, l('Read the primary route', 'プライマリ ルートを読む'),
-      l('Inspect Application / Workload for 172.28.20.0/24. Identify its current source and gateway. The preconfigured VPN connection is disabled.', 'Application / Workload の 172.28.20.0/24 を調べ、生成元とゲートウェイを確認します。事前設定済み VPN 接続は無効です。'), 'before', ['source-guide']),
+      l('Inspect effective routes for the Workload subnet in VNet Application for 172.28.20.0/24. Identify its current source and gateway. The preconfigured VPN connection is disabled.', 'VNet Application の Workload サブネットの有効なルートで 172.28.20.0/24 を調べ、生成元とゲートウェイを確認します。事前設定済み VPN 接続は無効です。'), 'before', ['source-guide']),
     task('repair', 65, l('Bring the original backup into service', '元のバックアップ接続を有効にする'),
       l('Enable and save Branch VPN backup with BGP enabled. Leave both original ER attachments enabled. Preserve gateway sharing, Operations 10.91.2.10 and Restricted tenant isolation. Both branch services must work in both directions.', 'BGP を有効にした Branch VPN backup を有効化して保存します。元の両 ER 接続、ゲートウェイ共有、Operations 10.91.2.10、テナントの分離を保持します。両拠点サービスの双方向通信が必要です。'), 'repair-check', ['vpn-guide']),
     task('compare', 10, l('Compare specificity with preference', '具体性と優先度を比較する'),
@@ -80,7 +80,7 @@ export function appendHybridLesson(bundle: CourseBundle) {
     task('withdraw', 80, l('Declare the primary withdrawal', 'プライマリの停止状態を宣言する'),
       l('Disable and save only Branch ExpressRoute attachment. Keep Azure ExpressRoute attachment and the original BGP VPN enabled. Verify both original branch services, independent replies, Operations and isolation. This changes a steady-state declaration, not elapsed failover.', 'Branch ExpressRoute attachment だけを無効化して保存します。Azure 側 ER 接続と元の BGP VPN は有効のまま、両サービス、独立した復路、Operations、分離を確認します。これは定常状態の宣言変更であり、時間を伴う切り替えではありません。'), 'withdraw-check', ['er-guide']),
     task('fallback', 10, l('Inspect the new workload gateway', '変更後のワークロード ゲートウェイを調べる'),
-      l('Inspect Application / Workload’s 172.28.20.0/24 route after withdrawal and compare its gateway with the primary snapshot.', '停止後の Application / Workload の 172.28.20.0/24 を調べ、以前のゲートウェイと比較します。'), 'after-withdrawal', ['source-guide']),
+      l('Inspect the 172.28.20.0/24 route for the Workload subnet in VNet Application after withdrawal and compare its gateway with the primary snapshot.', '停止後に VNet Application の Workload サブネットの 172.28.20.0/24 ルートを調べ、以前のゲートウェイと比較します。'), 'after-withdrawal', ['source-guide']),
     task('return', 10, l('Inspect the branch reply independently', '拠点の復路を独立して調べる'),
       l('In Branch services, inspect the preferred 10.91.0.0/16 received route in this branch scope, not an Azure subnet table.', 'Branch services で、受信した 10.91.0.0/16 の優先ルートを調べます。Azure サブネットではなく拠点の範囲を確認してください。'), 'return', ['return-guide']),
     task('explain', 40, l('State the evidence boundary', '根拠の範囲を説明する'),
