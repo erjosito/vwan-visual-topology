@@ -181,6 +181,8 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
   const [snatHubId, setSnatHubId] = useState<string>()
   const [dnsOpen, setDnsOpen] = useState(false)
   const [dnsReturnFocus, setDnsReturnFocus] = useState<Element | null>(null)
+  const [dnsInitialZone, setDnsInitialZone] = useState<string>()
+  const [dnsMode, setDnsMode] = useState<'configuration' | 'assessment'>('configuration')
   const [privateEndpointRequest, setPrivateEndpointRequest] = useState<{
     vnetId?: string; subnetId?: string; privateEndpointId?: string; returnFocus: Element | null
   }>()
@@ -191,9 +193,12 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
     setToolsDismissRequest((request) => request + 1)
     setPrivateEndpointRequest({ vnetId, subnetId, privateEndpointId, returnFocus })
   }
-  const openDns = () => {
+  const openDns = (zoneId?: string, mode: 'configuration' | 'assessment' = 'configuration') => {
     const panel = document.activeElement?.closest('aside')
-    setDnsReturnFocus(panel ? document.querySelector(`button[aria-controls="${CSS.escape(panel.id)}"]`) : document.activeElement)
+    setDnsReturnFocus(panel ? document.querySelector(`button[aria-controls="${CSS.escape(panel.id)}"]`)
+      : document.activeElement?.closest('.presentation-group')?.querySelector('summary') ?? document.activeElement)
+    setDnsMode(mode)
+    setDnsInitialZone(zoneId)
     setDnsOpen(true)
   }
   const [detailReturnFocus, setDetailReturnFocus] = useState<Element | null>(null)
@@ -1997,7 +2002,8 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
       {pendingWanHub && <Suspense fallback={null}><WanFabricEditor topology={topology}
         onChoose={(wanId) => { addVwanHub(pendingWanHub.x, pendingWanHub.y, wanId); setPendingWanHub(null) }}
         onClose={() => setPendingWanHub(null)} /></Suspense>}
-      {dnsOpen && <Suspense fallback={null}><PrivateDnsDialog topology={topology} returnFocus={dnsReturnFocus} commit={(mutate) => commitTopology((next) => mutate(next))} onClose={() => setDnsOpen(false)} /></Suspense>}
+      {dnsOpen && <Suspense fallback={null}><PrivateDnsDialog topology={topology} mode={dnsMode} onConfigure={() => setDnsMode('configuration')}
+        initialZoneId={dnsInitialZone} returnFocus={dnsReturnFocus} commit={(mutate) => commitTopology((next) => mutate(next))} onClose={() => setDnsOpen(false)} /></Suspense>}
       {privateEndpointRequest && <Suspense fallback={null}><PrivateEndpointDialog topology={topology}
         initialTarget={privateEndpointRequest.vnetId ? {
           vnetId: privateEndpointRequest.vnetId, subnetId: privateEndpointRequest.subnetId,
@@ -2078,7 +2084,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
         <div className="aznet-topbar-controls">
           <WorkspaceCommandBar tools={<WorkspaceTools openRequest={toolsOpenRequest} dismissRequest={guidanceRevision + toolsDismissRequest}
             resourceActions={[
-            { label: 'DNS', testId: 'private-dns-open', run: openDns },
+            { label: t('DNS configuration'), testId: 'private-dns-open', run: openDns },
             ...(workspaceSession?.presentationPreview ? [{ label: t('ER Locations'), testId: 'aznet-open-er-locations-btn', run: openErLocations }] : []),
             ...(workspaceSession?.presentationPreview && canvasSelection && 'vnetId' in canvasSelection ? [{ label: t('VNet detail'), run: () => {
               if (canvasSelection && 'vnetId' in canvasSelection) openDetail(canvasSelection.vnetId)
@@ -2253,6 +2259,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
           >
             {t('Advanced checks')} ({actionableCount})
           </button>
+          <button type="button" data-testid="private-dns-assessment-open" onClick={() => openDns(undefined, 'assessment')}>{t('DNS assessment')}</button>
           </PresentationGroup>}
           file={<>
           <DocumentActions />
@@ -2424,6 +2431,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
 
           <WorkspaceCanvasTabs />
           <AzureNetDiagram
+            onOpenDns={openDns}
             selectionActions={selectionActionsVisible && canvasSelection && (() => {
               const spec = getContextMenuSpec(canvasSelection, true)
               return spec && <Suspense fallback={null}><CanvasSelectionActions key={JSON.stringify(canvasSelection)} title={spec.title} actions={spec.actions}
