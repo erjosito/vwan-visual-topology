@@ -28,11 +28,12 @@ const reasonJa: Record<string, string> = {
   'The declared CNAME chain revisits a name. No resolver response code is inferred.': 'CNAME チェーンにループがあります。リゾルバーの応答コードは推測しません。',
   'The CNAME chain exceeds the simulator hop limit. The remaining resolution is not assessed.': 'CNAME チェーンがシミュレーターの上限を超えています。それ以降の名前解決は評価しません。',
 }
-export default function PrivateDnsDialog({ topology, commit, onClose, returnFocus }: {
+export default function PrivateDnsDialog({ topology, commit, onClose, returnFocus, initialZoneId }: {
   topology: InventoryTopology
   commit: (mutate: (next: InventoryTopology) => void) => boolean
   onClose: () => void
   returnFocus?: Element | null
+  initialZoneId?: string
 }) {
   const language = useLanguage(), l = (en: string, ja: string) => language === 'ja' ? ja : en
   const dialog = useRef<HTMLDialogElement>(null)
@@ -40,7 +41,7 @@ export default function PrivateDnsDialog({ topology, commit, onClose, returnFocu
   const [baseline, setBaseline] = useState(() => JSON.stringify(validatePrivateDnsWorkspace(topology, stored(topology))))
   const [error, setError] = useState('')
   const [discard, setDiscard] = useState(false)
-  const [zoneId, setZoneId] = useState(draft.configuration.zones[0]?.id ?? '')
+  const [zoneId, setZoneId] = useState(draft.configuration.zones.find((zone) => zone.id === initialZoneId)?.id ?? draft.configuration.zones[0]?.id ?? '')
   const [zoneName, setZoneName] = useState('')
   const [recordName, setRecordName] = useState('')
   const [recordType, setRecordType] = useState<'A' | 'CNAME'>('A')
@@ -74,7 +75,7 @@ export default function PrivateDnsDialog({ topology, commit, onClose, returnFocu
     element.showModal()
     return () => {
       element.close()
-      if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true })
+      if ((previous instanceof HTMLElement || previous instanceof SVGElement) && previous.isConnected && 'focus' in previous) previous.focus({ preventScroll: true })
     }
   }, [returnFocus])
   const showError = (error: unknown) => setError(error instanceof Error ? error.message : String(error))
@@ -159,7 +160,7 @@ export default function PrivateDnsDialog({ topology, commit, onClose, returnFocu
         {(answer.reason || answer.result?.status === 'not-assessed') && <p>{language === 'ja' && reason ? reasonJa[reason] ?? reason : reason}</p>}
       </div>}
     </section>
-    <details open={!topology.application?.privateDns}>
+    <details open={!!initialZoneId || !topology.application?.privateDns}>
       <summary>{l('DNS configuration', 'DNS 設定')}</summary>
       <h3>{l('Private zones and records', 'プライベート ゾーンとレコード')}</h3>
       <form className="dns-fields" onSubmit={submit(() => {
