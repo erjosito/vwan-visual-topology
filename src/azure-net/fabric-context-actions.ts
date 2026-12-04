@@ -62,7 +62,7 @@ export function fabricContextMenuSpec({
               ? t('{0} (connected to {1})', vnet.name, topology.vwanHubs.find((entry) => entry.id === vnet.vwanHubAttachment!.hubId)?.name ?? vnet.vwanHubAttachment.hubId)
               : vnet.name,
             disabled: !!vnet.vwanHubAttachment && vnet.vwanHubAttachment.hubId !== hub.id,
-            onSelect: () => { if (!vnet.vwanHubAttachment) attachVnetToHub(vnet.id, hub.id); openHubConnections(hub.id) },
+            onSelect: () => { if (!vnet.vwanHubAttachment) attachVnetToHub(vnet.id, hub.id) },
           })) : [{ label: t('No VNets. Add a VNet first.'), disabled: true }],
         },
         {

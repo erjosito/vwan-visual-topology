@@ -597,7 +597,6 @@ function App() {
                   original.propagateDefaultRoute = true
                 }
               })
-              setEditorRequest({ kind: 'spoke', id: spoke.id })
             },
           })) : [{ label: t('No VNets. Add a VNet first.'), disabled: true }],
         },
@@ -629,7 +628,6 @@ function App() {
                   original.propagateDefaultRoute = true
                 }
               })
-              setEditorRequest(contextSelection)
             },
           })) : [{ label: t('No virtual hubs. Add a virtual hub first.'), disabled: true }],
         }]),

@@ -1396,7 +1396,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
             label: t('Connect to virtual hub'), previewPrimary: true, selectionAction: 'connect' as const, allowDisabledChildren: true,
             children: topology.vwanHubs.length ? topology.vwanHubs.map((hub) => ({
               label: hub.name,
-              onSelect: () => { attachVnetToHub(vnet.id, hub.id); openHubConnections(hub.id) },
+              onSelect: () => attachVnetToHub(vnet.id, hub.id),
             })) : [{ label: t('No virtual hubs. Add a virtual hub first.'), disabled: true }],
           }]),
           ...pathContextActions(endpointOptions.filter((e) => e.ref.kind === 'subnet' &&
