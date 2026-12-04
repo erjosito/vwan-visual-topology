@@ -385,6 +385,12 @@ const assessmentVersions: Record<string, number> = {
   'v2-secured-wan.private-intent': 2, 'v2-secured-wan.attach-service': 3,
   'v2-secured-wan.verify-original': 2,
 }
+const pathOrientations: Partial<Record<string, Localized>> = {
+  'v2-peering.inspect-local': l('Optional, no points: right-click Application’s Workload subnet (or focus it and press Shift+F10). Choose Open path explorer, set Destination Endpoint to Application’s Operations subnet, leave the destination-IP override empty, and choose Trace Flow. Read Forward and Return: this local path stays inside Application, with no connection line to animate. These modeled routes do not prove firewall permissions or live delivery. Use Show me where below to inspect the effective route that explains the local next hop.',
+    '任意の操作で、ポイントは付きません。Application の Workload サブネットを右クリック（またはフォーカスして Shift+F10）し、[Open path explorer] を選びます。[Destination Endpoint] を Application の Operations サブネットにして、宛先 IP の上書きは空欄のまま [Trace Flow] を実行します。往路と復路を読んでください。ローカル経路は Application 内に留まり、アニメーションする接続線はありません。モデルの経路はファイアウォールの許可や実通信の証明ではありません。次に、下の [場所を表示] でローカルの次ホップを説明する実効ルートを確認します。'),
+  'v2-peering.connect': l('Optional, no points: after creating Application-Partner peering, visualize it before the final route inspection. Right-click Application’s Workload subnet (or press Shift+F10), choose Open path explorer, set Destination Endpoint to Partner’s Workload subnet, and choose Trace Flow with the IP override empty. Close the explorer to see the green highlighted peering; both directions use that connection. Animation is optional. After the second peering, compare Restricted tenant: two lines do not make Partner a transit router. Use Show me where to inspect the missing tenant route. Paths alone do not complete this task.',
+    '任意の操作で、ポイントは付きません。Application と Partner のピアリング作成後、ルート確認前に経路を可視化します。Application の Workload を右クリック（または Shift+F10）し、[Open path explorer] を選びます。[Destination Endpoint] を Partner の Workload にして、IP 上書きは空欄のまま [Trace Flow] を実行します。エクスプローラーを閉じると、緑で強調表示されたピアリングを確認できます。往路と復路は同じ接続を使用します。アニメーションは任意です。2 本目のピアリング作成後、Restricted tenant と比較してください。接続線が 2 本あっても Partner は中継ルーターにはなりません。[場所を表示] でテナント ルートの不在を確認します。経路を見るだけでは、このタスクは完了しません。'),
+}
 function task(lessonId: CurriculumV2LessonId, suffix: string, points: number, title: Localized, instruction: Localized, debrief: Localized,
   check: CheckSpec, anchors: NativeGuidance[] = [], hints: Localized[] = []): CourseTask {
   const id = `${lessonId}.${suffix}`, checkId = `${id}.check`
@@ -395,6 +401,7 @@ function task(lessonId: CurriculumV2LessonId, suffix: string, points: number, ti
     return guideId
   })
   return { id, assessmentVersion: assessmentVersions[id] ?? 1,
+    ...(pathOrientations[id] ? { orientation: pathOrientations[id] } : {}),
     awardId: `${id}.award`, points, title, instruction, checkId, guidanceIds,
     hints: hints.length ? hints : conceptualHints[id] ? [conceptualHints[id]!] : [],
     debrief: { paragraphs: [debrief], references: references[lessonId] } }

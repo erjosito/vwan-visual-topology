@@ -170,7 +170,7 @@ async function inspectPacket(page: Page, task: CourseTask, check: Extract<Course
   await page.getByTestId('network-detail-dialog').getByRole('button', { name: translate(language, 'Close VNet detail'), exact: true }).click()
 }
 
-test('C04 recognizes the visible Partner route after resuming at 21 completed tasks', async ({ page }) => {
+async function resumeC04(page: Page, saved = curriculumV2Bundle.scenarios.find((scenario) => scenario.id === 'v2-wan')!) {
   await page.setViewportSize({ width: 1836, height: 913 })
   const tasks = orderedTasks(curriculumV2Bundle)
   const index = tasks.findIndex(({ task }) => task.id === 'v2-secured-wan.inspect-unsecured')
@@ -182,18 +182,36 @@ test('C04 recognizes the visible Partner route after resuming at 21 completed ta
   }))
   expect(completions).toHaveLength(21)
   expect(completions.reduce((sum, entry) => sum + entry.points, 0)).toBe(380)
-  await page.addInitScript(({ key, courseId, completions, practiceKey, document }) => {
+  await page.addInitScript(({ key, courseId, completions, practiceKey, saved }) => {
     localStorage.setItem('aznet-ui-preview:v1', 'true')
     if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({
       version: 1, policyVersion: 1, enrollment: courseId, completions,
     }))
     if (!localStorage.getItem(practiceKey)) localStorage.setItem(practiceKey, JSON.stringify({
-      version: 1, active: true, returnProvider: 'azure-net', courseId, scenarioId: 'v2-wan', document,
+      version: 1, active: true, returnProvider: 'azure-net', courseId, scenarioId: saved.id, document: saved.document,
     }))
   }, { key: guidedProgressKey, courseId: curriculumV2Bundle.course.id, completions,
-    practiceKey: practiceWorkspaceKey, document: curriculumV2Bundle.scenarios.find((scenario) => scenario.id === 'v2-wan')!.document })
+    practiceKey: practiceWorkspaceKey, saved })
   await page.goto('/')
   await openLearning(page)
+}
+
+test('C04 explains an unmet restored configuration even when the exact Partner route is visible', async ({ page }) => {
+  const saved = structuredClone(curriculumV2Bundle.scenarios.find((scenario) => scenario.id === 'v2-secured-wan')!)
+  if (saved.document.mode === 'vwan') throw new Error('Mixed topology required')
+  saved.document.topology.udrTables.push({ id: 'unused-table', name: 'Unused saved table', disableBgpRoutePropagation: false, routes: [] })
+  await resumeC04(page, saved)
+  const sidebar = learningSidebar(page)
+  await sidebar.getByRole('button', { name: sidebarLabels.show.en, exact: true }).click()
+  await expect(learningAnchor(page, 'effective-prefix', 'app', 'app-work', '10.22.0.0/16')).toContainText('Managed regional virtual hub')
+  await expect(sidebar.getByTestId('learning-feedback')).toContainText(runnerLabels.configuration.en)
+  await expect(sidebar.getByTestId('learning-feedback')).toContainText(runnerLabels.inspectionBlocked.en)
+  await expect(sidebar.getByTestId('learning-debrief')).toHaveCount(0)
+  await expect(sidebar.getByTestId('learning-completion-count')).toHaveText('21 / 79 Completed')
+})
+
+test('C04 recognizes the visible Partner route after resuming at 21 completed tasks', async ({ page }) => {
+  await resumeC04(page)
   const sidebar = learningSidebar(page)
   await expect.poll(() => page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).scenarioId, practiceWorkspaceKey))
     .toBe('v2-secured-wan')
@@ -238,6 +256,67 @@ test('C04 recognizes the visible Partner route after resuming at 21 completed ta
 })
 
 for (const language of ['en', 'ja'] as const) {
+  test(`${language}: ungraded path orientation uses native highlights without awarding route-inspection credit`, async ({ page }) => {
+    test.setTimeout(60_000)
+    await loadLanguage(language)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.setViewportSize({ width: 1440, height: 1000 })
+    await page.addInitScript((language) => {
+      localStorage.setItem('vwan-visual-topology:language:v1', language)
+    }, language)
+    await page.goto('/?mode=full')
+    await openLearning(page)
+    await loadLearningNetwork(page, language)
+    const sidebar = learningSidebar(page)
+    const orientation = sidebar.getByTestId('learning-orientation')
+    await expect(orientation).toContainText(curriculumV2Bundle.lessons[0].tasks[0].orientation![language])
+    const progress = () => page.evaluate((key) => localStorage.getItem(key), guidedProgressKey)
+    const before = await progress()
+    const explore = async (subnetId: string) => {
+      await page.getByTestId('aznet-subnet-app-work').focus()
+      await page.keyboard.press('Shift+F10')
+      await page.getByRole('menuitem', { name: 'Open path explorer', exact: true }).click()
+      await page.getByTestId('aznet-trace-dest-select').selectOption(subnetId)
+      await expect(page.getByTestId('aznet-trace-custom-ip')).toHaveValue('')
+      await page.getByTestId('aznet-run-trace-btn').click()
+      await expect(page.getByTestId('aznet-symmetry-verdict')).toBeVisible()
+    }
+    await explore('subnet:app:app-ops')
+    await expect(page.getByTestId('aznet-path-tracer-panel')).toContainText('10.21.2.')
+    await expect(sidebar.getByTestId('learning-debrief')).toHaveCount(0)
+    expect(await progress()).toBe(before)
+    await sidebar.getByRole('button', { name: sidebarLabels.show[language], exact: true }).click()
+    await advanceLearningTask(page, language)
+    await completeLearningTasks(page, 2, language)
+    await expect(sidebar.getByTestId('learning-task')).toHaveAttribute('data-task-id', 'v2-peering.connect')
+    await expect(orientation).toContainText(curriculumV2Bundle.lessons[0].tasks[3].orientation![language])
+    await createLessonPeering(page, language, 'app', 'partner')
+    const peering = (await topology(page)).vnetPeerings.find((item) =>
+      [item.vnetAId, item.vnetBId].includes('app') && [item.vnetAId, item.vnetBId].includes('partner'))!
+    const peeredProgress = await progress()
+    await explore('subnet:partner:partner-work')
+    await page.getByTestId('aznet-path-tracer-panel').press('Escape')
+    const path = page.getByTestId(`aznet-peering-${peering.id}`).locator('.aznet-edge-path')
+    await expect(path).toBeVisible()
+    await expect(path).toHaveAttribute('stroke', 'var(--forward)')
+    await expect(path).toHaveAttribute('stroke-width', '4')
+    expect(await path.evaluate((element) => {
+      const bounds = element.getBoundingClientRect()
+      const foreground = document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
+      return foreground?.closest('.aznet-edge-group') === element.closest('.aznet-edge-group')
+    })).toBe(true)
+    await expect(page.locator('.path-flow-circle')).toHaveCount(0)
+    await expect(sidebar.getByTestId('learning-debrief')).toHaveCount(0)
+    expect(await progress()).toBe(peeredProgress)
+    const screenshot = test.info().outputPath(`early-native-path-${language}.png`)
+    await page.screenshot({ path: screenshot })
+    await test.info().attach(`early-native-path-${language}`, { path: screenshot, contentType: 'image/png' })
+    await createLessonPeering(page, language, 'partner', 'tenant')
+    await sidebar.getByRole('button', { name: sidebarLabels.show[language], exact: true }).click()
+    await expect(sidebar.getByTestId('learning-debrief')).toBeVisible()
+    await expect(orientation).toHaveCount(0)
+  })
+
   test(`${language}: C02 distinguishes a prepared disabled UDR from an enabled route`, async ({ page }) => {
     test.setTimeout(180_000)
     await loadLanguage(language)

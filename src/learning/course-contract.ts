@@ -129,6 +129,7 @@ export const courseTaskSchema = z.strictObject({
   points: z.number().int().positive().max(10_000),
   title: localized,
   instruction: localized,
+  orientation: localized.optional(),
   debrief: z.strictObject({ paragraphs: z.array(localized).min(1).max(3), references: z.array(reference).min(1).max(3) }).optional(),
   hints: z.array(localized),
   checkId: id,
