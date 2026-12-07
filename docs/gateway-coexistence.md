@@ -22,6 +22,40 @@ generation/SKU pairs, and missing/undersized GatewaySubnet are validation errors
 Native JSON admission still retains semantic-invalid settings for diagnosis and
 correction. Missing or unfamiliar SKUs produce warnings, not compatibility proof.
 Finding headings name the specific problem, including missing gateway metadata.
+
+### ErGwScale compatibility
+
+The synchronous SKU/subnet admission and routing checks add core startup code.
+The compressed workspace startup ceiling is 304,000 bytes (previously 303,000);
+the ErGwScale CI build measured 303,604 bytes. Optional configuration UI remains
+lazy; this allowance does not enable autoscaling or FastPath simulation.
+
+Enabled standalone **ErGwScale** gateways require IPv4 `GatewaySubnet` **/26 or
+shorter**, including when there is no VPN gateway. An explicitly declared Basic
+public IP is incompatible; Standard is required. Missing public-IP evidence
+remains unspecified (including captures and Microsoft-managed public IPs), not
+silently treated as an observed Standard SKU. The settings expose an explicit
+public-IP SKU declaration for this gateway. Invalid subnet/Basic-IP combinations
+produce diagnostics and validation errors and block Bicep export; no automatic
+subnet resize or IP-SKU change is performed. Native JSON still retains invalid
+configurations for correction.
+
+ErGwScale does **not** support the modeled private-IP **VPN over ExpressRoute**
+overlay. Selecting it as the overlay's Azure ER underlay gateway makes that
+tunnel unavailable and withdraws its VPN routes. Ordinary ExpressRoute routing
+and an independent Internet VPN connection are unaffected: ER/VPN coexistence is
+supported, and is not the same as IPsec over ER.
+
+Selecting ErGwScale does not enable FastPath. FastPath is not simulated; its
+ErGwScale eligibility requires at least 10 minimum scale units and further
+circuit/forwarding qualification. Autoscaling throughput, flow capacity,
+transient behavior and migration are outside this model. Microsoft's advice to
+use fixed scaling for Private Link is deployment guidance, not a modeled
+unconditional connectivity failure.
+
+Sources: [scalable gateway limitations](https://learn.microsoft.com/azure/expressroute/scalable-gateway),
+[GatewaySubnet prerequisite](https://learn.microsoft.com/azure/expressroute/expressroute-howto-scalable-portal),
+and [FastPath eligibility](https://learn.microsoft.com/azure/expressroute/about-fastpath).
 **Explain this** shows the finding's evidence without the generic learning
 disclaimer; status meanings are available as hover tooltips and screen-reader
 descriptions. Full conceptual guidance remains available in learning help.

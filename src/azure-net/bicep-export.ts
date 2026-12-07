@@ -7,6 +7,7 @@ import { generateConnectivityBicep } from '../connectivity-bicep'
 import { validateSubnetPeeringScopes } from './subnet-peering'
 import { parseVnetBgpCommunities, vnetCommunityHelp } from '../vnet-communities'
 import { coexistenceFindings } from './coexistence'
+import { scalableGatewayChecks } from './model'
 import { resolveUdrRegion, udrAssociationFindings, udrRegionKey } from './udr-regions'
 
 export interface AzNetBicepOptions {
@@ -73,6 +74,8 @@ export function generateAzNetBicep(
     || topology.vpnConnections.some((connection) => connection.advertisedPrefixes !== undefined)) {
     warnings.push('Transport-specific site advertised-prefix selections require on-premises router configuration; this Bicep starter does not deploy those policies.')
   }
+  const scalableErrors = scalableGatewayChecks(topology)
+  if (scalableErrors.length) throw new Error(scalableErrors.map((finding) => finding.summary).join(' '))
   warnings.push(...coexistenceFindings(topology).map((finding) => `${finding.summary} ${finding.remediation}`))
   for (const vnet of topology.vnets) {
     parseVnetBgpCommunities(vnet.bgpCommunities)

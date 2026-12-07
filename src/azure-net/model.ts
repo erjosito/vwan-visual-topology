@@ -1408,6 +1408,27 @@ export function validateAdvertisedGatewayPrefixes(value: unknown): string[] {
   return errors
 }
 
+export function isScalableErGateway(gateway: AzVnetGateway): boolean {
+  return gateway.kind === 'ExpressRoute' && gateway.sku?.trim().toLowerCase() === 'ergwscale'
+}
+
+export function scalableGatewayChecks(topology: AzNetTopology) {
+  return topology.vnets.flatMap((vnet) => vnet.gateways.filter((gateway) => gateway.enabled && isScalableErGateway(gateway)).flatMap((gateway) => {
+    const subnet = vnet.subnets.find((candidate) => candidate.name === 'GatewaySubnet')
+    const range = subnet && cidr(subnet.prefix)
+    const findings: { id: string; code: 'subnet' | 'public-ip'; severity: 'error'; summary: string; vnetId: string; subnetId?: string }[] = []
+    if (!range || range.length > 26) findings.push({
+      id: `scalable-gateway:${gateway.id}:subnet`, code: 'subnet', severity: 'error', vnetId: vnet.id, subnetId: subnet?.id,
+      summary: `ErGwScale gateway "${gateway.name}" in "${vnet.name}" requires IPv4 GatewaySubnet /26 or shorter, not ${subnet?.prefix ?? 'a missing subnet'}.`,
+    })
+    if (gateway.publicIpSku === 'Basic') findings.push({
+      id: `scalable-gateway:${gateway.id}:public-ip`, code: 'public-ip', severity: 'error', vnetId: vnet.id,
+      summary: `ErGwScale gateway "${gateway.name}" does not support a Basic public IP; use Standard.`,
+    })
+    return findings
+  }))
+}
+
 export function coexistenceChecks(topology: AzNetTopology) {
   return topology.vnets.flatMap((vnet) => {
     const gateways = vnet.gateways.filter((gateway) => gateway.enabled)
@@ -1452,7 +1473,7 @@ export function validateAzNetTopology(input: unknown): string[] {
   let topology: AzNetTopology
   try { topology = parseAzNetTopology(input) }
   catch (error) { return [error instanceof Error ? error.message : 'Invalid topology.'] }
-  const errors: string[] = coexistenceChecks(topology).filter((finding) => finding.severity === 'error')
+  const errors: string[] = [...coexistenceChecks(topology), ...scalableGatewayChecks(topology)].filter((finding) => finding.severity === 'error')
     .map((finding) => finding.summary)
   errors.push(...udrAssociationFindings(topology).map((finding) => finding.summary))
   if (!input || typeof input !== 'object') {

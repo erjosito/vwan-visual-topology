@@ -3,6 +3,29 @@ import AxeBuilder from '@axe-core/playwright'
 import { vpnGatewayModeTopology } from '../tests/fixtures/vpn-gateway-mode'
 import { coexistenceTopology, erRouteLearningTopology } from '../tests/fixtures/coexistence'
 
+test('ErGwScale exposes explicit public-IP evidence without guessing Standard or resizing GatewaySubnet', async ({ page }) => {
+  const topology = erRouteLearningTopology()
+  await page.goto('/?mode=full')
+  await page.locator('input[data-desktop-import]').setInputFiles({
+    name: 'scalable-er.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(topology)),
+  })
+  await page.getByTestId('aznet-chip-a-gw').focus()
+  await page.keyboard.press('Shift+F10')
+  await page.getByRole('menuitem', { name: 'Configure Gateway & Peerings', exact: true }).click()
+  const settings = page.getByTestId('vpn-gateway-settings-a-gw')
+  await settings.getByRole('combobox', { name: 'Gateway SKU', exact: true }).selectOption('ErGwScale')
+  const publicIp = settings.getByRole('combobox', { name: 'ExpressRoute public IP SKU (explicit capability)', exact: true })
+  await expect(publicIp).toHaveValue('')
+  await expect(settings).toContainText('requires IPv4 GatewaySubnet /26')
+  await publicIp.selectOption('Basic')
+  await expect(publicIp).toHaveAttribute('aria-invalid', 'true')
+  await publicIp.selectOption('Standard')
+  await expect(publicIp).toHaveAttribute('aria-invalid', 'false')
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology)
+  expect(saved.vnets[0].gateways[0]).toMatchObject({ sku: 'ErGwScale', publicIpSku: 'Standard' })
+  expect(saved.vnets[0].subnets).toEqual(topology.vnets[0].subnets)
+})
+
 for (const mode of ['hub-spoke', 'full']) {
   test(`${mode} authors receiving ExpressRoute filters and restores route learning through Undo and reload`, async ({ page }) => {
     const topology = erRouteLearningTopology()
