@@ -155,7 +155,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
     expect(graph.rawBytes).toBeLessThanOrEqual(1_200_000)
     expect(graph.files.some(({ path }: { path: string }) => /\/packet-flow-/.test(path))).toBe(false)
     expect(graph.files.some(({ path }: { path: string }) => /\/(?:japanese-catalog|vnet-community-messages-ja)-/.test(path))).toBe(false)
-    expect(graph.files.some(({ path }: { path: string }) => /\/(?:practice-session|PracticeWorkspaceBar)-/.test(path))).toBe(false)
+    expect(graph.files.some(({ path }: { path: string }) => /\/(?:practice-session|PracticeWorkspaceBar|ProgressRecovery)-/.test(path))).toBe(false)
     expect(graph.files.some(({ path }: { path: string }) => /\/flow-gif-codec-/.test(path))).toBe(false)
     expect(graph.files.some(({ path }: { path: string }) => /\/(?:discrepancy-codec|schema-validation|DiscrepancyTools)-/.test(path))).toBe(false)
     expect(graph.files.some(({ path }: { path: string }) => /\/(?:CanvasSelectionActions|AzureComparisonPanel|BgpNeighborsPanel|bgp-neighbors|ResilienceResults|failure-analysis|VwanRoutingMatrix|vwan-routing-matrix)-/.test(path))).toBe(false)

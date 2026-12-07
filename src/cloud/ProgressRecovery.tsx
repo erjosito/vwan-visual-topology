@@ -5,6 +5,16 @@ import { curriculum } from '../learning/curriculum'
 import { beltProgress, type ProgressLedger } from '../learning/progress-ledger'
 import './progress-recovery.css'
 
+export function LearningSyncWarning({ onReview }: { onReview: () => void }) {
+  const language = useLanguage()
+  return <section role="alert" className="workspace-sync-warning" data-testid="learning-sync-warning">
+    <p>{language === 'ja'
+      ? '学習の進捗はクラウドに同期されていません。クラウドへの自動保存は停止しています。端末の履歴を確認し、バックアップして同期を再開してください。'
+      : 'Learning progress is not syncing to the cloud. Cloud autosave is paused. Review the device history, back it up and resolve sync before continuing.'}</p>
+    <button type="button" onClick={onReview}>{language === 'ja' ? '学習の同期を確認' : 'Review learning sync'}</button>
+  </section>
+}
+
 export function ProgressRecovery() {
   const language = useLanguage(), session = useWorkspaceSession()
   const progress = session?.cloudProgress, conflict = progress?.conflict

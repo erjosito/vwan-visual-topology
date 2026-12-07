@@ -113,6 +113,3 @@
   .simulator-shell[data-ui-preview] .unified-brand { display: none; }
   .simulator-shell[data-ui-preview]:not([data-header-actions]) .unified-topbar-left > [data-testid="workspace-library-open"] { display: none; }
 }
-.workspace-sync-warning { padding: 10px 16px; border: 2px solid var(--border); background: var(--surface); color: var(--text); }
-.workspace-sync-warning p { margin: 0 0 6px; }
-.workspace-sync-warning button { white-space: normal; min-height: 34px; }

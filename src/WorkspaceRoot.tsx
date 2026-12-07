@@ -28,6 +28,7 @@ const PracticeWorkspaceBar = lazy(() => import('./learning/PracticeWorkspaceBar'
 const SharedTopology = lazy(() => import('./cloud/SharedTopology'))
 const CloseDocumentsDialog = lazy(() => import('./CloseDocumentsDialog').then(module => ({ default: module.CloseDocumentsDialog })))
 const DocumentRecoveryNotice = lazy(() => import('./DocumentActions').then(module => ({ default: module.DocumentRecoveryNotice })))
+const LearningSyncWarning = lazy(() => import('./cloud/ProgressRecovery').then(module => ({ default: module.LearningSyncWarning })))
 const selectionFailure = 'Workspace could not be selected or preserved. Originals have not been intentionally replaced. Export your design before freeing browser storage.'
 
 class WorkspaceBoundary extends Component<{ children: ReactNode; onRecover: () => void }, { failed: boolean }> {
@@ -740,13 +741,10 @@ function Workspace({ visible = true }: { visible?: boolean }) {
       {practiceReady && active && !practicing && !libraryOpen && (ownership.status === 'blocked' || ownership.status === 'memory')
         && <Suspense fallback={null}><DocumentRecoveryNotice blocked={ownership.status === 'blocked'} /></Suspense>}
       <CanvasMaximizeButton />
-      {visible && accountId && (cloudProgressStatus === 'conflict' || cloudProgressStatus === 'offline') && <section role="alert"
-        className="workspace-sync-warning" data-testid="learning-sync-warning">
-        <p>{language === 'ja'
-          ? '学習の進捗はクラウドに同期されていません。クラウドへの自動保存は停止しています。端末の履歴を確認し、バックアップして同期を再開してください。'
-          : 'Learning progress is not syncing to the cloud. Cloud autosave is paused. Review the device history, back it up and resolve sync before continuing.'}</p>
-        <button type="button" onClick={() => setLearningDetailsOpen(true)}>{language === 'ja' ? '学習の同期を確認' : 'Review learning sync'}</button>
-      </section>}
+      {visible && accountId && (cloudProgressStatus === 'conflict' || cloudProgressStatus === 'offline') && <Suspense
+        fallback={<p role="status">{t('Loading workspace…')}</p>}>
+        <LearningSyncWarning onReview={() => setLearningDetailsOpen(true)} />
+      </Suspense>}
       {(practice || practiceNotice) && <Suspense fallback={null}><PracticeWorkspaceBar active={practicing}
         notice={practiceNotice} onReturn={leavePractice} onResume={practice ? resumePractice : undefined} onDiscard={discardPractice} /></Suspense>}
       <div id="workspace-design-container">
