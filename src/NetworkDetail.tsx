@@ -2,7 +2,6 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { t } from './i18n'
 import { inventoryOwners, pruneDeletedInventory, sameInventoryOwner, validateInventory, type InventoryOwner, type InventoryTopology } from './inventory'
 import { pruneDeletedPrivateDns } from './dns-workspace-admission'
-import { PacketFlowPanel } from './PacketFlowPanel'
 import { NatGatewayEditor } from './NatGatewayEditor'
 import { RouterSnatEditor } from './RouterSnatEditor'
 import { NsgEditor } from './NsgEditor'
@@ -11,8 +10,6 @@ import { LoadBalancerEditor } from './LoadBalancerEditor'
 import { PrivateLinkEditor } from './PrivateLinkEditor'
 import { TcpProxyEditor } from './TcpProxyEditor'
 import { FirewallProxyEditor } from './FirewallProxyEditor'
-import type { Simulation } from './routing'
-import type { AzSimulationResult } from './azure-net/engine'
 import './network-detail.css'
 import './network-detail-messages-ja'
 import { contains, ipv4 } from './validation'
@@ -29,10 +26,9 @@ import { guidanceAnchor } from './learning/guidance'
 
 export interface DetailBoundary { direction: 'forward' | 'reply'; destination: string; evidence: string; subnetIds: string[] }
 
-export function NetworkDetail({ topology, owner, simulation, selectedId, selectedTargetId, initialLoadBalancerId, boundaries = [], returnFocus, onSelect, onSelectTarget, onApplianceAction, getContextActions, commit, onClose }: {
+export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, initialLoadBalancerId, boundaries = [], returnFocus, onSelect, onSelectTarget, onApplianceAction, onTracePacket, getContextActions, commit, onClose }: {
   topology: InventoryTopology
   owner: InventoryOwner
-  simulation: Simulation | AzSimulationResult
   selectedId?: string
   selectedTargetId?: string
   initialLoadBalancerId?: string
@@ -41,6 +37,7 @@ export function NetworkDetail({ topology, owner, simulation, selectedId, selecte
   onSelect: (id: string) => void
   onSelectTarget?: (target: DetailTarget) => void
   onApplianceAction?: (vnetId: string, applianceId: string, action: 'configure' | 'routes') => void
+  onTracePacket?: (workloadId?: string) => void
   getContextActions?: (target: DetailTarget) => ContextAction[]
   commit: (update: (draft: InventoryTopology) => void) => void
   onClose: () => void
@@ -208,6 +205,7 @@ export function NetworkDetail({ topology, owner, simulation, selectedId, selecte
       }
     }}>
     <header className="row dialog-heading"><h2 id="network-detail-title">{t('VNet detail')}: {network?.name ?? t('Unavailable')}</h2>
+      {onTracePacket && <button type="button" onClick={() => onTracePacket()}>{t('Packet tracing')}</button>}
       <button ref={closeButton} type="button" onClick={close} aria-label={t('Close VNet detail')}>{t('Close')}</button></header>
     {!network ? <p role="status">{t('The original network is no longer available. No replacement network is shown.')}</p> : <>
       <div className="network-detail-graph" data-testid="vnet-detail-diagram">
@@ -389,6 +387,7 @@ export function NetworkDetail({ topology, owner, simulation, selectedId, selecte
         if (saved) requestAnimationFrame(() => saveButton.current?.focus({ preventScroll: true }))
       }}>
         <h3>{t('Selected workload')}</h3>
+        {onTracePacket && <button type="button" onClick={() => onTracePacket(selected.id)}>{t('Trace packets from this workload')}</button>}
         <label>{t('Workload name')}<input name="name" required defaultValue={selected.name} maxLength={120} /></label>
         {nics.filter((nic) => selected.nicIds.includes(nic.id)).map((nic) => <fieldset key={nic.id}>
           <legend>{nic.name}</legend>
@@ -439,9 +438,6 @@ export function NetworkDetail({ topology, owner, simulation, selectedId, selecte
         <label>{t('Public IPv4 address (blank means unknown)')}<input name="publicAddress" disabled={!declarePublicIp} /></label>
         <button type="submit" disabled={!network.subnets.length}>{t('Add workload and NIC')}</button>
       </form>
-      <PacketFlowPanel topology={topology} simulation={simulation} guidanceVnetId={owner.kind === 'vnet' ? owner.id : undefined} onHighlight={(id) => {
-        if (workloads.some((workload) => workload.id === id)) { setQuery(''); onSelect(id) }
-      }} />
       </details>
     </>}
     {menu && <TopologyContextMenu x={menu.x} y={menu.y} title={menu.title} actions={menu.actions}

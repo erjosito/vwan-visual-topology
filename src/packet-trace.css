@@ -1,0 +1,26 @@
+.packet-trace-dialog { width: min(1120px, calc(100vw - 2rem)); max-width: calc(100vw - 2rem); max-height: 90dvh; overflow: auto; }
+.packet-trace-dialog .packet-panel form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: .75rem; }
+.packet-trace-dialog label { display: grid; gap: .25rem; min-width: 0; }
+.packet-trace-dialog input, .packet-trace-dialog select { width: 100%; min-width: 0; }
+.packet-visual { margin-block: 1rem; }
+.packet-assessment-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: .5rem; }
+.packet-assessment-summary > div { border: 1px solid var(--border); border-radius: .5rem; padding: .6rem; }
+.packet-assessment-summary dd { margin: .25rem 0 0; font-weight: 650; }
+.packet-flow-lanes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.packet-flow-lane { min-width: 0; padding: .75rem; border: 1px solid var(--border); border-top: 4px solid var(--accent); border-radius: .5rem; }
+.packet-flow-lane + .packet-flow-lane { border-top-style: dashed; }
+.packet-flow-lane h4 { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.packet-outcome { display: inline-block; font-size: .85em; border: 1px solid currentColor; border-radius: 1rem; padding: .15rem .5rem; }
+.packet-visual [data-outcome="unreachable"], .packet-visual [data-outcome="denied"], .packet-visual [data-outcome="asymmetric"] { color: var(--error); }
+.packet-tuple { display: flex; flex-wrap: wrap; gap: .35rem; padding: .5rem; background: var(--bg); border: 1px solid var(--border); border-radius: .35rem; }
+.packet-hop-chain { list-style: none; padding: 0; }
+.packet-hop { position: relative; margin-bottom: 1.5rem; padding: .6rem; border: 1px solid var(--border); border-radius: .4rem; }
+.packet-hop:not(:last-child)::after { content: '↓'; position: absolute; bottom: -1.4rem; inset-inline-start: 1rem; }
+.packet-hop-heading { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+.packet-hop-heading img { width: 1.6rem; height: 1.6rem; }
+.packet-hop-heading > span:last-of-type { display: grid; min-width: 0; }
+.packet-hop-number { border: 1px solid var(--border); border-radius: 50%; min-width: 1.5rem; text-align: center; }
+.packet-trace-dialog code, .packet-hop p { overflow-wrap: anywhere; }
+.packet-boundary { border-inline-start: 3px dashed var(--text-muted); padding-inline-start: .6rem; }
+.packet-translation { display: grid; gap: .35rem; }
+@media (max-width: 700px) { .packet-flow-lanes { grid-template-columns: 1fr; } }

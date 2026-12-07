@@ -1,6 +1,17 @@
 import { registerJapaneseMessages } from './messages'
 
 registerJapaneseMessages({
+  'Close packet tracing': 'パケット トレースを閉じる',
+  'Route tracing explains forwarding paths. Packet tracing assesses declared workload tuples, NSGs and translations within supported bounds. Neither is live Azure packet capture or proof of application delivery.': 'ルート追跡は転送経路を説明します。パケット トレースは対応範囲内で定義済みのワークロードのタプル、NSG、アドレス変換を評価します。どちらも実際の Azure パケット キャプチャやアプリケーション配信の証明ではありません。',
+  'Packet assessment diagram': 'パケット評価図',
+  'Modeled evidence, not live traffic. Routing reachability does not establish delivery. Unknown and conditional boundaries remain explicit.': '実通信ではなくモデルの根拠です。ルートの到達性は配信を保証しません。不明な境界や条件付きの境界を明示します。',
+  'Translation': 'アドレス変換',
+  'Application delivery': 'アプリケーション配信',
+  'Forward packet path': '往路のパケット経路',
+  'Reply packet path': '復路のパケット経路',
+  'Inspect workload': 'ワークロードを確認',
+  'No modeled packet steps': 'モデル化されたパケット ステップなし',
+  'Assessment boundaries': '評価の境界',
   'Private Link services and connections': 'Private Link サービスと接続',
   'Search original services and endpoints': '元のサービスとエンドポイントを検索',
   'Showing up to 100 matching services and endpoints. Search to narrow the list.': '一致するサービスとエンドポイントを最大 100 件表示します。検索して絞り込んでください。',

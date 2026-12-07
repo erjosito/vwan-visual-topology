@@ -168,8 +168,8 @@ const definitions = [
     after: { vnetId: 'remote', subnetId: 'remote-work', prefix: '10.81.0.0/16' },
     requirements: haLessonRequirements,
     guidance: [{ id: 'ha-return-path.packet', action: 'packet-probe.open', params: { vnetId: 'hub' },
-      instruction: l('In the native packet probe, choose Application client as source and Remote server as destination, TCP 49152 to 443. Run the trace and compare forward/reply tuples, backend identities and symmetry. Close VNet detail to return to the lesson. No configuration is applied for you.',
-        '標準のパケット プローブで、送信元に Application client、宛先に Remote server、TCP 49152 から 443 を選びます。トレースを実行し、往復のタプル、バックエンドの識別子、対称性を比較します。VNet 詳細を閉じると課題に戻れます。構成は自動で変更されません。') }] satisfies CourseGuidance[],
+      instruction: l('In Checks > Packet tracing, choose Application client as source and Remote server as destination, TCP 49152 to 443. Run the trace and compare the visual forward/reply paths, tuples, backend identities and symmetry. Close packet tracing to return to the lesson. No configuration is applied for you.',
+        '確認 > パケット トレースで、送信元に Application client、宛先に Remote server、TCP 49152 から 443 を選びます。トレースを実行し、図で往復の経路、タプル、バックエンドの識別子、対称性を比較します。パケット トレースを閉じると課題に戻れます。構成は自動で変更されません。') }] satisfies CourseGuidance[],
     diagnosis: {
       question: l('In the unchanged starter trace, what explains the reported asymmetry?', '変更していない初期構成のトレースで、非対称と報告される理由は何ですか。'),
       answers: [

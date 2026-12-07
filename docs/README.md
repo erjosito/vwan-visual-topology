@@ -550,10 +550,17 @@ resource; they are not extra LBs or forwarding links. Missing addresses stay unk
 3. Associate a source-subnet UDR with next-hop type `VirtualAppliance` and the
    internal frontend's private IP. Configure the selected NVA's onward route and
    forwarding and an independent return path through the same required backend.
-4. In the packet panel choose original source/destination workloads and
+4. Open **Checks > Packet tracing** (also available from the route/path tracer).
+   VNet detail contains only a shortcut, not an embedded tracer; the selected
+   workload also offers **Trace packets from this workload** to preselect its
+   original NIC/IP identity. Choose original source/destination workloads and
    **Trace packet routing**. Inspect both legs, selected backend, probe evidence
    and symmetry; **Highlight original backend** locates the actual workload.
    The route next hop stays the VIP and the packet tuple is preserved, not DNATed.
+   The diagram separates forward/reply hop chains, tuple changes, NSG outcomes
+   and conditional/unknown boundaries. Detailed evidence remains available.
+   Closing/reopening retains selections; topology or tuple edits invalidate the
+   prior result. This is modeled assessment, not live capture or delivery proof.
 
 Native JSON retains the rule and guest assumption; importing/capturing an HA rule
 alone does not establish that assumption or deployment support. No proprietary
