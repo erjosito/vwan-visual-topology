@@ -4,7 +4,8 @@ import { z } from 'zod'
 import { PlatformJobs } from './jobs'
 import { RenderJobs } from './render-jobs'
 import { evidenceQuerySchema, queryEvidence } from './evidence'
-import { capabilities, engineVersion, platformLimits, platformModes, platformOperations, supportedContractVersions } from '../src/platform/contract'
+import { discoverSchema, schemaTopics, simulationRequestSchema } from './schemas'
+import { capabilities, engineVersion, platformModes } from '../src/platform/contract'
 import vwanExample from '../public/docs/samples/hub-routing-preferences.json'
 import hubSpokeExample from '../public/docs/samples/azure-net/hub-spoke-firewall-udr.json'
 import fullExample from '../public/docs/samples/azure-net/hybrid-vwan-and-hub-spoke.json'
@@ -25,9 +26,9 @@ server.registerTool('get_capabilities', {
 }, async () => reply(capabilities))
 
 server.registerTool('get_schema', {
-  description: 'Get the request envelope, owned endpoint shapes and an authored native topology example for a mode. Use the real validator before assuming compatibility.',
-  inputSchema: { mode: z.enum(platformModes) }, annotations,
-}, async ({ mode }) => reply({
+  description: 'Discover a topic-specific JSON Schema (request, requirements, endpoints, packet or evidence-query), or omit topic for legacy authored examples. Structural schemas do not replace native semantic validation.',
+  inputSchema: { mode: z.enum(platformModes), topic: z.enum(schemaTopics).optional() }, annotations,
+}, async ({ mode, topic }) => topic ? reply(discoverSchema(mode, topic)) : reply({
   ...capabilities,
   envelope: { contractVersion: 1, operation: 'evaluate', document: { mode, topology: 'native topology JSON shown below' }, requirements: [], budget: { maxMillis: 15000, maxOutputBytes: 8000000 } },
   endpointShapes: mode === 'vwan' ? [{ kind: 'spoke', id: 'ID' }, { kind: 'site', id: 'ID' }, { kind: 'hub', id: 'ID' }, { kind: 'p2sClient', id: 'ID' }]
@@ -198,27 +199,7 @@ server.registerTool('get_schema', {
 server.registerTool('start_simulation', {
   description: 'Start an isolated bounded validation/simulation/evaluation job. Requirements must be explicit, uniquely identified and fully represented. Returns an expiring session-local handle, not a passing grade.',
   inputSchema: {
-    request: z.object({
-      contractVersion: z.union([z.literal(supportedContractVersions[0]), z.literal(supportedContractVersions[1])]),
-      engineVersion: z.string().optional(),
-      operation: z.enum(platformOperations),
-      document: z.object({ mode: z.enum(platformModes), topology: z.record(z.string(), z.unknown()) }).strict(),
-      locale: z.enum(['en', 'ja']).optional(),
-      requirements: z.array(z.record(z.string(), z.unknown())).max(platformLimits.maxRequirements).optional(),
-      application: z.record(z.string(), z.unknown()).optional(),
-      vpnTransition: z.object({ previousTopology: z.record(z.string(), z.unknown()),
-        event: z.object({ id: z.string().min(1).max(120), description: z.string().min(1).max(4096) }).strict() }).strict().optional(),
-      packet: z.object({
-        source: z.record(z.string(), z.unknown()), target: z.record(z.string(), z.unknown()),
-        protocol: z.enum(['tcp', 'udp']), sourcePort: z.number().int().min(1).max(65535), destinationPort: z.number().int().min(1).max(65535),
-      }).strict().optional(),
-      vpnPacket: z.object({
-        connectionId: z.string().min(1).max(120), direction: z.enum(['ingress', 'egress']),
-        tuple: z.object({ sourceAddress: z.string(), destinationAddress: z.string(), protocol: z.enum(['tcp', 'udp']),
-          sourcePort: z.number().int().min(1).max(65535), destinationPort: z.number().int().min(1).max(65535) }).strict(),
-      }).strict().optional(),
-      budget: z.object({ maxMillis: z.number().int().positive().max(platformLimits.maxMillis).optional(), maxOutputBytes: z.number().int().positive().max(platformLimits.maxOutputBytes).optional() }).strict().optional(),
-    }).strict(),
+    request: simulationRequestSchema,
   }, annotations,
 }, async ({ request }) => reply({ handle: jobs.start(request), status: 'running', lifetimeSeconds: 600 }))
 

@@ -21,6 +21,9 @@ import { coexistenceTopology, erRouteLearningTopology } from '../tests/fixtures/
 import { routeCoverage } from '../src/platform/routing-coverage'
 import { connectedGroupTopology } from '../tests/fixtures/connected-groups'
 import { queryEvidence } from './evidence'
+import { discoverSchema, schemaTopics, simulationRequestSchema } from './schemas'
+import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv'
+import type { JsonSchemaType } from '@modelcontextprotocol/sdk/validation'
 
 const require = createRequire(import.meta.url)
 const compiled = require('../platform-dist/service.cjs') as { executePlatform: typeof executePlatform }
@@ -28,6 +31,57 @@ function sample(file: string) { return JSON.parse(readFileSync(new URL(`../publi
 export const request = (): PlatformRequest => ({
   contractVersion: 1, operation: 'simulate',
   document: { mode: 'vwan', topology: sample('hub-routing-preferences.json') },
+})
+
+describe('topic-specific schema discovery', () => {
+  const validator = new AjvJsonSchemaValidator()
+  const checkSchema = (mode: 'vwan' | 'hub-spoke' | 'full', topic: typeof schemaTopics[number]) => {
+    const schema: JsonSchemaType = JSON.parse(JSON.stringify(discoverSchema(mode, topic).schema))
+    return validator.getValidator(schema)
+  }
+  it.each(['vwan', 'hub-spoke', 'full'] as const)('provides independently usable %s schemas without claiming semantic admission', mode => {
+    for (const topic of schemaTopics) {
+      const discovery = discoverSchema(mode, topic)
+      expect(() => checkSchema(mode, topic)).not.toThrow()
+      expect(JSON.stringify(discovery).length).toBeLessThan(16_000)
+      expect(discovery.coverage.level).toBe('structural')
+    }
+    const endpoint = mode === 'vwan' ? { kind: 'site', id: 'site-a' } : { kind: 'site', siteId: 'site-a' }
+    const check = checkSchema(mode, 'requirements')
+    const flow = { id: 'original-goal', kind: 'flow', source: endpoint, target: endpoint,
+      sourceAddress: '10.0.0.4', destinationAddress: '10.1.0.4', expectation: 'allow' }
+    expect(check(flow).valid).toBe(true)
+    expect(check({ ...flow, source: mode === 'vwan' ? { kind: 'site', siteId: 'site-a' } : { kind: 'site', id: 'site-a' } }).valid).toBe(false)
+    expect(check({ ...flow, inventedGoal: true }).valid).toBe(false)
+    expect(check({ ...flow, id: 'x'.repeat(121) }).valid).toBe(false)
+    expect(check({ id: 'route-goal', kind: 'route', table: 'original-table', hubTableId: 'custom-table',
+      prefix: '10.0.0.0/16', expectation: 'absent' }).valid).toBe(true)
+    const req = { ...request(), document: { mode, topology: {} }, operation: 'evaluate', requirements: [flow] }
+    expect(checkSchema(mode, 'request')(req).valid).toBe(true)
+    expect(simulationRequestSchema.safeParse(req).success).toBe(true)
+    // A structurally accepted address still has to pass the shared semantic validator.
+    const invalidAddress = { ...req, requirements: [{ ...flow, sourceAddress: 'not-an-ip' }] }
+    expect(checkSchema(mode, 'request')(invalidAddress).valid).toBe(true)
+    expect(() => validateRequest(invalidAddress)).toThrow(/IPv4/)
+    expect(discoverSchema(mode, 'request').coverage.opaqueFields).toEqual(['document.topology', 'application', 'vpnTransition.previousTopology'])
+  })
+
+  it('describes destination-only packet owners, eligibility bindings and strict evidence selectors', () => {
+    const packet = { source: { kind: 'workload', workloadId: 'vm', nicId: 'nic', ipConfigurationId: 'ip' },
+      target: { kind: 'private-endpoint', privateEndpointId: 'pe' }, protocol: 'tcp', sourcePort: 12345, destinationPort: 443 }
+    const checkPacket = checkSchema('full', 'packet')
+    expect(checkPacket(packet).valid).toBe(true)
+    expect(checkPacket({ ...packet, source: packet.target }).valid).toBe(false)
+    expect(checkPacket({ ...packet, destinationPort: 65536 }).valid).toBe(false)
+    const checkRequirement = checkSchema('full', 'requirements')
+    expect(checkRequirement({ id: 'packet-goal', kind: 'packet', packet, sourceAddress: '10.0.0.4',
+      destinationAddress: '10.1.0.4', expectation: 'configured' }).valid).toBe(true)
+    expect(checkRequirement({ id: 'tunnel-goal', kind: 'vpn-tunnel', connectionId: 'connection', tunnelId: 'tunnel',
+      expectation: 'eligible', binding: { azureAddress: '10.0.0.4', cpeAddress: '10.1.0.4', gatewayInstanceId: 'instance' } }).valid).toBe(true)
+    const checkQuery = checkSchema('full', 'evidence-query')
+    expect(checkQuery({ kind: 'routes', table: { kind: 'hub', hubId: 'hub', tableId: 'custom' }, prefix: '10.0.0.0/16' }).valid).toBe(true)
+    expect(checkQuery({ kind: 'assessment', assessmentId: 'goal', table: { kind: 'hub', hubId: 'hub', tableId: 'custom' } }).valid).toBe(false)
+  })
 })
 
 function queriedEvidence(result: ReturnType<typeof executePlatform>, query: unknown, limit = 137) {

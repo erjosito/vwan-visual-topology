@@ -921,7 +921,7 @@ npm run mcp</code></pre>
           <p>Node must be on the client's PATH, or <code>command</code> must be its absolute executable path. Enable/trust the server through the client; configuration grants no blanket permissions. If startup fails, check Node version, the extracted path and dependency restore. To update, extract a new package separately, restore dependencies, change the path and restart client/server. Do not mix versions; website/Windows updates do not update a running MCP process.</p>
           <h3>First evaluation and privacy</h3>
           <ol>
-            <li>Read <code>get_capabilities</code> and <code>get_schema</code> for the intended topology/provider. Use installed native examples and discovered operations, not a copied feature list or invented fields.</li>
+            <li>Read <code>get_capabilities</code> and <code>get_schema</code> for the intended topology/provider. Add <code>topic</code> (<code>request</code>, <code>requirements</code>, <code>endpoints</code>, <code>packet</code> or <code>evidence-query</code>) for compact Draft 7 JSON Schemas; omit it for native examples. Schemas are structural: topology/application/previous-topology objects remain opaque, and native validation still checks ownership, addresses and operation compatibility. Use installed examples and discovered operations, not invented fields.</li>
             <li>Call <code>start_simulation</code> with <code>operation: "validate"</code>, then read <code>get_job</code>. Correct admission errors first. Retrieve needed evidence, then call <code>release_job</code> to reclaim the validation slot.</li>
             <li>Evaluate explicit supported flow/exact-route assertions. Retrieve job/evidence chunks, distinguish pass/fail/unassessed and assemble all JSON chunks before parsing. Optional rendering is discovered through capabilities and uses separate bounded jobs/artifacts.</li>
           </ol>
@@ -934,7 +934,7 @@ npm run mcp</code></pre>
           <p>Node がクライアント PATH に必要です。なければ command に実行ファイルの絶対パスを指定します。クライアントで有効化／信頼しますが無制限権限ではありません。失敗時は Node、展開パス、依存関係を確認します。更新は別フォルダーへ展開、復元、パス変更、再起動します。バージョンを混在させず、Web／Windows 更新だけで MCP を更新したと考えないでください。</p>
           <h3>最初の評価とプライバシー</h3>
           <ol>
-            <li>目的のトポロジ／プロバイダーについて <code>get_capabilities</code> と <code>get_schema</code> を取得し、インストール済み例と操作を使用します。</li>
+            <li>目的のトポロジ／プロバイダーについて <code>get_capabilities</code> と <code>get_schema</code> を取得します。<code>topic</code>（<code>request</code>、<code>requirements</code>、<code>endpoints</code>、<code>packet</code>、<code>evidence-query</code>）を指定すると小さな Draft 7 JSON Schema を取得でき、省略すると既存の例を取得します。構造のみを記述し、トポロジ／アプリケーション／以前のトポロジは未定義です。所有関係、アドレス、操作の互換性はネイティブ検証が必要です。インストール済み例と操作を使用します。</li>
             <li><code>start_simulation</code> を <code>operation: "validate"</code> で呼び <code>get_job</code> を確認し、入力エラーを先に修正します。必要な証拠を取得後、<code>release_job</code> で検証ジョブの枠を解放します。</li>
             <li>対応するフロー／正確なルート条件を明示して評価し、証拠チャンクを取得して合格／失敗／未評価を区別します。JSON は全チャンク連結後に解析します。任意描画は機能情報で確認し別の制限付きジョブ／成果物を使用します。</li>
           </ol>

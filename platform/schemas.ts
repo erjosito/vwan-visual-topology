@@ -1,0 +1,133 @@
+import { z } from 'zod'
+import { engineVersion, platformLimits, platformModes, platformOperations, supportedContractVersions } from '../src/platform/contract'
+import type { PlatformMode } from '../src/platform/contract'
+import { evidenceQuerySchema } from './evidence'
+
+export const schemaTopics = ['request', 'requirements', 'endpoints', 'packet', 'evidence-query'] as const
+type SchemaTopic = typeof schemaTopics[number]
+const originalId = z.string().min(1).max(120)
+const address = z.string().describe('Explicit IPv4 address; validated by native admission.')
+const port = z.number().int().min(1).max(65535)
+const opaqueObject = z.record(z.string(), z.unknown())
+const workload = z.object({
+  kind: z.literal('workload'), workloadId: originalId, nicId: originalId, ipConfigurationId: originalId,
+}).strict()
+const external = z.object({ kind: z.literal('external'), address: address.describe('Explicit public IPv4; native admission checks public address eligibility.') }).strict()
+const packetSource = z.discriminatedUnion('kind', [workload, external])
+const packetTarget = z.discriminatedUnion('kind', [
+  workload, external,
+  z.object({ kind: z.literal('public-ip'), publicIpId: originalId }).strict(),
+  z.object({ kind: z.literal('load-balancer'), loadBalancerId: originalId, frontendId: originalId }).strict(),
+  z.object({ kind: z.literal('private-endpoint'), privateEndpointId: originalId }).strict(),
+])
+const packetSchema = z.object({
+  source: packetSource, target: packetTarget, protocol: z.enum(['tcp', 'udp']), sourcePort: port, destinationPort: port,
+}).strict()
+
+// Keep transport admission compatible; native validation remains authoritative.
+export const simulationRequestSchema = z.object({
+  contractVersion: z.union([z.literal(supportedContractVersions[0]), z.literal(supportedContractVersions[1])]),
+  engineVersion: z.string().optional(),
+  operation: z.enum(platformOperations),
+  document: z.object({ mode: z.enum(platformModes), topology: opaqueObject }).strict(),
+  locale: z.enum(['en', 'ja']).optional(),
+  requirements: z.array(opaqueObject).max(platformLimits.maxRequirements).optional(),
+  application: opaqueObject.optional(),
+  vpnTransition: z.object({ previousTopology: opaqueObject,
+    event: z.object({ id: originalId, description: z.string().min(1).max(4096) }).strict() }).strict().optional(),
+  packet: z.object({
+    source: opaqueObject, target: opaqueObject, protocol: z.enum(['tcp', 'udp']), sourcePort: port, destinationPort: port,
+  }).strict().optional(),
+  vpnPacket: z.object({
+    connectionId: originalId, direction: z.enum(['ingress', 'egress']),
+    tuple: z.object({ sourceAddress: z.string(), destinationAddress: z.string(), protocol: z.enum(['tcp', 'udp']),
+      sourcePort: port, destinationPort: port }).strict(),
+  }).strict().optional(),
+  budget: z.object({
+    maxMillis: z.number().int().positive().max(platformLimits.maxMillis).optional(),
+    maxOutputBytes: z.number().int().positive().max(platformLimits.maxOutputBytes).optional(),
+  }).strict().optional(),
+}).strict()
+
+function endpointSchema(mode: PlatformMode) {
+  return mode === 'vwan'
+    ? z.object({ kind: z.enum(['spoke', 'site', 'hub', 'p2sClient']), id: z.string() }).strict()
+    : z.discriminatedUnion('kind', [
+      z.object({ kind: z.literal('subnet'), vnetId: z.string(), subnetId: z.string() }).strict(),
+      z.object({ kind: z.literal('site'), siteId: z.string() }).strict(),
+    ])
+}
+
+function requirementSchema(mode: PlatformMode) {
+  const endpoint = endpointSchema(mode)
+  return z.discriminatedUnion('kind', [
+    z.object({
+      id: originalId, kind: z.literal('flow'), source: endpoint, target: endpoint,
+      sourceAddress: address, destinationAddress: address, expectation: z.enum(['allow', 'deny']),
+      requiredFirewallHubId: z.string().min(1).optional(), requiredApplianceId: z.string().min(1).optional(),
+      applianceChain: z.object({
+        forward: z.array(originalId).min(1).max(16), reverse: z.array(originalId).min(1).max(16),
+      }).strict().optional(),
+      firewallPolicy: z.object({
+        hubId: originalId, forward: z.enum(['required', 'bypassed']), reverse: z.enum(['required', 'bypassed']),
+      }).strict().optional(),
+    }).strict(),
+    z.object({
+      id: originalId, kind: z.literal('route'), table: z.string().min(1), hubTableId: z.string().min(1).optional(),
+      prefix: z.string().describe('Exact canonical IPv4 CIDR, not containment or longest-prefix lookup.'),
+      expectation: z.enum(['present', 'absent']),
+    }).strict(),
+    z.object({
+      id: originalId, kind: z.literal('packet'), packet: packetSchema,
+      sourceAddress: address, destinationAddress: address, expectation: z.enum(['configured', 'blocked']),
+      requiredBackend: z.object({
+        workloadId: originalId, nicId: originalId, ipConfigurationId: originalId, address,
+      }).strict().optional(),
+    }).strict(),
+    z.object({
+      id: originalId, kind: z.literal('vpn-tunnel'), connectionId: originalId, tunnelId: originalId,
+      expectation: z.enum(['eligible', 'ineligible']),
+      binding: z.object({ azureAddress: address, cpeAddress: address, gatewayInstanceId: originalId }).strict().optional(),
+      underlayState: z.enum(['available', 'unavailable']).optional(),
+    }).strict(),
+  ])
+}
+
+export function discoverSchema(mode: PlatformMode, topic: SchemaTopic) {
+  const requirements = requirementSchema(mode)
+  const schemas = {
+    request: simulationRequestSchema.extend({
+      document: z.object({ mode: z.literal(mode), topology: opaqueObject.describe('Native topology; full JSON Schema not provided in this slice.') }).strict(),
+      requirements: z.array(requirements).max(platformLimits.maxRequirements).optional(),
+      packet: packetSchema.optional(),
+    }),
+    requirements,
+    endpoints: endpointSchema(mode),
+    packet: packetSchema,
+    'evidence-query': evidenceQuerySchema,
+  }
+  return {
+    topic, mode, engineVersion, supportedContractVersions,
+    nativeTopologyVersion: mode === 'vwan' ? 1 : 2,
+    schema: z.toJSONSchema(schemas[topic], { target: 'draft-7', unrepresentable: 'any' }),
+    coverage: {
+      level: 'structural',
+      opaqueFields: topic === 'request' ? ['document.topology', 'application', 'vpnTransition.previousTopology'] : [],
+      authoritativeValidation: 'start_simulation with operation:validate; JSON Schema acceptance is not semantic validity, modeled support or a passing assessment.',
+    },
+    compatibility: {
+      evaluate: 'Requires 1-64 uniquely identified requirements.',
+      application: 'Requires contractVersion 2 and application; excludes packet, vpnPacket and requirements. Application declarations in topology also require version 2.',
+      packet: 'Top-level packet and vpnPacket require simulate. VPN packet/transition require hub-spoke or full; transitions allow simulate or evaluate.',
+      provider: 'VWAN applianceChain, requiredApplianceId and VPN tunnel assessments are not assessed. Private Endpoint packet syntax is shared, but forwarding requires native topology version 2.',
+    },
+    semanticChecks: [
+      'IPv4/CIDR validity, public external addresses, original identity ownership, table existence and native topology admission.',
+      'Unique requirement IDs; unique appliance IDs per chain leg; allow-only chain/policy predicates; mutually exclusive waypoint formats.',
+      'Engine version match, operation/contract compatibility, aggregate JSON/node/byte/depth limits and modeled coverage.',
+      ...(topic === 'evidence-query' ? ['Pass the selector as query to query_evidence with a retained handle; canonical exact-prefix validation remains authoritative.'] : []),
+    ],
+    relatedTopics: schemaTopics,
+    examples: 'Call get_schema with mode only for legacy authored examples and capability notes.',
+  }
+}
