@@ -352,7 +352,7 @@ export const ja: Record<string, string> = {
   'Loading learning status...': '学習状態を読み込み中...',
   'Core belts completed': '基礎コースの帯をすべて獲得',
   '{0} points to {1}': '{1}まであと {0} ポイント',
-  'Finish the stage to earn it': 'ステージを完了して帯を獲得',
+  'Points target reached. Complete this stage to earn {0}.': '必要ポイントに到達しました。このステージを完了すると{0}を獲得できます。',
   'Highest belt across tracks': '全トラックで獲得した最高の帯',
   'Tracks at this belt: {0}': 'この帯を獲得したトラック数: {0}',
   'Add Azure Firewall': 'Azure Firewall を追加',

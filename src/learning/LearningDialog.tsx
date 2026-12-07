@@ -219,7 +219,11 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
           </li>)}</ul>
         </div> : <>
         <p>{task.points} {text(runnerText.points, language)}</p>
-        {!reviewing && !inPractice && !confirm && <button type="button" disabled={running} onClick={() => { runner.cancel(); setConfirm(true); setError('') }}>{text(labels.load, language)}</button>}
+        {!reviewing && !inPractice && !confirm && <button type="button" disabled={running} onClick={() => {
+          runner.cancel(); setError('')
+          if (session?.hasPractice) setConfirm(true)
+          else void load()
+        }}>{text(running ? labels.loading : labels.load, language)}</button>}
         {confirm && <div className="learning-notice" data-learning-confirm>
           <p>{text(labels.replace, language)}</p>
           <button type="button" disabled={running} onClick={() => { void load() }}>{text(running ? labels.loading : labels.confirm, language)}</button>

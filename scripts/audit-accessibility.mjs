@@ -45,14 +45,18 @@ export async function auditAccessibility({ baseURL, artifacts }) {
             if (sample.state !== 'learning-sidebar') {
               await sidebar.getByRole('button', { name: 'Load practice network', exact: true }).click()
               if (sample.state === 'learning-prediction') {
-                await sidebar.getByRole('button', { name: 'Open protected practice workspace', exact: true }).click()
                 await sidebar.locator('[data-testid^="learning-guide-"]').first().click()
                 await expect(sidebar.getByTestId('learning-debrief')).toBeVisible()
                 await sidebar.getByRole('button', { name: 'Next', exact: true }).click()
                 await expect(sidebar.getByTestId('learning-task')).toHaveAttribute('data-task-id', 'v2-peering.address')
                 await expect(sidebar.getByRole('radio')).toHaveCount(2)
                 await expect(page.getByTestId('aznet-subnet-app-work')).toBeVisible()
-              } else await expect(sidebar.getByRole('button', { name: 'Open protected practice workspace', exact: true })).toBeVisible()
+              } else {
+                await expect(page.getByTestId('practice-workspace-bar')).toBeVisible()
+                await sidebar.getByText('Progress, review & options', { exact: true }).click()
+                await sidebar.getByRole('button', { name: 'Restart practice network', exact: true }).click()
+                await expect(sidebar.getByRole('button', { name: 'Open protected practice workspace', exact: true })).toBeVisible()
+              }
             }
           }
           await headerActions(page, true)

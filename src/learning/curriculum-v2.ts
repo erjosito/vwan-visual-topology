@@ -21,8 +21,9 @@ const references: Record<CurriculumV2LessonId, Reference[]> = {
     ref('VPN gateway transit', 'VPN ゲートウェイ転送', 'vpn-gateway/vpn-gateway-peering-gateway-transit#prerequisites')],
   'v2-bgp': [ref('BGP and VPN Gateway', 'BGP と VPN Gateway', 'vpn-gateway/vpn-gateway-bgp-overview#why'),
     ref('BGP propagation', 'BGP の伝達', 'virtual-network/virtual-networks-udr-overview#optional-default-routes')],
-  'v2-expressroute': [ref('ExpressRoute connectivity', 'ExpressRoute の接続', 'expressroute/expressroute-introduction#layer-3-connectivity'),
-    ref('ExpressRoute redundancy', 'ExpressRoute の冗長性', 'expressroute/expressroute-introduction#redundancy')],
+  'v2-expressroute': [ref('Provider provisioning states', 'プロバイダーのプロビジョニング状態', 'expressroute/howto-circuit-cli#send-the-service-key-to-your-connectivity-provider-for-provisioning'),
+    ref('Prerequisites for linking a VNet', 'VNet 接続の前提条件', 'expressroute/expressroute-howto-linkvnet-cli#prerequisites'),
+    ref('ExpressRoute Metro: two locations in one circuit', 'ExpressRoute Metro：1 本の回線で 2 拠点', 'expressroute/metro#expressroute-metro')],
   'v2-er-locations': [ref('Resilience across peering locations', 'ピアリング拠点間の回復性', 'expressroute/expressroute-introduction#resiliency')],
   'v2-vpn-backup': [ref('VPN and ExpressRoute coexistence', 'VPN と ExpressRoute の共存', 'expressroute/expressroute-howto-coexist-resource-manager#limits-and-limitations')],
   'v2-nva-ha': [ref('HA ports flow symmetry', 'HA ポートのフロー対称性', 'load-balancer/load-balancer-ha-ports-overview#flow-symmetry'),
@@ -48,7 +49,8 @@ function hybridChapters() {
           l('Remote-site routing prefixes and Azure gateway placement describe different address spaces.', 'リモート サイトのルーティング プレフィックスと Azure ゲートウェイ配置は、異なるアドレス空間を表します。'), l('GatewaySubnet contains the Azure gateway, not the remote network. Configure remote-site routing instead of expanding the gateway subnet.', 'GatewaySubnet はリモート ネットワークではなく Azure ゲートウェイを含みます。ゲートウェイ サブネットを拡張するのではなく、リモート サイトのルーティングを設定します。'), { id: 'choice-b', position: 'second' }),
         [network('hybrid-hub'), connection('vpn-connection', 'warehouse-vpn')]),
       t('prefix', 25, l('Declare the static Warehouse prefix', '静的 Warehouse プレフィックスを宣言'),
-        l('Replace Warehouse site-to-site VPN’s prepared remote static prefix with the owned 172.22.0.0/24. Keep the tunnel disabled and connection BGP off for this step.', 'Warehouse site-to-site VPN の準備済みリモート静的プレフィックスを所有範囲 172.22.0.0/24 に置き換えます。この段階ではトンネルを無効、接続 BGP を無効のままにしてください。'),
+        l('In Warehouse site-to-site VPN, replace 172.22.99.0/24 with 172.22.0.0/24 in Remote static VPN prefixes (BGP disabled). This declares remote routes, not BGP advertisements. Keep Enabled and BGP enabled unchecked for this step.',
+          'Warehouse site-to-site VPN の「リモートの静的 VPN プレフィックス（BGP 無効時）」で 172.22.99.0/24 を 172.22.0.0/24 に置き換えます。これは BGP 広告ではなくリモート ルートの宣言です。この段階では「有効」と「BGP 有効」のチェックを外したままにしてください。'),
         l('The remote route declaration now matches the original Warehouse destination. Static VPN prefixes are connection-level remote routing information, not subnet UDRs.', 'リモート ルート宣言が元の Warehouse 宛先に一致します。静的 VPN プレフィックスは接続レベルのリモート情報であり、サブネット UDR ではありません。'),
         configured(id, vpn({ staticPrefixes: ['172.22.0.0/24'], enabled: false, bgpEnabled: false })), [connection('vpn-connection', 'warehouse-vpn')]),
       t('enable', 25, l('Enable static S2S connectivity', '静的 S2S 接続を有効化'),
@@ -120,8 +122,8 @@ function hybridChapters() {
   const id = 'v2-expressroute', t = (s: string, p: number, title: Localized, instruction: Localized, debrief: Localized, check: CheckSpec, anchors: NativeGuidance[] = []) => task(id, s, p, title, instruction, debrief, check, anchors)
   chapter(id, l('C07 · Walk an ExpressRoute prefix', 'C07 · ExpressRoute プレフィックスを追跡'),
     l('Distinguish circuit, private peering, location, MSEE evidence and Azure gateway.', '回線、プライベート ピアリング、拠点、MSEE 証拠、Azure ゲートウェイを区別します。'),
-    l('Retain the Azure/warehouse addresses and gateway sharing in a classic ER comparison. A prepared ER gateway replaces the VPN transport; original Warehouse and Azure attachments at Amsterdam start disabled. Standard-circuit dual MSEEs are conceptual: the native location view aggregates the modeled private-peering paths and does not expose two routers or physical BGP sessions.',
-      '通常 ER 比較で Azure/倉庫アドレスとゲートウェイ共有を維持します。準備済み ER ゲートウェイが VPN を置き換え、Amsterdam の元の Warehouse/Azure 接続は無効から開始します。標準回線の二重 MSEE は概念として扱います。ネイティブ拠点ビューはモデル化されたプライベート ピアリングを集約し、2 台のルーターや物理 BGP セッションは表示しません。'), [
+    l('Retain the Azure/warehouse addresses and gateway sharing in a classic ER comparison. A prepared ER gateway replaces the VPN transport; original Warehouse and Azure attachments at Amsterdam start disabled. In Azure, the provider must provision the circuit before a VNet is linked: serviceProviderProvisioningState must be Provisioned, with the circuit Enabled and Azure private peering configured. Provider provisioning is assumed complete here, not simulated. We bring up Warehouse private peering first, then connect the Azure gateway. This exercise uses a non-Metro circuit; its dual MSEEs are conceptual. The native location view aggregates the modeled private-peering paths and does not expose two routers or physical BGP sessions.',
+      '通常 ER 比較で Azure/倉庫アドレスとゲートウェイ共有を維持します。準備済み ER ゲートウェイが VPN を置き換え、Amsterdam の元の Warehouse/Azure 接続は無効から開始します。Azure で VNet を接続する前に、プロバイダーによる回線のプロビジョニングが必要です。serviceProviderProvisioningState が Provisioned、回線が Enabled で、Azure プライベート ピアリングが構成済みであることを確認します。ここではプロバイダーのプロビジョニングは完了済みと仮定し、シミュレートしません。先に Warehouse のプライベート ピアリングを有効にし、次に Azure ゲートウェイを接続します。この演習では非 Metro 回線を使用し、その二重 MSEE は概念として扱います。ネイティブ拠点ビューはモデル化されたプライベート ピアリングを集約し、2 台のルーターや物理 BGP セッションは表示しません。'), [
       t('architecture', 15, l('Map the ExpressRoute architecture', 'ExpressRoute 構成を整理'),
         l('Identify the service circuit/private peering, Amsterdam peering location, MSEE boundary, Azure ExpressRoute gateway and its VNet attachment. Distinguish the location from Sweden Central.', 'サービス回線/プライベート ピアリング、Amsterdam 拠点、MSEE 境界、Azure ExpressRoute gateway、VNet 接続を識別し、拠点と Sweden Central を区別してください。'),
         l('The circuit carries connectivity via a provider/peering location; private peering exchanges private prefixes; the ER gateway connects the Azure VNet. A peering location is not the application’s Azure region.', '回線はプロバイダー/ピアリング拠点経由の接続、プライベート ピアリングはプライベート プレフィックス交換、ER ゲートウェイは Azure VNet 接続を担います。ピアリング拠点はアプリの Azure リージョンではありません。'),
@@ -130,12 +132,15 @@ function hybridChapters() {
           l('Amsterdam connects the VNet directly to the circuit; the Azure gateway serves the Warehouse edge.', 'Amsterdam が VNet を回線へ直接接続し、Azure ゲートウェイは Warehouse エッジ側を接続します。'),
           l('These are different ownership and routing boundaries.', 'それぞれ所有とルーティングの境界が異なります。'), l('The Azure gateway attaches the VNet, not the Warehouse edge. Private peering connects the on-premises side at the MSEE/location boundary.', 'Azure ゲートウェイは Warehouse エッジではなく VNet を接続します。プライベート ピアリングが MSEE/拠点境界でオンプレミス側を接続します。'), { id: 'choice-b', position: 'first' }),
         [network('hybrid-hub'), erRoutes('location-a', '172.22.0.0/24')]),
-      t('attach-warehouse', 25, l('Activate original private peering', '元のプライベート ピアリングを有効化'),
-        l('Enable Warehouse private peering A (aggregate) at the original Amsterdam location. Leave Azure gateway attachment A disabled for this step.', '元の Amsterdam 拠点の Warehouse private peering A (aggregate) を有効にします。この段階では Azure gateway attachment A は無効のままにしてください。'),
-        l('The original on-premises attachment is available. The Azure gateway still needs its separate connection; one attachment alone is not an end-to-end route.', '元のオンプレミス接続が利用可能になりました。Azure ゲートウェイには別の接続が必要で、一方だけではエンドツーエンドのルートになりません。'),
+      t('attach-warehouse', 25, l('Connect Warehouse at the original ER location', '元の ER 拠点で Warehouse を接続'),
+        l('Click the Warehouse private peering A (aggregate) connection between Warehouse edge and Amsterdam, then select Enabled. Leave Azure gateway attachment A disabled for this step. We prepare the on-premises private-peering side before connecting the Azure VNet. In Azure, the circuit must already be provider-provisioned (serviceProviderProvisioningState: Provisioned); this simulator assumes that prerequisite, rather than provisioning a circuit when you enable this connection.',
+          'Warehouse edge と Amsterdam の間の接続 Warehouse private peering A (aggregate) をクリックし、「有効」を選択します。この段階では Azure gateway attachment A は無効のままにしてください。Azure VNet を接続する前に、オンプレミス側のプライベート ピアリングを準備します。Azure ではプロバイダーによる回線のプロビジョニングが完了している必要があります（serviceProviderProvisioningState: Provisioned）。シミュレーターはこの前提を満たしているものとし、この接続の有効化で回線をプロビジョニングするわけではありません。'),
+        l('Warehouse is now connected at the original Amsterdam peering location. In Azure, provider provisioning (Provisioned) and configured Azure private peering precede linking the VNet; enabling this modeled attachment does not perform that provisioning. Next, connect the Azure ExpressRoute gateway. One attachment alone is not an end-to-end route.',
+          'Warehouse が元の Amsterdam ピアリング拠点に接続されました。Azure では、プロバイダーのプロビジョニング（Provisioned）と Azure プライベート ピアリングの構成が VNet 接続の前提です。このモデルの接続の有効化でプロビジョニングは行いません。次に Azure ExpressRoute ゲートウェイを接続します。一方だけではエンドツーエンドのルートになりません。'),
         configured(id, erLink('warehouse-er-a', true)), [connection('er-link', 'warehouse-er-a')]),
       t('attach-azure', 25, l('Connect the original ER gateway', '元の ER ゲートウェイを接続'),
-        l('Enable Azure gateway attachment A, retaining Warehouse’s original enabled attachment and all endpoint ownership.', 'Azure gateway attachment A を有効にし、Warehouse の元の有効な接続と全エンドポイント所有を維持してください。'),
+        l('Now enable Azure gateway attachment A to link the Classic hybrid gateway hub VNet to the circuit through its ExpressRoute gateway. Keep Warehouse private peering A (aggregate) enabled and retain all endpoint ownership. In Azure, first verify provider provisioning is Provisioned and Azure private peering is configured; provider provisioning is assumed complete in this exercise.',
+          'Azure gateway attachment A を有効にし、Classic hybrid gateway hub VNet を ExpressRoute ゲートウェイ経由で回線に接続します。Warehouse private peering A (aggregate) を有効のままにし、全エンドポイント所有を維持してください。Azure では先にプロバイダーのプロビジョニング状態が Provisioned で、Azure プライベート ピアリングが構成済みであることを確認します。この演習ではプロバイダーのプロビジョニングは完了済みと仮定します。'),
         l('Both original attachments are available. Native routing can now carry the Warehouse prefix to Azure and the Azure prefix back toward Warehouse.', '両方の元の接続が利用可能になりました。ネイティブ ルーティングが Warehouse プレフィックスを Azure へ、Azure プレフィックスを Warehouse 側へ運べます。'),
         configured(id, { erLinks: [{ id: 'warehouse-er-a', enabled: true }, { id: 'azure-er-a', enabled: true }] }, curriculumV2Requirements[id]), [connection('er-link', 'azure-er-a')]),
       t('inspect-msee-remote', 10, l('Inspect aggregate peering-location routes', '集約されたピアリング拠点ルートを確認'),
@@ -150,22 +155,29 @@ function hybridChapters() {
         l('Inspect Amsterdam for Application 10.21.0.0/16, then review the original Warehouse conversation’s independently evaluated reply.', 'Amsterdam の Application 10.21.0.0/16 を確認し、元の Warehouse 通信の独立評価した応答を確認してください。'),
         l('You inspected Azure’s exported prefix at the location boundary. The separately modeled reverse path, rather than a forward row alone, supports the paired routing result.', '拠点境界で Azure のエクスポート プレフィックスを確認しました。要求の行だけでなく、別にモデル化した逆方向経路が両方向の結果を支えます。'),
         control({ locationId: 'location-a', prefix: '10.21.0.0/16' }), [erRoutes('location-a', '10.21.0.0/16')]),
-      t('checkpoint', 15, l('Distinguish circuit and location redundancy', '回線と拠点の冗長性を区別'),
-        l('Distinguish redundant MSEE connections within one circuit’s peering location from connectivity through a second peering location. Use the aggregate view without claiming separate observations of both MSEEs.', '1 本の回線のピアリング拠点内の冗長 MSEE 接続と、2 つ目のピアリング拠点を使う接続を区別してください。集約ビューを使い、両 MSEE を個別に観測したとは主張しないでください。'),
-        l('One ExpressRoute circuit has redundant connections to MSEEs at its peering location. This local redundancy is distinct from a second location path. Here it is architectural context; per-MSEE sessions and link failure behavior are not separately modeled.', '1 本の ExpressRoute 回線は、そのピアリング拠点で MSEE への冗長接続を持ちます。この局所冗長性と 2 拠点目の経路は異なります。ここでは構成上の説明であり、MSEE 別のセッションやリンク障害動作は個別にモデル化していません。'),
-        quiz(l('What does one circuit’s redundant MSEE connectivity provide?', '1 本の回線の冗長 MSEE 接続が提供するものは？'),
-          l('Redundant MSEE connections within one peering location; location diversity needs another location.', '1 つのピアリング拠点内の冗長 MSEE 接続です。拠点の多様性には別の拠点が必要です。'),
-          l('Redundant MSEE connections across two peering locations; location diversity comes with one circuit.', '2 つのピアリング拠点にまたがる冗長 MSEE 接続です。1 本の回線で拠点の多様性も提供されます。'),
-          l('Local components and a location-wide failure are different domains.', '局所コンポーネントと拠点全体の障害は異なるドメインです。'), l('The native view is one aggregate location, not two independent locations.', 'ネイティブ ビューは 1 つの集約拠点であり、独立した 2 拠点ではありません。'), { id: 'choice-a', position: 'first' })),
+      t('checkpoint', 15, l('Distinguish non-Metro and Metro redundancy', '非 Metro と Metro の冗長性を区別'),
+        l('This exercise uses a non-Metro ExpressRoute circuit at one peering location. Distinguish its redundant MSEE connections from location redundancy. ExpressRoute Metro is different: one Metro circuit spans two distinct peering locations within the same metropolitan area. Metro is not modeled here. Use the aggregate view without claiming separate observations of both MSEEs.',
+          'この演習では 1 つのピアリング拠点の非 Metro ExpressRoute 回線を使用します。その冗長 MSEE 接続と拠点の冗長性を区別してください。ExpressRoute Metro は異なり、1 本の Metro 回線が同じ都市圏内の異なる 2 つのピアリング拠点にまたがります。ここでは Metro はモデル化していません。集約ビューを使い、両 MSEE を個別に観測したとは主張しないでください。'),
+        l('The non-Metro circuit in this exercise has redundant MSEE connections within one peering location, not protection against loss of that entire location. ExpressRoute Metro can provide two-location redundancy within one circuit in the same metropolitan area; circuit count alone does not establish location redundancy. Here, per-MSEE sessions and link failure behavior are not separately modeled.',
+          'この演習の非 Metro 回線は、1 つのピアリング拠点内で冗長 MSEE 接続を持ちますが、拠点全体の喪失には備えられません。ExpressRoute Metro は同じ都市圏内の 2 拠点の冗長性を 1 本の回線で提供できます。回線数だけで拠点の冗長性は判断できません。ここでは MSEE 別のセッションやリンク障害動作は個別にモデル化していません。'),
+        quiz(l('For the non-Metro circuit in this exercise, what does its redundant MSEE connectivity provide?', 'この演習の非 Metro 回線では、冗長 MSEE 接続が何を提供しますか？'),
+          l('Redundant MSEE connections within its one peering location, not protection against loss of that whole location.',
+            '1 つのピアリング拠点内の冗長 MSEE 接続です。その拠点全体の喪失には備えられません。'),
+          l('Connections across two distinct peering locations, protecting against loss of either location.',
+            '異なる 2 つのピアリング拠点にまたがる接続で、どちらかの拠点全体の喪失に備えます。'),
+          l('Correct for this non-Metro circuit. ExpressRoute Metro instead spans two peering locations within one metropolitan area using one circuit.',
+            'この非 Metro 回線では正解です。一方、ExpressRoute Metro は 1 本の回線で同じ都市圏の 2 つのピアリング拠点にまたがります。'),
+          l('That describes ExpressRoute Metro, not the non-Metro circuit used here. The native view in this exercise is one aggregate location.',
+            'それは ExpressRoute Metro の説明であり、この演習の非 Metro 回線とは異なります。この演習のネイティブ ビューは 1 つの集約拠点です。'), { id: 'choice-a', position: 'first' })),
     ])
 }
 
 {
   const id = 'v2-er-locations', t = (s: string, p: number, title: Localized, instruction: Localized, debrief: Localized, check: CheckSpec, anchors: NativeGuidance[] = []) => task(id, s, p, title, instruction, debrief, check, anchors)
   chapter(id, l('C08 · A second peering location', 'C08 · 2 つ目のピアリング拠点'),
-    l('Declare Location A unavailable and prove surviving routing via Location B.', '拠点 A を利用不可と宣言し、拠点 B の残存ルーティングを確認します。'),
-    l('Retain working Amsterdam A and the original endpoints. London B is prepared with an enabled Azure attachment and disabled Warehouse attachment. Two original attachments at A must be disabled for this bounded declaration; no real facility outage or elapsed failover is measured.',
-      '正常な Amsterdam A と元のエンドポイントを維持します。London B は Azure 接続が有効、Warehouse 接続が無効で準備済みです。この限定宣言には A の元の 2 接続を無効にする必要があります。実施設障害や経過時間付きフェイルオーバーは測定しません。'), [
+    l('Withdraw the Amsterdam attachments and prove surviving routing via London.', 'Amsterdam の接続を撤回し、London の残存ルーティングを確認します。'),
+    l('The diagram labels A - Amsterdam and B - London map the A/B attachment names to their locations. Retain working Amsterdam and the original endpoints. London is prepared with an enabled Azure attachment and disabled Warehouse attachment. This edition checks manually disabling both Amsterdam attachments as a bounded approximation of a location outage. The separate session-only Simulate failure control is not yet graded by these tasks. No real facility outage or elapsed failover is measured.',
+      '図の A - Amsterdam と B - London は、接続名の A/B と拠点の対応を示します。正常な Amsterdam と元のエンドポイントを維持します。London は Azure 接続が有効、Warehouse 接続が無効で準備済みです。この版では、拠点障害の限定的な代用として Amsterdam の両接続を手動で無効にした設定を確認します。別機能のセッション限定「Simulate failure」操作は、これらのタスクの採点対象にはまだなっていません。実施設障害や経過時間付きフェイルオーバーは測定しません。'), [
       t('attach-location-b', 25, l('Complete the second location path', '2 つ目の拠点経路を完成'),
         l('Enable Warehouse private peering B (aggregate), leaving both original A attachments enabled.', '元の A の両接続を有効のまま、Warehouse private peering B (aggregate) を有効にしてください。'),
         l('Both locations now have the original Azure and Warehouse attachment roles. A second location needs both sides; an Azure-only connection is not a usable Warehouse path.', '両拠点に元の Azure/Warehouse 接続役割が揃いました。2 拠点目も両側が必要で、Azure 側だけでは Warehouse 経路として使えません。'),
@@ -175,16 +187,20 @@ function hybridChapters() {
         l('Inspect ExpressRoute gateway’s Warehouse /24 candidates and compare their A/B location ownership before withdrawing anything.', '何も撤回する前に、ExpressRoute gateway の Warehouse /24 候補と A/B 拠点所有を比較してください。'),
         l('You inspected the distinct modeled location candidates. Their presence does not establish provider diversity, spare bandwidth or physical facility independence.', '異なるモデル化拠点候補を確認しました。候補の存在だけではプロバイダー多様性、予備帯域、物理施設の独立性を証明できません。'),
         control({ vnetId: 'hybrid-hub', gatewayId: 'er-gateway', prefix: '172.22.0.0/24' }), [gatewayRoutes('er-gateway', '172.22.0.0/24')]),
-      t('withdraw-warehouse-a', 25, l('Declare Warehouse attachment A unavailable', 'Warehouse 接続 A を利用不可に宣言'),
-        l('Disable original Warehouse private peering A (aggregate) as the first part of this lab’s Location A outage declaration. Do not disable B or alter prefixes.', 'このラボの拠点 A 障害宣言の第 1 段階として、元の Warehouse private peering A (aggregate) を無効にします。B の無効化やプレフィックス変更はしないでください。'),
-        l('Warehouse connectivity at A is withdrawn. This is an intermediate declared configuration, not yet the complete A-location declaration.', 'A の Warehouse 接続を撤回しました。これは途中の宣言構成で、A 拠点全体の宣言はまだ完了していません。'),
+      t('withdraw-warehouse-a', 25, l('Withdraw Warehouse’s Amsterdam attachment', 'Warehouse の Amsterdam 接続を撤回'),
+        l('Disable Warehouse private peering A (aggregate), the connection between Warehouse edge and A - Amsterdam. This is the first of two manual attachment changes used by this exercise to approximate an Amsterdam outage. Keep the London (B) connections enabled and do not alter prefixes.',
+          'Warehouse edge と A - Amsterdam の間の接続 Warehouse private peering A (aggregate) を無効にします。これは、この演習で Amsterdam 障害を代用する 2 つの手動接続変更の第 1 段階です。London（B）の接続は有効のままにし、プレフィックスは変更しないでください。'),
+        l('Warehouse’s Amsterdam attachment is withdrawn. The next step withdraws Amsterdam’s Azure attachment; this is a configuration approximation, not the native session-only location-outage simulation.',
+          'Warehouse の Amsterdam 接続を撤回しました。次に Amsterdam の Azure 接続を撤回します。これは設定による代用であり、ネイティブのセッション限定拠点障害シミュレーションではありません。'),
         configured(id, erLink('warehouse-er-a', false), curriculumV2Requirements[id]), [connection('er-link', 'warehouse-er-a')]),
-      t('withdraw-azure-a', 25, l('Complete the bounded Location A declaration', '限定された拠点 A 宣言を完了'),
-        l('Disable original Azure gateway attachment A. Confirm both original A attachments are now unavailable and both B attachments remain enabled.', '元の Azure gateway attachment A を無効にし、元の A の両接続が利用不可で、B の両接続が有効であることを確認してください。'),
-        l('Every original attachment at A in this lab is disabled. The original service conversation remains routed through the surviving B configuration.', 'このラボの A にあるすべての元の接続を無効にしました。元のサービス通信は残存する B 構成を通じてルーティングされます。'),
+      t('withdraw-azure-a', 25, l('Withdraw Azure’s Amsterdam attachment', 'Azure の Amsterdam 接続を撤回'),
+        l('Disable Azure gateway attachment A, the connection between Classic hybrid gateway hub and A - Amsterdam. Confirm both Amsterdam (A) attachments are disabled and both London (B) attachments remain enabled.',
+          'Classic hybrid gateway hub と A - Amsterdam の間の接続 Azure gateway attachment A を無効にします。Amsterdam（A）の両接続が無効で、London（B）の両接続が有効であることを確認してください。'),
+        l('Both Amsterdam attachments in this exercise are disabled. The original service conversation remains routed through the surviving London configuration.',
+          'この演習の Amsterdam の両接続を無効にしました。元のサービス通信は残存する London 構成を通じてルーティングされます。'),
         configured(id, { erLinks: [{ id: 'warehouse-er-a', enabled: false }, { id: 'azure-er-a', enabled: false },
           { id: 'warehouse-er-b', enabled: true }, { id: 'azure-er-b', enabled: true }] }, curriculumV2Requirements[id]), [connection('er-link', 'azure-er-a')]),
-      t('inspect-survivor', 10, l('Inspect the surviving B export', '残存 B エクスポートを確認'),
+      t('inspect-survivor', 10, l('Inspect the surviving London export', '残存する London エクスポートを確認'),
         l('Inspect London for Warehouse 172.22.0.0/24 and review the original Azure↔Warehouse routing legs. Do not substitute new endpoints.', 'London の Warehouse 172.22.0.0/24 を確認し、元の Azure↔Warehouse 両経路を確認してください。新しいエンドポイントで代用しないでください。'),
         l('You inspected the surviving London location route. Automatic checks also confirm the original two-way communication through the surviving configuration. This is steady-state routing, not elapsed recovery or session continuity.', '残存する London 拠点のルートを確認しました。自動確認では残存構成による元の両方向通信も検証します。定常状態のルーティングであり、回復時間やセッション継続ではありません。'),
         control({ locationId: 'location-b', prefix: '172.22.0.0/24' }), [erRoutes('location-b', '172.22.0.0/24')]),
@@ -243,7 +259,7 @@ const network = (vnetId: string) => g('network.configure', { vnetId }, `Open ${v
 const connection = (kind: 'er-link' | 'vpn-connection', connectionId: string) =>
   g('connection.configure', { kind, connectionId }, `Edit original connection ${connectionId}.`, `元の接続 ${connectionId} を編集します。`)
 const policy = (vnetId: string, routeTableId: string, routeId?: string) =>
-  g('route-table.configure', { vnetId, subnetId: `${vnetId}-work`, routeTableId, ...(routeId ? { routeId } : {}) }, `Edit the prepared ${routeTableId} policy.`, `準備済みの ${routeTableId} ポリシーを編集します。`)
+  g('route-table.configure', { vnetId, subnetId: `${vnetId}-work`, routeTableId, ...(routeId ? { routeId } : {}) }, `Edit the prepared ${routeTableId} route table.`, `準備済みの ${routeTableId} ルート テーブルを編集します。`)
 const gatewayRoutes = (gatewayId: string, prefix: string) =>
   g('gateway-routes.open', { vnetId: 'hybrid-hub', gatewayId, prefix }, `Inspect original gateway ${gatewayId}, not a workload table.`, `ワークロード テーブルではなく、元のゲートウェイ ${gatewayId} を確認します。`)
 const erRoutes = (locationId: string, prefix: string) =>
@@ -400,6 +416,10 @@ function task(lessonId: CurriculumV2LessonId, suffix: string, points: number, ti
     guidance.push({ id: guideId, ...readableGuidance(lessonId, anchor) } as CourseGuidance)
     return guideId
   })
+  if (check.kind === 'topology.configured' && anchors.some((anchor) => anchor.action === 'connection.configure')) {
+    instruction = l(`${instruction.en} Scroll down inside the connection inspector and click Save connection routing. The task checks saved configuration, not unsaved field edits; cloud saving is not required.`,
+      `${instruction.ja} 接続インスペクター内を下へスクロールし、「接続のルーティングを保存」をクリックしてください。タスクは未保存の入力ではなく、保存済みの設定を確認します。クラウドへの保存は不要です。`)
+  }
   return { id, assessmentVersion: assessmentVersions[id] ?? 1,
     ...(pathOrientations[id] ? { orientation: pathOrientations[id] } : {}),
     awardId: `${id}.award`, points, title, instruction, checkId, guidanceIds,
@@ -484,12 +504,12 @@ function chapter(id: CurriculumV2LessonId, title: Localized, objective: Localize
           l('Routing and security authorization are different checks.', 'ルーティングとセキュリティの許可は別々に確認します。'), l('A next hop is not an allow rule.', '次ホップは許可規則ではありません。'), { id: 'choice-b', position: 'second' }), [network('hub')]),
       t('connect-hub', 25, l('Connect Application to the hub', 'Application をハブへ接続'),
         l('Create a direct whole-VNet peering between Application and Customer-owned inspection hub, allowing VNet access in both directions. Application–Partner–hub is not transit. Keep the existing Application–Partner and Partner–hub peerings; later UDR steps require all three.', 'Application と Customer-owned inspection hub の直接 VNet 全体ピアリングを作成し、両方向の VNet アクセスを許可してください。Application–Partner–hub の連鎖は転送を提供しません。既存の Application–Partner と Partner–hub も維持します。後続の UDR ステップには 3 つとも必要です。'),
-        l('The firewall is now reachable as a next hop, but the original direct service route remains. Infrastructure reachability is not inspection policy.', 'ファイアウォールへ次ホップとして到達できますが、元の直接サービス ルートは残っています。インフラへの到達性だけでは検査ポリシーにはなりません。'),
+        l('The firewall is now reachable as a next hop, but the original direct service route remains. Reaching the firewall does not steer workload traffic through it.', 'ファイアウォールへ次ホップとして到達できますが、元の直接サービス ルートは残っています。ファイアウォールに到達できるだけでは、ワークロードの通信はそこへ誘導されません。'),
         { kind: 'vnet.peered', params: { vnetAId: 'app', vnetBId: 'hub', requirements: invariantRequirements(id) } },
         [g('peering.command', { vnetAId: 'app', vnetBId: 'hub' }, 'Create Application–hub peering.', 'Application–hub のピアリングを作成します。')]),
       t('summary', 25, l('Enable the broad inspection UDR', '広い検査 UDR を有効化'),
-        l('Keep the direct Application–hub, Partner–hub and Application–Partner peerings. Configure a user-defined route (UDR) for subnet Workload (10.21.1.0/24) in VNet Application. Open its attached route table, app inspection policy (not a firewall ruleset). Tick On for the prepared private-summary row: 10.0.0.0/8, next hop VirtualAppliance, IP 10.20.1.4 (Azure Firewall). Do not add a duplicate or edit Partner’s table. Show me where guides repair of a missing peering first.',
-          'Application–hub、Partner–hub、Application–Partner の直接ピアリングを維持します。VNet Application の Workload サブネット (10.21.1.0/24) にユーザー定義ルート (UDR) を設定します。関連付け済みの app inspection policy (ファイアウォール規則ではなくルート テーブル) を開き、準備済み private-summary 行の「オン」にチェックを入れます。宛先 10.0.0.0/8、次ホップ VirtualAppliance、IP 10.20.1.4 (Azure Firewall) とします。重複行の追加や Partner のテーブルの編集は不要です。「場所を表示」は不足したピアリングを先に案内します。'),
+        l('Keep the direct Application–hub, Partner–hub and Application–Partner peerings. Configure a user-defined route (UDR) for subnet Workload (10.21.1.0/24) in VNet Application. Open its attached route table named "app inspection policy" (not a firewall ruleset). Tick On for the prepared private-summary row: 10.0.0.0/8, next hop VirtualAppliance, IP 10.20.1.4 (Azure Firewall). Do not add a duplicate or edit Partner’s table. Show me where guides repair of a missing peering first.',
+          'Application–hub、Partner–hub、Application–Partner の直接ピアリングを維持します。VNet Application の Workload サブネット (10.21.1.0/24) にユーザー定義ルート (UDR) を設定します。関連付け済みの「app inspection policy」という名前のルート テーブル (ファイアウォール規則ではありません) を開き、準備済み private-summary 行の「オン」にチェックを入れます。宛先 10.0.0.0/8、次ホップ VirtualAppliance、IP 10.20.1.4 (Azure Firewall) とします。重複行の追加や Partner のテーブルの編集は不要です。「場所を表示」は不足したピアリングを先に案内します。'),
         l('The broad UDR is configured. It is not yet proof that the more-specific Partner destination uses the firewall.', '広い UDR を設定しました。ただし、より具体的な Partner の宛先がファイアウォールを通る証明にはなっていません。'),
         policyCheck('app-policy', 'private-summary', '10.0.0.0/8'), policyGuidance('app', 'app-policy', 'private-summary'), 2),
       t('predict-prefix', 15, l('Compare competing prefixes', '競合するプレフィックスを比較'),
@@ -501,13 +521,13 @@ function chapter(id: CurriculumV2LessonId, title: Localized, objective: Localize
           l('Longest-prefix matching happens before route-source precedence.', '最長プレフィックス一致はルート ソース優先順位より先です。'), l('UDR priority applies after matching prefix specificity.', 'UDR の優先順位はプレフィックスの具体性を比較した後に適用されます。'), { id: 'choice-a', position: 'second' }),
         [routes('app', 'app-work', '10.22.0.0/16')]),
       t('forward', 25, l('Steer the original request', '元の要求を誘導'),
-        l('In VNet Application, edit app inspection policy attached to subnet Workload (10.21.1.0/24). Enable the existing partner-inspection UDR row: 10.22.0.0/16, next hop VirtualAppliance, IP 10.20.1.4. Keep private-summary enabled and all three direct peerings: Application–hub, Partner–hub and Application–Partner. If one is missing, Show me where guides its repair first. Do not edit Partner return yet.',
-          'VNet Application の Workload サブネット (10.21.1.0/24) に関連付け済みの app inspection policy を編集します。既存の partner-inspection 行を有効にし、宛先 10.22.0.0/16、次ホップ VirtualAppliance、IP 10.20.1.4 とします。private-summary と Application–hub、Partner–hub、Application–Partner の直接ピアリングを維持します。不足したピアリングは「場所を表示」が先に案内します。Partner の応答はまだ編集しません。'),
+        l('In VNet Application, edit the route table named "app inspection policy", attached to subnet Workload (10.21.1.0/24). Enable the existing partner-inspection UDR row: 10.22.0.0/16, next hop VirtualAppliance, IP 10.20.1.4. Keep private-summary enabled and all three direct peerings: Application–hub, Partner–hub and Application–Partner. If one is missing, Show me where guides its repair first. Do not edit Partner return yet.',
+          'VNet Application の Workload サブネット (10.21.1.0/24) に関連付け済みの「app inspection policy」という名前のルート テーブルを編集します。既存の partner-inspection 行を有効にし、宛先 10.22.0.0/16、次ホップ VirtualAppliance、IP 10.20.1.4 とします。private-summary と Application–hub、Partner–hub、Application–Partner の直接ピアリングを維持します。不足したピアリングは「場所を表示」が先に案内します。Partner の応答はまだ編集しません。'),
         l('The destination-specific request policy now overrides equal-prefix peering selection. Partner still chooses its reply independently; one repaired direction is not the completed inspection objective.', '宛先固有の要求ポリシーが同じプレフィックスのピアリングより優先されます。Partner は応答を独立して選択するため、一方向の修復だけでは検査目標は完了しません。'),
         policyCheck('app-policy', 'partner-inspection', '10.22.0.0/16'), policyGuidance('app', 'app-policy', 'partner-inspection'), 2),
       t('return', 25, l('Enable Application’s return UDR in Partner', 'Partner で Application への応答 UDR を有効化'),
-        l('Keep direct Application–hub and Partner–hub peering; the Application–Partner–hub chain cannot reach the firewall transitively. Show me where guides repair of a missing peering first. In VNet Partner, open partner inspection policy attached to subnet Workload (10.22.1.0/24). Tick On for the prepared application-return UDR: 10.21.0.0/16 → VirtualAppliance 10.20.1.4. Keep Application’s UDRs and Application–Partner peering. Verify both service directions through Azure Firewall, preserving Operations and tenant boundaries.',
-          'Application–hub と Partner–hub の直接ピアリングを維持します。Application–Partner–hub の連鎖ではファイアウォールへの推移的な接続はできません。不足したピアリングは「場所を表示」が先に案内します。VNet Partner の Workload サブネット (10.22.1.0/24) に関連付いた partner inspection policy を開き、準備済み application-return UDR (10.21.0.0/16 → VirtualAppliance 10.20.1.4) の「オン」にチェックを付けます。Application の UDR と Application–Partner ピアリングを維持し、Operations とテナント境界を保って両方向の Azure Firewall 経由を確認してください。'),
+        l('Keep direct Application–hub and Partner–hub peering; the Application–Partner–hub chain cannot reach the firewall transitively. Show me where guides repair of a missing peering first. In VNet Partner, open the route table named "partner inspection policy", attached to subnet Workload (10.22.1.0/24). Tick On for the prepared application-return UDR: 10.21.0.0/16 → VirtualAppliance 10.20.1.4. Keep Application’s UDRs and Application–Partner peering. Verify both service directions through Azure Firewall, preserving Operations and tenant boundaries.',
+          'Application–hub と Partner–hub の直接ピアリングを維持します。Application–Partner–hub の連鎖ではファイアウォールへの推移的な接続はできません。不足したピアリングは「場所を表示」が先に案内します。VNet Partner の Workload サブネット (10.22.1.0/24) に関連付いた「partner inspection policy」という名前のルート テーブルを開き、準備済み application-return UDR (10.21.0.0/16 → VirtualAppliance 10.20.1.4) の「オン」にチェックを付けます。Application の UDR と Application–Partner ピアリングを維持し、Operations とテナント境界を保って両方向の Azure Firewall 経由を確認してください。'),
         l('Both modeled routing traces now include Azure Firewall. The reply needed its own policy; the request UDR did not install that return policy automatically.', 'モデル化された両ルーティング トレースに Azure Firewall が含まれます。応答には独自のポリシーが必要で、要求 UDR がその応答ポリシーを自動導入するわけではありません。'),
         policyCheck('partner-policy', 'application-return', '10.21.0.0/16', curriculumV2Requirements[id]), policyGuidance('partner', 'partner-policy', 'application-return'), 2),
       t('checkpoint', 15, l('State the evidence boundary', '証拠の範囲を説明'),
@@ -636,8 +656,8 @@ function chapter(id: CurriculumV2LessonId, title: Localized, objective: Localize
           requirements: curriculumV2Requirements[id].slice(0, 4),
         } }, [routes('app', 'app-work', '10.0.0.0/8')]),
       t('inspect-publication', 10, l('Inspect the managed connection policy', '管理された接続ポリシーを確認'),
-        l('Open Managed regional virtual hub → VNet connections → Application. Read the disabled Managed by routing intent controls: Associated table is Default and Propagated tables selects None, not Default. Keep both controls visible. These are connection configuration, not effective routes for the Workload subnet in the Application VNet or the hub Default table contents.',
-          'Managed regional virtual hub → VNet 接続 → Application を開きます。「ルーティング意図で管理」の無効化されたコントロールで、関連付けテーブルが Default、伝達先が Default ではなく None であることを読み取り、両方を表示します。これは接続設定であり、VNet Application の Workload サブネットの実効ルートやハブ Default テーブルの内容とは異なります。'),
+        l('Click the VNet connection between Application and Managed regional virtual hub on the canvas to open its configuration. Read the disabled Managed by routing intent controls: Associated table is Default and Propagated tables selects None, not Default. Keep both controls visible. These are connection configuration, not effective routes for the Workload subnet in the Application VNet or the hub Default table contents.',
+          'キャンバスで Application と Managed regional virtual hub の間の VNet 接続をクリックし、接続設定を開きます。「ルーティング意図で管理」の無効化されたコントロールで、関連付けテーブルが Default、伝達先が Default ではなく None であることを読み取り、両方を表示します。これは接続設定であり、VNet Application の Workload サブネットの実効ルートやハブ Default テーブルの内容とは異なります。'),
         l('Association chooses the hub lookup context. Private intent manages propagation as None while the security-appliance routing domain carries private transit. None here is not proof of isolation. Configuration, spoke routes and hub table rows answer different questions; Internet intent is still off.',
           '関連付けはハブのルックアップ先を決めます。プライベート意図が伝達を None に管理し、セキュリティ アプライアンスのルーティング ドメインでプライベート転送を行います。この None は分離の証拠ではありません。接続設定、スポークのルート、ハブのテーブル行は異なる問いに答えます。インターネット意図は無効のままです。'),
         { kind: 'configuration.inspected', params: {
@@ -646,8 +666,8 @@ function chapter(id: CurriculumV2LessonId, title: Localized, objective: Localize
             vwanHubs: [{ id: 'wan-hub', routingIntent: { private: true, internet: false } }] },
           requirements: curriculumV2Requirements[id].slice(0, 4),
         } }, [g('connection-routing.open', { hubId: 'wan-hub', vnetId: 'app' },
-          'Expand VNet connections in the hub and scroll to Application. Read Associated table and Propagated tables together.',
-          'ハブの VNet 接続を展開し、Application の関連付けテーブルと伝達先テーブルを同時に確認します。')]),
+          'Click the Application–Managed regional virtual hub VNet connection on the canvas. Read Associated table and Propagated tables together in its connection inspector.',
+          'キャンバスで Application–Managed regional virtual hub の VNet 接続をクリックします。接続インスペクターで関連付けテーブルと伝達先テーブルを同時に確認します。')]),
       t('placement', 15, l('Compare Firewall placement', 'Firewall の配置を比較'),
         l('Use the before/after routes for the Workload subnet in the Application VNet and the managed connection settings you just observed. Compare this with the earlier customer-managed hub-and-spoke design: Azure Firewall in AzureFirewallSubnet, steered by workload UDRs.',
           '観測した VNet Application の Workload サブネットの適用前後のルートと管理された接続設定を使い、AzureFirewallSubnet 内の Azure Firewall へワークロード UDR で誘導した前の顧客管理ハブ アンド スポーク設計と比較します。'),
@@ -677,7 +697,7 @@ hybridChapters()
 
 {
   const id = 'v2-nva-ha', t = (s: string, p: number, title: Localized, instruction: Localized, debrief: Localized, check: CheckSpec, anchors: NativeGuidance[] = []) => task(id, s, p, title, instruction, debrief, check, anchors)
-  const packetGuide = g('packet-probe.open', { vnetId: 'application' }, 'Probe Application client 10.81.1.10 → Remote server 10.82.1.10 using TCP source port 49152 and destination port 443.', 'Application client 10.81.1.10 → Remote server 10.82.1.10 の TCP プローブを送信元ポート 49152、宛先ポート 443 で実行します。')
+  const packetGuide = g('packet-probe.open', { vnetId: 'application' }, 'Open Application’s VNet detail and scroll to Workload packet probe. Select Application client 10.81.1.10 → Remote server 10.82.1.10, TCP source port 49152 and destination port 443. Choose Trace packet routing and inspect the completed result.', 'Application の VNet 詳細を開き、「ワークロード パケット プローブ」までスクロールします。Application client 10.81.1.10 → Remote server 10.82.1.10、TCP 送信元ポート 49152、宛先ポート 443 を選び、「パケット ルーティングを追跡」で実行して完了結果を確認します。')
   const steering = {
     udrTables: [
       { id: 'application-steering', routes: [{ id: 'application-path', prefix: '10.82.0.0/16', nextHopType: 'VirtualAppliance', nextHopIp: '10.80.3.10', enabled: true }] },
@@ -709,7 +729,7 @@ hybridChapters()
           l('The load balancer designs health and session continuity; the customer only configures NVA addressing.', 'ロード バランサーがヘルスとセッション継続を設計し、顧客は NVA のアドレスだけを設定します。'),
           l('The customer configures health and steering; session continuity needs appropriate vendor support.', '顧客がヘルスと誘導を設定し、セッション継続には適切なベンダー対応が必要です。'), l('Backend selection does not design customer health checks or replicate NVA session state.', 'バックエンド選択で顧客のヘルス チェックが設計されたり、NVA セッション状態が複製されたりするわけではありません。'), { id: 'choice-b', position: 'second' }), [network('hub')]),
       t('inspect-packet', 10, l('Inspect the original selected backend', '元の選択バックエンドを確認'),
-        l('Run a fresh native TCP probe from Application client 10.81.1.10 to Remote server 10.82.1.10, source port 49152 and destination port 443. Inspect the selected request backend without changing health or return policy.', 'Application client 10.81.1.10 から Remote server 10.82.1.10 へ、送信元ポート 49152、宛先ポート 443 の TCP プローブを新たに実行してください。ヘルスや応答ポリシーを変えず、要求で選ばれたバックエンドを確認します。'),
+        l('In Application’s VNet detail, scroll to Workload packet probe. Run a fresh native TCP probe from Application client 10.81.1.10 to Remote server 10.82.1.10, source port 49152 and destination port 443, using Trace packet routing. Inspect the selected request backend without changing health or return policy.', 'Application の VNet 詳細で「ワークロード パケット プローブ」までスクロールします。Application client 10.81.1.10 から Remote server 10.82.1.10 へ、送信元ポート 49152、宛先ポート 443 の TCP プローブを「パケット ルーティングを追跡」で新たに実行してください。ヘルスや応答ポリシーを変えず、要求で選ばれたバックエンドを確認します。'),
         l('You inspected the exact original tuple. The declared health selects Preferred NVA for the request; this observation is not yet a symmetric HA qualification.', '正確な元のタプルを確認しました。宣言ヘルスが要求に Preferred NVA を選択しますが、対称 HA の合格ではありません。'),
         { kind: 'packet.inspected', params: { vnetId: 'application', packet: curriculumV2Packet, requirements: invariantRequirements(id) } }, [packetGuide]),
       t('predict-reply', 15, l('Predict the independent reply backend', '独立した応答バックエンドを予測'),

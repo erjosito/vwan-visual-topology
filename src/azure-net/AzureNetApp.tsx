@@ -2139,6 +2139,10 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
             onGuide={async (cue) => {
               const { resolveGuidance } = await import('../learning/task-guidance')
               if (resolveGuidance({ mode: 'full', topology }, cue).reason) return
+              if (vnetConnectionId && cue.action !== 'connection-routing.open') {
+                if (!confirmConfigurationSwitch('.aznet-app .object-editor')) return
+                setVnetConnectionId(undefined)
+              }
               setRouteTableConfiguration(false)
               setContextMenu(null)
               if (cue.action === 'connection.configure') {
@@ -2156,7 +2160,9 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
               } else if (cue.action === 'load-balancer.configure') {
                 openDetail(cue.params.vnetId)
                 setDetailLoadBalancer(cue.params.loadBalancerId)
-              } else if (cue.action === 'hub.configure' || cue.action === 'connection-routing.open') {
+              } else if (cue.action === 'connection-routing.open') {
+                openVnetConnection(cue.params.vnetId)
+              } else if (cue.action === 'hub.configure') {
                 const params = cue.params
                 const hub = topology.vwanHubs.find((hub) => 'hubId' in params ? hub.id === params.hubId : hub.name === params.hubName)
                 if (!hub || !setSelected({ kind: 'vwan-hub', hubId: hub.id })) return

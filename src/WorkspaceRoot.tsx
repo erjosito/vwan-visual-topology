@@ -28,6 +28,7 @@ const PracticeWorkspaceBar = lazy(() => import('./learning/PracticeWorkspaceBar'
 const SharedTopology = lazy(() => import('./cloud/SharedTopology'))
 const CloseDocumentsDialog = lazy(() => import('./CloseDocumentsDialog').then(module => ({ default: module.CloseDocumentsDialog })))
 const DocumentRecoveryNotice = lazy(() => import('./DocumentActions').then(module => ({ default: module.DocumentRecoveryNotice })))
+const LearningSyncWarning = lazy(() => import('./cloud/ProgressRecovery').then(module => ({ default: module.LearningSyncWarning })))
 const selectionFailure = 'Workspace could not be selected or preserved. Originals have not been intentionally replaced. Export your design before freeing browser storage.'
 
 class WorkspaceBoundary extends Component<{ children: ReactNode; onRecover: () => void }, { failed: boolean }> {
@@ -254,6 +255,7 @@ function Workspace({ visible = true }: { visible?: boolean }) {
   const sync = useMemo(() => api && progressSync ? progressSync(api, progress, applyCloudProgress) : undefined,
     [api, progressSync, progress, applyCloudProgress])
   const cloudProgressStatus = useSyncExternalStore(sync?.subscribe ?? noSubscribe, sync?.getSnapshot ?? noSync)
+  const cloudProgressConflict = useSyncExternalStore(sync?.subscribe ?? noSubscribe, sync?.getConflict ?? noSync)
   useEffect(() => { sync?.start(); return () => sync?.stop() }, [sync])
   useLayoutEffect(() => {
     learningIdentity.current = progress
@@ -284,7 +286,9 @@ function Workspace({ visible = true }: { visible?: boolean }) {
   }
   const discardPractice = async () => {
     const ticket = ++request.current
-    if (await practiceRef.current?.discard(() => ticket === request.current) && !active) setLibraryOpen(true)
+    if (!await practiceRef.current?.discard(() => ticket === request.current)) return false
+    if (!active) setLibraryOpen(true)
+    return true
   }
   const writeProgress = async (reset = false, expected?: typeof learningProgress) => {
     if (reset && progress.getSnapshot() !== expected) return false
@@ -675,7 +679,7 @@ function Workspace({ visible = true }: { visible?: boolean }) {
     configurationPending: practicing ? undefined : design?.configurationPending,
     capture: practicing ? undefined : design?.capture,
     consumeCapture: () => { if (design && documents.active() === design) design.capture = undefined },
-    openPractice, practice: practicing ? practice : undefined,
+    openPractice, hasPractice: !!practice, discardPractice, practice: practicing ? practice : undefined,
     savePractice: (document) => practiceRef.current?.save(document, practiceEpoch),
     getEditorHistory: () => practicing ? practiceHistory.current : design?.history,
     rememberEditorHistory: (value) => {
@@ -707,6 +711,7 @@ function Workspace({ visible = true }: { visible?: boolean }) {
     backupLearningProgress: progress.backup,
     cloudProgress: accountId ? {
       status: cloudProgressStatus,
+      conflict: cloudProgressConflict,
       refresh: (choice) => sync?.refresh(choice),
       hasAnonymousProgress: !!anonymousLedger.ledger?.completions.length && ['saved', 'session', 'ownership'].includes(anonymousLedger.status),
       importAnonymous: async () => {
@@ -736,6 +741,10 @@ function Workspace({ visible = true }: { visible?: boolean }) {
       {practiceReady && active && !practicing && !libraryOpen && (ownership.status === 'blocked' || ownership.status === 'memory')
         && <Suspense fallback={null}><DocumentRecoveryNotice blocked={ownership.status === 'blocked'} /></Suspense>}
       <CanvasMaximizeButton />
+      {visible && accountId && (cloudProgressStatus === 'conflict' || cloudProgressStatus === 'offline') && <Suspense
+        fallback={<p role="status">{t('Loading workspace…')}</p>}>
+        <LearningSyncWarning />
+      </Suspense>}
       {(practice || practiceNotice) && <Suspense fallback={null}><PracticeWorkspaceBar active={practicing}
         notice={practiceNotice} onReturn={leavePractice} onResume={practice ? resumePractice : undefined} onDiscard={discardPractice} /></Suspense>}
       <div id="workspace-design-container">

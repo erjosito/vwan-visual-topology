@@ -9,6 +9,8 @@ import { TrackOverview } from './TrackOverview'
 import './learning-status-details.css'
 import { progressStatusLabel } from '../cloud/progress-status'
 import { beltStages } from './belt-stages'
+import { ProgressRecovery } from '../cloud/ProgressRecovery'
+import { nextBeltLabel } from './belt-progress-label'
 
 export function LearningStatusDetails({ onClose }: { onClose: () => void }) {
   const session = useWorkspaceSession(), language = useLanguage()
@@ -64,10 +66,12 @@ export function LearningStatusDetails({ onClose }: { onClose: () => void }) {
       </div>
       {(!cloud || state?.status !== 'saved') && <p role="status">{label(state ? labels[state.status] : labels.unavailable)}</p>}
       {cloud && <p role="status" data-testid="learning-cloud-status">{progressStatusLabel(cloud.status, language)}</p>}
+      <ProgressRecovery />
       {progress && <>
         <p>{label(course.title)} - {label(progress.belt.name)} · {progress.points} {label(labels.points)}</p>
         {progress.next ? <>
-          <p>{label(labels.next)}: {label(progress.next.name)} · {progress.pointsRemaining} {label(labels.remaining)}</p>
+          <p>{progress.pointsRemaining === 0 ? nextBeltLabel(progress, language)
+            : <>{label(labels.next)}: {label(progress.next.name)} · {progress.pointsRemaining} {label(labels.remaining)}</>}</p>
           <p>{label(labels.checkpoints)}: {progress.checkpointsRemaining.length}</p>
         </> : <p>{label(course.publication === 'preview' ? labels.preview : labels.terminal)}</p>}
       </>}
@@ -87,7 +91,7 @@ export function LearningStatusDetails({ onClose }: { onClose: () => void }) {
           : label(labels.local)}</p><p>{label(labels.writer)}</p><p>{label(labels.policy)}</p>
         <div className="learning-status-actions">
           <button type="button" onClick={() => backup(false)}>{label(labels.backup)}</button>
-          {cloud && <button type="button" disabled={busy || !cloud.status || cloud.status === 'loading' || cloud.status === 'saving'}
+          {cloud && !['conflict', 'offline'].includes(cloud.status ?? '') && <button type="button" disabled={busy || !cloud.status || cloud.status === 'loading' || cloud.status === 'saving'}
             onClick={() => { void cloud.refresh() }}>{label(labels.refreshCloud)}</button>}
           {state?.status === 'session' && <button type="button" disabled={busy} onClick={() => { void operate(false) }}>{label(labels.retry)}</button>}
           {state?.status === 'conflict' && <button type="button" onClick={() => location.reload()}>{label(labels.reload)}</button>}
