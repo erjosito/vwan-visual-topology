@@ -12,7 +12,8 @@ import { orderedTasks } from '../src/learning/runner'
 import { loadLanguage, translate } from '../src/messages'
 import '../src/packet-messages-ja'
 import '../src/network-detail-messages-ja'
-import { advanceLearningTask, completeLearningTasks, createLessonPeering, learningAnchor, learningOptions, learningSidebar, loadLearningNetwork, openLearning } from './learning-helpers'
+import '../src/azure-net/vpn-er-messages-ja'
+import { advanceLearningTask, completeLearningTasks, createLessonPeering, learningAnchor, learningOptions, learningSidebar, loadLearningNetwork, openLearning, seedCurrentTask } from './learning-helpers'
 
 type Language = 'en' | 'ja'
 type CourseTask = CourseBundle['lessons'][number]['tasks'][number]
@@ -259,6 +260,39 @@ test('C04 recognizes the visible Partner route after resuming at 21 completed ta
 })
 
 for (const language of ['en', 'ja'] as const) {
+  test(`${language}: static VPN task explains saving and checks only saved static prefixes`, async ({ page }) => {
+    await loadLanguage(language)
+    await seedCurrentTask(page, 'v2-static-vpn.prefix', language)
+    await page.goto('/')
+    await openLearning(page)
+    const sidebar = learningSidebar(page)
+    const saveName = translate(language, 'Save connection routing')
+    await expect(sidebar.getByTestId('learning-task-instruction')).toContainText(saveName)
+    await expect(sidebar.getByTestId('learning-task-instruction'))
+      .toContainText(translate(language, 'Static VPN prefixes (BGP disabled)'))
+    await sidebar.getByRole('button', { name: sidebarLabels.show[language], exact: true }).click()
+    const editor = page.getByTestId('aznet-hybrid-connection-editor')
+    const save = editor.getByRole('button', { name: saveName, exact: true })
+    const restrict = editor.getByRole('checkbox', {
+      name: translate(language, 'Select site prefixes advertised on this transport'), exact: true,
+    })
+    await restrict.check()
+    await editor.locator('textarea[name="advertised"]').fill('172.22.0.0/24')
+    await save.click()
+    await expect.poll(async () => (await topology(page)).vpnConnections.find((vpn) => vpn.id === 'warehouse-vpn')!.advertisedPrefixes)
+      .toEqual(['172.22.0.0/24'])
+    await page.waitForTimeout(1200)
+    await expect(sidebar.getByTestId('learning-debrief')).toHaveCount(0)
+    await editor.locator('textarea[name="prefixes"]').fill('172.22.0.0/24')
+    await page.waitForTimeout(1200)
+    expect((await topology(page)).vpnConnections.find((vpn) => vpn.id === 'warehouse-vpn')!.staticPrefixes).toEqual(['172.22.99.0/24'])
+    await expect(sidebar.getByTestId('learning-debrief')).toHaveCount(0)
+    await save.click()
+    await expect(sidebar.getByTestId('learning-debrief')).toBeVisible()
+    expect((await topology(page)).vpnConnections.find((vpn) => vpn.id === 'warehouse-vpn'))
+      .toMatchObject({ staticPrefixes: ['172.22.0.0/24'], enabled: false, bgpEnabled: false })
+  })
+
   test(`${language}: C04 recognizes connection-inspector evidence opened directly from the canvas`, async ({ page }) => {
     test.setTimeout(90_000)
     await loadLanguage(language)

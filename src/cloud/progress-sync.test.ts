@@ -132,14 +132,50 @@ describe('account-only cloud progress synchronization', () => {
     const sync = start({ getProgress: async () => ({ value: remote, etag: '"1"' }), saveProgress }, local,
       async value => local.replace(value, true))
     await vi.waitFor(() => expect(sync.getSnapshot()).toBe('conflict'))
+    expect(sync.getConflict()).toMatchObject({ reason: 'initial', local: local.getSnapshot().ledger, cloud: remote, cloudEtag: '"1"' })
     expect(saveProgress).not.toHaveBeenCalled()
     expect(local.getSnapshot().ledger?.completions[0].taskId).toBe(completion(0).taskId)
     await sync.refresh('cloud')
     expect(local.getSnapshot().ledger).toEqual(remote)
+    expect(sync.getConflict()).toBeUndefined()
     expect(saveProgress).not.toHaveBeenCalled()
     saveProgress.mockRejectedValueOnce(new CloudHttpError(412, 'changed'))
     local.record(completion(0), true)
     await vi.waitFor(() => expect(sync.getSnapshot()).toBe('conflict'))
+    expect(sync.getConflict()?.reason).toBe('remote-changed')
+  })
+  it.each(['cloud', 'local'] as const)('refreshes the comparison instead of applying a stale %s choice', async choice => {
+    const local = store()
+    local.record(completion(0), true)
+    const original = local.getSnapshot().ledger!
+    let remote = { value: { ...empty(), completions: [completion(1)] }, etag: '"1"' }
+    const saveProgress = vi.fn(async () => '"3"')
+    const sync = start({ getProgress: async () => remote, saveProgress }, local, async value => local.replace(value, true))
+    await vi.waitFor(() => expect(sync.getSnapshot()).toBe('conflict'))
+    remote = { value: { ...empty(), completions: [completion(1), completion(2)] }, etag: '"2"' }
+    await sync.refresh(choice)
+    expect(sync.getSnapshot()).toBe('conflict')
+    expect(sync.getConflict()).toMatchObject({ local: original, cloud: remote.value, cloudEtag: '"2"' })
+    expect(local.getSnapshot().ledger).toEqual(original)
+    expect(saveProgress).not.toHaveBeenCalled()
+    if (choice === 'cloud') {
+      await sync.refresh(choice)
+      expect(sync.getSnapshot()).toBe('synced')
+      expect(local.getSnapshot().ledger).toEqual(remote.value)
+    }
+  })
+  it('keeps unsynced learning visible in the device comparison without uploading it during a conflict', async () => {
+    const local = store()
+    local.record(completion(0), true)
+    const remote = { ...empty(), completions: [completion(1)] }
+    const saveProgress = vi.fn(async () => '"2"')
+    const sync = start({ getProgress: async () => ({ value: remote, etag: '"1"' }), saveProgress },
+      local, async value => local.replace(value, true))
+    await vi.waitFor(() => expect(sync.getSnapshot()).toBe('conflict'))
+    local.record(completion(2), true)
+    expect(sync.getConflict()?.local.completions).toEqual([completion(0), completion(2)])
+    expect(sync.getConflict()?.cloud).toEqual(remote)
+    expect(saveProgress).not.toHaveBeenCalled()
   })
   it('ignores a stale initialization response after stop/restart or account disposal', async () => {
     const local = store()

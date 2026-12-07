@@ -5,7 +5,7 @@ import { practiceWorkspaceKey } from '../src/learning/practice-workspace'
 import { exampleCourse } from '../src/learning/course-examples'
 import { curriculumV2Bundle } from '../src/learning/curriculum-v2'
 import { orderedTasks } from '../src/learning/runner'
-import { openLearning, learningAdvancedOptions, completeLearningTasks, learningSidebar } from './learning-helpers'
+import { openLearning, learningAdvancedOptions, completeLearningTasks, learningSidebar, completionFixture } from './learning-helpers'
 import { sampleHubSpokeFirewallUdr, sampleHybridVwanAndHubSpoke } from '../src/azure-net/model'
 import { readFileSync } from 'node:fs'
 import { workspaceStorageKeys, workspaceSessionKey } from '../src/workspace-session'
@@ -1358,6 +1358,62 @@ test('anonymous history requires import consent; reload, switching and sign-out 
   await expect(page.getByTestId('learning-status')).toContainText(`${task.points} points`)
   expect(errors).toEqual([])
 })
+
+for (const language of ['en', 'ja'] as const) {
+  test(`${language}: conflict recovery compares device and cloud belts before replacing either history`, async ({ page }) => {
+    const service = await setup(page)
+    const text = (en: string, ja: string) => language === 'ja' ? ja : en
+    const cloud = { version: 1, policyVersion: 1, enrollment: curriculumV2Bundle.course.id,
+      completions: completionFixture(curriculumV2Bundle, 28) }
+    const local = { ...cloud, completions: [{ ...cloud.completions[0], sessionId: 'this-device' }] }
+    const cloudKey = `users/${testOwner('alice')}/progress.json`
+    service.data.set(cloudKey, { raw: JSON.stringify(cloud), etag: '"cloud"' })
+    await page.setViewportSize({ width: language === 'ja' ? 390 : 1440, height: 1000 })
+    await page.addInitScript(({ language, key, local }) => {
+      localStorage.setItem('vwan-visual-topology:language:v1', language)
+      localStorage.setItem('aznet-ui-preview:v1', 'true')
+      localStorage.setItem(key, JSON.stringify(local))
+    }, { language, key: `${guidedProgressKey}:account:alice`, local })
+    const uploads: string[] = []
+    page.on('request', request => {
+      if (request.url().endsWith('/api/cloud/progress') && request.method() === 'PUT') uploads.push(request.postData()!)
+    })
+    await page.goto('/?mode=full')
+    await page.getByTestId('cloud-account-open').click()
+    const account = page.getByRole('dialog', { name: text('Cloud account', 'クラウド アカウント'), exact: true })
+    await account.getByRole('button', { name: text('Sign in with Microsoft', 'Microsoft でサインイン'), exact: true }).click()
+    await expect(page.getByTestId('cloud-progress-status')).toContainText(text('Conflict', '競合'))
+    await account.getByRole('button', { name: text('Close', '閉じる'), exact: true }).click()
+    const warning = page.getByTestId('learning-sync-warning')
+    await expect(warning).toBeVisible()
+    await warning.getByRole('button', { name: text('Review learning sync', '学習の同期を確認'), exact: true }).click()
+    const recovery = page.getByTestId('progress-recovery')
+    await expect(recovery.getByTestId('progress-local-summary')).toContainText(text('White belt', '白帯'))
+    await expect(recovery.getByTestId('progress-local-summary')).toContainText(text('1 recorded task', '1 記録済みタスク'))
+    await expect(recovery.getByTestId('progress-cloud-summary')).toContainText(text('Orange belt', '橙帯'))
+    await expect(recovery.getByTestId('progress-cloud-summary')).toContainText(text('28 recorded tasks', '28 記録済みタスク'))
+    await expect(recovery.getByTestId('progress-conflict-reason')).toContainText(text('At sign-in', 'サインイン時'))
+    expect(await recovery.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
+    const accessibility = await new AxeBuilder({ page }).include('[data-testid="progress-recovery"]').analyze()
+    expect(accessibility.violations.filter(issue => ['serious', 'critical'].includes(issue.impact ?? ''))).toEqual([])
+    const download = page.waitForEvent('download')
+    await recovery.getByRole('button', { name: text('Download device learning backup', '端末の学習バックアップを保存'), exact: true }).click()
+    expect(JSON.parse(readFileSync((await (await download).path())!, 'utf8'))).toEqual(local)
+    page.removeAllListeners('dialog')
+    page.once('dialog', dialog => { void dialog.dismiss() })
+    const useCloud = recovery.getByRole('button', { name: text('Use cloud history', 'クラウドの履歴を使用'), exact: true })
+    await useCloud.click()
+    expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), `${guidedProgressKey}:account:alice`)).toEqual(local)
+    await expect(warning).toBeVisible()
+    page.once('dialog', dialog => { void dialog.accept() })
+    await useCloud.click()
+    await expect(warning).toHaveCount(0)
+    await expect(page.getByTestId('learning-cloud-status')).toContainText(text('Synced', '同期済み'))
+    expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), `${guidedProgressKey}:account:alice`)).toEqual(cloud)
+    expect(JSON.parse(service.data.get(cloudKey)!.raw)).toEqual(cloud)
+    expect(uploads).toEqual([])
+  })
+}
 
 test('reopening a stale account cache automatically restores a newer cloud belt without uploading', async ({ page }) => {
   const service = await setup(page)

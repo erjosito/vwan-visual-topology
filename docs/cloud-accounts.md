@@ -614,8 +614,20 @@ this comparison.
 If histories actually diverge, synchronization stops rather than
 overwriting one silently. Local-only completions, changed completion records
 and conflicting explicit curriculum enrollments are not merged automatically.
-Back up the account history through the learning
-status panel, then choose **Use cloud history** or **Use this account cache**.
+A persistent workspace warning exposes conflict and offline status without
+opening learning details. **Review learning sync** opens recovery with the
+specific conflict reason and a comparison of device and cloud belt, points
+and distinct recorded tasks for the current curriculum. Higher achievement
+does not prove that the other history has no unique records.
+Download either history's learning backup before choosing **Use cloud history**
+or **Use this account cache**. Both replacements require confirmation;
+cloud history is offered first, not silently given precedence over unsynced
+account work. If either history changes before a choice is applied, recovery
+refreshes the comparison and asks for another choice instead of overwriting
+unseen changes. An unavailable cloud snapshot must be refreshed before
+replacement is offered.
+**Refresh cloud progress** rechecks the histories; it does not choose which
+divergent history to keep or resolve a conflict by itself.
 Writes made during another save are queued. Connection failures keep local
 history; retry through **Refresh cloud progress**, reconnecting, or the periodic
 60-second check. A signed-in badge does not mean all changes have synchronized.

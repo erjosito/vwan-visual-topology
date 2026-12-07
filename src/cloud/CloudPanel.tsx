@@ -8,6 +8,7 @@ import './cloud-panel.css'
 import { CloudSharing } from './CloudSharing'
 import { DocumentSaveStatus } from './DocumentSaveStatus'
 import { progressStatusLabel } from './progress-status'
+import { ProgressRecovery } from './ProgressRecovery'
 import { CloudLibraryButton, CloudLibraryIcon } from './CloudLibraryButton'
 import { CloudMetadataEditor } from './CloudMetadataEditor'
 const CloudLibraryBackup = lazy(() => import('./CloudLibraryBackup'))
@@ -228,23 +229,10 @@ export function CloudPanel({ onClose, returnFocus }: { onClose: () => void; retu
         <p>{text('Your account uses its own local cache and automatically synchronizes curriculum history while signed in. Awards remain self-reported, not verified certification. Sign-out does not erase this device cache.',
           'アカウント別のローカル キャッシュを使用し、サインイン中は学習履歴を自動で同期します。達成記録は自己申告であり認定ではありません。サインアウトしても端末のキャッシュは削除されません。')}</p>
         <p role="status" data-testid="cloud-progress-status">{progressStatusLabel(status, language)}</p>
-        <button type="button" disabled={busy || status === 'loading' || status === 'saving'} onClick={() => { void run(async () => { await progress?.refresh() }) }}>
+        <ProgressRecovery />
+        {!['conflict', 'offline'].includes(status ?? '') && <button type="button" disabled={busy || status === 'loading' || status === 'saving'} onClick={() => { void run(async () => { await progress?.refresh() }) }}>
           {text('Refresh cloud progress', 'クラウドの進捗を再取得')}
-        </button>
-        {status === 'conflict' && <>
-          <p>{text('The cloud and this device differ. Download a learning backup before choosing which history to keep.',
-            'クラウドと端末の履歴が異なります。残す履歴を選ぶ前に、学習のバックアップを保存してください。')}</p>
-          <button type="button" disabled={busy} onClick={() => {
-            if (window.confirm(text('Replace this account cache with cloud history? Export a learning backup first.', 'このアカウントのキャッシュをクラウドの履歴に置き換えますか。先にバックアップしてください。'))) {
-              void run(async () => { await progress?.refresh('cloud') })
-            }
-          }}>{text('Use cloud history', 'クラウドの履歴を使用')}</button>
-          <button type="button" disabled={busy} onClick={() => {
-            if (window.confirm(text('Replace cloud history with this account cache? This affects your other devices.', 'クラウドの履歴をこのアカウントのキャッシュで置き換えますか。他の端末にも影響します。'))) {
-              void run(async () => { await progress?.refresh('local') })
-            }
-          }}>{text('Use this account cache', 'このアカウントのキャッシュを使用')}</button>
-        </>}
+        </button>}
         {progress?.hasAnonymousProgress && <div>
           <p>{text('Anonymous learning history is still separate. Import it only if it belongs to you.',
             '匿名の学習履歴は別に保持されています。自分の履歴である場合だけ取り込んでください。')}</p>

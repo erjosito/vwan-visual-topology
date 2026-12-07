@@ -18,6 +18,16 @@ function outcome(bundle: CourseBundle, lessonIndex: number) {
 }
 
 describe('declarative guided course content', () => {
+  it('requires explicit connection saving only for connection-editing tasks, not quizzes or immediate edits', () => {
+    for (const lesson of curriculumV2Bundle.lessons) for (const task of lesson.tasks) {
+      const check = curriculumV2Bundle.checks.find((check) => check.id === task.checkId)!
+      const editsConnection = check.kind === 'topology.configured' && task.guidanceIds.some((id) =>
+        curriculumV2Bundle.guidance.find((cue) => cue.id === id)!.action === 'connection.configure')
+      expect(task.instruction.en.includes('Save connection routing'), task.id).toBe(editsConnection)
+      expect(task.instruction.ja.includes('接続のルーティングを保存'), task.id).toBe(editsConnection)
+    }
+  })
+
   it.each([exampleCourse, scenarioBundle, curriculumV2Bundle])('uses explicit Azure resource types in $course.id learner prose', (bundle) => {
     const prose = [
       ...bundle.guidance.map((cue) => cue.instruction),

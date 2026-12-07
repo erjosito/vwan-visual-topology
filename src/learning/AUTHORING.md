@@ -10,6 +10,11 @@ or a **UDR**, not an invented subnet "policy" resource. If a route table's displ
 name contains "policy", identify it as a name (for example, the route table named
 "app inspection policy"). Keep real Virtual WAN routing-policy terminology distinct.
 
+For edits that require an explicit Save/Apply action, name that action in the
+task instructions and explain that unsaved fields do not satisfy the task.
+Distinguish local configuration saving from cloud saving. Do not prescribe a
+Save button for immediate or save-on-blur controls.
+
 For curriculum readiness criteria and learner-experience guidelines, including
 requested changes that may not yet be implemented, see
 [Curriculum readiness](../../docs/curriculum-readiness.md).

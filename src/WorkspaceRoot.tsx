@@ -254,6 +254,7 @@ function Workspace({ visible = true }: { visible?: boolean }) {
   const sync = useMemo(() => api && progressSync ? progressSync(api, progress, applyCloudProgress) : undefined,
     [api, progressSync, progress, applyCloudProgress])
   const cloudProgressStatus = useSyncExternalStore(sync?.subscribe ?? noSubscribe, sync?.getSnapshot ?? noSync)
+  const cloudProgressConflict = useSyncExternalStore(sync?.subscribe ?? noSubscribe, sync?.getConflict ?? noSync)
   useEffect(() => { sync?.start(); return () => sync?.stop() }, [sync])
   useLayoutEffect(() => {
     learningIdentity.current = progress
@@ -709,6 +710,7 @@ function Workspace({ visible = true }: { visible?: boolean }) {
     backupLearningProgress: progress.backup,
     cloudProgress: accountId ? {
       status: cloudProgressStatus,
+      conflict: cloudProgressConflict,
       refresh: (choice) => sync?.refresh(choice),
       hasAnonymousProgress: !!anonymousLedger.ledger?.completions.length && ['saved', 'session', 'ownership'].includes(anonymousLedger.status),
       importAnonymous: async () => {
@@ -738,6 +740,13 @@ function Workspace({ visible = true }: { visible?: boolean }) {
       {practiceReady && active && !practicing && !libraryOpen && (ownership.status === 'blocked' || ownership.status === 'memory')
         && <Suspense fallback={null}><DocumentRecoveryNotice blocked={ownership.status === 'blocked'} /></Suspense>}
       <CanvasMaximizeButton />
+      {visible && accountId && (cloudProgressStatus === 'conflict' || cloudProgressStatus === 'offline') && <section role="alert"
+        className="workspace-sync-warning" data-testid="learning-sync-warning">
+        <p>{language === 'ja'
+          ? '学習の進捗はクラウドに同期されていません。クラウドへの自動保存は停止しています。端末の履歴を確認し、バックアップして同期を再開してください。'
+          : 'Learning progress is not syncing to the cloud. Cloud autosave is paused. Review the device history, back it up and resolve sync before continuing.'}</p>
+        <button type="button" onClick={() => setLearningDetailsOpen(true)}>{language === 'ja' ? '学習の同期を確認' : 'Review learning sync'}</button>
+      </section>}
       {(practice || practiceNotice) && <Suspense fallback={null}><PracticeWorkspaceBar active={practicing}
         notice={practiceNotice} onReturn={leavePractice} onResume={practice ? resumePractice : undefined} onDiscard={discardPractice} /></Suspense>}
       <div id="workspace-design-container">
