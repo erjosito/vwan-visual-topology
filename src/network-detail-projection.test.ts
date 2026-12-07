@@ -6,6 +6,26 @@ import type { ApplicationReference, ApplicationService } from './application'
 import { haLessonTopology } from './learning/ha-scenario'
 
 describe('network detail identity projection', () => {
+  it('uses explicit backing identity for multiple NICs in one subnet, without merging lookalike devices', () => {
+    const topology = haLessonTopology()
+    const hub = topology.vnets.find(vnet => vnet.id === 'hub')!
+    const primary = hub.appliances.find(device => device.id === 'primary')!
+    const nic = topology.inventory!.nics.find(nic => nic.id === 'primary-nic')!
+    topology.inventory!.nics.push({
+      ...structuredClone(nic), id: 'primary-extra-nic', name: 'Additional NIC',
+      ipConfigurations: [{ ...nic.ipConfigurations[0], id: 'extra-ip', privateIp: '10.80.1.6' }],
+    })
+    topology.inventory!.workloads.find(workload => workload.id === 'primary-vm')!.nicIds.push('primary-extra-nic')
+    hub.appliances.find(device => device.id === 'standby')!.name = primary.name
+    const entities = networkDetailProjection(topology, { kind: 'vnet', id: 'hub' })
+    expect(entities.find(entity => entity.kind === 'appliance' && entity.id === 'primary')).toMatchObject({
+      nicIds: ['primary-nic', 'primary-extra-nic'], subnetIds: [primary.subnetId],
+    })
+    expect(entities.filter(entity => entity.kind === 'nic' && entity.backingDeviceId === 'primary').map(entity => entity.id))
+      .toEqual(['primary-nic', 'primary-extra-nic'])
+    expect(entities.find(entity => entity.kind === 'nic' && entity.id === 'standby-nic')!.backingDeviceId).toBe('standby')
+  })
+
   it('separates the HA frontend placement from original backend identities without changing the model', () => {
     const topology = haLessonTopology(), before = structuredClone(topology)
     const lb = networkDetailProjection(topology, { kind: 'vnet', id: 'hub' }).find((entity) => entity.id === 'transit-lb')!

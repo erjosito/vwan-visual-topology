@@ -18,7 +18,7 @@ import vnetAppliance from './assets/azure/vnet-appliance.svg'
 function resourceIcon(entity: DetailEntity) {
   const kind = 'kind' in entity.original ? entity.original.kind : undefined
   switch (entity.kind) {
-    case 'nic': return entity.workloadIds.length ? virtualMachine : networkInterface
+    case 'nic': return networkInterface
     case 'appliance': return kind === 'azure-firewall' ? firewall : kind === 'vnra' ? vnetAppliance : virtualMachine
     case 'gateway': return gateway
     case 'route-server': return routeServer
@@ -57,7 +57,16 @@ export function NetworkDetailAttachments({ entities, workloads, selectedId, sele
     setPage(Math.floor(index / 12))
     setPendingFocus(focusRequest.key)
   }, [focusRequest])
-  const matches = entities.filter((entity) => [entity.id, entity.name, ...entity.addresses,
+  const backingDevices = new Map(entities.filter(entity => entity.kind === 'appliance').map(entity => [entity.id, entity]))
+  const nestedDevice = (nic: DetailEntity) => {
+    const device = backingDevices.get(nic.backingDeviceId ?? '')
+    return subnetId && device?.nicIds?.length === 1 && device.subnetIds.length === 1 ? device : undefined
+  }
+  const roots = entities.filter(entity => !(subnetId && entity.kind === 'appliance'
+    && entities.some(nic => nic.kind === 'nic' && nic.backingDeviceId === entity.id)))
+  const matches = roots.filter((entity) => [entity.id, entity.name, ...entity.addresses,
+    backingDevices.get(entity.backingDeviceId ?? '')?.name ?? '', entity.backingDeviceId ?? '',
+    ...(backingDevices.get(entity.backingDeviceId ?? '')?.addresses ?? []),
     ...workloads.filter((workload) => entity.workloadIds.includes(workload.id)).flatMap((workload) => [workload.id, workload.name])]
     .join(' ').toLocaleLowerCase().includes(query.toLocaleLowerCase()))
   const currentPage = Math.min(page, Math.max(0, Math.ceil(matches.length / 12) - 1))
@@ -79,7 +88,7 @@ export function NetworkDetailAttachments({ entities, workloads, selectedId, sele
     const measure = () => {
       const bounds = element.getBoundingClientRect()
       const start = subnet.querySelector('.detail-subnet-target')!.getBoundingClientRect().bottom - bounds.top
-      setEdges([...element.querySelectorAll<HTMLElement>('[data-entity-id]')].map((node) => {
+      setEdges([...element.querySelectorAll<HTMLElement>(':scope > .detail-device-grid > [data-entity-id]')].map((node) => {
         const target = node.querySelector('.detail-resource-icon')!.getBoundingClientRect()
         const end = target.top - bounds.top, x = target.left - bounds.left + target.width / 2
         return { key: `${node.dataset.entityKind}:${node.dataset.entityId}`, path: `M 40 ${start} V ${end - 16} H ${x} V ${end}` }
@@ -88,7 +97,7 @@ export function NetworkDetailAttachments({ entities, workloads, selectedId, sele
     const observer = new ResizeObserver(measure)
     observer.observe(element)
     observer.observe(subnet)
-    for (const node of element.querySelectorAll<HTMLElement>('[data-entity-id]')) observer.observe(node)
+    for (const node of element.querySelectorAll<HTMLElement>(':scope > .detail-device-grid > [data-entity-id]')) observer.observe(node)
     measure()
     return () => observer.disconnect()
   }, [subnetId, visibleKeys])
@@ -107,10 +116,12 @@ export function NetworkDetailAttachments({ entities, workloads, selectedId, sele
         {edges.map((edge) => <path key={edge.key} d={edge.path} data-attachment-edge={edge.key} />)}
       </svg>
     </>}
-    {entities.length > 12 && <label>{t('Search attached entities')}<input type="search" value={query} onChange={(event) => { setQuery(event.target.value); setPage(0) }} /></label>}
+    {roots.length > 12 && <label>{t('Search attached entities')}<input type="search" value={query} onChange={(event) => { setQuery(event.target.value); setPage(0) }} /></label>}
     <div className="detail-device-grid">
       {visible.map((entity) => {
-        const reference = !!subnetId && entity.subnetIds.length > 1
+        const reference = !!subnetId && (entity.subnetIds.length > 1 || (entity.nicIds?.length ?? 0) > 1)
+        const child = nestedDevice(entity)
+        const backing = backingDevices.get(entity.backingDeviceId ?? '')
         return <div key={`${entity.kind}:${entity.id}`}
         className="detail-device" data-entity-id={entity.id} data-entity-kind={entity.kind}
         data-original-entity={!reference ? `${entity.kind}:${entity.id}` : undefined}
@@ -171,15 +182,24 @@ export function NetworkDetailAttachments({ entities, workloads, selectedId, sele
             </button>)}
           </div>}
         </>}
-        {workloads.filter((workload) => entity.workloadIds.includes(workload.id)).map((workload) => <button key={workload.id}
+        {backing && !child && <button type="button" className="detail-original-link"
+          data-backing-reference={backing.id} onClick={() => onRevealOriginal?.(backing)}
+          aria-label={`${t('Backing device → original')}: ${backing.name}`}>
+          {t('Backing device → original')}: {backing.name}
+        </button>}
+        {!child && workloads.filter((workload) => entity.workloadIds.includes(workload.id)).map((workload) => <button key={workload.id}
           type="button" className="detail-workload-reference" title={`${t('Workload')}: ${workload.name} · ${workload.id}`}
           aria-label={`${t('Workload')}: ${workload.name} · ${workload.id}`}
           aria-pressed={selectedId === workload.id} onClick={() => onSelect(workload.id)}>
           {workload.name}
         </button>)}
+        {child && <div className="detail-backed-device" data-backing-relationship={`${entity.id}:${child.id}`}>
+          <NetworkDetailAttachments entities={[child]} workloads={workloads} selectedId={selectedId} selectedTargetId={selectedTargetId}
+            onSelect={onSelect} onActions={onActions} onRevealOriginal={onRevealOriginal} onRevealSubnet={onRevealSubnet} subnetNames={subnetNames} />
+        </div>}
       </div>})}
     </div>
-    {entities.length > 12 && <div className="row detail-pagination">
+    {roots.length > 12 && <div className="row detail-pagination">
       <button type="button" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>{t('Previous attachments')}</button>
       <span role="status">{t('Showing {0} of {1} attachments', Math.min(12, Math.max(0, matches.length - currentPage * 12)), matches.length)}</span>
       <button type="button" disabled={(currentPage + 1) * 12 >= matches.length} onClick={() => setPage(currentPage + 1)}>{t('Next attachments')}</button>

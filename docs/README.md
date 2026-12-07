@@ -540,6 +540,12 @@ Internal/public frontend type, known IPs and frontend subnet placement are separ
 from backend workload/NIC membership. Subnet relationship buttons locate that one
 resource; they are not extra LBs or forwarding links. Missing addresses stay unknown.
 
+NICs use network-interface icons. A declared single-NIC NVA is connected beneath
+its NIC rather than shown as a second sibling VM. Devices backed by multiple NICs
+have one shared original, including when those NICs occupy the same subnet;
+NIC references reveal that original without copying it. NIC NSG and NVA actions
+remain separate. These are inventory relationships, not forwarding paths.
+
 1. Open the owning **VNet detail > Standard Load Balancers**, choose **Select
    original LB**, then expand **Ordinary LB rules** and name the rule. Enable **Internal HA ports
    with Floating IP** and **Declare tuple-preserving NVA forwarding (unverified)**,

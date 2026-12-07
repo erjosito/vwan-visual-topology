@@ -45,6 +45,8 @@ export default function SubnetRouteTable({ table, topology, onInspectRoutes, lpm
         const isFwdMatch = Boolean(forward?.hops.some(hop => hop.subnetId === table.subnetId && hop.matchedRoute && ids.has(hop.matchedRoute.id)))
         const isRetMatch = Boolean(reverse?.hops.some(hop => hop.subnetId === table.subnetId && hop.matchedRoute && ids.has(hop.matchedRoute.id)))
         const evidence = evidenceByPrefix.get(route.prefix) ?? []
+        const hasSelectionEvidence = new Set(evidence.map(candidate => candidate.id)).size > 1
+          || evidence.some(candidate => candidate.suppressedReason)
         const routeGateways = gateways.filter(({ gateway }) => evidence.some(candidate => candidate.nextHopResourceId === gateway.id))
         return <tr key={route.id} data-learning-anchor={prefixAnchor?.(route.prefix)}
           className={`aznet-route-row ${route.active ? '' : 'suppressed'} ${isLpmWinner || isFwdMatch || isRetMatch ? 'lpm-winner' : ''}`}
@@ -63,7 +65,7 @@ export default function SubnetRouteTable({ table, topology, onInspectRoutes, lpm
           <td><strong>{route.nextHopType}</strong>
             {route.nextHopIp && <code className="subnet-route-ip">{route.nextHopIp}</code>}
           </td>
-          <td><details className="subnet-route-disclosure">
+          <td>{hasSelectionEvidence && <details className="subnet-route-disclosure">
             <summary aria-label={`${t('Why?')} · ${t('Model evidence')} · ${route.prefix} · ${route.id}`}>{t('Why?')}</summary>
             <div className="subnet-route-evidence">
               <p>{t('Model candidates and selection reasons, not an Azure NIC capture. AS paths and losing BGP candidates are model evidence; NIC visibility of alternatives is not qualified.')}</p>
@@ -81,7 +83,7 @@ export default function SubnetRouteTable({ table, topology, onInspectRoutes, lpm
                 {t(gateway.kind === 'Vpn' && gateway.bgpEnabled === false ? 'View {0} routes' : 'View {0} BGP table', gateway.name)}
               </button>)}
             </div>
-          </details></td>
+          </details>}</td>
         </tr>
       })}</tbody>
     </table>

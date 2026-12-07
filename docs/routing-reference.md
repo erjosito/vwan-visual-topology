@@ -96,6 +96,9 @@ NIC table. Its compact primary columns show state, source, prefix and next hop.
 **Why?** opens per-prefix **Model evidence**: AS paths, transport/gateway
 provenance, selection reasons and navigation to the relevant gateway BGP tables.
 These details start collapsed rather than adding a permanent explanatory panel.
+Ordinary single-candidate active routes have no **Why?** control. It appears only
+when distinct same-prefix candidates provide selection evidence or an explicit
+invalidation/suppression reason needs explanation.
 
 An unselected gateway/control-plane alternative is evidence, not automatically
 an additional `Invalid` NIC route. For example, the ER and VPN candidates for an

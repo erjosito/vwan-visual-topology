@@ -9,6 +9,21 @@ import { nvaBgpTopology } from '../tests/fixtures/nva-bgp'
 import { dualExpressRouteTopology } from '../tests/fixtures/dual-expressroute'
 import SubnetRouteTable from './azure-net/SubnetRouteTable'
 
+it('omits route disclosures for ordinary single-candidate routes but retains a standalone invalidation reason', () => {
+  const topology = dualExpressRouteTopology()
+  const original = simulateAzNet(topology).subnetTables.workload
+  const gateway = original.routes.find(route => route.source === 'VirtualNetworkGateway' && route.active)!
+  for (const source of ['System', 'User', 'VirtualNetworkGateway'] as const) {
+    const route = { ...gateway, source }
+    const table = { ...original, routes: [route], suppressedBgpRoutes: [], suppressedPeeringRoutes: [] }
+    const render = () => renderToStaticMarkup(createElement(SubnetRouteTable, { table, topology, onInspectRoutes() {} }))
+    expect(render()).not.toContain('<details')
+    table.routes = [{ ...route, active: false, suppressedReason: 'Overridden by protected covering system route' }]
+    expect(render()).toContain('<details')
+    expect(render()).toContain('Overridden by protected covering system route')
+  }
+})
+
 it('keeps transport alternatives in collapsed subnet evidence, groups identical next hops, and preserves UDR-invalid effective routes', () => {
   const topology = dualExpressRouteTopology()
   topology.sites[0].prefixes.push('172.31.101.0/24')

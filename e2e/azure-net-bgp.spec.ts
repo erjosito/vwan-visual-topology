@@ -674,7 +674,10 @@ for (const mode of ['hub-spoke', 'full']) {
     const topology = bgpTopology()
     topology.udrTables.push({
       id: 'override', name: 'Override BGP', disableBgpRoutePropagation: false,
-      routes: [{ id: 'discard', name: 'Discard site traffic', prefix: '172.16.0.0/24', nextHopType: 'None', enabled: true }],
+      routes: [
+        { id: 'discard', name: 'Discard site traffic', prefix: '172.16.0.0/24', nextHopType: 'None', enabled: true },
+        { id: 'ordinary', name: 'Uncontested UDR', prefix: '8.8.8.0/24', nextHopType: 'None', enabled: true },
+      ],
     })
     topology.vnets[0].subnets[0].routeTableId = 'override'
     await load(page, mode, topology)
@@ -683,6 +686,8 @@ for (const mode of ['hub-spoke', 'full']) {
     await page.getByRole('menuitem', { name: 'Inspect Subnet Effective Routes', exact: true }).click()
     const table = page.getByTestId('aznet-effective-route-table')
     await expect(table.locator(':scope > thead th')).toHaveText(['State', 'Source', 'Prefix', 'Next Hop', 'Model evidence'])
+    await expect(table.locator(':scope > tbody > tr[data-testid$="-System"] details')).toHaveCount(0)
+    await expect(table.getByTestId('aznet-route-row-8.8.8.0/24-User').locator('details')).toHaveCount(0)
     const bgp = table.getByTestId('aznet-route-row-172.16.0.0/24-VirtualNetworkGateway').first()
     await expect(bgp.locator(':scope > td').first()).toHaveText('Invalid')
     const details = bgp.locator('details')
