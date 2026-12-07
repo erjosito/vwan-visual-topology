@@ -13,7 +13,7 @@ import { focusGuidanceTarget } from './guidance-anchors'
 import { inspectionScope, resolveGuidance, resolvePeeringGuidance, selectPrimaryGuidance } from './task-guidance'
 import { sidebarLabels as labels } from './sidebar-content'
 import { learningLabels, practiceLabels } from './practice-content'
-import { practiceConflict, practiceReadFailure, practiceSaveFailure } from './practice-workspace'
+import { practiceConflict, practiceObsoleteFailure, practiceReadFailure, practiceSaveFailure } from './practice-workspace'
 import { practiceOwnershipFailure } from './practice-ownership'
 import { orderedTasks, taskCompleted } from './runner'
 import { requirementDescription, runnerLabels as runnerText } from './runner-content'
@@ -82,9 +82,9 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
   const showFeedback = !reviewing && state.feedback && (['passed', 'incorrect', 'unassessed', 'progress'].includes(state.feedback)
     || (workspace.topology !== initialTopology || inspectionBlocked) && ['requirements', 'peering'].includes(state.feedback))
   useEffect(() => {
-    runner.setAutomatic(foreground && !reviewing && !state.awaitingNext && !running && !confirm && !replayConfirm && !optionsOpen)
+    runner.setAutomatic(foreground && !reviewing && !state.awaitingNext && !running && !confirm && !replayConfirm && !optionsOpen && !session?.obsoletePractice)
     return () => runner.setAutomatic(false)
-  }, [runner, foreground, reviewing, state.awaitingNext, running, confirm, replayConfirm, optionsOpen])
+  }, [runner, foreground, reviewing, state.awaitingNext, running, confirm, replayConfirm, optionsOpen, session?.obsoletePractice])
   useEffect(() => {
     const visibilityChanged = () => {
       if (document.visibilityState !== 'visible') runner.setAutomatic(false)
@@ -117,10 +117,11 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
       const admitted = await runBrowserSimulation({ contractVersion, engineVersion, operation: 'validate', document: prepared }, controller.signal)
       if (controller.signal.aborted) return
       if (admitted.status !== 'complete' || !admitted.document) throw new Error('Invalid scenario')
-      await session.openPractice({ courseId: bundle.course.id, scenarioId: lesson.scenarioId, document: admitted.document }, controller.signal)
+      await session.openPractice({ courseId: bundle.course.id, scenarioId: lesson.scenarioId, document: admitted.document }, controller.signal, confirm)
       if (!controller.signal.aborted) setConfirm(false)
     } catch (error) {
-      if (!controller.signal.aborted) setError(text(error instanceof Error && error.message === practiceReadFailure ? practiceLabels.practiceReadFailure
+      if (!controller.signal.aborted) setError(text(error instanceof Error && error.message === practiceObsoleteFailure ? practiceLabels.obsoleteHa
+        : error instanceof Error && error.message === practiceReadFailure ? practiceLabels.practiceReadFailure
         : error instanceof Error && error.message === practiceConflict ? practiceLabels.practiceConflict
         : error instanceof Error && error.message === practiceOwnershipFailure ? practiceLabels.practiceOwnership
         : error instanceof Error && error.message === practiceSaveFailure ? practiceLabels.practiceStartFailure
@@ -129,7 +130,7 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
   }
   const loadAutomatically = useEffectEvent(() => { void load(true) })
   useEffect(() => {
-    if (foreground && !done && !reviewing && !state.awaitingNext && !inPractice
+    if (foreground && !done && !reviewing && !state.awaitingNext && !inPractice && !session?.obsoletePractice
       && (check.kind === 'scenario.loaded' || bundle.course.preparation === 'ungraded' && task.id === lesson.taskOrder[0])
       && session?.practice?.active && session.practice.courseId === bundle.course.id) {
       let controller: AbortController | undefined
@@ -137,7 +138,7 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
       return () => { clearTimeout(timer); controller?.abort() }
     }
   }, [foreground, done, reviewing, state.awaitingNext, inPractice, check.kind, task.id, lesson.taskOrder, bundle.course.preparation,
-    session?.practice?.active, session?.practice?.courseId, bundle.course.id])
+    session?.practice?.active, session?.practice?.courseId, session?.obsoletePractice, bundle.course.id])
   const guideButton = (id: string, primary = false) => {
     const guidance = resolvePeeringGuidance(workspace, bundle.guidance.find((item) => item.id === id)!)
     return <span className="learning-guide" key={id}
@@ -225,12 +226,12 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
           else void load()
         }}>{text(running ? labels.loading : labels.load, language)}</button>}
         {confirm && <div className="learning-notice" data-learning-confirm>
-          <p>{text(labels.replace, language)}</p>
-          <button type="button" disabled={running} onClick={() => { void load() }}>{text(running ? labels.loading : labels.confirm, language)}</button>
+          <p>{text(session?.obsoletePractice ? practiceLabels.restartHaConfirm : labels.replace, language)}</p>
+          <button type="button" disabled={running} onClick={() => { void load() }}>{text(running ? labels.loading : session?.obsoletePractice ? practiceLabels.replaceHaConfirm : labels.confirm, language)}</button>
           <button type="button" onClick={() => { job.current?.abort(); setRunning(false); setConfirm(false) }}>{text(labels.cancel, language)}</button>
         </div>}
         {error && <p role="alert">{error}</p>}
-        {check.kind === 'quiz.answered' && !state.awaitingNext && !reviewing && <fieldset disabled={state.running || state.canContinue || running || !inPractice}>
+        {check.kind === 'quiz.answered' && !state.awaitingNext && !reviewing && <fieldset disabled={state.running || state.canContinue || running || !inPractice || session?.obsoletePractice}>
           <legend>{text(check.params.question, language)}</legend>
           {check.params.choices.map((choice) => <label className="learning-choice" key={choice.id}>
             <input type="radio" name={`answer-${task.id}`} value={choice.id} checked={answerId === choice.id}

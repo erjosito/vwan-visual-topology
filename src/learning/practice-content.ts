@@ -40,6 +40,12 @@ export const learningLabels = {
 } satisfies Record<string, Localized>
 
 export const practiceLabels = {
+  obsoleteHa: { en: 'This saved HA practice uses the previous three-subnet layout. You can edit or export it and return to your normal design, but it cannot count toward the updated lesson. Historical XP and awards are kept.', ja: 'この保存済み HA 練習は旧版の 3 サブネット構成を使用しています。編集、エクスポート、通常の設計への復帰はできますが、更新されたレッスンの評価対象にはなりません。過去の XP と獲得済みの報酬は保持されます。' },
+  backupHa: { en: 'Download original HA practice backup', ja: '元の HA 練習のバックアップをダウンロード' },
+  restartHa: { en: 'Restart updated HA practice', ja: '更新された HA 練習を開始' },
+  restartHaConfirm: { en: 'Replace this practice canvas with the updated HA starter? A backup of the original saved practice will download before replacement. Export any later edits with the editor first. Normal designs, historical XP and awards are kept.', ja: 'この練習キャンバスを更新された HA 初期構成に置き換えますか。置換前に元の保存済み練習のバックアップをダウンロードします。その後の編集内容は、先にエディターからエクスポートしてください。通常の設計、過去の XP、獲得済みの報酬は保持されます。' },
+  replaceHaConfirm: { en: 'Download backup and replace practice', ja: 'バックアップをダウンロードして練習を置換' },
+  haActionFailure: { en: 'The HA practice backup or replacement failed. The existing canvas has not been intentionally replaced. Export it with the editor before trying again.', ja: 'HA 練習のバックアップまたは置換に失敗しました。既存のキャンバスは意図的に置換していません。再試行前にエディターからエクスポートしてください。' },
   practiceOwnership: { en: 'Another tab owns practice, or exclusive local storage access is unavailable. Return to your design in that tab or close it, then resume practice here. Normal designs are unaffected.', ja: '別のタブが練習を所有しているか、排他的なローカル保存を利用できません。そのタブで自分の設計に戻るかタブを閉じてから、ここで練習を再開してください。通常の設計には影響しません。' },
   practiceWorkspace: { en: 'Practice workspace', ja: '練習ワークスペース' },
   practiceProtected: { en: 'Practice canvas — your normal design is kept separately.', ja: '練習キャンバス — 通常の設計は別に保持されています。' },

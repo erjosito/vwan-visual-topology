@@ -32,8 +32,9 @@ export const WorkspaceSessionContext = createContext<{
   getRequestVersion: () => number
   capture?: unknown
   consumeCapture?: () => void
-  openPractice?: (request: PracticeRequest, signal?: AbortSignal) => Promise<void>
+  openPractice?: (request: PracticeRequest, signal?: AbortSignal, replaceObsolete?: boolean) => Promise<void>
   hasPractice?: boolean
+  obsoletePractice?: boolean
   discardPractice?: () => Promise<boolean>
   practice?: PracticeWorkspace
   savePractice?: (document: PlatformDocument) => void

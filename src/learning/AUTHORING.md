@@ -954,6 +954,15 @@ Keep legacy `aznet-simulator:practice:v1` entries unchanged as independent histo
 none prove completion of new guided tasks. Status details offer a download of the
 original legacy bytes rather than inventing guided credit or rewriting old data.
 
+The C10 and legacy HA lessons recognize their previous three-subnet practice
+layouts by original object IDs and addressing, including edited or repaired saves.
+These documents stay editable, exportable and resumable, but are excluded from
+current grading. This derived compatibility state is separate from save notices
+and is rechecked against live edits, imports and refreshed storage. An explicit
+restart downloads the original saved practice envelope before replacing it with
+the current starter; export subsequent edits from the editor first. The backup
+envelope can be imported into a practice canvas. Restart never resets award history.
+
 The guided ledger uses `network-simulator:learning-progress:v1`, envelope version
 1 and award policy version 1. Its immutable first completion for each
 `(courseId, awardId)` supplies the historical points; no mutable total or duplicate
