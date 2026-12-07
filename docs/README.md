@@ -510,10 +510,12 @@ and are route-learning controls, not packet ACLs.
    Virtual WAN networks** (`allowNonVirtualWanTraffic`). Native VWAN retains
    this setting but has no standalone VNet gateway source class; it does not
    filter hub-to-hub or customer routes there.
-3. For VWAN-to-standalone filtering, review source-hub **VWAN ExpressRoute route
-   tagging**: `legacy` is an explicit assumption, `upgraded` carries a known
-   filtering-bypass caveat, and `unknown` cannot certify filtering when the
-   receiver's remote-VWAN control is disabled.
+3. Disabling the receiver's remote-VWAN control shows a known route-map upgrade
+   filtering caveat. For qualified reproductions only, expand the source hub's
+   **Advanced simulation evidence** and set **Source hub route-map upgrade status**.
+   This is not an Azure setting or an editable BGP community: `legacy` is an explicit
+   not-upgraded assumption, `upgraded` carries a filtering-bypass caveat, and
+   `unknown` cannot certify filtering.
 4. Disable one receiver, inspect the imported Azure prefixes and trace both
    directions; restore it and repeat. Customer routes and reverse receiver
    settings are separate. Same-circuit directly attached VWAN/standalone VNet

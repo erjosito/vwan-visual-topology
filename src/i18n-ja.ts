@@ -450,7 +450,7 @@ export const ja: Record<string, string> = {
   'Hybrid connection routing': 'ハイブリッド接続のルーティング',
   'Enter valid IPv4 CIDR prefixes.': '有効な IPv4 CIDR プレフィックスを入力してください。',
   'BGP enabled (required for SD-WAN)': 'BGP を有効にする（SD-WAN では必須）',
-  'Static VPN prefixes (BGP disabled)': '静的 VPN プレフィックス（BGP 無効時）',
+  'Remote static VPN prefixes (BGP disabled)': 'リモートの静的 VPN プレフィックス（BGP 無効時）',
   'Inbound AS-path prepend': '受信 AS パスのプリペンド',
   'Outbound AS-path prepend': '送信 AS パスのプリペンド',
   'Learn branch routes': 'ブランチ ルートを学習する',

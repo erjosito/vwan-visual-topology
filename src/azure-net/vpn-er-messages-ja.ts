@@ -21,7 +21,7 @@ registerJapaneseMessages({
   'Gateway owned private tunnel IPs': 'ゲートウェイが所有するプライベート トンネル IP',
   'ER links': 'ER リンク',
   'Prefer the VPN overlay for Azure workload prefixes using the site inbound route map local preference. Direct ER may otherwise win without IPsec. Intended IPsec path is not verification of IKE/SAs or packet delivery.': 'サイトの受信ルート マップのローカル優先度で Azure ワークロード宛ての VPN オーバーレイを優先してください。未設定の場合、IPsec を使わない直接 ER 経路が選択される可能性があります。意図した IPsec 経路は IKE / SA の確立やパケット到達の証明ではありません。',
-  'Select site prefixes advertised on this transport': 'このトランスポートで広告するサイト プレフィックスを選択',
-  'Advertised prefixes (empty withdraws all)': '広告プレフィックス (空欄ですべて撤回)',
-  'Exact selection from site routes, before outbound route maps. Use separate endpoint and workload prefixes on the same logical site. Static VPN routing uses its static-prefix field instead.': '送信ルート マップ適用前のサイト ルートから完全一致で選択します。同一の論理サイトでエンドポイント用とワークロード用のプレフィックスを分離してください。静的 VPN ルーティングには静的プレフィックス欄を使用します。',
+  'Select on-premises prefixes advertised to Azure on this transport': 'このトランスポートで Azure に広告するオンプレミス プレフィックスを選択',
+  'On-premises advertised prefixes (empty withdraws all)': 'オンプレミスの広告プレフィックス (空欄ですべて撤回)',
+  'Models the on-premises router advertisement toward Azure, before site outbound route maps; this is not an Azure VPN connection setting. Azure-to-site VNet summaries are configured with advertised gateway prefixes on the VNet. With BGP disabled, use remote static VPN prefixes instead.': 'サイト送信ルート マップ適用前のオンプレミス ルーターから Azure への広告をモデル化します。Azure VPN 接続の設定ではありません。Azure からサイトへの VNet 集約は VNet のゲートウェイ広告プレフィックスで設定します。BGP が無効な場合はリモートの静的 VPN プレフィックスを使用してください。',
 })

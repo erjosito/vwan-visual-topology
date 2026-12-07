@@ -115,6 +115,14 @@ directional `vpnProtection` and named inner/outer contexts. The independently
 selectable dashed **VPN over ER** overlay follows the selected ER location,
 beside rather than hidden inside its edges.
 
+The connection editor labels static destinations **Remote static VPN prefixes
+(BGP disabled)**. With BGP enabled, **Select on-premises prefixes advertised to
+Azure on this transport** models the site's router advertisements before site
+outbound route maps, not an Azure VPN connection setting. This selection is
+hidden and its stored value preserved when BGP is disabled; static routing uses
+the remote static-prefix field instead. Azure-to-site VNet summaries are separate,
+configured with advertised gateway prefixes on the VNet.
+
 The legacy connection-level declaration assesses BGP, classic active/standby
 RouteBased gateways with explicit Standard IP capability. Static and
 active/active private overlays require the explicit instance/tunnel contract

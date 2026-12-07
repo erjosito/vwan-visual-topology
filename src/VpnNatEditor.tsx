@@ -4,7 +4,7 @@ import { confirmConfigurationSwitch } from './configuration-selection'
 import './vpn-nat-messages-ja'
 import type { AzNetTopology, AzVpnConnection } from './azure-net/model'
 import { VpnGatewaySettings } from './azure-net/VnetRoutingSettings'
-import { VPN_NAT_CAPABILITIES, validateVpnNat, vpnNatGateway, type ClassicVpnNatGateway, type VpnNatRule } from './vpn-nat'
+import { VPN_NAT_CAPABILITIES, isClassicVpnNatSku, validateVpnNat, vpnNatGateway, type VpnNatRule } from './vpn-nat'
 import { traceVpnNatPacket, type VpnNatPacketResult } from './vpn-nat-packet'
 
 type Props = { topology: AzNetTopology; commit: (edit: (draft: AzNetTopology) => void) => void }
@@ -49,22 +49,18 @@ export function VpnNatGatewayEditor({ topology, targetKind, targetId, commit, sh
         updateChecked(topology, commit, (draft) => {
           if (classic) {
             const target = draft.vnets.flatMap((vnet) => vnet.gateways).find((gateway) => gateway.id === targetId)!
-            const sku = String(data.get('sku')) as ClassicVpnNatGateway['sku']
+            const sku = target.sku
+            if (!isClassicVpnNatSku(sku)) throw new Error(t('Select a NAT-supported Gateway SKU above before saving NAT capability.'))
             target.vpnNat = { sku, bgpRouteTranslation: data.has('bgpTranslation') }
-            target.sku = sku
-            if (/^VpnGw[45](AZ)?$/.test(sku)) target.vpnGatewayGeneration = 'Generation2'
           }
           else draft.vwanHubs.find((hub) => hub.id === targetId)!.vpnNat = { bgpRouteTranslation: data.has('bgpTranslation') }
         })
         setError('')
       } catch (error) { setError(error instanceof Error ? error.message : String(error)) }
     }}>
-      {classic && <label className="field">{t('Classic VPN NAT SKU')}<select name="sku" defaultValue={config && 'sku' in config ? config.sku : 'kind' in gateway && /^VpnGw[2-5](AZ)?$/.test(gateway.sku ?? '') ? gateway.sku : 'VpnGw2AZ'}>
-        {['VpnGw2', 'VpnGw3', 'VpnGw4', 'VpnGw5', 'VpnGw2AZ', 'VpnGw3AZ', 'VpnGw4AZ', 'VpnGw5AZ'].map((sku) => <option key={sku}>{sku}</option>)}
-      </select></label>}
-      {classic && <p>{t('VPN NAT requires VpnGw2–5 or their AZ variants; VpnGw1 and VpnGw1AZ do not support NAT. Saving this capability also sets the actual gateway SKU above.')}</p>}
+      {classic && <p>{t('NAT uses the Gateway SKU above, not a separate SKU. VPN NAT requires VpnGw2–5 or their AZ variants; VpnGw1 and VpnGw1AZ do not support NAT. With NAT capability configured, only NAT-supported SKUs can be selected.')}</p>}
       {classic && config && 'sku' in config && 'kind' in gateway && gateway.sku && gateway.sku !== config.sku &&
-        <p role="status">{t('The actual gateway SKU differs from the declared NAT capability. Select a supported NAT SKU and save the capability to align them.')}</p>}
+        <p role="status">{t('Legacy NAT capability differs from the gateway SKU. Save NAT capability to align it with the Gateway SKU above.')}</p>}
       <label><input type="checkbox" name="bgpTranslation" defaultChecked={config?.bgpRouteTranslation ?? false} />{t('Enable gateway BGP route translation')}</label>
       <p>{t('Gateway-wide setting; only exact prefixes with matching connection-owned NAT rules are translated. Unmatched connections and prefixes stay unchanged. Static routing requires explicit post-NAT routes.')}</p>
       <button type="submit">{t('Save VPN NAT gateway capability')}</button>

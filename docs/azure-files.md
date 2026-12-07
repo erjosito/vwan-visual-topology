@@ -34,9 +34,11 @@ boolean values and mark missing evidence with `erRouteLearningStatus: "unknown"`
 Unknown settings are visibly labeled and cannot certify Azure-origin isolation.
 No Azure configuration is changed by editing a simulator design.
 
-For VWAN-to-standalone filtering, the source hub's **VWAN ExpressRoute route
-tagging** selects an explicit simulation assumption: `legacy`, `upgraded` or
-`unknown` (also the omitted default). Current Learn documents that hubs upgraded
+For qualified VWAN-to-standalone filtering reproductions, the source hub's
+collapsed **Advanced simulation evidence** section exposes **Source hub route-map
+upgrade status**. This is evidence, not an Azure configuration control or an
+editable BGP community. Native JSON retains `erVnetRouteTagging` values `legacy`,
+`upgraded` and `unknown` (also the omitted default). Current Learn documents that hubs upgraded
 for route maps can bypass `allowVirtualWanTraffic: false`. `upgraded` therefore
 retains those directly attached VNet routes with a caveat; `legacy` applies the
 filter. `unknown` with filtering disabled produces not-assessed evidence, not a
