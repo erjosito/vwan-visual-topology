@@ -56,6 +56,10 @@ test(`Firewall explicit proxy authoring ${locale} preserves original policy and 
     })).toBeVisible()
   }
   await inspect('satisfied')
+  const statuses = page.getByTestId('application-decisions').getByRole('heading').locator('span')
+  await expect(statuses.nth(0)).toHaveAttribute('title', locale === 'ja' ? /明示された要件または構成チェックを満たしました/ : /check passed in the modeled snapshot/)
+  await statuses.nth(1).focus()
+  await expect(statuses.nth(1)).toHaveAccessibleDescription(locale === 'ja' ? /判断できません/ : /do not justify a decision/)
   await expect(page.getByTestId('application-connection-client-to-proxy')).toBeVisible()
   await expect(page.getByTestId('application-connection-proxy-to-backend')).toBeVisible()
   await expect(page.getByTestId('firewall-instance-returns').locator('summary')).toContainText('59')

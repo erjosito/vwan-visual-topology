@@ -7,6 +7,7 @@ import { packetEndpointOptions } from './packet-flow'
 import { runBrowserSimulation } from './platform/browser'
 import { createPlatformRequest } from './platform/request'
 import { t } from './i18n'
+import { assessmentStatusDescriptions } from './status-descriptions'
 import './application-messages-ja'
 
 export function ApplicationFlowPanel({ topology, owner, result, onResult }: {
@@ -115,10 +116,13 @@ export function ApplicationFlowPanel({ topology, owner, result, onResult }: {
     </form>
     {error && <p role="alert">{t(error)}</p>}
     {result && <div role="status" data-testid="application-decisions">
-      <h4>{t('Configuration')}: {t(result.configuration)} · {t('Application availability')}: {t('not-assessed')}</h4>
+      <h4>{t('Configuration')}: <span tabIndex={0} title={t(assessmentStatusDescriptions[result.configuration])}
+        aria-description={t(assessmentStatusDescriptions[result.configuration])}>{t(result.configuration)}</span> · {t('Application availability')}: <span tabIndex={0}
+        title={t(assessmentStatusDescriptions['not-assessed'])} aria-description={t(assessmentStatusDescriptions['not-assessed'])}>{t('not-assessed')}</span></h4>
       <p>{t('Selected application references highlight original subnet and workload cards, not additional routers or guaranteed network legs.')}</p>
       <ol>{result.decisions.map((decision) => <li key={decision.id}>
-        <strong>{t(applicationDecisionLabels[decision.kind])}</strong>: {t(decision.outcome)}
+        <strong>{t(applicationDecisionLabels[decision.kind])}</strong>: <span tabIndex={0} title={t(assessmentStatusDescriptions[decision.outcome])}
+          aria-description={t(assessmentStatusDescriptions[decision.outcome])}>{t(decision.outcome)}</span>
         {decision.reasons.map((reason) => <p key={reason}>{t(reason)}</p>)}
         <ul>{decision.references.map((ref, index) => <li key={index}><code>{originalId(ref)}</code></li>)}</ul>
       </li>)}</ol>

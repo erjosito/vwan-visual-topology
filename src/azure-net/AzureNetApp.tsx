@@ -16,6 +16,7 @@ import type { ConnectedGroupAction } from './connected-group-actions'
 import type { AzWanAction } from './wan-fabric'
 import { azDisplayResult, azRoutingInput } from './routing-input'
 import { canAcknowledgeWarning, orderWarningFindings, setWarningAcknowledgement } from '../warning-acknowledgements'
+import { findingSeverityDescriptions } from '../status-descriptions'
 import { measureAzWork, useMeasuredRender } from './performance'
 import { t, translate, useLanguage, documentTitles, localizeDiagnostic } from '../i18n'
 import { LearningTools } from '../learning/LearningTools'
@@ -3283,7 +3284,9 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                             gap: 8,
                           }}
                         >
-                          <span className={`aznet-badge ${finding.severity}`}>
+                          <span className={`aznet-badge ${finding.severity}`} tabIndex={0}
+                            title={t(findingSeverityDescriptions[finding.severity])}
+                            aria-description={t(findingSeverityDescriptions[finding.severity])}>
                             {finding.severity.toUpperCase()} · {finding.category}
                           </span>
                           <div style={{ display: 'flex', gap: 6 }}>
@@ -3324,10 +3327,10 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                             return `1 root-cause issue; ${impact.pairs} affected flow pairs, ${impact.workloads} workload subnets, ${impact.sites} sites, ${impact.prefixes} prefixes.`
                           })()}
                         </p>
-                        <p style={{ margin: '0 0 6px 0', fontSize: 11.5, color: 'var(--text)' }}>
+                        {finding.summary !== finding.title && <p style={{ margin: '0 0 6px 0', fontSize: 11.5, color: 'var(--text)' }}>
                           {finding.summary}
-                        </p>
-                        <Suspense fallback={null}><Explain concept="coverage" evidence={[finding.summary]} /></Suspense>
+                        </p>}
+                        <Suspense fallback={null}><Explain diagnostic concept="coverage" evidence={[finding.summary]} /></Suspense>
                         <Suspense fallback={<p role="status">{t('Loading...')}</p>}>
                           <FindingEvidence finding={finding} onTrace={traceFinding} onConfigure={(vnetId, subnetId) => {
                             if (!setSelected({ kind: 'subnet', vnetId, subnetId })) return
