@@ -18,6 +18,29 @@ import { privateLinkTopology, privateLinkRequest } from '../tests/fixtures/priva
 import { connectedGroupTopology } from '../tests/fixtures/connected-groups'
 import { erRouteLearningTopology } from '../tests/fixtures/coexistence'
 import { vpnGatewayModeTopology } from '../tests/fixtures/vpn-gateway-mode'
+import { discoverSchema, schemaTopics } from './schemas'
+
+it('serves bounded topic schemas over stdio while preserving mode-only discovery and explicit errors', async () => {
+  const client = new Client({ name: 'schema-discovery-test', version: '1' })
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [serverPath], stderr: 'pipe' }))
+  try {
+    const inventory = await client.listTools()
+    expect(inventory.tools.find(tool => tool.name === 'get_schema')?.inputSchema.required).toEqual(['mode'])
+    for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
+      for (const topic of schemaTopics) {
+        const response = await client.callTool({ name: 'get_schema', arguments: { mode, topic } })
+        expect(response.isError).not.toBe(true)
+        expect(response.structuredContent).toEqual(discoverSchema(mode, topic))
+      }
+      const legacy = await client.callTool({ name: 'get_schema', arguments: { mode } })
+      expect(legacy.isError).not.toBe(true)
+      expect(legacy.structuredContent).toHaveProperty('example.version', mode === 'vwan' ? 1 : 2)
+      expect(legacy.structuredContent).not.toHaveProperty('topic')
+    }
+    const invalid = await client.callTool({ name: 'get_schema', arguments: { mode: 'full', topic: 'invented' } })
+    expect(invalid.isError).toBe(true)
+  } finally { await client.close() }
+}, 15_000)
 
 it('retains ER controls, filtered route evidence and the unknown-upgrade caveat through real MCP workers', async () => {
   const client = new Client({ name: 'er-route-learning-test', version: '1' })

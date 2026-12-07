@@ -20,7 +20,13 @@ to an open simulator canvas. No generic shell or collection tool is provided.
 
 ## Workflow
 
-1. Discover `get_capabilities` and `get_schema` for the selected mode. Preserve
+1. Discover `get_capabilities` and `get_schema` for the selected mode. When
+   offered, add `topic` (`request`, `requirements`, `endpoints`, `packet` or
+   `evidence-query`) for a compact Draft 7 JSON Schema. Omit topic for authored
+   examples. Coverage is structural: topology, application and previousTopology
+   remain explicitly opaque; ownership, IPv4 and operation/waypoint compatibility
+   still require native validation. Schema acceptance is not modeled support.
+   Preserve
    native topology versions and explicit unsupported behavior.
 2. Record every user requirement and assumption. Translate supported goals
    into uniquely identified `flow` or exact-table `route` assertions; list

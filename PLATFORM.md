@@ -981,6 +981,31 @@ coverage records. `get_evidence.available` distinguishes absent optional section
 Existing section names, offsets and chunk limits are unchanged. Transport
 buffering is bounded independently of job admission.
 
+### Topic-specific schema discovery
+
+`get_schema({mode, topic})` returns an independently usable JSON Schema (Draft 7),
+without the large legacy capability/example response. Topics are `request`,
+`requirements`, `endpoints`, `packet` and `evidence-query`. Omit `topic` to retain
+the existing authored examples and notes. Mode-specific flow endpoints preserve
+original ownership fields; packet source/destination shapes distinguish
+destination-only services. Requirement variants include flow inspection,
+exact-table routes, packet backend bindings and VPN tunnel eligibility.
+
+The request envelope reuses the MCP transport definition, with typed requirements
+and packet endpoints for discovery. Response metadata distinguishes platform
+contract versions (1/2), native topology versions (1 for VWAN, 2 for Azure/Full
+Hybrid) and the installed engine revision. Compatibility notes explain operation
+gates and provider-specific unassessed cases.
+
+Coverage is **structural**, not authoritative semantic admission. IPv4 validity,
+ownership, unique IDs, waypoint compatibility, operation gates and aggregate
+budgets still require shared validation. `document.topology`, `application` and
+`vpnTransition.previousTopology` are explicitly opaque: complete native topology
+and application JSON Schemas remain deferred. Retrieve legacy examples for these
+fields and run `operation: "validate"` before interpreting results. An accepted
+schema does not prove modeled support, passing requirements or live delivery.
+`evidence-query` describes the selector, not the handle/pagination wrapper.
+
 ### Targeted retained evidence
 
 Use `query_evidence` on a finished job to retrieve one existing assessment or
