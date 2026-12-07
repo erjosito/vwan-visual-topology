@@ -1,0 +1,46 @@
+.aznet-routes-window .subnet-effective-routes {
+  min-width: 720px;
+}
+
+.subnet-route-ip {
+  display: block;
+}
+
+.subnet-route-disclosure > summary {
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.subnet-route-evidence {
+  width: min(440px, 60vw);
+  font-size: 11px;
+  white-space: normal;
+}
+
+.subnet-route-evidence p {
+  margin: 6px 0;
+}
+
+.subnet-route-candidates {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.subnet-route-candidates td,
+.subnet-route-candidates th {
+  padding: 4px;
+  vertical-align: top;
+}
+
+.subnet-route-candidates td:first-child {
+  overflow-wrap: anywhere;
+}
+
+.subnet-route-candidates td:first-child div {
+  margin-top: 3px;
+  color: var(--text-muted);
+}
+
+.subnet-route-evidence .aznet-btn {
+  margin: 6px 6px 0 0;
+}

@@ -75,6 +75,8 @@ export interface AzEffectiveRoute {
   weight?: number
   /** Original Azure-side ER connection, distinct from the gateway next hop. */
   connectionId?: string
+  /** Presentation evidence only; does not change route selection or forwarding. */
+  controlPlaneAlternative?: boolean
   connectedGroupIds?: string[]
 }
 
@@ -1659,6 +1661,7 @@ function compileSingleSubnetEffectiveRoutes(
           asPath: r.asPath,
           weight: r.weight,
           connectionId: erConnection?.id,
+          controlPlaneAlternative: vpnCoexistenceBackups.has(id) || undefined,
           active: true,
         })
       }
@@ -1829,7 +1832,8 @@ function compileSingleSubnetEffectiveRoutes(
         resolved.push({
           ...r,
           active: false,
-          suppressedReason: `Overridden by ${winner.source} route (${winner.originLabel})`,
+          controlPlaneAlternative: r.controlPlaneAlternative || (sourceRank(r) === 2 && sourceRank(winner) === 2) || undefined,
+          suppressedReason: `Overridden by ${winner.source} route (${winner.originLabel})${vpnCoexistenceBackups.has(r.id) ? '; ExpressRoute takes precedence over VPN for the same prefix without ARS.' : ''}`,
         })
       }
     }

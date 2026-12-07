@@ -755,7 +755,8 @@ describe('AzNetSim VNet Engine & Diagnostics', () => {
     for (const id of ['firewall', 'work']) {
       const routes = result.subnetTables[id].routes.filter((route) => route.prefix === '172.16.10.0/24')
       expect(routes.find((route) => route.nextHopResourceId === 'gw')).toMatchObject({ active: true, asPath: [12076, 65010] })
-      expect(routes.find((route) => route.nextHopResourceId === 'vpn-gw')).toMatchObject({ active: false, asPath: [65010] })
+      expect(routes.find((route) => route.nextHopResourceId === 'vpn-gw')).toMatchObject({ active: false, asPath: [65010], controlPlaneAlternative: true })
+      expect(routes.find((route) => route.nextHopResourceId === 'gw')?.controlPlaneAlternative).not.toBe(true)
     }
     const trace = traceAzNetFlow(topology, result, { kind: 'subnet', vnetId: 'hub', subnetId: 'firewall' }, '172.16.10.4')
     expect(trace.status).toBe('delivered')
@@ -774,6 +775,7 @@ describe('AzNetSim VNet Engine & Diagnostics', () => {
     topology.erLinks.find((link) => link.id === 'er-gw')!.enabled = false
     result = simulateAzNet(topology)
     expect(lookupSubnetEffectiveRoute(result.subnetTables.firewall, '172.16.10.4')?.nextHopResourceId).toBe('vpn-gw')
+    expect(lookupSubnetEffectiveRoute(result.subnetTables.firewall, '172.16.10.4')?.controlPlaneAlternative).not.toBe(true)
     topology.erLinks.find((link) => link.id === 'er-gw')!.enabled = true
     result = simulateAzNet(topology)
     expect(lookupSubnetEffectiveRoute(result.subnetTables.firewall, '172.16.10.4')?.nextHopResourceId).toBe('gw')
@@ -784,6 +786,10 @@ describe('AzNetSim VNet Engine & Diagnostics', () => {
     topology.vnets[0].subnets.find((subnet) => subnet.id === 'firewall')!.routeTableId = 'override'
     result = simulateAzNet(topology)
     expect(lookupSubnetEffectiveRoute(result.subnetTables.firewall, '172.16.10.4')).toMatchObject({ source: 'User', nextHopType: 'None' })
+    expect(result.subnetTables.firewall.routes.find(route => route.prefix === '172.16.10.0/24' && route.nextHopResourceId === 'gw'))
+      .toMatchObject({ active: false, controlPlaneAlternative: undefined, suppressedReason: expect.stringContaining('User') })
+    expect(result.subnetTables.firewall.routes.find(route => route.prefix === '172.16.10.0/24' && route.nextHopResourceId === 'vpn-gw'))
+      .toMatchObject({ active: false, controlPlaneAlternative: true })
   })
 
   it('retains explicit ARS preference and restores ER coexistence preference when ARS is disabled', () => {

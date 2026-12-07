@@ -2661,7 +2661,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
             {activeTab === 'routes' && (
               <>
                 {!inspectedControlRib && <div className="aznet-card" data-testid="aznet-subnet-routes-card">
-                  <h3>Inspect Subnet Effective Route Table</h3>
+                  <h3 title={t('Subnet-level model approximation, not a captured Azure NIC table.')}>{t('Modeled subnet effective routes')}</h3>
                   <div className="aznet-field-grid">
                     <label className="aznet-field">
                       <span>Subnet</span>
@@ -2742,6 +2742,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                       </div>
 
                       <SubnetRouteTable table={inspectedSubnetTable}
+                        topology={topology} onInspectRoutes={inspectRoutes}
                         lpmMatchedRouteId={lpmMatchedRouteId}
                         forward={singleFlowForCustomIp ?? pairAnalysis?.forward}
                         reverse={singleFlowForCustomIp ? null : pairAnalysis?.reverse}

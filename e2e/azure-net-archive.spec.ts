@@ -174,7 +174,7 @@ for (const id of ['baseline-ecmp', 'bird-default-prepend']) {
     await page.getByRole('menuitem', { name: 'Inspect Subnet Effective Routes', exact: true }).click()
     const winners = page.getByTestId('aznet-effective-route-table').locator('[data-testid="aznet-route-row-0.0.0.0/0-RouteServer"]:not(.suppressed)')
     await expect(winners).toHaveCount(entry.defaultNextHops.length)
-    for (const ip of entry.defaultNextHops) await expect(winners.filter({ hasText: ip })).toHaveCount(1)
+    for (const ip of entry.defaultNextHops) await expect(winners.locator(':scope > td:nth-child(4)').getByText(ip, { exact: true })).toHaveCount(1)
     await page.getByRole('button', { name: 'Close Effective routes', exact: true }).click()
     await page.getByTestId('aznet-chip-ars-poland').focus()
     await page.keyboard.press('Shift+F10')

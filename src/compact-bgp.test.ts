@@ -6,6 +6,38 @@ import type { AzBgpRibEntry } from './azure-net/engine'
 import { simulateAzNet } from './azure-net/engine'
 import NvaBgpPanel from './azure-net/NvaBgpPanel'
 import { nvaBgpTopology } from '../tests/fixtures/nva-bgp'
+import { dualExpressRouteTopology } from '../tests/fixtures/dual-expressroute'
+import SubnetRouteTable from './azure-net/SubnetRouteTable'
+
+it('keeps transport alternatives in collapsed subnet evidence, groups identical next hops, and preserves UDR-invalid effective routes', () => {
+  const topology = dualExpressRouteTopology()
+  topology.sites[0].prefixes.push('172.31.101.0/24')
+  topology.vnets[0].gateways.push({ id: 'vpn', name: 'VPN gateway', kind: 'Vpn', asn: 65515, enabled: true, bgpEnabled: true })
+  topology.vpnConnections.push({ id: 'backup', name: 'VPN backup', siteId: 'site', targetKind: 'vnet-gateway', targetId: 'vpn', bgpEnabled: true, enabled: true })
+  topology.udrTables.push({ id: 'override', name: 'Override', disableBgpRoutePropagation: false,
+    routes: [{ id: 'drop', name: 'Drop', prefix: '172.31.101.0/24', nextHopType: 'None', enabled: true }] })
+  topology.vnets[0].subnets[1].routeTableId = 'override'
+  const table = simulateAzNet(topology).subnetTables.workload
+  const equalRoutes = table.routes.filter(route => route.prefix === '172.31.100.0/24' && route.active)
+  expect(equalRoutes).toHaveLength(2)
+  const before = structuredClone({ topology, table })
+  const html = renderToStaticMarkup(createElement(SubnetRouteTable, {
+    table, topology, onInspectRoutes() {}, lpmMatchedRouteId: equalRoutes[1].id,
+  }))
+  expect(html.match(/data-testid="aznet-route-row-172\.31\.100\.0\/24-VirtualNetworkGateway"/g)).toHaveLength(1)
+  expect(html.match(/data-testid="aznet-route-row-172\.31\.101\.0\/24-VirtualNetworkGateway"/g)).toHaveLength(1)
+  expect(html).toContain('Invalid')
+  expect(html).toContain('LPM Winner')
+  expect(html).toContain('Overridden by User route')
+  expect(html).toContain('VPN gateway')
+  expect(html).toContain('View ER gateway BGP table')
+  expect(html).toContain('View VPN gateway BGP table')
+  expect(html).toContain('NIC visibility of alternatives is not qualified')
+  expect(html).toContain('Not selected')
+  expect(html).not.toMatch(/<details[^>]*\bopen(?:=|\s|>)/)
+  expect(html.slice(0, html.indexOf('<tbody>'))).not.toContain('AS path')
+  expect({ topology, table }).toEqual(before)
+})
 
 it('renders compact rows in numeric prefix/selection/ID order without discarding equal-cost or alternate evidence', () => {
   const base: AzBgpRibEntry = {
