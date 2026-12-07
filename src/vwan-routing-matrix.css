@@ -4,26 +4,28 @@
   overflow-wrap: anywhere;
 }
 .vwan-routing-matrix .dialog-heading { justify-content: space-between; }
-.matrix-filters { display: flex; flex-wrap: wrap; gap: 12px; }
-.matrix-filters label { display: flex; flex-direction: column; gap: 4px; min-width: 0; max-width: 100%; }
-.matrix-filters input, .matrix-filters select { max-width: 100%; min-width: 0; box-sizing: border-box; }
-.matrix-scroll { max-height: 48vh; overflow: auto; border: 1px solid var(--border); }
-.matrix-scroll table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
-.matrix-scroll caption { text-align: start; padding: 8px; }
+.vwan-routing-matrix > p { margin: 6px 0; }
+.matrix-filters { display: flex; flex-wrap: wrap; gap: 8px; }
+.matrix-filters label { display: flex; flex: 1 1 140px; flex-direction: column; gap: 2px; min-width: 0; max-width: 100%; font-size: 12px; }
+.matrix-filters input, .matrix-filters select { max-width: 100%; min-width: 0; box-sizing: border-box; padding: 6px 8px; }
+.matrix-scroll { max-height: 65vh; overflow: auto; border: 1px solid var(--border); }
+.matrix-scroll table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; font-size: 12px; }
 .matrix-scroll thead { position: sticky; top: 0; z-index: 2; }
-.matrix-scroll th, .matrix-scroll td { min-width: 150px; padding: 8px; border-right: 1px solid var(--grid); border-bottom: 1px solid var(--grid); vertical-align: top; }
-.matrix-scroll th { text-align: start; background: var(--surface-muted); font-size: 13px; white-space: normal; }
-.matrix-scroll small { display: block; font-size: 11px; font-weight: normal; margin-top: 4px; overflow-wrap: anywhere; }
-.matrix-scroll button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: start; }
-.matrix-scroll .matrix-connection { position: sticky; left: 0; width: 220px; min-width: 220px; max-width: 220px; box-sizing: border-box; z-index: 1; background: var(--surface-muted); }
-.matrix-scroll .matrix-association { position: sticky; left: 220px; min-width: 170px; max-width: 210px; z-index: 1; background: var(--surface); }
-.matrix-scroll .matrix-marker { width: 100%; text-align: center; }
-.matrix-scroll .matrix-explicit, .matrix-scroll .matrix-label, .matrix-scroll .matrix-both, .matrix-scroll .matrix-default { background: var(--info-surface); color: var(--info); }
-.matrix-scroll .matrix-unknown, .matrix-notice { background: var(--warning-surface); color: var(--warning); }
-.matrix-notice { padding: 8px; }
-.matrix-detail { margin-top: 16px; border-top: 1px solid var(--border); }
-.matrix-detail pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-muted); padding: 12px; }
+.matrix-scroll th, .matrix-scroll td { padding: 3px 6px; border-right: 1px solid var(--grid); border-bottom: 1px solid var(--grid); vertical-align: middle; }
+.matrix-scroll th { text-align: start; background: var(--surface-muted); font-size: 12px; }
+.matrix-scroll .matrix-connection-column { width: 208px; }
+.matrix-scroll .matrix-connection { position: sticky; left: 0; z-index: 1; background: var(--surface-muted); }
+.matrix-header-label { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 26px; }
+.matrix-header-label:focus-visible, .matrix-marker:focus-visible { outline: 2px solid var(--info); outline-offset: -2px; }
+.matrix-disabled .matrix-header-label { font-style: italic; }
+.matrix-marker { display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 28px; }
+.matrix-badge { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 4px; background: var(--info-surface); color: var(--info); font-weight: 700; }
+.matrix-associated { background: var(--surface-muted); color: var(--text); border: 1px solid var(--border); box-sizing: border-box; }
+.matrix-unknown .matrix-badge, .matrix-notice { background: var(--warning-surface); color: var(--warning); }
+.matrix-unknown .matrix-associated { background: var(--surface-muted); color: var(--text); }
+.matrix-empty { color: var(--text-muted); }
+.matrix-notice { padding: 6px; }
+.matrix-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (max-width: 700px) {
-  .matrix-scroll .matrix-connection, .matrix-scroll .matrix-association { position: static; }
-  .matrix-filters label { width: 100%; }
+  .matrix-filters label { flex-basis: 120px; }
 }
