@@ -85,4 +85,4 @@
 .detail-lb-relationships { display: grid; gap: .6rem; min-width: 0; }
 .detail-lb-endpoint { display: grid; gap: .25rem; padding: .5rem; border-inline-start: 3px solid var(--border); min-width: 0; }
 .detail-lb-endpoint small, .detail-lb-endpoint code { overflow-wrap: anywhere; }
-.detail-lb-relationship { display: block; max-width: 100%; margin: .4rem 0; white-space: normal; text-align: start; }
+.detail-lb-relationship { display: block; max-width: calc(100% - 56px); margin: .4rem 0 .4rem 56px; white-space: normal; text-align: start; }

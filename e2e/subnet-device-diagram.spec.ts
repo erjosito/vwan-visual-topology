@@ -46,6 +46,11 @@ for (const language of ['en', 'ja'] as const) {
       await expect(dialog.locator(`[data-original-entity="nic:${id}-nic"] > .detail-device-target > img`)).toHaveAttribute('src', nicIcon)
     }
     await expect(dialog.locator('[data-attachment-graph="nva-subnet"] > svg > path')).toHaveCount(2)
+    const stemX = await dialog.locator('[data-attachment-graph="nva-subnet"] > svg > path').first()
+      .evaluate((path: SVGPathElement) => path.getPointAtLength(0).matrixTransform(path.getScreenCTM()!).x)
+    const shortcuts = await dialog.locator('[data-subnet-id="nva-subnet"] .detail-lb-relationship')
+      .evaluateAll(buttons => buttons.map(button => button.getBoundingClientRect().left))
+    expect(shortcuts.every(left => left > stemX + 8)).toBe(true)
     await dialog.locator('[data-subnet-id="nva-subnet"]').getByRole('button', { name: `${t('Frontend placement and backend membership')}: Transit LB`, exact: true }).click()
     await expect(lb.locator('.detail-device-target')).toBeFocused()
     await page.keyboard.press('Shift+F10')
