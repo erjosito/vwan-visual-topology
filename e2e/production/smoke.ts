@@ -424,7 +424,10 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
     await page.getByRole('menuitem', { name: 'Open VNet detail', exact: true }).click()
     const detail = page.getByTestId('network-detail-dialog')
     await expect(detail).toHaveAccessibleName(`VNet detail: ${detailOwner.name}`)
-    await expect(detail.getByRole('heading', { name: 'Workload packet probe', exact: true })).toBeVisible()
+    await expect(detail.getByTestId('packet-flow-panel')).toHaveCount(0)
+    await detail.getByRole('button', { name: 'Packet tracing', exact: true }).click()
+    await expect(page.getByTestId('packet-trace-dialog').getByRole('heading', { name: 'Workload packet probe', exact: true })).toBeVisible()
+    await page.keyboard.press('Escape')
     await page.keyboard.press('Escape')
     expect(await page.evaluate((key) => localStorage.getItem(key), storageKey)).toBe(beforeDetail)
     if (mode === 'full') {

@@ -264,6 +264,8 @@ export const ja: Record<string, string> = {
   'Tools': 'ツール',
   'Learn': '学習',
   'Checks': '確認',
+  'Packet tracing': 'パケット トレース',
+  'Route tracing and symmetry': 'ルート追跡と対称性',
   'Help': 'ヘルプ',
   'Help & feedback': 'ヘルプとフィードバック',
   'Windows app': 'Windows アプリ',

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { openPacketTrace, closePacketTrace } from './packet-trace-helpers'
 import { createEmptyAzNetTopology } from '../src/azure-net/model'
 import { executePlatform } from '../src/platform/service'
 import type { PlatformRequest } from '../src/platform/contract'
@@ -67,7 +68,7 @@ test('original connectivity capture persists provenance and unknown health; deni
   await page.getByRole('button', { name: 'Close Azure & Bicep', exact: true }).click()
   await page.getByTestId(`aznet-vnet-${current.vnets[0].id}`).click()
   await page.getByRole('button', { name: 'VNet detail', exact: true }).click()
-  const packet = page.getByTestId('network-detail-dialog').getByTestId('packet-flow-panel')
+  const packet = await openPacketTrace(page)
   await packet.getByLabel('Packet source', { exact: true }).selectOption('external')
   await packet.getByLabel('Packet destination', { exact: true }).selectOption(`public:${current.inventory.publicIps[0].id}`)
   await packet.getByLabel('External IPv4 address', { exact: true }).fill('8.8.8.8')
@@ -107,7 +108,7 @@ for (const internal of [false, true]) {
     await rule.getByLabel('LB rule name', { exact: true }).fill('Web')
     await rule.getByRole('button', { name: 'Save LB rule', exact: true }).click()
     const readSaved = async () => JSON.parse((await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1')))!).topology
-    const current = await readSaved(), lb = current.inventory.loadBalancers[0], packet = dialog.getByTestId('packet-flow-panel')
+    const current = await readSaved(), lb = current.inventory.loadBalancers[0], packet = await openPacketTrace(page)
     const target = internal ? { kind: 'load-balancer' as const, loadBalancerId: lb.id, frontendId: lb.frontends[0].id }
       : { kind: 'public-ip' as const, publicIpId: lb.frontends[0].publicIpId }
     await packet.getByLabel('Packet source', { exact: true }).selectOption(internal ? JSON.stringify(['workload', 'client', 'client-nic', 'client-ip']) : 'external')
@@ -115,7 +116,9 @@ for (const internal of [false, true]) {
     if (!internal) await packet.getByLabel('External IPv4 address', { exact: true }).fill('8.8.8.8')
     await packet.getByRole('button', { name: 'Trace packet routing', exact: true }).click()
     await expect(packet.getByTestId('packet-flow-result')).toContainText('No known-eligible backend')
+    await closePacketTrace(page)
     await editor.getByLabel(/Declared backend health \(unverified\)/).selectOption('healthy')
+    await openPacketTrace(page)
     await packet.getByRole('button', { name: 'Trace packet routing', exact: true }).click()
     await expect(packet.getByTestId('packet-flow-result')).toContainText('Load Balancer ingress: configured')
     await expect(packet.getByTestId('packet-lb-result')).toContainText('Known eligible backends: 1')
@@ -130,8 +133,11 @@ for (const internal of [false, true]) {
     await probe.getByLabel('LB probe port', { exact: true }).fill('8081')
     await probe.getByRole('button', { name: 'Save probe', exact: true }).click()
     await expect(editor.getByLabel(/Declared backend health \(unverified\)/)).toHaveValue('unknown')
+    await openPacketTrace(page)
+    await packet.getByLabel('Packet source', { exact: true }).selectOption(internal ? JSON.stringify(['workload', 'client', 'client-nic', 'client-ip']) : 'external')
     await packet.getByRole('button', { name: 'Trace packet routing', exact: true }).click()
     await expect(packet.getByTestId('packet-flow-result')).toContainText('No known-eligible backend')
+    await closePacketTrace(page)
     await editor.getByLabel(/Declared backend health \(unverified\)/).selectOption('healthy')
     if (!internal) {
       await editor.locator('summary').filter({ hasText: 'Specific LB inbound NAT' }).click()
@@ -152,6 +158,7 @@ for (const internal of [false, true]) {
       await outbound.getByLabel('LB outbound protocol', { exact: true }).selectOption('tcp')
       await outbound.getByRole('button', { name: 'Save outbound rule', exact: true }).click()
       expect((await readSaved()).inventory.loadBalancers[0].outboundRules[0]).toMatchObject({ id: outboundId, protocol: 'tcp' })
+      await openPacketTrace(page)
       await packet.getByLabel('Packet source', { exact: true }).selectOption(JSON.stringify(['workload', 'server', 'nic', 'ip']))
       await packet.getByLabel('Packet destination', { exact: true }).selectOption('external')
       await packet.getByRole('button', { name: 'Trace packet routing', exact: true }).click()
@@ -168,6 +175,7 @@ for (const internal of [false, true]) {
       const module = await import(/* @vite-ignore */ '/src/platform/browser.ts')
       return module.runBrowserSimulation(input)
     }, input)).toEqual(executePlatform(input))
+    if (await page.getByTestId('packet-trace-dialog').isVisible()) await closePacketTrace(page)
     expect(await dialog.evaluate((dialog) => dialog.scrollWidth <= dialog.clientWidth + 1)).toBe(true)
     await page.keyboard.press('Escape')
     await expect(dialog).not.toBeVisible()

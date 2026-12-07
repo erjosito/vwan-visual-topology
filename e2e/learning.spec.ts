@@ -249,7 +249,7 @@ test('default mobile packet guidance reveals the exact native probe without chan
   const before = await saved(page)
   const awards = await page.evaluate(key => localStorage.getItem(key), guidedProgressKey)
   await sidebar(page).getByRole('button', { name: sidebarLabels.show.en, exact: true }).click()
-  const panel = page.getByTestId('network-detail-dialog').getByTestId('packet-flow-panel')
+  const panel = page.getByTestId('packet-trace-dialog').getByTestId('packet-flow-panel')
   await expect(panel).toBeVisible()
   for (const [endpoint, label] of [[check.params.packet.source, 'Packet source'], [check.params.packet.target, 'Packet destination']] as const) {
     if (endpoint.kind !== 'workload') throw new Error('Workload probe required')

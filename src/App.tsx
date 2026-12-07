@@ -60,6 +60,7 @@ import { pruneDeletedPrivateDns } from './dns-workspace-admission'
 import { measureAzWork, useMeasuredRender } from './azure-net/performance'
 
 const NetworkDetail = lazy(() => import('./NetworkDetail').then((module) => ({ default: module.NetworkDetail })))
+const PacketTraceDialog = lazy(() => import('./PacketTraceDialog').then((module) => ({ default: module.PacketTraceDialog })))
 const PrivateDnsDialog = lazy(() => import('./PrivateDnsDialog'))
 const VwanRoutingMatrix = lazy(() => import('./VwanRoutingMatrix'))
 const CanvasSelectionActions = lazy(() => import('./CanvasSelectionActions').then(module => ({ default: module.CanvasSelectionActions })))
@@ -104,6 +105,14 @@ function App() {
   }, [language])
   const [selection, setSelection] = useWorkspaceEditorState<ObjectSelection>('vwan.selection')
   const [detailOwner, setDetailOwner] = useWorkspaceEditorState<string>('vwan.detail')
+  const [packetOpen, setPacketOpen] = useState(false)
+  const [packetVisited, setPacketVisited] = useState(false)
+  const [packetContext, setPacketContext] = useState<import('./PacketTraceDialog').PacketTraceContext>()
+  const openPacket = (context?: import('./PacketTraceDialog').PacketTraceContext) => {
+    if (context) setPacketContext((previous) => !context.workloadId && JSON.stringify(previous) === JSON.stringify(context) ? previous : context)
+    setPacketVisited(true)
+    setPacketOpen(true)
+  }
   const [inventorySelection, setInventorySelection] = useWorkspaceEditorState<string>('vwan.inventory')
   const [vnetConnectionId, setVnetConnectionId] = useWorkspaceEditorState<string>('vwan.vnetConnection')
   const [routerState, setRouter] = useWorkspaceEditorState<ObjectSelection>('vwan.router')
@@ -753,7 +762,17 @@ function App() {
     {snatHubId && <Suspense fallback={null}><RouterSnatDialog topology={topology} owner={{ kind: 'hub', id: snatHubId }}
       name={topology.hubs.find((hub) => hub.id === snatHubId)?.name ?? snatHubId} commit={(mutate) => update((next) => mutate(next))}
       onClose={() => setSnatHubId(undefined)} /></Suspense>}
-    {detailOwner && <Suspense fallback={null}><NetworkDetail topology={topology} owner={{ kind: 'spoke', id: detailOwner }} simulation={simulation}
+    {packetVisited && <Suspense fallback={null}><PacketTraceDialog open={packetOpen} context={packetContext} topology={topology} simulation={simulation}
+      onClose={() => setPacketOpen(false)} onHighlight={(id) => {
+        const workload = topology.inventory?.workloads.find((workload) => workload.id === id)
+        const nic = topology.inventory?.nics.find((nic) => workload?.nicIds.includes(nic.id))
+        if (!nic || nic.owner.kind !== 'spoke') return
+        setPacketOpen(false)
+        setInventorySelection(id)
+        setDetailOwner(nic.owner.id)
+      }} /></Suspense>}
+    {detailOwner && <Suspense fallback={null}><NetworkDetail topology={topology} owner={{ kind: 'spoke', id: detailOwner }}
+      onTracePacket={(workloadId) => openPacket({ owner: { kind: 'spoke', id: detailOwner }, workloadId })}
       selectedId={inventorySelection} onSelect={setInventorySelection} commit={(mutate) => update((next) => mutate(next))}
       selectedTargetId={selection?.id}
       onSelectTarget={(target) => { if (target.kind === 'network' || target.kind === 'site') selectObject({ kind: target.kind === 'site' ? 'site' : 'spoke', id: target.id }) }}
@@ -813,6 +832,7 @@ function App() {
           {!workspaceSession?.presentationPreview && <button onClick={() => window.open(language === 'ja' ? '/docs/index.html?lang=ja' : '/docs/index.html', '_blank', 'noopener,noreferrer')}>{t("Docs")}</button>}
         </>}
         checks={<PresentationGroup label={t('Checks')} title={t('Routing checks')}>
+          <button type="button" data-testid="packet-trace-open" onClick={() => openPacket()}>{t('Packet tracing')}</button>
           {workspaceSession?.presentationPreview && <>
           <button disabled={currentCheck?.status === 'running'} onClick={checkRouting}
             title={t('Check connectivity across the modeled landscape')}>{t('Check routing')}</button>
@@ -933,6 +953,7 @@ function App() {
           {panel === 'static' && mapRouter && <StaticRoutingPanel key={nodeKey(mapRouter)} topology={topology} router={mapRouter} onSave={save} onClose={closePanel} />}
           {panel === 'vpnWizard' && vpnConversion && <Suspense fallback={<p role="status">{t('Loading workspace…')}</p>}><VpnRoutingWizard key={`${vpnConversion.connectionId}:${vpnConversion.mode}`} topology={topology} connectionId={vpnConversion.connectionId} mode={vpnConversion.mode} onSave={save} onClose={closePanel} /></Suspense>}
           {panel === 'paths' && <CanvasOverlay title={t("Path explorer")} className="path-panel" onClose={closePanel}>
+            <button type="button" onClick={() => openPacket()}>{t('Packet tracing')}</button>
             {tracing && groupTrace && <p><strong>{groupSummary}</strong>{t(". Each source is traced independently to the destination prefixes; reverse-path symmetry is not assumed.")}</p>}
             <p className="muted">{t("Longest-prefix forwarding and preferred BGP paths, not shortest graphical distance. ECMP paths remain highlighted together. Hub destinations use attached-spoke prefixes. Sites without assigned prefixes offer explicit connection advertisements as destination choices; these can be transit prefixes.")}</p>
             <form className="path-form" onSubmit={submitPath}><div className="form-grid"><label className="field"><span>{t("Source node")}</span><select aria-label={t("Source node")} value={source} onChange={(e) => { setSource(e.target.value); setTracing(false) }}><option value="">{t("Select source")}</option>{nodes.map((n) => <option key={nodeKey(n)} value={nodeKey(n)}>{n.name} ({t(n.kind)})</option>)}</select></label><label className="field"><span>{t("Destination node")}</span><select aria-label={t("Destination node")} value={target} onChange={(e) => { const prefixes = nodePrefixes(topology, parseNode(e.target.value)); setTarget(e.target.value); setDestination(prefixes[0]?.split('/')[0] ?? ''); setDestinationPrefix(prefixes[0] ?? ''); setTracing(false) }}><option value="">{t("Select destination")}</option>{nodes.map((n) => <option key={nodeKey(n)} value={nodeKey(n)}>{n.name} ({t(n.kind)})</option>)}</select></label></div>
