@@ -42,7 +42,7 @@ function repaired(id: string) {
     topology.udrTables.find((table) => table.id === 'indirect-egress')!.routes[0].enabled = true
     topology.udrTables.find((table) => table.id === 'inspection-onward')!.routes[1].nextHopIp = '10.21.3.4'
   }
-  if (id === 'ha-return-path') topology.udrTables.find((table) => table.id === 'remote-steering')!.routes[0].nextHopIp = '10.80.3.10'
+  if (id === 'ha-return-path') topology.udrTables.find((table) => table.id === 'remote-steering')!.routes[0].nextHopIp = '10.80.1.10'
   return input
 }
 
@@ -441,8 +441,8 @@ describe('scenario edition routing qualification', () => {
     for (const change of [
       (input: ReturnType<typeof document>) => { input.topology.inventory!.loadBalancers![0].probes[0].health[0].status = 'unknown' },
       (input: ReturnType<typeof document>) => {
-        input.topology.inventory!.nics[0].ipConfigurations[0].privateIp = '10.80.1.5'
-        input.topology.vnets[0].appliances[0].privateIp = '10.80.1.5'
+        input.topology.inventory!.nics[0].ipConfigurations[0].privateIp = '10.80.1.6'
+        input.topology.vnets[0].appliances[0].privateIp = '10.80.1.6'
       },
       (input: ReturnType<typeof document>) => { input.topology.inventory!.nics[2].ipConfigurations[0].privateIp = '10.81.1.11' },
       (input: ReturnType<typeof document>) => { delete input.topology.inventory!.loadBalancers![0].rules[0].haPortsForwarding },

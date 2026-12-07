@@ -590,14 +590,26 @@ legs, tuple preservation and symmetry; `requiredBackend` can bind that original
 NVA backend. A different return NVA/bypass cannot pass the configured predicate.
 Conditional response permission does not establish a live NVA session.
 
+The same original NIC/IP backends may also belong to at most one separate
+public outbound-only Standard LB in the same VNet. This bounded exception needs
+one public frontend with a known Standard static public IP, one known pool
+containing exactly the internal pool's original tuples, and explicit TCP/UDP
+outbound rules referencing that frontend/pool. No probes, load-balancing rules,
+inbound NAT rules or unknown rule/membership state are allowed on that second
+LB. This qualifies each NVA's own directly routed Internet SNAT independently
+of the private LB's declared health; it does not compose public inbound traffic
+or workload-transit Internet egress with HA selection. It adds no guest SNAT,
+Azure cross-LB symmetry or session-resilience guarantee.
+
 The original `tests/fixtures/ha-ports.ts` qualifies workload-to-branch and
 workload-to-workload paths, declared standby selection, independent return
 faults and an unaffected local witness. This is not a published learner mission;
 curriculum guidance/questions and award compatibility remain separate gates.
 
-Nonfloating HA ports, multiple frontends/pools/LBs sharing a backend,
+Nonfloating HA ports, multiple internal frontends/pools, shared-backend LBs
+outside the outbound-only exception above,
 multi-NIC/multi-IP backend layouts, additional backend NAT policies, chained
-LB steering, Internet egress and ambiguous/missing original ownership remain
+LB steering, workload-transit Internet egress and ambiguous/missing original ownership remain
 unassessed. No probes/timers, Azure hashing, convergence, backend OS readiness,
 VMSS orchestration, state replication or session continuity are simulated.
 Azure supports more layouts than this intentionally bounded first slice.

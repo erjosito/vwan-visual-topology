@@ -145,12 +145,33 @@ original packet and VIP steering in both declared health snapshots, not live
 health probes, measured failover or stateful session continuity. All exercises
 assess modeled routing, not firewall policy enforcement or application delivery.
 
+The revised HA starter uses `nva-subnet` / NVA transit `10.80.1.0/24` for the
+original Preferred NVA `.4`, Standby NVA `.5` and internal Transit VIP `.10`.
+C10 keeps GatewaySubnet separate. This is a chosen teaching layout, not a
+universal Azure subnet requirement. A separate public outbound-only Standard LB
+shares the original two NIC/IP tuples and prepares NVA-originated TCP/UDP SNAT
+with illustrative static IP `203.0.113.80`; implicit subnet outbound is disabled.
+That ungraded path is independent of private probe health, provides no public
+inbound rule and does not qualify workload-transit Internet HA or vendor sessions.
+
+Course `azure-routing-v2` content version 6 and C10 lesson version 2 retain all
+task/award IDs and prices. C10 `inspect-packet`, `predict-reply`, `repair-return`,
+`standby-snapshot` and `inspect-standby` use assessment version 2 for changed
+starter/binding evidence. Unchanged conceptual `responsibilities`, `diagnose`
+and `checkpoint` remain version 1. Scenario course content version 10 and
+`ha-return-path` lesson version 2 intentionally adopt the same helper:
+`load`, `inspect`, `repair` and `return` use assessment version 2; conceptual
+`diagnose`/`explain` stay compatible. Reassessment retains historical awards/XP,
+never converts saved designs, and does not award the same identity twice.
+The legacy mission still accepts a primary return pin for its single snapshot;
+C10 requires unchanged VIP steering across both health snapshots.
+
 ## Track scope and compatibility
 
 The playable track is displayed as **Routing foundations**. Its historical
 `azure-networking-preview` course ID, award/check identities,
 40 tasks, 1,325 points and stored practice/progress formats remain unchanged.
-The original edition publishes presentation version 7; scenario version 9 includes
+The original edition publishes presentation version 7; scenario version 10 includes
 foundational practice, staged repairs, a changed-address completion challenge and
 explicit belt-stage introductions.
 Checkpoint assessment versions and first-earned awards remain compatible.
@@ -722,7 +743,7 @@ pool, NVA and workload identities and has its own shared-engine counterexamples.
 The earlier authoring candidate below also covers branch routing; do not confuse
 its branch prefix with the learner mission's `10.82.0.0/16`. Inspect the application
 `work` subnet's route to `10.82.0.0/16`: the user route keeps the next hop
-`10.80.3.10`, owned by `transit-lb` / `transit-vip`. A packet probe between the
+`10.80.1.10`, owned by `transit-lb` / `transit-vip`. A packet probe between the
 original client/server workloads retains the destination `10.82.1.10` and TCP
 ports 49152/443 while showing the selected original `primary-vm` identity.
 The VIP's owning subnet is context, not an extra subnet route lookup.
@@ -732,7 +753,7 @@ Route inspection uses existing exact-scope guidance. Scoped packet guidance and
 mounted EN/JA control tests now cover the learner mission. Do not expose fixture
 JSON to learners or substitute a menu of tools.
 
-Seed the remote subnet's independent return UDR with next hop `10.80.2.4`.
+Seed the remote subnet's independent return UDR with next hop `10.80.1.5`.
 Both legs can be routable while the packet check fails for different NVAs.
 Repair that return route to the transit VIP; retain the forward VIP route and
 verify both the original selected backend and the unaffected local witness.

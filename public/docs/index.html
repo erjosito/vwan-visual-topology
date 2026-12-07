@@ -842,6 +842,7 @@
         <div data-i18n-lang="en">
           <h2>Internal HA-ports NVA Steering</h2>
           <p><strong>Prerequisite:</strong> native v2, one internal Standard LB/frontend/pool and original single-NIC/single-IP <code>nva-vm</code> backends. Multiple NVAs alone do not configure HA.</p>
+          <p>One separate public outbound-only Standard LB may share exactly those original NIC/IP tuples: one known public frontend/pool, a Standard static public IP and explicit TCP/UDP outbound rules, without probes or inbound rules. This supplies each NVA's own directly routed Internet SNAT independently of private probe health, not workload-transit Internet HA or session resilience.</p>
           <ol>
             <li>Open the owner's <strong>VNet detail &gt; Standard Load Balancers</strong>, choose <strong>Select original LB</strong> and expand <strong>Ordinary LB rules</strong>. Name the rule, enable <strong>Internal HA ports with Floating IP</strong> and <strong>Declare tuple-preserving NVA forwarding (unverified)</strong>, bind the original frontend/pool/probe and choose <strong>Save LB rule</strong>.</li>
             <li>Review <strong>Independent LB health probes</strong> and original backends. Declare health explicitly; unknown eligibility is not healthy. Probe NSGs and client-data NSGs are separate checks.</li>
@@ -853,6 +854,7 @@
         <div data-i18n-lang="ja">
           <h2>内部 HA ポート NVA 転送</h2>
           <p><strong>前提:</strong> ネイティブ v2、内部 Standard LB／フロントエンド／プールが各 1 つ、元の単一 NIC／単一 IP の <code>nva-vm</code> バックエンドです。複数 NVA だけでは HA になりません。</p>
+          <p>同じ元 NIC／IP タプルだけを共有する送信専用パブリック Standard LB を別に 1 つ配置できます。既知のパブリック フロントエンド／プール各 1 つ、Standard 静的パブリック IP と明示的な TCP/UDP 送信規則を使用し、プローブや受信規則は含めません。これはプライベート プローブのヘルスと独立した各 NVA 自身の直接インターネット通信の SNAT です。ワークロード中継のインターネット HA やセッション回復性を意味しません。</p>
           <ol>
             <li>所有 VNet の <strong>VNet の詳細 &gt; Standard Load Balancer</strong> で <strong>元の LB を選択</strong>し、<strong>通常の LB ルール</strong>を開いてルール名を入力します。<strong>Floating IP を使用する内部 HA ポート</strong>と <strong>NVA がタプルを保持して転送すると宣言する（未検証）</strong>を有効にし、元フロントエンド／プール／プローブを指定して LB ルールを保存します。</li>
             <li><strong>独立した LB 正常性プローブ</strong>と元バックエンドを確認します。正常性を明示し、不明を正常と見なしません。プローブ NSG とクライアント データ NSG は別に評価します。</li>

@@ -7,6 +7,7 @@ import { tracePacket } from './packet-flow'
 import { executePlatform } from './platform/service'
 import type { Requirement } from './platform/contract'
 import { runAzNetStaticDiagnostics } from './azure-net/diagnostics'
+import { haLessonTopology } from './learning/ha-scenario'
 
 function assess(topology = haPortsTopology(), backend: 'primary' | 'standby' = 'primary') {
   const requirements: Requirement[] = [{ id: 'original-workload-conversation', kind: 'packet', packet: haPacket,
@@ -79,7 +80,7 @@ describe('owned internal HA-ports NVA forwarding', () => {
     expect(tracePacket(topology, haPacket).haPorts?.forward[0].selected).toBeUndefined()
   })
 
-  it.each(['nonfloating', 'undeclared', 'unknown-pool', 'unknown-backend', 'multi-ip', 'multi-lb'] as const)(
+  it.each(['nonfloating', 'undeclared', 'unknown-pool', 'unknown-backend', 'multi-nic', 'multi-ip', 'multi-lb'] as const)(
     'keeps %s ownership/layout explicitly unassessed', (fault) => {
       const topology = haPortsTopology(), lb = topology.inventory!.loadBalancers![0]
       if (fault === 'nonfloating') { lb.rules[0].floatingIp = false; delete lb.rules[0].haPortsForwarding }
@@ -91,6 +92,12 @@ describe('owned internal HA-ports NVA forwarding', () => {
       }
       if (fault === 'multi-ip') topology.inventory!.nics[0].ipConfigurations.push({ id: 'secondary-ip', name: 'Secondary',
         subnetId: 'primary-subnet', privateIp: '10.80.1.5' })
+      if (fault === 'multi-nic') {
+        const nic = structuredClone(topology.inventory!.nics[0])
+        nic.id = 'second-nic'; nic.ipConfigurations = [{ id: 'second-ip', name: 'Primary', subnetId: 'primary-subnet', privateIp: '10.80.1.5' }]
+        topology.inventory!.nics.push(nic)
+        topology.inventory!.workloads[0].nicIds.push(nic.id)
+      }
       if (fault === 'multi-lb') {
         const second = structuredClone(lb); second.id = 'second-lb'
         second.frontends[0] = { id: 'second-front', name: 'Second VIP', kind: 'private', subnetId: 'frontend-subnet', privateIp: '10.80.3.11' }
@@ -103,6 +110,47 @@ describe('owned internal HA-ports NVA forwarding', () => {
       expect(assess(parsed).assessments[0].outcome).toBe('not assessed')
       expect(assess(parsed).assessments.at(-1)?.outcome).toBe('satisfied')
     })
+
+  it.each(['inbound-rule', 'inbound-nat', 'unknown-rules', 'unknown-pool', 'unknown-address', 'missing-outbound',
+    'partial-pool', 'extra-pool', 'third-lb'] as const)('does not qualify %s as the outbound-only coexistence exception', (fault) => {
+    const topology = haLessonTopology(), lb = topology.inventory!.loadBalancers![1]
+    topology.udrTables[1].routes[0].nextHopIp = '10.80.1.10'
+    if (fault === 'inbound-rule') {
+      lb.probes = [{ id: 'public-probe', name: 'Public probe', protocol: 'tcp', port: 8080, health: [] }]
+      lb.rules = [{ id: 'public-inbound', name: 'Public inbound', frontendId: lb.frontends[0].id, poolId: lb.pools[0].id,
+        probeId: 'public-probe', protocol: 'tcp', frontendPort: 443, backendPort: 443, disableOutboundSnat: true }]
+    }
+    if (fault === 'inbound-nat') lb.inboundNatRules = [{ id: 'public-inbound-nat', name: 'Public inbound NAT',
+      frontendId: lb.frontends[0].id, poolId: lb.pools[0].id, target: haBackend('primary'),
+      protocol: 'tcp', frontendPort: 443, backendPort: 443 }]
+    if (fault === 'unknown-rules') lb.rulesStatus = 'unknown'
+    if (fault === 'unknown-pool') lb.pools[0].membersStatus = 'unknown'
+    if (fault === 'unknown-address') delete topology.inventory!.publicIps[0].address
+    if (fault === 'missing-outbound') lb.outboundRules = []
+    if (fault === 'partial-pool') lb.pools[0].members.pop()
+    if (fault === 'extra-pool') lb.pools.push({ id: 'extra-pool', name: 'Extra pool', members: [] })
+    if (fault === 'third-lb') {
+      const third = structuredClone(lb)
+      third.id = 'third-lb'; third.frontends = [{ id: 'third-frontend', name: 'Third frontend', kind: 'public', publicIpId: 'third-ip' }]
+      third.pools[0].id = 'third-pool'
+      third.outboundRules[0] = { ...third.outboundRules[0], id: 'third-outbound', frontendIds: ['third-frontend'], poolId: 'third-pool' }
+      topology.inventory!.publicIps.push({ id: 'third-ip', name: 'Third IP', sku: 'Standard', allocation: 'Static', address: '203.0.113.81' })
+      topology.inventory!.loadBalancers!.push(third)
+    }
+    const parsed = parseAzNetTopology(topology), packet = tracePacket(parsed, haPacket)
+    expect(packet.forward.routing).toBe('not-assessed')
+    expect(packet.haPorts?.forward[0]).toMatchObject({ status: 'not-assessed',
+      reason: expect.stringContaining('public outbound-only Standard LB') })
+  })
+
+  it('does not combine outbound-only LB coexistence with additional guest NAT policies', () => {
+    const topology = haLessonTopology()
+    topology.inventory!.routerSnatPolicies = [{ owner: { kind: 'appliance', id: 'primary' }, kind: 'nva-snat',
+      publicIpIds: [], sourcePrefixes: ['10.81.0.0/16'], destinationPrefixes: ['10.82.0.0/16'], protocol: 'any' }]
+    expect(tracePacket(parseAzNetTopology(topology), haPacket).haPorts?.forward[0]).toMatchObject({
+      status: 'not-assessed', reason: expect.stringContaining('no additional router NAT policy'),
+    })
+  })
 
   it('does not treat probe permission as data permission or denied probes as eligible', () => {
     const topology = haPortsTopology(), owner = { kind: 'vnet' as const, id: 'hub' }
