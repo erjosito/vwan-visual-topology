@@ -15,6 +15,10 @@ export interface DetailEntity {
   workloadIds: string[]
   target?: DetailTarget
   original: object
+  loadBalancer?: {
+    frontends: { id: string; name: string; kind: 'private' | 'public'; address?: string; subnetId?: string; publicIpId?: string }[]
+    pools: { id: string; name: string; unknown: boolean; members: { key: string; workloadId: string; name: string; nicId: string; ipConfigurationId: string; subnetId?: string; address?: string }[] }[]
+  }
 }
 
 /** Project declared references, including gateways hosted in their VNet's existing GatewaySubnet. */
@@ -70,10 +74,27 @@ export function networkDetailProjection(topology: InventoryTopology, owner: Inve
     workloads.find((workload) => workload.id === ref.workloadId)?.nicIds.includes(ref.nicId)
       ? nics.find((nic) => nic.id === ref.nicId)?.ipConfigurations.filter((config) => config.id === ref.ipConfigurationId).map((config) => config.subnetId) ?? [] : []
   for (const lb of inventory?.loadBalancers ?? []) if (sameInventoryOwner(lb.owner, owner)) entities.push({
-    id: lb.id, name: lb.name, kind: 'load-balancer', label: 'Standard Load Balancer',
-    subnetIds: [...new Set([...lb.frontends.flatMap((frontend) => frontend.kind === 'private' ? [frontend.subnetId] : []),
-      ...lb.pools.flatMap((pool) => pool.members.flatMap(memberSubnets))])],
+    id: lb.id, name: lb.name, kind: 'load-balancer',
+    label: !lb.frontends.length ? 'Standard Load Balancer · frontend scope unknown'
+      : lb.frontends.every((frontend) => frontend.kind === 'private') ? 'Internal Standard Load Balancer'
+        : lb.frontends.every((frontend) => frontend.kind === 'public') ? 'Public Standard Load Balancer' : 'Standard Load Balancer · internal and public frontends',
+    subnetIds: [...new Set(lb.frontends.flatMap((frontend) => frontend.kind === 'private' ? [frontend.subnetId] : []))],
     addresses: [], workloadIds: [], original: lb,
+    loadBalancer: {
+      frontends: lb.frontends.map((frontend) => frontend.kind === 'private'
+        ? { ...frontend, address: frontend.privateIp }
+        : { ...frontend, address: inventory?.publicIps.find((ip) => ip.id === frontend.publicIpId)?.address }),
+      pools: lb.pools.map((pool) => ({ id: pool.id, name: pool.name, unknown: pool.membersStatus === 'unknown',
+        members: pool.members.map((ref) => {
+          const workload = workloads.find((workload) => workload.id === ref.workloadId)
+          const config = workload?.nicIds.includes(ref.nicId)
+            ? nics.find((nic) => nic.id === ref.nicId)?.ipConfigurations.find((config) => config.id === ref.ipConfigurationId) : undefined
+          return { ...ref, key: JSON.stringify([ref.workloadId, ref.nicId, ref.ipConfigurationId]),
+            name: vnet?.appliances.find((device) => device.id === workload?.backingDeviceId)?.name ?? workload?.name ?? ref.workloadId,
+            subnetId: config?.subnetId, address: config?.privateIp }
+        }),
+      })),
+    },
   })
   const applications = [...(topology.application?.services ?? []), ...(topology.application?.dnsProfiles ?? [])]
   const applicationsById = new Map(applications.map((application) => [application.id, application]))

@@ -94,6 +94,7 @@ interface AzureNetAppProps {
 }
 
 const NetworkDetail = lazy(() => import('../NetworkDetail').then((module) => ({ default: module.NetworkDetail })))
+const PacketTraceDialog = lazy(() => import('../PacketTraceDialog'))
 const PrivateDnsDialog = lazy(() => import('../PrivateDnsDialog'))
 const VwanRoutingMatrix = lazy(() => import('../VwanRoutingMatrix'))
 const PrivateEndpointDialog = lazy(() => import('../PrivateEndpointDialog'))
@@ -180,6 +181,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
     setRouteTableConfiguration(false)
   }, () => { setGuidanceNavigation(false); setRouteTableConfiguration(false) })
   const [detailOwner, setDetailOwner] = useWorkspaceEditorState<string>('aznet.detail')
+  const [packetRequest, setPacketRequest] = useState<import('../PacketTraceDialog').PacketTraceContext>()
   const [detailLoadBalancer, setDetailLoadBalancer] = useState<string>()
   const [snatHubId, setSnatHubId] = useState<string>()
   const [dnsOpen, setDnsOpen] = useState(false)
@@ -2025,7 +2027,10 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
       {snatHubId && <Suspense fallback={null}><RouterSnatDialog topology={topology} owner={{ kind: 'hub', id: snatHubId }}
         name={topology.vwanHubs.find((hub) => hub.id === snatHubId)?.name ?? snatHubId}
         commit={(mutate) => commitTopology((next) => mutate(next))} onClose={() => setSnatHubId(undefined)} /></Suspense>}
-      {detailOwner && <Suspense fallback={null}><NetworkDetail topology={topology} owner={{ kind: 'vnet', id: detailOwner }} simulation={simulation} returnFocus={detailReturnFocus}
+      {packetRequest && <Suspense fallback={null}><PacketTraceDialog request={packetRequest} ownerKind="vnet" topology={topology} simulation={simulation}
+        onSelectWorkload={setInventorySelection} onOpenNetwork={openDetail} /></Suspense>}
+      {detailOwner && <Suspense fallback={null}><NetworkDetail topology={topology} owner={{ kind: 'vnet', id: detailOwner }} returnFocus={detailReturnFocus}
+        onTracePacket={setPacketRequest}
         initialLoadBalancerId={detailLoadBalancer}
         selectedId={inventorySelection} onSelect={setInventorySelection} commit={(mutate) => commitTopology((next) => mutate(next))}
         selectedTargetId={canvasSelection && ('subnetId' in canvasSelection ? canvasSelection.subnetId
@@ -2157,7 +2162,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
               } else if (cue.action === 'er-routes.open') {
                 if (!inspectRoutes({ kind: 'er-location', locationId: cue.params.locationId })) return
               } else if (cue.action === 'packet-probe.open') {
-                openDetail(cue.params.vnetId)
+                setPacketRequest({ owner: { kind: 'vnet', id: cue.params.vnetId } })
               } else if (cue.action === 'load-balancer.configure') {
                 openDetail(cue.params.vnetId)
                 setDetailLoadBalancer(cue.params.loadBalancerId)
@@ -2254,6 +2259,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
           </button>
           </>}
           checks={<PresentationGroup label={t('Checks')} title={t('Routing checks')}>
+          <button type="button" className="aznet-btn" data-testid="packet-trace-open" onClick={() => setPacketRequest({})}>{t('Packet tracing')}</button>
           <button
             type="button"
             className={`aznet-btn${workspaceSession?.presentationPreview ? '' : ' aznet-btn-primary'}`}
@@ -2871,7 +2877,8 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
             {/* TAB 2: HOP-BY-HOP PACKET & STATEFUL SYMMETRY TRACER */}
             {activeTab === 'tracer' && (
               <div className="aznet-card" data-testid="aznet-path-tracer-panel">
-                <h3>End-to-End Packet & Stateful Symmetry Tracer</h3>
+                <h3>{t('Route tracing and symmetry')}</h3>
+                <button type="button" onClick={() => setPacketRequest({})}>{t('Packet tracing')}</button>
                 <p className="aznet-path-legend">Forward: green · Return: amber/dashed. Representative IP per prefix; firewall policy and exhaustive ECMP are not simulated.</p>
                 {groupedPaths && (
                   <div data-testid="aznet-group-path-results">

@@ -8,6 +8,84 @@ import { validateTopology } from '../src/validation'
 import { overlappingVnets } from '../tests/fixtures/overlapping-vnets'
 import { composedNat } from '../tests/fixtures/composed-nat'
 import { privateLinkTopology } from '../tests/fixtures/private-link'
+import { openPacketTrace, closePacketTrace } from './packet-trace-helpers'
+import { loadLanguage, translate } from '../src/messages'
+
+for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
+  test(`${mode}: workload shortcuts restore the original packet source in the shared troubleshooting dialog`, async ({ page }) => {
+    const topology = design(mode), key = mode === 'vwan' ? 'vwan-visual-topology:v1' : 'aznet-visual-topology:v1'
+    await page.addInitScript(({ topology, key, mode }) => {
+      localStorage.setItem(key, JSON.stringify(mode === 'vwan' ? topology : { sampleId: '', topology }))
+    }, { topology, key, mode })
+    await page.goto(`/?mode=${mode}`)
+    await (mode === 'vwan' ? page.locator('.spoke-node[data-node-id="network"]') : page.getByTestId('aznet-vnet-network')).click()
+    await page.getByRole('button', { name: 'VNet detail', exact: true }).click()
+    const detail = page.getByTestId('network-detail-dialog')
+    await detail.getByRole('button', { name: 'Database', exact: true }).click()
+    const shortcut = detail.getByRole('button', { name: 'Trace packets from this workload', exact: true })
+    const original = JSON.stringify(['workload', 'vm-b', 'nic-b', 'ip-b'])
+    for (let launch = 0; launch < 2; launch++) {
+      await shortcut.click()
+      const panel = page.getByTestId('packet-trace-dialog').getByTestId('packet-flow-panel')
+      await expect(panel.getByLabel('Packet source', { exact: true })).toHaveValue(original)
+      await panel.getByLabel('Packet source', { exact: true }).selectOption(JSON.stringify(['workload', 'vm:a', 'nic-a', 'ip-a']))
+      await closePacketTrace(page)
+      await expect(shortcut).toBeFocused()
+    }
+    await expect(detail.getByTestId('packet-flow-panel')).toHaveCount(0)
+  })
+
+  for (const language of ['en', 'ja'] as const) {
+    test(`${mode} ${language}: packet troubleshooting is discoverable without VNet details and renders bounded visual evidence`, async ({ page }) => {
+      await loadLanguage(language)
+      const t = (message: string) => translate(language, message)
+      const topology = design(mode), key = mode === 'vwan' ? 'vwan-visual-topology:v1' : 'aznet-visual-topology:v1'
+      await page.addInitScript(({ topology, key, mode }) => {
+        localStorage.setItem('aznet-ui-preview:v1', 'true')
+        localStorage.setItem(key, JSON.stringify(mode === 'vwan' ? topology : { sampleId: '', topology }))
+      }, { topology, key, mode })
+      await page.setViewportSize({ width: language === 'ja' ? 390 : 1440, height: 1000 })
+      await page.goto(`/?mode=${mode}`)
+      await page.evaluate(async (language) => { const { setLanguage } = await import('/src/i18n.ts'); await setLanguage(language) }, language)
+      const panel = await openPacketTrace(page, language, false)
+      await expect(page.getByTestId('network-detail-dialog')).toHaveCount(0)
+      const tracer = page.getByTestId('packet-trace-dialog')
+      await expect(tracer.getByRole('button', { name: t('Close packet tracing'), exact: true })).toBeFocused()
+      await page.keyboard.press('Shift+Tab')
+      await expect(tracer.locator(':focus')).toHaveCount(1)
+      await panel.getByLabel(t('Packet source'), { exact: true }).selectOption(JSON.stringify(['workload', 'vm:a', 'nic-a', 'ip-a']))
+      await panel.getByLabel(t('Packet destination'), { exact: true }).selectOption(JSON.stringify(['workload', 'vm-b', 'nic-b', 'ip-b']))
+      await panel.getByRole('button', { name: t('Trace packet routing'), exact: true }).click()
+      await expect(panel.getByTestId('packet-diagram-forward').locator('.packet-hop')).not.toHaveCount(0)
+      await expect(panel.getByTestId('packet-diagram-reply')).toContainText('10.1.1.5')
+      await expect(panel.getByTestId('packet-flow-diagram')).toContainText(t('Application delivery'))
+      expect(await tracer.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true)
+      await panel.getByLabel(t('Destination port'), { exact: true }).fill('444')
+      await expect(panel.getByTestId('packet-flow-diagram')).toHaveCount(0)
+      await closePacketTrace(page, language)
+      await expect(page.locator('.presentation-group > summary').filter({ hasText: t('Checks') })).toBeFocused()
+      await openPacketTrace(page, language, false)
+      await expect(panel.getByLabel(t('Destination port'), { exact: true })).toHaveValue('444')
+      await expect(panel.getByLabel(t('Packet source'), { exact: true })).toHaveValue(JSON.stringify(['workload', 'vm:a', 'nic-a', 'ip-a']))
+      await panel.getByRole('button', { name: t('Trace packet routing'), exact: true }).click()
+      await panel.getByTestId('packet-diagram-forward').getByRole('button', { name: t('Inspect workload'), exact: true }).first().click()
+      await expect(tracer).not.toBeVisible()
+      await expect(page.getByTestId('network-detail-dialog')).toBeVisible()
+      await expect(page.getByTestId(mode === 'vwan' ? 'vwan-app' : 'aznet-app')).toHaveAttribute('data-inventory-selection', 'vm:a')
+      await openPacketTrace(page, language)
+      const manualSource = JSON.stringify(['workload', 'vm-b', 'nic-b', 'ip-b'])
+      await panel.getByLabel(t('Packet source'), { exact: true }).selectOption(manualSource)
+      await page.keyboard.press('Escape')
+      await expect(tracer).not.toBeVisible()
+      await openPacketTrace(page, language)
+      await expect(panel.getByLabel(t('Packet source'), { exact: true })).toHaveValue(manualSource)
+      expect(await page.evaluate((key) => {
+        const saved = JSON.parse(localStorage.getItem(key)!)
+        return saved.topology ?? saved
+      }, key)).toEqual(topology)
+    })
+  }
+}
 
 test('Private Link authoring binds overlapping consumers to an original provider and survives reopening', async ({ page }) => {
   const topology = privateLinkTopology()
@@ -45,7 +123,7 @@ test('Private Link authoring binds overlapping consumers to an original provider
     await dialog.getByRole('button', { name: 'Close VNet detail', exact: true }).click()
   }
   const probe = async (id: string) => {
-    const dialog = await open(id), packet = dialog.getByTestId('packet-flow-panel')
+    const dialog = await open(id), packet = await openPacketTrace(page)
     await packet.getByLabel('Packet source', { exact: true }).selectOption({ label: `client ${id.toUpperCase()} / client NIC / Primary (100.64.1.4) [Network ${id.toUpperCase()} / ${id}]` })
     await packet.getByLabel('Packet destination', { exact: true }).selectOption(JSON.stringify(['private-endpoint', `${id}-pe`]))
     await packet.getByRole('button', { name: 'Trace packet routing', exact: true }).click()
@@ -57,6 +135,7 @@ test('Private Link authoring binds overlapping consumers to an original provider
       await leg.getByText(/^Routing evidence \(/).click()
       await expect(leg.getByTestId('packet-step-tuples')).toHaveCount(2)
     }
+    await closePacketTrace(page)
     await dialog.getByRole('button', { name: 'Close VNet detail', exact: true }).click()
   }
   await probe('a')
@@ -78,7 +157,7 @@ test('composed private NVA SNAT shows both boundaries and conditional inverses a
   const probe = async () => {
     await page.getByTestId('aznet-vnet-network').click()
     await page.getByRole('button', { name: 'VNet detail', exact: true }).click()
-    const packet = page.getByTestId('network-detail-dialog').getByTestId('packet-flow-panel')
+    const packet = await openPacketTrace(page)
     await packet.getByLabel('Packet source', { exact: true }).selectOption({ label: 'client / client NIC / Primary (10.90.1.4)' })
     await packet.getByLabel('Packet destination', { exact: true }).selectOption({ label: 'server / server NIC / Primary (10.90.4.4)' })
     await packet.getByRole('button', { name: 'Trace packet routing', exact: true }).click()
@@ -89,8 +168,8 @@ test('composed private NVA SNAT shows both boundaries and conditional inverses a
       await leg.getByText(/^Routing evidence \(/).click()
       await expect(leg.getByTestId('packet-step-tuples')).toHaveCount(2)
     }
-    await expect(packet.getByText('Explicit original NVA guest SNAT policy matches the tuple at this boundary.', { exact: false })).toHaveCount(2)
-    await expect(packet.getByText('Inverse SNAT for this exact conditional response at its original NVA,', { exact: false })).toHaveCount(2)
+    await expect(packet.getByTestId('packet-flow-diagram').getByText('Explicit original NVA guest SNAT policy matches the tuple at this boundary.', { exact: false })).toHaveCount(2)
+    await expect(packet.getByTestId('packet-flow-diagram').getByText('Inverse SNAT for this exact conditional response at its original NVA,', { exact: false })).toHaveCount(2)
   }
   await probe()
   await page.reload()
@@ -107,7 +186,7 @@ test('isolated overlapping VNets retain distinct endpoint choices, local routing
   const open = async () => {
     await page.getByTestId('aznet-vnet-a').click()
     await page.getByRole('button', { name: 'VNet detail', exact: true }).click()
-    return page.getByTestId('network-detail-dialog').getByTestId('packet-flow-panel')
+    return openPacketTrace(page)
   }
   let packet = await open()
   const source = packet.getByLabel('Packet source', { exact: true })
@@ -244,12 +323,15 @@ for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
     for (const container of [app, second]) {
       await expect(container.locator('[data-entity-id="nic-a"]')).toHaveCount(1)
       await expect(container.locator('[data-entity-id="nat-original"]')).toHaveCount(1)
-      await expect(container.locator('[data-entity-id="lb-original"]')).toHaveCount(1)
-      for (const id of ['nic-a', 'nat-original', 'lb-original']) {
+      await expect(container.locator('[data-entity-id="lb-original"]')).toHaveCount(0)
+      for (const id of ['nic-a', 'nat-original']) {
         await expect(container.locator(`[data-entity-id="${id}"] .detail-device-target`))
           .toHaveAccessibleDescription(`${id} · Original entity; 2 declared subnet associations`)
       }
     }
+    await expect(dialog.locator('[data-original-entity="load-balancer:lb-original"]')).toHaveCount(1)
+    await expect(app.locator('.detail-lb-relationship')).toContainText('Backend membership')
+    await expect(second.locator('.detail-lb-relationship')).toContainText('Frontend placement')
     await expect(app.locator('[data-entity-id="nic-a"]')).toContainText('10.1.1.4')
     await expect(app.locator('[data-entity-id="nic-a"]')).not.toContainText('10.1.2.4')
     await expect(second.locator('[data-entity-id="nic-a"]')).toContainText('10.1.2.4')
@@ -443,7 +525,7 @@ for (const mode of ['vwan', 'full'] as const) {
     const node = mode === 'vwan' ? page.locator('.spoke-node[data-node-id="network"]') : page.getByTestId('aznet-vnet-network')
     await node.click()
     await page.getByRole('button', { name: 'VNet detail', exact: true }).click()
-    const dialog = page.getByTestId('network-detail-dialog'), packet = dialog.getByTestId('packet-flow-panel')
+    const dialog = page.getByTestId('network-detail-dialog')
     const subnet = dialog.getByTestId('nsg-editor-subnet-app'), nic = dialog.getByTestId('nsg-editor-nic-nic-a')
     await dialog.locator('[data-subnet-id="app"] .detail-subnet-policies > summary').click()
     await subnet.locator('summary').first().click()
@@ -461,6 +543,7 @@ for (const mode of ['vwan', 'full'] as const) {
     await nic.getByLabel('NSG direction', { exact: true }).selectOption('outbound')
     await nic.getByLabel('NSG destination ports', { exact: true }).fill('443')
     await nic.getByRole('button', { name: 'Save NSG rule', exact: true }).click()
+    const packet = await openPacketTrace(page)
     await packet.getByLabel('Packet source', { exact: true }).selectOption({ label: 'Application / App NIC / Primary (10.1.1.4)' })
     await packet.getByLabel('Packet destination', { exact: true }).selectOption({ label: 'Database / DB NIC / Primary (10.1.1.5)' })
     await packet.getByLabel('Destination port', { exact: true }).fill('443')
@@ -468,8 +551,10 @@ for (const mode of ['vwan', 'full'] as const) {
     await trace.click()
     await expect(packet.getByRole('heading', { name: 'Forward routing: reachable', exact: true })).toBeVisible()
     await expect(packet.getByTestId('packet-nsg-result').getByRole('heading', { name: 'NSG filtering: denied', exact: true })).toBeVisible()
+    await closePacketTrace(page)
     await subnet.getByRole('button', { name: 'Delete NSG rule', exact: true }).click()
     await expect(subnet.getByLabel('NSG rule name', { exact: true })).toHaveValue('')
+    await openPacketTrace(page)
     await trace.click()
     await expect(packet.getByTestId('packet-nsg-result').getByRole('heading', { name: 'NSG filtering: allowed', exact: true })).toBeVisible()
     const response = packet.getByTestId('packet-nsg-result').locator('details').last()
@@ -576,13 +661,14 @@ for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
         return (saved.topology ?? saved).inventory.workloads.length
       }).toBe(3)
       if (!narrow) await expect(dialog.getByText('20.50.60.80', { exact: true })).toBeVisible()
-      const packet = dialog.getByTestId('packet-flow-panel')
+      const packet = await openPacketTrace(page)
       await packet.getByLabel('Packet source', { exact: true }).selectOption({ label: 'Application / App NIC / Primary (10.1.1.4)' })
       await packet.getByLabel('Packet destination', { exact: true }).selectOption({ label: 'Database / DB NIC / Primary (10.1.1.5)' })
       await packet.getByRole('button', { name: 'Trace packet routing', exact: true }).click()
       await expect(packet.getByRole('heading', { name: 'Forward routing: reachable', exact: true })).toBeVisible()
       await expect(packet.getByRole('heading', { name: 'Reply routing: reachable', exact: true })).toBeVisible()
       await expect(packet.getByText('Delivery, security and translation readiness: not assessed', { exact: true })).toBeVisible()
+      await closePacketTrace(page)
       await page.keyboard.press('Escape')
       await expect(dialog).toHaveCount(0)
       await expect(opener).toBeFocused()
@@ -624,9 +710,10 @@ for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
         await page.keyboard.press('Shift+F10')
         await page.getByRole('menuitem', { name: 'VNet の詳細を開く', exact: true }).click()
         await expect(dialog).toHaveAccessibleName('VNet の詳細: Network')
-        await expect(dialog.getByRole('heading', { name: 'ワークロード パケット プローブ', exact: true })).toBeVisible()
         await expect(dialog.getByRole('button', { name: 'Application', exact: true })).toBeVisible()
-        await expect(dialog.getByLabel('パケット送信元', { exact: true })).toBeVisible()
+        const translatedPacket = await openPacketTrace(page, 'ja')
+        await expect(translatedPacket.getByRole('heading', { name: 'ワークロード パケット プローブ', exact: true })).toBeVisible()
+        await expect(translatedPacket.getByLabel('パケット送信元', { exact: true })).toBeVisible()
         await page.keyboard.press('Escape')
       }
 
@@ -650,24 +737,28 @@ for (const narrow of [false, true]) {
     await node.click()
     await page.getByRole('button', { name: 'VNet detail', exact: true }).click()
     const dialog = page.getByTestId('network-detail-dialog'), editor = dialog.getByTestId('nat-gateway-editor')
-    const packet = dialog.getByTestId('packet-flow-panel')
+    const packet = await openPacketTrace(page)
     await packet.getByRole('combobox', { name: 'Packet source', exact: true }).selectOption({ label: 'Application / App NIC / Primary (10.1.1.4)' })
     await packet.getByRole('combobox', { name: 'Packet destination', exact: true }).selectOption('external')
     await packet.getByLabel('External IPv4 address', { exact: true }).fill('8.8.8.8')
     const trace = packet.getByRole('button', { name: 'Trace packet routing', exact: true })
     await trace.click()
     await expect(packet.getByRole('heading', { name: 'Forward routing: unreachable', exact: true })).toBeVisible()
+    await closePacketTrace(page)
     await dialog.locator('[data-subnet-id="app"] .detail-subnet-policies > summary').click()
     await editor.locator('summary').click()
     await editor.getByLabel('NAT Gateway name', { exact: true }).fill('Declared egress')
     await editor.getByRole('button', { name: 'Add NAT Gateway', exact: true }).click()
+    await openPacketTrace(page)
     await trace.click()
     await expect(packet.getByRole('heading', { name: 'Forward routing: reachable', exact: true })).toBeVisible()
     await expect(packet.getByText('Delivery, security and translation readiness: not assessed', { exact: true })).toBeVisible()
+    await closePacketTrace(page)
     await editor.getByLabel('Public IPv4 address (blank means unknown)', { exact: true }).fill('20.40.50.60')
     await editor.getByRole('button', { name: 'Save NAT Gateway', exact: true }).click()
+    await openPacketTrace(page)
     await trace.click()
-    await expect(packet.getByText('Conditional response, not a new Internet initiation', { exact: true })).toBeVisible()
+    await expect(packet.getByText('Conditional response, not a new Internet initiation', { exact: true }).first()).toBeVisible()
     await expect(packet.getByText('Illustrative SNAT configured; delivery and security readiness: not assessed', { exact: true })).toBeVisible()
     await packet.getByRole('region', { name: 'Forward routing', exact: true }).locator('summary').click()
     await expect(packet.getByTestId('packet-step-tuples').first()).toContainText('10.1.1.4:49152')
@@ -744,7 +835,7 @@ for (const kind of ['azure-firewall', 'nva-vm'] as const) {
     await nat.getByLabel('NAT Gateway name', { exact: true }).fill('Router egress')
     await nat.getByLabel('Public IPv4 addresses (comma-separated; blank means unknown)', { exact: true }).fill('20.40.50.60')
     await nat.getByRole('button', { name: 'Add NAT Gateway', exact: true }).click()
-    const packet = dialog.getByTestId('packet-flow-panel')
+    const packet = await openPacketTrace(page)
     await packet.getByRole('combobox', { name: 'Packet source', exact: true }).selectOption({ label: 'Application / App NIC / Primary (10.1.1.4)' })
     await packet.getByRole('combobox', { name: 'Packet destination', exact: true }).selectOption('external')
     await packet.getByLabel('External IPv4 address', { exact: true }).fill('8.8.8.8')
@@ -768,6 +859,7 @@ for (const kind of ['azure-firewall', 'nva-vm'] as const) {
     expect(worker).toEqual(executePlatform(input))
     expect(await dialog.evaluate((dialog) => dialog.scrollWidth <= dialog.clientWidth + 1)).toBe(true)
     if (kind === 'nva-vm') {
+      await closePacketTrace(page)
       await page.keyboard.press('Escape')
       await page.getByRole('combobox', { name: 'Language / 言語', exact: true }).selectOption('ja')
       await page.getByTestId('aznet-select-vnet-network').focus()
@@ -794,15 +886,17 @@ test('explicitly resolving an unknown captured association is required before cl
   await page.getByTestId('aznet-vnet-network').click()
   await page.getByRole('button', { name: 'VNet detail', exact: true }).click()
   const dialog = page.getByTestId('network-detail-dialog'), editor = dialog.getByTestId('nat-gateway-editor')
-  const packet = dialog.getByTestId('packet-flow-panel')
+  const packet = await openPacketTrace(page)
   await packet.getByRole('combobox', { name: 'Packet source', exact: true }).selectOption({ label: 'Application / App NIC / Primary (10.1.1.4)' })
   await packet.getByRole('combobox', { name: 'Packet destination', exact: true }).selectOption('external')
   await packet.getByLabel('External IPv4 address', { exact: true }).fill('8.8.8.8')
   await packet.getByRole('button', { name: 'Trace packet routing', exact: true }).click()
   await expect(packet.getByText('Delivery, security and translation readiness: not assessed', { exact: true })).toBeVisible()
+  await closePacketTrace(page)
   await dialog.locator('[data-subnet-id="app"] .detail-subnet-policies > summary').click()
   await editor.locator('summary').click()
   await editor.getByRole('combobox', { name: 'NAT Gateway association', exact: true }).selectOption({ label: 'No explicit NAT Gateway' })
+  await openPacketTrace(page)
   await packet.getByRole('button', { name: 'Trace packet routing', exact: true }).click()
   await expect(packet.getByText('Illustrative SNAT configured; delivery and security readiness: not assessed', { exact: true })).toBeVisible()
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.vnets[0].subnets[0].internetEgressStatus)).toBeUndefined()

@@ -132,7 +132,35 @@ export function NetworkDetailAttachments({ entities, workloads, selectedId, sele
         </button>
         {(subnetId && entity.subnetAddresses ? entity.subnetAddresses.filter((entry) => entry.subnetId === subnetId).map((entry) => entry.address) : entity.addresses)
           .map((address, index) => <code className="detail-device-address" key={index}>{address}</code>)}
-        {entity.subnetIds.length > 1 && <>
+        {entity.loadBalancer && <div className="detail-lb-relationships">
+          <strong>{t('Frontend placement')}</strong>
+          {!entity.loadBalancer.frontends.length && <p>{t('Frontend scope unknown')}</p>}
+          {entity.loadBalancer.frontends.map((frontend) => <div key={frontend.id} className="detail-lb-endpoint">
+            <span>{frontend.name} · {t(frontend.kind === 'private' ? 'Internal frontend' : 'Public frontend')}</span>
+            <code>{frontend.address ?? t('IP address unknown')}</code>
+            <small>{frontend.id}</small>
+            {frontend.subnetId && <button type="button" onClick={() => onRevealSubnet?.(frontend.subnetId!)}>
+              {t('Subnet')}: {subnetNames?.get(frontend.subnetId) ?? frontend.subnetId}
+            </button>}
+            {frontend.publicIpId && <small>{t('Public IP')}: <code>{frontend.publicIpId}</code></small>}
+          </div>)}
+          <strong>{t('Backend membership')}</strong>
+          {entity.loadBalancer.pools.map((pool) => <div key={pool.id}>
+            <span>{pool.name}</span> <small>{pool.id}</small>
+            {pool.unknown && <p>{t('Backend membership unknown')}</p>}
+            {!pool.unknown && !pool.members.length && <p>{t('No declared backend members')}</p>}
+            {pool.members.map((member) => <div key={member.key} className="detail-lb-endpoint">
+              <button type="button" aria-label={`${t('Backend membership')}: ${member.name} · ${member.workloadId} · ${member.nicId} · ${member.ipConfigurationId}`}
+                aria-pressed={selectedId === member.workloadId} onClick={() => onSelect(member.workloadId)}>{member.name}</button>
+              <code>{member.address ?? t('IP address unknown')}</code>
+              <small>{member.workloadId} · {member.nicId} · {member.ipConfigurationId}</small>
+              {member.subnetId && <button type="button" onClick={() => onRevealSubnet?.(member.subnetId!)}>
+                {t('Subnet')}: {subnetNames?.get(member.subnetId) ?? member.subnetId}
+              </button>}
+            </div>)}
+          </div>)}
+        </div>}
+        {!entity.loadBalancer && entity.subnetIds.length > 1 && <>
           {reference ? <button type="button" className="detail-original-link" title={t('Attachment reference → original entity')}
             aria-label={t('Attachment reference → original entity')} onClick={() => onRevealOriginal?.(entity)}>
             {t('Attachment reference → original entity')}

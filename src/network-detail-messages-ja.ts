@@ -1,6 +1,22 @@
 import { registerJapaneseMessages } from './messages'
 
 registerJapaneseMessages({
+  'Trace packets from this workload': 'このワークロードからパケットを追跡',
+  'Load Balancer relationships': 'ロード バランサーの関連付け',
+  'One resource per Load Balancer. Frontend placement and backend membership are separate declared relationships, not forwarding paths.': 'ロード バランサーはそれぞれ 1 つのリソースです。フロントエンドの配置とバックエンドの所属は別々の定義済みの関連付けであり、転送経路ではありません。',
+  'Internal Standard Load Balancer': '内部 Standard Load Balancer',
+  'Public Standard Load Balancer': 'パブリック Standard Load Balancer',
+  'Standard Load Balancer · internal and public frontends': 'Standard Load Balancer · 内部およびパブリック フロントエンド',
+  'Standard Load Balancer · frontend scope unknown': 'Standard Load Balancer · フロントエンドのスコープ不明',
+  'Frontend placement': 'フロントエンドの配置',
+  'Backend membership': 'バックエンドの所属',
+  'Frontend placement and backend membership': 'フロントエンドの配置とバックエンドの所属',
+  'Frontend scope unknown': 'フロントエンドのスコープ不明',
+  'Internal frontend': '内部フロントエンド',
+  'Public frontend': 'パブリック フロントエンド',
+  'IP address unknown': 'IP アドレス不明',
+  'Backend membership unknown': 'バックエンドの所属不明',
+  'No declared backend members': '定義済みのバックエンド メンバーなし',
   'Subnet configuration': 'サブネットの構成',
   'Configuration and workload inventory': '構成とワークロードの一覧',
   'Subnet pipes and branches show declared attachments, not forwarding links. Right-click or press Shift+F10 on a resource for actions.': 'サブネットのパイプと枝は定義済みの接続を示し、転送リンクではありません。リソースを右クリックするか Shift+F10 で操作を開きます。',

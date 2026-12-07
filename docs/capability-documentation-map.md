@@ -13,6 +13,13 @@ assessment, Azure capture and Bicep export are separate capabilities.
 
 ## Coverage checklist
 
+VNet detail renders one LB resource with separate frontend placement and backend
+membership, preserving original IDs and unknown addresses. See the bundled
+packet guide and `network-detail-projection.test.ts` / `subnet-device-diagram.spec.ts`.
+Packet tracing is a shared **Checks** troubleshooting surface, also linked beside
+route/path tracing. VNet detail has shortcuts only. Visual packet paths retain
+unknown/conditional boundaries; no engine or delivery capability is added.
+
 | Capability / status | Provider and authoring / assessment | Capture, persistence and export boundary | User documentation | Implementation and focused evidence |
 | --- | --- | --- | --- | --- |
 | Workspace, document tabs, Save/Save As and recovery: implemented | Both native families; browser/Electron UI. MCP accepts documents but does not edit the canvas or save UI tabs. | Native JSON retains provider/IDs; recovery is not a confirmed artifact save. | [Document lifecycle](document-lifecycle.md), [EN](README.md#9-current-workspace-and-modeling-workflows) / [JA](README.ja.md#9-現在のワークスペースとモデル), [bundled guide](../public/docs/index.html#save-recovery) | [`workspace-documents.ts`](../src/workspace-documents.ts), [`workspace-documents.test.ts`](../src/workspace-documents.test.ts) |
