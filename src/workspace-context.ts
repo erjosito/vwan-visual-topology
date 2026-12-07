@@ -33,6 +33,8 @@ export const WorkspaceSessionContext = createContext<{
   capture?: unknown
   consumeCapture?: () => void
   openPractice?: (request: PracticeRequest, signal?: AbortSignal) => Promise<void>
+  hasPractice?: boolean
+  discardPractice?: () => Promise<boolean>
   practice?: PracticeWorkspace
   savePractice?: (document: PlatformDocument) => void
   getEditorHistory?: () => WorkspaceEditorHistory | undefined

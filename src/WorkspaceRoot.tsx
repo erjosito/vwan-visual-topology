@@ -284,7 +284,9 @@ function Workspace({ visible = true }: { visible?: boolean }) {
   }
   const discardPractice = async () => {
     const ticket = ++request.current
-    if (await practiceRef.current?.discard(() => ticket === request.current) && !active) setLibraryOpen(true)
+    if (!await practiceRef.current?.discard(() => ticket === request.current)) return false
+    if (!active) setLibraryOpen(true)
+    return true
   }
   const writeProgress = async (reset = false, expected?: typeof learningProgress) => {
     if (reset && progress.getSnapshot() !== expected) return false
@@ -675,7 +677,7 @@ function Workspace({ visible = true }: { visible?: boolean }) {
     configurationPending: practicing ? undefined : design?.configurationPending,
     capture: practicing ? undefined : design?.capture,
     consumeCapture: () => { if (design && documents.active() === design) design.capture = undefined },
-    openPractice, practice: practicing ? practice : undefined,
+    openPractice, hasPractice: !!practice, discardPractice, practice: practicing ? practice : undefined,
     savePractice: (document) => practiceRef.current?.save(document, practiceEpoch),
     getEditorHistory: () => practicing ? practiceHistory.current : design?.history,
     rememberEditorHistory: (value) => {

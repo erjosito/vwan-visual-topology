@@ -16,6 +16,7 @@ export default function VnetConnectionEditor({ topology, vnetId, commit, onClose
   const hub = topology.vwanHubs.find((entry) => entry.id === attachment?.hubId)
   if (!vnet || !attachment || !hub) return null
   return <VwanVnetConnectionPanel vnetName={vnet.name} hubName={hub.name} tables={hubRouteTables(hub)}
+    learningAnchor={JSON.stringify(['connection-routing', hub.id, vnet.id])}
     managedConfig={routingIntentManaged(hub) ? routingIntentConfiguration(hub) : undefined}
     config={azHubRouting(attachment.hubRouting)} propagateDefaultRoute={attachment.propagateDefaultRoute === true}
     enabled={attachment.enabled} conflict={!!(vnet.gateways.length || vnet.routeServer) || topology.vnetPeerings.some((peering) =>

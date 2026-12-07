@@ -18,7 +18,7 @@ function outcome(bundle: CourseBundle, lessonIndex: number) {
 }
 
 describe('declarative guided course content', () => {
-  it.each([exampleCourse, scenarioBundle, curriculumV2Bundle])('avoids ambiguous VNet/subnet slash shorthand in $course.id learner prose', (bundle) => {
+  it.each([exampleCourse, scenarioBundle, curriculumV2Bundle])('uses explicit Azure resource types in $course.id learner prose', (bundle) => {
     const prose = [
       ...bundle.guidance.map((cue) => cue.instruction),
       ...bundle.lessons.flatMap((lesson) => [
@@ -30,6 +30,10 @@ describe('declarative guided course content', () => {
     ]
     for (const language of ['en', 'ja'] as const) {
       const text = prose.map((entry) => entry?.[language]).join('\n')
+      expect(text).not.toContain(language === 'en' ? 'routing policy attached' : '関連付いたルーティング ポリシーを開く')
+      for (const line of text.split('\n').filter((line) => /(?:app|partner) inspection policy/.test(line))) {
+        expect(line).toContain(language === 'en' ? 'route table' : 'ルート テーブル')
+      }
       for (const { document } of bundle.scenarios) {
         if (document.mode === 'vwan') continue
         for (const vnet of document.topology.vnets) for (const subnet of vnet.subnets) {

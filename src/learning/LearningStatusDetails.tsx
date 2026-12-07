@@ -9,6 +9,7 @@ import { TrackOverview } from './TrackOverview'
 import './learning-status-details.css'
 import { progressStatusLabel } from '../cloud/progress-status'
 import { beltStages } from './belt-stages'
+import { nextBeltLabel } from './belt-progress-label'
 
 export function LearningStatusDetails({ onClose }: { onClose: () => void }) {
   const session = useWorkspaceSession(), language = useLanguage()
@@ -67,7 +68,8 @@ export function LearningStatusDetails({ onClose }: { onClose: () => void }) {
       {progress && <>
         <p>{label(course.title)} - {label(progress.belt.name)} · {progress.points} {label(labels.points)}</p>
         {progress.next ? <>
-          <p>{label(labels.next)}: {label(progress.next.name)} · {progress.pointsRemaining} {label(labels.remaining)}</p>
+          <p>{progress.pointsRemaining === 0 ? nextBeltLabel(progress, language)
+            : <>{label(labels.next)}: {label(progress.next.name)} · {progress.pointsRemaining} {label(labels.remaining)}</>}</p>
           <p>{label(labels.checkpoints)}: {progress.checkpointsRemaining.length}</p>
         </> : <p>{label(course.publication === 'preview' ? labels.preview : labels.terminal)}</p>}
       </>}

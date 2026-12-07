@@ -24,6 +24,8 @@ export function CloudPanel({ onClose, returnFocus }: { onClose: () => void; retu
   const [entries, setEntries] = useState<CloudEntry[]>([])
   const [busy, setBusy] = useState(!!cloud.api)
   const [notice, setNotice] = useState('')
+  const [connecting, setConnecting] = useState(false)
+  const connectingRef = useRef(false)
   const [listError, setListError] = useState('')
   const [listed, setListed] = useState(false)
   const [query, setQuery] = useState('')
@@ -163,6 +165,24 @@ export function CloudPanel({ onClose, returnFocus }: { onClose: () => void; retu
     const date = new Date(value)
     return Number.isNaN(date.getTime()) ? text('Not available', '不明') : date.toLocaleString(language)
   }
+  const connect = async () => {
+    if (connectingRef.current) return
+    if (session?.practice && !window.confirm(text(
+      'Sign-in discards this practice workspace and its network edits. Your normal designs and earned learning progress are kept. Discard practice and continue to sign-in?',
+      'サインインすると、この練習ワークスペースとネットワークの編集内容を破棄します。通常の設計と獲得済みの学習進捗は保持します。練習を破棄してサインインを続けますか？'))) return
+    connectingRef.current = true; setConnecting(true); setNotice('')
+    try {
+      if (session?.practice) {
+        if (!await session.discardPractice?.()) {
+          setNotice(text('Practice could not be discarded. Sign-in was not started. Resolve the practice workspace warning and retry.',
+            '練習を破棄できなかったため、サインインを開始しませんでした。練習ワークスペースの警告を解決して再試行してください。'))
+          return
+        }
+        session.setLearningView?.({ open: false })
+      }
+      await cloud.connect()
+    } finally { connectingRef.current = false; setConnecting(false) }
+  }
   return <dialog ref={dialog} className="object-dialog cloud-panel" aria-labelledby="cloud-account-title" onClose={onClose}>
     <header role="presentation" className="row dialog-heading"><h2 id="cloud-account-title">{text('Cloud account', 'クラウド アカウント')}</h2>
       <button type="button" onClick={onClose}>{text('Close', '閉じる')}</button></header>
@@ -171,9 +191,9 @@ export function CloudPanel({ onClose, returnFocus }: { onClose: () => void; retu
     {cloud.account ? <p>{text('Signed in as', 'サインイン中')}: <strong>{cloud.account.name}</strong></p>
       : <p>{text('Not signed in. Signing in does not upload local designs or import anonymous learning history.',
         '未サインインです。サインインだけではローカルのデザインや匿名の学習履歴をアップロードしません。')}</p>}
-    {cloud.status === 'error' && <p role="alert">{text('Microsoft sign-in did not complete. Your local workspace is unchanged. Retry from this button.',
-      'Microsoft サインインが完了しませんでした。ローカルのワークスペースは変更されていません。再試行してください。')}</p>}
-    <button type="button" disabled={busy || cloud.status === 'connecting' || !!session?.practice} onClick={() => { void cloud.connect() }}>
+    {cloud.status === 'error' && <p role="alert">{text('Microsoft sign-in did not complete. Your normal designs and earned learning progress are kept. Retry from this button.',
+      'Microsoft サインインが完了しませんでした。通常の設計と獲得済みの学習進捗は保持します。このボタンから再試行してください。')}</p>}
+    <button type="button" disabled={busy || connecting || cloud.status === 'connecting'} onClick={() => { void connect() }}>
       {cloud.account ? text('Sign in again / switch account', '再サインイン / アカウントの切り替え') : text('Sign in with Microsoft', 'Microsoft でサインイン')}
     </button>
     {desktop && cloud.status === 'connecting' && <button type="button" onClick={() => { void cloud.disconnect() }}>
@@ -184,7 +204,8 @@ export function CloudPanel({ onClose, returnFocus }: { onClose: () => void; retu
     {cloud.account && <button type="button" disabled={!!session?.practice} onClick={() => { void cloud.disconnect() }}>
       {text('Sign out of this app', 'このアプリからサインアウト')}
     </button>}
-    {session?.practice && <p>{text('Return to your design before switching accounts or saving a topology.', 'アカウントの切り替えや保存の前に、自分のデザインに戻ってください。')}</p>}
+    {session?.practice && <p>{text('Sign-in asks before discarding practice. Return to your design before saving a topology.',
+      'サインイン時は練習を破棄する前に確認します。トポロジを保存する前に自分の設計に戻ってください。')}</p>}
     {api && <>
       <section><h3>{text('Current design', '現在のデザイン')}</h3>
         <DocumentSaveStatus detail />

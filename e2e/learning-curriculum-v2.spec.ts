@@ -259,6 +259,56 @@ test('C04 recognizes the visible Partner route after resuming at 21 completed ta
 })
 
 for (const language of ['en', 'ja'] as const) {
+  test(`${language}: C04 recognizes connection-inspector evidence opened directly from the canvas`, async ({ page }) => {
+    test.setTimeout(90_000)
+    await loadLanguage(language)
+    await page.addInitScript(language => {
+      localStorage.setItem('vwan-visual-topology:language:v1', language)
+    }, language)
+    await resumeC04(page)
+    const sidebar = learningSidebar(page)
+    const lesson = curriculumV2Bundle.lessons.find((lesson) => lesson.id === 'v2-secured-wan')!
+    for (const task of lesson.tasks.slice(0, 3)) {
+      const check = curriculumV2Bundle.checks.find((check) => check.id === task.checkId)!
+      if (check.kind === 'topology.configured') await configure(page, task, check, language)
+      else await show(page, task, language, cue => cue.action === 'routes.open')
+      await advanceLearningTask(page, language)
+    }
+    await expect(sidebar.getByTestId('learning-task')).toHaveAttribute('data-task-id', 'v2-secured-wan.inspect-publication')
+    await page.locator('.canvas-overlay').last().press('Escape')
+    await page.getByTestId('aznet-vnet-connection-partner').locator('text').click()
+    const inspector = page.getByTestId('vwan-vnet-connection-panel')
+    await inspector.locator('[data-learning-evidence]').first().scrollIntoViewIfNeeded()
+    await page.waitForTimeout(1500)
+    await expect(sidebar.getByTestId('learning-debrief')).toHaveCount(0)
+    await page.locator('.canvas-overlay').last().press('Escape')
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await page.getByTestId('aznet-vnet-connection-app').locator('text').click()
+    await inspector.locator('[data-learning-evidence]').first().scrollIntoViewIfNeeded()
+    await expect(inspector.getByRole('combobox', { name: translate(language, 'Associated table'), exact: true }))
+      .toHaveValue('defaultRouteTable')
+    await expect(inspector.getByRole('checkbox', { name: 'None', exact: true })).toBeChecked()
+    await inspector.locator('[data-learning-evidence]').first().evaluate(element => {
+      const bounds = element.getBoundingClientRect(), cover = document.createElement('div')
+      cover.id = 'connection-evidence-cover'
+      Object.assign(cover.style, { position: 'fixed', left: `${bounds.left}px`, top: `${bounds.top}px`,
+        width: `${bounds.width}px`, height: `${bounds.height}px`, zIndex: '999999', background: '#fff' })
+      document.body.append(cover)
+    })
+    await page.evaluate(() => {
+      Reflect.deleteProperty(document, 'visibilityState')
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await page.waitForTimeout(1500)
+    await expect(sidebar.getByTestId('learning-debrief')).toHaveCount(0)
+    await page.evaluate(() => document.getElementById('connection-evidence-cover')!.remove())
+    await expect(sidebar.getByTestId('learning-debrief')).toBeVisible({ timeout: 15_000 })
+    await expect(sidebar.getByTestId('learning-completion-count')).toHaveText(language === 'en' ? '25 / 79 Completed' : '25 / 79 完了')
+  })
+
   test(`${language}: ungraded path orientation uses native highlights without awarding route-inspection credit`, async ({ page }) => {
     test.setTimeout(60_000)
     await loadLanguage(language)
@@ -453,7 +503,7 @@ for (const language of ['en', 'ja'] as const) for (const firstChapterOnly of [tr
           await show(page, task, language, (cue) => cue.action === 'connection-routing.open')
           const connection = learningAnchor(page, 'connection-routing', check.params.hubId, check.params.vnetId)
           await connection.locator('[data-learning-evidence]').first().scrollIntoViewIfNeeded()
-          await expect(connection.getByRole('combobox', { name: `${translate(language, 'Associated table')} Application`, exact: true }))
+          await expect(connection.getByRole('combobox', { name: translate(language, 'Associated table'), exact: true }))
             .toHaveValue('defaultRouteTable')
           await expect(connection.getByRole('checkbox', { name: 'None', exact: true })).toBeChecked()
         } else if (check.kind === 'routes.inspected' || check.kind === 'control-routes.inspected') {

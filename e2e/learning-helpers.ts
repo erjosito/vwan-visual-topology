@@ -92,13 +92,14 @@ export async function loadLearningNetwork(page: Page, language: 'en' | 'ja' = 'e
   const sidebar = learningSidebar(page)
   await expect(sidebar.getByRole('button', { name: sidebarLabels.pause[language], exact: true })).toBeVisible()
   const load = sidebar.getByRole('button', { name: sidebarLabels.load[language], exact: true })
+  const replacesPractice = await page.evaluate((key) => localStorage.getItem(key) !== null, practiceWorkspaceKey)
   if (await load.count()) await load.click()
   else {
     await learningOptions(page, language)
     await sidebar.getByRole('button', { name: sidebarLabels.restart[language], exact: true }).click()
     await sidebar.getByText(sidebarLabels.options[language], { exact: true }).click()
   }
-  await sidebar.getByRole('button', { name: sidebarLabels.confirm[language], exact: true }).click()
+  if (replacesPractice) await sidebar.getByRole('button', { name: sidebarLabels.confirm[language], exact: true }).click()
   await expect(page.getByTestId('practice-workspace-bar')).toContainText(practiceLabels.practiceProtected[language])
   await expect(sidebar.getByRole('button', { name: sidebarLabels.pause[language], exact: true })).toBeVisible({ timeout: 15_000 })
   await expect(sidebar.locator('[data-learning-confirm]')).toHaveCount(0)

@@ -5,6 +5,11 @@ review checklist, see [Curriculum review guidelines](../../docs/curriculum-revie
 Use that document for the current review baseline; edition-specific descriptions
 below also include historical implementation details.
 
+Name Azure resource types explicitly in learner actions: edit a **route table**
+or a **UDR**, not an invented subnet "policy" resource. If a route table's display
+name contains "policy", identify it as a name (for example, the route table named
+"app inspection policy"). Keep real Virtual WAN routing-policy terminology distinct.
+
 For curriculum readiness criteria and learner-experience guidelines, including
 requested changes that may not yet be implemented, see
 [Curriculum readiness](../../docs/curriculum-readiness.md).

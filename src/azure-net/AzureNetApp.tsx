@@ -2156,7 +2156,9 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
               } else if (cue.action === 'load-balancer.configure') {
                 openDetail(cue.params.vnetId)
                 setDetailLoadBalancer(cue.params.loadBalancerId)
-              } else if (cue.action === 'hub.configure' || cue.action === 'connection-routing.open') {
+              } else if (cue.action === 'connection-routing.open') {
+                openVnetConnection(cue.params.vnetId)
+              } else if (cue.action === 'hub.configure') {
                 const params = cue.params
                 const hub = topology.vwanHubs.find((hub) => 'hubId' in params ? hub.id === params.hubId : hub.name === params.hubName)
                 if (!hub || !setSelected({ kind: 'vwan-hub', hubId: hub.id })) return

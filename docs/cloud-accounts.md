@@ -21,6 +21,13 @@ automatically. **Cloud account > Import anonymous progress** requires confirmati
 and keeps the anonymous original. Import only history that belongs to you.
 Awards and belts remain self-reported learning records, not verified certification.
 
+Starting a fresh lesson opens its protected practice workspace with one click;
+replacing an existing practice workspace still requires confirmation. Signing in
+or switching accounts from active practice asks permission to discard that
+practice canvas and its network edits, then continues sign-in automatically.
+Normal designs and earned learning progress are kept. Cancelling leaves practice
+unchanged; if practice cannot be discarded safely, sign-in does not start.
+
 Topologies upload only through an explicit **Save as new cloud copy**,
 **Update linked cloud save** or **Overwrite cloud save** action and confirmation.
 The library supports named saves, loading, replacing and deletion.

@@ -112,8 +112,8 @@ describe('versioned completion and first-award ledger', () => {
       points: 180, belt: { id: 'white' }, pointsRemaining: 0, checkpointsRemaining: ['peering.explain'],
     })
     const awaitingCheckpoint = beltProgress(ledger, course, checkpointAssessments)
-    expect(nextBeltLabel(awaitingCheckpoint, 'en')).toBe('0 points to Yellow belt · Finish the stage to earn it')
-    expect(nextBeltLabel(awaitingCheckpoint, 'ja')).toBe('黄帯まであと 0 ポイント · ステージを完了して帯を獲得')
+    expect(nextBeltLabel(awaitingCheckpoint, 'en')).toBe('Points target reached. Complete this stage to earn Yellow belt.')
+    expect(nextBeltLabel(awaitingCheckpoint, 'ja')).toBe('必要ポイントに到達しました。このステージを完了すると黄帯を獲得できます。')
     ledger = recordCompletion(ledger, completion(6))
     expect(beltProgress(ledger, course, checkpointAssessments)).toMatchObject({
       points: 200, belt: { id: 'yellow' }, next: undefined, pointsRemaining: 0,

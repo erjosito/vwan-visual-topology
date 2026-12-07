@@ -38,7 +38,8 @@ async function setup(page: Page, accountName?: string) {
       const account = () => ({id:user,name:${accountName === undefined ? "user==='bob'?'Test Bob':'Test Alice'" : JSON.stringify(accountName)}});
       return {
         restore:()=>{user=sessionStorage.getItem('mock-cloud-user')||'alice';return account()},
-        signIn:async()=>{user=sessionStorage.getItem('mock-cloud-user')||'alice';return account()},
+        signIn:async()=>{sessionStorage.setItem('mock-sign-in-count',String(Number(sessionStorage.getItem('mock-sign-in-count')||0)+1));
+          user=sessionStorage.getItem('mock-cloud-user')||'alice';return account()},
         signOut:async()=>{user=undefined},
         token:async()=>user
       };
@@ -61,6 +62,61 @@ async function signIn(page: Page) {
   await expect(page.getByTestId('cloud-progress-status')).toContainText('Synced')
   await expect(page.getByRole('button', { name: 'Refresh cloud topologies', exact: true })).toBeEnabled()
 }
+
+for (const language of ['en', 'ja'] as const) {
+  test(`${language}: sign-in confirms practice discard and continues without reopening the account panel`, async ({ page }) => {
+    await setup(page)
+    const text = (en: string, ja: string) => language === 'ja' ? ja : en
+    await page.goto(`/?mode=${language === 'en' ? 'vwan' : 'full'}`)
+    await page.locator('header [data-language-selector]').selectOption(language)
+    await openLearning(page)
+    await completeLearningTasks(page, 1, language)
+    const originals = await page.evaluate(() => Object.fromEntries(Object.entries(localStorage).filter(([key]) =>
+      key.startsWith('network-simulator:workspace-tab:') && key.endsWith(':topology'))))
+    const anonymous = await page.evaluate(key => localStorage.getItem(key), guidedProgressKey)
+    const practice = await page.evaluate(key => localStorage.getItem(key), practiceWorkspaceKey)
+    await page.getByTestId('cloud-account-open').click()
+    const button = page.getByRole('button', { name: text('Sign in with Microsoft', 'Microsoft でサインイン'), exact: true })
+    await expect(button).toBeEnabled()
+    page.removeAllListeners('dialog')
+    page.once('dialog', dialog => {
+      expect(dialog.message()).toContain(text('network edits', 'ネットワークの編集内容'))
+      void dialog.dismiss()
+    })
+    await button.click()
+    expect(await page.evaluate(() => sessionStorage.getItem('mock-sign-in-count'))).toBeNull()
+    expect(await page.evaluate(key => localStorage.getItem(key), practiceWorkspaceKey)).toBe(practice)
+    page.once('dialog', dialog => { void dialog.accept() })
+    await button.click()
+    await expect.poll(() => page.evaluate(() => sessionStorage.getItem('mock-sign-in-count'))).toBe('1')
+    await expect(page.getByTestId('cloud-account-open')).toContainText(text('Cloud account', 'クラウド アカウント'))
+    await expect(page.getByTestId('learning-status')).toContainText('Test Alice')
+    await expect.poll(() => page.evaluate(key => localStorage.getItem(key), practiceWorkspaceKey)).toBeNull()
+    expect(await page.evaluate(key => localStorage.getItem(key), guidedProgressKey)).toBe(anonymous)
+    expect(await page.evaluate(() => Object.fromEntries(Object.entries(localStorage).filter(([key]) =>
+      key.startsWith('network-simulator:workspace-tab:') && key.endsWith(':topology'))))).toEqual(originals)
+  })
+}
+
+test('sign-in does not start when protected practice cannot be discarded', async ({ page }) => {
+  await setup(page)
+  await page.goto('/?mode=full')
+  await openLearning(page)
+  await completeLearningTasks(page, 1)
+  const practice = await page.evaluate(key => localStorage.getItem(key), practiceWorkspaceKey)
+  await page.evaluate(key => {
+    const remove = Storage.prototype.removeItem
+    Storage.prototype.removeItem = function (name) {
+      if (name === key) throw new DOMException('Storage unavailable', 'SecurityError')
+      return remove.call(this, name)
+    }
+  }, practiceWorkspaceKey)
+  await page.getByTestId('cloud-account-open').click()
+  await page.getByRole('button', { name: 'Sign in with Microsoft', exact: true }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Sign-in was not started' })).toBeVisible()
+  expect(await page.evaluate(() => sessionStorage.getItem('mock-sign-in-count'))).toBeNull()
+  expect(await page.evaluate(key => localStorage.getItem(key), practiceWorkspaceKey)).toBe(practice)
+})
 
 for (const language of ['en', 'ja'] as const) {
   test(`${language}: library backup preserves GUIDs and restores only explicitly chosen conflicts`, async ({ page }) => {

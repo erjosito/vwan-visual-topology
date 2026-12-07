@@ -398,7 +398,6 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
     const practice = page.getByTestId('learning-sidebar')
     await expect(practice.locator('textarea,select,pre')).toHaveCount(0)
     await practice.getByRole('button', { name: 'Load practice network', exact: true }).click()
-    await practice.getByRole('button', { name: 'Open protected practice workspace', exact: true }).click()
     await expect(page.getByTestId('practice-workspace-bar')).toContainText('your normal design is kept separately')
     await practice.getByRole('button', { name: 'Pause learning', exact: true }).click()
     await page.getByRole('button', { name: 'Return to my design', exact: true }).click()

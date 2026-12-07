@@ -87,7 +87,7 @@ const definitions = [
     before: { vnetId: 'hub', subnetId: 'hub-work', prefix: '10.22.0.0/16' },
     after: { vnetId: 'hub', subnetId: 'transport-work', prefix: '10.21.0.0/16' },
     requirements: [{ ...pair('service-chain'), applianceChain: { forward: ['fw', 'sdwan'], reverse: ['sdwan', 'fw'] } }, witness, isolation],
-    question: l('Why do these two appliance subnets need different onward routing policies?', 'この 2 つの装置のサブネットに、異なる後続ルーティング ポリシーが必要な理由は何ですか。'),
+    question: l('Why do these two appliance subnets need different onward routes?', 'この 2 つの装置のサブネットに、異なる後続ルートが必要な理由は何ですか。'),
     answers: [
       [l('The workload’s policy controls the lookup at every onward appliance.', 'ワークロードのポリシーが、後続の全装置での検索を制御します。'), l('A subnet policy applies at that subnet’s departure. Each appliance subnet performs its own onward lookup.', 'サブネットのポリシーは、そのサブネットからの送信に適用されます。各装置のサブネットは独立して後続を検索します。')],
       [l('Each appliance subnet forwards toward its own next service stage.', '各装置のサブネットは、それぞれの次のサービス段階へ転送します。'), l('A copied subnet policy can skip a stage or send traffic back to an earlier one. Both directions need explicit reasoning.', 'サブネット ポリシーのコピーは、段階の迂回や前の段階への逆戻りを招きます。双方向を考える必要があります。')],
@@ -213,7 +213,7 @@ for (const [index, definition] of definitions.entries()) {
       const subnet = vnet.subnets.find((entry) => entry.id === subnetId)!
       repairGuidance.push({ id: `${id}.table-${subnet.id}`, action: 'route-table.configure',
         params: { vnetId: vnet.id, subnetId: subnet.id, routeTableId: subnet.routeTableId! },
-        instruction: l(`Open the routing policy attached to the ${subnet.name} subnet in VNet ${vnet.name}.`, `VNet ${vnet.name} の ${subnet.name} サブネットに関連付いたルーティング ポリシーを開く。`) })
+        instruction: l(`Open the route table attached to the ${subnet.name} subnet in VNet ${vnet.name}.`, `VNet ${vnet.name} の ${subnet.name} サブネットに関連付いたルート テーブルを開く。`) })
     } else repairGuidance.push({ id: `${id}.configure-${vnet.id}`, action: 'network.configure', params: { vnetId: vnet.id },
       instruction: l(`Open ${vnet.name} appliance settings.`, `${vnet.name} の装置設定を開く。`) })
   }
@@ -286,11 +286,11 @@ for (const [index, definition] of definitions.entries()) {
     tasks.splice(1, 0,
       { id: `${id}.connect`, assessmentVersion: 1, awardId: `${id}.connect`, points: 10,
         title: l('Connect the spokes to the inspection hub', 'スポークを検査ハブに接続する'),
-        instruction: l('Create Application–Inspection hub and Partner–Inspection hub peerings. Leave the existing Application–Partner peering in place for now. Connecting spokes to a hub does not make the hub forward between them. Warning/error indicators about unfinished inspection routing are expected while the policy tables are empty. You do not need to resolve those yet; the upcoming routing and path-check steps explain and address them.',
-          'Application–Inspection hub と Partner–Inspection hub のピアリングを作ります。比較のため、既存の Application–Partner ピアリングは残します。スポークをハブに接続するだけでは、ハブ経由の転送は始まりません。ポリシー テーブルが空の間は、未完成の検査ルーティングに関する警告やエラーの表示があっても想定内です。今はそれらを解消する必要はありません。後続のルーティングと経路確認のステップで説明し、対処します。'),
+        instruction: l('Create Application–Inspection hub and Partner–Inspection hub peerings. Leave the existing Application–Partner peering in place for now. Connecting spokes to a hub does not make the hub forward between them. Warning/error indicators about unfinished inspection routing are expected while the route tables are empty. You do not need to resolve those yet; the upcoming routing and path-check steps explain and address them.',
+          'Application–Inspection hub と Partner–Inspection hub のピアリングを作ります。比較のため、既存の Application–Partner ピアリングは残します。スポークをハブに接続するだけでは、ハブ経由の転送は始まりません。ルート テーブルが空の間は、未完成の検査ルーティングに関する警告やエラーの表示があっても想定内です。今はそれらを解消する必要はありません。後続のルーティングと経路確認のステップで説明し、対処します。'),
         checkId: `${id}.connect-check`, guidanceIds: [`${id}.peer-a`, `${id}.peer-b`], hints: [] },
       { id: `${id}.summary`, assessmentVersion: 1, awardId: `${id}.summary`, points: 15,
-        title: l('Add the first routing policies', '最初のルーティング ポリシーを追加する'),
+        title: l('Add the first user-defined routes', '最初のユーザー定義ルートを追加する'),
         instruction: l('A route table groups UDRs for traffic leaving its associated subnet; it is not a firewall ruleset. Add one enabled UDR to each empty route table: application-policy attached to Workload in VNet Application, and partner-policy attached to Workload in VNet Partner. Use destination 10.0.0.0/8, next hop VirtualAppliance, IP 10.20.1.4 (Inspection firewall). Do not add a /16 yet; next compare these overlapping routes.',
           'ルート テーブルは関連付いたサブネットから出る通信の UDR をまとめるもので、ファイアウォール規則ではありません。VNet Application の Workload に関連付いた application-policy と、VNet Partner の Workload に関連付いた partner-policy の空のルート テーブルに、有効な UDR を各 1 つ追加します。宛先 10.0.0.0/8、次ホップ VirtualAppliance、IP 10.20.1.4 (Inspection firewall) とします。/16 はまだ追加せず、次に重複ルートを比較します。'),
         checkId: `${id}.summary-check`, guidanceIds: [`${id}.table-a-work`, `${id}.table-b-work`], hints: [] })
