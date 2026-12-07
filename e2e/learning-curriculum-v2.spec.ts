@@ -155,7 +155,7 @@ async function configure(page: Page, task: CourseTask, check: Extract<CourseChec
 }
 
 async function traceLearningPacket(page: Page, check: Extract<CourseCheck, { kind: 'packet.inspected' }>, language: Language) {
-  const panel = page.getByTestId('network-detail-dialog').getByTestId('packet-flow-panel')
+  const panel = page.getByTestId('packet-trace-dialog').getByTestId('packet-flow-panel')
   for (const [endpoint, label] of [[check.params.packet.source, 'Packet source'], [check.params.packet.target, 'Packet destination']] as const) {
     if (endpoint.kind !== 'workload') throw new Error('Original workload packet required')
     await panel.getByLabel(translate(language, label), { exact: true })
@@ -172,7 +172,7 @@ async function inspectPacket(page: Page, task: CourseTask, check: Extract<Course
   await show(page, task, language, (cue) => cue.action === 'packet-probe.open')
   await traceLearningPacket(page, check, language)
   await expect(learningSidebar(page).getByTestId('learning-debrief')).toBeVisible({ timeout: 15_000 })
-  await page.getByTestId('network-detail-dialog').getByRole('button', { name: translate(language, 'Close VNet detail'), exact: true }).click()
+  await page.getByTestId('packet-trace-dialog').getByRole('button', { name: translate(language, 'Close packet tracing'), exact: true }).click()
 }
 
 async function resumeC04(page: Page, saved = curriculumV2Bundle.scenarios.find((scenario) => scenario.id === 'v2-wan')!) {
@@ -274,7 +274,8 @@ for (const language of ['en', 'ja'] as const) {
     await openLearning(page)
     await page.getByTestId('aznet-vnet-remote').click()
     await page.getByRole('button', { name: translate(language, 'VNet detail'), exact: true }).click()
-    const panel = page.getByTestId('network-detail-dialog').getByTestId('packet-flow-panel')
+    await page.getByTestId('network-detail-dialog').getByRole('button', { name: translate(language, 'Packet tracing'), exact: true }).click()
+    const panel = page.getByTestId('packet-trace-dialog').getByTestId('packet-flow-panel')
     const debrief = learningSidebar(page).getByTestId('learning-debrief')
     await traceLearningPacket(page, { ...check, params: { ...check.params,
       packet: { ...check.params.packet, destinationPort: 444 } } }, language)

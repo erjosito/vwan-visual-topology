@@ -3,6 +3,7 @@ import { haPacket, haPortsTopology } from '../tests/fixtures/ha-ports'
 import { executePlatform } from '../src/platform/service'
 import { loadLanguage, translate } from '../src/messages'
 import '../src/packet-messages-ja'
+import { openPacketTrace, closePacketTrace } from './packet-trace-helpers'
 
 for (const language of ['en', 'ja'] as const) {
   test(`${language}: author floating HA ports, inspect original tuple/backend evidence and retain native IDs`, async ({ page }) => {
@@ -33,7 +34,7 @@ for (const language of ['en', 'ja'] as const) {
     expect(original.inventory.loadBalancers[0].rules[0]).toMatchObject({
       haPorts: true, floatingIp: true, haPortsForwarding: 'preserve-tuple', protocol: 'all', frontendPort: 0, backendPort: 0,
     })
-    const panel = dialog.getByTestId('packet-flow-panel')
+    const panel = await openPacketTrace(page, language)
     await panel.getByLabel(t('Packet source'), { exact: true }).selectOption(JSON.stringify(['workload', 'client', 'client-nic', 'client-ip']))
     await panel.getByLabel(t('Packet destination'), { exact: true }).selectOption(JSON.stringify(['workload', 'server', 'server-nic', 'server-ip']))
     await panel.getByRole('button', { name: t('Trace packet routing'), exact: true }).click()
@@ -54,10 +55,12 @@ for (const language of ['en', 'ja'] as const) {
     await editor.locator('summary').filter({ hasText: t('Independent LB health probes') }).click()
     await editor.getByRole('combobox', { name: /primary VM/ }).selectOption('unknown')
     await expect(panel.getByTestId('packet-flow-result')).toHaveCount(0)
+    await openPacketTrace(page, language)
     await panel.getByRole('button', { name: t('Trace packet routing'), exact: true }).click()
     await expect(panel.getByTestId('packet-ha-ports-result')).toContainText('eligibility is unknown')
     await expect(panel.getByRole('button', { name: t('Highlight original backend'), exact: true })).toHaveCount(0)
     const updated = await saved()
+    await closePacketTrace(page, language)
     await page.reload()
     expect((await saved()).inventory).toEqual(updated.inventory)
   })

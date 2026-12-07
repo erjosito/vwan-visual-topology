@@ -16,6 +16,9 @@ assessment, Azure capture and Bicep export are separate capabilities.
 VNet detail renders one LB resource with separate frontend placement and backend
 membership, preserving original IDs and unknown addresses. See the bundled
 packet guide and `network-detail-projection.test.ts` / `subnet-device-diagram.spec.ts`.
+Packet tracing is a shared **Checks** troubleshooting surface, also linked beside
+route/path tracing. VNet detail has shortcuts only. Visual packet paths retain
+unknown/conditional boundaries; no engine or delivery capability is added.
 
 | Capability / status | Provider and authoring / assessment | Capture, persistence and export boundary | User documentation | Implementation and focused evidence |
 | --- | --- | --- | --- | --- |

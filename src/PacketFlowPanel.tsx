@@ -10,15 +10,27 @@ import type { InventoryTopology } from './inventory'
 import type { Simulation } from './routing'
 import type { AzSimulationResult } from './azure-net/engine'
 import { packetEndpointOptions, tracePacket, type FiveTuple, type PacketEndpoint, type PacketResult } from './packet-flow'
+import type { PacketTraceContext } from './PacketTraceDialog'
+import { sameInventoryOwner } from './inventory'
+import { PacketFlowDiagram } from './PacketFlowDiagram'
 
 const tupleText = (tuple: FiveTuple) => `${tuple.protocol.toUpperCase()} ${tuple.sourceAddress}:${tuple.sourcePort} -> ${tuple.destinationAddress}:${tuple.destinationPort}`
 
-export function PacketFlowPanel({ topology, simulation, onHighlight, guidanceVnetId }: {
-  topology: InventoryTopology; simulation: Simulation | AzSimulationResult; onHighlight?: (id: string) => void; guidanceVnetId?: string
+export function PacketFlowPanel({ topology, simulation, onHighlight, guidanceVnetId, launchContext }: {
+  topology: InventoryTopology; simulation: Simulation | AzSimulationResult; onHighlight?: (id: string) => void; guidanceVnetId?: string; launchContext?: PacketTraceContext
 }) {
   const session = useWorkspaceSession(), resultElement = useRef<HTMLDivElement>(null)
   const options = packetEndpointOptions(topology, t('Address unknown'))
   const [source, setSource] = useState('')
+  const [consumedContext, setConsumedContext] = useState<PacketTraceContext>()
+  if (launchContext && consumedContext !== launchContext) {
+    setConsumedContext(launchContext)
+    const owner = launchContext.owner
+    const option = packetEndpointOptions(topology).find((option) => launchContext.workloadId
+      ? option.ref.workloadId === launchContext.workloadId
+      : owner && topology.inventory?.nics.some((nic) => nic.id === option.ref.nicId && sameInventoryOwner(nic.owner, owner)))
+    if (option) setSource(option.key)
+  }
   const [target, setTarget] = useState('')
   const [externalAddress, setExternalAddress] = useState('')
   const [protocol, setProtocol] = useState<'tcp' | 'udp'>('tcp')
@@ -95,6 +107,7 @@ export function PacketFlowPanel({ topology, simulation, onHighlight, guidanceVne
     {result && <div ref={resultElement} data-testid="packet-flow-result"
       data-learning-anchor={submitted?.observation?.vnetId
         ? guidanceAnchor('packet-result', submitted.observation.vnetId, submitted.observation.prefix) : undefined}>
+      <PacketFlowDiagram result={result} onHighlight={onHighlight} />
       {submitted?.observation && session?.learningView?.open && session.learningState?.automatic && !session.learningState.reviewId
         && session.learningState.observation?.token === submitted.observation.token
         && <LearningInspection observation={submitted.observation} prefixPresent={false} onObserve={session.reportLearningObservation} />}

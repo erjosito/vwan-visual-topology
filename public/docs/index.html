@@ -793,6 +793,7 @@
       <section class="card" id="packet-application-scope">
         <div data-i18n-lang="en">
           <h2>Packet &amp; Application Scope</h2>
+          <p>Open <strong>Checks &gt; Packet tracing</strong> without opening VNet detail, or use the packet shortcut beside route/path tracing. VNet detail has only a shortcut; <strong>Trace packets from this workload</strong> preselects the original workload NIC/IP. The shared tracer shows separate forward/reply hop chains, tuple transformations, NSG outcomes and explicit conditional/unknown boundaries, with detailed evidence. Selections survive closing/reopening; topology or tuple edits invalidate old results. This is modeled assessment, not live Azure packet capture or proof of application delivery.</p>
           <p>VNet detail shows each LB once under <strong>Load Balancer relationships</strong>, with internal/public frontends, known IPs and frontend placement separate from backend workload/NIC membership. Subnet relationship buttons locate the same resource, not extra LBs or forwarding links. Missing addresses remain unknown.</p>
           <p>Routes alone do not establish permission, NAT, DNS or availability. Packet requests use original workload/NIC/IP-configuration identities. Inspect before/after tuples, both subnet/NIC NSG layers and independent returns. NSG allow creates neither a route nor NAT; deny does not remove effective routes. A <strong>conditional response</strong> is not a new reverse initiation or live session.</p>
           <ul>
@@ -807,6 +808,7 @@
         </div>
         <div data-i18n-lang="ja">
           <h2>パケットとアプリケーションの対応範囲</h2>
+          <p>VNet の詳細を開かず <strong>確認 &gt; パケット トレース</strong> を開くか、ルート／パス追跡の横のショートカットを使用します。VNet の詳細はショートカットのみで、<strong>このワークロードからパケットを追跡</strong> で元 NIC／IP を事前選択できます。同じトレーサーが往復のホップ列、タプル変換、NSG の結果、条件付き／不明な境界と詳細な根拠を示します。再度開いても選択は保持しますが、構成やタプルの変更で古い結果は無効になります。モデルの評価であり、実際の Azure キャプチャやアプリケーション配信の証明ではありません。</p>
           <p>VNet の詳細では各 LB を <strong>ロード バランサーの関連付け</strong> に一度だけ表示し、内部／パブリック フロントエンド、既知の IP、配置とバックエンドのワークロード／NIC の所属を区別します。サブネットのボタンは同じ LB への関連付けであり、追加 LB や転送リンクではありません。不明なアドレスは推定しません。</p>
           <p>ルートだけでは許可、NAT、DNS、可用性は成立しません。要求は元のワークロード／NIC／IP 構成 ID を使用します。変換前後タプル、サブネット／NIC NSG、独立復路を確認します。NSG 許可はルート／NAT を作らず、拒否でもルートは残ります。<strong>条件付き応答</strong>は新しい逆方向開始や実測セッションではありません。</p>
           <ul>
@@ -844,7 +846,7 @@
             <li>Open the owner's <strong>VNet detail &gt; Standard Load Balancers</strong>, choose <strong>Select original LB</strong> and expand <strong>Ordinary LB rules</strong>. Name the rule, enable <strong>Internal HA ports with Floating IP</strong> and <strong>Declare tuple-preserving NVA forwarding (unverified)</strong>, bind the original frontend/pool/probe and choose <strong>Save LB rule</strong>.</li>
             <li>Review <strong>Independent LB health probes</strong> and original backends. Declare health explicitly; unknown eligibility is not healthy. Probe NSGs and client-data NSGs are separate checks.</li>
             <li>Associate a source-subnet UDR with next-hop type <code>VirtualAppliance</code> and the internal frontend's private IP. Configure the selected NVA's forwarding/onward route and an independent return path through the same required backend.</li>
-            <li>In the packet panel choose original source/destination workloads and <strong>Trace packet routing</strong>. Inspect both legs, selected backend, probe evidence and symmetry. <strong>Highlight original backend</strong> locates the actual workload. The route next hop stays the VIP and the tuple is preserved, not DNATed.</li>
+            <li>Open <strong>Checks &gt; Packet tracing</strong>, choose original source/destination workloads and <strong>Trace packet routing</strong>. Inspect both visual paths, selected backend, probe evidence and symmetry. <strong>Highlight original backend</strong> locates the actual workload. The route next hop stays the VIP and the tuple is preserved, not DNATed.</li>
           </ol>
           <p>Native JSON retains the rule/guest assumption. Capturing/importing an HA rule alone does not establish that assumption or deployment support. No proprietary hashing, live probes, failover timing, state replication or session continuity is simulated. Direct VIP destinations, nonfloating/public HA ports, multi-NIC, chained steering and extra backend NAT remain unsupported/unassessed. <a href="https://github.com/erjosito/vwan-visual-topology/blob/main/PLATFORM.md#bounded-internal-ha-ports-nva-forwarding-245">Bounded contract</a>.</p>
         </div>
@@ -855,7 +857,7 @@
             <li>所有 VNet の <strong>VNet の詳細 &gt; Standard Load Balancer</strong> で <strong>元の LB を選択</strong>し、<strong>通常の LB ルール</strong>を開いてルール名を入力します。<strong>Floating IP を使用する内部 HA ポート</strong>と <strong>NVA がタプルを保持して転送すると宣言する（未検証）</strong>を有効にし、元フロントエンド／プール／プローブを指定して LB ルールを保存します。</li>
             <li><strong>独立した LB 正常性プローブ</strong>と元バックエンドを確認します。正常性を明示し、不明を正常と見なしません。プローブ NSG とクライアント データ NSG は別に評価します。</li>
             <li>送信元サブネットの UDR で <code>VirtualAppliance</code> と内部フロントエンドのプライベート IP を指定します。選択 NVA の転送と次のルート、および同じ必要バックエンドを通る独立復路を構成します。</li>
-            <li>パケット パネルで元の送信元／宛先ワークロードを選び <strong>パケット ルーティングを追跡</strong>します。両方向、選択バックエンド、プローブ根拠、対称性を確認し、<strong>元のバックエンドを強調表示</strong>で場所を確認します。次ホップは VIP のまま、タプルは保持され DNAT されません。</li>
+            <li><strong>確認 &gt; パケット トレース</strong> で元の送信元／宛先ワークロードを選び <strong>パケット ルーティングを追跡</strong>します。往復の経路図、選択バックエンド、プローブ根拠、対称性を確認し、<strong>元のバックエンドを強調表示</strong>で場所を確認します。次ホップは VIP のまま、タプルは保持され DNAT されません。</li>
           </ol>
           <p>ネイティブ JSON はルールとゲスト仮定を保持します。HA ルールの取得／インポートだけでは仮定やデプロイ対応は成立しません。独自ハッシュ、実プローブ、切替時間、状態複製、セッション継続はシミュレーションしません。VIP 直接宛先、非 Floating／パブリック HA ポート、複数 NIC、連鎖転送、追加バックエンド NAT は未対応／未評価です。<a href="https://github.com/erjosito/vwan-visual-topology/blob/main/PLATFORM.md#bounded-internal-ha-ports-nva-forwarding-245">限定契約（英語）</a>。</p>
         </div>

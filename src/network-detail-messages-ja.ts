@@ -1,6 +1,7 @@
 import { registerJapaneseMessages } from './messages'
 
 registerJapaneseMessages({
+  'Trace packets from this workload': 'このワークロードからパケットを追跡',
   'Load Balancer relationships': 'ロード バランサーの関連付け',
   'One resource per Load Balancer. Frontend placement and backend membership are separate declared relationships, not forwarding paths.': 'ロード バランサーはそれぞれ 1 つのリソースです。フロントエンドの配置とバックエンドの所属は別々の定義済みの関連付けであり、転送経路ではありません。',
   'Internal Standard Load Balancer': '内部 Standard Load Balancer',
