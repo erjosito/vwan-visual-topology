@@ -488,6 +488,9 @@ associated UDR table including an empty one (`route-table.configure` without
 highlights its native packet form, including inside the dialog top layer. It
 does not select endpoints, submit a probe or modify the topology; learners
 choose and run their own tuple and close the detail dialog to resume the lesson.
+The packet form selects endpoints across the topology. A fresh exact-tuple
+result can satisfy `packet.inspected` from any VNet detail, not just the
+guidance entry point; task tokens, current revisions and visible dwell still apply.
 These actions locate controls without making repairs.
 Hub-route guidance can name an exact prefix: all matching candidates in the
 original hub/table scope are highlighted, with the exact table as the fallback

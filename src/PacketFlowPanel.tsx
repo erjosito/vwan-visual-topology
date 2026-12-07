@@ -77,7 +77,7 @@ export function PacketFlowPanel({ topology, simulation, onHighlight, guidanceVne
         }
         const observation = session?.learningState?.observation
         setSubmitted({ key: currentKey, result: tracePacket(topology, packet, simulation),
-          observation: observation?.vnetId === guidanceVnetId && observation?.prefix === packetObservationKey(packet) ? { ...observation } : undefined })
+          observation: observation?.prefix === packetObservationKey(packet) ? { ...observation } : undefined })
         setError('')
       } catch (error) { setError(error instanceof Error ? error.message : t('Packet probe failed.')) }
     }}>
