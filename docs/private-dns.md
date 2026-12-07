@@ -65,12 +65,16 @@ asset-size measurement, not an observed browser delay or Azure transfer size.
 
 In VNet-based workspaces, **Add private endpoint** opens the same authoring
 dialog from the subnet context menu, Workspace controls/Tools, or subnet
-configuration. Select the VNet/subnet, name and private IPv4 address, then choose
+configuration. Select the VNet/subnet and name, then choose
 **Generic / unknown** or **Azure Storage Blob** explicitly. A generic endpoint's
 service label never implies a Blob account or creates DNS configuration.
 
-**Suggest available IP** fills the first unused address in the selected modeled
-subnet. It skips Azure's first four reserved addresses (including the network
+New endpoints automatically prefill the first unused private IPv4 address in the
+selected modeled subnet, using the same allocator as Azure Firewall. You can
+overwrite it; selecting a different subnet replaces it with that subnet's default.
+Editing an existing endpoint preserves its saved address. No suggestion button
+or extra click is required.
+Allocation skips Azure's first four reserved addresses (including the network
 address), the last address, and addresses assigned to modeled NICs, private
 endpoints, appliances and private load-balancer frontends. A subnet starting at
 `10.2.2.0` therefore starts allocating at `10.2.2.4`, not `.1`. Suggestions are

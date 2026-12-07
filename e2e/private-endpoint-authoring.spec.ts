@@ -46,11 +46,10 @@ async function saved(page: Page) {
   return page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology)
 }
 
-test('IP suggestions start at the actual subnet offset and skip modeled NICs and newly created endpoints', async ({ page }) => {
+test('IP defaults start at the actual subnet offset, skip used IPs and allow overrides', async ({ page }) => {
   await seed(page, true, false, { prefix: '10.1.1.64/26', usedIp: '10.1.1.68' })
   const before = await saved(page)
   let dialog = await openCreate(page)
-  await dialog.getByRole('button', { name: 'Suggest available IP', exact: true }).click()
   await expect(dialog.getByLabel('Private IPv4 address', { exact: true })).toHaveValue('10.1.1.69')
   expect(await saved(page)).toEqual(before)
   await dialog.getByLabel('Private endpoint name', { exact: true }).fill('Suggested endpoint')
@@ -58,7 +57,6 @@ test('IP suggestions start at the actual subnet offset and skip modeled NICs and
   await expect(dialog).not.toBeVisible()
   expect((await saved(page)).vnets[0].subnets[0].privateEndpoints[0].ipAddress).toBe('10.1.1.69')
   dialog = await openCreate(page)
-  await dialog.getByRole('button', { name: 'Suggest available IP', exact: true }).click()
   await expect(dialog.getByLabel('Private IPv4 address', { exact: true })).toHaveValue('10.1.1.70')
   await dialog.getByLabel('Private IPv4 address', { exact: true }).fill('10.1.1.80')
   await dialog.getByLabel('Private endpoint name', { exact: true }).fill('Manual override')
@@ -67,18 +65,59 @@ test('IP suggestions start at the actual subnet offset and skip modeled NICs and
   expect((await saved(page)).vnets[0].subnets[0].privateEndpoints[1].ipAddress).toBe('10.1.1.80')
 })
 
-test('exhausted subnet suggestions report the error without selecting Azure-reserved addresses or saving', async ({ page }) => {
+test('opening creation from a subnet prefills its IP without changing the saved topology or requiring discard', async ({ page }) => {
+  await seed(page)
+  const before = await saved(page), subnet = page.getByTestId('aznet-subnet-original-subnet')
+  await subnet.focus()
+  await subnet.press('Shift+F10')
+  await page.getByRole('menuitem', { name: '+ Private Endpoint', exact: true }).click()
+  const dialog = page.getByTestId('private-endpoint-dialog')
+  await expect(dialog.getByLabel('Private IPv4 address', { exact: true })).toHaveValue('10.1.1.5')
+  expect(await saved(page)).toEqual(before)
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(dialog).not.toBeVisible()
+  expect(await saved(page)).toEqual(before)
+})
+
+test('changing subnet or VNet refreshes the default while other form edits preserve an override', async ({ page }) => {
+  await seed(page)
+  await page.evaluate(() => {
+    const key = 'aznet-visual-topology:v1', document = JSON.parse(localStorage.getItem(key)!)
+    const vnet = document.topology.vnets[0]
+    vnet.subnets.push({ id: 'alternate-subnet', name: 'Alternate subnet', prefix: '10.1.2.0/24' })
+    document.topology.vnets.push({ ...vnet, id: 'alternate-network', name: 'Alternate network',
+      prefixes: ['10.2.0.0/16'], subnets: [{ id: 'other-subnet', name: 'Other subnet', prefix: '10.2.1.0/24' }] })
+    localStorage.setItem(key, JSON.stringify(document))
+  })
+  await page.reload()
+  const before = await saved(page), dialog = await openCreate(page)
+  const address = dialog.getByLabel('Private IPv4 address', { exact: true })
+  await address.fill('10.1.1.80')
+  await dialog.getByLabel('Private endpoint name', { exact: true }).fill('Endpoint with default')
+  await expect(address).toHaveValue('10.1.1.80')
+  await dialog.getByLabel('Subnet', { exact: true }).selectOption('alternate-subnet')
+  await expect(address).toHaveValue('10.1.2.4')
+  await address.fill('10.1.2.80')
+  await dialog.getByLabel('VNet', { exact: true }).selectOption('alternate-network')
+  await expect(address).toHaveValue('')
+  await dialog.getByLabel('Subnet', { exact: true }).selectOption('other-subnet')
+  await expect(address).toHaveValue('10.2.1.4')
+  expect(await saved(page)).toEqual(before)
+  await dialog.getByRole('button', { name: 'Save and close', exact: true }).click()
+  await expect(dialog).not.toBeVisible()
+  expect((await saved(page)).vnets[1].subnets[0].privateEndpoints[0].ipAddress).toBe('10.2.1.4')
+})
+
+test('exhausted subnet defaults report the error without selecting Azure-reserved addresses or saving', async ({ page }) => {
   await seed(page, true, false, { prefix: '10.1.1.0/29', usedIp: '10.1.1.6' })
   for (const address of ['10.1.1.4', '10.1.1.5']) {
     const dialog = await openCreate(page)
-    await dialog.getByRole('button', { name: 'Suggest available IP', exact: true }).click()
     await expect(dialog.getByLabel('Private IPv4 address', { exact: true })).toHaveValue(address)
     await dialog.getByLabel('Private endpoint name', { exact: true }).fill(`Endpoint ${address}`)
     await dialog.getByRole('button', { name: 'Save and close', exact: true }).click()
     await expect(dialog).not.toBeVisible()
   }
   const before = await saved(page), dialog = await openCreate(page)
-  await dialog.getByRole('button', { name: 'Suggest available IP', exact: true }).click()
   await expect(dialog.getByRole('alert')).toContainText('no available usable IPv4 addresses')
   await expect(dialog.getByLabel('Private IPv4 address', { exact: true })).toHaveValue('')
   expect(await saved(page)).toEqual(before)
@@ -99,7 +138,7 @@ for (const language of ['en', 'ja']) {
     await dialog.getByLabel('VNet', { exact: true }).selectOption('original-network')
     await dialog.getByLabel(language === 'ja' ? 'サブネット' : 'Subnet', { exact: true }).selectOption('original-subnet')
     await dialog.getByLabel(language === 'ja' ? 'プライベート エンドポイント名' : 'Private endpoint name', { exact: true }).fill('Visible save')
-    await dialog.getByRole('button', { name: language === 'ja' ? '使用可能な IP を提案' : 'Suggest available IP', exact: true }).click()
+    await expect(dialog.getByLabel(language === 'ja' ? 'プライベート IPv4 アドレス' : 'Private IPv4 address', { exact: true })).toHaveValue('10.1.1.5')
     await dialog.getByLabel(language === 'ja' ? '対象サービス' : 'Target service', { exact: true }).selectOption('blob')
     await dialog.getByLabel(language === 'ja' ? 'ストレージ アカウント名' : 'Storage account name', { exact: true }).fill('visiblesavestorage')
     const before = await saved(page)
@@ -209,6 +248,7 @@ test('editing an existing Blob endpoint reuses its DNS identity and preserves un
   const dialog = page.getByTestId('private-endpoint-dialog')
   await expect(dialog.getByRole('combobox', { name: 'VNet', exact: true })).toBeDisabled()
   await expect(dialog.getByRole('combobox', { name: 'Private endpoint completion', exact: true })).toHaveValue('unknown')
+  await expect(dialog.getByLabel('Private IPv4 address', { exact: true })).toHaveValue('10.1.1.8')
   await dialog.getByLabel('Private IPv4 address', { exact: true }).fill('10.1.1.9')
   await dialog.getByLabel('Storage account name', { exact: true }).fill('editedstorage')
   await dialog.getByRole('button', { name: 'Next: Review and save', exact: true }).click()
