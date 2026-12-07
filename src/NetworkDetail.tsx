@@ -60,6 +60,7 @@ export function NetworkDetail({ topology, owner, simulation, selectedId, selecte
     ;(element.matches('button, input, select, summary') ? element : element.querySelector<HTMLElement>('summary, button, input, select'))?.focus()
   }
   const [query, setQuery] = useState('')
+  const [loadBalancerId, setLoadBalancerId] = useState(initialLoadBalancerId)
   const [subnetQuery, setSubnetQuery] = useState('')
   const [subnetPage, setSubnetPage] = useState(0)
   const [sharedFocus, setSharedFocus] = useState<{ key: string; sequence: number }>()
@@ -84,7 +85,9 @@ export function NetworkDetail({ topology, owner, simulation, selectedId, selecte
     visible.push(selected)
   }
   const entities = networkDetailProjection(topology, owner)
-  const sharedEntities = entities.filter((entity) => entity.subnetIds.length > 1)
+  const loadBalancers = entities.filter((entity) => entity.kind === 'load-balancer')
+  const attachedEntities = entities.filter((entity) => entity.kind !== 'load-balancer')
+  const sharedEntities = attachedEntities.filter((entity) => entity.subnetIds.length > 1)
   const subnetNames = new Map(network?.subnets.map((subnet) => [subnet.id, subnet.name]))
   const revealOriginal = (entity: DetailEntity) => setSharedFocus((previous) => ({
     key: `${entity.kind}:${entity.id}`, sequence: (previous?.sequence ?? 0) + 1,
@@ -180,7 +183,10 @@ export function NetworkDetail({ topology, owner, simulation, selectedId, selecte
       const subnetId = invoker.closest<HTMLElement>('[data-subnet-id]')?.dataset.subnetId ?? entity.subnetIds[0]
       if (subnetId) revealSubnet(subnetId, '.nat-gateway-editor summary')
     } })
-    if (entity.kind === 'load-balancer') actions.push({ label: t('Standard Load Balancers'), run: () => focusEditor('[data-testid="load-balancer-editor"]') })
+    if (entity.kind === 'load-balancer') actions.push({ label: t('Standard Load Balancers'), run: () => {
+      setLoadBalancerId(entity.id)
+      requestAnimationFrame(() => focusEditor('[data-testid="load-balancer-editor"]'))
+    } })
     if (entity.kind === 'application') actions.push({ label: t('Application and DNS contracts'), run: () => focusEditor('[data-testid="application-flow-panel"]') })
     if (entity.kind === 'private-endpoint' && entity.subnetIds[0]) {
       const subnetId = entity.subnetIds[0], children = sharedActions({ kind: 'subnet', id: subnetId })
@@ -242,7 +248,15 @@ export function NetworkDetail({ topology, owner, simulation, selectedId, selecte
               {directions.map((direction) => <p key={direction}><strong>{t(direction === 'forward' ? 'Forward routing' : 'Reply routing')}</strong></p>)}
               <p className="detail-subnet-count">{t('{0} NIC attachments', attached.length)}</p>
               <details open className="detail-subnet-content"><summary>{t('Attached devices and policies')}</summary>
-              <NetworkDetailAttachments key={subnet.id} entities={entities.filter((entity) => entity.subnetIds.includes(subnet.id))}
+              {loadBalancers.flatMap((entity) => {
+                const frontend = entity.subnetIds.includes(subnet.id)
+                const backend = entity.loadBalancer?.pools.some((pool) => pool.members.some((member) => member.subnetId === subnet.id))
+                return frontend || backend ? [<button type="button" className="detail-lb-relationship" key={entity.id}
+                  onClick={() => revealOriginal(entity)}>
+                  {t(frontend && backend ? 'Frontend placement and backend membership' : frontend ? 'Frontend placement' : 'Backend membership')}: {entity.name}
+                </button>] : []
+              })}
+              <NetworkDetailAttachments key={subnet.id} entities={attachedEntities.filter((entity) => entity.subnetIds.includes(subnet.id))}
                 workloads={workloads} selectedId={selectedId} selectedTargetId={selectedTargetId} subnetId={subnet.id}
                 onRevealOriginal={revealOriginal} onSelect={selectWorkload} onActions={entityActions} />
               <details className="detail-subnet-policies"><summary>{t('Subnet configuration')}</summary>
@@ -271,16 +285,22 @@ export function NetworkDetail({ topology, owner, simulation, selectedId, selecte
             <span role="status">{t('Subnet page {0} of {1}', currentSubnetPage + 1, Math.ceil(matchingSubnets.length / 100))}</span>
             <button type="button" disabled={(currentSubnetPage + 1) * 100 >= matchingSubnets.length} onClick={() => setSubnetPage(currentSubnetPage + 1)}>{t('Next subnets')}</button>
           </div>}
+          {loadBalancers.length > 0 && <section className="detail-load-balancers" aria-label={t('Load Balancer relationships')}>
+            <h4>{t('Load Balancer relationships')}</h4>
+            <p>{t('One resource per Load Balancer. Frontend placement and backend membership are separate declared relationships, not forwarding paths.')}</p>
+            <NetworkDetailAttachments entities={loadBalancers} workloads={workloads} selectedId={selectedId}
+              focusRequest={sharedFocus} subnetNames={subnetNames} onRevealSubnet={revealSubnet} onSelect={selectWorkload} onActions={entityActions} />
+          </section>}
           {sharedEntities.length > 0 && <section className="detail-shared-devices" aria-label={t('Shared original entities')}>
             <h4>{t('Shared original entities')}</h4>
             <p>{t('Each shared entity is shown once here. Subnet branches are references to this original, not copies or forwarding paths.')}</p>
             <NetworkDetailAttachments entities={sharedEntities} workloads={workloads} selectedId={selectedId} selectedTargetId={selectedTargetId}
               focusRequest={sharedFocus} subnetNames={subnetNames} onRevealSubnet={revealSubnet} onSelect={selectWorkload} onActions={entityActions} />
           </section>}
-          {entities.some((entity) => !entity.subnetIds.length) && <section className="detail-network-devices" aria-label={t('Network-level associations')}>
+          {attachedEntities.some((entity) => !entity.subnetIds.length) && <section className="detail-network-devices" aria-label={t('Network-level associations')}>
             <h4>{t('Network-level associations')}</h4>
             <p>{t('No matching subnet association is available for these entities. Missing subnets are not created.')}</p>
-            <NetworkDetailAttachments entities={entities.filter((entity) => !entity.subnetIds.length)}
+            <NetworkDetailAttachments entities={attachedEntities.filter((entity) => !entity.subnetIds.length)}
               workloads={workloads} selectedId={selectedId} selectedTargetId={selectedTargetId} onSelect={selectWorkload} onActions={entityActions} />
           </section>}
         </section>
@@ -337,7 +357,7 @@ export function NetworkDetail({ topology, owner, simulation, selectedId, selecte
         </section>
       <ApplicationFlowPanel key={revisionOf(topology)} topology={topology} owner={owner} result={applicationResult}
         onResult={(result) => setApplicationEvidence({ topology, result })} />
-      <LoadBalancerEditor key={initialLoadBalancerId ?? ''} initialSelectedId={initialLoadBalancerId}
+      <LoadBalancerEditor key={loadBalancerId ?? ''} initialSelectedId={loadBalancerId}
         topology={topology} owner={owner} change={change} onSelect={(id) => { setQuery(''); onSelect(id) }} />
       <PrivateLinkEditor topology={topology} owner={owner} change={change} />
       <TcpProxyEditor topology={topology} owner={owner} change={change} />

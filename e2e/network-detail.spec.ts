@@ -244,12 +244,15 @@ for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
     for (const container of [app, second]) {
       await expect(container.locator('[data-entity-id="nic-a"]')).toHaveCount(1)
       await expect(container.locator('[data-entity-id="nat-original"]')).toHaveCount(1)
-      await expect(container.locator('[data-entity-id="lb-original"]')).toHaveCount(1)
-      for (const id of ['nic-a', 'nat-original', 'lb-original']) {
+      await expect(container.locator('[data-entity-id="lb-original"]')).toHaveCount(0)
+      for (const id of ['nic-a', 'nat-original']) {
         await expect(container.locator(`[data-entity-id="${id}"] .detail-device-target`))
           .toHaveAccessibleDescription(`${id} · Original entity; 2 declared subnet associations`)
       }
     }
+    await expect(dialog.locator('[data-original-entity="load-balancer:lb-original"]')).toHaveCount(1)
+    await expect(app.locator('.detail-lb-relationship')).toContainText('Backend membership')
+    await expect(second.locator('.detail-lb-relationship')).toContainText('Frontend placement')
     await expect(app.locator('[data-entity-id="nic-a"]')).toContainText('10.1.1.4')
     await expect(app.locator('[data-entity-id="nic-a"]')).not.toContainText('10.1.2.4')
     await expect(second.locator('[data-entity-id="nic-a"]')).toContainText('10.1.2.4')
