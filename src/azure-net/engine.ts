@@ -7,7 +7,7 @@ import { mappedVpnAddress, translateVpnRoutes, validateVpnNat } from '../vpn-nat
 import { loadBalancerOutboundCandidates, namedEndpoints, natGatewayForSubnet } from '../inventory'
 import { resolveHaPortsNextHop, type HaPortsAssessment } from '../ha-ports'
 import { RFC1918_PREFIXES } from '../hub-route-selection'
-import { chooseBgpWinners, chooseHubWinners, ER_ECMP_LIMIT, type AzBgpRibEntry } from './route-selection'
+import { chooseBgpWinners, chooseHubWinners, ER_ECMP_LIMIT, BGP_TIE_LIMIT, BGP_REPRESENTATIVE_LIMIT, type AzBgpRibEntry } from './route-selection'
 import { evaluateErSkuRegionalCompatibility, type ErSkuCompatibilityResult } from '../er-locations-catalog'
 import { applyAzHubRouteMap, applyAzSiteRouteMap } from './route-maps'
 import { peeringPrefixes, peeringSubnetIds, subnetPeeringLimitations, validateSubnetPeeringScopes } from './subnet-peering'
@@ -156,6 +156,7 @@ export type AzEndpointRef =
   | { kind: 'internet'; ip?: string }
 
 export interface AzTraceHop {
+  bgpTie?: AzBgpRibEntry['tieSelection']
   cpeLookup?: CpeRouteLookup
   vpnTunnelIds?: string[]
   index: number
@@ -214,6 +215,7 @@ export interface AzFlowTrace {
 }
 
 export interface AzPairFlowAnalysis {
+  representativePaths?: boolean
   forward: AzFlowTrace
   reverse: AzFlowTrace
   symmetricInspection: boolean
@@ -953,7 +955,7 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
           }
         }
       }
-      gatewayRibs[gw.id] = chooseBgpWinners(entries, 'ExpressRoute')
+      gatewayRibs[gw.id] = chooseBgpWinners(entries, 'ExpressRoute', false, gw.kind === 'ExpressRoute' ? topology.erLinks : undefined)
     }
   }
 
@@ -1107,7 +1109,7 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
             explanation: `Learned from ${ars.name} via ARS Branch-to-Branch`,
           })
         }
-        gatewayRibs[gw.id] = chooseBgpWinners(gwEntries, 'ASPath')
+        gatewayRibs[gw.id] = chooseBgpWinners(gwEntries, 'ASPath', false, gw.kind === 'ExpressRoute' ? topology.erLinks : undefined)
       }
     }
   }
@@ -2081,6 +2083,7 @@ export function traceAzNetFlow(...args: Parameters<typeof traceAzNetFlowCore>): 
       hop.detail += ` VPN over ER outer path ${assessment.onPremEndpoint} <-> ${assessment.azureEndpoint}; ER links ${assessment.siteLinkId} / ${assessment.azureLinkId}; endpoint routes ${assessment.outwardRoute} / ${assessment.returnRoute}. Intended IPsec only; IKE/SAs not verified.`
     }
   }
+  if (trace.hops.some((hop) => hop.bgpTie)) trace.summaryReason += ` ${BGP_REPRESENTATIVE_LIMIT}`
   return trace
 }
 
@@ -3556,7 +3559,6 @@ function traceAzNetFlowCore(
           )
           if (erLink) {
             const loc = topology.erLocations.find((l) => l.id === erLink.locationId)
-            const equalCost = gwRibMatches.some((route) => route.prefix === selectedGatewayRoute?.prefix && route.connectionId !== erLink.id)
             pushHop({
               nodeKind: 'vnet-gateway',
               nodeId: gw.id,
@@ -3564,8 +3566,9 @@ function traceAzNetFlowCore(
               nodeName: gw.name,
               action: 'gateway-transit',
               edgeId: erLink.id,
-              detail: `${gw.name} transmits over ExpressRoute connection "${erLink.name}" to ${loc?.name ?? erLink.locationId}${equalCost
-                ? `. ${ER_ECMP_LIMIT}` : ''}`,
+              bgpTie: selectedGatewayRoute?.tieSelection,
+              detail: `${gw.name} transmits over ExpressRoute connection "${erLink.name}" to ${loc?.name ?? erLink.locationId}${selectedGatewayRoute?.tieSelection
+                ? `. ${selectedGatewayRoute.tieSelection === 'ecmp-eligible' ? ER_ECMP_LIMIT : BGP_TIE_LIMIT}` : ''}`,
             })
             cursor = { kind: 'er-location', locationId: erLink.locationId, fromTargetId: gw.id }
             continue
@@ -3590,6 +3593,7 @@ function traceAzNetFlowCore(
               nodeName: gw.name,
               action: 'gateway-transit',
               edgeId: vpnConn.id,
+              bgpTie: selectedGatewayRoute?.tieSelection,
               detail: `${gw.name} encrypts packet over S2S IPsec tunnel "${vpnConn.name}"`,
             })
             cursor = { kind: 'site', siteId: vpnConn.siteId }
@@ -3656,9 +3660,11 @@ function traceAzNetFlowCore(
       let selectedHubRoute = (simulation.vwanHubTables[hub.id]?.[tableId] ?? [])
         .filter((route) => route.preferred && cidr(route.prefix) && contains(route.prefix, ipNum))
         .sort((a, b) => cidr(b.prefix)!.length - cidr(a.prefix)!.length)[0]
+      let hubTie = selectedHubRoute?.tieSelection
       while (selectedHubRoute?.forwardingRoutes && selectedHubRoute.nextHopKind !== 'vwan-hub') {
         selectedHubRoute = selectedHubRoute.forwardingRoutes.filter((route) => contains(route.prefix, ipNum))
           .sort((a, b) => cidr(b.prefix)!.length - cidr(a.prefix)!.length)[0]
+        hubTie ??= selectedHubRoute?.tieSelection
       }
       if (selectedHubRoute?.nextHopKind === 'hub-firewall') {
         if (source.kind === 'site' && targetInfo.endpoint?.kind === 'site') {
@@ -3669,6 +3675,7 @@ function traceAzNetFlowCore(
         const firewall = hub.firewall!
         traversedApplianceIds.push(firewall.id)
         pushHop({ nodeKind: 'vwan-hub', nodeId: hub.id, nodeName: firewall.name, action: 'inspect-firewall',
+          bgpTie: hubTie ? 'unresolved' : undefined,
           hubTableId: tableId, detail: `Static hub route ${selectedHubRoute.staticRouteName} (${selectedHubRoute.prefix}) selects ${firewall.name} [${firewall.id}]. Firewall policy and delivery are not assessed.` })
         let onward = (simulation.vwanFirewallRibs[hub.id] ?? [])
           .filter((route) => route.preferred && contains(route.prefix, ipNum))
@@ -3684,12 +3691,14 @@ function traceAzNetFlowCore(
               summaryReason: 'Ambiguous or cyclic Firewall onward paths require exhaustive assessment; no single traffic hash or passing route is selected.' }
           }
           selectedHubRoute = onward[0]
+          hubTie ??= selectedHubRoute?.tieSelection
           if (!selectedHubRoute?.forwardingRoutes) break
           onwardContexts.add(selectedHubRoute)
           onward = selectedHubRoute.forwardingRoutes.filter((route) => contains(route.prefix, ipNum))
             .sort((a, b) => cidr(b.prefix)!.length - cidr(a.prefix)!.length)
         }
         pushHop({ nodeKind: 'vwan-hub', nodeId: hub.id, nodeName: firewall.name,
+          bgpTie: hubTie ? 'unresolved' : undefined,
           action: selectedHubRoute ? 'vwan-transit' : 'dropped', hubTableId: 'firewall-onward',
           detail: selectedHubRoute ? `Separate Firewall onward lookup selects ${selectedHubRoute.prefix} via ${selectedHubRoute.nextHopName}.`
             : 'No matching Firewall onward route; the ingress static route is not reused.' })
@@ -3725,6 +3734,7 @@ function traceAzNetFlowCore(
           action: 'vwan-transit',
           hubTableId: tableId,
           edgeId: `vhub-attach:${attachedTargetVnet.id}:${hub.id}`,
+          bgpTie: hubTie ? 'unresolved' : undefined,
           detail: `${hub.name} forwards over VNet connection to ${attachedTargetVnet.name}`,
         })
         cursor = {
@@ -3771,6 +3781,7 @@ function traceAzNetFlowCore(
         pushHop({
           nodeKind: 'vwan-hub', nodeId: hub.id, nodeName: hub.name, action: 'vwan-transit',
           hubTableId: tableId, edgeId: azInterHubId(hub.id, remoteHub.id),
+          bgpTie: hubTie ? 'unresolved' : undefined,
           detail: `${hub.name} table ${tableId} forwards to ${remoteHub.name} table ${selectedHubRoute.originHubTableId}`,
         })
         cursor = { kind: 'vwan-hub', hubId: remoteHub.id, tableId: selectedHubRoute.originHubTableId }
@@ -3782,6 +3793,7 @@ function traceAzNetFlowCore(
           pushHop({
             nodeKind: 'vwan-hub', nodeId: hub.id, nodeName: hub.name, action: 'vwan-transit',
             edgeId: selectedHubRoute.connectionId, hubTableId: tableId,
+            bgpTie: hubTie ? 'unresolved' : undefined,
             detail: `${hub.name} forwards over the original VNet connection to ${selectedHubRoute.staticRouteName ? 'static next hop' : 'BGP NVA'} ${selectedHubRoute.nextHopName}`,
           })
           cursor = { kind: 'appliance', vnetId: owner.id, applianceId: selectedHubRoute.nextHopId }
@@ -3796,6 +3808,7 @@ function traceAzNetFlowCore(
         pushHop({
           nodeKind: 'vwan-hub', nodeId: hub.id, nodeName: hub.name, action: 'vwan-transit',
           edgeId: vpn.id, hubTableId: tableId, detail: `${hub.name} forwards over ${vpn.transport === 'SDWAN' ? 'SD-WAN' : 'S2S VPN'} "${vpn.name}"`,
+          bgpTie: hubTie ? 'unresolved' : undefined,
         })
         cursor = { kind: 'site', siteId: vpn.siteId }
         continue
@@ -3814,6 +3827,7 @@ function traceAzNetFlowCore(
           action: 'vwan-transit',
           hubTableId: tableId,
           edgeId: erLink.id,
+          bgpTie: hubTie ? 'unresolved' : undefined,
           detail: `${hub.name} forwards over ExpressRoute connection "${erLink.name}"`,
         })
         cursor = { kind: 'er-location', locationId: erLink.locationId, fromTargetId: hub.id }
@@ -3871,6 +3885,7 @@ function traceAzNetFlowCore(
             nodeName: loc.name,
             action: 'er-transit',
             edgeId: grLink.id,
+            bgpTie: matchingEntry.tieSelection,
             detail: `MSEE ${loc.name} forwards over ExpressRoute Global Reach "${grLink.name}" to ${remoteLoc.name}`,
           })
           cursor = { kind: 'er-location', locationId: remoteLoc.id, fromTargetId: loc.id }
@@ -3885,6 +3900,7 @@ function traceAzNetFlowCore(
           nodeName: loc.name,
           action: 'er-transit',
           edgeId: outLink?.id,
+          bgpTie: matchingEntry.tieSelection,
           detail: `MSEE ${loc.name} switches traffic onto "${outLink?.name ?? matchingEntry.nextHopName}"`,
         })
         cursor = { kind: 'site', siteId: matchingEntry.nextHopId }
@@ -3900,6 +3916,7 @@ function traceAzNetFlowCore(
             nodeName: loc.name,
             action: 'er-transit',
             edgeId: outLink?.id,
+            bgpTie: matchingEntry.tieSelection,
             detail: `MSEE ${loc.name} forwards to ExpressRoute Gateway in ${ownerVnet.name}`,
           })
           cursor = {
@@ -3919,6 +3936,7 @@ function traceAzNetFlowCore(
           nodeName: loc.name,
           action: 'er-transit',
           edgeId: outLink?.id,
+          bgpTie: matchingEntry.tieSelection,
           detail: `MSEE ${loc.name} forwards to Virtual WAN Hub ${matchingEntry.nextHopName}`,
         })
         if (!outLink) break
@@ -4029,6 +4047,7 @@ function traceAzNetFlowCore(
           nodeName: site.name,
           action: 'er-transit',
           edgeId: erLink?.id,
+          bgpTie: best.tieSelection,
           detail: `${site.name} sends packet over ExpressRoute circuit "${erLink?.name ?? best.nextHopName}"`,
         })
         cursor = { kind: 'er-location', locationId: best.nextHopId, fromTargetId: site.id }
@@ -4052,6 +4071,7 @@ function traceAzNetFlowCore(
             nodeName: site.name,
             action: 'gateway-transit',
             edgeId: vpnConn?.id,
+            bgpTie: best.tieSelection,
             detail: `${site.name} sends packet over S2S VPN "${vpnConn?.name ?? best.nextHopName}" to ${ownerVnet.name}`,
           })
           cursor = { kind: 'vnet-gateway', vnetId: ownerVnet.id, gatewayId: best.nextHopId, direction: 'ingress' }
@@ -4068,6 +4088,7 @@ function traceAzNetFlowCore(
           pushHop({
             nodeKind: 'site', nodeId: site.id, nodeName: site.name, action: 'gateway-transit',
             edgeId: connection.id, detail: `${site.name} sends packet over ${connection.transport === 'SDWAN' ? 'SD-WAN' : 'S2S VPN'} "${connection.name}" to ${best.nextHopName}`,
+            bgpTie: best.tieSelection,
           })
           cursor = best.nextHopKind === 'vwan-hub' ? { kind: 'vwan-hub', hubId: best.nextHopId, tableId: azHubAssociation(connection.hubRouting) }
             : { kind: 'appliance', vnetId: ownerVnet!.id, applianceId: best.nextHopId }
@@ -4088,6 +4109,7 @@ function traceAzNetFlowCore(
           nodeName: site.name,
           action: 'er-transit',
           edgeId: sLink?.id,
+          bgpTie: best.tieSelection,
           detail: `${site.name} forwards over site-to-site link "${sLink?.name ?? best.nextHopName}"`,
         })
         cursor = { kind: 'site', siteId: best.nextHopId }
@@ -4156,6 +4178,7 @@ export function traceAzNetPair(
   return {
     forward,
     reverse,
+    ...(forward.hops.some((hop) => hop.bgpTie) || reverse.hops.some((hop) => hop.bgpTie) ? { representativePaths: true } : {}),
     symmetricInspection,
     asymmetricBypassApplianceNames: [...asymmetricIds].map((id) => applianceNames.get(id) ?? id),
   }

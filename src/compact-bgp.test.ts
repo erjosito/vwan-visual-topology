@@ -26,7 +26,12 @@ it('renders compact rows in numeric prefix/selection/ID order without discarding
   const ids = [...html.matchAll(/data-route-id="([^"]+)"/g)].map((match) => match[1])
   expect(ids).toEqual(['earlier-prefix', 'unique-prefix', 'selected-a', 'selected-b', 'alternate'])
   expect(html.match(/data-preferred="true"/g)).toHaveLength(3)
-  expect(html.match(/aria-label="Model tie"/g)).toHaveLength(2)
+  expect(html.match(/aria-label="Best path unresolved"/g)).toHaveLength(2)
+  expect(html.match(/class="tied-route"/g)).toHaveLength(2)
+  expect(html.match(/class="preferred-route"/g)).toHaveLength(1)
+  expect(html).toContain('<strong class="bgp-tie-label" aria-hidden="true">Best path unresolved</strong>')
+  expect(html).toContain('Equal-ranked candidates are not installed ECMP proof.')
+  expect(html).toContain('Best path unresolved. Equal-ranked candidates')
   expect(html.match(/aria-label="Preferred"/g)).toHaveLength(1)
   expect(html.match(/aria-label="Alternative"/g)).toHaveLength(2)
   expect(html).toContain('=\t10.20.0.0/16\tForwarding NVA (10.0.0.4)\t12076')
@@ -42,6 +47,19 @@ it('renders compact rows in numeric prefix/selection/ID order without discarding
   expect(html).toContain('<details><summary aria-label="Evidence')
   expect(html).toContain('<textarea readOnly=""')
   expect(entries).toEqual(before)
+})
+
+it('distinguishes qualified ECMP from unresolved candidates without marking either as a unique preferred row', () => {
+  const entries: AzBgpRibEntry[] = ['a', 'b'].map((id) => ({
+    id, prefix: '172.22.0.0/24', asPath: [12076, 65022], preferred: true,
+    tieSelection: 'ecmp-eligible', nextHopName: id, nextHopId: id,
+    nextHopKind: 'site', originProtocol: 'ExpressRoute', explanation: 'Qualified standalone ER egress.',
+  }))
+  const html = renderToStaticMarkup(createElement(BgpRouteTable, { entries, available: true }))
+  expect(html.match(/aria-label="ECMP eligible \(model\)"/g)).toHaveLength(2)
+  expect(html.match(/<strong class="bgp-tie-label" aria-hidden="true">ECMP eligible \(model\)<\/strong>/g)).toHaveLength(2)
+  expect(html).not.toContain('class="preferred-route"')
+  expect(html).toContain('Qualified ECMP uses one path per flow')
 })
 
 it('keeps NVA duplicates scoped to original ARS and leaves per-peer unassessed warnings outside route disclosures', () => {

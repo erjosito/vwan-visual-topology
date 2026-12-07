@@ -1,5 +1,37 @@
 import { expect, test, type Page } from '@playwright/test'
 import { createEmptyAzNetTopology } from '../src/azure-net/model'
+import { dualExpressRouteTopology } from '../tests/fixtures/dual-expressroute'
+
+for (const language of ['en', 'ja'] as const) {
+  test(`${language} qualified ER ties remain neutral and visibly disclose per-flow and symmetry uncertainty`, async ({ page }) => {
+    const text = (english: string, japanese: string) => language === 'ja' ? japanese : english
+    await page.addInitScript((value) => localStorage.setItem('vwan-visual-topology:language:v1', value), language)
+    await load(page, 'full', dualExpressRouteTopology())
+    await page.getByTestId('aznet-chip-gateway').focus()
+    await page.keyboard.press('Shift+F10')
+    await page.getByRole('menuitem', { name: text('Inspect Gateway BGP table', 'ゲートウェイ BGP テーブルを検査'), exact: true }).click()
+    const rib = page.getByTestId('aznet-control-rib-card')
+    const rows = rib.locator('tr[data-prefix="172.31.100.0/24"]')
+    await expect(rows).toHaveCount(2)
+    await expect(rows.getByRole('cell', { name: text('ECMP eligible (model)', 'ECMP の条件を満たす候補 (モデル)'), exact: true })).toHaveCount(2)
+    await expect(rows.locator('.bgp-tie-label')).toHaveText(Array(2).fill(text('ECMP eligible (model)', 'ECMP の条件を満たす候補 (モデル)')))
+    expect(await rows.evaluateAll((elements) => elements.every((element) => element.classList.contains('tied-route') && !element.classList.contains('preferred-route')))).toBe(true)
+    await expect(rib.getByRole('status')).toContainText(text('one path per flow', 'フローごとに 1 つのパス'))
+    await rib.getByText(text('Copyable route text', 'コピー用ルートテキスト'), { exact: true }).click()
+    await expect(rib.getByRole('textbox', { name: text('Select route text to copy', 'コピーするルートテキストを選択') }))
+      .toHaveValue(new RegExp(text('ECMP eligible \\(model\\)', 'ECMP の条件を満たす候補 \\(モデル\\)')))
+    if (language === 'en') {
+      await page.keyboard.press('Escape')
+      await page.getByTestId('aznet-subnet-workload').focus()
+      await page.keyboard.press('Shift+F10')
+      await page.getByRole('menuitem', { name: 'Open path explorer', exact: true }).click()
+      await page.getByTestId('aznet-trace-dest-select').selectOption('site:site:172.31.100.0/24')
+      await page.getByTestId('aznet-run-trace-btn').click()
+      await expect(page.getByTestId('aznet-symmetry-verdict')).toHaveText('Representative paths; real path symmetry is not assessed.')
+      await expect(page.getByTestId('aznet-forward-hops')).toContainText('one path per flow')
+    }
+  })
+}
 
 function bgpTopology() {
   const topology = createEmptyAzNetTopology()
@@ -661,7 +693,9 @@ for (const mode of ['hub-spoke', 'full']) {
     const rib = page.getByTestId('aznet-control-rib-card')
     const routes = rib.locator('[data-prefix="10.0.0.0/16"]')
     await expect(routes.locator('.route-state')).toHaveText(['=', '=', '-'])
-    await expect(routes.getByRole('cell', { name: 'Model tie', exact: true })).toHaveCount(2)
+    await expect(routes.getByRole('cell', { name: 'Best path unresolved', exact: true })).toHaveCount(2)
+    await expect(routes.locator('.bgp-tie-label')).toHaveText(['Best path unresolved', 'Best path unresolved'])
+    await expect(rib.locator('tr[data-prefix="10.0.0.0/16"].preferred-route')).toHaveCount(0)
     await expect(routes.locator('.as-path')).toHaveText(['12076', '65515', '65010 65515'])
     await expect(rib.locator('[data-prefix="172.16.0.0/24"] .route-state')).toHaveText('*')
     await expect(rib).toContainText('Ties do not confirm a unique BGP best path or real-router ECMP.')

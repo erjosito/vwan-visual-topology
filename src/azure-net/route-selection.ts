@@ -2,7 +2,7 @@ import { cidr } from '../ipv4'
 import { chooseVwanHubRoutes } from '../hub-route-selection'
 import type { Transport } from '../model'
 import type { Candidate } from '../routing'
-import type { AzArsPreference } from './model'
+import type { AzArsPreference, AzErLink } from './model'
 
 export interface AzBgpRibEntry {
   erOrigin?: { kind: 'standalone-vnet' | 'vwan-vnet' | 'transit'; hubId?: string }
@@ -22,6 +22,7 @@ export interface AzBgpRibEntry {
   nextHopId: string
   originProtocol: 'ExpressRoute' | 'VPN' | 'BGP-NVA' | 'VNet' | 'InterHub' | 'Static'
   preferred: boolean
+  tieSelection?: 'ecmp-eligible' | 'unresolved'
   weight?: number
   explanation: string
   advertisedSummaryFrom?: string
@@ -40,12 +41,15 @@ export interface AzBgpRibEntry {
   staticRouteName?: string
 }
 
-export const ER_ECMP_LIMIT = 'ECMP eligible; deterministic representative trace, not packet distribution.'
+export const ER_ECMP_LIMIT = 'Modeled ECMP eligibility for standalone ER gateway egress across circuits. Azure selects one path per flow; installed next hops and flow hashing are not assessed. Trace is a deterministic representative, not packet distribution.'
+export const BGP_TIE_LIMIT = 'Equal-ranked model candidates; final best path and multipath eligibility are unresolved. Router-specific tie-breakers are not modeled.'
+export const BGP_REPRESENTATIVE_LIMIT = 'Representative modeled path only; the real selected path and return-path symmetry are not assessed.'
 
 export function chooseBgpWinners(
   entries: AzBgpRibEntry[],
   preference: AzArsPreference | 'VPN',
   siteSelection = false,
+  standaloneErLinks?: readonly Pick<AzErLink, 'id' | 'locationId'>[],
 ): AzBgpRibEntry[] {
   const byPrefix = new Map<string, AzBgpRibEntry[]>()
   for (const entry of entries) {
@@ -86,6 +90,11 @@ export function chooseBgpWinners(
     const winners = new Set(
       weightFiltered.filter((c) => c.asPath.length === minAsLen).map((c) => c.id),
     )
+    const equalRoutes = candidates.filter((route) => winners.has(route.id))
+    const circuits = equalRoutes.map((route) => standaloneErLinks?.find((link) => link.id === route.connectionId)?.locationId)
+    const ecmpEligible = !siteSelection && Boolean(standaloneErLinks) &&
+      equalRoutes.every((route) => route.originProtocol === 'ExpressRoute') &&
+      circuits.every(Boolean) && new Set(circuits).size === equalRoutes.length
 
     for (const c of candidates) {
       const isWinner = winners.has(c.id)
@@ -106,10 +115,11 @@ export function chooseBgpWinners(
             ? `Won via shortest AS path (${minAsLen} hops)`
             : `Won via ${normalizedPref} routing preference (AS path len ${minAsLen})`
       }
-      if (isWinner && winners.size > 1 && c.originProtocol === 'ExpressRoute') explanation += `. ${ER_ECMP_LIMIT}`
+      const tieSelection = isWinner && winners.size > 1 ? ecmpEligible ? 'ecmp-eligible' : 'unresolved' : undefined
+      if (tieSelection) explanation = tieSelection === 'ecmp-eligible' ? ER_ECMP_LIMIT : BGP_TIE_LIMIT
       if (c.advertisedSummaryFrom) explanation += ` · Advertised gateway summary from ${c.advertisedSummaryFrom}; not a local forwarding route`
       if (c.routeMapTrace?.length) explanation += ` · ${c.routeMapTrace.join('; ')}`
-      output.push({ ...c, preferred: isWinner, explanation })
+      output.push({ ...c, preferred: isWinner, tieSelection, explanation })
     }
   }
   const ranges = new Map(output.map(route => [route.prefix, cidr(route.prefix)]))
@@ -136,6 +146,7 @@ export function chooseHubWinners(hub: { id: string; preference: 'ExpressRoute' |
     const selected = new Set(decision.selected.map((route) => route.key))
     return routes.map((route) => ({
       ...route, preferred: selected.has(route.id),
+      tieSelection: selected.has(route.id) && selected.size > 1 ? 'unresolved' as const : undefined,
       explanation: `${selected.has(route.id) ? 'Selected' : 'Not selected'}: ${decision.explanation.join(' ')}${route.routeMapTrace?.length ? ` · ${route.routeMapTrace.join('; ')}` : ''}`,
     }))
   })

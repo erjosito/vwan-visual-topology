@@ -3,6 +3,16 @@ import { workspaceCapabilitiesJa } from './workspace-capabilities-ja'
 
 // English source messages are stable catalog keys. Numbered slots contain opaque user data.
 export const ja: Record<string, string> = {
+  '* Preferred; = model tie; - alternative. Ties do not confirm a unique BGP best path or real-router ECMP. Selection is not a validity or live-session check.': '* 優先、= モデル上の同順位、- 代替。同順位は一意の BGP 最適パスや実機の ECMP を確認するものではありません。選択状態は有効性や実際のセッションの確認ではありません。',
+  'Model tie': 'モデル上の同順位',
+  'Best path unresolved': '最適パスは未確定',
+  'ECMP eligible (model)': 'ECMP の条件を満たす候補 (モデル)',
+  'Equal-ranked candidates are not installed ECMP proof. Qualified ECMP uses one path per flow; otherwise the final best path is unresolved. Real flow paths and return-path symmetry are not assessed.': '同順位の候補は実際の ECMP 設定の証明ではありません。適格な ECMP ではフローごとに 1 つのパスを使用し、それ以外では最終的な最適パスは未確定です。実際のフロー経路と戻り経路の対称性は未評価です。',
+  'Representative paths; real path symmetry is not assessed.': '代表的なモデル経路です。実際の経路の対称性は未評価です。',
+  'Modeled inspection differs: {0}.': 'モデル上の検査経路が異なります: {0}。',
+  'Modeled ECMP eligibility for standalone ER gateway egress across circuits. Azure selects one path per flow; installed next hops and flow hashing are not assessed. Trace is a deterministic representative, not packet distribution.': 'スタンドアロン ER ゲートウェイから複数回線への送信についてモデル上の ECMP 条件を満たします。Azure はフローごとに 1 つのパスを選択します。実際の転送先とフローのハッシュは未評価です。トレースは決定的な代表例であり、パケット分散ではありません。',
+  'Equal-ranked model candidates; final best path and multipath eligibility are unresolved. Router-specific tie-breakers are not modeled.': 'モデル上の同順位の候補です。最終的な最適パスとマルチパスの適格性は未確定です。ルーター固有のタイブレークはモデル化されていません。',
+  'Representative modeled path only; the real selected path and return-path symmetry are not assessed.': '代表的なモデル経路のみを示します。実際に選択される経路と戻り経路の対称性は未評価です。',
   'Association and propagation': '関連付けと伝達',
   ...workspaceCapabilitiesJa,
   '+ Connected group': '+ 接続グループ',
