@@ -835,7 +835,7 @@ test('mixed hub controls preserve association, expose a label-propagated custom 
   const tools = page.getByRole('complementary', { name: 'Workspace controls', exact: true })
   await tools.getByRole('searchbox').fill('hub-a')
   await tools.getByRole('button', { name: 'Select Virtual WAN hub: Hub A', exact: true }).click()
-  await tools.getByRole('button', { name: 'Configure Hub & Labels', exact: true }).click()
+  await tools.getByRole('button', { name: 'Configure virtual hub', exact: true }).click()
   const editor = page.getByTestId('aznet-hub-tables-editor')
   await expect(editor.getByRole('status')).toContainText('Hub table scope is unknown.')
   await editor.getByRole('button', { name: 'Add hub table', exact: true }).click()

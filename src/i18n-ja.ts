@@ -362,6 +362,7 @@ export const ja: Record<string, string> = {
   'Enabled/defined modeled connections': '有効な接続数/定義済みの接続数 (モデル)',
   'Connect to virtual hub': '仮想ハブに接続',
   'Configure virtual hub connection': '仮想ハブ接続を構成',
+  'Configure virtual hub': '仮想ハブを構成',
   'Connect to spoke': 'スポークに接続',
   'No virtual hubs. Add a virtual hub first.': '仮想ハブがありません。先に仮想ハブを追加してください。',
   'No VNets. Add a VNet first.': 'VNet がありません。先に VNet を追加してください。',

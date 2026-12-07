@@ -387,7 +387,7 @@ test('Full Hybrid owns hubs through editable WAN fabrics without putting members
   await page.keyboard.press('ArrowRight')
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.layout?.positions.layered?.['wan-b']?.x)).toBe(675)
   await menu(page, 'aznet-vwanhub-b')
-  await page.getByRole('menuitem', { name: 'Configure Hub & Labels', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Configure virtual hub', exact: true }).click()
   await page.getByLabel('Virtual WAN membership', { exact: true }).selectOption('wan-b')
   await expect(page.getByRole('status').filter({ hasText: 'New WAN peers' })).toContainText('Moving changes automatic hub transit')
   await page.getByRole('button', { name: 'Move hub', exact: true }).click()
