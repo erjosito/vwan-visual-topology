@@ -8,6 +8,54 @@ import { coexistenceFindings } from './coexistence'
 import { basicGatewayFix } from './basic-gateway-fix'
 import { lookupSubnetEffectiveRoute, simulateAzNet, traceAzNetPair } from './engine'
 import { runAzNetStaticDiagnostics } from './diagnostics'
+import { validateAzNetTopology } from './model'
+
+it.each([false, true])('validates ErGwScale GatewaySubnet and explicit public IP without requiring VPN coexistence=%s', (coexisting) => {
+  const topology = coexistenceTopology()
+  const vnet = topology.vnets[0]
+  const gateway = vnet.gateways[1]
+  gateway.sku = 'ErGwScale'
+  if (!coexisting) {
+    vnet.gateways[0].enabled = false
+    topology.vpnConnections[0].enabled = false
+  }
+  const original = JSON.stringify(topology)
+  expect(parseAzNetTopology(JSON.parse(original))).toEqual(topology)
+  expect(validateAzNetTopology(topology).some((error) => error.includes('ErGwScale') && error.includes('/26'))).toBe(true)
+  expect(coexistenceFindings(topology)).toContainEqual(expect.objectContaining({
+    category: 'gateway-configuration', severity: 'error', subnetId: vnet.subnets[0].id,
+    title: expect.stringContaining('requires IPv4 GatewaySubnet /26'),
+  }))
+  expect(() => generateAzNetBicep(topology)).toThrow('ErGwScale')
+  expect(JSON.stringify(topology)).toBe(original)
+  for (const prefix of ['10.0.255.0/26', '10.0.255.0/25']) {
+    vnet.subnets[0].prefix = prefix
+    expect(validateAzNetTopology(topology)).toEqual([])
+  }
+  expect(gateway.publicIpSku).toBeUndefined()
+  gateway.publicIpSku = 'Basic'
+  expect(validateAzNetTopology(topology).some((error) => error.includes('Basic public IP'))).toBe(true)
+  expect(() => generateAzNetBicep(topology)).toThrow('Basic public IP')
+  gateway.publicIpSku = 'Standard'
+  expect(validateAzNetTopology(topology)).toEqual([])
+  expect(coexistenceFindings(topology).filter((finding) => finding.category === 'gateway-configuration')).toEqual([])
+  gateway.publicIpSku = 'Basic'
+  vnet.subnets[0].prefix = '10.0.255.0/27'
+  gateway.enabled = false
+  expect(validateAzNetTopology(topology)).toEqual([])
+})
+
+it.each([true, false])('retains captured ErGwScale SKU without inventing public-IP evidence (ARM=%s)', (nested) => {
+  const properties = { gatewayType: 'ExpressRoute', sku: { name: 'ErGwScale' }, allowRemoteVnetTraffic: false, allowVirtualWanTraffic: false }
+  const topology = importAzNetCapture({
+    kind: 'azure-network-capture', version: 2, resourceGroup: 'synthetic',
+    vnets: [{ name: 'hub', addressSpace: { addressPrefixes: ['10.0.0.0/16'] }, subnets: [] }],
+    vnetGateways: [{ name: 'scalable', vnetName: 'hub', ...(nested ? { properties } : properties) }],
+  }).topology
+  expect(topology.vnets[0].gateways[0].sku).toBe('ErGwScale')
+  expect(topology.vnets[0].gateways[0].publicIpSku).toBeUndefined()
+  expect(validateAzNetTopology(topology)).toContainEqual(expect.stringContaining('a missing subnet'))
+})
 
 it.each([false, undefined])('learns same-circuit VWAN and standalone routes with independent receivers and Global Reach=%s', (globalReach) => {
   const topology = erRouteLearningTopology()

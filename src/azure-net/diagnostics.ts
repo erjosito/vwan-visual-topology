@@ -22,6 +22,7 @@ export type AzDiagnosticSeverity = 'error' | 'warning' | 'info'
 export type AzDiagnosticCategory =
   | 'udr-region-association'
   | 'gateway-coexistence'
+  | 'gateway-configuration'
   | 'gateway-subnet-missing-udr'
   | 'gateway-subnet-bgp-disabled'
   | 'bgp-routes-suppressed'
