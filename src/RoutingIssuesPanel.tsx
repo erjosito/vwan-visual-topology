@@ -11,6 +11,7 @@ import { isolationLinkName } from './resilience'
 import { Explain } from './learning/Explain'
 import { canAcknowledgeWarning, orderWarningFindings } from './warning-acknowledgements'
 import { WarningAcknowledgement } from './WarningAcknowledgement'
+import { findingSeverityDescriptions } from './status-descriptions'
 
 export function RoutingIssuesPanel({ topology, report, findingId, selectedFindingId, coverageOpen, onFinding, onShowAll, onInspect, onEditObject, onOpenStaticRouting, onAssignPrefixToSite, isAcknowledged, onAcknowledge, onRestoreAll, onClose }: {
   topology: Topology; report: DiagnosticsReport; findingId?: string; selectedFindingId?: string; coverageOpen?: boolean
@@ -45,10 +46,12 @@ export function RoutingIssuesPanel({ topology, report, findingId, selectedFindin
     <div className="flow-results">{findings.slice(0, visibleCount).map((finding, index) => <div key={finding.id}>
       {isAcknowledged(finding) && (index === 0 || !isAcknowledged(findings[index - 1])) && <h3 className="warning-acknowledged-heading">{t('Acknowledged warnings')}</h3>}
       <article data-finding-id={finding.id} className={`diagnostic-finding ${finding.severity}${isAcknowledged(finding) ? ' acknowledged-warning' : ''}`}>
-      <div className="row"><span className="diagnostic-severity">{t(severity[finding.severity])}</span><button className="finding-title" aria-pressed={selectedFindingId === finding.id} onClick={() => onFinding(finding)}>{t(finding.title)}</button></div>
+      <div className="row"><span className="diagnostic-severity" tabIndex={0}
+        title={t(findingSeverityDescriptions[finding.severity])}
+        aria-description={t(findingSeverityDescriptions[finding.severity])}>{t(severity[finding.severity])}</span><button className="finding-title" aria-pressed={selectedFindingId === finding.id} onClick={() => onFinding(finding)}>{t(finding.title)}</button></div>
       {canAcknowledgeWarning(finding) && <WarningAcknowledgement acknowledged={isAcknowledged(finding)} onChange={(acknowledged) => onAcknowledge(finding, acknowledged)} />}
       <p>{t(finding.detail)}</p>
-      <Explain concept="coverage" evidence={[t(finding.detail), ...finding.forward.flatMap((path) => path.steps), ...finding.reverse.flatMap((path) => path.steps)]} />
+      <Explain diagnostic concept="coverage" evidence={[t(finding.detail), ...finding.forward.flatMap((path) => path.steps), ...finding.reverse.flatMap((path) => path.steps)]} />
       <FindingFlows finding={finding} topology={topology} onFinding={onFinding} />
       {!finding.source && <p>{t('Affected objects: {0}', finding.related.map(name).join(', '))}</p>}
       {finding.isolation && <div className="isolation-groups"><p>{t('Link: {0}', isolationLinkName(topology, finding.isolation))}</p>

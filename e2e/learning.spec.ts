@@ -18,6 +18,16 @@ async function open(page: Page) {
   await expect(sidebar(page)).toBeVisible()
 }
 
+test('conceptual learning help retains status and practice guidance outside diagnostic explanations', async ({ page }) => {
+  await open(page)
+  await learningOptions(page)
+  await sidebar(page).getByText(sidebarLabels.help.en, { exact: true }).click()
+  const explanation = sidebar(page).locator('.learning-explain[data-concept="coverage"]')
+  await explanation.locator('summary').click()
+  await expect(explanation).toContainText('Satisfied means the explicit requirement passed')
+  await expect(explanation).toContainText('Local practice badges are editable local history')
+})
+
 for (const language of ['en', 'ja'] as const) {
   test(`${language}: exact hub-table guidance recovers its prefix without editing or granting evidence`, async ({ page }) => {
     await loadLanguage(language)

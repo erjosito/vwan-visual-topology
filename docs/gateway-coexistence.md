@@ -21,6 +21,10 @@ GatewaySubnet **/27 or shorter**. Basic, PolicyBased, incompatible declared VPN
 generation/SKU pairs, and missing/undersized GatewaySubnet are validation errors.
 Native JSON admission still retains semantic-invalid settings for diagnosis and
 correction. Missing or unfamiliar SKUs produce warnings, not compatibility proof.
+Finding headings name the specific problem, including missing gateway metadata.
+**Explain this** shows the finding's evidence without the generic learning
+disclaimer; status meanings are available as hover tooltips and screen-reader
+descriptions. Full conceptual guidance remains available in learning help.
 The current VPN SKU reference includes VpnGw4AZ/5AZ: the older coexistence
 tutorial's VpnGw1/2/3 examples are not a universal allowlist. Generation, regional
 availability, capacity and Azure deployment readiness are not certified.

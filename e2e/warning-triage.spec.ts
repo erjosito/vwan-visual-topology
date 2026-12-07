@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { AZURE_NET_SAMPLES, type AzNetTopology } from '../src/azure-net/model'
 import type { Topology } from '../src/model'
+import { coexistenceTopology } from '../tests/fixtures/coexistence'
 
 const nativeKey = 'aznet-visual-topology:v1'
 const nativeTopology = () => {
@@ -29,6 +30,34 @@ async function openNativeDiagnostics(page: Page) {
   await expect(action).toBeAttached()
   if (!await action.isVisible()) await page.locator('.presentation-group > summary').filter({ hasText: /^Checks$/ }).click()
   await action.click()
+}
+
+for (const mode of ['hub-spoke', 'full']) {
+  test(`native diagnostic headings expose missing SKU without generic learning disclaimers in ${mode}`, async ({ page }) => {
+    const topology = coexistenceTopology()
+    const gateway = topology.vnets[0].gateways[0]
+    delete gateway.sku
+    const conceptRequests: string[] = []
+    page.on('request', (request) => {
+      if (request.url().includes('concept-bodies')) conceptRequests.push(request.url())
+    })
+    await page.goto(`/?mode=${mode}`)
+    await importNative(page, topology)
+    await openNativeDiagnostics(page)
+    const card = warningCard(page, `coexistence:${topology.vnets[0].id}:sku:${gateway.id}`)
+    await expect(card.getByRole('heading')).toContainText(`Gateway "${gateway.name}" SKU is unknown`)
+    const severity = card.locator('.aznet-badge.warning')
+    await expect(severity).toHaveAttribute('title', /potential risk or missing information/)
+    await severity.focus()
+    await expect(severity).toHaveAccessibleDescription(/not a confirmed outage/)
+    const explanation = card.locator('.learning-explain')
+    await expect(explanation.locator('summary')).toHaveText('Explain this')
+    await explanation.locator('summary').click()
+    await expect(explanation.getByRole('listitem')).toContainText('SKU is unknown')
+    await expect(explanation).not.toContainText('Satisfied means')
+    await expect(explanation).not.toContainText('Local practice badges')
+    expect(conceptRequests).toEqual([])
+  })
 }
 
 for (const mode of ['hub-spoke', 'full']) for (const preview of [false, true]) {
@@ -135,6 +164,14 @@ for (const advanced of [false, true]) {
     }
     const card = dialog.locator('.diagnostic-finding.warning').filter({ has: page.getByRole('button', { name: 'Acknowledge warning', exact: true }) }).first()
     await expect(card).toBeVisible()
+    await expect(card.locator('.diagnostic-severity')).toHaveAttribute('title', /potential risk or missing information/)
+    if (!advanced) {
+      const explanation = card.locator('.learning-explain')
+      await explanation.locator('summary').click()
+      await expect(explanation.getByRole('listitem').first()).toBeVisible()
+      await expect(explanation).not.toContainText('Satisfied means')
+      await expect(explanation).not.toContainText('Local practice badges')
+    }
     const id = (await card.getAttribute('data-finding-id'))!
     const accepted = warningCard(page, id)
     await accepted.getByTestId('warning-acknowledgement').click()
@@ -152,6 +189,7 @@ for (const advanced of [false, true]) {
     await expect(accepted).toHaveClass(/acknowledged-warning/)
     await page.locator('header [data-language-selector]').selectOption('ja')
     await expect(accepted.getByRole('button', { name: '要確認に戻す', exact: true })).toBeVisible()
+    await expect(accepted.locator('.diagnostic-severity')).toHaveAttribute('title', /潜在的なリスクまたは不足情報/)
     await expect(accepted.getByText('確認済みの警告 — 修正済みではありません', { exact: true })).toBeVisible()
     await accepted.getByRole('button', { name: '要確認に戻す', exact: true }).click()
     await expect(accepted).not.toHaveClass(/acknowledged-warning/)

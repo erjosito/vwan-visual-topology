@@ -366,12 +366,29 @@ it('retains semantic-invalid coexistence settings for diagnosis and leaves unkno
   topology.vnets[0].subnets[0].prefix = '10.0.255.0/28'
   const admitted = parseAzNetTopology(JSON.parse(JSON.stringify(topology)))
   expect(admitted.vnets[0].gateways[0]).toMatchObject({ vpnType: 'PolicyBased', sku: 'Basic' })
-  expect(coexistenceFindings(admitted).filter((finding) => finding.severity === 'error')).toHaveLength(3)
+  const errors = coexistenceFindings(admitted).filter((finding) => finding.severity === 'error')
+  expect(errors).toHaveLength(3)
+  expect(errors.find((finding) => finding.id.endsWith(':sku:vpn'))?.title).toContain('uses Basic')
+  expect(errors.find((finding) => finding.id.endsWith(':type:vpn'))?.title).toContain('is PolicyBased')
+  expect(errors.find((finding) => finding.id.endsWith(':subnet'))?.title).toContain('requires GatewaySubnet /27 or shorter')
   delete gateway.sku
   delete gateway.vpnType
-  expect(coexistenceFindings(topology).filter((finding) => finding.severity === 'warning')).toHaveLength(2)
+  const warnings = coexistenceFindings(topology).filter((finding) => finding.severity === 'warning')
+  expect(warnings).toHaveLength(2)
+  expect(warnings.find((finding) => finding.id.endsWith(':sku:vpn'))?.title).toContain(`Gateway "${gateway.name}" SKU is unknown`)
+  expect(warnings.find((finding) => finding.id.endsWith(':type:vpn'))?.title).toContain(`VPN gateway "${gateway.name}" routing type is unknown`)
   expect(gateway.sku).toBeUndefined()
   expect(gateway.vpnType).toBeUndefined()
+})
+
+it('identifies the unassessed SKU and gateway directly in the finding title', () => {
+  const topology = coexistenceTopology()
+  const gateway = topology.vnets[0].gateways[0]
+  gateway.sku = 'FutureVpnSku'
+  expect(coexistenceFindings(topology).find((finding) => finding.id.endsWith(':sku:vpn'))).toMatchObject({
+    severity: 'warning',
+    title: `Gateway "${gateway.name}" SKU "FutureVpnSku" has unassessed coexistence support.`,
+  })
 })
 
 it('targets the actual Basic gateway, preserves NAT capability and refuses stale or unknown-SKU fixes', () => {
