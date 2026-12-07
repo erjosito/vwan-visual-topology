@@ -2139,6 +2139,10 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
             onGuide={async (cue) => {
               const { resolveGuidance } = await import('../learning/task-guidance')
               if (resolveGuidance({ mode: 'full', topology }, cue).reason) return
+              if (vnetConnectionId && cue.action !== 'connection-routing.open') {
+                if (!confirmConfigurationSwitch('.aznet-app .object-editor')) return
+                setVnetConnectionId(undefined)
+              }
               setRouteTableConfiguration(false)
               setContextMenu(null)
               if (cue.action === 'connection.configure') {

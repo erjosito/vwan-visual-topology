@@ -33,7 +33,7 @@ export default function VwanVnetConnectionPanel({ vnetName, hubName, tables, con
 }) {
   const change = (patch: Partial<HubRoutingConfiguration>) => onRoutingChange({ ...structuredClone(config), ...patch })
   return <CanvasOverlay title={t('Virtual WAN VNet connection')} className="object-editor" onClose={onClose}>
-    <section data-testid="vwan-vnet-connection-panel" data-learning-anchor={learningAnchor}>
+    <section data-testid="vwan-vnet-connection-panel">
       <h3>{vnetName} ↔ {hubName}</h3>
       <h4>{t('Microsoft-managed peering')}</h4>
       <p>{t('Virtual WAN manages the underlying VNet peering and remote hub routing. Ordinary peering flags are not independently editable on this connection.')}</p>
@@ -50,6 +50,7 @@ export default function VwanVnetConnectionPanel({ vnetName, hubName, tables, con
       {managedConfig?.propagatedTableIds.includes('noneRouteTable') && <p>{t('Private routing intent uses None for connection propagation while Azure programs the security appliance routing domain. This is not manual connection isolation.')}</p>}
       <p>{t('Association selects the ingress lookup table. Propagation controls where routes are advertised. Labels are case-sensitive; None suppresses propagation.')}</p>
       <fieldset disabled={!!managedConfig}><legend>{t('Hub routing tables')}</legend>
+      <div data-learning-anchor={learningAnchor}>
       <label data-learning-evidence>{t('Associated table')} <select aria-label={t('Associated table')} value={config.associatedTableId ?? ''}
         onChange={(event) => change({ associatedTableId: event.target.value })}>
         <option value="" disabled>{t('Unknown')}</option>
@@ -65,6 +66,7 @@ export default function VwanVnetConnectionPanel({ vnetName, hubName, tables, con
           })} />{table.name}
         </label>)}
       </fieldset></div>
+      </div>
       <label>{t('Propagation labels')}<input aria-label={t('Propagation labels')} key={JSON.stringify(config.labels)}
         defaultValue={config.labels.join(', ')} data-configuration-saved={config.labels.join(', ')}
         onBlur={(event) => {
