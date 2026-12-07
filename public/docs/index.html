@@ -793,6 +793,7 @@
       <section class="card" id="packet-application-scope">
         <div data-i18n-lang="en">
           <h2>Packet &amp; Application Scope</h2>
+          <p>VNet detail shows each LB once under <strong>Load Balancer relationships</strong>, with internal/public frontends, known IPs and frontend placement separate from backend workload/NIC membership. Subnet relationship buttons locate the same resource, not extra LBs or forwarding links. Missing addresses remain unknown.</p>
           <p>Routes alone do not establish permission, NAT, DNS or availability. Packet requests use original workload/NIC/IP-configuration identities. Inspect before/after tuples, both subnet/NIC NSG layers and independent returns. NSG allow creates neither a route nor NAT; deny does not remove effective routes. A <strong>conditional response</strong> is not a new reverse initiation or live session.</p>
           <ul>
             <li><strong>Explicit egress/ingress:</strong> owned NAT Gateway, instance public IP, declared Firewall/NVA SNAT/DNAT and regional Standard LB. UDRs take precedence; NAT Gateway cannot publish ingress. LB frontends, NIC pools and probe health are original declarations, not live readiness. Generic HA ports, Floating IP and proprietary hashing are not inferred.</li>
@@ -806,6 +807,7 @@
         </div>
         <div data-i18n-lang="ja">
           <h2>パケットとアプリケーションの対応範囲</h2>
+          <p>VNet の詳細では各 LB を <strong>ロード バランサーの関連付け</strong> に一度だけ表示し、内部／パブリック フロントエンド、既知の IP、配置とバックエンドのワークロード／NIC の所属を区別します。サブネットのボタンは同じ LB への関連付けであり、追加 LB や転送リンクではありません。不明なアドレスは推定しません。</p>
           <p>ルートだけでは許可、NAT、DNS、可用性は成立しません。要求は元のワークロード／NIC／IP 構成 ID を使用します。変換前後タプル、サブネット／NIC NSG、独立復路を確認します。NSG 許可はルート／NAT を作らず、拒否でもルートは残ります。<strong>条件付き応答</strong>は新しい逆方向開始や実測セッションではありません。</p>
           <ul>
             <li><strong>明示的送受信:</strong> NAT Gateway、インスタンス パブリック IP、宣言済み Firewall／NVA SNAT／DNAT、Standard LB。UDR が優先し NAT Gateway は受信公開しません。LB、NIC プール、正常性は宣言で実測ではありません。汎用 HA ports、Floating IP、実際のハッシュは推測しません。</li>

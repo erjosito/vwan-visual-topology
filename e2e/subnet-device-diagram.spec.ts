@@ -2,6 +2,57 @@ import { expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { graphicalDetailTopology } from '../tests/fixtures/network-detail'
 import { openWorkspaceActions } from './document-action-helpers'
+import { haLessonTopology } from '../src/learning/ha-scenario'
+import { loadLanguage, translate } from '../src/messages'
+import '../src/network-detail-messages-ja'
+import '../src/packet-messages-ja'
+
+for (const language of ['en', 'ja'] as const) {
+  test(`${language}: HA LB is one resource with separate frontend placement and backend membership`, async ({ page }) => {
+    await loadLanguage(language)
+    const t = (message: string) => translate(language, message)
+    const topology = haLessonTopology()
+    topology.inventory!.publicIps.push({ id: 'public-ip', name: 'Public IP', address: '203.0.113.8', sku: 'Standard', allocation: 'Static' })
+    topology.inventory!.publicIps.push({ id: 'unallocated-ip', name: 'Unknown public IP', sku: 'Standard', allocation: 'Static' })
+    topology.inventory!.loadBalancers!.push({ ...structuredClone(topology.inventory!.loadBalancers![0]), id: 'public-lb', name: 'Public LB',
+      frontends: [{ id: 'public-front', name: 'Public frontend A', kind: 'public', publicIpId: 'public-ip' },
+        { id: 'public-front-b', name: 'Public frontend B', kind: 'public', publicIpId: 'unallocated-ip' }],
+      pools: [], probes: [], rules: [], inboundNatRules: [], outboundRules: [] })
+    await page.addInitScript(({ topology, language }) => {
+      localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
+      localStorage.setItem('aznet-ui-preview:v1', 'false')
+      localStorage.setItem('aznet-language', language)
+    }, { topology, language })
+    await page.setViewportSize({ width: language === 'ja' ? 390 : 1440, height: 1000 })
+    await page.goto('/?mode=full')
+    await page.evaluate(async (language) => { const { setLanguage } = await import('/src/i18n.ts'); await setLanguage(language) }, language)
+    await page.getByTestId('aznet-vnet-hub').click()
+    await page.getByRole('button', { name: t('VNet detail'), exact: true }).click()
+    const dialog = page.getByTestId('network-detail-dialog')
+    const lb = dialog.locator('[data-original-entity="load-balancer:transit-lb"]')
+    await expect(lb).toHaveCount(1)
+    await expect(lb).toContainText(t('Internal Standard Load Balancer'))
+    await expect(lb).toContainText('10.80.3.10')
+    await expect(lb).toContainText('Preferred NVA')
+    await expect(lb).toContainText('Standby NVA')
+    await expect(dialog.getByRole('region', { name: t('Shared original entities'), exact: true })).toHaveCount(0)
+    await expect(dialog.locator('[data-subnet-id] [data-entity-kind="load-balancer"]')).toHaveCount(0)
+    await dialog.locator('[data-subnet-id="primary-subnet"]').getByRole('button', { name: `${t('Backend membership')}: Transit LB`, exact: true }).click()
+    await expect(lb.locator('.detail-device-target')).toBeFocused()
+    await page.keyboard.press('Shift+F10')
+    await dialog.getByRole('menuitem', { name: t('Standard Load Balancers'), exact: true }).click()
+    await expect(dialog.getByTestId('load-balancer-editor').locator('summary').first()).toBeFocused()
+    await expect(dialog.getByTestId('load-balancer-editor').getByLabel(t('Select original LB'), { exact: true })).toHaveValue('transit-lb')
+    await lb.getByRole('button', { name: `${t('Subnet')}: Transit frontend`, exact: true }).click()
+    await expect(dialog.locator('[data-subnet-id="frontend-subnet"] .detail-subnet-target')).toBeFocused()
+    const publicLb = dialog.locator('[data-original-entity="load-balancer:public-lb"]')
+    await expect(publicLb).toContainText(t('Public Standard Load Balancer'))
+    await expect(publicLb).toContainText('203.0.113.8')
+    await expect(publicLb).toContainText(t('IP address unknown'))
+    expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology)).toEqual(topology)
+  })
+}
 
 async function openDetail(page: Page, preview = true, japanese = false) {
   await openWorkspaceActions(page)
@@ -193,7 +244,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
     const first = dialog.locator('[data-subnet-id="first"]')
     const second = dialog.locator('[data-subnet-id="second"]')
     const originals = dialog.getByRole('region', { name: 'Shared original entities', exact: true })
-    for (const id of ['original-nic', 'original-nat', 'original-lb']) {
+    for (const id of ['original-nic', 'original-nat']) {
       await expect(originals.locator(`[data-original-entity$=":${id}"]`)).toHaveCount(1)
       for (const subnet of [first, second]) {
         await expect(subnet.locator(`[data-attachment-reference$=":${id}"]`)).toHaveCount(1)
@@ -215,6 +266,8 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
       }
 
     }
+    await expect(dialog.locator('[data-original-entity="load-balancer:original-lb"]')).toHaveCount(1)
+    await expect(dialog.locator('[data-subnet-id] [data-entity-kind="load-balancer"]')).toHaveCount(0)
     await expect(first.locator('[data-entity-id="original-nic"]')).toContainText('10.10.1.4')
     await expect(first.locator('[data-entity-id="original-nic"]')).not.toContainText('10.10.2.4')
     if (mode !== 'vwan') {

@@ -3,8 +3,42 @@ import { createEmptyAzNetTopology } from './azure-net/model'
 import type { Topology } from './model'
 import { networkDetailProjection } from './network-detail-projection'
 import type { ApplicationReference, ApplicationService } from './application'
+import { haLessonTopology } from './learning/ha-scenario'
 
 describe('network detail identity projection', () => {
+  it('separates the HA frontend placement from original backend identities without changing the model', () => {
+    const topology = haLessonTopology(), before = structuredClone(topology)
+    const lb = networkDetailProjection(topology, { kind: 'vnet', id: 'hub' }).find((entity) => entity.id === 'transit-lb')!
+    expect(lb.label).toBe('Internal Standard Load Balancer')
+    expect(lb.subnetIds).toEqual(['frontend-subnet'])
+    expect(lb.original).toBe(topology.inventory!.loadBalancers![0])
+    expect(lb.loadBalancer!.frontends).toMatchObject([{ kind: 'private', address: '10.80.3.10', subnetId: 'frontend-subnet' }])
+    expect(lb.loadBalancer!.pools[0].members).toMatchObject([
+      { workloadId: 'primary-vm', name: 'Preferred NVA', subnetId: 'primary-subnet', address: '10.80.1.4' },
+      { workloadId: 'standby-vm', name: 'Standby NVA', subnetId: 'standby-subnet', address: '10.80.2.4' },
+    ])
+    expect(topology).toEqual(before)
+  })
+
+  it('retains multiple public/private frontends and explicitly unknown addresses and membership', () => {
+    const topology = haLessonTopology(), original = topology.inventory!.loadBalancers![0]
+    topology.inventory!.publicIps.push({ id: 'pip', name: 'Original public IP', address: '203.0.113.8' })
+    original.frontends.push({ id: 'public', name: 'Public', kind: 'public', publicIpId: 'pip' },
+      { id: 'unknown', name: 'Unresolved public', kind: 'public', publicIpId: 'missing' })
+    original.pools[0].membersStatus = 'unknown'
+    const project = () => networkDetailProjection(topology, { kind: 'vnet', id: 'hub' }).find((entity) => entity.id === original.id)!
+    expect(project().label).toBe('Standard Load Balancer · internal and public frontends')
+    expect(project().loadBalancer!.frontends).toMatchObject([
+      { id: 'transit-vip', address: '10.80.3.10' }, { id: 'public', address: '203.0.113.8', publicIpId: 'pip' },
+      { id: 'unknown', address: undefined, publicIpId: 'missing' },
+    ])
+    expect(project().loadBalancer!.pools[0].unknown).toBe(true)
+    original.frontends = original.frontends.filter((frontend) => frontend.kind === 'public')
+    expect(project().label).toBe('Public Standard Load Balancer')
+    expect(project().subnetIds).toEqual([])
+    original.frontends = []
+    expect(project().label).toBe('Standard Load Balancer · frontend scope unknown')
+  })
   it('attaches coexisting gateways only to their owning VNet GatewaySubnet without mutating originals', () => {
     const topology = createEmptyAzNetTopology()
     topology.vnets = [
@@ -107,7 +141,7 @@ describe('network detail identity projection', () => {
     expect(entities.find((entity) => entity.id === 'ars')!.subnetIds).toEqual(['two'])
     expect(entities.find((entity) => entity.id === 'pe')!.subnetIds).toEqual(['one'])
     expect(entities.find((entity) => entity.id === 'router')!.workloadIds).toEqual(['vm'])
-    expect(entities.find((entity) => entity.id === 'lb')!.subnetIds).toEqual(['two', 'one'])
+    expect(entities.find((entity) => entity.id === 'lb')!.subnetIds).toEqual(['two'])
     expect(entities.find((entity) => entity.id === 'app')!.subnetIds).toEqual(['two'])
     expect(topology).toEqual(before)
     topology.vnets[0].routeServer!.subnetId = undefined
