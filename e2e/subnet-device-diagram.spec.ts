@@ -46,7 +46,7 @@ for (const language of ['en', 'ja'] as const) {
       await expect(dialog.locator(`[data-original-entity="nic:${id}-nic"] > .detail-device-target > img`)).toHaveAttribute('src', nicIcon)
     }
     await expect(dialog.locator('[data-attachment-graph="nva-subnet"] > svg > path')).toHaveCount(2)
-    await dialog.locator('[data-subnet-id="nva-subnet"]').getByRole('button', { name: `${t('Backend membership')}: Transit LB`, exact: true }).click()
+    await dialog.locator('[data-subnet-id="nva-subnet"]').getByRole('button', { name: `${t('Frontend placement and backend membership')}: Transit LB`, exact: true }).click()
     await expect(lb.locator('.detail-device-target')).toBeFocused()
     await page.keyboard.press('Shift+F10')
     await dialog.getByRole('menuitem', { name: t('Standard Load Balancers'), exact: true }).click()

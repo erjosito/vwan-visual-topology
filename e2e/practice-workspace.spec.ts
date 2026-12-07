@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { exercises } from '../src/learning/exercises'
-import { admitPracticeDocument, isObsoleteHaPractice, practiceWorkspaceKey, type PracticeWorkspace } from '../src/learning/practice-workspace'
+import { admitPracticeDocument, practiceWorkspaceKey, type PracticeWorkspace } from '../src/learning/practice-workspace'
 import { curriculumV2Bundle } from '../src/learning/curriculum-v2'
 import { scenarioBundle } from '../src/learning/scenario-course'
 import { guidedProgressKey } from '../src/learning/progress-ledger'
@@ -126,9 +126,13 @@ for (const language of ['en', 'ja'] as const) {
       await expect(confirmation).not.toBeVisible()
       const expected = await admitPracticeDocument(structuredClone(bundle.scenarios.find((scenario) => scenario.id === scenarioId)!.document))
       await expect.poll(async () => (await practice(page)).document).toEqual(expected)
-      await expect(bar(page).getByTestId('obsolete-ha-practice')).toHaveCount(isObsoleteHaPractice({
-        courseId: bundle.course.id, scenarioId, document: expected,
-      }) ? 1 : 0)
+      if (expected.mode === 'vwan') throw new Error('Mixed HA starter required')
+      const currentHub = expected.topology.vnets.find((vnet) => vnet.id === 'hub')!
+      expect(currentHub.subnets.filter((subnet) => subnet.name !== 'GatewaySubnet').map((subnet) => subnet.id)).toEqual(['nva-subnet'])
+      expect(currentHub.appliances.map((device) => device.privateIp).sort()).toEqual(['10.80.1.4', '10.80.1.5'])
+      expect(expected.topology.inventory!.loadBalancers!.find((lb) => lb.id === 'transit-lb')!.frontends[0])
+        .toMatchObject({ subnetId: 'nva-subnet', privateIp: '10.80.1.10' })
+      await expect(bar(page).getByTestId('obsolete-ha-practice')).toHaveCount(0)
       expect(await stored(page)).toEqual(originals)
       expect(await page.evaluate((key) => localStorage.getItem(key), guidedProgressKey)).toBe(progress)
       await bar(page).getByRole('button', { name: practiceLabels.returnDesign[language], exact: true }).click()
