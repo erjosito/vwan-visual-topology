@@ -743,7 +743,7 @@ function Workspace({ visible = true }: { visible?: boolean }) {
       <CanvasMaximizeButton />
       {visible && accountId && (cloudProgressStatus === 'conflict' || cloudProgressStatus === 'offline') && <Suspense
         fallback={<p role="status">{t('Loading workspace…')}</p>}>
-        <LearningSyncWarning onReview={() => setLearningDetailsOpen(true)} />
+        <LearningSyncWarning />
       </Suspense>}
       {(practice || practiceNotice) && <Suspense fallback={null}><PracticeWorkspaceBar active={practicing}
         notice={practiceNotice} onReturn={leavePractice} onResume={practice ? resumePractice : undefined} onDiscard={discardPractice} /></Suspense>}
