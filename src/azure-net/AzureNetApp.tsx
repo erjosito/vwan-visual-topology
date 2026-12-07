@@ -10,6 +10,7 @@ import { useAzDocument } from './useAzDocument'
 import { useAzTraceSession } from './useAzTraceSession'
 import { useAzDiagnosisSession } from './useAzDiagnosisSession'
 import { defaultSelected, useAzSelection } from './useAzSelection'
+import SubnetRouteTable from './SubnetRouteTable'
 import { resolvedWans } from '../wan-scopes'
 import { MAX_CONNECTED_GROUPS } from './connected-groups'
 import type { ConnectedGroupAction } from './connected-group-actions'
@@ -106,7 +107,6 @@ const FlowExportControls = lazy(() => import('../FlowExportControls').then(modul
   .catch(() => ({ default: () => <p role="status">{t('Flow export controls unavailable. Reconnect and reload to retry; routing results remain available.')}</p> })))
 const VpnNatGatewayEditor = lazy(() => import('../VpnNatEditor').then((module) => ({ default: module.VpnNatGatewayEditor })))
 const BgpRouteTable = lazy(() => import('./BgpRouteTable').then((module) => ({ default: module.BgpRouteTable })))
-const SubnetRouteTable = lazy(() => import('./SubnetRouteTable'))
 const SampleGallery = lazy(() => import('../SampleGallery').then((module) => ({ default: module.SampleGallery })))
 const ErLocationInfoModal = lazy(() => import('../ErLocationInfoModal').then((module) => ({ default: module.ErLocationInfoModal })))
 const RouterSnatDialog = lazy(() => import('../RouterSnatEditor').then((module) => ({ default: module.RouterSnatDialog })))
@@ -2741,13 +2741,13 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                         </div>
                       </div>
 
-                      <Suspense fallback={null}><SubnetRouteTable table={inspectedSubnetTable}
+                      <SubnetRouteTable table={inspectedSubnetTable}
                         lpmMatchedRouteId={lpmMatchedRouteId}
                         forward={singleFlowForCustomIp ?? pairAnalysis?.forward}
                         reverse={singleFlowForCustomIp ? null : pairAnalysis?.reverse}
                         learningAnchor={routeSelection.kind === 'subnet' ? guidanceAnchor('effective-table', routeSelection.vnetId, routeSelection.subnetId) : undefined}
                         prefixAnchor={prefix => routeSelection.kind === 'subnet' ? guidanceAnchor('effective-prefix', routeSelection.vnetId, routeSelection.subnetId, prefix) : undefined}
-                      /></Suspense>
+                      />
 
                       {workspaceSession?.learningView?.open && workspaceSession.learningState?.automatic && !workspaceSession.learningState.reviewId
                         && workspaceSession.learningState?.observation

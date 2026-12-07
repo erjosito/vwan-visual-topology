@@ -162,7 +162,6 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
     expect(graph.files.some(({ path }: { path: string }) => /\/(?:discrepancy-codec|schema-validation|DiscrepancyTools)-/.test(path))).toBe(false)
     expect(graph.files.some(({ path }: { path: string }) => /\/(?:CanvasSelectionActions|AzureComparisonPanel|BgpNeighborsPanel|bgp-neighbors|ResilienceResults|failure-analysis|VwanRoutingMatrix|vwan-routing-matrix)-/.test(path))).toBe(false)
     expect(graph.files.some(({ path }: { path: string }) => /\/(?:ConfigurationEditStatus|VwanVnetConnectionPanel|VnetConnectionEditor|GatewayCoexistenceAutoFix)-/.test(path))).toBe(false)
-    expect(graph.files.some(({ path }: { path: string }) => /\/SubnetRouteTable-/.test(path))).toBe(false)
     // Match emitted modules, not the lightweight private-dns-layout shared chunk.
     expect(graph.files.some(({ path }: { path: string }) => /\/(?:PrivateDnsDialog|PrivateDnsScene|private-dns(?:-workspace)?)-[\w-]{8}\.js$/.test(path))).toBe(false)
     expect(graph.files.some(({ path }: { path: string }) => /\/RouteMapsPanel-/.test(path))).toBe(false)
