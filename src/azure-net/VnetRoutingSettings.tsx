@@ -6,6 +6,7 @@ import { AzureRegionSelect } from '../AzureRegionSelect'
 import { validateAdvertisedGatewayPrefixes, type AzArsPreference, type AzNetTopology, type AzVNet, type AzVnetGateway } from './model'
 import { addNva, nvaSubnetError } from './subnet-allocation'
 import { ErGatewayLearningSettings } from '../ErRouteLearningSettings'
+import { isClassicVpnNatSku } from '../vpn-nat'
 
 const VnetPrefixEditor = lazy(() => import('./AddressPrefixEditors').then((module) => ({ default: module.VnetPrefixEditor })))
 const VnetCommunityEditor = lazy(() => import('../VnetCommunityEditor'))
@@ -112,7 +113,7 @@ export function VpnGatewaySettings({ gateway, routeExchange, coexisting, onMode,
   routeExchange: boolean
   coexisting: boolean
   onMode: (mode: boolean | undefined) => void
-  onConfiguration: (configuration: Pick<AzVnetGateway, 'sku' | 'vpnType' | 'vpnGatewayGeneration' | 'allowRemoteVnetTraffic' | 'allowVirtualWanTraffic'>) => void
+  onConfiguration: (configuration: Pick<AzVnetGateway, 'sku' | 'vpnNat' | 'vpnType' | 'vpnGatewayGeneration' | 'allowRemoteVnetTraffic' | 'allowVirtualWanTraffic'>) => void
 }) {
   const skus = gateway.kind === 'Vpn'
     ? ['VpnGw1AZ', 'VpnGw2AZ', 'VpnGw3AZ', 'VpnGw4AZ', 'VpnGw5AZ', 'VpnGw1', 'VpnGw2', 'VpnGw3', 'VpnGw4', 'VpnGw5', 'Basic', 'Standard', 'HighPerformance']
@@ -128,13 +129,14 @@ export function VpnGatewaySettings({ gateway, routeExchange, coexisting, onMode,
         style={unsupportedSku ? { borderColor: 'var(--error)', color: 'var(--error)' } : undefined}
         onChange={(event) => {
           const sku = event.target.value || undefined
-          onConfiguration({ sku, ...(/^VpnGw1(AZ)?$/.test(sku ?? '')
+          onConfiguration({ sku, ...(gateway.vpnNat && isClassicVpnNatSku(sku)
+            ? { vpnNat: { ...gateway.vpnNat, sku } } : {}), ...(/^VpnGw1(AZ)?$/.test(sku ?? '')
             ? { vpnGatewayGeneration: 'Generation1' }
             : /^VpnGw[45](AZ)?$/.test(sku ?? '') ? { vpnGatewayGeneration: 'Generation2' } : {}) })
         }}>
-        <option value="">{t('Unspecified (not captured)')}</option>
+        <option value="" disabled={!!gateway.vpnNat}>{t('Unspecified (not captured)')}</option>
         {!!gateway.sku && !skus.includes(gateway.sku) && <option value={gateway.sku}>{gateway.sku}</option>}
-        {skus.map((sku) => <option key={sku} value={sku}>{sku}</option>)}
+        {skus.map((sku) => <option key={sku} value={sku} disabled={!!gateway.vpnNat && !isClassicVpnNatSku(sku)}>{sku}</option>)}
       </select>
     </label>
     {gateway.kind === 'Vpn' && <>

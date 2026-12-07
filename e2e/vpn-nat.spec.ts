@@ -33,17 +33,27 @@ for (const provider of ['classic', 'vwan'] as const) {
       await tools.getByRole('button', { name: configure, exact: true }).click()
     }
     await configure()
+    await expect(page.getByLabel('Remote static VPN prefixes (BGP disabled)', { exact: true })).toBeVisible()
     const gateway = page.getByTestId('vpn-nat-gateway-editor')
     if (provider === 'classic') {
       await expect(gateway.getByRole('combobox', { name: 'Gateway SKU', exact: true })).toHaveValue('')
       await expect(gateway).toContainText('VpnGw1 and VpnGw1AZ do not support NAT')
-      await expect(gateway.getByRole('combobox', { name: 'Classic VPN NAT SKU', exact: true })).toHaveValue('VpnGw2AZ')
+      await expect(gateway.getByRole('combobox', { name: 'Classic VPN NAT SKU', exact: true })).toHaveCount(0)
+      await gateway.getByRole('button', { name: 'Save VPN NAT gateway capability', exact: true }).click()
+      await expect(gateway.getByRole('alert')).toContainText('Select a NAT-supported Gateway SKU above')
+      await gateway.getByRole('combobox', { name: 'Gateway SKU', exact: true }).selectOption('VpnGw2AZ')
     }
     await gateway.getByLabel('Enable gateway BGP route translation', { exact: true }).check()
     await gateway.getByRole('button', { name: 'Save VPN NAT gateway capability', exact: true }).click()
     if (provider === 'classic') {
       await expect(gateway.getByRole('combobox', { name: 'Gateway SKU', exact: true })).toHaveValue('VpnGw2AZ')
       await expect.poll(async () => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.vnets[0].gateways[0].sku)).toBe('VpnGw2AZ')
+      await gateway.getByRole('combobox', { name: 'Gateway SKU', exact: true }).selectOption('VpnGw3AZ')
+      await expect.poll(async () => page.evaluate(() => {
+        const gateway = JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.vnets[0].gateways[0]
+        return [gateway.sku, gateway.vpnNat.sku]
+      })).toEqual(['VpnGw3AZ', 'VpnGw3AZ'])
+      await expect(gateway.getByRole('combobox', { name: 'Gateway SKU', exact: true }).locator('option[value="VpnGw1AZ"]')).toHaveJSProperty('disabled', true)
     }
     const editor = page.getByTestId('vpn-nat-connection-editor')
     await expect(editor.getByRole('status')).toHaveCount(0)

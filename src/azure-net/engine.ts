@@ -436,7 +436,7 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
         return true
       }
       if (source?.erVnetRouteTagging !== 'legacy') {
-        report('Unknown source VWAN route tagging; filtering is not assessed.', false)
+        report('Unknown source VWAN route-map upgrade status; filtering is not assessed.', false)
         return false
       }
     }
