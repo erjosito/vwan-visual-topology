@@ -23,6 +23,7 @@ import { NetworkDetailAttachments } from './NetworkDetailAttachments'
 import subnetIcon from './assets/azure/subnet.svg'
 import virtualNetworkIcon from './assets/azure/virtual-network.svg'
 import { guidanceAnchor } from './learning/guidance'
+import type { PacketTraceContext } from './PacketTraceDialog'
 
 export interface DetailBoundary { direction: 'forward' | 'reply'; destination: string; evidence: string; subnetIds: string[] }
 
@@ -37,7 +38,7 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
   onSelect: (id: string) => void
   onSelectTarget?: (target: DetailTarget) => void
   onApplianceAction?: (vnetId: string, applianceId: string, action: 'configure' | 'routes') => void
-  onTracePacket?: (workloadId?: string) => void
+  onTracePacket?: (context: PacketTraceContext) => void
   getContextActions?: (target: DetailTarget) => ContextAction[]
   commit: (update: (draft: InventoryTopology) => void) => void
   onClose: () => void
@@ -205,7 +206,7 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
       }
     }}>
     <header className="row dialog-heading"><h2 id="network-detail-title">{t('VNet detail')}: {network?.name ?? t('Unavailable')}</h2>
-      {onTracePacket && <button type="button" onClick={() => onTracePacket()}>{t('Packet tracing')}</button>}
+      {onTracePacket && <button type="button" onClick={() => onTracePacket({ owner })}>{t('Packet tracing')}</button>}
       <button ref={closeButton} type="button" onClick={close} aria-label={t('Close VNet detail')}>{t('Close')}</button></header>
     {!network ? <p role="status">{t('The original network is no longer available. No replacement network is shown.')}</p> : <>
       <div className="network-detail-graph" data-testid="vnet-detail-diagram">
@@ -387,7 +388,7 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
         if (saved) requestAnimationFrame(() => saveButton.current?.focus({ preventScroll: true }))
       }}>
         <h3>{t('Selected workload')}</h3>
-        {onTracePacket && <button type="button" onClick={() => onTracePacket(selected.id)}>{t('Trace packets from this workload')}</button>}
+        {onTracePacket && <button type="button" onClick={() => onTracePacket({ owner, workloadId: selected.id })}>{t('Trace packets from this workload')}</button>}
         <label>{t('Workload name')}<input name="name" required defaultValue={selected.name} maxLength={120} /></label>
         {nics.filter((nic) => selected.nicIds.includes(nic.id)).map((nic) => <fieldset key={nic.id}>
           <legend>{nic.name}</legend>
