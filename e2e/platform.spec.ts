@@ -39,7 +39,18 @@ test('a real connection editor sends unsaved native edits to the worker without 
   })
   const editor = page.locator('#live-boundary-editor')
   await editor.locator('input[name="name"]').fill('Unsaved connection edit')
-  await editor.getByRole('checkbox', { name: 'Select site prefixes advertised on this transport' }).uncheck()
+  const advertisements = editor.getByRole('checkbox', { name: 'Select on-premises prefixes advertised to Azure on this transport' })
+  await expect(advertisements).toBeVisible()
+  await editor.getByRole('checkbox', { name: 'BGP enabled (required for SD-WAN)' }).uncheck()
+  await expect(advertisements).toHaveCount(0)
+  await expect(editor.getByLabel('Remote static VPN prefixes (BGP disabled)', { exact: true })).toBeVisible()
+  await editor.getByRole('button', { name: 'Save connection routing', exact: true }).click()
+  expect(await page.evaluate(async () => {
+    const host = window as unknown as { inspectLiveBoundary: () => Promise<unknown> }
+    return host.inspectLiveBoundary()
+  })).toMatchObject({ advertisedPresent: true })
+  await editor.getByRole('checkbox', { name: 'BGP enabled (required for SD-WAN)' }).check()
+  await advertisements.uncheck()
   await editor.getByRole('button', { name: 'Save connection routing', exact: true }).click()
   const inspect = (invalid = false) => page.evaluate(async value => {
     const host = window as unknown as { inspectLiveBoundary: (invalid: boolean) => Promise<unknown> }

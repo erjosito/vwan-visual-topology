@@ -55,7 +55,7 @@ export function fabricContextMenuSpec({
     return {
       title: `Virtual WAN Hub · ${hub.name}`,
       actions: [
-        { label: 'Configure Hub & Labels', onSelect: () => openHubConnections(hub.id) },
+        { label: t('Configure virtual hub'), onSelect: () => openHubConnections(hub.id) },
         { label: t(hub.firewall ? 'Configure Azure Firewall' : 'Add Azure Firewall'), onSelect: () => openHubConnections(hub.id, true) },
         { label: t('Gateway capabilities (modeled)'), onSelect: () => setCapabilitiesHubId(hub.id) },
         {

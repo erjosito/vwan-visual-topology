@@ -66,7 +66,7 @@ for (const mode of ['vwan', 'full'] as const) {
     } else {
       await page.getByTestId('aznet-vwanhub-hub-local').focus()
       await page.keyboard.press('Shift+F10')
-      await page.getByRole('menuitem', { name: 'Configure Hub & Labels', exact: true }).click()
+      await page.getByRole('menuitem', { name: 'Configure virtual hub', exact: true }).click()
     }
     const editor = page.getByRole('region', { name: 'Static hub Firewall routing', exact: true })
     await expect(editor.getByRole('checkbox', { name: 'Declare local Azure Firewall', exact: true })).toBeChecked()
@@ -126,7 +126,7 @@ for (const mode of ['vwan', 'full'] as const) {
     } else {
       await page.getByTestId('aznet-vwanhub-hub-local').focus()
       await page.keyboard.press('Shift+F10')
-      const label = await page.evaluate(async () => (await import('/src/i18n.ts')).t('Configure Hub & Labels'))
+      const label = await page.evaluate(async () => (await import('/src/i18n.ts')).t('Configure virtual hub'))
       await page.getByRole('menuitem', { name: label, exact: true }).click()
     }
     await expect(page.getByRole('region', { name: '静的ハブ Firewall ルーティング', exact: true })).toContainText('配信を保証しません')

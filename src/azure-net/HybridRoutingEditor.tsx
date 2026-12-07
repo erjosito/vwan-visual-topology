@@ -61,8 +61,10 @@ export function HybridConnectionEditor({ topology, connectionId, commit, simulat
             target.staticPrefixes = staticPrefixes
             if (staticAzurePrefixes !== undefined) target.staticAzurePrefixes = staticAzurePrefixes
             target.bgpEnabled = data.has('bgp')
-            if (advertised === undefined) delete target.advertisedPrefixes
-            else target.advertisedPrefixes = advertised
+            if (bgp) {
+              if (advertised === undefined) delete target.advertisedPrefixes
+              else target.advertisedPrefixes = advertised
+            }
             if (target.tunnels === undefined && privateEr) {
               target.useLocalAzureIpAddress = true
               target.underlay = {
@@ -145,14 +147,14 @@ export function HybridConnectionEditor({ topology, connectionId, commit, simulat
         }}><option value="VPN">VPN</option><option value="SDWAN">SD-WAN</option></select></label>}
         <label><input type="checkbox" name="bgp" disabled={transport === 'SDWAN'} checked={bgp}
           data-configuration-pending={bgp !== (vpn?.bgpEnabled ?? true)} onChange={(event) => setBgp(event.target.checked)} />{t('BGP enabled (required for SD-WAN)')}</label>
-        <label className="field"><span>{t('Static VPN prefixes (BGP disabled)')}</span><textarea name="prefixes" defaultValue={vpn.staticPrefixes?.join('\n') ?? ''} /></label>
+        <label className="field"><span>{t('Remote static VPN prefixes (BGP disabled)')}</span><textarea name="prefixes" defaultValue={vpn.staticPrefixes?.join('\n') ?? ''} /></label>
         {instanceBound && <label className="field"><span>{t('CPE static Azure prefixes (BGP disabled)')}</span><textarea name="azurePrefixes" defaultValue={vpn.staticAzurePrefixes?.join('\n') ?? ''} /></label>}
       </>}
-      {(vpn || er?.targetKind === 'site') && <>
-        <label><input type="checkbox" checked={restrict} onChange={(event) => setRestrict(event.target.checked)} />{t('Select site prefixes advertised on this transport')}</label>
-        {restrict && <label className="field"><span>{t('Advertised prefixes (empty withdraws all)')}</span><textarea name="advertised"
+      {(vpn && bgp || er?.targetKind === 'site') && <>
+        <label><input type="checkbox" checked={restrict} onChange={(event) => setRestrict(event.target.checked)} />{t('Select on-premises prefixes advertised to Azure on this transport')}</label>
+        {restrict && <label className="field"><span>{t('On-premises advertised prefixes (empty withdraws all)')}</span><textarea name="advertised"
           defaultValue={connection.advertisedPrefixes?.join('\n') ?? topology.sites.find((site) => site.id === (vpn?.siteId ?? er?.targetId))?.prefixes.join('\n') ?? ''} /></label>}
-        <p className="muted">{t('Exact selection from site routes, before outbound route maps. Use separate endpoint and workload prefixes on the same logical site. Static VPN routing uses its static-prefix field instead.')}</p>
+        <p className="muted">{t('Models the on-premises router advertisement toward Azure, before site outbound route maps; this is not an Azure VPN connection setting. Azure-to-site VNet summaries are configured with advertised gateway prefixes on the VNet. With BGP disabled, use remote static VPN prefixes instead.')}</p>
       </>}
       {er && er.targetKind !== 'site' && <>
         <label className="field"><span>{t('Azure connection routing weight')}</span><input name="weight" type="number" required min={0} max={32000} step={1} defaultValue={er.weight ?? 0} /></label>

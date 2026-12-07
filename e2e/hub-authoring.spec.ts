@@ -14,7 +14,7 @@ import { openWorkspaceActions } from './document-action-helpers'
 import '../src/ErRouteLearningSettings'
 
 for (const mode of ['vwan', 'full'] as const) for (const language of ['en', 'ja'] as const) {
-  test(`${mode} ${language}: retains gateway-scoped ER controls and source tagging without changing attachments`, async ({ page }) => {
+  test(`${mode} ${language}: retains gateway-scoped ER controls and advanced source upgrade evidence without changing attachments`, async ({ page }) => {
     await loadLanguage(language)
     const text = (value: string) => translate(language, value)
     const topology = mode === 'vwan' ? hubFirewallTopology() : azHubFirewallTopology()
@@ -29,7 +29,12 @@ for (const mode of ['vwan', 'full'] as const) for (const language of ['en', 'ja'
     const control = () => editor.getByRole('checkbox', { name: new RegExp(`^${text('Allow traffic from non Virtual WAN networks')}`) })
     await expect(control()).toBeChecked()
     await control().uncheck()
-    await editor.getByRole('combobox', { name: text('VWAN ExpressRoute route tagging'), exact: true }).selectOption('upgraded')
+    const evidence = editor.getByText(text('Advanced simulation evidence'), { exact: true }).locator('..')
+    const upgrade = editor.getByRole('combobox', { name: text('Source hub route-map upgrade status'), exact: true })
+    await expect(upgrade).not.toBeVisible()
+    await evidence.locator('summary').click()
+    await expect(evidence).toContainText(text('Simulation evidence only, not an Azure configuration control or an editable BGP community. Do not infer this status from current route-map assignments.'))
+    await upgrade.selectOption('upgraded')
     if (mode === 'vwan') await editor.getByRole('button', { name: text('Save changes'), exact: true }).click()
     await expect.poll(async () => {
       const value = await saved(page, mode)
@@ -38,7 +43,9 @@ for (const mode of ['vwan', 'full'] as const) for (const language of ['en', 'ja'
     await page.reload()
     editor = await openRegionEditor(page, mode, text)
     await expect(control()).not.toBeChecked()
-    await expect(editor.getByRole('combobox', { name: text('VWAN ExpressRoute route tagging'), exact: true })).toHaveValue('upgraded')
+    await expect(upgrade).not.toBeVisible()
+    await evidence.locator('summary').click()
+    await expect(upgrade).toHaveValue('upgraded')
     const value = await saved(page, mode)
     expect(mode === 'vwan' ? value.connections : value.erLinks).toEqual(mode === 'vwan'
       ? ('connections' in topology ? topology.connections : []) : ('erLinks' in topology ? topology.erLinks : []))
@@ -49,7 +56,7 @@ async function openRegionEditor(page: Page, mode: string, text: (value: string) 
   const node = mode === 'vwan' ? page.locator('[data-node-id="hub-local"]') : page.getByTestId('aznet-vwanhub-hub-local')
   await (await node.getAttribute('role') === 'group' ? node.locator(':scope > .network-node') : node).focus()
   await page.keyboard.press('Shift+F10')
-  await page.getByRole('menuitem', { name: mode === 'vwan' ? text('Edit configuration') : 'Configure Hub & Labels', exact: true }).click()
+  await page.getByRole('menuitem', { name: text(mode === 'vwan' ? 'Edit configuration' : 'Configure virtual hub'), exact: true }).click()
   return mode === 'vwan' ? page.locator('.object-editor') : page.getByTestId('aznet-vwanhub-config-hub-local')
 }
 
@@ -215,7 +222,10 @@ test('full: creating a hub immediately offers its labeled region dropdown', asyn
   const region = editor.getByRole('combobox', { name: 'Azure Region', exact: true })
   await expect(region).toHaveValue('West Europe')
   await expect(editor.getByRole('checkbox', { name: /^Allow traffic from non Virtual WAN networks/ })).not.toBeChecked()
-  await expect(editor.getByRole('combobox', { name: 'VWAN ExpressRoute route tagging', exact: true })).toHaveValue('unknown')
+  const upgrade = editor.getByRole('combobox', { name: 'Source hub route-map upgrade status', exact: true })
+  await expect(upgrade).not.toBeVisible()
+  await editor.getByText('Advanced simulation evidence', { exact: true }).click()
+  await expect(upgrade).toHaveValue('unknown')
   await region.selectOption('Japan East')
   await expect.poll(async () => (await saved(page, 'full')).vwanHubs[0].region).toBe('Japan East')
   await page.reload()
@@ -253,7 +263,7 @@ for (const profile of [
     const open = async () => {
       await page.getByTestId('aznet-vwanhub-hub').focus()
       await page.keyboard.press('Shift+F10')
-      await page.getByRole('menuitem', { name: 'Configure Hub & Labels', exact: true }).click()
+      await page.getByRole('menuitem', { name: text('Configure virtual hub'), exact: true }).click()
     }
     await open()
     const config = page.getByTestId('aznet-vwanhub-config-hub')
@@ -438,7 +448,7 @@ test('full: hub VPN NAT explains missing IPsec connections instead of offering S
   await page.goto('/?mode=full')
   await page.getByTestId('aznet-vwanhub-hub').focus()
   await page.keyboard.press('Shift+F10')
-  await page.getByRole('menuitem', { name: 'Configure Hub & Labels', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Configure virtual hub', exact: true }).click()
   const config = page.getByTestId('aznet-vwanhub-config-hub')
   await config.locator('.presentation-inspector-section > summary').filter({ hasText: 'VPN NAT' }).click()
   await expect(config.getByRole('combobox', { name: 'VPN NAT connection', exact: true })).toHaveCount(0)

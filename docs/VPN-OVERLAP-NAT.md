@@ -23,6 +23,11 @@ there is no automatic conversion.
 Instance selectors are **model tokens**, not ARM resource IDs or deployment
 schemas. Classic active-active per-instance association is explicitly
 unsupported, rather than incorrectly applying the VWAN instance behavior.
+The classic editor has one **Gateway SKU** selector shared by IPsec and NAT.
+Saving NAT capability uses that SKU; subsequent supported SKU edits also update
+the legacy `vpnNat.sku` mirror retained for native JSON compatibility. Unsupported
+SKUs cannot be selected while NAT capability is configured; saving NAT without
+a supported gateway SKU is explicitly rejected rather than choosing a default.
 This model conservatively excludes classic peers from NAT ranges: the official
 overview's routing section says to exclude peers, while its FAQ describes
 static translated peers. The latter classic variant is not enabled here.
