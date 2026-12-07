@@ -10,11 +10,9 @@ import { isClassicVpnNatSku } from '../vpn-nat'
 
 const VnetPrefixEditor = lazy(() => import('./AddressPrefixEditors').then((module) => ({ default: module.VnetPrefixEditor })))
 const VnetCommunityEditor = lazy(() => import('../VnetCommunityEditor'))
+const ScalableGatewaySettings = lazy(() => import('./ScalableGatewaySettings'))
 
 registerJapaneseMessages({
-  'ExpressRoute public IP SKU (explicit capability)': 'ExpressRoute パブリック IP SKU (明示的な機能)',
-  'ErGwScale requires IPv4 GatewaySubnet /26 or shorter and Standard public IP. IPsec over ExpressRoute is unsupported; independent Internet VPN backup is separate. FastPath and autoscaling capacity are not simulated.': 'ErGwScale には IPv4 GatewaySubnet /26 以下のプレフィックス長と Standard パブリック IP が必要です。ExpressRoute 上の IPsec は非対応です。独立したインターネット VPN バックアップとは別です。FastPath と自動スケール容量はシミュレーションしません。',
-  'Unknown (not captured)': '不明 (未取得)',
   'Virtual WAN VNet connection enabled': 'Virtual WAN VNet 接続を有効化',
   'The subnet has no available usable IPv4 addresses.': 'サブネットに使用可能な空き IPv4 アドレスがありません。',
   'VNet no longer exists.': 'VNet は存在しません。',
@@ -142,17 +140,9 @@ export function VpnGatewaySettings({ gateway, routeExchange, coexisting, onMode,
         {skus.map((sku) => <option key={sku} value={sku} disabled={!!gateway.vpnNat && !isClassicVpnNatSku(sku)}>{sku}</option>)}
       </select>
     </label>
-    {isScalableErGateway(gateway) && <>
-      <label className="field"><span>{t('ExpressRoute public IP SKU (explicit capability)')}</span>
-        <select value={gateway.publicIpSku ?? ''} aria-invalid={gateway.publicIpSku === 'Basic'}
-          onChange={(event) => onConfiguration({ publicIpSku: event.target.value as AzVnetGateway['publicIpSku'] || undefined })}>
-          <option value="">{t('Unknown (not captured)')}</option>
-          <option value="Standard">Standard</option>
-          <option value="Basic">Basic</option>
-        </select>
-      </label>
-      <p role="status">{t('ErGwScale requires IPv4 GatewaySubnet /26 or shorter and Standard public IP. IPsec over ExpressRoute is unsupported; independent Internet VPN backup is separate. FastPath and autoscaling capacity are not simulated.')}</p>
-    </>}
+    {isScalableErGateway(gateway) && <Suspense fallback={null}>
+      <ScalableGatewaySettings gateway={gateway} onChange={onConfiguration} />
+    </Suspense>}
     {gateway.kind === 'Vpn' && <>
     <label className="field"><span>{t('VPN gateway routing type')}</span>
       <select aria-label={t('VPN gateway routing type')} value={gateway.vpnType ?? ''}
