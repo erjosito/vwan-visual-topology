@@ -150,7 +150,8 @@ export function NetworkDetailAttachments({ entities, workloads, selectedId, sele
             {pool.unknown && <p>{t('Backend membership unknown')}</p>}
             {!pool.unknown && !pool.members.length && <p>{t('No declared backend members')}</p>}
             {pool.members.map((member) => <div key={member.key} className="detail-lb-endpoint">
-              <button type="button" onClick={() => onSelect(member.workloadId)}>{member.name}</button>
+              <button type="button" aria-label={`${t('Backend membership')}: ${member.name} · ${member.workloadId} · ${member.nicId} · ${member.ipConfigurationId}`}
+                aria-pressed={selectedId === member.workloadId} onClick={() => onSelect(member.workloadId)}>{member.name}</button>
               <code>{member.address ?? t('IP address unknown')}</code>
               <small>{member.workloadId} · {member.nicId} · {member.ipConfigurationId}</small>
               {member.subnetId && <button type="button" onClick={() => onRevealSubnet?.(member.subnetId!)}>
