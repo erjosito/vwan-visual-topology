@@ -36,8 +36,8 @@ const topics = {
     references: [peerConnectivity, peeringAccess, routeSources],
   },
   override: {
-    introduction: l('An enabled connection and a usable route are different things. A user-defined route (UDR) is a routing policy attached to a subnet through a route table. It can change where that subnet sends traffic even when peering remains healthy.',
-      '接続が有効であることと、使用可能なルートがあることは別です。ユーザー定義ルート (UDR) は、ルート テーブルを介してサブネットに適用するポリシーです。ピアリングが正常でも、通信の転送先を変えられます。'),
+    introduction: l('An enabled connection and a usable route are different things. A user-defined route (UDR) is an entry in a route table associated with a subnet. It can change where that subnet sends traffic even when peering remains healthy.',
+      '接続が有効であることと、使用可能なルートがあることは別です。ユーザー定義ルート (UDR) は、サブネットに関連付いたルート テーブル内のエントリです。ピアリングが正常でも、通信の転送先を変えられます。'),
     takeaway: l('For the equal-prefix UDR and peering candidates in this exercise, the UDR wins. Next hop None means discard, not “no preference.” Repairing a connection flag alone cannot fix a selected drop route. Compare prefix length before reasoning about route-source preference.',
       'この演習の同じプレフィックスの UDR とピアリング ルートでは、UDR が優先されます。ネクストホップ None は「優先度なし」ではなく破棄を意味します。接続の設定だけでは、選択された破棄ルートは修復できません。生成元の優先順位を考える前に、プレフィックス長を比較してください。'),
     references: [selection, customRoutes],
@@ -52,8 +52,8 @@ const topics = {
   chain: {
     introduction: l('A network virtual appliance (NVA) forwards traffic to another stage, such as a firewall or an SD-WAN router. Each appliance subnet needs an onward route appropriate to its role. A VNet boundary does not by itself define the service chain.',
       'ネットワーク仮想アプライアンス (NVA) は、ファイアウォールや SD-WAN ルーターなどの次の段階へ通信を転送します。各装置のサブネットには、その役割に合った後続ルートが必要です。VNet の境界だけでは、サービス チェーンは定まりません。'),
-    takeaway: l('A VirtualAppliance next hop directs traffic to an appliance; the appliance must also forward it onward. Copying one subnet’s routing policy to every stage can cause a bypass or a loop. Trace the required stage order in each direction, because the reply performs independent route lookups.',
-      'VirtualAppliance のネクストホップは装置へ通信を送りますが、装置自身にも後続の転送が必要です。同じサブネット ポリシーをすべての段階にコピーすると、迂回やループを起こす場合があります。復路でも独立したルート検索が行われるため、各方向の通過順を確認してください。'),
+    takeaway: l('A VirtualAppliance next hop directs traffic to an appliance; the appliance must also forward it onward. Copying one subnet’s UDRs to every stage can cause a bypass or a loop. Trace the required stage order in each direction, because the reply performs independent route lookups.',
+      'VirtualAppliance のネクストホップは装置へ通信を送りますが、装置自身にも後続の転送が必要です。同じサブネットの UDR をすべての段階にコピーすると、迂回やループを起こす場合があります。復路でも独立したルート検索が行われるため、各方向の通過順を確認してください。'),
     references: [serviceChaining, customRoutes],
   },
   gateway: {
@@ -148,8 +148,8 @@ const taskTeaching: Record<string, { paragraphs: Localized[]; references: Return
     l('Partner owns a separate 10.22.0.0/16 range. Both networks use private addresses, but that does not connect them. Next, look for Partner’s range in the application’s routes before deciding how to connect it.',
       'Partner は別の 10.22.0.0/16 を所有します。両ネットワークがプライベート アドレスを使っていても、それだけで接続されるわけではありません。次に、接続方法を判断する前に、アプリのルートで Partner の範囲を探します。'),
   ], references: [routeSources, peerConnectivity] },
-  'inspection-bypass.load': { paragraphs: [hubPurpose, l('This mission adds Inspection hub, its firewall and two empty workload policy tables to your existing application–partner network. Your existing nodes and peering are retained. First connect each spoke to the hub; next add the routing rules yourself. Later missions separate inspection from transport services.',
-    'このミッションでは、既存のアプリとパートナーのネットワークに Inspection hub、そのファイアウォール、空のワークロード用ポリシー テーブル 2 つを追加します。既存のノードとピアリングは保持します。まず各スポークをハブに接続し、次にルーティング規則を追加します。後のミッションでは、検査と転送サービスを分離します。')],
+  'inspection-bypass.load': { paragraphs: [hubPurpose, l('This mission adds Inspection hub, its firewall and two empty workload route tables to your existing application–partner network. Your existing nodes and peering are retained. First connect each spoke to the hub; next add the routing rules yourself. Later missions separate inspection from transport services.',
+    'このミッションでは、既存のアプリとパートナーのネットワークに Inspection hub、そのファイアウォール、空のワークロード用ルート テーブル 2 つを追加します。既存のノードとピアリングは保持します。まず各スポークをハブに接続し、次にルーティング規則を追加します。後のミッションでは、検査と転送サービスを分離します。')],
     references: [serviceChaining] },
   'inspection-bypass.connect': { paragraphs: [l('Both spokes can now reach the hub, but their existing direct peering can still carry application–partner traffic. The hub is a place to share a service, not an automatic transit switch. Next you will tell the workload subnets when to send traffic to the firewall.',
     '両方のスポークがハブに到達できるようになりましたが、アプリとパートナーの通信は既存の直接ピアリングを通れます。ハブはサービスを共有する場所であり、自動的な中継スイッチではありません。次に、ファイアウォールへ送る条件をワークロードのサブネットに指定します。'),
@@ -323,8 +323,8 @@ const taskHints: Record<string, Localized[]> = {
   'inspection-bypass.repair': [
     l('You prepared the request’s steering. Now consider Partner’s separate lookup for the reply to Application; the request’s route does not select that next hop.',
       '要求の転送先は準備しました。次に、Application への応答を Partner が独立して検索することを考えます。要求のルートでは、そのネクストホップは選ばれません。'),
-    l('On the reply, /16 peering matches more specifically than the /8 summary. A destination-specific UDR toward the firewall is one possible repair; compare Partner’s policy with the request you prepared.',
-      '応答でも、/16 のピアリングは /8 の集約ルートより具体的です。ファイアウォールへの宛先別 UDR は修復の一例です。Partner のポリシーを、準備済みの要求の転送先と比較します。'),
+    l('On the reply, /16 peering matches more specifically than the /8 summary. A destination-specific UDR toward the firewall is one possible repair; compare Partner’s route table with the request you prepared.',
+      '応答でも、/16 のピアリングは /8 の集約ルートより具体的です。ファイアウォールへの宛先別 UDR は修復の一例です。Partner のルート テーブルを、準備済みの要求の転送先と比較します。'),
   ],
   'colocated-chain.repair': [
     l('Reaching the first appliance does not establish the next stage. Follow the firewall subnet’s lookup toward Partner, then the transport subnet’s lookup for the reply.',

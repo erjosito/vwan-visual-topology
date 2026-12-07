@@ -12,7 +12,8 @@ import { orderedTasks } from '../src/learning/runner'
 import { loadLanguage, translate } from '../src/messages'
 import '../src/packet-messages-ja'
 import '../src/network-detail-messages-ja'
-import { advanceLearningTask, completeLearningTasks, createLessonPeering, learningAnchor, learningOptions, learningSidebar, loadLearningNetwork, openLearning } from './learning-helpers'
+import '../src/azure-net/vpn-er-messages-ja'
+import { advanceLearningTask, completeLearningTasks, createLessonPeering, learningAnchor, learningOptions, learningSidebar, loadLearningNetwork, openLearning, seedCurrentTask } from './learning-helpers'
 
 type Language = 'en' | 'ja'
 type CourseTask = CourseBundle['lessons'][number]['tasks'][number]
@@ -153,8 +154,7 @@ async function configure(page: Page, task: CourseTask, check: Extract<CourseChec
   await expect.poll(async () => matchesConfiguration(await topology(page), check.params.expected), { message: task.id }).toBe(true)
 }
 
-async function inspectPacket(page: Page, task: CourseTask, check: Extract<CourseCheck, { kind: 'packet.inspected' }>, language: Language) {
-  await show(page, task, language, (cue) => cue.action === 'packet-probe.open')
+async function traceLearningPacket(page: Page, check: Extract<CourseCheck, { kind: 'packet.inspected' }>, language: Language) {
   const panel = page.getByTestId('network-detail-dialog').getByTestId('packet-flow-panel')
   for (const [endpoint, label] of [[check.params.packet.source, 'Packet source'], [check.params.packet.target, 'Packet destination']] as const) {
     if (endpoint.kind !== 'workload') throw new Error('Original workload packet required')
@@ -166,6 +166,11 @@ async function inspectPacket(page: Page, task: CourseTask, check: Extract<Course
   await panel.getByLabel(translate(language, 'Destination port'), { exact: true }).fill(String(check.params.packet.destinationPort))
   await panel.getByRole('button', { name: translate(language, 'Trace packet routing'), exact: true }).click()
   await expect(panel.getByTestId('packet-flow-result')).toBeVisible()
+}
+
+async function inspectPacket(page: Page, task: CourseTask, check: Extract<CourseCheck, { kind: 'packet.inspected' }>, language: Language) {
+  await show(page, task, language, (cue) => cue.action === 'packet-probe.open')
+  await traceLearningPacket(page, check, language)
   await expect(learningSidebar(page).getByTestId('learning-debrief')).toBeVisible({ timeout: 15_000 })
   await page.getByTestId('network-detail-dialog').getByRole('button', { name: translate(language, 'Close VNet detail'), exact: true }).click()
 }
@@ -259,6 +264,121 @@ test('C04 recognizes the visible Partner route after resuming at 21 completed ta
 })
 
 for (const language of ['en', 'ja'] as const) {
+  test(`${language}: original packet inspection counts from another VNet detail without accepting a changed or unsubmitted tuple`, async ({ page }) => {
+    test.setTimeout(60_000)
+    await loadLanguage(language)
+    const { task } = await seedCurrentTask(page, 'v2-nva-ha.inspect-packet', language)
+    const check = curriculumV2Bundle.checks.find((check) => check.id === task.checkId)!
+    if (check.kind !== 'packet.inspected') throw new Error('Native packet inspection required')
+    await page.goto('/')
+    await openLearning(page)
+    await page.getByTestId('aznet-vnet-remote').click()
+    await page.getByRole('button', { name: translate(language, 'VNet detail'), exact: true }).click()
+    const panel = page.getByTestId('network-detail-dialog').getByTestId('packet-flow-panel')
+    const debrief = learningSidebar(page).getByTestId('learning-debrief')
+    await traceLearningPacket(page, { ...check, params: { ...check.params,
+      packet: { ...check.params.packet, destinationPort: 444 } } }, language)
+    await page.waitForTimeout(1200)
+    await expect(debrief).toHaveCount(0)
+    await panel.getByLabel(translate(language, 'Destination port'), { exact: true }).fill('443')
+    await expect(panel.getByTestId('packet-flow-result')).toHaveCount(0)
+    await page.waitForTimeout(1200)
+    await expect(debrief).toHaveCount(0)
+    await traceLearningPacket(page, check, language)
+    await expect(debrief).toBeVisible({ timeout: 15_000 })
+  })
+
+  test(`${language}: static VPN task explains saving and checks only saved static prefixes`, async ({ page }) => {
+    await loadLanguage(language)
+    await seedCurrentTask(page, 'v2-static-vpn.prefix', language)
+    await page.goto('/')
+    await openLearning(page)
+    const sidebar = learningSidebar(page)
+    const saveName = translate(language, 'Save connection routing')
+    await expect(sidebar.getByTestId('learning-task-instruction')).toContainText(saveName)
+    await expect(sidebar.getByTestId('learning-task-instruction'))
+      .toContainText(translate(language, 'Remote static VPN prefixes (BGP disabled)'))
+    await sidebar.getByRole('button', { name: sidebarLabels.show[language], exact: true }).click()
+    const editor = page.getByTestId('aznet-hybrid-connection-editor')
+    const save = editor.getByRole('button', { name: saveName, exact: true })
+    const restrict = editor.getByRole('checkbox', {
+      name: translate(language, 'Select on-premises prefixes advertised to Azure on this transport'), exact: true,
+    })
+    await expect(restrict).toHaveCount(0)
+    const bgp = editor.locator('input[name="bgp"]')
+    await bgp.check()
+    await restrict.check()
+    await editor.locator('textarea[name="advertised"]').fill('172.22.0.0/24')
+    await save.click()
+    await expect.poll(async () => (await topology(page)).vpnConnections.find((vpn) => vpn.id === 'warehouse-vpn')!.advertisedPrefixes)
+      .toEqual(['172.22.0.0/24'])
+    await bgp.uncheck()
+    await save.click()
+    await expect.poll(async () => (await topology(page)).vpnConnections.find((vpn) => vpn.id === 'warehouse-vpn'))
+      .toMatchObject({ advertisedPrefixes: ['172.22.0.0/24'], staticPrefixes: ['172.22.99.0/24'], enabled: false, bgpEnabled: false })
+    await expect(restrict).toHaveCount(0)
+    await page.waitForTimeout(1200)
+    await expect(sidebar.getByTestId('learning-debrief')).toHaveCount(0)
+    await editor.locator('textarea[name="prefixes"]').fill('172.22.0.0/24')
+    await page.waitForTimeout(1200)
+    expect((await topology(page)).vpnConnections.find((vpn) => vpn.id === 'warehouse-vpn')!.staticPrefixes).toEqual(['172.22.99.0/24'])
+    await expect(sidebar.getByTestId('learning-debrief')).toHaveCount(0)
+    await save.click()
+    await expect(sidebar.getByTestId('learning-debrief')).toBeVisible()
+    expect((await topology(page)).vpnConnections.find((vpn) => vpn.id === 'warehouse-vpn'))
+      .toMatchObject({ staticPrefixes: ['172.22.0.0/24'], enabled: false, bgpEnabled: false })
+  })
+
+  test(`${language}: C04 recognizes connection-inspector evidence opened directly from the canvas`, async ({ page }) => {
+    test.setTimeout(90_000)
+    await loadLanguage(language)
+    await page.addInitScript(language => {
+      localStorage.setItem('vwan-visual-topology:language:v1', language)
+    }, language)
+    await resumeC04(page)
+    const sidebar = learningSidebar(page)
+    const lesson = curriculumV2Bundle.lessons.find((lesson) => lesson.id === 'v2-secured-wan')!
+    for (const task of lesson.tasks.slice(0, 3)) {
+      const check = curriculumV2Bundle.checks.find((check) => check.id === task.checkId)!
+      if (check.kind === 'topology.configured') await configure(page, task, check, language)
+      else await show(page, task, language, cue => cue.action === 'routes.open')
+      await advanceLearningTask(page, language)
+    }
+    await expect(sidebar.getByTestId('learning-task')).toHaveAttribute('data-task-id', 'v2-secured-wan.inspect-publication')
+    await page.locator('.canvas-overlay').last().press('Escape')
+    await page.getByTestId('aznet-vnet-connection-partner').locator('text').click()
+    const inspector = page.getByTestId('vwan-vnet-connection-panel')
+    await inspector.locator('[data-learning-evidence]').first().scrollIntoViewIfNeeded()
+    await page.waitForTimeout(1500)
+    await expect(sidebar.getByTestId('learning-debrief')).toHaveCount(0)
+    await page.locator('.canvas-overlay').last().press('Escape')
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await page.getByTestId('aznet-vnet-connection-app').locator('text').click()
+    await inspector.locator('[data-learning-evidence]').first().scrollIntoViewIfNeeded()
+    await expect(inspector.getByRole('combobox', { name: translate(language, 'Associated table'), exact: true }))
+      .toHaveValue('defaultRouteTable')
+    await expect(inspector.getByRole('checkbox', { name: 'None', exact: true })).toBeChecked()
+    await inspector.locator('[data-learning-evidence]').first().evaluate(element => {
+      const bounds = element.getBoundingClientRect(), cover = document.createElement('div')
+      cover.id = 'connection-evidence-cover'
+      Object.assign(cover.style, { position: 'fixed', left: `${bounds.left}px`, top: `${bounds.top}px`,
+        width: `${bounds.width}px`, height: `${bounds.height}px`, zIndex: '999999', background: '#fff' })
+      document.body.append(cover)
+    })
+    await page.evaluate(() => {
+      Reflect.deleteProperty(document, 'visibilityState')
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await page.waitForTimeout(1500)
+    await expect(sidebar.getByTestId('learning-debrief')).toHaveCount(0)
+    await page.evaluate(() => document.getElementById('connection-evidence-cover')!.remove())
+    await expect(sidebar.getByTestId('learning-debrief')).toBeVisible({ timeout: 15_000 })
+    await expect(sidebar.getByTestId('learning-completion-count')).toHaveText(language === 'en' ? '25 / 79 Completed' : '25 / 79 完了')
+  })
+
   test(`${language}: ungraded path orientation uses native highlights without awarding route-inspection credit`, async ({ page }) => {
     test.setTimeout(60_000)
     await loadLanguage(language)
@@ -453,7 +573,7 @@ for (const language of ['en', 'ja'] as const) for (const firstChapterOnly of [tr
           await show(page, task, language, (cue) => cue.action === 'connection-routing.open')
           const connection = learningAnchor(page, 'connection-routing', check.params.hubId, check.params.vnetId)
           await connection.locator('[data-learning-evidence]').first().scrollIntoViewIfNeeded()
-          await expect(connection.getByRole('combobox', { name: `${translate(language, 'Associated table')} Application`, exact: true }))
+          await expect(connection.getByRole('combobox', { name: translate(language, 'Associated table'), exact: true }))
             .toHaveValue('defaultRouteTable')
           await expect(connection.getByRole('checkbox', { name: 'None', exact: true })).toBeChecked()
         } else if (check.kind === 'routes.inspected' || check.kind === 'control-routes.inspected') {

@@ -3,6 +3,8 @@ import { exercises } from '../src/learning/exercises'
 import { practiceWorkspaceKey, type PracticeWorkspace } from '../src/learning/practice-workspace'
 import { progressKey } from '../src/learning/progress'
 import { currentCurriculumStorageState, openLearning, learningOptions } from './learning-helpers'
+import { sidebarLabels } from '../src/learning/sidebar-content'
+import { practiceLabels } from '../src/learning/practice-content'
 import { hubFirewallTopology, azHubFirewallTopology } from '../tests/fixtures/hub-firewall'
 
 test.use({ storageState: currentCurriculumStorageState() })
@@ -37,8 +39,7 @@ async function start(page: Page) {
 }
 
 async function confirmStart(page: Page, provider: 'vwan' | 'azure-net') {
-  const dialog = await start(page)
-  await dialog.getByRole('button', { name: 'Open protected practice workspace', exact: true }).click()
+  await start(page)
   await expect(bar(page)).toContainText('your normal design is kept separately')
   await page.getByTestId('learning-sidebar').getByRole('button', { name: 'Pause learning', exact: true }).click()
   const vwan = provider === 'vwan'
@@ -53,6 +54,33 @@ async function move(page: Page, vwan: boolean) {
   await (vwan ? node(page, vwan) : page.getByTestId('aznet-select-vnet-a')).focus()
   await page.keyboard.press(vwan ? 'Alt+ArrowRight' : 'ArrowRight')
   await expect(undo(page)).toBeEnabled()
+}
+
+for (const language of ['en', 'ja'] as const) {
+  test(`${language}: first practice load is one click but replacing saved practice still asks`, async ({ page }) => {
+    await seed(page, false)
+    await page.locator('header [data-language-selector]').selectOption(language)
+    const originals = await stored(page)
+    await openLearning(page)
+    const sidebar = page.getByTestId('learning-sidebar')
+    await sidebar.getByRole('button', { name: sidebarLabels.load[language], exact: true }).click()
+    await expect(bar(page)).toContainText(practiceLabels.practiceProtected[language])
+    await expect(sidebar.locator('[data-learning-confirm]')).toHaveCount(0)
+    expect(await stored(page)).toEqual(originals)
+    const saved = await practice(page)
+    await bar(page).getByRole('button', { name: practiceLabels.returnDesign[language], exact: true }).click()
+    const retained = await practice(page)
+    await sidebar.getByRole('button', { name: sidebarLabels.load[language], exact: true }).click()
+    await expect(sidebar.locator('[data-learning-confirm]')).toBeVisible()
+    expect(await practice(page)).toEqual(retained)
+    await sidebar.getByRole('button', { name: sidebarLabels.cancel[language], exact: true }).click()
+    expect(await practice(page)).toEqual(retained)
+    await sidebar.getByRole('button', { name: sidebarLabels.load[language], exact: true }).click()
+    await sidebar.getByRole('button', { name: sidebarLabels.confirm[language], exact: true }).click()
+    await expect(bar(page)).toContainText(practiceLabels.practiceProtected[language])
+    expect((await practice(page)).document).toEqual(saved.document)
+    expect(await stored(page)).toEqual(originals)
+  })
 }
 
 for (const vwan of [true, false]) {
@@ -148,8 +176,8 @@ for (const vwan of [true, false]) {
     const originals = await stored(page)
     const designPosition = await position(page, vwan)
     const provider = vwan ? 'vwan' : 'azure-net'
-    const dialog = await start(page)
-    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await openLearning(page)
+    const dialog = page.getByTestId('learning-sidebar')
     await dialog.getByRole('button', { name: 'Pause learning', exact: true }).click()
     expect(await stored(page)).toEqual(originals)
     expect(await page.evaluate((key) => localStorage.getItem(key), practiceWorkspaceKey)).toBeNull()
@@ -228,7 +256,6 @@ test('quota failures keep live practice accessible for export without touching n
     }
   }, practiceWorkspaceKey)
   const dialog = await start(page)
-  await dialog.getByRole('button', { name: 'Open protected practice workspace', exact: true }).click()
   await expect(dialog.getByRole('alert')).toContainText('Practice could not be saved')
   expect(await stored(page)).toEqual(originals)
   expect(await page.evaluate((key) => localStorage.getItem(key), practiceWorkspaceKey)).toBeNull()
@@ -266,7 +293,6 @@ test('corrupt practice requires scoped discard and cannot erase independent draf
   await expect(page.getByTestId('aznet-app')).toBeVisible()
   await expect(bar(page).getByRole('alert')).toContainText('original contents have not been overwritten')
   const dialog = await start(page)
-  await dialog.getByRole('button', { name: 'Open protected practice workspace', exact: true }).click()
   await expect(dialog.getByRole('alert')).toContainText('Saved practice could not be read')
   const progress = await page.evaluate((key) => localStorage.getItem(key), progressKey)
   await dialog.getByRole('button', { name: 'Pause learning', exact: true }).click()
@@ -294,8 +320,7 @@ test('abandoning a delayed starter cannot replace later design edits', async ({ 
     await gate
     await route.continue().catch(() => {})
   })
-  const dialog = await start(page)
-  await dialog.getByRole('button', { name: 'Open protected practice workspace', exact: true }).click()
+  await start(page)
   await expect.poll(() => waiting).toBe(true)
   await page.keyboard.press('Escape')
   await move(page, true)

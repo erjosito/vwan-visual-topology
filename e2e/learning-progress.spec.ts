@@ -298,7 +298,6 @@ test('missing exclusive locking fails closed without persisting or opening a pra
   await page.evaluate((key) => localStorage.removeItem(key), guidedProgressKey)
   await open(page)
   await learningSidebar(page).getByRole('button', { name: 'Load practice network', exact: true }).click()
-  await learningSidebar(page).getByRole('button', { name: 'Open protected practice workspace', exact: true }).click()
   await expect(learningSidebar(page).getByRole('alert')).toContainText('exclusive local storage access is unavailable')
   expect(await saved(page, practiceWorkspaceKey)).toBeNull()
   expect(await saved(page, guidedProgressKey)).toBeNull()

@@ -5,7 +5,7 @@ import type { PlatformDocument } from './platform/contract'
 import type { PracticeRequest, PracticeWorkspace } from './learning/practice-workspace'
 import type { CourseRunner, LearningObservation, RunnerState } from './learning/runner'
 import type { LedgerState } from './learning/progress-ledger'
-import type { SyncStatus } from './cloud/progress-sync'
+import type { ProgressConflict, SyncStatus } from './cloud/progress-sync'
 import type { CloudDocumentSource, DocumentSaveSnapshot, DocumentSaveState } from './cloud/document-state'
 import type { WorkspaceStorage } from './workspace-session'
 import type { createDocumentCommands, ArtifactDestination, ArtifactSnapshot } from './document-commands'
@@ -33,6 +33,8 @@ export const WorkspaceSessionContext = createContext<{
   capture?: unknown
   consumeCapture?: () => void
   openPractice?: (request: PracticeRequest, signal?: AbortSignal) => Promise<void>
+  hasPractice?: boolean
+  discardPractice?: () => Promise<boolean>
   practice?: PracticeWorkspace
   savePractice?: (document: PlatformDocument) => void
   getEditorHistory?: () => WorkspaceEditorHistory | undefined
@@ -51,6 +53,7 @@ export const WorkspaceSessionContext = createContext<{
   backupLearningProgress?: (legacy: boolean) => string | null | undefined
   cloudProgress?: {
     status?: SyncStatus
+    conflict?: ProgressConflict
     refresh: (choice?: 'cloud' | 'local') => Promise<void> | undefined
     hasAnonymousProgress: boolean
     importAnonymous: () => Promise<boolean>
