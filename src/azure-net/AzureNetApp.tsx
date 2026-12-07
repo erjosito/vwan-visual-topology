@@ -2972,7 +2972,8 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                       <button key={`${source.key}:${destination.key}`} type="button" className="aznet-group-path aznet-btn"
                         onClick={() => startPath(source, destination)}>
                         {source.label} → {destination.label}: Forward {pair.forward.status}, Return {pair.reverse.status}
-                        {!pair.symmetricInspection && pair.forward.status === 'delivered' && pair.reverse.status === 'delivered' ? ' — asymmetric inspection' : ''}
+                        {pair.representativePaths ? ` — ${t('Representative paths; real path symmetry is not assessed.')}`
+                          : !pair.symmetricInspection && pair.forward.status === 'delivered' && pair.reverse.status === 'delivered' ? ' — asymmetric inspection' : ''}
                       </button>
                     ))}
                   </div>
@@ -3080,6 +3081,8 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                             pairAnalysis.forward.status !== 'delivered' ||
                             pairAnalysis.reverse.status !== 'delivered'
                               ? 'var(--error)'
+                              : pairAnalysis.representativePaths
+                                ? 'var(--text-muted)'
                               : pairAnalysis.symmetricInspection
                                 ? 'var(--success)'
                                 : 'var(--warning)',
@@ -3089,6 +3092,9 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                         {pairAnalysis.forward.status !== 'delivered' ||
                         pairAnalysis.reverse.status !== 'delivered'
                           ? `✕ Flow Blocked — Forward: ${pairAnalysis.forward.status}, Reverse: ${pairAnalysis.reverse.status}`
+                          : pairAnalysis.representativePaths
+                            ? `${t('Representative paths; real path symmetry is not assessed.')}${pairAnalysis.asymmetricBypassApplianceNames.length
+                              ? ` ${t('Modeled inspection differs: {0}.', pairAnalysis.asymmetricBypassApplianceNames.join(', '))}` : ''}`
                           : pairAnalysis.symmetricInspection
                             ? '✓ Symmetric Path — Forward and Return flows use the same stateful inspection appliances (if any); graphical paths may differ.'
                             : `⚠ Asymmetric Firewall Bypass Detected — ${pairAnalysis.asymmetricBypassApplianceNames.join(', ')} is traversed in only one direction!`}

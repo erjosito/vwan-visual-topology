@@ -44,6 +44,37 @@ before comparing preferences. [Custom table contexts](hub-route-table-contexts.m
 [explicit WAN fabrics](azure-files.md#authoring-vwan-fabrics) have separate bounds.
 Neither peering nor shared group membership establishes arbitrary transit.
 
+### Equal-ranked BGP candidates are not installed ECMP proof
+
+The BGP table retains all model-equal `=` candidates in neutral rows, with a
+visible status outside the evidence disclosure. **ECMP eligible (model)** is
+limited to standalone ER gateway egress with equal modeled preference across
+distinct circuit connections. Azure documents per-flow ECMP in that context:
+one flow uses one path, not every path. This does not confirm installed next
+hops, the traffic hash, balanced utilization or a particular real flow path.
+
+Other ties, including MSEE/circuit, site, ARS and VWAN views, remain **Best path
+unresolved** (or **Model tie** in the native VWAN view). Equal AS-path lengths
+do not establish a unique router winner or multipath eligibility. The model
+does not invent route ages, router IDs or deeper BGP tie-breakers. In particular,
+VWAN's separate ECMP software prerequisites are not inferred from equal rows.
+Changing weight or AS path can still produce one modeled preferred candidate.
+
+Full Hybrid traces retain a deterministic representative when a BGP lookup
+ties, and disclose that the real path and return-path symmetry are not assessed.
+The symmetry banner does not certify such paths. `symmetricInspection` still
+compares the two representative paths' modeled appliance sets; the pair's
+`representativePaths` flag discloses this limitation to headless consumers.
+Subnet effective-route visibility is a separate fidelity investigation (#596);
+this presentation change does not claim that every candidate is a native NIC
+effective-route row.
+
+Sources: [ExpressRoute FAQ, technical details](https://learn.microsoft.com/en-us/azure/expressroute/expressroute-faqs#technical-details)
+and [VWAN ECMP prerequisites](https://learn.microsoft.com/en-us/azure/virtual-wan/virtual-wan-faq#does-expressroute-support-equal-cost-multi-path-ecmp-routing-in-virtual-wan).
+The FAQ currently describes four ECMP circuits while the
+[DR guide](https://learn.microsoft.com/en-us/azure/expressroute/designing-for-disaster-recovery-with-expressroute-privatepeering#small-to-medium-on-premises-network-considerations)
+describes sixteen. No universal numeric ECMP capacity limit is inferred here.
+
 Source and focused evidence:
 [`hub-route-selection.ts`](../src/hub-route-selection.ts),
 [`routing.ts`](../src/routing.ts),

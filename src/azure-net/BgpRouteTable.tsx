@@ -50,7 +50,7 @@ export function BgpRouteTable({ entries, available, learningScope, staticRouting
                 ? guidanceAnchor('er-effective-prefix', learningScope.locationId, prefix)
             : guidanceAnchor('hub-effective-prefix', learningScope.hubId, learningScope.tableId, prefix) : undefined,
           status: entry.preferred ? tied ? '=' as const : '*' as const : '-' as const,
-          statusLabel: t(entry.preferred ? tied ? 'Model tie' : 'Preferred' : 'Alternative'),
+          statusLabel: t(entry.preferred ? tied ? entry.tieSelection === 'ecmp-eligible' ? 'ECMP eligible (model)' : 'Best path unresolved' : 'Preferred' : 'Alternative'),
           nextHop: entry.nextHopIp && !entry.nextHopName.includes(entry.nextHopIp) ? `${entry.nextHopName} (${entry.nextHopIp})` : entry.nextHopName,
           asPath: entry.asPath,
           textEvidence: JSON.stringify(entry),
