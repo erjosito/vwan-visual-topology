@@ -105,6 +105,7 @@ const FlowExportControls = lazy(() => import('../FlowExportControls').then(modul
   .catch(() => ({ default: () => <p role="status">{t('Flow export controls unavailable. Reconnect and reload to retry; routing results remain available.')}</p> })))
 const VpnNatGatewayEditor = lazy(() => import('../VpnNatEditor').then((module) => ({ default: module.VpnNatGatewayEditor })))
 const BgpRouteTable = lazy(() => import('./BgpRouteTable').then((module) => ({ default: module.BgpRouteTable })))
+const SubnetRouteTable = lazy(() => import('./SubnetRouteTable'))
 const SampleGallery = lazy(() => import('../SampleGallery').then((module) => ({ default: module.SampleGallery })))
 const ErLocationInfoModal = lazy(() => import('../ErLocationInfoModal').then((module) => ({ default: module.ErLocationInfoModal })))
 const RouterSnatDialog = lazy(() => import('../RouterSnatEditor').then((module) => ({ default: module.RouterSnatDialog })))
@@ -2734,105 +2735,13 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                         </div>
                       </div>
 
-                      <div className="table-scroll" role="region" aria-label={t('Effective routes')} tabIndex={0}><table className="aznet-route-table" data-testid="aznet-effective-route-table"
-                        data-learning-anchor={routeSelection.kind === 'subnet' ? guidanceAnchor('effective-table', routeSelection.vnetId, routeSelection.subnetId) : undefined}>
-                        <thead>
-                          <tr>
-                            <th>State</th>
-                            <th>Source</th>
-                            <th>Prefix</th>
-                            <th>Next Hop</th>
-                            <th>AS path</th>
-                            <th>Origin / Tie-Breaker</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {inspectedSubnetTable.routes.map((route) => {
-                            const isLpmWinner = lpmMatchedRouteId === route.id
-                            const fwdFlow = singleFlowForCustomIp ?? pairAnalysis?.forward
-                            const retFlow = singleFlowForCustomIp ? null : pairAnalysis?.reverse
-                            const isFwdMatch = Boolean(
-                              fwdFlow?.hops.some(
-                                (h) =>
-                                  h.subnetId === inspectedSubnetTable.subnetId &&
-                                  h.matchedRoute?.id === route.id,
-                              ),
-                            )
-                            const isRetMatch = Boolean(
-                              retFlow?.hops.some(
-                                (h) =>
-                                  h.subnetId === inspectedSubnetTable.subnetId &&
-                                  h.matchedRoute?.id === route.id,
-                              ),
-                            )
-                            return (
-                              <tr
-                                key={route.id}
-                                data-learning-anchor={routeSelection.kind === 'subnet' ? guidanceAnchor('effective-prefix', routeSelection.vnetId, routeSelection.subnetId, route.prefix) : undefined}
-                                className={`aznet-route-row ${
-                                  route.active ? '' : 'suppressed'
-                                } ${isLpmWinner || isFwdMatch || isRetMatch ? 'lpm-winner' : ''}`}
-                                data-testid={`aznet-route-row-${route.prefix}-${route.source}`}
-                              >
-                                <td>
-                                  <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' }}>
-                                    <span
-                                      className={`aznet-badge ${
-                                        route.active ? 'active' : 'suppressed'
-                                      }`}
-                                    >
-                                      {isLpmWinner
-                                        ? '★ LPM Winner'
-                                        : route.active
-                                          ? 'Active'
-                                          : 'Invalid'}
-                                    </span>
-                                    {isFwdMatch && (
-                                      <span
-                                        className="aznet-badge info"
-                                        data-testid="aznet-route-trace-badge-fwd"
-                                        title="Matched by active Forward Trace on this subnet"
-                                      >
-                                        FWD
-                                      </span>
-                                    )}
-                                    {isRetMatch && (
-                                      <span
-                                        className="aznet-badge warning"
-                                        data-testid="aznet-route-trace-badge-ret"
-                                        title="Matched by active Return Trace on this subnet"
-                                      >
-                                        RET
-                                      </span>
-                                    )}
-                                  </div>
-                                </td>
-                                <td>{route.source}</td>
-                                <td>
-                                  <code>{route.prefix}</code>
-                                </td>
-                                <td>
-                                  <strong>{route.nextHopType}</strong>
-                                  {route.nextHopName && route.nextHopName !== route.nextHopType ? (
-                                    <div style={{ fontSize: 10.5, color: 'var(--text)' }}>
-                                      {route.nextHopName}
-                                    </div>
-                                  ) : null}
-                                </td>
-                                <td className="as-path">{route.asPath.join(' ') || '—'}</td>
-                                <td>
-                                  <div>{route.originLabel}</div>
-                                  {route.suppressedReason && (
-                                    <div style={{ fontSize: 10.5, color: 'var(--error)' }}>
-                                      {route.suppressedReason}
-                                    </div>
-                                  )}
-                                </td>
-                              </tr>
-                            )
-                          })}
-                        </tbody>
-                      </table></div>
+                      <Suspense fallback={null}><SubnetRouteTable table={inspectedSubnetTable}
+                        lpmMatchedRouteId={lpmMatchedRouteId}
+                        forward={singleFlowForCustomIp ?? pairAnalysis?.forward}
+                        reverse={singleFlowForCustomIp ? null : pairAnalysis?.reverse}
+                        learningAnchor={routeSelection.kind === 'subnet' ? guidanceAnchor('effective-table', routeSelection.vnetId, routeSelection.subnetId) : undefined}
+                        prefixAnchor={prefix => routeSelection.kind === 'subnet' ? guidanceAnchor('effective-prefix', routeSelection.vnetId, routeSelection.subnetId, prefix) : undefined}
+                      /></Suspense>
 
                       {workspaceSession?.learningView?.open && workspaceSession.learningState?.automatic && !workspaceSession.learningState.reviewId
                         && workspaceSession.learningState?.observation
