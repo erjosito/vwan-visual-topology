@@ -7,7 +7,10 @@
 
 **Azure Network Simulator (AzNetSim)** is a local-first topology designer and explainable planning simulator for classic Azure VNets, hub-and-spoke, Virtual WAN, and hybrid/on-premises networks. Browser and Windows desktop clients share the simulation platform; no Azure credentials are needed for simulation. Explore effective routes, BGP/UDRs, Route Server, Firewall/NVA paths, and supported packet-flow declarations. It is not a live Azure control plane or a guarantee of packet delivery.
 
-The worked examples below focus on **Virtual WAN**, one part of AzNetSim. For classic VNet and mixed-network examples, see the [sample catalog](./sample-catalog.md), [Azure VNet samples](../samples/README.md#comprehensive-azure-vnet-topologies-samplesazure-net), and the [current feature scope and limitations](../README.md#scope). `vwan-simulator.com` and legacy files/links remain supported; browser saves remain separate per website origin.
+The examples cover **Virtual WAN, classic VNets and mixed networks**. Start with the [controlled experiments](#worked-experiments), then explore the [sample catalog](./sample-catalog.md) and [current routing reference](./routing-reference.md). `vwan-simulator.com` and legacy files/links remain supported; browser saves remain separate per website origin.
+
+The [capability/documentation map](./capability-documentation-map.md) links current
+provider support, UI/headless assessment, capture/export limits and focused evidence.
 
 ---
 
@@ -23,6 +26,7 @@ The worked examples below focus on **Virtual WAN**, one part of AzNetSim. For cl
 8. [Azure Bicep Export & Observed Snapshot Comparison](#8-azure-bicep-export--observed-snapshot-comparison)
 9. [Current Workspace and Modeling Workflows](#9-current-workspace-and-modeling-workflows)
 10. [Local MCP Setup](#10-local-mcp-setup)
+11. [Classic and Mixed-network Worked Experiments](#worked-experiments)
 
 ---
 
@@ -82,8 +86,9 @@ empty canvas, and leave the current design unchanged.
 
 ## 2. Downloadable Sample JSON Topologies
 
-Screenshots illustrate the sample scenarios and may show older controls; they are
-not verified captures of the current compact UI. Download a `.json` file and open
+Screenshots are reproducible captures of the compact UI in English and Japanese,
+not evidence of Azure behavior. See [capture provenance and maintenance](documentation-maintenance.md).
+Download a `.json` file and open
 it through **Load**, or choose **Open in Simulator** at `aznet-simulator.com`.
 Save current work before replacing it:
 
@@ -101,9 +106,9 @@ Save current work before replacing it:
 - **Sample JSON:** [`samples/hub-routing-preferences.json`](../samples/hub-routing-preferences.json)
 - **Live Link:** [https://aznet-simulator.com/?sample=hub-routing-preferences](https://aznet-simulator.com/?sample=hub-routing-preferences)
 
-In this scenario, **Dublin Campus** (`10.50.0.0/16`, ASN `65050`) advertises the same prefix to two Virtual WAN hubs over both **ExpressRoute** (with an outbound route map prepending `65050 65050` so the ExpressRoute AS path is 3 hops long) and **BGP S2S VPN** (1 hop):
+In this scenario, **Dublin Campus** (`10.50.0.0/16`, ASN `65050`) advertises the same prefix to two Virtual WAN hubs over both **ExpressRoute** and **BGP S2S VPN**. At the receiving hub, the modeled ER AS path is `12076 65050 65050 65050` (four ASNs, including the provider); the local VPN path is `65050`:
 
-- **West Europe Hub (ER Preference)** selects the **ExpressRoute** path to `10.50.0.0/16` despite its 3-hop AS path because its hub routing preference is `ExpressRoute`.
+- **West Europe Hub (ER Preference)** selects **ExpressRoute** despite its longer AS path. Change only its preference to `ASPath` to select the local VPN; restore `ExpressRoute` afterward.
 - **North Europe Hub (ASPath Preference)** selects the 1-hop **BGP S2S VPN** path because its hub routing preference is `ASPath`.
 
 ![Example 1: Hub Routing Preferences](./images/01-hub-routing-preferences.png)
@@ -144,9 +149,14 @@ This scenario models **East US Secured Hub** with Azure Firewall Routing Intent 
 
 This 3-hub enterprise topology combines **West Europe Hub** (Secured, `ExpressRoute` preference), **East US Hub** (`VPN` preference), and **Japan East Hub** (Secured, `ASPath` preference) with ExpressRoute, BGP VPN, Static VPN, SD-WAN, a Spoke BGP NVA, on-premises site-to-site WAN links, and inbound/outbound Route Maps.
 
-It also includes an intentional **asymmetric routing** condition between Azure spokes and **Amsterdam Core DC** (`10.100.0.0/16`):
+It also includes intentional **transport asymmetry** between **EMEA ERP Spoke**
+(`10.10.1.4`) and **Amsterdam Core DC** (`10.110.1.4`, in `10.110.0.0/16`):
 - **Forward path (`EMEA ERP Spoke` → `Amsterdam Core DC`)**: Uses **ExpressRoute** (`Equinix AM5 Amsterdam`) because `West Europe Hub` prefers `ExpressRoute`.
-- **Return path (`Amsterdam Core DC` → `EMEA ERP Spoke`)**: Uses **BGP VPN** because `West Europe Hub` applies outbound route map `WEU-ER-Out-Prepend` (`64496 64496`) on its ExpressRoute link, making ExpressRoute a 3-hop AS path (`65515 64496 64496`) while the BGP VPN backup link remains a 1-hop AS path (`65515`).
+- **Return path (`Amsterdam Core DC` → `EMEA ERP Spoke`)**: Uses **BGP VPN** with the configured `64496 64496` prepends in `WEU-ER-Out-Prepend-64496`. Both directions still traverse the same WEU Firewall. Clearing only those prepends adds an equal-cost ER return option alongside VPN; it does not guarantee single-path symmetry. Restore the list after comparing.
+
+This is a specialist diagnostic fixture, not an all-capabilities or clean
+production template. The bounded F1 experiment and Tokyo control are documented
+in the [gallery evidence](../src/gallery-vwan-evidence.ts).
 
 ![Example 4: 3-Hub All-Features Showcase](./images/04-three-hub-all-features.png)
 
@@ -163,6 +173,8 @@ Right-click any hub, site, or ExpressRoute location and select **BGP table**, **
 Use **Checks > Check routing**, then **Review routing issues** to inspect modeled
 asymmetry between Azure spokes and **Amsterdam Core DC**. Review scope and
 completion: interrupted and unassessed runs do not establish a clean result.
+The screenshot shows grouped findings filtered by `Amsterdam`, not one selected
+EMEA-to-Amsterdam witness.
 
 ![Routing Diagnostics Asymmetric Finding](./images/06-routing-diagnostics-asymmetric.png)
 
@@ -213,6 +225,94 @@ See [Azure files and discrepancy replay](./azure-files.md).
 
 ![Azure Files Drawer](./images/08-azure-files-export-import.png)
 
+<a id="worked-experiments"></a>
+## Classic and Mixed-network Worked Experiments
+
+These are open-ended gallery experiments, not graded practice or newly deployed
+Azure labs. Save your design first. Use **Learn > Sample topologies** or the
+launch links below; JSON downloads also work with **File > Load** on desktop.
+Resource names and native IDs stay in English in the Japanese UI.
+
+Select an original subnet and use **Inspect routes** (or its context menu).
+Use **Trace path** / **Open path explorer** for the listed owned endpoints.
+Record forward and return results independently. For a route edit, open the
+original VNet's configuration and its subnet/UDR table controls, change only
+the named route's enabled state, then restore it or use **Edit > Undo**.
+
+<a id="example-peering-override"></a>
+### Example 5: A /32 overrides classic VNet peering
+
+[Open minimal peering override](https://aznet-simulator.com/?mode=full&sample=minimal-peering-route-override)
+or [download JSON](../public/docs/samples/azure-net/minimal-peering-route-override.json).
+Prerequisites: IPv4 CIDRs, whole-VNet peering and UDRs.
+
+1. Trace `sub-a` (`10.40.1.4`) to `sub-b` (`10.41.1.4`). In `sub-a`, the
+   `10.41.1.4/32` User route with next hop `None` wins over the peering `/16`.
+   Forward is `dropped-blackhole`; reverse is independently `delivered`.
+2. Disable only that `/32` route in the source subnet's UDR table. The winner
+   becomes `10.41.0.0/16`, System / `VNetPeering`; both directions deliver
+   without an appliance.
+3. Control: `10.40.1.4` to neighboring `10.41.1.5` delivers both ways before and
+   after. Re-enable the `/32` and confirm only the original target fails again.
+
+This demonstrates longest-prefix match, not an NSG rule or peering outage.
+Evidence: [native before/edit/restore test](../src/gallery-foundations.test.ts).
+
+![Classic peering override workspace](images/09-peering-override.png)
+
+<a id="example-gateway-return"></a>
+### Example 6: Repair only GatewaySubnet return inspection
+
+[Open classic hub-and-spoke](https://aznet-simulator.com/?mode=full&sample=hub-spoke-firewall-udr)
+or [download JSON](../public/docs/samples/azure-net/hub-spoke-firewall-udr.json).
+Prerequisites: gateway transit, UDRs and inspection versus reachability.
+
+1. Trace Data subnet `sub-data-db` (`10.2.1.4`) to Zurich branch
+   `site-zurich-br` (`172.16.50.4`). Forward uses `172.16.0.0/12`,
+   User / `VirtualAppliance` / `10.0.1.4` and traverses `app-hub-azfw`.
+   Return delivers but bypasses that Firewall: `sub-hub-gw` selects
+   `10.2.0.0/16`, System / `VNetPeering`.
+2. In `RT-GatewaySubnet-Return` (`rt-gw-subnet`), enable only
+   `spoke-data-via-azfw` (`udr-gw-to-data`). The return winner becomes
+   `10.2.0.0/16`, User / `VirtualAppliance` / `10.0.1.4`.
+   Both directions now traverse `app-hub-azfw`.
+3. Control: Application `10.1.1.4` to the same branch remains inspected both
+   ways. Disable the route again to restore the initial experiment.
+
+Both initial directions already deliver in the routing model. The edit repairs
+return inspection, not demonstrated application failure or ER/VPN symmetry.
+Evidence: [gallery route/path witnesses](../src/gallery-aznet-evidence.test.ts).
+
+![Classic Firewall and gateway workspace](images/10-gateway-return.png)
+
+<a id="example-indirect-return"></a>
+### Example 7: Mixed VWAN and an indirect Firewall spoke
+
+[Open indirect-spoke reference](https://aznet-simulator.com/?mode=full&sample=azure-vnet-indirect-firewall)
+or [download JSON](../public/docs/samples/azure-net/azure-vnet-indirect-firewall.json).
+Prerequisites: Full Hybrid native v2, connection static routes and peering.
+This is a spoke Firewall, not a secured virtual hub.
+
+1. Keep **Propagate static routes** enabled on the security VNet attachment.
+   Trace `direct-work` (`10.1.1.4`) to `indirect-work` (`10.2.1.4`).
+   Both directions deliver through `fw` (`10.0.0.4`).
+   The direct subnet selects `10.2.0.0/16`, `VirtualNetworkGateway`;
+   the Firewall subnet then selects the peering route to the indirect VNet.
+2. Disable only **Return through Firewall** (`return`) in
+   **Indirect return through Firewall** (`return-routes`). Forward stays
+   delivered through `fw`; reverse selects `10.0.0.0/8`, System / `None`
+   and becomes `dropped-blackhole`.
+3. Control: direct-spoke local `10.1.1.4` to `10.1.1.5` stays delivered
+   without appliances. Restore the return UDR and repeat the original pair.
+
+Disabling static-route propagation is a separate **not-assessed** configuration,
+not a qualified withdrawal outcome. Routing intent, hosting-VNet overlap,
+Internet egress and Firewall policy/session behavior are outside this experiment.
+Evidence: [native gallery experiment](../src/gallery-aznet-evidence.test.ts) and
+[scope contract](indirect-spoke-firewall.md).
+
+![Mixed virtual hub and indirect Firewall spoke](images/11-indirect-return.png)
+
 ## 9. Current Workspace and Modeling Workflows
 
 The [bilingual documentation site](https://aznet-simulator.com/docs/) also ships
@@ -224,9 +324,15 @@ with Electron. These stable sections contain the same user-facing workflows:
 | Private library, GUID-preserving batch backups and revocable web links | [Cloud backup and sharing](https://aznet-simulator.com/docs/#cloud-backup-sharing) |
 | Draft-preserving optional VWAN sections and mixed inspector commits | [Configuration](https://aznet-simulator.com/docs/#optional-editors) |
 | Gateway transit, dual ExpressRoute, isolated overlap and VPN NAT | [Hybrid routing](https://aznet-simulator.com/docs/#routing-configuration) |
+| WAN ownership, backbone scope and directional inter-WAN assumptions | [VWAN fabrics](#vwan-fabrics) |
+| Explicit remote-access clients, installed routes and independent replies | [P2S remote access](#p2s-remote-access) |
+| Regional/global direct mesh membership without transitive connectivity | [Connected VNet groups](#connected-vnet-groups) |
+| Receiving gateway settings, defaults and unknown capture evidence | [ExpressRoute route learning](#er-route-learning) |
+| Tuple-preserving NVA steering through an internal LB frontend | [Bounded HA ports](#ha-ports-steering) |
 | Routes, BGP neighbors, scoped checks, warning attention and flow exports | [Inspection and checks](https://aznet-simulator.com/docs/#diagnostics-and-trace) |
 | NSGs, NAT, Standard LB, approved Private Link and private proxies | [Packet/application scope](https://aznet-simulator.com/docs/#packet-application-scope) |
-| Isolated practice, revised editions, evidence and curriculum credit | [Learning](https://aznet-simulator.com/docs/#learning) |
+| Resource-selected private DNS, Blob identities and VM autoregistration | [Private DNS](#resource-selected-dns) |
+| Isolated practice, current curriculum, evidence and curriculum credit | [Learning](https://aznet-simulator.com/docs/#learning) |
 
 **Save is not recovery:** first Save asks for a destination; repeated Save uses
 the last confirmed one, and Save As changes it only after success. Open save
@@ -245,6 +351,22 @@ history and local file capabilities, but do not redact secrets embedded in JSON.
 Web shared links expose the latest saved version for 30 days, not unsaved edits
 or a pinned snapshot; owner revocation cannot recall downloaded copies. Electron
 shares local JSON, not cloud links. See [cloud account details](./cloud-accounts.md).
+
+### Resource-selected DNS
+
+Open **Tools > DNS** (legacy: **Workspace controls > DNS**). In **DNS
+configuration**, add a private zone, exact A/CNAME records and explicit VNet
+links. Declare the client VNet's DNS setting; legacy settings are not silently
+assumed to be Azure-provided. Select a modeled target and choose **Resolve
+selected resource**; no FQDN is typed for lookup.
+
+Bind a Blob storage account name to an original private endpoint to derive its
+service FQDN; optionally select its private DNS zone group. Bind a VM host label
+to an original workload and enable **VM autoregistration** on its VNet link.
+On-prem server/site/zone declarations also create selectable targets, but
+forwarding and DNS-server transport remain unassessed. Apply retains one normal
+save/Undo edit; unfinished drafts require explicit discard. Answers are not
+packet or application availability checks. See [supported states and bounds](private-dns.md).
 
 **Configuration is preserved when hidden:** optional VWAN sections retain mounted
 inputs and drafts, summarize configured values and do not hide surrounding
@@ -284,6 +406,154 @@ Generic HTTP delivery, Front Door, live DNS, TLS inspection, arbitrary extra-rou
 composition, capacity and application availability remain unavailable/unassessed.
 Use the [current application contract](../src/application-capabilities.ts) and
 installed MCP discovery rather than inferring guarantees from service names.
+
+<a id="vwan-fabrics"></a>
+
+### Author VWAN fabrics
+
+**Prerequisite:** use native VWAN or Full Hybrid virtual hubs. The unified
+workspace preserves these distinct providers; native v1 samples open their
+compatible editor. The simulator supports at most two WAN scopes, not an Azure quota.
+
+1. Use **Add VWAN** on the canvas to create a Standard WAN. Creating the first
+   hub also creates its WAN; additional hubs join the only WAN or ask for an owner.
+2. Select a WAN to rename it or add hubs. Native VWAN uses **Allow branch-to-branch
+   traffic**; Full Hybrid uses **WAN branch-to-branch route propagation** and
+   **Add hub to this WAN**. To move a hub, edit **Virtual WAN scope** in native
+   VWAN, review previous/new peers and confirm the membership change before saving.
+   In Full Hybrid, use **Virtual WAN membership**, review peers and choose **Move hub**.
+3. Inspect routes and trace both directions after a move. Automatic backbone
+   transit stays within each WAN. Capsules and dashed membership links show
+   ownership, not packet hops. Move all member hubs before deleting a WAN.
+4. For an existing explicit native-VWAN inter-WAN VPN declaration (for example
+   from reviewed two-capture composition), edit either endpoint hub's
+   **S2S tunnel enabled**, **VPN model provenance** and **A to B / B to A IPv4
+   export prefixes**. These allowlists export selected Default-table routes;
+   empty means no export. Declare both directions, including remote return prefixes.
+
+This is a simulator edit, not an Azure resource move or negotiated gateway
+session. Unknown provenance stays unassessed; Full Hybrid does not author or infer
+this inter-WAN VPN. Native JSON and Undo/Redo retain fabric edits. Native VWAN
+multi-WAN and Full Hybrid explicit-WAN Bicep export are blocked rather than
+flattening ownership. See [the full contract](./azure-files.md#authoring-vwan-fabrics).
+
+<a id="p2s-remote-access"></a>
+
+### Configure bounded P2S remote access
+
+**Prerequisite:** native VWAN, not Classic or Full Hybrid. Open a native VWAN
+file/sample explicitly if your current design uses the mixed native-v2 provider.
+
+1. Right-click a hub, choose **Configure P2S gateway**, then **Add P2S gateway**.
+   Review gateway provenance, connection configurations and non-overlapping IPv4
+   **Client address pools**. Save the hub first.
+2. Choose **Add P2S client** from the hub menu. Select its gateway/configuration,
+   one exact pool address and **Declared connected client**.
+3. Set **Client route evidence**: **predicted** derives non-default routes from
+   the hub's Default domain as an assumption; **configured** declares installed
+   routes; **observed** also requires a capture timestamp; **unknown** cannot
+   certify forwarding. Use **Client routes** to inspect the resulting prefixes.
+4. Trace client-to-destination and destination-to-client independently. Across
+   an explicit inter-WAN VPN, destination exports and reply exports for the P2S
+   pool are both required. A delivered forward trace alone is insufficient.
+
+Native JSON retains clients and evidence modes. Opt-in collector
+`-IncludeP2s` reads allowlisted gateway/configuration/pool facts, not authentication,
+sessions, representative clients or installed client routes. Bicep export is
+blocked. Automatic landscape diagnostics still enumerate spokes/sites; headless
+clients should request explicit `p2sClient` flow requirements. Split-tunnel IPv4
+only: no profile download, authentication, automatic geographic hub selection,
+client-to-client, forced tunneling, OS metrics, live sessions or packet-delivery
+certification. See [P2S boundaries](./azure-files.md#bounded-p2s-remote-access).
+
+<a id="connected-vnet-groups"></a>
+
+### Author applied connected VNet groups
+
+**Prerequisite:** Classic/Full Hybrid native v2 VNets. This models already-applied
+whole-VNet IPv4 connectivity, not AVNM discovery rules or deployment.
+
+1. Right-click blank canvas and choose **Add connected group here**. Set
+   **Connected group name**, **Connectivity scope** and **Member VNets**. A VNet's
+   **Connected group memberships** section also edits membership.
+2. Use **Regional** only with known matching member regions; select **Global**
+   for cross-region direct connectivity. A VNet may join at most two groups.
+3. Select the group to highlight all declared members, including ineligible
+   ones. Inspect original subnet effective routes and actual direct links, then
+   trace both directions; the group/membership graphics are not forwarding hops.
+4. Remove one membership and rerun the same flow. Shared membership gives direct
+   connectivity, not transit between different groups. Deleting a group preserves
+   VNets, explicit peerings and hub attachments.
+
+Native saves and Undo/Redo retain membership; no AVNM capture/deployment is
+provided, and unsupported Bicep/native-VWAN conversion is rejected. Identical
+overlapping address spaces withdraw affected mesh routes even with disjoint
+subnets. Missing region, partial overlap, same-pair peering priority, Private
+Endpoint and appliance/gateway transit cases remain unassessed. Load the
+[connected-group example](../public/docs/samples/azure-net/connected-vnet-groups.json)
+for the application/services versus services/analytics non-transitivity boundary.
+See [the exact contract](./azure-files.md#applied-connected-vnet-groups).
+
+<a id="er-route-learning"></a>
+
+### Configure ExpressRoute receiving controls
+
+**Prerequisite:** eligible Azure-origin routes on an existing private-peering
+circuit. These settings belong to each receiving gateway, not the circuit/link,
+and are route-learning controls, not packet ACLs.
+
+1. Select the standalone VNet's configuration and locate its ExpressRoute
+   gateway's **ExpressRoute route learning** section. Set **Allow traffic from
+   remote virtual networks** (`allowRemoteVnetTraffic`) and **Allow traffic from
+   remote Virtual WAN network** (`allowVirtualWanTraffic`) independently.
+2. In a Full Hybrid virtual hub's configuration, set **Allow traffic from non
+   Virtual WAN networks** (`allowNonVirtualWanTraffic`). Native VWAN retains
+   this setting but has no standalone VNet gateway source class; it does not
+   filter hub-to-hub or customer routes there.
+3. For VWAN-to-standalone filtering, review source-hub **VWAN ExpressRoute route
+   tagging**: `legacy` is an explicit assumption, `upgraded` carries a known
+   filtering-bypass caveat, and `unknown` cannot certify filtering when the
+   receiver's remote-VWAN control is disabled.
+4. Disable one receiver, inspect the imported Azure prefixes and trace both
+   directions; restore it and repeat. Customer routes and reverse receiver
+   settings are separate. Same-circuit directly attached VWAN/standalone VNet
+   exchange in Full Hybrid does not require Global Reach.
+
+New gateways/hubs disable relevant controls; omitted legacy JSON keeps enabled
+behavior. Captures retain booleans or visibly unknown evidence, not guessed
+defaults. Native saves preserve the controls; standalone gateway Bicep emits
+both properties but rejects unknown capture settings. VWAN starters reject
+declared controls they cannot deploy. Enabling a receiver does not authorize
+transitive routing or change HRP. See [the field and evidence contract](./azure-files.md#expressroute-azure-origin-route-learning).
+
+<a id="ha-ports-steering"></a>
+
+### Configure bounded internal HA-ports steering
+
+**Prerequisite:** native v2, one internal Standard LB/frontend/pool and original
+single-NIC/single-IP `nva-vm` backends. Multiple NVAs alone do not configure HA.
+
+1. Open the owning **VNet detail > Standard Load Balancers**, choose **Select
+   original LB**, then expand **Ordinary LB rules** and name the rule. Enable **Internal HA ports
+   with Floating IP** and **Declare tuple-preserving NVA forwarding (unverified)**,
+   bind the original frontend/pool/probe and choose **Save LB rule**.
+2. Review **Independent LB health probes** and original backend identities.
+   Declare health explicitly; unknown eligibility is not healthy. Probe NSGs
+   and client-data NSGs are evaluated separately.
+3. Associate a source-subnet UDR with next-hop type `VirtualAppliance` and the
+   internal frontend's private IP. Configure the selected NVA's onward route and
+   forwarding and an independent return path through the same required backend.
+4. In the packet panel choose original source/destination workloads and
+   **Trace packet routing**. Inspect both legs, selected backend, probe evidence
+   and symmetry; **Highlight original backend** locates the actual workload.
+   The route next hop stays the VIP and the packet tuple is preserved, not DNATed.
+
+Native JSON retains the rule and guest assumption; importing/capturing an HA rule
+alone does not establish that assumption or deployment support. No proprietary
+hashing, live probes, failover timing, state replication or session continuity
+is simulated. Direct VIP destinations, nonfloating/public HA ports, multi-NIC,
+chained steering and extra backend NAT remain unsupported/unassessed.
+See [the bounded contract](../PLATFORM.md#bounded-internal-ha-ports-nva-forwarding-245).
 
 ## 10. Local MCP Setup
 

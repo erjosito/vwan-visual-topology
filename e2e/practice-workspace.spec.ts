@@ -2,10 +2,10 @@ import { expect, test, type Page } from '@playwright/test'
 import { exercises } from '../src/learning/exercises'
 import { practiceWorkspaceKey, type PracticeWorkspace } from '../src/learning/practice-workspace'
 import { progressKey } from '../src/learning/progress'
-import { archivedScenarioStorageState, openLearning, learningOptions } from './learning-helpers'
+import { currentCurriculumStorageState, openLearning, learningOptions } from './learning-helpers'
 import { hubFirewallTopology, azHubFirewallTopology } from '../tests/fixtures/hub-firewall'
 
-test.use({ storageState: archivedScenarioStorageState() })
+test.use({ storageState: currentCurriculumStorageState() })
 
 const normalKeys = ['vwan-visual-topology:v1', 'aznet-visual-topology:v1']
 const stored = (page: Page) => page.evaluate((keys) => keys.map((key) => localStorage.getItem(key)), normalKeys)
@@ -36,18 +36,17 @@ async function start(page: Page) {
   return dialog
 }
 
-async function confirmStart(page: Page, scenario: string) {
+async function confirmStart(page: Page, provider: 'vwan' | 'azure-net') {
   const dialog = await start(page)
   await dialog.getByRole('button', { name: 'Open protected practice workspace', exact: true }).click()
   await expect(bar(page)).toContainText('your normal design is kept separately')
   await page.getByTestId('learning-sidebar').getByRole('button', { name: 'Pause learning', exact: true }).click()
-  if (scenario === 'vwan-connect') {
-    await page.getByLabel('Import topology file', { exact: true }).setInputFiles({
-      name: 'practice-native.json', mimeType: 'application/json',
-      buffer: Buffer.from(JSON.stringify(exercises[0].starter.topology)),
-    })
-    await expect(node(page, true)).toBeVisible()
-  }
+  const vwan = provider === 'vwan'
+  await page.getByLabel('Import topology file', { exact: true }).setInputFiles({
+    name: 'practice-native.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(exercises[vwan ? 0 : 1].starter.topology)),
+  })
+  await expect(node(page, vwan)).toBeVisible()
 }
 
 async function move(page: Page, vwan: boolean) {
@@ -63,7 +62,7 @@ for (const vwan of [true, false]) {
       const id = JSON.parse(localStorage.getItem('network-simulator:workspace-tabs:v1')!).activeId
       return { id, raw: localStorage.getItem(`network-simulator:workspace-tab:v1:${id}:topology`) }
     })
-    await confirmStart(page, vwan ? 'vwan-connect' : 'peering-connect')
+    await confirmStart(page, vwan ? 'vwan' : 'azure-net')
     await move(page, vwan)
     await bar(page).getByRole('button', { name: 'Return to my design', exact: true }).click()
     const protectedCopy = await practice(page)
@@ -87,7 +86,7 @@ for (const vwan of [true, false]) {
   test(`${vwan ? 'VWAN' : 'mixed'} connection edits and undo remain in the protected practice document`, async ({ page }) => {
     await seed(page, vwan)
     const original = await stored(page)
-    await confirmStart(page, vwan ? 'vwan-connect' : 'peering-connect')
+    await confirmStart(page, vwan ? 'vwan' : 'azure-net')
     await page.locator('input[type="file"]').first().setInputFiles({
       name: 'practice-connections.json', mimeType: 'application/json',
       buffer: Buffer.from(JSON.stringify(vwan ? hubFirewallTopology() : azHubFirewallTopology())),
@@ -126,7 +125,7 @@ for (const vwan of [true, false]) {
     const designZoom = await page.getByLabel('Canvas zoom', { exact: true }).inputValue()
     expect(designZoom).not.toBe('1')
 
-    await confirmStart(page, vwan ? 'vwan-connect' : 'peering-connect')
+    await confirmStart(page, vwan ? 'vwan' : 'azure-net')
     await expect(page.getByLabel('Canvas zoom', { exact: true })).toHaveValue('1')
     await expect(selectedDesign).toHaveAttribute('aria-pressed', 'false')
     const selectedPractice = vwan ? node(page, true) : page.getByTestId('aznet-select-vnet-a')
@@ -148,13 +147,13 @@ for (const vwan of [true, false]) {
     await move(page, vwan)
     const originals = await stored(page)
     const designPosition = await position(page, vwan)
-    const scenario = vwan ? 'vwan-connect' : 'peering-connect'
+    const provider = vwan ? 'vwan' : 'azure-net'
     const dialog = await start(page)
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
     await dialog.getByRole('button', { name: 'Pause learning', exact: true }).click()
     expect(await stored(page)).toEqual(originals)
     expect(await page.evaluate((key) => localStorage.getItem(key), practiceWorkspaceKey)).toBeNull()
-    await confirmStart(page, scenario)
+    await confirmStart(page, provider)
     await expect(undo(page)).toBeDisabled()
     await move(page, vwan)
     await move(page, vwan)
@@ -202,7 +201,7 @@ for (const vwan of [true, false]) {
   test(`${vwan ? 'VWAN' : 'mixed'} design survives cross-provider practice and explicit normal links`, async ({ page }) => {
     await seed(page, vwan)
     const originals = await stored(page)
-    await confirmStart(page, vwan ? 'peering-connect' : 'vwan-connect')
+    await confirmStart(page, vwan ? 'azure-net' : 'vwan')
     await expect(node(page, !vwan)).toBeVisible()
     await move(page, !vwan)
     const edited = (await practice(page)).document
@@ -234,7 +233,7 @@ test('quota failures keep live practice accessible for export without touching n
   expect(await stored(page)).toEqual(originals)
   expect(await page.evaluate((key) => localStorage.getItem(key), practiceWorkspaceKey)).toBeNull()
   await page.reload()
-  await confirmStart(page, 'peering-connect')
+  await confirmStart(page, 'azure-net')
   const saved = await practice(page)
   await page.evaluate((key) => {
     const original = Storage.prototype.setItem
@@ -279,7 +278,7 @@ test('corrupt practice requires scoped discard and cannot erase independent draf
     .getByRole('button', { name: 'Discard practice workspace', exact: true }).click()
   expect(await page.evaluate((key) => localStorage.getItem(key), progressKey)).toBe(progress)
   expect((await stored(page))[1]).toBe('damaged normal original')
-  await confirmStart(page, 'vwan-connect')
+  await confirmStart(page, 'vwan')
   await bar(page).getByRole('button', { name: 'Return to my design', exact: true }).click()
   await expect(page.getByTestId('aznet-app')).toBeVisible()
   expect((await stored(page))[1]).toBe('damaged normal original')
@@ -311,7 +310,7 @@ test('abandoning a delayed starter cannot replace later design edits', async ({ 
 test('a known other-tab update is not overwritten by edits, return, resume or discard', async ({ page }) => {
   await seed(page, false)
   const originals = await stored(page)
-  await confirmStart(page, 'peering-connect')
+  await confirmStart(page, 'azure-net')
   const other = await practice(page)
   other.document.topology.name = 'Other tab practice'
   await page.evaluate(({ key, raw }) => localStorage.setItem(key, raw), { key: practiceWorkspaceKey, raw: JSON.stringify(other) })
@@ -329,7 +328,7 @@ test('a known other-tab update is not overwritten by edits, return, resume or di
 
 test('live legacy shares use read-only admission without replacing or leaving practice', async ({ page }) => {
   await seed(page, false)
-  await confirmStart(page, 'vwan-connect')
+  await confirmStart(page, 'vwan')
   const original = (await practice(page)).document
   const originals = await stored(page)
   await page.evaluate(() => { location.hash = 's=not-valid-json' })
@@ -349,7 +348,7 @@ test('live legacy shares use read-only admission without replacing or leaving pr
 test('cross-provider file imports while practising remain in practice, not normal saves', async ({ page }) => {
   await seed(page, false)
   const originals = await stored(page)
-  await confirmStart(page, 'peering-connect')
+  await confirmStart(page, 'azure-net')
   await page.getByLabel('Import topology file', { exact: true }).setInputFiles({
     name: 'practice-native.json', mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify(exercises[0].starter.topology)),
@@ -366,7 +365,7 @@ test('cross-provider file imports while practising remain in practice, not norma
 test('practice status and scoped discard remain accessible in narrow Japanese dark mode', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 760 })
   await seed(page, false)
-  await confirmStart(page, 'peering-connect')
+  await confirmStart(page, 'azure-net')
   await page.locator('header [data-language-selector]').selectOption('ja')
   await page.getByLabel('Theme', { exact: true }).selectOption('dark')
   await expect(bar(page)).toContainText('通常の設計は別に保持')
@@ -408,7 +407,7 @@ test('practice can resume from an ambiguous design library and return to a safe 
 
 test('resuming after a normal provider change remembers the current return design across reload', async ({ page }) => {
   await seed(page, true)
-  await confirmStart(page, 'vwan-connect')
+  await confirmStart(page, 'vwan')
   await bar(page).getByRole('button', { name: 'Return to my design', exact: true }).click()
   await page.getByTestId('workspace-library-open').click()
   await page.getByRole('dialog', { name: 'Workspace', exact: true })
@@ -441,7 +440,7 @@ test('returning to an unsaved normal VWAN design retains its edit and storage wa
   const warning = page.getByTestId('document-save-state')
   await expect(warning).toHaveText('Not saved')
   await expect(warning).toHaveAttribute('title', /Profile recovery unavailable/)
-  await confirmStart(page, 'vwan-connect')
+  await confirmStart(page, 'vwan')
   await bar(page).getByRole('button', { name: 'Return to my design', exact: true }).click()
   await expect(warning).toHaveText('Not saved')
   await expect(warning).toHaveAttribute('title', /Profile recovery unavailable/)

@@ -26,7 +26,8 @@ function base() {
   t.vnets[0].subnets.push({ id: 'app-ops', name: 'Operations', prefix: '10.21.2.0/24' })
   return t
 }
-const attachment = (hubId: string, enabled: boolean, table = 'defaultRouteTable', propagated = [table], labels: string[] = []) => ({
+const attachment = (hubId: string, enabled: boolean, table = 'defaultRouteTable', propagated = [table],
+  labels: string[] = table === 'defaultRouteTable' ? ['default'] : []) => ({
   hubId, enabled, hubRouting: { status: 'configured' as const, associatedTableId: table, propagatedTableIds: propagated, labels },
 })
 function firewall() {
@@ -48,9 +49,17 @@ function firewall() {
 function wan(secured = false) {
   const t = base()
   t.vnets.push(net('shared', 'Local shared service', 24))
+  if (!secured) {
+    t.wans = [{ id: 'retail-wan', name: 'Retail Standard Virtual WAN', allowBranchToBranchTraffic: true }]
+    t.vnets.push(...[net('regional-app', 'Regional application', 25), net('regional-data', 'Regional service', 26)]
+      .map((vnet) => ({ ...vnet, region: 'westeurope' })))
+  }
   t.vwanHubs = [{ id: 'wan-hub', name: 'Managed regional virtual hub', region: 'swedencentral', preference: 'ExpressRoute',
+    ...(!secured ? { wanId: 'retail-wan' } : {}),
     routingIntent: { private: false, internet: false }, ...(secured ? { firewall: { id: 'hub-firewall', name: 'Hub Azure Firewall' } } : {}) }]
-  for (const v of t.vnets.filter((v) => v.id !== 'tenant')) v.vwanHubAttachment = attachment('wan-hub', v.id === 'partner' || (secured && v.id === 'app'))
+  for (const v of t.vnets.filter((v) => v.id === 'partner' || (secured && v.id === 'app'))) {
+    v.vwanHubAttachment = attachment('wan-hub', true)
+  }
   return t
 }
 function hybrid(kind: 'static' | 'bgp' | 'er' | 'locations' | 'backup') {
@@ -210,4 +219,11 @@ export const curriculumV2Requirements: Record<CurriculumV2LessonId, Requirement[
   'v2-er-locations': warehouse(), 'v2-vpn-backup': warehouse(), 'v2-nva-ha': curriculumV2HaRequirements('standby'),
   'v2-segmentation': curriculumV2SegmentRequirements(), 'v2-handover': curriculumV2SegmentRequirements(true),
 }
+export const curriculumV2RegionalRequirements: Requirement[] = [
+  ...curriculumV2Requirements['v2-wan'].slice(0, 4),
+  flow('regional-local', subnet('regional-app'), subnet('regional-data'), '10.25.1.10', '10.26.1.10'),
+  flow('regional-cross-hub', subnet('app'), subnet('regional-data'), '10.21.1.10', '10.26.1.10'),
+  flow('regional-to-tenant', subnet('regional-app'), subnet('tenant'), '10.25.1.10', '10.23.1.10', 'deny'),
+  flow('tenant-to-regional', subnet('tenant'), subnet('regional-app'), '10.23.1.10', '10.25.1.10', 'deny'),
+]
 

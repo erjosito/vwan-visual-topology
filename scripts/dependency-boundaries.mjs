@@ -12,7 +12,7 @@ export function dependencyGraph(sources) {
       if (!node.moduleSpecifier || !ts.isStringLiteral(node.moduleSpecifier)) continue
       const specifier = node.moduleSpecifier.text
       if (!specifier.startsWith('.')) continue
-      if (/\.(css|json|svg|png|jpg|webp)$/.test(specifier) || /\?(url|raw)$/.test(specifier)) continue
+      if (/\.(css|json|svg|png|jpg|webp)(?:\?.*)?$/.test(specifier) || /\?(url|raw)$/.test(specifier)) continue
       if (ts.isImportDeclaration(node)) {
         const clause = node.importClause
         if (clause?.isTypeOnly) continue

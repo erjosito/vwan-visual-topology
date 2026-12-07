@@ -1,6 +1,6 @@
 import { useLanguage } from '../i18n'
 import { useWorkspaceSession } from '../workspace-context'
-import { selectedEdition } from './editions'
+import { curriculum } from './curriculum'
 import { beltProgress } from './progress-ledger'
 import { nextBeltLabel } from './belt-progress-label'
 import { stageForLesson } from './belt-stages'
@@ -9,7 +9,7 @@ export function BeltProgressSummary({ lessonId }: { lessonId: string }) {
   const language = useLanguage(), session = useWorkspaceSession()
   const ledger = session?.learningProgress?.ledger
   if (!ledger) return null
-  const { course, assessments } = selectedEdition(ledger, session?.practice?.courseId)
+  const { course, assessments } = curriculum
   const progress = beltProgress(ledger, course, assessments)
   const stage = stageForLesson(course.id, lessonId)
   return <div className="learning-belt-progress" data-testid="learning-belt-progress">

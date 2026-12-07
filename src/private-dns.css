@@ -1,0 +1,80 @@
+.private-dns-dialog {
+  width: min(860px, calc(100vw - 32px));
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+}
+.private-dns-dialog .dns-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+  margin-block: 12px;
+}
+.private-dns-dialog label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+}
+.private-dns-dialog select,
+.private-dns-dialog input:not([type="checkbox"]) {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.private-dns-dialog .dns-entry {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  margin-block: 10px;
+}
+.private-dns-dialog .dns-entry label:has(input[type="checkbox"]) {
+  flex-direction: row;
+  align-items: center;
+}
+.private-dns-dialog .dns-footer {
+  margin-top: 20px;
+}
+.private-dns-dialog [role="alert"],
+.private-dns-dialog [role="status"] {
+  padding: 12px;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  margin-block: 12px;
+}
+.private-endpoint-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.private-endpoint-dialog .dialog-heading,
+.private-endpoint-dialog .pe-save-guidance {
+  flex-shrink: 0;
+}
+.private-endpoint-dialog form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.private-endpoint-dialog .pe-form-content {
+  overflow-y: auto;
+  min-height: 0;
+}
+.private-endpoint-dialog .pe-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.private-endpoint-dialog .pe-form-actions span {
+  font-size: 12px;
+}
+@media (max-width: 600px) {
+  .private-dns-dialog .dns-fields > label { width: 100%; }
+}

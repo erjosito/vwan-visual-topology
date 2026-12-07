@@ -5,6 +5,33 @@ and dynamic propagation to table IDs and labels. It does not derive these contro
 from an effective-route snapshot. See [#22](https://github.com/erjosito/vwan-visual-topology/issues/22)
 for the design contract, calibration and scope.
 
+Use **Connect to virtual hub** on a VNet or **Connect to spoke** on a hub to
+create a connection without opening an additional configuration panel.
+Choose **Configure virtual hub connection** on the connected VNet when you
+want to edit its association, propagation or default-route settings.
+
+Choose **Association and propagation** from the **Virtual WAN node's contextual
+menu** in standalone VWAN or Full Hybrid to inspect the selected WAN's saved
+configuration. The compact read-only matrix groups route-table columns by hub.
+Each cell shows **A** for association, **P** for propagation, or both; **?** means
+propagation is unknown and a dash means neither is selected. Table identity
+includes WAN, hub and table IDs, so repeated names remain separate.
+
+Search connections or filter by origin hub, connection type, configuration state,
+or propagation table name/ID/label. Counts identify hidden rows and columns.
+Hover over row/column headers or cells for raw IDs, case-sensitive labels,
+contributing local export tables and unresolved evidence. The same descriptions
+are available to assistive technology on focusable headers and cells.
+None is shown as a no-propagation control, not an ordinary destination column.
+Disabled connections retain their saved settings. Routing-intent policy
+expectations remain in connection descriptions without replacing saved/captured settings;
+private-intent None is not classified as broken isolation.
+
+Markers describe configuration selection, not learned routes, prefix selection,
+packet delivery or live Azure state. Local-only sharing and omitted labels can
+be intentional. The inspector does not change configuration, route results,
+layout or history, and does not infer uncaptured connection types.
+
 ## Model and compatibility
 
 Existing version-1 authored designs without these optional properties retain

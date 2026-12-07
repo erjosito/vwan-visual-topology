@@ -2,6 +2,14 @@ import { parseProgressLedger, type ProgressLedger, type ProgressLedgerStore } fr
 import type { CloudClient } from './client'
 
 export type SyncStatus = 'loading' | 'synced' | 'saving' | 'conflict' | 'offline'
+function includesLocalHistory(local: ProgressLedger, remote: ProgressLedger): boolean {
+  if (remote.completions.length < local.completions.length) return false
+  const record = (entry: ProgressLedger['completions'][number]) =>
+    JSON.stringify(entry, [...Object.keys(entry), 'en', 'ja'].sort())
+  const remoteRecords = new Set(remote.completions.map(record))
+  return local.completions.every(entry => remoteRecords.has(record(entry)))
+}
+
 export function createProgressSync(api: Pick<CloudClient, 'getProgress' | 'saveProgress'>, store: ProgressLedgerStore,
   apply: (ledger: ProgressLedger) => Promise<boolean>) {
   let state: SyncStatus = 'loading'
@@ -54,7 +62,9 @@ export function createProgressSync(api: Pick<CloudClient, 'getProgress' | 'saveP
           const current = raw()
           if (current !== before) { publish('conflict'); return }
           const remoteChanged = base === undefined || remoteRaw !== base
+          const cloudAdvanced = base === undefined && includesLocalHistory(parseProgressLedger(current), value)
           if (!choice && remoteChanged && remoteRaw !== current
+            && !cloudAdvanced
             && (base === undefined ? !!store.getSnapshot().ledger?.completions.length || !!store.getSnapshot().ledger?.enrollment : current !== base)) {
             publish('conflict'); return
           }

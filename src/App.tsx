@@ -56,9 +56,12 @@ import { projectVwanFailures, regionKey, failureKey, failureLabel, resilienceMar
 import type { ResilienceReport } from './failure-analysis'
 import { FailurePanel } from './FailurePanel'
 import { pruneDeletedInventory } from './inventory'
+import { pruneDeletedPrivateDns } from './dns-workspace-admission'
 import { measureAzWork, useMeasuredRender } from './azure-net/performance'
 
 const NetworkDetail = lazy(() => import('./NetworkDetail').then((module) => ({ default: module.NetworkDetail })))
+const PrivateDnsDialog = lazy(() => import('./PrivateDnsDialog'))
+const VwanRoutingMatrix = lazy(() => import('./VwanRoutingMatrix'))
 const CanvasSelectionActions = lazy(() => import('./CanvasSelectionActions').then(module => ({ default: module.CanvasSelectionActions })))
 const VwanVnetConnectionPanel = lazy(() => import('./VwanVnetConnectionPanel'))
 const VpnRoutingWizard = lazy(() => import('./VpnRoutingWizard').then((module) => ({ default: module.VpnRoutingWizard })))
@@ -115,6 +118,19 @@ function App() {
     return true
   }
   const [snatHubId, setSnatHubId] = useState<string>()
+  const [dnsOpen, setDnsOpen] = useState(false)
+  const [routingMatrixWanId, setRoutingMatrixWanId] = useState<string>()
+  const [dnsReturnFocus, setDnsReturnFocus] = useState<Element | null>(null)
+  const [dnsInitialZone, setDnsInitialZone] = useState<string>()
+  const [dnsMode, setDnsMode] = useState<'configuration' | 'assessment'>('configuration')
+  const openDns = (zoneId?: string, mode: 'configuration' | 'assessment' = 'configuration') => {
+    const panel = document.activeElement?.closest('aside')
+    setDnsReturnFocus(panel ? document.querySelector(`button[aria-controls="${CSS.escape(panel.id)}"]`)
+      : document.activeElement?.closest('.presentation-group')?.querySelector('summary') ?? document.activeElement)
+    setDnsMode(mode)
+    setDnsInitialZone(zoneId)
+    setDnsOpen(true)
+  }
   const openVnetConnection = (spokeId: string) => {
     if (!confirmConfigurationSwitch('.app.mode-vwan .object-editor')) return
     setEditorRequestState(undefined)
@@ -347,12 +363,14 @@ function App() {
         const draft = structuredClone(topology)
         mutate(draft)
         pruneDeletedInventory(draft, topology)
+        pruneDeletedPrivateDns(draft, topology)
         applyRoutingIntentEdit(topology, draft)
         return validateTopology(draft)
       })
       save(next)
+      return true
     }
-    catch (error) { setError(message(error)) }
+    catch (error) { setError(message(error)); return false }
   }
   const acknowledgeWarning = (finding: DiagnosticsFinding, acknowledged: boolean) => {
     if (!canAcknowledgeWarning(finding)) return
@@ -510,6 +528,7 @@ function App() {
   }))
   const getContextActions = (contextSelection?: ObjectSelection, routeMap?: DiagramContextMenu['routeMap'], fullActions = false): ContextAction[] => {
     if (contextSelection?.kind === 'wan') return [
+      { label: t('Association and propagation'), menuGroup: 'inspect', run: () => setRoutingMatrixWanId(contextSelection.id) },
       { label: t('Edit configuration'), run: () => setEditorRequest(contextSelection) },
       { label: t('Add hub'), run: () => setEditorRequest({ kind: 'hub', wanId: contextSelection.id }) },
       { label: t('Add existing hub'), children: topology.hubs.filter(hub => nativeWanId(topology, hub) !== contextSelection.id).map(hub => ({
@@ -543,21 +562,21 @@ function App() {
       }] : []),
       { label: t("Edit configuration"), previewPrimary: true, selectionAction: 'configure', run: () => setEditorRequest(contextSelection) },
       ...(contextSelection.kind === 'p2sClient' ? [{ label: t('Client routes'), previewPrimary: true, selectionAction: 'inspect' as const, run: () => showRoutes(contextSelection) }] : []),
-      ...(contextSelection.kind === 'spoke' ? [{ label: t('Open VNet detail'), previewPrimary: true, run: () => setDetailOwner(contextSelection.id) }] : []),
+      ...(contextSelection.kind === 'spoke' ? [{ label: t('Open VNet detail'), menuGroup: 'inspect' as const, previewPrimary: true, run: () => setDetailOwner(contextSelection.id) }] : []),
       ...(['hub', 'site', 'erLocation'].includes(contextSelection.kind) ? [
-        { label: t('BGP neighbors'), run: () => openBgpNeighbors(contextSelection) },
         { label: t("BGP table"), selectionAction: 'inspect' as const, run: () => showRoutes(contextSelection) },
-        { label: t("Learned routes"), run: () => showRoutes(contextSelection, false, 'learned') },
-        { label: t("Advertised routes"), run: () => showRoutes(contextSelection, false, 'advertised') },
-        { label: t('Highlight preferred routes'), run: () => { selectRouter(contextSelection); setDiagnosticHighlight(undefined); setHighlighting(true); setTracing(false) } },
+        { label: t("Learned routes"), menuGroup: 'inspect' as const, run: () => showRoutes(contextSelection, false, 'learned') },
+        { label: t("Advertised routes"), menuGroup: 'inspect' as const, run: () => showRoutes(contextSelection, false, 'advertised') },
+        { label: t('BGP neighbors'), menuGroup: 'inspect' as const, run: () => openBgpNeighbors(contextSelection) },
+        { label: t('Highlight preferred routes'), menuGroup: 'troubleshoot' as const, run: () => { selectRouter(contextSelection); setDiagnosticHighlight(undefined); setHighlighting(true); setTracing(false) } },
       ] : []),
       ...(['hub', 'site'].includes(contextSelection.kind) ? [{ label: t("Route maps"), run: () => openRouteMaps(contextSelection as RouterSelection) }] : []),
-      ...(['hub', 'site'].includes(contextSelection.kind) ? [{ label: t("Show route map rules"), run: () => showRouteMapRules(contextSelection as RouterSelection) }] : []),
+      ...(['hub', 'site'].includes(contextSelection.kind) ? [{ label: t("Show route map rules"), menuGroup: 'inspect' as const, run: () => showRouteMapRules(contextSelection as RouterSelection) }] : []),
       ...(['hub', 'site'].includes(contextSelection.kind) ? [{ label: t("Static routing"), run: () => openStaticRouting(contextSelection as RouterSelection) }] : []),
       ...(['hub', 'site', 'spoke', 'p2sClient'].includes(contextSelection.kind) ? [
-        { label: t("Show path to"), disabled: !simulation.converged, children: pathActions(contextSelection as PathNode, 'to') },
-        { label: t("Show path from"), disabled: !simulation.converged, children: pathActions(contextSelection as PathNode, 'from') },
         { label: t("Open path explorer"), previewPrimary: true, selectionAction: 'trace' as const, run: () => openPath(contextSelection as PathNode, 'to') },
+        { label: t("Show path to"), menuGroup: 'troubleshoot' as const, disabled: !simulation.converged, children: pathActions(contextSelection as PathNode, 'to') },
+        { label: t("Show path from"), menuGroup: 'troubleshoot' as const, disabled: !simulation.converged, children: pathActions(contextSelection as PathNode, 'from') },
       ] : []),
       ...(contextSelection.kind === 'hub' ? [
         { label: t('Move to VWAN'), run: () => setEditorRequest(contextSelection) },
@@ -581,11 +600,10 @@ function App() {
                   original.propagateDefaultRoute = true
                 }
               })
-              setEditorRequest({ kind: 'spoke', id: spoke.id })
             },
           })) : [{ label: t('No VNets. Add a VNet first.'), disabled: true }],
         },
-        ...(topology.hubs.find((h) => h.id === contextSelection.id)?.firewall || topology.hubs.find((h) => h.id === contextSelection.id)?.routingIntent.private || topology.hubs.find((h) => h.id === contextSelection.id)?.routingIntent.internet ? [{ label: t("Show firewall routes"), run: () => showRoutes(contextSelection, true) }] : []),
+        ...(topology.hubs.find((h) => h.id === contextSelection.id)?.firewall || topology.hubs.find((h) => h.id === contextSelection.id)?.routingIntent.private || topology.hubs.find((h) => h.id === contextSelection.id)?.routingIntent.internet ? [{ label: t("Show firewall routes"), menuGroup: 'inspect' as const, run: () => showRoutes(contextSelection, true) }] : []),
         { label: t("Add spoke"), run: () => setEditorRequest({ kind: 'spoke', hubId: contextSelection.id }) },
         { label: t("Add connected site"), run: () => setEditorRequest({ kind: 'site', hubId: contextSelection.id }) },
         { label: t("Connect existing site"), disabled: !topology.sites.length, run: () => setEditorRequest({ kind: 'connection', hubId: contextSelection.id }) },
@@ -613,7 +631,6 @@ function App() {
                   original.propagateDefaultRoute = true
                 }
               })
-              setEditorRequest(contextSelection)
             },
           })) : [{ label: t('No virtual hubs. Add a virtual hub first.'), disabled: true }],
         }]),
@@ -622,9 +639,9 @@ function App() {
             { label: t("Configure BGP NVA"), run: () => setEditorRequest({ kind: 'site', id: spokeNvaSite.id, spokeId: spokeObj.id }) },
             { label: t("Add downstream VNet"), run: () => setEditorRequest({ kind: 'spoke', nvaSpokeId: spokeObj.id }) },
             { label: t("Add downstream site"), run: () => setEditorRequest({ kind: 'site', nvaSpokeId: spokeObj.id }) },
-            { label: t("NVA BGP table"), run: () => showRoutes({ kind: 'site', id: spokeNvaSite.id }) },
-            { label: t("NVA learned routes"), run: () => showRoutes({ kind: 'site', id: spokeNvaSite.id }, false, 'learned') },
-            { label: t("NVA advertised routes"), run: () => showRoutes({ kind: 'site', id: spokeNvaSite.id }, false, 'advertised') },
+            { label: t("NVA BGP table"), menuGroup: 'inspect' as const, run: () => showRoutes({ kind: 'site', id: spokeNvaSite.id }) },
+            { label: t("NVA learned routes"), menuGroup: 'inspect' as const, run: () => showRoutes({ kind: 'site', id: spokeNvaSite.id }, false, 'learned') },
+            { label: t("NVA advertised routes"), menuGroup: 'inspect' as const, run: () => showRoutes({ kind: 'site', id: spokeNvaSite.id }, false, 'advertised') },
             { label: t("NVA route maps"), run: () => openRouteMaps({ kind: 'site', id: spokeNvaSite.id }) },
             { label: spokeNvaConn.enabled ? t("Disable BGP NVA") : t("Enable BGP NVA"), run: () => update((next) => { const c = next.connections.find((c) => c.id === spokeNvaConn.id)!; c.enabled = !c.enabled }) },
             { label: t("Remove BGP NVA"), danger: true, run: () => setEditorRequest({ kind: 'site', id: spokeNvaSite.id, spokeId: spokeObj.id, deleting: true }) },
@@ -635,7 +652,7 @@ function App() {
         ] : []),
       ] : []),
       ...(contextSelection.kind === 'erLocation' ? [
-        { label: t("Show ER Location Info"), run: () => {
+        { label: t("Show ER Location Info"), menuGroup: 'inspect' as const, run: () => {
             const loc = topology.erLocations?.find((l) => l.id === contextSelection.id)
             const hubLink = topology.erLinks?.find((l) => l.locationId === contextSelection.id && l.hubId)
             const hub = hubLink ? topology.hubs.find((h) => h.id === hubLink.hubId) : undefined
@@ -645,7 +662,7 @@ function App() {
         { label: t("Connect to site"), disabled: !topology.sites.length, run: () => setEditorRequest({ kind: 'erLink', locationId: contextSelection.id, siteId: topology.sites[0]?.id }) },
       ] : []),
       ...(contextSelection.kind === 'erLink' ? [
-        { label: t("Show ER Location Info"), run: () => {
+        { label: t("Show ER Location Info"), menuGroup: 'inspect' as const, run: () => {
             const link = topology.erLinks?.find((l) => l.id === contextSelection.id)
             const loc = link ? topology.erLocations?.find((l) => l.id === link.locationId) : undefined
             const hub = link?.hubId ? topology.hubs.find((h) => h.id === link.hubId) : undefined
@@ -668,8 +685,8 @@ function App() {
       domain.id === regionKey((contextSelection.kind === 'hub' ? topology.hubs : topology.spokes).find((n) => n.id === contextSelection.id)?.region))
     return contextFaults.length
       ? contextFaults.map((fault) => ({ label: `Restore ${failureLabel(fault)}`, run: () => restoreFault(fault) }))
-      : [...(contextDomain ? [{ label: `Simulate failure of ${failureLabel(contextDomain)}`, run: () => addFault(contextDomain) }]
-        : contextSelection && ['hub', 'spoke'].includes(contextSelection.kind) ? [{ label: 'Azure region failure unassessed — set an explicit recognized region', disabled: true }] : []), ...presented]
+      : [...presented, ...(contextDomain ? [{ label: `Simulate failure of ${failureLabel(contextDomain)}`, menuGroup: 'troubleshoot' as const, run: () => addFault(contextDomain) }]
+        : contextSelection && ['hub', 'spoke'].includes(contextSelection.kind) ? [{ label: 'Azure region failure unassessed — set an explicit recognized region', menuGroup: 'troubleshoot' as const, disabled: true }] : [])]
   }
   const contextSelection = contextMenu?.selection
   const contextObject = contextSelection && topologyObject(topology, contextSelection)
@@ -730,6 +747,9 @@ function App() {
   const closePanel = () => setPanel(undefined)
 
   return <div className="app canvas-app mode-vwan" data-testid="vwan-app" data-inventory-selection={inventorySelection} data-revision={import.meta.env.VITE_APP_REVISION || 'development'}>
+    {routingMatrixWanId && <Suspense fallback={null}><VwanRoutingMatrix topology={topology} wanId={routingMatrixWanId} onClose={() => setRoutingMatrixWanId(undefined)} /></Suspense>}
+    {dnsOpen && <Suspense fallback={null}><PrivateDnsDialog topology={topology} mode={dnsMode} onConfigure={() => setDnsMode('configuration')}
+      initialZoneId={dnsInitialZone} returnFocus={dnsReturnFocus} commit={(mutate) => update((next) => mutate(next))} onClose={() => setDnsOpen(false)} /></Suspense>}
     {snatHubId && <Suspense fallback={null}><RouterSnatDialog topology={topology} owner={{ kind: 'hub', id: snatHubId }}
       name={topology.hubs.find((hub) => hub.id === snatHubId)?.name ?? snatHubId} commit={(mutate) => update((next) => mutate(next))}
       onClose={() => setSnatHubId(undefined)} /></Suspense>}
@@ -761,11 +781,13 @@ function App() {
         {!workspaceSession?.presentationPreview && <button type="button" data-testid="workspace-azure-button" onClick={() => setPanel('azure')}>{t('Azure')}</button>}
       </div>
       <div className="actions unified-topbar-controls">
-        <WorkspaceCommandBar tools={<WorkspaceTools openRequest={toolsOpenRequest} resourceActions={workspaceSession?.presentationPreview ? [
+        <WorkspaceCommandBar tools={<WorkspaceTools openRequest={toolsOpenRequest} resourceActions={[
+          { label: t('DNS configuration'), testId: 'private-dns-open', run: openDns },
+          ...(workspaceSession?.presentationPreview ? [
           { label: t('ER Locations'), testId: 'vwan-topbar-er-locations-btn', run: () => setErLocationModal({ open: true, hasOpened: true }) },
           ...(selection?.kind === 'spoke' ? [{ label: t('VNet detail'), run: () => setDetailOwner(selection.id) }] : []),
           ...(selection?.kind === 'hub' ? [{ label: t('Firewall SNAT'), run: () => setSnatHubId(selection.id) }] : []),
-        ] : []} creationActions={[
+        ] : [])]} creationActions={[
           { label: t('+ Hub'), run: () => setEditorRequest({ kind: 'hub', ...(selection?.kind === 'wan' ? { wanId: selection.id } : {}) }) },
           { label: t('+ VWAN'), disabled: nativeWans(topology).length >= 2, run: () => setEditorRequest({ kind: 'wan' }) },
           { label: t('+ VNet'), run: () => setEditorRequest({ kind: 'spoke' }) },
@@ -790,10 +812,13 @@ function App() {
           <button onClick={() => setPanel('samples')}>{t("Sample topologies")}</button>
           {!workspaceSession?.presentationPreview && <button onClick={() => window.open(language === 'ja' ? '/docs/index.html?lang=ja' : '/docs/index.html', '_blank', 'noopener,noreferrer')}>{t("Docs")}</button>}
         </>}
-        checks={workspaceSession?.presentationPreview && <PresentationGroup label={t('Checks')} title={t('Routing checks')}>
+        checks={<PresentationGroup label={t('Checks')} title={t('Routing checks')}>
+          {workspaceSession?.presentationPreview && <>
           <button disabled={currentCheck?.status === 'running'} onClick={checkRouting}
             title={t('Check connectivity across the modeled landscape')}>{t('Check routing')}</button>
           <button onClick={openDiagnostics} title={t('Inspect findings and assess declared connectivity requirements')}>{t('Advanced checks')}</button>
+          </>}
+          <button data-testid="private-dns-assessment-open" onClick={() => openDns(undefined, 'assessment')}>{t('DNS assessment')}</button>
         </PresentationGroup>}
         file={<>
           <DocumentActions />
@@ -889,7 +914,7 @@ function App() {
             if (source.mode !== 'vwan') throw new Error('Expected a VWAN issue bundle.')
             reset(source.topology); setComparisonSession(source.session); setPanel('comparison')
           }} onImportFile={() => importer.current?.click()} onCompare={() => { finishCaptureImport(); setHighlighting(false); setTracing(false); setPanel('comparison') }} onConfirmImport={() => { if (pendingAzureImport) { reset(validateTopology(pendingAzureImport.topology)); finishCaptureImport() } }} onCancelImport={() => { finishCaptureImport(); setPanel(undefined) }} onClose={() => { finishCaptureImport(); closePanel() }} /></Suspense>}
-          <TopologyDiagram topology={topology} faults={scenario.affected} risks={risks} onRisk={setResilienceEndpoint} onClearSelection={() => setSelection(undefined)}
+          <TopologyDiagram topology={topology} onOpenDns={openDns} faults={scenario.affected} risks={risks} onRisk={setResilienceEndpoint} onClearSelection={() => setSelection(undefined)}
             selectionActions={selectionActionsVisible && selection && selectedObject && <Suspense fallback={null}><CanvasSelectionActions key={`${selection.kind}:${selection.id}`}
               title={selectedObject.name} actions={getContextActions(selection, undefined, true)}
               onRun={() => setContextMenu(undefined)} onAll={() => setToolsOpenRequest(request => request + 1)} /></Suspense>}

@@ -9,7 +9,7 @@ export function coexistenceFindings(topology: AzNetTopology): AzDiagnosticFindin
     udr: 'Remove gateway-range/default UDRs; verify native BGP endpoints for more-specific overlaps. Sessions are not assessed.',
   }
   const errors = coexistenceChecks(topology).map(({ code, ...finding }): AzDiagnosticFinding => ({
-    ...finding, category: 'gateway-coexistence', title: `ER/VPN coexistence in ${topology.vnets.find((vnet) => vnet.id === finding.vnetId)!.name}`,
+    ...finding, category: 'gateway-coexistence', title: finding.summary,
     remediation: remediation[code],
   }))
   return [...errors, ...topology.vnets.flatMap((vnet) => {
@@ -20,7 +20,8 @@ export function coexistenceFindings(topology: AzNetTopology): AzDiagnosticFindin
     const add = (key: string, severity: AzDiagnosticFinding['severity'], summary: string, remediation: string, subnetId?: string) =>
       findings.push({
         id: `coexistence:${vnet.id}:${key}`, category: 'gateway-coexistence', severity,
-        title: `ER/VPN coexistence in ${vnet.name}`, summary, remediation, vnetId: vnet.id, subnetId,
+        title: key === 'scope' ? `ER/VPN route preference and transit limitations in ${vnet.name}` : summary,
+        summary, remediation, vnetId: vnet.id, subnetId,
       })
     for (const gateway of gateways) {
       if (!gateway.sku?.trim()) add(`sku:${gateway.id}`, 'warning',

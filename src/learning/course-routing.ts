@@ -29,7 +29,7 @@ export const routingLessons: CourseBundle['lessons'] = [
       {
         id: 'prefix.repair', assessmentVersion: 1, awardId: 'prefix.repair', points: 45,
         title: { en: 'Restore the application path', ja: 'アプリケーションの経路を復旧する' },
-        instruction: { en: 'Retire the obsolete application quarantine. Both 10.2.1.4 and batch address 10.2.2.4 must be reachable from 10.1.1.4 with return paths. Do not change endpoint addresses.', ja: '不要になったアプリの隔離を解除します。10.1.1.4 から 10.2.1.4 とバッチの 10.2.2.4 の両方に復路を含めて到達できる必要があります。エンドポイントのアドレスは変更しません。' },
+        instruction: { en: 'In VNet Workload A, edit the Conflicting UDR route table attached to subnet Workload. Retire the Retired workload quarantine UDR, 10.2.1.0/24 with next hop None: delete that row or clear its simulator-only On checkbox. Both 10.2.1.4 and batch address 10.2.2.4 must be reachable from 10.1.1.4 with return paths. Do not change endpoint addresses.', ja: 'VNet Workload A の Workload サブネットに関連付いた Conflicting UDR ルート テーブルを編集します。Retired workload quarantine UDR (10.2.1.0/24、次ホップ None) を削除するか、シミュレーター専用の On チェックを外して解除します。10.1.1.4 から 10.2.1.4 とバッチの 10.2.2.4 の両方に復路を含めて到達できる必要があります。アドレスは変更しません。' },
         checkId: 'prefix-restored', guidanceIds: ['prefix-repair'],
         hints: [{ en: 'Disabling only the /8 discard will not remove the /24 blocker. Disabling the obsolete /24 route is one valid repair; removing its table association is also accepted.', ja: '/8 の破棄だけを無効にしても /24 の遮断は残ります。不要な /24 の無効化が解決方法の一つです。テーブルの関連付け解除も有効な代替策です。' }],
       },
@@ -80,7 +80,7 @@ export const routingLessons: CourseBundle['lessons'] = [
       {
         id: 'gateway.repair', assessmentVersion: 1, awardId: 'gateway.repair', points: 65,
         title: { en: 'Restore replies through the shared gateway', ja: '共有ゲートウェイ経由の応答を復旧する' },
-        instruction: { en: 'Repair the obsolete GatewaySubnet quarantine without moving the workload or branch. The current model must allow both directions between 10.1.1.4 and 172.16.0.4.', ja: 'ワークロードや拠点を移動せず、GatewaySubnet の不要な隔離を修復します。現在のモデルで 10.1.1.4 と 172.16.0.4 の双方向を許可する必要があります。' },
+        instruction: { en: 'In VNet Classic hub, edit the Gateway return policy route table attached to GatewaySubnet. Retire the Retired workload quarantine UDR, 10.1.0.0/16 with next hop None, by deleting it or clearing its simulator-only On checkbox. Do not move the workload or branch. The current model must allow both directions between 10.1.1.4 and 172.16.0.4.', ja: 'VNet Classic hub の GatewaySubnet に関連付いた Gateway return policy ルート テーブルを編集します。Retired workload quarantine UDR (10.1.0.0/16、次ホップ None) を削除するか、シミュレーター専用の On チェックを外して解除します。ワークロードや拠点は移動せず、10.1.1.4 と 172.16.0.4 の双方向を許可してください。' },
         checkId: 'gateway-restored', guidanceIds: ['gateway-return-repair'],
         hints: [{ en: 'The source already learns the branch prefix. Examine the equal-prefix None route on GatewaySubnet before changing BGP or peering settings. Disable that obsolete route or remove its association.', ja: '送信元は既に拠点のプレフィックスを学習しています。BGP やピアリングを変更する前に、GatewaySubnet の同じプレフィックスの None ルートを調べます。不要なルートの無効化や関連付け解除が可能です。' }],
       },
@@ -151,7 +151,7 @@ export const routingChecks: CourseBundle['checks'] = [
   },
   {
     id: 'predict-gateway', kind: 'quiz.answered', params: {
-      question: { en: 'Does the branch route in work-a prove a successful conversation?', ja: 'work-a に拠点ルートがあれば、通信の成功が証明されますか。' },
+      question: { en: 'Does the branch route in the Workload subnet of VNet Workload A prove a successful conversation?', ja: 'VNet Workload A の Workload サブネットに拠点ルートがあれば、通信の成功が証明されますか。' },
       correctChoiceId: 'check-return',
       choices: [
         { id: 'bgp-guarantees', text: { en: 'Yes: the learned branch prefix also establishes the gateway return decision.', ja: 'はい。学習済みの拠点プレフィックスが、ゲートウェイの復路の判断も確立します。' },
@@ -181,13 +181,13 @@ export const routingChecks: CourseBundle['checks'] = [
 
 export const routingGuidance: CourseBundle['guidance'] = [
   { id: 'prefix-routes', action: 'routes.open', params: { vnetId: 'a', subnetId: 'work-a', prefix: '10.2.1.0/24' },
-    instruction: { en: 'Open Workload A / work-a and highlight the application /24 route.', ja: 'Workload A / work-a を開き、アプリの /24 ルートを強調表示します。' } },
+    instruction: { en: 'Open effective routes for the Workload subnet in VNet Workload A and highlight the application /24 route.', ja: 'VNet Workload A の Workload サブネットの有効なルートを開き、アプリの /24 ルートを強調表示します。' } },
   { id: 'prefix-repair', action: 'route-table.configure', params: { vnetId: 'a', subnetId: 'work-a', routeTableId: 'blocking', routeId: 'drop-b' },
     instruction: { en: 'Reveal the exact retired /24 quarantine route; you make the repair.', ja: '不要になった /24 の隔離ルートを表示します。修復は自分で行います。' } },
   { id: 'branch-routes', action: 'routes.open', params: { vnetId: 'a', subnetId: 'work-a', prefix: '172.16.0.0/24' },
-    instruction: { en: 'Open the branch prefix in Workload A / work-a.', ja: 'Workload A / work-a で拠点のプレフィックスを開きます。' } },
+    instruction: { en: 'Open the branch prefix in effective routes for the Workload subnet in VNet Workload A.', ja: 'VNet Workload A の Workload サブネットの有効なルートで、拠点のプレフィックスを開きます。' } },
   { id: 'gateway-return-routes', action: 'routes.open', params: { vnetId: 'hub', subnetId: 'gateway', prefix: '10.1.0.0/16' },
-    instruction: { en: 'Open Classic hub / GatewaySubnet and highlight the return prefix, not the source subnet.', ja: '送信元ではなく Classic hub / GatewaySubnet を開き、復路のプレフィックスを強調表示します。' } },
+    instruction: { en: 'Open effective routes for GatewaySubnet in VNet Classic hub, not the source subnet, and highlight the return prefix.', ja: '送信元サブネットではなく、VNet Classic hub の GatewaySubnet の有効なルートを開き、復路のプレフィックスを強調表示します。' } },
   { id: 'gateway-return-repair', action: 'route-table.configure', params: { vnetId: 'hub', subnetId: 'gateway', routeTableId: 'return-policy', routeId: 'drop-return' },
     instruction: { en: 'Reveal the obsolete return discard in the GatewaySubnet route table.', ja: 'GatewaySubnet のルート テーブルで、不要な復路の破棄ルートを表示します。' } },
 ]

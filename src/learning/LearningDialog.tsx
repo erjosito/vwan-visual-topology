@@ -8,9 +8,9 @@ import { concepts, text, type ConceptId } from './content'
 import type { CourseGuidance } from './course-contract'
 import { Explain } from './Explain'
 import { GuidanceHighlight } from './GuidanceHighlight'
+import { LearningInspection } from './LearningInspection'
 import { focusGuidanceTarget } from './guidance-anchors'
-import { resolveGuidance } from './guidance'
-import { selectPrimaryGuidance } from './task-guidance'
+import { inspectionScope, resolveGuidance, resolvePeeringGuidance, selectPrimaryGuidance } from './task-guidance'
 import { sidebarLabels as labels } from './sidebar-content'
 import { learningLabels, practiceLabels } from './practice-content'
 import { practiceConflict, practiceReadFailure, practiceSaveFailure } from './practice-workspace'
@@ -18,7 +18,6 @@ import { practiceOwnershipFailure } from './practice-ownership'
 import { orderedTasks, taskCompleted } from './runner'
 import { requirementDescription, runnerLabels as runnerText } from './runner-content'
 import { TrackOverview } from './TrackOverview'
-import { editions } from './editions'
 import { prepareCourseScenario, scenarioTransitionConflict } from './course-transition'
 import { BeltProgressSummary } from './BeltProgressSummary'
 import { BeltAchievementDialog } from './BeltAchievementDialog'
@@ -79,8 +78,9 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
       if (target) focusedGuide.current = { request: guideRequest, target }
     }
   }, [anchorKey, guideRequest])
+  const inspectionBlocked = !!inspectionScope(check) && state.feedback === 'requirements'
   const showFeedback = !reviewing && state.feedback && (['passed', 'incorrect', 'unassessed', 'progress'].includes(state.feedback)
-    || workspace.topology !== initialTopology && ['requirements', 'peering'].includes(state.feedback))
+    || (workspace.topology !== initialTopology || inspectionBlocked) && ['requirements', 'peering'].includes(state.feedback))
   useEffect(() => {
     runner.setAutomatic(foreground && !reviewing && !state.awaitingNext && !running && !confirm && !replayConfirm && !optionsOpen)
     return () => runner.setAutomatic(false)
@@ -139,7 +139,7 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
   }, [foreground, done, reviewing, state.awaitingNext, inPractice, check.kind, task.id, lesson.taskOrder, bundle.course.preparation,
     session?.practice?.active, session?.practice?.courseId, bundle.course.id])
   const guideButton = (id: string, primary = false) => {
-    const guidance = bundle.guidance.find((item) => item.id === id)!
+    const guidance = resolvePeeringGuidance(workspace, bundle.guidance.find((item) => item.id === id)!)
     return <span className="learning-guide" key={id}
       onMouseEnter={() => setHelpId(id)} onMouseLeave={(event) => { if (!event.currentTarget.contains(document.activeElement)) setHelpId(undefined) }}>
       <button type="button" data-testid={`learning-guide-${id}`} aria-describedby={`${id}-help`}
@@ -159,6 +159,8 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
     </span>
   }
   return createPortal(<>
+    {foreground && inPractice && !reviewing && check.kind === 'configuration.inspected' && state.observation
+      && <LearningInspection observation={state.observation} prefixPresent={false} onObserve={(event) => runner.observe(event)} />}
     {!reviewing && state.awaitingNext && state.celebration?.belt && !state.celebration.beltDismissed
       && !bundle.course.belts.find((belt) => belt.id === state.celebration?.belt?.beltId)?.secondaryColor && <BeltAchievementDialog
       achievement={state.celebration.belt} onClose={() => runner.dismissBelt()} />}
@@ -166,7 +168,7 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
       if (event.key === 'Escape') { event.stopPropagation(); onPause() }
     }}>
       <header><h2 id="learning-title" tabIndex={-1}>{text(learningLabels.learn, language)}</h2><button type="button" onClick={onPause}>{text(labels.pause, language)}</button></header>
-      <p data-testid="learning-active-track"><strong>{text(bundle.course.title, language)}</strong> · {text(editions.find((entry) => entry.course.id === bundle.course.id)!.name, language)}</p>
+      <p data-testid="learning-active-track"><strong>{text(bundle.course.title, language)}</strong></p>
       <p data-testid="learning-completion-count">{instructions.filter(({ task }) => taskCompleted(bundle, state.completions, task)).length} / {instructions.length} {text(runnerText.completed, language)}</p>
       <BeltProgressSummary lessonId={lesson.id} />
       {state.replayLessonId && <p>{text(runnerText.replaying, language)}</p>}
@@ -182,6 +184,11 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
         {text(runnerText.scenarioProgress, language)}: {scenarioCompleted} / {lesson.tasks.length} {text(runnerText.completed, language)}
         {' · '}{text(runnerText.remaining, language)}: {lesson.tasks.length - scenarioCompleted}
       </p>
+      {task.orientation && !state.awaitingNext && !reviewing
+        && <section data-testid="learning-orientation" aria-labelledby="learning-orientation-title">
+          <h4 id="learning-orientation-title">{text(runnerText.orientation, language)}</h4>
+          <p>{text(task.orientation, language)}</p>
+        </section>}
       <section aria-labelledby="learning-task" data-testid="learning-task" data-task-id={task.id} aria-busy={state.running || running}>
         <h4 id="learning-task" tabIndex={-1} aria-live="polite">{text(task.title, language)}</h4>
         {(check.kind !== 'quiz.answered' || text(task.instruction, language) !== text(check.params.question, language))
@@ -234,7 +241,9 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
         {task.hints.reduceRight<ReactNode>((next, hint, index) =>
           <details data-testid={`learning-hint-${index + 1}`}><summary>{text(learningLabels.hint, language)} {index + 1}</summary><p>{text(hint, language)}</p>{next}</details>, null)}
         {showFeedback && <div role="status" data-testid="learning-feedback">
-          <p>{text(runnerText[state.feedback!], language)}</p>
+          {inspectionBlocked && <p>{text(runnerText.inspectionBlocked, language)}</p>}
+          <p>{text(state.feedback === 'requirements' && !state.unmet.length
+            ? runnerText.configuration : runnerText[state.feedback!], language)}</p>
           {state.explanation && state.feedback !== 'passed' && <p>{text(state.explanation, language)}</p>}
           {!!state.unmet.length && <details><summary>{text(runnerText.conditions, language)}</summary><ul>{state.unmet.map((id) => {
             const requirement = requirements.find((entry) => entry.id === id)
@@ -261,7 +270,7 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
         {task.guidanceIds.map((id) => id === primaryGuide?.id || !inPractice || reviewing || done || state.awaitingNext
           ? <p key={id}>{text(bundle.guidance.find((entry) => entry.id === id)!.instruction, language)}</p> : guideButton(id))}
       </details>}
-      <button type="button" onClick={() => session?.setLearningDetailsOpen?.(true)}>{language === 'ja' ? 'カリキュラムの版と学習データ' : 'Curriculum editions & learning data'}</button>
+      <button type="button" onClick={() => session?.setLearningDetailsOpen?.(true)}>{language === 'ja' ? '学習の進捗とデータ' : 'Learning progress & data'}</button>
       <TrackOverview />
       <div className="learning-actions">
         {cue && <button type="button" onClick={() => setCue(undefined)}>{text(labels.stop, language)}</button>}

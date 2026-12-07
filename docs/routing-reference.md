@@ -1,0 +1,103 @@
+# Current routing reference
+
+This is the current source-backed routing entry point, not an Azure protocol
+specification or a deployed-version guarantee. Start with the
+[bilingual worked examples](README.md#worked-experiments) or the
+[bundled web/offline guide](../public/docs/index.html#routing-reference).
+The [capability map](capability-documentation-map.md) separates UI, headless,
+capture and export support.
+
+## Choose the native provider
+
+| Document | Routing owner | Inspect |
+| --- | --- | --- |
+| Native v1 Virtual WAN | Hub, attachment and explicit hub route-table context | Hub BGP candidates, effective routes, Firewall onward routes and independent site/spoke paths |
+| Native v2 classic VNet | Original subnet, peering, gateway, Route Server and appliance | Subnet effective routes and suppression reasons, original gateway/ARS/NVA RIBs and both forwarding directions |
+| Native v2 mixed network | Original VNet resources plus explicit virtual hubs and WAN ownership | Both subnet and hub evidence, including the actual ER/VPN/connection-static boundary |
+
+A unified canvas does not convert providers. Saving or retaining a field does not
+implement its semantics. Discover the installed MCP shapes with
+`get_capabilities` and `get_schema`; do not infer v1 behavior from a v2 example.
+
+## Virtual WAN selection and forwarding
+
+For one **exact prefix**, the shared hub selector applies these filters only when
+the preferred subset exists:
+
+1. Hub static routes, then directly connected local spoke system routes.
+2. With a secure remote origin, exclude unsecured remote ExpressRoute alternatives.
+3. For `ASPath`, shortest received AS path, including modeled inter-hub prepends.
+4. Local attachments before remote-hub candidates.
+5. Compare ExpressRoute with S2S VPN: VPN wins for `VPN` preference or all-remote
+   survivors; otherwise ER wins. An integrated SD-WAN/NVA is not a VPN gateway.
+6. For non-`ASPath` preferences, higher ER attachment weight, then shortest AS path.
+7. Retain remaining equal-cost ties without predicting a traffic hash.
+
+Destination forwarding still uses **longest-prefix match**: a shorter AS path
+does not make a `/16` beat a matching `/24`. BGP candidates, effective forwarding
+routes and Firewall onward routes are distinct views. Routing intent changes
+forwarding waypoints; it does not prove a Firewall policy permits traffic.
+
+Check the source of the route, association, propagation labels and exact table
+before comparing preferences. [Custom table contexts](hub-route-table-contexts.md),
+[Firewall static routes](hub-firewall-static-routing.md) and
+[explicit WAN fabrics](azure-files.md#authoring-vwan-fabrics) have separate bounds.
+Neither peering nor shared group membership establishes arbitrary transit.
+
+Source and focused evidence:
+[`hub-route-selection.ts`](../src/hub-route-selection.ts),
+[`routing.ts`](../src/routing.ts),
+[`routing.test.ts`](../src/routing.test.ts),
+[`hub-routing.test.ts`](../src/hub-routing.test.ts).
+
+## Classic and mixed subnet forwarding
+
+Inspect the source subnet's destination lookup, not just a list of present
+routes. Longest-prefix match comes before equal-prefix source preference;
+ordinary equal-prefix UDRs take precedence over BGP/system routes. Private
+endpoint policy overrides are a separate rule, not a universal source ranking.
+Inactive and suppressed candidates explain why a route did not win.
+
+Follow the selected next hop through its own original subnet/router table.
+A correct spoke UDR cannot repair a missing appliance onward route or a missing
+GatewaySubnet return UDR. Peering access and forwarded-traffic controls can block
+forwarding while an effective route remains visible. Gateway transit requires
+compatible local/remote flags and original gateway ownership.
+
+Trace the return direction independently. Route-level `delivered` is a modeled
+routing outcome, not proof of NSG permission, NAT ownership, application service
+availability or a stateful response. Use packet/application checks only for
+their explicit supported declarations.
+
+See [UDR tables](udr-route-tables.md), [subnet peering](subnet-peering.md),
+[gateway coexistence](gateway-coexistence.md),
+[indirect Firewall spokes](indirect-spoke-firewall.md) and
+[ExpressRoute receiving controls](azure-files.md#expressroute-azure-origin-route-learning).
+Source and evidence:
+[`engine.ts`](../src/azure-net/engine.ts),
+[`engine.test.ts`](../src/azure-net/engine.test.ts),
+[`gallery-foundations.test.ts`](../src/gallery-foundations.test.ts),
+[`gallery-aznet-evidence.test.ts`](../src/gallery-aznet-evidence.test.ts).
+
+## Evidence and uncertainty
+
+Compare an owned source/destination pair, its exact winning route, original
+appliance IDs and both directions before and after **one** edit. Keep a nearby
+unaffected control. Restore the edit or use Undo before the next experiment.
+Missing, interrupted, unsupported and `not-assessed` evidence is not a pass,
+isolation proof or a clean diagnostic report.
+
+The simulator immediately reevaluates steady-state routes. It does not model
+elapsed Azure convergence or require live route bouncing. Full Hybrid
+shared-circuit AS-path calibration is a scoped hypothesis, not a claim about
+Azure's internal wire-path rewriting; see the preserved
+[November 24 calibration](../ROUTING-LOGIC.md).
+
+## Historical reviews
+
+[ROUTING-LOGIC.md](../ROUTING-LOGIC.md) preserves dated critiques, calibration
+notes and existing anchors. Its older unsupported-feature lists and defect
+findings describe their reviewed revisions, not today's feature inventory.
+The [2026-11-21 architecture review](software-architecture-analysis-2026-11-21.md)
+is likewise historical. Update this reference and the capability map for
+current behavior rather than rewriting those records.

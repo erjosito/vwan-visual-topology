@@ -16,12 +16,13 @@ import type { ConnectedGroupAction } from './connected-group-actions'
 import type { AzWanAction } from './wan-fabric'
 import { azDisplayResult, azRoutingInput } from './routing-input'
 import { canAcknowledgeWarning, orderWarningFindings, setWarningAcknowledgement } from '../warning-acknowledgements'
+import { findingSeverityDescriptions } from '../status-descriptions'
 import { measureAzWork, useMeasuredRender } from './performance'
 import { t, translate, useLanguage, documentTitles, localizeDiagnostic } from '../i18n'
 import { LearningTools } from '../learning/LearningTools'
 import { AZURE_NET_SAMPLE_OPTIONS, resolveSampleIdAlias } from '../sample-aliases'
 import type { SampleGalleryEntry } from '../sample-catalog'
-import { guidanceAnchor, resolveGuidance } from '../learning/guidance'
+import { guidanceAnchor } from '../learning/guidance'
 import type { SimulatorMode } from '../SimulatorModeSwitch'
 import { WorkspaceAccountStatus, WorkspaceMenu } from '../WorkspaceSession'
 import { SelectionEditActions, WorkspaceCommandBar } from '../WorkspaceCommandBar'
@@ -93,6 +94,9 @@ interface AzureNetAppProps {
 }
 
 const NetworkDetail = lazy(() => import('../NetworkDetail').then((module) => ({ default: module.NetworkDetail })))
+const PrivateDnsDialog = lazy(() => import('../PrivateDnsDialog'))
+const VwanRoutingMatrix = lazy(() => import('../VwanRoutingMatrix'))
+const PrivateEndpointDialog = lazy(() => import('../PrivateEndpointDialog'))
 const CanvasSelectionActions = lazy(() => import('../CanvasSelectionActions').then(module => ({ default: module.CanvasSelectionActions })))
 const AzurePanel = lazy(() => import('./AzurePanel').then((module) => ({ default: module.AzurePanel })))
 const Explain = lazy(() => import('../learning/Explain').then((module) => ({ default: module.Explain })))
@@ -177,6 +181,29 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
   const [detailOwner, setDetailOwner] = useWorkspaceEditorState<string>('aznet.detail')
   const [detailLoadBalancer, setDetailLoadBalancer] = useState<string>()
   const [snatHubId, setSnatHubId] = useState<string>()
+  const [dnsOpen, setDnsOpen] = useState(false)
+  const [routingMatrixWanId, setRoutingMatrixWanId] = useState<string>()
+  const [dnsReturnFocus, setDnsReturnFocus] = useState<Element | null>(null)
+  const [dnsInitialZone, setDnsInitialZone] = useState<string>()
+  const [dnsMode, setDnsMode] = useState<'configuration' | 'assessment'>('configuration')
+  const [privateEndpointRequest, setPrivateEndpointRequest] = useState<{
+    vnetId?: string; subnetId?: string; privateEndpointId?: string; returnFocus: Element | null
+  }>()
+  const openPrivateEndpoint = (vnetId?: string, subnetId?: string, privateEndpointId?: string) => {
+    const panel = document.activeElement?.closest('aside')
+    const returnFocus = panel ? document.querySelector(`button[aria-controls="${CSS.escape(panel.id)}"]`)
+      : document.activeElement?.closest('[role="menu"]') ? contextReturnFocus : document.activeElement
+    setToolsDismissRequest((request) => request + 1)
+    setPrivateEndpointRequest({ vnetId, subnetId, privateEndpointId, returnFocus })
+  }
+  const openDns = (zoneId?: string, mode: 'configuration' | 'assessment' = 'configuration') => {
+    const panel = document.activeElement?.closest('aside')
+    setDnsReturnFocus(panel ? document.querySelector(`button[aria-controls="${CSS.escape(panel.id)}"]`)
+      : document.activeElement?.closest('.presentation-group')?.querySelector('summary') ?? document.activeElement)
+    setDnsMode(mode)
+    setDnsInitialZone(zoneId)
+    setDnsOpen(true)
+  }
   const [detailReturnFocus, setDetailReturnFocus] = useState<Element | null>(null)
   const [contextReturnFocus, setContextReturnFocus] = useState<Element | null>(null)
   const openDetail = (id: string) => {
@@ -1191,12 +1218,6 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
       ]
     }
     return [
-      ...(['to', 'from'] as const).map((direction) => ({
-        label: `Show path ${direction}`,
-        disabled: anchors.length === 0,
-        children: anchors.length === 1 ? forAnchor(anchors[0], direction) :
-          anchors.map((anchor) => ({ label: anchor.label, children: forAnchor(anchor, direction) })),
-      })),
       {
         label: 'Open path explorer',
         selectionAction: 'trace',
@@ -1211,6 +1232,13 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
           setActiveTab('tracer')
         },
       },
+      ...(['to', 'from'] as const).map((direction) => ({
+        label: `Show path ${direction}`,
+        menuGroup: 'troubleshoot' as const,
+        disabled: anchors.length === 0,
+        children: anchors.length === 1 ? forAnchor(anchors[0], direction) :
+          anchors.map((anchor) => ({ label: anchor.label, children: forAnchor(anchor, direction) })),
+      })),
     ]
   }
 
@@ -1279,7 +1307,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
     }
     if (fabricContextKinds.includes(target.kind)) {
       return deferred?.fabricContextMenuSpec({
-        topology, wanScopes, setSelected, setActiveTab, addVwanHub, removeWan, openHubConnections,
+        topology, wanScopes, setSelected, setActiveTab, addVwanHub, removeWan, openHubConnections, openRoutingMatrix: setRoutingMatrixWanId,
         setCapabilitiesHubId, attachVnetToHub, setRouteMapInspection, setRouteMapSiteId,
         setRouteMapArsId, setRouteMapHubId, inspectRoutes, commitTopology, setErLocationModalState,
         deleteErLocationById, deleteSiteById, pathContextActions, endpointOptions,
@@ -1359,7 +1387,16 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
       return {
         title: `VNet · ${vnet.name} (${vnet.region})`,
         actions: [
-          { label: t('Open VNet detail'), previewPrimary: true, onSelect: () => openDetail(vnet.id) },
+          {
+            label: 'Configure VNet & Elements',
+            previewPrimary: true,
+            selectionAction: 'configure',
+            onSelect: () => {
+              setSelected({ kind: 'vnet', vnetId: vnet.id })
+              setActiveTab('editor')
+            },
+          },
+          { label: t('Open VNet detail'), menuGroup: 'inspect', previewPrimary: true, onSelect: () => openDetail(vnet.id) },
           { label: t('Clone VNet...'), previewPrimary: true, onSelect: () => setCloneVnetId(vnet.id) },
           { label: t('Connected group memberships'), previewPrimary: true,
             onSelect: () => { if (setSelected({ kind: 'vnet', vnetId: vnet.id })) setActiveTab('editor') } },
@@ -1372,7 +1409,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
             label: t('Connect to virtual hub'), previewPrimary: true, selectionAction: 'connect' as const, allowDisabledChildren: true,
             children: topology.vwanHubs.length ? topology.vwanHubs.map((hub) => ({
               label: hub.name,
-              onSelect: () => { attachVnetToHub(vnet.id, hub.id); openHubConnections(hub.id) },
+              onSelect: () => attachVnetToHub(vnet.id, hub.id),
             })) : [{ label: t('No virtual hubs. Add a virtual hub first.'), disabled: true }],
           }]),
           ...pathContextActions(endpointOptions.filter((e) => e.ref.kind === 'subnet' &&
@@ -1391,6 +1428,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
             ? [
                 {
                   label: 'Inspect Subnet',
+                  menuGroup: 'inspect' as const,
                   children: vnet.subnets.map((sub) => ({
                     label: `${sub.name} (${sub.prefix})`,
                     onSelect: () => {
@@ -1511,15 +1549,6 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
             })),
           },
           {
-            label: 'Configure VNet & Elements',
-            previewPrimary: true,
-            selectionAction: 'configure',
-            onSelect: () => {
-              setSelected({ kind: 'vnet', vnetId: vnet.id })
-              setActiveTab('editor')
-            },
-          },
-          {
             label: 'Delete VNet',
             danger: true,
             onSelect: () => deleteVnetById(vnet.id),
@@ -1538,7 +1567,15 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
       return {
         title: `Subnet · ${vnet.name} / ${subnet.name}`,
         actions: [
-          { label: t('Open VNet detail'), previewPrimary: true, onSelect: () => openDetail(vnet.id) },
+          {
+            label: 'Inspect Subnet Effective Routes',
+            previewPrimary: true,
+            selectionAction: 'inspect',
+            onSelect: () => {
+              inspectRoutes({ kind: 'subnet', vnetId: vnet.id, subnetId: subnet.id })
+            },
+          },
+          { label: t('Open VNet detail'), menuGroup: 'inspect', previewPrimary: true, onSelect: () => openDetail(vnet.id) },
           ...pathContextActions(endpointOptions.filter((e) => e.key === `subnet:${vnet.id}:${subnet.id}`)).map((action) => ({ ...action, previewPrimary: true })),
           {
             label: 'Configure Subnet (Name, Prefix, Route Table, PE Policies)...',
@@ -1547,14 +1584,6 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
             onSelect: () => {
               setSelected({ kind: 'subnet', vnetId: vnet.id, subnetId: subnet.id })
               setActiveTab('editor')
-            },
-          },
-          {
-            label: 'Inspect Subnet Effective Routes',
-            previewPrimary: true,
-            selectionAction: 'inspect',
-            onSelect: () => {
-              inspectRoutes({ kind: 'subnet', vnetId: vnet.id, subnetId: subnet.id })
             },
           },
           {
@@ -1661,13 +1690,14 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
       return {
         title: `Gateway · ${gw.name} (${gw.kind.toUpperCase()})`,
         actions: [
-          ...(workspaceSession?.presentationPreview ? [{ label: t('Open VNet detail'), onSelect: () => openDetail(vnet.id) }] : []),
           {
             label: t('Inspect Gateway BGP table'),
+            menuGroup: 'inspect',
             onSelect: () => {
               inspectRoutes({ kind: 'gateway', vnetId: vnet.id, gatewayId: gw.id })
             },
           },
+          ...(workspaceSession?.presentationPreview ? [{ label: t('Open VNet detail'), menuGroup: 'inspect' as const, onSelect: () => openDetail(vnet.id) }] : []),
           {
             label: 'Configure Gateway & Peerings',
             onSelect: () => {
@@ -1691,9 +1721,17 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
       return {
         title: `Azure Route Server · ${ars.name}`,
         actions: [
+          {
+            label: 'Configure Route Server',
+            onSelect: () => {
+              setSelected({ kind: 'route-server', vnetId: vnet.id, routeServerId: ars.id })
+              setActiveTab('editor')
+            },
+          },
           { label: 'Manage ARS Route Maps', onSelect: () => { setActiveTab(null); setRouteMapInspection(undefined); setRouteMapHubId(undefined); setRouteMapSiteId(undefined); setRouteMapArsId(ars.id) } },
           {
             label: t('Inspect Route Server BGP table (ASN 65515)'),
+            menuGroup: 'inspect',
             onSelect: () => {
               inspectRoutes({ kind: 'route-server', vnetId: vnet.id, routeServerId: ars.id })
             },
@@ -1727,13 +1765,6 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
             })),
           },
           {
-            label: 'Configure Route Server',
-            onSelect: () => {
-              setSelected({ kind: 'route-server', vnetId: vnet.id, routeServerId: ars.id })
-              setActiveTab('editor')
-            },
-          },
-          {
             label: 'Remove Azure Route Server',
             danger: true,
             onSelect: () => removeRouteServerFromVnet(vnet.id),
@@ -1749,8 +1780,16 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
       return {
         title: `Appliance · ${app.name} (${app.privateIp})`,
         actions: [
+          {
+            label: 'Configure Appliance',
+            onSelect: () => {
+              setSelected({ kind: 'appliance', vnetId: vnet.id, applianceId: app.id })
+              setActiveTab('editor')
+            },
+          },
           ...(app.kind === 'nva-vm' ? [{
             label: t('Inspect NVA Learned BGP Routes'),
+            menuGroup: 'inspect' as const,
             onSelect: () => {
               setToolsDismissRequest((request) => request + 1)
               setActiveTab(null)
@@ -1759,6 +1798,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
           }] : []),
           {
             label: 'Inspect Appliance Subnet Effective Routes',
+            menuGroup: 'inspect',
             onSelect: () => {
               inspectRoutes({ kind: 'appliance', vnetId: vnet.id, applianceId: app.id })
             },
@@ -1775,13 +1815,6 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
               })
             },
           }]),
-          {
-            label: 'Configure Appliance',
-            onSelect: () => {
-              setSelected({ kind: 'appliance', vnetId: vnet.id, applianceId: app.id })
-              setActiveTab('editor')
-            },
-          },
           {
             label: 'Remove Appliance',
             danger: true,
@@ -1910,19 +1943,23 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
     })) }
     const ordinary = getOrdinaryContextMenuSpec(target, deferred)
     let presented = ordinary ? [
-      ...(bgpResourceFor(target) ? [{ label: t('BGP neighbors'), onSelect: () => openBgpNeighbors(target) }] : []),
       ...ordinary.actions,
+      ...(bgpResourceFor(target) ? [{ label: t('BGP neighbors'), menuGroup: 'inspect' as const, onSelect: () => openBgpNeighbors(target) }] : []),
     ] : []
     if (ordinary && workspaceSession?.presentationPreview && !fullActions) {
       if (target.kind === 'vnet') presented = previewVnetActions(ordinary.actions, () => setToolsOpenRequest((request) => request + 1))
       if (target.kind === 'subnet') presented = previewSubnetActions(ordinary.actions)
     }
+    if (ordinary && target.kind === 'subnet') presented.push({
+      label: t('+ Private Endpoint'),
+      onSelect: () => openPrivateEndpoint(target.vnetId, target.subnetId),
+    })
     const domain = failureDomains.find((f) =>
       (f.kind === 'site' && target.kind === 'site' || f.kind === 'er-location' && target.kind === 'er-location') && f.id === id ||
       f.kind === 'region' && ['vnet', 'subnet', 'gateway', 'route-server', 'appliance', 'vwan-hub'].includes(target.kind) &&
         f.id === regionKey([...topology.vnets, ...topology.vwanHubs].find((n) => n.id === id)?.region))
-    return ordinary && { ...ordinary, actions: [...(domain ? [{ label: `Simulate failure of ${failureLabel(domain)}`, onSelect: () => addFault(domain) }]
-      : ['vnet', 'subnet', 'gateway', 'route-server', 'appliance', 'vwan-hub'].includes(target.kind) ? [{ label: 'Azure region failure unassessed — set an explicit recognized region', disabled: true }] : []), ...presented] }
+    return ordinary && { ...ordinary, actions: [...presented, ...(domain ? [{ label: `Simulate failure of ${failureLabel(domain)}`, menuGroup: 'troubleshoot' as const, onSelect: () => addFault(domain) }]
+      : ['vnet', 'subnet', 'gateway', 'route-server', 'appliance', 'vwan-hub'].includes(target.kind) ? [{ label: 'Azure region failure unassessed — set an explicit recognized region', menuGroup: 'troubleshoot' as const, disabled: true }] : [])] }
   }
   const openRouteMapRules = (selection: AzRouteMapSelection) => {
     setActiveTab(null)
@@ -1938,7 +1975,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
   const policyContext = contextMenu?.kind === 'entity' ? contextMenu.routeMap : undefined
   const contextMenuSpec = ordinaryContextMenuSpec && policyContext ? {
     ...ordinaryContextMenuSpec,
-    actions: [{ label: 'Show route map rules', onSelect: () => openRouteMapRules(policyContext) }, ...ordinaryContextMenuSpec.actions],
+    actions: [{ label: 'Show route map rules', menuGroup: 'inspect' as const, onSelect: () => openRouteMapRules(policyContext) }, ...ordinaryContextMenuSpec.actions],
   } : ordinaryContextMenuSpec
   const deletionSpec = deleteTarget && getContextMenuSpec(deleteTarget)
   const deletionAction = deletionSpec?.actions.find((action) => action.danger && !action.disabled && action.onSelect)
@@ -1971,9 +2008,19 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
   })
   return (
     <div ref={guidanceRoot} className="aznet-app" data-testid="aznet-app" data-learning-scope="azure-net" data-inventory-selection={inventorySelection}>
+      {routingMatrixWanId && <Suspense fallback={null}><VwanRoutingMatrix topology={topology} wanId={routingMatrixWanId} onClose={() => setRoutingMatrixWanId(undefined)} /></Suspense>}
       {pendingWanHub && <Suspense fallback={null}><WanFabricEditor topology={topology}
         onChoose={(wanId) => { addVwanHub(pendingWanHub.x, pendingWanHub.y, wanId); setPendingWanHub(null) }}
         onClose={() => setPendingWanHub(null)} /></Suspense>}
+      {dnsOpen && <Suspense fallback={null}><PrivateDnsDialog topology={topology} mode={dnsMode} onConfigure={() => setDnsMode('configuration')}
+        initialZoneId={dnsInitialZone} returnFocus={dnsReturnFocus} commit={(mutate) => commitTopology((next) => mutate(next))} onClose={() => setDnsOpen(false)} /></Suspense>}
+      {privateEndpointRequest && <Suspense fallback={null}><PrivateEndpointDialog topology={topology}
+        initialTarget={privateEndpointRequest.vnetId ? {
+          vnetId: privateEndpointRequest.vnetId, subnetId: privateEndpointRequest.subnetId,
+          privateEndpointId: privateEndpointRequest.privateEndpointId,
+        } : undefined}
+        returnFocus={privateEndpointRequest.returnFocus} commit={commitTopology}
+        onClose={() => setPrivateEndpointRequest(undefined)} /></Suspense>}
       {snatHubId && <Suspense fallback={null}><RouterSnatDialog topology={topology} owner={{ kind: 'hub', id: snatHubId }}
         name={topology.vwanHubs.find((hub) => hub.id === snatHubId)?.name ?? snatHubId}
         commit={(mutate) => commitTopology((next) => mutate(next))} onClose={() => setSnatHubId(undefined)} /></Suspense>}
@@ -2047,6 +2094,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
         <div className="aznet-topbar-controls">
           <WorkspaceCommandBar tools={<WorkspaceTools openRequest={toolsOpenRequest} dismissRequest={guidanceRevision + toolsDismissRequest}
             resourceActions={[
+            { label: t('DNS configuration'), testId: 'private-dns-open', run: openDns },
             ...(workspaceSession?.presentationPreview ? [{ label: t('ER Locations'), testId: 'aznet-open-er-locations-btn', run: openErLocations }] : []),
             ...(workspaceSession?.presentationPreview && canvasSelection && 'vnetId' in canvasSelection ? [{ label: t('VNet detail'), run: () => {
               if (canvasSelection && 'vnetId' in canvasSelection) openDetail(canvasSelection.vnetId)
@@ -2055,6 +2103,10 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
               setToolsDismissRequest((request) => request + 1); setUdrManager({})
             } }]} creationActions={[
             { label: t('+ VNet'), testId: 'aznet-add-vnet-btn', run: addDefaultVnet },
+            { label: t('+ Private Endpoint'), testId: 'aznet-add-private-endpoint-btn', run: () => openPrivateEndpoint(
+              canvasSelection && 'vnetId' in canvasSelection ? canvasSelection.vnetId : undefined,
+              canvasSelection?.kind === 'subnet' ? canvasSelection.subnetId : undefined,
+            ) },
             { label: t('+ Connected group'), testId: 'aznet-add-connected-group-btn',
               disabled: (topology.connectedGroups?.length ?? 0) >= MAX_CONNECTED_GROUPS, run: () => addConnectedGroup() },
             { label: t('+ Site'), testId: 'aznet-add-site-btn', run: () => addSiteNode() },
@@ -2084,7 +2136,8 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
               onClick={openErLocations}>🌍 ER Locations</button>
           </>}
           <LearningTools key={simulatorMode} document={{ mode: simulatorMode === 'hub-spoke' ? 'hub-spoke' : 'full', topology }}
-            onGuide={(cue) => {
+            onGuide={async (cue) => {
+              const { resolveGuidance } = await import('../learning/task-guidance')
               if (resolveGuidance({ mode: 'full', topology }, cue).reason) return
               setRouteTableConfiguration(false)
               setContextMenu(null)
@@ -2103,8 +2156,13 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
               } else if (cue.action === 'load-balancer.configure') {
                 openDetail(cue.params.vnetId)
                 setDetailLoadBalancer(cue.params.loadBalancerId)
-              } else if (cue.action === 'hub.configure') {
-                if (!setSelected({ kind: 'vwan-hub', hubId: cue.params.hubId })) return
+              } else if (cue.action === 'hub.configure' || cue.action === 'connection-routing.open') {
+                const params = cue.params
+                const hub = topology.vwanHubs.find((hub) => 'hubId' in params ? hub.id === params.hubId : hub.name === params.hubName)
+                if (!hub || !setSelected({ kind: 'vwan-hub', hubId: hub.id })) return
+                setActiveTab('editor')
+              } else if (cue.action === 'wan.configure') {
+                if (!setSelected({ kind: 'wan', wanId: cue.params.wanId })) return
                 setActiveTab('editor')
               } else if (cue.action === 'hub-routes.open') {
                 if (!inspectRoutes({ kind: 'vwan-hub', hubId: cue.params.hubId })) return
@@ -2211,6 +2269,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
           >
             {t('Advanced checks')} ({actionableCount})
           </button>
+          <button type="button" data-testid="private-dns-assessment-open" onClick={() => openDns(undefined, 'assessment')}>{t('DNS assessment')}</button>
           </PresentationGroup>}
           file={<>
           <DocumentActions />
@@ -2382,6 +2441,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
 
           <WorkspaceCanvasTabs />
           <AzureNetDiagram
+            onOpenDns={openDns}
             selectionActions={selectionActionsVisible && canvasSelection && (() => {
               const spec = getContextMenuSpec(canvasSelection, true)
               return spec && <Suspense fallback={null}><CanvasSelectionActions key={JSON.stringify(canvasSelection)} title={spec.title} actions={spec.actions}
@@ -2668,7 +2728,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                         </div>
                       </div>
 
-                      <div className="table-scroll"><table className="aznet-route-table" data-testid="aznet-effective-route-table"
+                      <div className="table-scroll" role="region" aria-label={t('Effective routes')} tabIndex={0}><table className="aznet-route-table" data-testid="aznet-effective-route-table"
                         data-learning-anchor={routeSelection.kind === 'subnet' ? guidanceAnchor('effective-table', routeSelection.vnetId, routeSelection.subnetId) : undefined}>
                         <thead>
                           <tr>
@@ -3224,7 +3284,9 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                             gap: 8,
                           }}
                         >
-                          <span className={`aznet-badge ${finding.severity}`}>
+                          <span className={`aznet-badge ${finding.severity}`} tabIndex={0}
+                            title={t(findingSeverityDescriptions[finding.severity])}
+                            aria-description={t(findingSeverityDescriptions[finding.severity])}>
                             {finding.severity.toUpperCase()} · {finding.category}
                           </span>
                           <div style={{ display: 'flex', gap: 6 }}>
@@ -3265,10 +3327,10 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                             return `1 root-cause issue; ${impact.pairs} affected flow pairs, ${impact.workloads} workload subnets, ${impact.sites} sites, ${impact.prefixes} prefixes.`
                           })()}
                         </p>
-                        <p style={{ margin: '0 0 6px 0', fontSize: 11.5, color: 'var(--text)' }}>
+                        {finding.summary !== finding.title && <p style={{ margin: '0 0 6px 0', fontSize: 11.5, color: 'var(--text)' }}>
                           {finding.summary}
-                        </p>
-                        <Suspense fallback={null}><Explain concept="coverage" evidence={[finding.summary]} /></Suspense>
+                        </p>}
+                        <Suspense fallback={null}><Explain diagnostic concept="coverage" evidence={[finding.summary]} /></Suspense>
                         <Suspense fallback={<p role="status">{t('Loading...')}</p>}>
                           <FindingEvidence finding={finding} onTrace={traceFinding} onConfigure={(vnetId, subnetId) => {
                             if (!setSelected({ kind: 'subnet', vnetId, subnetId })) return
@@ -3910,25 +3972,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                                 className="aznet-btn"
                                 data-testid={`aznet-subnet-add-pe-${subnet.id}`}
                                 style={{ fontSize: 11, padding: '2px 7px' }}
-                                onClick={() => {
-                                  commitTopology((draft) => {
-                                    const targetV = draft.vnets.find((v) => v.id === vnet.id)
-                                    const targetS = targetV?.subnets.find(
-                                      (s) => s.id === subnet.id,
-                                    )
-                                    if (!targetS) return
-                                    targetS.privateEndpoints = targetS.privateEndpoints ?? []
-                                    const peIdx = targetS.privateEndpoints.length + 1
-                                    const baseIp = targetS.prefix.split('/')[0].split('.')
-                                    const peIp = `${baseIp[0] ?? '10'}.${baseIp[1] ?? '0'}.${baseIp[2] ?? '1'}.${50 + peIdx}`
-                                    targetS.privateEndpoints.push({
-                                      id: `${targetS.id}-pe-${peIdx}-${Date.now().toString(36).slice(-3)}`,
-                                      name: `pe-service-${peIdx}`,
-                                      ipAddress: peIp,
-                                      serviceName: `paas-${peIdx}.privatelink.azure.net`,
-                                    })
-                                  })
-                                }}
+                                onClick={() => openPrivateEndpoint(vnet.id, subnet.id)}
                               >
                                 {t('+ Private Endpoint')}
                               </button>
@@ -3949,6 +3993,11 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                                   }}
                                 >
                                   <span>🔒 PE:</span>
+                                  <button type="button" className="aznet-btn"
+                                    aria-label={t('Edit private endpoint {0}', pe.name)}
+                                    onClick={() => openPrivateEndpoint(vnet.id, subnet.id, pe.id)}>
+                                    {t('Edit private endpoint')}
+                                  </button>
                                   <input
                                     type="text"
                                     className="aznet-input"

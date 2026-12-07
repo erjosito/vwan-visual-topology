@@ -338,6 +338,24 @@ test('Full Hybrid owns hubs through editable WAN fabrics without putting members
   }, topology)
   await page.goto('/?mode=full')
   await expect(page.getByTestId('aznet-wan-wan-a')).toBeVisible()
+  const fabric = page.getByTestId('aznet-wan-wan-a')
+  await expect(fabric.locator(':scope > rect')).toHaveAttribute('width', '180')
+  await expect(fabric.locator(':scope > rect')).toHaveAttribute('height', '52')
+  const icon = fabric.locator('.node-icon.wan image')
+  await expect(icon).toHaveAttribute('preserveAspectRatio', 'xMidYMid meet')
+  expect(await icon.evaluate(async element => {
+    const image = new Image()
+    image.src = element.getAttribute('href')!
+    await image.decode()
+    return [image.naturalWidth, image.naturalHeight]
+  })).toEqual([18, 18])
+  const size = await icon.evaluate(element => {
+    const box = element.getBoundingClientRect()
+    const scale = (element.closest('svg') as SVGSVGElement).getScreenCTM()!.a
+    return [box.width / scale, box.height / scale]
+  })
+  expect(size[0]).toBeCloseTo(24)
+  expect(size[1]).toBeCloseTo(24)
   expect((await new AxeBuilder({ page }).include('[data-testid="aznet-wan-wan-a"]')
     .withRules(['label-content-name-mismatch']).analyze()).violations).toEqual([])
   await expect(page.getByTestId('aznet-wan-membership')).toHaveCount(2)
@@ -496,7 +514,7 @@ for (const key of ['Delete', 'Shift+F10']) test(`Full Hybrid keeps the first ${k
     await expect(page.getByRole('menu')).toHaveCount(0)
     release()
     if (key === 'Shift+F10') {
-      await expect(page.getByRole('menuitem', { name: 'Configure Virtual WAN', exact: true })).toBeFocused()
+      await expect(page.getByRole('menuitem', { name: 'Association and propagation', exact: true })).toBeFocused()
       await page.keyboard.press('Escape')
       await expect(wan).toBeFocused()
       return

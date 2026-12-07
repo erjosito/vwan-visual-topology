@@ -5,7 +5,8 @@ import type { Localized } from './content'
 import type { PracticeWorkspace } from './practice-workspace'
 import { createPlatformRequest } from '../platform/request'
 import { newBeltAchievement, type BeltAchievement } from './belt-achievement'
-import { matchesConfiguration } from './configuration-check'
+import { configurationMismatch } from './configuration-check'
+import { unexpectedUdrTables } from './runner-content'
 import { lookupSubnetEffectiveRoute } from '../azure-net/engine'
 
 export type LearningWorkspace = { practice: PracticeWorkspace; revision: number; scope: number }
@@ -168,7 +169,22 @@ export function createCourseRunner(bundle: CourseBundle, options: RunnerOptions)
       else {
         const document = structuredClone(live.practice.document)
         let configured = true
-        if (check.kind === 'topology.configured') configured = matchesConfiguration(document.topology, check.params.expected)
+        let missingPeering = false
+        if ('expected' in check.params && check.params.expected) {
+          const mismatch = configurationMismatch(document.topology, check.params.expected)
+          configured = !mismatch
+          if (mismatch?.reason === 'expected-empty' && mismatch.path.length === 1 && mismatch.path[0] === 'udrTables'
+            && document.mode !== 'vwan') detail = unexpectedUdrTables(document.topology.udrTables)
+        }
+        if ('hubConnections' in check.params && check.params.hubConnections) {
+          configured &&= document.mode !== 'vwan' && check.params.hubConnections.every((scope) => {
+            const hubs = document.topology.vwanHubs.filter((hub) => hub.name === scope.hubName && hub.wanId === scope.wanId)
+            return hubs.length === 1 && scope.vnetIds.every((id) => {
+              const attachment = document.topology.vnets.find((vnet) => vnet.id === id)?.vwanHubAttachment
+              return attachment?.enabled && attachment.hubId === hubs[0].id
+            })
+          })
+        }
         if (check.kind === 'udrs.configured') {
           configured = document.mode !== 'vwan' && check.params.routes.every((scope) => {
             const subnet = document.topology.vnets.find((vnet) => vnet.id === scope.vnetId)?.subnets.find((entry) => entry.id === scope.subnetId)
@@ -176,12 +192,14 @@ export function createCourseRunner(bundle: CourseBundle, options: RunnerOptions)
               route.enabled && route.prefix === scope.prefix && route.nextHopType === 'VirtualAppliance' && route.nextHopIp === scope.nextHopIp)
           })
         }
-        if (check.kind === 'vnet.peered' || check.kind === 'peerings.configured') {
+        if (check.kind === 'vnet.peered' || check.kind === 'peerings.configured'
+          || check.kind === 'topology.configured' && check.params.peerings) {
           const pairs = check.kind === 'vnet.peered' ? [check.params] : check.params.peerings
-          configured = document.mode !== 'vwan' && pairs.every((pair) => document.topology.vnetPeerings.some((peering) =>
+          missingPeering = document.mode === 'vwan' || !pairs!.every((pair) => document.topology.vnetPeerings.some((peering) =>
             peering.enabled && peering.aToB.allowVirtualNetworkAccess && peering.bToA.allowVirtualNetworkAccess
             && ((peering.vnetAId === pair.vnetAId && peering.vnetBId === pair.vnetBId)
               || (peering.vnetBId === pair.vnetAId && peering.vnetAId === pair.vnetBId))))
+          configured &&= !missingPeering
         }
         if (check.kind === 'hub-associations.configured') {
           configured = document.mode !== 'vwan' && check.params.associations.every((scope) => {
@@ -204,7 +222,7 @@ export function createCourseRunner(bundle: CourseBundle, options: RunnerOptions)
               && (state.kind !== 'vpn-connection' || 'bgpEnabled' in actual && actual.bgpEnabled === state.bgpEnabled)
           })
         }
-        if (!configured) result = check.kind === 'vnet.peered' ? 'peering' : 'requirements'
+        if (!configured) result = check.kind === 'vnet.peered' || check.kind === 'topology.configured' && missingPeering ? 'peering' : 'requirements'
         else {
           const requirements = 'requirements' in check.params ? check.params.requirements : undefined
           const evaluated = await options.evaluate(createPlatformRequest({ contractVersion, engineVersion, document,
@@ -220,8 +238,7 @@ export function createCourseRunner(bundle: CourseBundle, options: RunnerOptions)
                 failures = evaluated.assessments.filter((entry) => entry.outcome !== 'satisfied').map((entry) => entry.id)
                 result = failures.length ? 'requirements' : 'passed'
               }
-              if (result === 'passed' && (check.kind === 'connections.configured'
-                || check.kind === 'topology.configured' && check.params.selectedRoutes)) {
+              if (result === 'passed' && 'selectedRoutes' in check.params && check.params.selectedRoutes) {
                 const simulation = evaluated.document.mode !== 'vwan' && evaluated.simulation
                   && 'subnetTables' in evaluated.simulation ? evaluated.simulation : undefined
                 const selected = check.params.selectedRoutes!.every((scope) => {

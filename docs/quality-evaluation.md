@@ -72,7 +72,7 @@ runner, protected-practice ownership and anonymous local progress-ledger contrac
 practice isolation/status workflows and SVG accessibility regressions. Version 6
 registers the routing missions; version 7 includes the completed WAN curriculum
 contracts and updated guided workflows from #202 and #208. Subsequent expansions
-include HA-ports contracts/workflows, learning editions and the revised curriculum.
+include HA-ports contracts/workflows, retired-learning-history handling and the current curriculum.
 A tracked-file inventory guard fails closed if new
 learning contracts or critical learning/accessibility workflows are unregistered.
 The combined plan hash includes all manifests; the expanded corpus is not
@@ -86,7 +86,7 @@ numerically comparable to version 4:
 | Persistence/local-boundary regressions | Workspace originals/recovery, inventory, platform service and MCP tests |
 | Localization-contract regressions | Message/localization contract tests |
 | Scripted UI workflows | Canvas presentation, accessibility labels, original VNet detail, single-workspace, VPN NAT and HA-ports tests |
-| Scripted training workflows | Learning/practice browser tests, including protected-practice isolation, editions and revised curriculum |
+| Scripted training workflows | Learning/practice browser tests, including protected-practice isolation, retired history and the current curriculum |
 | Scripted localization workflows | Localization browser tests |
 | Static Firewall model contracts | Hand-authored published/candidate matrices and conservative negatives in both native providers; synthetic, not live-Azure-qualified |
 | Static Firewall native workflows | Original IDs/static authoring, ingress/onward tables, per-leg worker parity, path evidence and EN/JA persistence |
@@ -132,7 +132,7 @@ is evidence, not necessarily a passing accessibility gate.
 
 The pinned development dependency is `@axe-core/playwright` **4.14.0**, with
 lockfile-resolved `axe-core` **4.14.0**. It is not shipped in the application.
-Accessibility evidence version **2** registers the Cartesian product:
+Accessibility evidence version **3** registers the Cartesian product:
 
 - EN and JA, verified through the application's language selector and HTML lang;
 - desktop **1440 x 1000/light** and narrow **390 x 844/dark**;
@@ -140,10 +140,12 @@ Accessibility evidence version **2** registers the Cartesian product:
   one locally created VNet; opened **Workspace controls** searchable command
   palette (unfiltered, not a fictional separate command dialog); and the
   dedicated VWAN `hub-routing-preferences` sample; guided-learning sidebar;
-  protected-practice confirmation; and loaded two-VNet prediction task.
+  protected-practice confirmation; and the loaded current-curriculum route-scope
+  question after a real effective-route inspection.
 
 The last three states add twelve samples beyond the historical evidence-v1
-corpus. The loaded task retains the real original VNet/subnet controls and the
+corpus. Version 3 replaces retired-edition setup with the single current curriculum,
+without seeding completion history. The loaded task retains the real original VNet/subnet controls and the
 learning sidebar. Their whole-document audits must not be replaced with empty
 initial-state checks. Focused clipped-hub and loaded-practice regressions also
 run against the exact built production artifact in `test:production`.

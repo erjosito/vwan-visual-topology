@@ -60,6 +60,7 @@ export function generateAzNetBicep(
   const includeRouteServers = options.includeRouteServers ?? true
 
   const warnings: string[] = []
+  if (topology.application?.privateDns) warnings.push('DNS zones, records, resource identities, autoregistration and client DNS settings are not deployed by this Bicep starter. Preserve native JSON; this is not an equivalent DNS deployment.')
   if (topology.vpnConnections.some((connection) => connection.tunnels !== undefined || connection.bgpPeer || connection.gatewayCustomBgpIpAddresses)
     || topology.sites.some((site) => site.vpnRouting !== undefined)
     || topology.vnets.some((vnet) => vnet.gateways.some((gateway) => gateway.vpnInstances !== undefined))) {

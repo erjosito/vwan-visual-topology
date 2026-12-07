@@ -1,6 +1,6 @@
 import { t, useLanguage } from './i18n'
 import { inventoryCounts } from './inventory'
-import { Fragment, useEffect, useId, useRef, useState } from 'react'
+import { Fragment, lazy, Suspense, useEffect, useId, useRef, useState } from 'react'
 import { useWorkspaceEditorState } from './workspace-context'
 import type { KeyboardEvent, MouseEvent, PointerEvent, ReactNode } from 'react'
 import { CanvasBackground, CanvasControls, CanvasEdgeSelection } from './CanvasPresentation'
@@ -23,6 +23,9 @@ import { DiagramButton } from './DiagramButton'
 import { RouteMapPreview } from './RouteMapPreview'
 import { PathMotion } from './PathMotion'
 import type { MotionFlow, MotionSegment } from './PathMotion'
+import { privateDnsZoneBoxes } from './private-dns-layout'
+
+const PrivateDnsScene = lazy(() => import('./PrivateDnsScene'))
 
 const destinationPalette = [
   'var(--path-1)', 'var(--path-2)', 'var(--path-3)', 'var(--path-4)', 'var(--path-5)',
@@ -46,6 +49,7 @@ interface Props {
   paths: (NodePath | GroupPath)[]; tracing: boolean; sourceSpokeIds?: string[]; selection?: ObjectSelection
   onObjectClick: (selection: ObjectSelection) => void; onObjectContextMenu: (menu: DiagramContextMenu) => void
   onVnetConnectionClick?: (spokeId: string) => void
+  onOpenDns?: (zoneId: string) => void
   onNodeMove: (id: string, position: NodePosition) => void
   onShowRouteMapRules: (router: RouterSelection, direction: RouteMapDirection, connectionId: string) => void
   onZoom: (zoom: number) => void
@@ -63,7 +67,7 @@ function SpokeNvaIcon({ spokeId }: { spokeId: string }) {
   </g>
 }
 
-export function TopologyDiagram({ readOnly = false, topology, faults = {}, risks = {}, onRisk, issues = [], onShowIssues, hubId, erLocationId, selected, selectedSiteRoutes, sourceSiteLinkIds = [], sourceConnectionIds = [], sourceErLinkIds = [], layout = 'layered', zoom = 1, paths, sourceSpokeIds = [], tracing, selection, onObjectClick, onVnetConnectionClick, onObjectContextMenu, onNodeMove, onShowRouteMapRules, onZoom, onClearSelection, layoutControls, canvasStatus, emptyActions, selectionActions }: Props) {
+export function TopologyDiagram({ readOnly = false, topology, faults = {}, risks = {}, onRisk, issues = [], onShowIssues, hubId, erLocationId, selected, selectedSiteRoutes, sourceSiteLinkIds = [], sourceConnectionIds = [], sourceErLinkIds = [], layout = 'layered', zoom = 1, paths, sourceSpokeIds = [], tracing, selection, onObjectClick, onVnetConnectionClick, onOpenDns, onObjectContextMenu, onNodeMove, onShowRouteMapRules, onZoom, onClearSelection, layoutControls, canvasStatus, emptyActions, selectionActions }: Props) {
   const language = useLanguage()
   const { connectionStyle } = useCanvasPresentation()
   const diagramCurve = (a: NodePosition, b: NodePosition, aSize: NodePosition, bSize: NodePosition, bend = 0, index = 0, count = 1, reversed = false) =>
@@ -99,25 +103,33 @@ export function TopologyDiagram({ readOnly = false, topology, faults = {}, risks
     onPan: (delta) => setPan((value) => ({ x: value.x + delta.x, y: value.y + delta.y })),
     isDragging: () => !!drag.current || !!panDrag.current,
   })
-  const { positions, width: layoutWidth, height: layoutHeight } = diagramLayout(topology, layout)
+  const { positions, width: networkWidth, height: networkHeight } = diagramLayout(topology, layout)
   const nvaSiteMap = new Map(topology.connections.filter((c) => c.transport === 'SpokeNVA' && c.spokeId).map((c) => [c.siteId, c.spokeId!]))
   const visualId = (id: string) => nvaSiteMap.get(id) ?? id
-  const pixelWidth = Math.max(viewport.width, Math.min(layoutWidth, 1200))
-  const pixelHeight = Math.max(viewport.height, 560)
-  const scale = Math.min(pixelWidth / layoutWidth, pixelHeight / layoutHeight)
   if (moving) {
     positions.set(moving.id, moving.position)
     for (const [siteId, spokeId] of nvaSiteMap) {
       if (spokeId === moving.id) positions.set(siteId, moving.position)
     }
   }
+  const networkBoxes = [...positions.values()].map(({ x, y }) => ({ x: x - 112, y: y - 70, width: 224, height: 140 }))
+  const privateDns = topology.application?.privateDns
+  const dnsBoxes = privateDnsZoneBoxes(privateDns?.configuration.zones ?? [], networkBoxes)
+  const dnsOwners = Object.fromEntries(topology.spokes.flatMap((spoke) => {
+    const point = positions.get(spoke.id)
+    return point ? [[spoke.id, { x: point.x - 94, y: point.y - 44, width: 188, height: 88, name: spoke.name }]] : []
+  }))
+  const layoutWidth = Math.max(networkWidth, ...Object.values(dnsBoxes).map((box) => box.x + box.width + 40))
+  const layoutHeight = Math.max(networkHeight, ...Object.values(dnsBoxes).map((box) => box.y + box.height + 40))
+  const pixelWidth = Math.max(viewport.width, Math.min(layoutWidth, 1200))
+  const pixelHeight = Math.max(viewport.height, 560)
+  const scale = Math.min(pixelWidth / layoutWidth, pixelHeight / layoutHeight)
   const point = (id: string) => positions.get(id)!
-  const hubSize = { x: 112, y: 48 }, nodeSize = { x: 94, y: 44 }
+  const hubSize = { x: 112, y: 48 }, nodeSize = { x: 94, y: 44 }, wanSize = { x: 90, y: 26 }
   const wans = nativeWans(topology)
   const hubWanId = (hub: { wanId?: string }) => nativeWanId(topology, hub)
-  const fitted = fitting ? fitDiagram([...positions.values()].map(({ x, y }) => ({
-    x: x - 112, y: y - 70, width: 224, height: 140,
-  })), (viewport.width || pixelWidth) / (viewport.height || pixelHeight)) : undefined
+  const fitted = fitting ? fitDiagram([...networkBoxes, ...Object.values(dnsBoxes)],
+    (viewport.width || pixelWidth) / (viewport.height || pixelHeight)) : undefined
   const width = fitted?.width ?? pixelWidth / scale, height = fitted?.height ?? pixelHeight / scale
   const exitsHub = (path: NodePath) => path.termination !== 'summary-hole'
   const activeConnections = new Set(tracing ? [...paths.filter(exitsHub).map((p) => p.connectionId).filter(Boolean), ...sourceConnectionIds] : selected.map((r) => r.connectionId))
@@ -379,7 +391,7 @@ export function TopologyDiagram({ readOnly = false, topology, faults = {}, risks
   }
   return <>
     {!readOnly && selectionActions}
-    {!readOnly && !wans.length && !topology.hubs.length && !topology.spokes.length && !topology.sites.length && !topology.erLocations?.length && emptyActions}
+    {!readOnly && !wans.length && !topology.hubs.length && !topology.spokes.length && !topology.sites.length && !topology.erLocations?.length && !privateDns?.configuration.zones.length && emptyActions}
     <div ref={scroll} className={`diagram-scroll ${moving ? 'is-repositioning' : ''} ${panning ? 'is-panning' : ''}`} onScroll={closePreview}><svg ref={svg} className={`diagram layout-${layout}`} viewBox={`${pan.x + (fitted?.x ?? 0)} ${pan.y + (fitted?.y ?? 0)} ${width} ${height}`} style={{ width: (fitted ? viewport.width : pixelWidth) * zoom, height: (fitted ? viewport.height : pixelHeight) * zoom }} role="group" tabIndex={0} aria-label={readOnly ? language === 'ja' ? '読み取り専用の Virtual WAN トポロジ' : 'Read-only Virtual WAN topology' : t("Interactive Virtual WAN topology. Drag blank canvas to pan; drag nodes to arrange; right-click for actions. Home resets the view. Alt+Arrow keys move a focused node.")} aria-description={t('Canvas zoom shortcuts: Ctrl+plus/minus or mouse wheel. Gestures apply only inside the canvas.')} onPointerDownCapture={closePreview}
     onPointerDown={(event) => {
       if (event.pointerType !== 'mouse' || event.button !== 0 || !event.isPrimary
@@ -426,10 +438,12 @@ export function TopologyDiagram({ readOnly = false, topology, faults = {}, risks
       <linearGradient id="hub-card" x2="0" y2="1"><stop stopColor="var(--surface)" /><stop offset="1" stopColor="var(--surface-muted)" /></linearGradient>
     </defs>
     <CanvasBackground x={pan.x + (fitted?.x ?? 0)} y={pan.y + (fitted?.y ?? 0)} width={width} height={height} />
+    {!!privateDns?.configuration.zones.length && <Suspense fallback={null}><PrivateDnsScene layer="edges"
+      workspace={privateDns} boxes={dnsBoxes} owners={dnsOwners} /></Suspense>}
     {layout === 'layered' ? <g className="diagram-captions"><text x="24" y="28" className="diagram-caption">{t("AZURE SPOKE NETWORKS")}</text><text x="24" y="225" className="diagram-caption">{t("MICROSOFT GLOBAL BACKBONE")}</text><text x="24" y="465" className="diagram-caption">{topology.erLocations?.length ? t("EXPRESSROUTE LOCATIONS") : t("ON-PREMISES SITES")}</text>{!!topology.erLocations?.length && <text x="24" y="700" className="diagram-caption">{t("ON-PREMISES SITES")}</text>}</g>
       : <g className="constellation-orbits" aria-hidden="true"><ellipse cx={width / 2} cy={height / 2} rx={width / 2 - 130} ry={height / 2 - 80} /><ellipse cx={width / 2} cy={height / 2} rx={Math.max(180, topology.hubs.length * 130)} ry="145" /><text x="24" y="30" className="diagram-caption">{t("VIRTUAL WAN · NETWORK CONSTELLATION")}</text></g>}
     {wans.flatMap(wan => topology.hubs.filter(hub => hubWanId(hub) === wan.id).map(hub => {
-      const edge = diagramCurve(point(wan.id), point(hub.id), nodeSize, hubSize, 25)
+      const edge = diagramCurve(point(wan.id), point(hub.id), wanSize, hubSize, 25)
       return <g key={`membership:${hub.id}`} className="wan-membership" data-testid={`wan-membership-${hub.id}`} aria-label={t('Member of')}>
         <path d={edge.d} fill="none" stroke="var(--muted)" strokeWidth="1.25" strokeDasharray="4 5" />
         <title>{hub.name}: {t('Member of')} {wan.name}. {t('Not a packet path')}</title>
@@ -447,10 +461,10 @@ export function TopologyDiagram({ readOnly = false, topology, faults = {}, risks
       return <DiagramButton key={`wan:${wan.id}`} transform={`translate(${p.x},${p.y})`} className="wan-node draggable-node clickable" data-testid={`wan-node-${wan.id}`} data-node-id={wan.id}
         {...selectable('wan', wan.id, t('Select VWAN {0}', wan.name))} {...movable('wan', wan.id)}>
         <title>{t('Standard VWAN. Membership provides backbone connectivity, not a packet-processing hop.')}</title>
-        <rect x="-100" y="-35" width="200" height="70" rx="35" fill="var(--surface)" stroke={selection?.kind === 'wan' && selection.id === wan.id ? 'var(--accent)' : 'var(--muted)'} strokeWidth="2" />
-        <path d="M -73 -7 L -59 -15 L -45 -7 L -45 7 L -59 15 L -73 7 Z M -73 -7 L -45 7 M -45 -7 L -73 7" fill="none" stroke="var(--accent)" strokeWidth="1.5" />
-        <DiagramNodeText text={wan.name} x={20} y={-3} width={135} fontSize={13} anchor="middle" className="node-name" />
-        <DiagramNodeText text={`${t('Standard VWAN')} · ${t('{0} hubs', count)}`} x={20} y={17} width={135} fontSize={10} anchor="middle" className="node-detail" />
+        <rect x={-wanSize.x} y={-wanSize.y} width={wanSize.x * 2} height={wanSize.y * 2} rx="18" fill="var(--surface)" stroke={selection?.kind === 'wan' && selection.id === wan.id ? 'var(--accent)' : 'var(--muted)'} strokeWidth="2" />
+        <NodeIcon kind="wan" x={-66} y={0} size={24} />
+        <DiagramNodeText text={wan.name} x={18} y={-4} width={122} fontSize={12} anchor="middle" className="node-name" />
+        <DiagramNodeText text={`${t('Standard VWAN')} · ${t('{0} hubs', count)}`} x={18} y={14} width={122} fontSize={10} anchor="middle" className="node-detail" />
       </DiagramButton>
     })}
     {topology.interWanVpns?.map((vpn) => {
@@ -649,7 +663,9 @@ export function TopologyDiagram({ readOnly = false, topology, faults = {}, risks
       </g>
       })
     })}
-    {!wans.length && !topology.hubs.length && !topology.sites.length && !topology.erLocations?.length && <text x={width / 2} y={height / 2} textAnchor="middle" className="empty-diagram">{t("Right-click the canvas to add your first hub or site.")}</text>}
+    {!!privateDns?.configuration.zones.length && <Suspense fallback={null}><PrivateDnsScene layer="nodes"
+      workspace={privateDns} boxes={dnsBoxes} owners={dnsOwners} onOpenDns={readOnly ? undefined : onOpenDns} /></Suspense>}
+    {!wans.length && !topology.hubs.length && !topology.spokes.length && !topology.sites.length && !topology.erLocations?.length && !privateDns?.configuration.zones.length && <text x={width / 2} y={height / 2} textAnchor="middle" className="empty-diagram">{t("Right-click the canvas to add your first hub or site.")}</text>}
     {Object.entries(risks).filter(([id]) => positions.has(id) && !faults[id]).map(([id, count]) => {
       const p = point(id)
       return <g key={`risk:${id}`} role="button" tabIndex={0} data-root-count={count} aria-label={`Review ${count} N-1 failure scenarios for ${id}`}

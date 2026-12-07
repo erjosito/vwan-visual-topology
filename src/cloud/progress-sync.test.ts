@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createProgressLedger, type ProgressLedger } from '../learning/progress-ledger'
+import { createProgressLedger, parseProgressLedger, type ProgressLedger } from '../learning/progress-ledger'
 import { exampleCourse } from '../learning/course-examples'
 import { orderedTasks, type TaskCompletion } from '../learning/runner'
 import { createProgressSync } from './progress-sync'
@@ -49,6 +49,69 @@ describe('account-only cloud progress synchronization', () => {
     await vi.waitFor(() => expect(saveProgress).toHaveBeenCalledTimes(2))
     expect(saveProgress.mock.calls[1][0].completions).toHaveLength(2)
     expect(saveProgress.mock.calls[1][1]).toBe('"2"')
+  })
+  it('automatically restores newer cloud history after reopening an unchanged account cache', async () => {
+    const local = store()
+    local.record(completion(0), true)
+    let remote = local.getSnapshot().ledger!
+    let etag = '"1"'
+    const saveProgress = vi.fn(async (_value: ProgressLedger, _etag: string | null) => '"3"')
+    const sync = start({ getProgress: async () => ({ value: remote, etag }), saveProgress },
+      local, async value => local.replace(value, true))
+    await vi.waitFor(() => expect(sync.getSnapshot()).toBe('synced'))
+    sync.stop()
+    const original = completion(0)
+    const reordered = Object.fromEntries(Object.entries({ ...original, title: { ja: original.title.ja, en: original.title.en } }).reverse())
+    remote = parseProgressLedger(JSON.stringify({ ...empty(), completions: [completion(1), reordered] }))
+    etag = '"2"'
+    sync.start()
+    await vi.waitFor(() => expect(sync.getSnapshot()).toBe('synced'))
+    expect(local.getSnapshot().ledger).toEqual(remote)
+    expect(saveProgress).not.toHaveBeenCalled()
+    local.record(completion(2), true)
+    await vi.waitFor(() => expect(saveProgress).toHaveBeenCalledOnce())
+    expect(saveProgress.mock.calls[0][1]).toBe('"2"')
+  })
+  it('automatically accepts a newer cloud history when initial offline loading is retried', async () => {
+    const local = store()
+    local.record(completion(0), true)
+    const remote = { ...empty(), enrollment: exampleCourse.course.id, completions: [completion(0), completion(1)] }
+    const getProgress = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ value: remote, etag: '"2"' })
+    const saveProgress = vi.fn(async () => '"3"')
+    const sync = start({ getProgress, saveProgress }, local, async value => local.replace(value, true))
+    await vi.waitFor(() => expect(sync.getSnapshot()).toBe('offline'))
+    await sync.refresh()
+    expect(sync.getSnapshot()).toBe('synced')
+    expect(local.getSnapshot().ledger).toEqual(remote)
+    expect(saveProgress).not.toHaveBeenCalled()
+  })
+  it.each([
+    { name: 'older cloud history', remote: { ...empty(), enrollment: exampleCourse.course.id, completions: [] } },
+    { name: 'unrelated additional completions', remote: { ...empty(), enrollment: exampleCourse.course.id, completions: [completion(1), completion(2)] } },
+    { name: 'changed completion records', remote: { ...empty(), enrollment: exampleCourse.course.id, completions: [{ ...completion(0), points: 999 }, completion(1)] } },
+  ])('does not automatically replace local history with $name', async ({ remote }) => {
+    const local = store()
+    const original = { ...empty(), enrollment: exampleCourse.course.id, completions: [completion(0)] }
+    local.replace(original, true)
+    const saveProgress = vi.fn(async () => '"2"')
+    const apply = vi.fn(async value => local.replace(value, true))
+    const sync = start({ getProgress: async () => ({ value: remote, etag: '"1"' }), saveProgress }, local, apply)
+    await vi.waitFor(() => expect(sync.getSnapshot()).toBe('conflict'))
+    expect(local.getSnapshot().ledger).toEqual(original)
+    expect(apply).not.toHaveBeenCalled()
+    expect(saveProgress).not.toHaveBeenCalled()
+  })
+  it.each([false, true])('ignores retired enrollment differences when cloud preserves all completion records (additional history: %s)', async (additional) => {
+    const local = store()
+    local.replace({ ...empty(), enrollment: 'azure-networking-preview', completions: [completion(0)] }, true)
+    const remote = { ...empty(), enrollment: 'azure-routing-scenarios',
+      completions: additional ? [completion(0), completion(1)] : [completion(0)] }
+    const saveProgress = vi.fn(async () => '"2"')
+    const sync = start({ getProgress: async () => ({ value: remote, etag: '"1"' }), saveProgress },
+      local, async value => local.replace(value, true))
+    await vi.waitFor(() => expect(sync.getSnapshot()).toBe('synced'))
+    expect(local.getSnapshot().ledger).toEqual(remote)
+    expect(saveProgress).not.toHaveBeenCalled()
   })
   it('retries unsaved device changes when the remote version did not change', async () => {
     const local = store()

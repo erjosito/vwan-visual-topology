@@ -24,3 +24,9 @@ test('side-effect imports and self imports are runtime dependencies; unresolved 
   assert.equal(dependencyCycles(graph({ 'a.ts': "import './a'" })).length, 1)
   assert.throws(() => graph({ 'a.ts': "import './missing'" }), /Unresolved relative dependency/)
 })
+
+test('asset query modifiers do not become unresolved JavaScript dependencies', () => {
+  const result = graph({ 'a.ts': "import icon from './virtual-wans.svg?no-inline'; import './theme.css?inline'" })
+  assert.equal(result.get(path.resolve('a.ts')).size, 0)
+  assert.throws(() => graph({ 'a.ts': "import './missing.ts?no-inline'" }), /Unresolved relative dependency/)
+})
