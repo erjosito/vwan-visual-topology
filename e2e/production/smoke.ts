@@ -150,8 +150,8 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
       'Selection-only styles must stay out of normal startup').toBe(false)
     if (mode !== 'vwan') expect(startupCss.some(css => /\.route-map-preview\b/.test(css)),
       'Optional policy preview styles must stay out of normal Azure-net startup').toBe(false)
-    // Strict saved-DNS admission is synchronous; query evaluation and its UI must remain lazy.
-    expect(graph.localGzipBytes).toBeLessThanOrEqual(303_000)
+    // Synchronous DNS/ErGwScale admission adds bounded core bytes; optional editor/query UI stays lazy.
+    expect(graph.localGzipBytes).toBeLessThanOrEqual(304_000)
     expect(graph.rawBytes).toBeLessThanOrEqual(1_200_000)
     expect(graph.files.some(({ path }: { path: string }) => /\/packet-flow-/.test(path))).toBe(false)
     expect(graph.files.some(({ path }: { path: string }) => /\/(?:japanese-catalog|vnet-community-messages-ja)-/.test(path))).toBe(false)

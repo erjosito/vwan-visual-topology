@@ -25,6 +25,11 @@ Finding headings name the specific problem, including missing gateway metadata.
 
 ### ErGwScale compatibility
 
+The synchronous SKU/subnet admission and routing checks add core startup code.
+The compressed workspace startup ceiling is 304,000 bytes (previously 303,000);
+the ErGwScale CI build measured 303,604 bytes. Optional configuration UI remains
+lazy; this allowance does not enable autoscaling or FastPath simulation.
+
 Enabled standalone **ErGwScale** gateways require IPv4 `GatewaySubnet` **/26 or
 shorter**, including when there is no VPN gateway. An explicitly declared Basic
 public IP is incompatible; Standard is required. Missing public-IP evidence
