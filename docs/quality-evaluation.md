@@ -31,6 +31,30 @@ new problem a week later" must never share the same label.
 
 ## Runnable first baseline
 
+### Production startup budget
+
+The production smoke tests allow at most **330,000 local gzip bytes** and
+**1,200,000 raw bytes** of startup JavaScript and CSS per English workspace
+mode. They measure requested assets through startup/network-idle and their
+static imports, not actual Azure transfer sizes. Japanese startup is measured
+separately; the English ceiling is not a Japanese-language assertion.
+
+The gzip ceiling was deliberately raised from 304,000 on 7 December 2026:
+main CI run `47910796264` measured 303,875 bytes in native modes, leaving only
+125 bytes; the corrected packet-tracer PR run `47919033464` measured 303,980,
+leaving 20 bytes. The new ceiling provides about 8.6% headroom over that
+measured baseline to avoid repeated byte-level optimization of ordinary core
+changes. These are configured production-build measurements, not user-network
+or representative-device performance claims.
+
+Keep the raw ceiling and explicit optional-feature/inactive-workspace exclusions
+independent of this allowance. Optional panels must remain lazy even when they
+would fit the size budget. Review future increases against configured CI asset
+reports and user-relevant performance evidence, rather than automatically
+raising the limit for each failing change.
+
+### Evaluation commands
+
 From the repository root, after installing the declared development dependencies:
 
 ```powershell
