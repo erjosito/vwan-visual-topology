@@ -60,7 +60,7 @@ import { pruneDeletedPrivateDns } from './dns-workspace-admission'
 import { measureAzWork, useMeasuredRender } from './azure-net/performance'
 
 const NetworkDetail = lazy(() => import('./NetworkDetail').then((module) => ({ default: module.NetworkDetail })))
-const PacketTraceDialog = lazy(() => import('./PacketTraceDialog').then((module) => ({ default: module.PacketTraceDialog })))
+const PacketTraceDialog = lazy(() => import('./PacketTraceDialog'))
 const PrivateDnsDialog = lazy(() => import('./PrivateDnsDialog'))
 const VwanRoutingMatrix = lazy(() => import('./VwanRoutingMatrix'))
 const CanvasSelectionActions = lazy(() => import('./CanvasSelectionActions').then(module => ({ default: module.CanvasSelectionActions })))
@@ -105,14 +105,8 @@ function App() {
   }, [language])
   const [selection, setSelection] = useWorkspaceEditorState<ObjectSelection>('vwan.selection')
   const [detailOwner, setDetailOwner] = useWorkspaceEditorState<string>('vwan.detail')
-  const [packetOpen, setPacketOpen] = useState(false)
-  const [packetVisited, setPacketVisited] = useState(false)
-  const [packetContext, setPacketContext] = useState<import('./PacketTraceDialog').PacketTraceContext>()
-  const openPacket = (context?: import('./PacketTraceDialog').PacketTraceContext) => {
-    if (context) setPacketContext((previous) => !context.workloadId && JSON.stringify(previous) === JSON.stringify(context) ? previous : context)
-    setPacketVisited(true)
-    setPacketOpen(true)
-  }
+  const [packetRequest, setPacketRequest] = useState<import('./PacketTraceDialog').PacketTraceContext>()
+  const openPacket = (context: import('./PacketTraceDialog').PacketTraceContext = {}) => setPacketRequest(context)
   const [inventorySelection, setInventorySelection] = useWorkspaceEditorState<string>('vwan.inventory')
   const [vnetConnectionId, setVnetConnectionId] = useWorkspaceEditorState<string>('vwan.vnetConnection')
   const [routerState, setRouter] = useWorkspaceEditorState<ObjectSelection>('vwan.router')
@@ -762,15 +756,8 @@ function App() {
     {snatHubId && <Suspense fallback={null}><RouterSnatDialog topology={topology} owner={{ kind: 'hub', id: snatHubId }}
       name={topology.hubs.find((hub) => hub.id === snatHubId)?.name ?? snatHubId} commit={(mutate) => update((next) => mutate(next))}
       onClose={() => setSnatHubId(undefined)} /></Suspense>}
-    {packetVisited && <Suspense fallback={null}><PacketTraceDialog open={packetOpen} context={packetContext} topology={topology} simulation={simulation}
-      onClose={() => setPacketOpen(false)} onHighlight={(id) => {
-        const workload = topology.inventory?.workloads.find((workload) => workload.id === id)
-        const nic = topology.inventory?.nics.find((nic) => workload?.nicIds.includes(nic.id))
-        if (!nic || nic.owner.kind !== 'spoke') return
-        setPacketOpen(false)
-        setInventorySelection(id)
-        setDetailOwner(nic.owner.id)
-      }} /></Suspense>}
+    {packetRequest && <Suspense fallback={null}><PacketTraceDialog request={packetRequest} ownerKind="spoke" topology={topology} simulation={simulation}
+      onSelectWorkload={setInventorySelection} onOpenNetwork={setDetailOwner} /></Suspense>}
     {detailOwner && <Suspense fallback={null}><NetworkDetail topology={topology} owner={{ kind: 'spoke', id: detailOwner }}
       onTracePacket={(workloadId) => openPacket({ owner: { kind: 'spoke', id: detailOwner }, workloadId })}
       selectedId={inventorySelection} onSelect={setInventorySelection} commit={(mutate) => update((next) => mutate(next))}

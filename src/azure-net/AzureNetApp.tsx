@@ -94,7 +94,7 @@ interface AzureNetAppProps {
 }
 
 const NetworkDetail = lazy(() => import('../NetworkDetail').then((module) => ({ default: module.NetworkDetail })))
-const PacketTraceDialog = lazy(() => import('../PacketTraceDialog').then((module) => ({ default: module.PacketTraceDialog })))
+const PacketTraceDialog = lazy(() => import('../PacketTraceDialog'))
 const PrivateDnsDialog = lazy(() => import('../PrivateDnsDialog'))
 const VwanRoutingMatrix = lazy(() => import('../VwanRoutingMatrix'))
 const PrivateEndpointDialog = lazy(() => import('../PrivateEndpointDialog'))
@@ -180,14 +180,8 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
     setRouteTableConfiguration(false)
   }, () => { setGuidanceNavigation(false); setRouteTableConfiguration(false) })
   const [detailOwner, setDetailOwner] = useWorkspaceEditorState<string>('aznet.detail')
-  const [packetOpen, setPacketOpen] = useState(false)
-  const [packetVisited, setPacketVisited] = useState(false)
-  const [packetContext, setPacketContext] = useState<import('../PacketTraceDialog').PacketTraceContext>()
-  const openPacket = (context?: import('../PacketTraceDialog').PacketTraceContext) => {
-    if (context) setPacketContext((previous) => !context.workloadId && JSON.stringify(previous) === JSON.stringify(context) ? previous : context)
-    setPacketVisited(true)
-    setPacketOpen(true)
-  }
+  const [packetRequest, setPacketRequest] = useState<import('../PacketTraceDialog').PacketTraceContext>()
+  const openPacket = (context: import('../PacketTraceDialog').PacketTraceContext = {}) => setPacketRequest(context)
   const [detailLoadBalancer, setDetailLoadBalancer] = useState<string>()
   const [snatHubId, setSnatHubId] = useState<string>()
   const [dnsOpen, setDnsOpen] = useState(false)
@@ -2033,15 +2027,8 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
       {snatHubId && <Suspense fallback={null}><RouterSnatDialog topology={topology} owner={{ kind: 'hub', id: snatHubId }}
         name={topology.vwanHubs.find((hub) => hub.id === snatHubId)?.name ?? snatHubId}
         commit={(mutate) => commitTopology((next) => mutate(next))} onClose={() => setSnatHubId(undefined)} /></Suspense>}
-      {packetVisited && <Suspense fallback={null}><PacketTraceDialog open={packetOpen} context={packetContext} topology={topology} simulation={simulation}
-        onClose={() => setPacketOpen(false)} onHighlight={(id) => {
-          const workload = topology.inventory?.workloads.find((workload) => workload.id === id)
-          const nic = topology.inventory?.nics.find((nic) => workload?.nicIds.includes(nic.id))
-          if (!nic || nic.owner.kind !== 'vnet') return
-          setPacketOpen(false)
-          setInventorySelection(id)
-          openDetail(nic.owner.id)
-        }} /></Suspense>}
+      {packetRequest && <Suspense fallback={null}><PacketTraceDialog request={packetRequest} ownerKind="vnet" topology={topology} simulation={simulation}
+        onSelectWorkload={setInventorySelection} onOpenNetwork={openDetail} /></Suspense>}
       {detailOwner && <Suspense fallback={null}><NetworkDetail topology={topology} owner={{ kind: 'vnet', id: detailOwner }} returnFocus={detailReturnFocus}
         onTracePacket={(workloadId) => openPacket({ owner: { kind: 'vnet', id: detailOwner }, workloadId })}
         initialLoadBalancerId={detailLoadBalancer}

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { t } from './i18n'
 import type { InventoryOwner, InventoryTopology } from './inventory'
 import type { Simulation } from './routing'
@@ -8,14 +8,20 @@ import './packet-trace.css'
 
 export interface PacketTraceContext { owner?: InventoryOwner; workloadId?: string }
 
-export function PacketTraceDialog({ open, context, topology, simulation, onClose, onHighlight }: {
-  open: boolean
-  context?: PacketTraceContext
+export default function PacketTraceDialog({ request, ownerKind, topology, simulation, onSelectWorkload, onOpenNetwork }: {
+  request: PacketTraceContext
+  ownerKind: InventoryOwner['kind']
   topology: InventoryTopology
   simulation: Simulation | AzSimulationResult
-  onClose: () => void
-  onHighlight: (id: string) => void
+  onSelectWorkload: (id: string) => void
+  onOpenNetwork: (id: string) => void
 }) {
+  const [dismissed, setDismissed] = useState<PacketTraceContext>()
+  const [context, setContext] = useState(request)
+  if ((request.owner || request.workloadId) && context !== request
+    && (request.workloadId || JSON.stringify(context) !== JSON.stringify(request))) setContext(request)
+  const open = request !== dismissed
+  const onClose = () => setDismissed(request)
   const dialog = useRef<HTMLDialogElement>(null)
   const close = useRef<HTMLButtonElement>(null)
   useEffect(() => {
@@ -43,6 +49,13 @@ export function PacketTraceDialog({ open, context, topology, simulation, onClose
     </header>
     <p>{t('Route tracing explains forwarding paths. Packet tracing assesses declared workload tuples, NSGs and translations within supported bounds. Neither is live Azure packet capture or proof of application delivery.')}</p>
     <PacketFlowPanel topology={topology} simulation={simulation} launchContext={context}
-      guidanceVnetId={context?.owner?.kind === 'vnet' ? context.owner.id : undefined} onHighlight={onHighlight} />
+      guidanceVnetId={context?.owner?.kind === 'vnet' ? context.owner.id : undefined} onHighlight={(id) => {
+        const workload = topology.inventory?.workloads.find((workload) => workload.id === id)
+        const nic = topology.inventory?.nics.find((nic) => workload?.nicIds.includes(nic.id))
+        if (nic?.owner.kind !== ownerKind) return
+        onClose()
+        onSelectWorkload(id)
+        onOpenNetwork(nic.owner.id)
+      }} />
   </dialog>
 }

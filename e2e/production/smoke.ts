@@ -148,12 +148,14 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
       'Optional belt styles must stay out of normal startup').toBe(false)
     expect(startupCss.some(css => /\.canvas-selection-actions\b/.test(css)),
       'Selection-only styles must stay out of normal startup').toBe(false)
+    expect(startupCss.some(css => /\.packet-trace-dialog\b/.test(css)),
+      'Packet troubleshooting styles must stay out of normal startup').toBe(false)
     if (mode !== 'vwan') expect(startupCss.some(css => /\.route-map-preview\b/.test(css)),
       'Optional policy preview styles must stay out of normal Azure-net startup').toBe(false)
     // Synchronous DNS/ErGwScale admission adds bounded core bytes; optional editor/query UI stays lazy.
     expect(graph.localGzipBytes).toBeLessThanOrEqual(304_000)
     expect(graph.rawBytes).toBeLessThanOrEqual(1_200_000)
-    expect(graph.files.some(({ path }: { path: string }) => /\/packet-flow-/.test(path))).toBe(false)
+    expect(graph.files.some(({ path }: { path: string }) => /\/(?:packet-flow|PacketTraceDialog)-/.test(path))).toBe(false)
     expect(graph.files.some(({ path }: { path: string }) => /\/(?:japanese-catalog|vnet-community-messages-ja)-/.test(path))).toBe(false)
     expect(graph.files.some(({ path }: { path: string }) => /\/(?:practice-session|PracticeWorkspaceBar|ProgressRecovery)-/.test(path))).toBe(false)
     expect(graph.files.some(({ path }: { path: string }) => /\/flow-gif-codec-/.test(path))).toBe(false)
