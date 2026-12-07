@@ -89,6 +89,34 @@ ordinary equal-prefix UDRs take precedence over BGP/system routes. Private
 endpoint policy overrides are a separate rule, not a universal source ranking.
 Inactive and suppressed candidates explain why a route did not win.
 
+### Effective routes versus model-only BGP evidence
+
+The subnet inspector is a **modeled subnet approximation**, not a captured Azure
+NIC table. Its compact primary columns show state, source, prefix and next hop.
+**Why?** opens per-prefix **Model evidence**: AS paths, transport/gateway
+provenance, selection reasons and navigation to the relevant gateway BGP tables.
+These details start collapsed rather than adding a permanent explanatory panel.
+
+An unselected gateway/control-plane alternative is evidence, not automatically
+an additional `Invalid` NIC route. For example, the ER and VPN candidates for an
+equal prefix remain available under **Why?**, while only the selected gateway
+appears in the primary forwarding view. Equal candidates with the same modeled
+next-hop resource and IP share one primary row; their distinct circuit evidence
+and LPM/forward/return trace matches are preserved. Distinct next hops are not
+collapsed. This projection does not change route selection or forwarding.
+
+This is not a blanket removal of `Invalid` rows. Propagated routes overridden
+by UDRs or protected system routes, and other effective-route invalidations,
+remain visible. The engine retains its original candidates and adds optional
+`controlPlaneAlternative` presentation metadata; headless forwarding consumers
+must continue using `active` and the normal lookup functions.
+
+Azure's [effective-route schema](https://learn.microsoft.com/javascript/api/@azure-rest/arm-network/effectiverouteoutput)
+contains `Active`/`Invalid`, source and next-hop fields, but no AS path. Exact NIC
+visibility of the particular losing ER/VPN or equal-ER alternatives still needs
+qualified live captures; the inspector does not present model evidence as such
+a capture. #596's presentation work does not establish that missing Azure fact.
+
 Follow the selected next hop through its own original subnet/router table.
 A correct spoke UDR cannot repair a missing appliance onward route or a missing
 GatewaySubnet return UDR. Peering access and forwarded-traffic controls can block

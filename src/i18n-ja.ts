@@ -3,6 +3,17 @@ import { workspaceCapabilitiesJa } from './workspace-capabilities-ja'
 
 // English source messages are stable catalog keys. Numbered slots contain opaque user data.
 export const ja: Record<string, string> = {
+  'Modeled subnet effective routes': 'モデル上のサブネット有効ルート',
+  'Subnet-level model approximation, not a captured Azure NIC table.': 'サブネット単位の近似モデルです。Azure NIC から取得したテーブルではありません。',
+  'Model evidence': 'モデルの証跡',
+  'Why?': '理由',
+  'Candidate': '候補',
+  'Subnet selection': 'サブネットの選択',
+  'Selected': '選択済み',
+  'Not selected': '未選択',
+  'Model candidates and selection reasons, not an Azure NIC capture. AS paths and losing BGP candidates are model evidence; NIC visibility of alternatives is not qualified.': 'モデル上の候補と選択理由です。Azure NIC の取得結果ではありません。AS パスと非選択の BGP 候補はモデルの証跡であり、NIC での代替候補の表示は未検証です。',
+  'View {0} BGP table': '{0} の BGP テーブルを表示',
+  'View {0} routes': '{0} のルートを表示',
   '* Preferred; = model tie; - alternative. Ties do not confirm a unique BGP best path or real-router ECMP. Selection is not a validity or live-session check.': '* 優先、= モデル上の同順位、- 代替。同順位は一意の BGP 最適パスや実機の ECMP を確認するものではありません。選択状態は有効性や実際のセッションの確認ではありません。',
   'Model tie': 'モデル上の同順位',
   'Best path unresolved': '最適パスは未確定',
