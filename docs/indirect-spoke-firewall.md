@@ -8,7 +8,7 @@ To author the design:
 
 1. Add Azure Firewall or an NVA to a VNet and attach that VNet to the virtual hub.
 2. Peer the indirect workload VNet with the Firewall VNet, allowing forwarded traffic.
-3. Open the hub's **Configure Hub & Labels** panel. Under the security VNet's
+3. Open the hub's **Configure virtual hub** panel. Under the security VNet's
    **Connection static routes**, add the indirect prefixes and original appliance
    IP. **Propagate static route** is enabled when adding a route.
 4. Add return UDRs on the indirect workload subnets pointing to the same appliance.

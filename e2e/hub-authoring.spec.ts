@@ -49,7 +49,7 @@ async function openRegionEditor(page: Page, mode: string, text: (value: string) 
   const node = mode === 'vwan' ? page.locator('[data-node-id="hub-local"]') : page.getByTestId('aznet-vwanhub-hub-local')
   await (await node.getAttribute('role') === 'group' ? node.locator(':scope > .network-node') : node).focus()
   await page.keyboard.press('Shift+F10')
-  await page.getByRole('menuitem', { name: mode === 'vwan' ? text('Edit configuration') : 'Configure Hub & Labels', exact: true }).click()
+  await page.getByRole('menuitem', { name: text(mode === 'vwan' ? 'Edit configuration' : 'Configure virtual hub'), exact: true }).click()
   return mode === 'vwan' ? page.locator('.object-editor') : page.getByTestId('aznet-vwanhub-config-hub-local')
 }
 
@@ -253,7 +253,7 @@ for (const profile of [
     const open = async () => {
       await page.getByTestId('aznet-vwanhub-hub').focus()
       await page.keyboard.press('Shift+F10')
-      await page.getByRole('menuitem', { name: 'Configure Hub & Labels', exact: true }).click()
+      await page.getByRole('menuitem', { name: text('Configure virtual hub'), exact: true }).click()
     }
     await open()
     const config = page.getByTestId('aznet-vwanhub-config-hub')
@@ -438,7 +438,7 @@ test('full: hub VPN NAT explains missing IPsec connections instead of offering S
   await page.goto('/?mode=full')
   await page.getByTestId('aznet-vwanhub-hub').focus()
   await page.keyboard.press('Shift+F10')
-  await page.getByRole('menuitem', { name: 'Configure Hub & Labels', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Configure virtual hub', exact: true }).click()
   const config = page.getByTestId('aznet-vwanhub-config-hub')
   await config.locator('.presentation-inspector-section > summary').filter({ hasText: 'VPN NAT' }).click()
   await expect(config.getByRole('combobox', { name: 'VPN NAT connection', exact: true })).toHaveCount(0)
