@@ -9,6 +9,18 @@ import { nvaBgpTopology } from '../tests/fixtures/nva-bgp'
 import { dualExpressRouteTopology } from '../tests/fixtures/dual-expressroute'
 import SubnetRouteTable from './azure-net/SubnetRouteTable'
 
+it('retains the original named next hop for a single gateway route without inventing a Why disclosure', () => {
+  const topology = dualExpressRouteTopology()
+  const original = simulateAzNet(topology).subnetTables.workload
+  const gateway = original.routes.find(route => route.source === 'VirtualNetworkGateway' && route.active)!
+  const table = { ...original, suppressedBgpRoutes: [], suppressedPeeringRoutes: [],
+    routes: [{ ...gateway, nextHopIp: undefined, nextHopName: 'Managed regional virtual hub', nextHopResourceId: 'wan-hub' }] }
+  const html = renderToStaticMarkup(createElement(SubnetRouteTable, { table, topology, onInspectRoutes() {} }))
+  expect(html).toContain('Managed regional virtual hub</code>')
+  expect(html).not.toContain('<details')
+  expect(html).not.toContain('class="as-path"')
+})
+
 it('omits route disclosures for ordinary single-candidate routes but retains a standalone invalidation reason', () => {
   const topology = dualExpressRouteTopology()
   const original = simulateAzNet(topology).subnetTables.workload

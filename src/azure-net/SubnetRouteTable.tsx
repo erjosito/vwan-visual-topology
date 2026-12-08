@@ -47,6 +47,7 @@ export default function SubnetRouteTable({ table, topology, onInspectRoutes, lpm
         const evidence = evidenceByPrefix.get(route.prefix) ?? []
         const hasSelectionEvidence = new Set(evidence.map(candidate => candidate.id)).size > 1
           || evidence.some(candidate => candidate.suppressedReason)
+        const nextHopDetail = route.nextHopIp ?? (route.nextHopName !== route.nextHopType ? route.nextHopName : undefined)
         const routeGateways = gateways.filter(({ gateway }) => evidence.some(candidate => candidate.nextHopResourceId === gateway.id))
         return <tr key={route.id} data-learning-anchor={prefixAnchor?.(route.prefix)}
           className={`aznet-route-row ${route.active ? '' : 'suppressed'} ${isLpmWinner || isFwdMatch || isRetMatch ? 'lpm-winner' : ''}`}
@@ -62,8 +63,8 @@ export default function SubnetRouteTable({ table, topology, onInspectRoutes, lpm
           </div></td>
           <td>{route.source}</td>
           <td><code>{route.prefix}</code></td>
-          <td><strong>{route.nextHopType}</strong>
-            {route.nextHopIp && <code className="subnet-route-ip">{route.nextHopIp}</code>}
+          <td><strong title={route.nextHopName}>{route.nextHopType}</strong>
+            {nextHopDetail && <code className="subnet-route-ip">{nextHopDetail}</code>}
           </td>
           <td>{hasSelectionEvidence && <details className="subnet-route-disclosure">
             <summary aria-label={`${t('Why?')} · ${t('Model evidence')} · ${route.prefix} · ${route.id}`}>{t('Why?')}</summary>

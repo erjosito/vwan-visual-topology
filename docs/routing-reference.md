@@ -99,6 +99,8 @@ These details start collapsed rather than adding a permanent explanatory panel.
 Ordinary single-candidate active routes have no **Why?** control. It appears only
 when distinct same-prefix candidates provide selection evidence or an explicit
 invalidation/suppression reason needs explanation.
+When the next hop is a named resource without an IP, its model identity remains
+in the primary Next Hop cell; hiding a disclosure does not hide that identity.
 
 An unselected gateway/control-plane alternative is evidence, not automatically
 an additional `Invalid` NIC route. For example, the ER and VPN candidates for an
