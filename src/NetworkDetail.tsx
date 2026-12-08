@@ -85,7 +85,7 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
   const entities = networkDetailProjection(topology, owner)
   const loadBalancers = entities.filter((entity) => entity.kind === 'load-balancer')
   const attachedEntities = entities.filter((entity) => entity.kind !== 'load-balancer')
-  const sharedEntities = attachedEntities.filter((entity) => entity.subnetIds.length > 1)
+  const sharedEntities = attachedEntities.filter((entity) => entity.subnetIds.length > 1 || (entity.nicIds?.length ?? 0) > 1)
   const subnetNames = new Map(network?.subnets.map((subnet) => [subnet.id, subnet.name]))
   const revealOriginal = (entity: DetailEntity) => setSharedFocus((previous) => ({
     key: `${entity.kind}:${entity.id}`, sequence: (previous?.sequence ?? 0) + 1,
@@ -294,7 +294,7 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
             <h4>{t('Shared original entities')}</h4>
             <p>{t('Each shared entity is shown once here. Subnet branches are references to this original, not copies or forwarding paths.')}</p>
             <NetworkDetailAttachments entities={sharedEntities} workloads={workloads} selectedId={selectedId} selectedTargetId={selectedTargetId}
-              focusRequest={sharedFocus} subnetNames={subnetNames} onRevealSubnet={revealSubnet} onSelect={selectWorkload} onActions={entityActions} />
+              focusRequest={sharedFocus} subnetNames={subnetNames} onRevealSubnet={revealSubnet} onRevealOriginal={revealOriginal} onSelect={selectWorkload} onActions={entityActions} />
           </section>}
           {attachedEntities.some((entity) => !entity.subnetIds.length) && <section className="detail-network-devices" aria-label={t('Network-level associations')}>
             <h4>{t('Network-level associations')}</h4>

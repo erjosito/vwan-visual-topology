@@ -80,7 +80,7 @@ export const curriculumV2Repairs: Record<CurriculumV2LessonId, CurriculumV2Repai
     toggleLink('azure-er-a', false, 'withdraw-azure-a')],
   'v2-vpn-backup': [vpnState({ enabled: true, bgpEnabled: true }, 'enable-backup'), toggleLink('warehouse-er-a', false, 'withdraw-er')],
   'v2-nva-ha': [
-    { task: 'repair-return', apply: (t) => { t.udrTables[1].routes[0].nextHopIp = '10.80.3.10' } },
+    { task: 'repair-return', apply: (t) => { t.udrTables[1].routes[0].nextHopIp = '10.80.1.10' } },
     { task: 'standby-snapshot', apply: (t) => { const health = t.inventory!.loadBalancers![0].probes[0].health!
       health[0].status = 'unhealthy'; health[1].status = 'healthy' } },
   ],
@@ -359,6 +359,39 @@ describe('curriculum v2 native routing references', () => {
       document: { mode: 'full', topology: primary }, requirements: curriculumV2HaRequirements('primary') })
     expect(result.assessments.map((a) => [a.id, a.outcome])).toEqual(curriculumV2HaRequirements('primary').map((r) => [r.id, 'satisfied']))
   })
+  it.each(['repair-return', 'standby-snapshot'] as const)('keeps private HA and independent NVA TCP/UDP outbound qualified together at %s', (step) => {
+    const topology = curriculumV2Reference('v2-nva-ha', step), backend = step === 'repair-return' ? 'primary' : 'standby'
+    const hub = topology.vnets.find((vnet) => vnet.id === 'hub')!
+    expect(hub.subnets).toEqual([
+      { id: 'nva-subnet', name: 'NVA transit', prefix: '10.80.1.0/24', defaultOutboundAccess: false },
+      { id: 'gateway-subnet', name: 'GatewaySubnet', prefix: '10.80.255.0/27' },
+    ])
+    const configured = curriculumV2Bundle.checks.find((check) => check.id === `v2-nva-ha.${step}.check`)!
+    if (configured.kind !== 'topology.configured') throw new Error('Expected the original HA configuration check')
+    expect(matchesConfiguration(topology, configured.params.expected)).toBe(true)
+    const privateResult = executePlatform({ contractVersion: 2, operation: 'evaluate', document: { mode: 'full', topology },
+      requirements: curriculumV2HaRequirements(backend) })
+    expect(privateResult.errors).toEqual([])
+    expect(privateResult.assessments.map((entry) => entry.outcome)).toEqual(curriculumV2HaRequirements(backend).map(() => 'satisfied'))
+    for (const id of ['primary', 'standby']) for (const protocol of ['tcp', 'udp'] as const) {
+      const request = { source: { kind: 'workload' as const, workloadId: `${id}-vm`, nicId: `${id}-nic`, ipConfigurationId: `${id}-ip` },
+        target: { kind: 'external' as const, address: '8.8.8.8' }, protocol, sourcePort: 49152, destinationPort: 443 }
+      const evaluate = () => executePlatform({ contractVersion: 2, operation: 'simulate', document: { mode: 'full', topology }, packet: request })
+      const result = evaluate()
+      expect(result.errors).toEqual([])
+      expect(result.packet).toMatchObject({ translation: 'snat', egress: 'configured',
+        forward: { routing: 'reachable', steps: expect.arrayContaining([expect.objectContaining({
+          entity: { kind: 'load-balancer', id: 'nva-outbound-lb' }, after: expect.objectContaining({ sourceAddress: '203.0.113.80' }),
+          routeId: 'nva-outbound-rule',
+        })]) }, reply: { routing: 'reachable', session: 'conditional-response' } })
+      const outbound = topology.inventory!.loadBalancers!.find((lb) => lb.id === 'nva-outbound-lb')!, rules = outbound.outboundRules
+      outbound.outboundRules = []
+      expect(evaluate().packet).toMatchObject({ egress: 'blocked', translation: 'not-assessed' })
+      outbound.outboundRules = rules
+    }
+    hub.appliances.find((device) => device.id !== backend)!.privateIp = '10.80.1.6'
+    expect(matchesConfiguration(topology, configured.params.expected)).toBe(false)
+  })
   it('grounds the sole prefix lesson and subsequent equal-prefix transport lesson in native selection', () => {
     const broad = simulateAzNet(curriculumV2Reference('v2-firewall', 'summary'))
     expect(lookupSubnetEffectiveRoute(broad.subnetTables['app-work'], '10.22.1.10')).toMatchObject({
@@ -436,7 +469,7 @@ describe('curriculum v2 native routing references', () => {
     const secondCheck = curriculumV2Bundle.checks.find((c) => c.id === 'v2-nva-ha.standby-snapshot.check')!
     if (secondCheck.kind !== 'topology.configured') throw new Error('Expected a native configuration check')
     expect(matchesConfiguration(topology, secondCheck.params.expected)).toBe(false)
-    topology.udrTables[1].routes[0].nextHopIp = '10.80.3.10'
+    topology.udrTables[1].routes[0].nextHopIp = '10.80.1.10'
     expect(evaluate('standby').assessments.every((a) => a.outcome === 'satisfied')).toBe(true)
     const fresh = executePlatform({ contractVersion: 1, operation: 'simulate', document: { mode: 'full', topology }, packet: curriculumV2Packet })
     expect(fresh.errors).toEqual([])

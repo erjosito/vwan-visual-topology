@@ -31,6 +31,15 @@ const DocumentRecoveryNotice = lazy(() => import('./DocumentActions').then(modul
 const LearningSyncWarning = lazy(() => import('./cloud/ProgressRecovery').then(module => ({ default: module.LearningSyncWarning })))
 const selectionFailure = 'Workspace could not be selected or preserved. Originals have not been intentionally replaced. Export your design before freeing browser storage.'
 
+function downloadPracticeBackup(raw: string) {
+  const url = URL.createObjectURL(new Blob([raw], { type: 'application/json' }))
+  const anchor = document.createElement('a')
+  anchor.href = url; anchor.download = 'outdated-ha-practice-backup.json'
+  document.body.append(anchor)
+  try { anchor.click() }
+  finally { anchor.remove(); setTimeout(() => URL.revokeObjectURL(url), 0) }
+}
+
 class WorkspaceBoundary extends Component<{ children: ReactNode; onRecover: () => void }, { failed: boolean }> {
   state = { failed: false }
   static getDerivedStateFromError() { return { failed: true } }
@@ -137,6 +146,7 @@ function Workspace({ visible = true }: { visible?: boolean }) {
   const [practice, setPractice] = useState<PracticeWorkspace>()
   const [practiceReady, setPracticeReady] = useState(false)
   const [practiceNotice, setPracticeNotice] = useState<'' | 'read' | 'save' | 'conflict' | 'ownership'>('')
+  const [practiceObsolete, setPracticeObsolete] = useState(false)
   const [practiceEpoch, setPracticeEpoch] = useState(0)
   const [learningView, setLearningView] = useState({ open: false })
   const [learningDetailsOpen, setLearningDetailsOpen] = useState(false)
@@ -190,6 +200,7 @@ function Workspace({ visible = true }: { visible?: boolean }) {
             ? { mode: 'vwan' as const, topology: cached.topology }
             : cached?.provider === 'azure-net' && current.document.mode !== 'vwan'
               ? { mode: current.document.mode, topology: cached.topology } : current.document
+          if (practiceRef.current?.isObsolete(document)) return undefined
           return { practice: { ...current, document }, revision: learningRevision.current, scope: request.current }
         },
       })
@@ -225,9 +236,11 @@ function Workspace({ visible = true }: { visible?: boolean }) {
         changed: (next) => {
           if (next?.active) documents.suspend()
           else if (designRef.current) documents.activate({ id: designRef.current.id, provider: designRef.current.provider, name: '' })
-          setPractice(next); learningRef.current?.workspaceChanged()
+          setPractice(next); setPracticeObsolete(practiceRef.current?.isObsolete() ?? false)
+          learningRef.current?.workspaceChanged()
         },
         notice: setPracticeNotice,
+        backup: downloadPracticeBackup,
         replaced: () => {
           practiceHistory.current = undefined; learningRevision.current++
           practiceEditorState.current = new Map()
@@ -272,13 +285,30 @@ function Workspace({ visible = true }: { visible?: boolean }) {
     practiceRef.current?.leave()
     if (!active) setLibraryOpen(true)
   }
-  const openPractice = async (input: PracticeRequest, signal?: AbortSignal) => {
+  const openPractice = async (input: PracticeRequest, signal?: AbortSignal, replaceObsolete = false) => {
     const ticket = ++request.current
     if (!active) throw new Error(text('Open a topology before starting practice.', '練習を開始する前にトポロジを開いてください。'))
     const session = await loadPractice()
-    await session.open(input, active.provider, () => ticket === request.current, signal)
+    await session.open(input, active.provider, () => ticket === request.current, signal, replaceObsolete)
     if (ticket !== request.current || signal?.aborted) return
     setLibraryOpen(false)
+  }
+  const backupPractice = () => {
+    const raw = practiceRef.current?.backup()
+    if (!raw) throw new Error('Saved practice backup is unavailable.')
+    downloadPracticeBackup(raw)
+  }
+  const restartHaPractice = async () => {
+    const current = practiceRef.current?.current
+    if (!current || !practiceRef.current?.isObsolete()) return
+    const ticket = request.current
+    const bundle = current.courseId === 'azure-routing-v2'
+      ? (await import('./learning/curriculum-v2')).curriculumV2Bundle
+      : (await import('./learning/scenario-course')).scenarioBundle
+    if (ticket !== request.current || current !== practiceRef.current?.current) throw new Error('The practice canvas changed before restart.')
+    const scenario = bundle.scenarios.find((scenario) => scenario.id === current.scenarioId)
+    if (!scenario) throw new Error('Updated HA practice is unavailable.')
+    await openPractice({ courseId: current.courseId, scenarioId: current.scenarioId, document: structuredClone(scenario.document) }, undefined, true)
   }
   const resumePractice = async () => {
     const ticket = ++request.current
@@ -679,7 +709,7 @@ function Workspace({ visible = true }: { visible?: boolean }) {
     configurationPending: practicing ? undefined : design?.configurationPending,
     capture: practicing ? undefined : design?.capture,
     consumeCapture: () => { if (design && documents.active() === design) design.capture = undefined },
-    openPractice, hasPractice: !!practice, discardPractice, practice: practicing ? practice : undefined,
+    openPractice, hasPractice: !!practice, discardPractice, practice: practicing ? practice : undefined, obsoletePractice: practiceObsolete,
     savePractice: (document) => practiceRef.current?.save(document, practiceEpoch),
     getEditorHistory: () => practicing ? practiceHistory.current : design?.history,
     rememberEditorHistory: (value) => {
@@ -697,7 +727,12 @@ function Workspace({ visible = true }: { visible?: boolean }) {
           } catch { setNotice('Tab names could not be saved. Export your design before reloading.') }
         }
       }
-      if (practicing && changed) { learningRevision.current++; learningRef.current?.workspaceChanged() }
+      if (practicing && changed) {
+        setPracticeObsolete(practiceRef.current?.isObsolete(value.provider === 'vwan'
+          ? { mode: 'vwan', topology: value.topology }
+          : { mode: practice?.document.mode === 'hub-spoke' ? 'hub-spoke' : 'full', topology: value.topology }) ?? false)
+        learningRevision.current++; learningRef.current?.workspaceChanged()
+      }
     },
     learningDetailsOpen, setLearningDetailsOpen,
     learningView, setLearningView: (view) => {
@@ -746,7 +781,8 @@ function Workspace({ visible = true }: { visible?: boolean }) {
         <LearningSyncWarning />
       </Suspense>}
       {(practice || practiceNotice) && <Suspense fallback={null}><PracticeWorkspaceBar active={practicing}
-        notice={practiceNotice} onReturn={leavePractice} onResume={practice ? resumePractice : undefined} onDiscard={discardPractice} /></Suspense>}
+        notice={practiceNotice} obsolete={practiceObsolete} onBackup={backupPractice} onRestart={restartHaPractice}
+        onReturn={leavePractice} onResume={practice ? resumePractice : undefined} onDiscard={discardPractice} /></Suspense>}
       <div id="workspace-design-container">
       {!practiceReady && <p role="status">{t('Loading workspace…')}</p>}
       {visible && practiceReady && (active || practicing) && provider && <>

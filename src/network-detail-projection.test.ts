@@ -6,16 +6,36 @@ import type { ApplicationReference, ApplicationService } from './application'
 import { haLessonTopology } from './learning/ha-scenario'
 
 describe('network detail identity projection', () => {
+  it('uses explicit backing identity for multiple NICs in one subnet, without merging lookalike devices', () => {
+    const topology = haLessonTopology()
+    const hub = topology.vnets.find(vnet => vnet.id === 'hub')!
+    const primary = hub.appliances.find(device => device.id === 'primary')!
+    const nic = topology.inventory!.nics.find(nic => nic.id === 'primary-nic')!
+    topology.inventory!.nics.push({
+      ...structuredClone(nic), id: 'primary-extra-nic', name: 'Additional NIC',
+      ipConfigurations: [{ ...nic.ipConfigurations[0], id: 'extra-ip', privateIp: '10.80.1.6' }],
+    })
+    topology.inventory!.workloads.find(workload => workload.id === 'primary-vm')!.nicIds.push('primary-extra-nic')
+    hub.appliances.find(device => device.id === 'standby')!.name = primary.name
+    const entities = networkDetailProjection(topology, { kind: 'vnet', id: 'hub' })
+    expect(entities.find(entity => entity.kind === 'appliance' && entity.id === 'primary')).toMatchObject({
+      nicIds: ['primary-nic', 'primary-extra-nic'], subnetIds: [primary.subnetId],
+    })
+    expect(entities.filter(entity => entity.kind === 'nic' && entity.backingDeviceId === 'primary').map(entity => entity.id))
+      .toEqual(['primary-nic', 'primary-extra-nic'])
+    expect(entities.find(entity => entity.kind === 'nic' && entity.id === 'standby-nic')!.backingDeviceId).toBe('standby')
+  })
+
   it('separates the HA frontend placement from original backend identities without changing the model', () => {
     const topology = haLessonTopology(), before = structuredClone(topology)
     const lb = networkDetailProjection(topology, { kind: 'vnet', id: 'hub' }).find((entity) => entity.id === 'transit-lb')!
     expect(lb.label).toBe('Internal Standard Load Balancer')
-    expect(lb.subnetIds).toEqual(['frontend-subnet'])
+    expect(lb.subnetIds).toEqual(['nva-subnet'])
     expect(lb.original).toBe(topology.inventory!.loadBalancers![0])
-    expect(lb.loadBalancer!.frontends).toMatchObject([{ kind: 'private', address: '10.80.3.10', subnetId: 'frontend-subnet' }])
+    expect(lb.loadBalancer!.frontends).toMatchObject([{ kind: 'private', address: '10.80.1.10', subnetId: 'nva-subnet' }])
     expect(lb.loadBalancer!.pools[0].members).toMatchObject([
-      { workloadId: 'primary-vm', name: 'Preferred NVA', subnetId: 'primary-subnet', address: '10.80.1.4' },
-      { workloadId: 'standby-vm', name: 'Standby NVA', subnetId: 'standby-subnet', address: '10.80.2.4' },
+      { workloadId: 'primary-vm', name: 'Preferred NVA', subnetId: 'nva-subnet', address: '10.80.1.4' },
+      { workloadId: 'standby-vm', name: 'Standby NVA', subnetId: 'nva-subnet', address: '10.80.1.5' },
     ])
     expect(topology).toEqual(before)
   })
@@ -29,7 +49,7 @@ describe('network detail identity projection', () => {
     const project = () => networkDetailProjection(topology, { kind: 'vnet', id: 'hub' }).find((entity) => entity.id === original.id)!
     expect(project().label).toBe('Standard Load Balancer · internal and public frontends')
     expect(project().loadBalancer!.frontends).toMatchObject([
-      { id: 'transit-vip', address: '10.80.3.10' }, { id: 'public', address: '203.0.113.8', publicIpId: 'pip' },
+      { id: 'transit-vip', address: '10.80.1.10' }, { id: 'public', address: '203.0.113.8', publicIpId: 'pip' },
       { id: 'unknown', address: undefined, publicIpId: 'missing' },
     ])
     expect(project().loadBalancer!.pools[0].unknown).toBe(true)

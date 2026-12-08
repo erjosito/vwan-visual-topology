@@ -176,10 +176,10 @@ const warehouse = (additional = false): Requirement[] => [
   ...(additional ? [flow('new-warehouse-service', subnet('app'), { kind: 'site', siteId: 'warehouse' }, '10.21.1.10', '172.22.1.10')] : []),
 ]
 export function curriculumV2HaRequirements(backend: 'primary' | 'standby'): Requirement[] {
-  const octet = backend === 'primary' ? 1 : 2
+  const host = backend === 'primary' ? 4 : 5
   return [
     { id: 'original-ha-packet', kind: 'packet', packet: curriculumV2Packet, sourceAddress: '10.81.1.10', destinationAddress: '10.82.1.10',
-      expectation: 'configured', requiredBackend: { workloadId: `${backend}-vm`, nicId: `${backend}-nic`, ipConfigurationId: `${backend}-ip`, address: `10.80.${octet}.4` } },
+      expectation: 'configured', requiredBackend: { workloadId: `${backend}-vm`, nicId: `${backend}-nic`, ipConfigurationId: `${backend}-ip`, address: `10.80.1.${host}` } },
     flow('same-backend-both-directions', subnet('application', 'work'), subnet('remote', 'remote-work'), '10.81.1.10', '10.82.1.10',
       'allow', { applianceChain: { forward: [backend], reverse: [backend] } }),
     flow('operations', subnet('application', 'work'), subnet('application', 'ops'), '10.81.1.10', '10.81.2.10'),

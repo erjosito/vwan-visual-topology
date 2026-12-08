@@ -56,6 +56,8 @@
 .network-detail .detail-subnet-references button, .network-detail .detail-original-link { padding: 4px; font-size: 11px; border: 0; background: transparent; color: var(--accent); }
 .detail-device-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 140px), 1fr)); gap: 28px 12px; }
 .detail-device { min-width: 0; position: relative; text-align: center; align-self: start; }
+.detail-backed-device { position: relative; margin-top: 8px; padding-top: 24px; }
+.detail-backed-device::before { content: ''; position: absolute; top: 0; left: 50%; height: 24px; border-left: 2px solid var(--subnet-color, var(--border)); }
 .detail-device[data-selected="true"] > .detail-device-target { outline: 2px solid var(--accent); outline-offset: 2px; }
 .network-detail .detail-device-target { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 100%; border: 0; background: transparent; }
 .network-detail .detail-device-target:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
@@ -83,4 +85,4 @@
 .detail-lb-relationships { display: grid; gap: .6rem; min-width: 0; }
 .detail-lb-endpoint { display: grid; gap: .25rem; padding: .5rem; border-inline-start: 3px solid var(--border); min-width: 0; }
 .detail-lb-endpoint small, .detail-lb-endpoint code { overflow-wrap: anywhere; }
-.detail-lb-relationship { display: block; max-width: 100%; margin: .4rem 0; white-space: normal; text-align: start; }
+.detail-lb-relationship { display: block; max-width: calc(100% - 56px); margin: .4rem 0 .4rem 56px; white-space: normal; text-align: start; }

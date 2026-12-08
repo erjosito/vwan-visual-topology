@@ -2,7 +2,7 @@ import type { PlatformDocument } from '../platform/contract'
 import type { WorkspaceProvider } from '../workspace-session'
 import { createPracticeOwnership, practiceOwnershipFailure, type PracticeOwnership } from './practice-ownership'
 import {
-  admitPracticeDocument, explicitWorkspaceEntry, practiceConflict, practiceReadFailure, practiceSaveFailure,
+  admitPracticeDocument, explicitWorkspaceEntry, isObsoleteHaPractice, practiceConflict, practiceObsoleteFailure, practiceReadFailure, practiceSaveFailure,
   practiceWorkspaceKey, readPracticeWorkspace, writePracticeWorkspace,
   type PracticeRequest, type PracticeStorage, type PracticeWorkspace,
 } from './practice-workspace'
@@ -12,16 +12,29 @@ export function createPracticeSession(options: {
   changed: (practice: PracticeWorkspace | undefined) => void
   notice: (notice: '' | 'read' | 'save' | 'conflict' | 'ownership') => void
   replaced: () => void
+  backup?: (raw: string) => void
   ownership?: PracticeOwnership
 }) {
   const ownership = options.ownership ?? createPracticeOwnership(globalThis.navigator?.locks)
   let current: PracticeWorkspace | undefined
   let raw: string | null = null
+  let originalObsoleteRaw: string | null = null
   let blocked = false
   let dirty = false
   let generation = 0
-  const update = (next: PracticeWorkspace | undefined) => { current = next; options.changed(next) }
+  const rememberOriginal = (next: PracticeWorkspace | undefined, source: string | null) => {
+    if (next && isObsoleteHaPractice(next) && originalObsoleteRaw === null) originalObsoleteRaw = source ?? JSON.stringify(next)
+  }
+  const update = (next: PracticeWorkspace | undefined) => {
+    rememberOriginal(next, raw)
+    current = next; options.changed(next)
+  }
   const replace = (next: PracticeWorkspace | undefined) => { generation++; options.replaced(); update(next) }
+  const backupObsolete = () => {
+    if (!current || !isObsoleteHaPractice(current)) return
+    if (!options.backup) throw new Error(practiceObsoleteFailure)
+    options.backup(originalObsoleteRaw ?? raw ?? JSON.stringify(current))
+  }
   const persist = (next: PracticeWorkspace) => {
     if (!ownership.owned) { options.notice('ownership'); throw new Error(practiceOwnershipFailure) }
     try {
@@ -44,6 +57,8 @@ export function createPracticeSession(options: {
   }
   return {
     get current() { return current },
+    isObsolete: (document = current?.document) => !!current && !!document && isObsoleteHaPractice({ ...current, document }),
+    backup: () => originalObsoleteRaw ?? raw,
     get owns() { return ownership.owned },
     acquire,
     release: () => { if (!current?.active) ownership.release() },
@@ -53,6 +68,8 @@ export function createPracticeSession(options: {
         let next = await readPracticeWorkspace(original)
         if (!valid()) return
         raw = original
+        originalObsoleteRaw = null
+        rememberOriginal(next, original)
         if (next?.active) {
           const owned = await acquire()
           if (!valid()) { ownership.release(); return }
@@ -66,8 +83,9 @@ export function createPracticeSession(options: {
         update(next)
       } catch { if (valid()) unreadable(original) }
     },
-    async open(input: PracticeRequest, returnProvider: WorkspaceProvider, valid: () => boolean, signal?: AbortSignal) {
+    async open(input: PracticeRequest, returnProvider: WorkspaceProvider, valid: () => boolean, signal?: AbortSignal, replaceObsolete = false) {
       if (blocked) throw new Error(practiceReadFailure)
+      if (current && isObsoleteHaPractice(current) && !replaceObsolete) throw new Error(practiceObsoleteFailure)
       const document = await admitPracticeDocument(input.document)
       if (signal?.aborted || !valid()) throw new DOMException('Practice opening cancelled.', 'AbortError')
       if (!await acquire()) throw new Error(practiceOwnershipFailure)
@@ -76,7 +94,8 @@ export function createPracticeSession(options: {
         throw new DOMException('Practice opening cancelled.', 'AbortError')
       }
       const next: PracticeWorkspace = { version: 1, ...input, document, active: true, returnProvider }
-      try { persist(next) } catch (error) { if (!current?.active) ownership.release(); throw error }
+      try { backupObsolete(); persist(next) } catch (error) { if (!current?.active) ownership.release(); throw error }
+      originalObsoleteRaw = null
       replace(next)
     },
     save(document: PlatformDocument, expectedGeneration: number) {
@@ -107,6 +126,8 @@ export function createPracticeSession(options: {
             const latest = await readPracticeWorkspace(latestRaw)
             if (!valid()) { ownership.release(); return false }
             raw = latestRaw
+            originalObsoleteRaw = null
+            rememberOriginal(latest, latestRaw)
             if (!latest) { replace(undefined); options.notice(''); ownership.release(); return false }
             source = latest; refreshed = true
           }
@@ -131,7 +152,7 @@ export function createPracticeSession(options: {
         const storage = options.storage()
         if (storage.getItem(practiceWorkspaceKey) !== raw) throw new Error(practiceConflict)
         storage.removeItem(practiceWorkspaceKey)
-        raw = null; blocked = false; dirty = false
+        raw = null; originalObsoleteRaw = null; blocked = false; dirty = false
         replace(undefined); options.notice('')
         ownership.release()
         return true
@@ -143,7 +164,11 @@ export function createPracticeSession(options: {
     },
     async importDocument(input: unknown, valid: () => boolean) {
       let document: PlatformDocument
-      if (input && typeof input === 'object' && 'kind' in input && input.kind === 'azure-vwan-capture') {
+      if (input && typeof input === 'object' && 'courseId' in input && 'document' in input) {
+        const backup = await readPracticeWorkspace(JSON.stringify(input))
+        if (!backup) throw new Error(practiceReadFailure)
+        document = backup.document
+      } else if (input && typeof input === 'object' && 'kind' in input && input.kind === 'azure-vwan-capture') {
         const { importAzureCapture } = await import('../azure-import')
         document = { mode: 'vwan', topology: importAzureCapture(input) }
       } else if (input && typeof input === 'object' && 'kind' in input && input.kind === 'azure-network-capture') {
@@ -157,7 +182,9 @@ export function createPracticeSession(options: {
       }
       if (!valid() || !current?.active) return
       const next = { ...current, document }
+      backupObsolete()
       persist(next)
+      originalObsoleteRaw = null
       replace(next)
     },
   }

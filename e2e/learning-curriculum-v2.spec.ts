@@ -232,7 +232,8 @@ test('C04 recognizes the visible Partner route after resuming at 21 completed ta
   const route = learningAnchor(page, 'effective-prefix', 'app', 'app-work', '10.22.0.0/16')
   await expect(route).toContainText('VirtualNetworkGateway')
   await expect(route).toContainText('Managed regional virtual hub')
-  await expect(route).toContainText('65515')
+  await expect(route.locator('details')).toHaveCount(0)
+  await expect(route.locator('.as-path')).toHaveCount(0)
   await page.waitForTimeout(1800)
   await expect(sidebar.getByTestId('learning-debrief')).toHaveCount(0)
   await page.getByTestId('aznet-subnet-selector').selectOption('app-ops')
@@ -264,6 +265,40 @@ test('C04 recognizes the visible Partner route after resuming at 21 completed ta
 })
 
 for (const language of ['en', 'ja'] as const) {
+  test(`${language}: C10 combined HA starter qualifies both snapshots through native controls`, async ({ page }) => {
+    test.setTimeout(180_000)
+    await loadLanguage(language)
+    const { lesson } = await seedCurrentTask(page, 'v2-nva-ha.responsibilities', language)
+    await page.goto('/')
+    await openLearning(page)
+    const initial = await topology(page), hub = initial.vnets.find((vnet) => vnet.id === 'hub')!
+    expect(hub.subnets.map((subnet) => subnet.id)).toEqual(['nva-subnet', 'gateway-subnet'])
+    expect(hub.appliances.map((device) => [device.id, device.subnetId, device.privateIp])).toEqual([
+      ['primary', 'nva-subnet', '10.80.1.4'], ['standby', 'nva-subnet', '10.80.1.5'],
+    ])
+    const outbound = initial.inventory!.loadBalancers!.find((lb) => lb.id === 'nva-outbound-lb')!
+    expect(initial.inventory!.loadBalancers).toHaveLength(2)
+    expect(outbound).toMatchObject({ frontends: [{ kind: 'public', publicIpId: 'nva-outbound-ip' }],
+      probes: [], rules: [], inboundNatRules: [], outboundRules: [{ protocol: 'any' }] })
+    const sidebar = learningSidebar(page)
+    for (const task of lesson.tasks) {
+      await expect(sidebar.getByTestId('learning-task')).toHaveAttribute('data-task-id', task.id)
+      const check = curriculumV2Bundle.checks.find((check) => check.id === task.checkId)!
+      if (check.kind === 'quiz.answered') {
+        const choice = check.params.choices.find((choice) => choice.id === check.params.correctChoiceId)!
+        await sidebar.getByRole('radio', { name: choice.text[language], exact: true }).check()
+        await sidebar.getByRole('button', { name: runnerLabels.submit[language], exact: true }).click()
+      } else if (check.kind === 'packet.inspected') await inspectPacket(page, task, check, language)
+      else if (check.kind === 'topology.configured') await configure(page, task, check, language)
+      else throw new Error(`Unexpected C10 check ${check.kind}`)
+      await expect(sidebar.getByTestId('learning-debrief'), task.id).toBeVisible({ timeout: 15_000 })
+      await advanceLearningTask(page, language)
+    }
+    const record = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), guidedProgressKey)
+    expect(record.completions.filter((entry: { lessonId: string }) => entry.lessonId === lesson.id)
+      .map((entry: { taskId: string }) => entry.taskId)).toEqual(lesson.taskOrder)
+  })
+
   test(`${language}: original packet inspection counts from another VNet detail without accepting a changed or unsubmitted tuple`, async ({ page }) => {
     test.setTimeout(60_000)
     await loadLanguage(language)

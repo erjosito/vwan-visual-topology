@@ -400,6 +400,8 @@ const assessmentVersions: Record<string, number> = {
   'v2-wan.attach-application': 2,
   'v2-secured-wan.private-intent': 2, 'v2-secured-wan.attach-service': 3,
   'v2-secured-wan.verify-original': 2,
+  'v2-nva-ha.inspect-packet': 2, 'v2-nva-ha.predict-reply': 2,
+  'v2-nva-ha.repair-return': 2, 'v2-nva-ha.standby-snapshot': 2, 'v2-nva-ha.inspect-standby': 2,
 }
 const pathOrientations: Partial<Record<string, Localized>> = {
   'v2-peering.inspect-local': l('Optional, no points: right-click Application’s Workload subnet (or focus it and press Shift+F10). Choose Open path explorer, set Destination Endpoint to Application’s Operations subnet, leave the destination-IP override empty, and choose Trace Flow. Read Forward and Return: this local path stays inside Application, with no connection line to animate. These modeled routes do not prove firewall permissions or live delivery. Use Show me where below to inspect the effective route that explains the local next hop.',
@@ -428,7 +430,7 @@ function task(lessonId: CurriculumV2LessonId, suffix: string, points: number, ti
 }
 function chapter(id: CurriculumV2LessonId, title: Localized, objective: Localized, context: Localized, tasks: CourseTask[]) {
   const index = curriculumV2LessonIds.indexOf(id)
-  lessons.push({ id, contentVersion: 1, title, objective, context, scenarioId: id,
+  lessons.push({ id, contentVersion: id === 'v2-nva-ha' ? 2 : 1, title, objective, context, scenarioId: id,
     prerequisites: index ? [curriculumV2LessonIds[index - 1]] : [], taskOrder: tasks.map((t) => t.id), tasks })
 }
 
@@ -699,12 +701,19 @@ hybridChapters()
   const id = 'v2-nva-ha', t = (s: string, p: number, title: Localized, instruction: Localized, debrief: Localized, check: CheckSpec, anchors: NativeGuidance[] = []) => task(id, s, p, title, instruction, debrief, check, anchors)
   const packetGuide = g('packet-probe.open', { vnetId: 'application' }, 'Open Checks > Packet tracing. Select Application client 10.81.1.10 → Remote server 10.82.1.10, TCP source port 49152 and destination port 443. Choose Trace packet routing and inspect the visual forward/reply paths and completed evidence.', '確認 > パケット トレースを開きます。Application client 10.81.1.10 → Remote server 10.82.1.10、TCP 送信元ポート 49152、宛先ポート 443 を選び、「パケット ルーティングを追跡」で往復の経路図と完了結果を確認します。')
   const steering = {
+    vnets: [{ id: 'hub', appliances: [
+      { id: 'primary', subnetId: 'nva-subnet', privateIp: '10.80.1.4' },
+      { id: 'standby', subnetId: 'nva-subnet', privateIp: '10.80.1.5' },
+    ] }],
     udrTables: [
-      { id: 'application-steering', routes: [{ id: 'application-path', prefix: '10.82.0.0/16', nextHopType: 'VirtualAppliance', nextHopIp: '10.80.3.10', enabled: true }] },
-      { id: 'remote-steering', routes: [{ id: 'remote-path', prefix: '10.81.0.0/16', nextHopType: 'VirtualAppliance', nextHopIp: '10.80.3.10', enabled: true }] },
+      { id: 'application-steering', routes: [{ id: 'application-path', prefix: '10.82.0.0/16', nextHopType: 'VirtualAppliance', nextHopIp: '10.80.1.10', enabled: true }] },
+      { id: 'remote-steering', routes: [{ id: 'remote-path', prefix: '10.81.0.0/16', nextHopType: 'VirtualAppliance', nextHopIp: '10.80.1.10', enabled: true }] },
     ],
-    inventory: { loadBalancers: [{ id: 'transit-lb',
-      frontends: [{ id: 'transit-vip', privateIp: '10.80.3.10' }],
+    inventory: { workloads: ['primary', 'standby'].map((id) => ({ id: `${id}-vm`, backingDeviceId: id, nicIds: [`${id}-nic`] })),
+      nics: ['primary', 'standby'].map((id, index) => ({ id: `${id}-nic`, owner: { kind: 'vnet', id: 'hub' },
+        ipConfigurations: [{ id: `${id}-ip`, subnetId: 'nva-subnet', privateIp: `10.80.1.${index + 4}`, primary: true }] })),
+      loadBalancers: [{ id: 'transit-lb',
+      frontends: [{ id: 'transit-vip', subnetId: 'nva-subnet', privateIp: '10.80.1.10' }],
       pools: [{ id: 'transit-pool', members: [
         { workloadId: 'primary-vm', nicId: 'primary-nic', ipConfigurationId: 'primary-ip' },
         { workloadId: 'standby-vm', nicId: 'standby-nic', ipConfigurationId: 'standby-ip' },
@@ -713,14 +722,14 @@ hybridChapters()
         haPorts: true, floatingIp: true, protocol: 'all', frontendPort: 0, backendPort: 0, haPortsForwarding: 'preserve-tuple' }],
     }] },
   }
-  const health = { inventory: { loadBalancers: [{ ...steering.inventory.loadBalancers[0], probes: [{ id: 'transit-probe', health: [
+  const health = { inventory: { ...steering.inventory, loadBalancers: [{ ...steering.inventory.loadBalancers[0], probes: [{ id: 'transit-probe', health: [
     { target: { workloadId: 'primary-vm', nicId: 'primary-nic', ipConfigurationId: 'primary-ip' }, status: 'unhealthy' },
     { target: { workloadId: 'standby-vm', nicId: 'standby-nic', ipConfigurationId: 'standby-ip' }, status: 'healthy' },
   ] }] }] } }
   chapter(id, l('C10 · Vendor inspection makes HA yours', 'C10 · ベンダー検査の HA 責任'),
     l('Repair symmetric HA-ports steering and test the same packet in two declared health states.', '対称 HA ポート誘導を修復し、同じパケットを 2 つの宣言ヘルス状態で検証します。'),
-    l('A fictional vendor-only stateful inspection requirement motivates this separate NVA comparison, not an Azure Firewall upgrade or a VWAN prerequisite. The vendor requires request and reply to use the same eligible NVA. Application client 10.81.1.10 and Remote server 10.82.1.10 are the original endpoints; existing ER/Warehouse connectivity is context. Two forwarding-enabled NVAs and an internal Standard load balancer with a floating HA-ports rule are prepared. Its shared VIP (virtual IP) is 10.80.3.10; backend health determines eligibility. The first snapshot has only Preferred NVA eligible; inspect both directions before changing steering or health. Operations works and tenant is detached. Ungraded comparison: Azure Route Server exchanges BGP routes but does not forward traffic or replicate vendor sessions.',
-      '架空のベンダー専用ステートフル検査要件のため、Azure Firewall のアップグレードや VWAN の前提ではない別の NVA 比較を行います。ベンダーは要求と応答で同じ適格 NVA を使うことを求めます。元のエンドポイントは Application client 10.81.1.10 と Remote server 10.82.1.10 で、既存 ER/Warehouse 接続は背景です。転送有効の 2 NVA と、浮動 HA ポート規則を持つ内部 Standard ロード バランサーは準備済みです。共有 VIP（仮想 IP）は 10.80.3.10 で、バックエンド ヘルスが適格性を決めます。最初は Preferred NVA だけが適格です。誘導やヘルスの変更前に両方向を確認してください。Operations は正常、テナントは未接続です。無採点の比較として、Azure Route Server は BGP ルートを交換しますが、トラフィック転送やベンダー セッション複製は行いません。'), [
+    l('A fictional vendor-only stateful inspection requirement motivates this separate NVA comparison, not an Azure Firewall upgrade or a VWAN prerequisite. The vendor requires request and reply to use the same eligible NVA. Application client 10.81.1.10 and Remote server 10.82.1.10 are the original endpoints; existing ER/Warehouse connectivity is context. In the shared NVA transit subnet 10.80.1.0/24, Preferred NVA is 10.80.1.4, Standby NVA is 10.80.1.5 and the internal Standard LB has a floating HA-ports VIP (virtual IP) 10.80.1.10. GatewaySubnet remains separate. This is the chosen teaching layout, not a universal subnet requirement. The first snapshot has only Preferred NVA eligible; inspect both directions before changing steering or health. Operations works and tenant is detached. Ungraded: a separate public Standard LB provides explicit TCP/UDP outbound SNAT for each NVA’s own Internet traffic using illustrative IP 203.0.113.80, independently of private probe health. It supplies no public inbound rule or workload-transit Internet HA; guest SNAT/steering and vendor session resilience need separate qualification. Azure Route Server exchanges BGP routes but does not forward traffic or replicate vendor sessions.',
+      '架空のベンダー専用ステートフル検査要件のため、Azure Firewall のアップグレードや VWAN の前提ではない別の NVA 比較を行います。ベンダーは要求と応答で同じ適格 NVA を使うことを求めます。元のエンドポイントは Application client 10.81.1.10 と Remote server 10.82.1.10 で、既存 ER/Warehouse 接続は背景です。共有 NVA transit サブネット 10.80.1.0/24 に Preferred NVA 10.80.1.4、Standby NVA 10.80.1.5、内部 Standard LB の浮動 HA ポート VIP（仮想 IP）10.80.1.10 を配置し、GatewaySubnet は分離します。これは教材の配置例で、普遍的なサブネット要件ではありません。最初は Preferred NVA だけが適格です。誘導やヘルスの変更前に両方向を確認してください。Operations は正常、テナントは未接続です。無採点の準備済み構成として、別のパブリック Standard LB が例示 IP 203.0.113.80 で各 NVA 自身が開始する TCP/UDP インターネット通信の送信 SNAT を提供します。これはプライベート プローブのヘルスと独立しており、パブリック受信規則やワークロード中継のインターネット HA は提供しません。ゲスト SNAT・誘導とベンダーのセッション回復性は別途検証が必要です。Azure Route Server は BGP ルートを交換しますが、トラフィック転送やベンダー セッション複製は行いません。'), [
       t('responsibilities', 15, l('Identify customer HA responsibilities', '顧客 HA 責任を識別'),
         l('Compare the prepared vendor NVA pair with the earlier Azure Firewall deployments in a customer-managed hub VNet and a managed Virtual WAN hub. Identify which responsibilities now belong to the customer.', '準備済みベンダー NVA ペアと、前の顧客管理ハブ VNet およびマネージド Virtual WAN ハブの Azure Firewall 配置を比較し、新たな顧客責任を識別してください。'),
         l('NVA instances, health eligibility, forwarding, steering and vendor state compatibility need customer design. Routine NIC forwarding and peering permissions are already prepared; two VMs alone do not create stateful resilience.', 'NVA インスタンス、ヘルス適格性、転送、誘導、ベンダー状態互換性は顧客設計が必要です。通常 NIC 転送とピアリング許可は準備済みで、2 VM だけではステートフル回復性は成立しません。'),
@@ -734,9 +743,9 @@ hybridChapters()
         { kind: 'packet.inspected', params: { vnetId: 'application', packet: curriculumV2Packet, requirements: invariantRequirements(id) } }, [packetGuide]),
       t('predict-reply', 15, l('Predict the independent reply backend', '独立した応答バックエンドを予測'),
         l('Read the return route for 10.81.0.0/16 in subnet Remote workload in VNet Partner and compare it with the completed probe’s reply trace. Identify the unrepaired reply next hop.', 'VNet Partner の Remote workload サブネットで 10.81.0.0/16 の応答ルートを読み、完了したプローブの応答トレースと比較して、未修復の応答次ホップを識別してください。'),
-        l('The original reply UDR targets Standby NVA 10.80.2.4 directly. Selecting Preferred NVA for the request does not rewrite Partner’s independent route.', '元の応答 UDR は Standby NVA 10.80.2.4 を直接指定します。要求で Preferred NVA を選択しても、Partner の独立ルートを書き換えることはありません。'),
+        l('The original reply UDR targets Standby NVA 10.80.1.5 directly. Selecting Preferred NVA for the request does not rewrite Partner’s independent route.', '元の応答 UDR は Standby NVA 10.80.1.5 を直接指定します。要求で Preferred NVA を選択しても、Partner の独立ルートを書き換えることはありません。'),
         quiz(l('Where does the unrepaired reply steer?', '未修復の応答はどこへ向かいますか？'),
-          l('Standby NVA 10.80.2.4, selected independently by Partner’s return UDR.', 'Partner の応答 UDR が独立して選ぶ Standby NVA 10.80.2.4 です。'),
+          l('Standby NVA 10.80.1.5, selected independently by Partner’s return UDR.', 'Partner の応答 UDR が独立して選ぶ Standby NVA 10.80.1.5 です。'),
           l('Preferred NVA 10.80.1.4, reused from the request’s load-balancer selection.', '要求側のロード バランサー選択を引き継ぐ Preferred NVA 10.80.1.4 です。'),
           l('Reply lookup uses its own UDR.', '応答ルックアップは独自 UDR を使います。'), l('A selected forward backend does not install the reverse route.', '要求バックエンドの選択は逆ルートを作成しません。'), { id: 'choice-a', position: 'second' }),
         [routes('remote', 'remote-work', '10.81.0.0/16')]),
@@ -748,9 +757,9 @@ hybridChapters()
           l('Partner’s reply UDR must name a backend IP because the HA-ports frontend only handles requests.', 'HA ポート フロントエンドは要求だけを扱うため、Partner の応答 UDR はバックエンド IP を指定する必要があります。'),
           l('The return UDR bypasses the shared frontend and selects a backend independently.', '応答 UDR が共有フロントエンドを迂回し、独立してバックエンドを選びます。'), l('The prepared HA-ports mechanism supports both directions. A direct backend next hop bypasses that selection.', '準備済み HA ポート方式は両方向に対応します。バックエンドを直接次ホップにすると、その選択を迂回します。'), { id: 'choice-b', position: 'first' })),
       t('repair-return', 25, l('Repair reply through the shared frontend', '共有フロントエンド経由の応答を修復'),
-        l('In VNet Partner, edit Independent remote return, the route table attached to subnet Remote workload. Set the existing Application return UDR (10.81.0.0/16) to next hop VirtualAppliance, IP 10.80.3.10 (Transit VIP), not Preferred NVA’s IP. Keep Application transit, LB identities and Preferred-only health unchanged. Verify the exact packet, Preferred NVA on both legs, Operations and tenant boundaries.', 'VNet Partner の Remote workload サブネットに関連付いた Independent remote return ルート テーブルを編集します。既存の Application return UDR (10.81.0.0/16) の次ホップを VirtualAppliance、IP を既存 Transit VIP 10.80.3.10 に設定し、Preferred NVA の IP は使いません。Application transit、LB ID、Preferred NVA のみのヘルスを維持し、正確なパケット、両方向 Preferred NVA、Operations、テナント境界を検証してください。'),
+        l('In VNet Partner, edit Independent remote return, the route table attached to subnet Remote workload. Set the existing Application return UDR (10.81.0.0/16) to next hop VirtualAppliance, IP 10.80.1.10 (Transit VIP), not Preferred NVA’s IP. Keep Application transit, LB identities and Preferred-only health unchanged. Verify the exact packet, Preferred NVA on both legs, Operations and tenant boundaries.', 'VNet Partner の Remote workload サブネットに関連付いた Independent remote return ルート テーブルを編集します。既存の Application return UDR (10.81.0.0/16) の次ホップを VirtualAppliance、IP を既存 Transit VIP 10.80.1.10 に設定し、Preferred NVA の IP は使いません。Application transit、LB ID、Preferred NVA のみのヘルスを維持し、正確なパケット、両方向 Preferred NVA、Operations、テナント境界を検証してください。'),
         l('Both original routing legs now use Preferred NVA through the same preserved-tuple HA-ports mechanism. This proves the first declared configuration, not a live probe transition or replicated vendor session state.', '元の両経路が同じタプル維持 HA ポート方式で Preferred NVA を使用します。これは最初の宣言構成の証明であり、実プローブ移行やベンダー セッション状態複製ではありません。'),
-        configured(id, { ...steering, inventory: { loadBalancers: [{ ...steering.inventory.loadBalancers[0], probes: [{ id: 'transit-probe', health: [
+        configured(id, { ...steering, inventory: { ...steering.inventory, loadBalancers: [{ ...steering.inventory.loadBalancers[0], probes: [{ id: 'transit-probe', health: [
           { target: { workloadId: 'primary-vm', nicId: 'primary-nic', ipConfigurationId: 'primary-ip' }, status: 'healthy' },
           { target: { workloadId: 'standby-vm', nicId: 'standby-nic', ipConfigurationId: 'standby-ip' }, status: 'unhealthy' },
         ] }] }] } }, curriculumV2HaRequirements('primary')),

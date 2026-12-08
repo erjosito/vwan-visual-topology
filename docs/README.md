@@ -535,10 +535,22 @@ transitive routing or change HRP. See [the field and evidence contract](./azure-
 **Prerequisite:** native v2, one internal Standard LB/frontend/pool and original
 single-NIC/single-IP `nva-vm` backends. Multiple NVAs alone do not configure HA.
 
+One separate public outbound-only Standard LB may share exactly those original
+NIC/IP tuples: one known public frontend/pool, a Standard static public IP and
+explicit TCP/UDP outbound rules, without probes or inbound rules. This supplies
+each NVA's own directly routed Internet SNAT independently of private probe
+health, not workload-transit Internet HA or session resilience.
+
 The VNet detail diagram shows each LB once under **Load Balancer relationships**.
 Internal/public frontend type, known IPs and frontend subnet placement are separate
 from backend workload/NIC membership. Subnet relationship buttons locate that one
 resource; they are not extra LBs or forwarding links. Missing addresses stay unknown.
+
+NICs use network-interface icons. A declared single-NIC NVA is connected beneath
+its NIC rather than shown as a second sibling VM. Devices backed by multiple NICs
+have one shared original, including when those NICs occupy the same subnet;
+NIC references reveal that original without copying it. NIC NSG and NVA actions
+remain separate. These are inventory relationships, not forwarding paths.
 
 1. Open the owning **VNet detail > Standard Load Balancers**, choose **Select
    original LB**, then expand **Ordinary LB rules** and name the rule. Enable **Internal HA ports

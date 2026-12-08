@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { executePlatform } from '../platform/service'
 import type { PlatformDocument, PlatformRequest, PlatformResult } from '../platform/contract'
 import { exampleCourse } from './course-examples'
-import { scenarioBundle } from './scenario-course'
+import { scenarioAssessments, scenarioBundle } from './scenario-course'
 import type { CourseBundle, CourseCheck } from './course-contract'
 import type { AzSimulationResult } from '../azure-net/engine'
 import { applyAzWanAction } from '../azure-net/wan-fabric'
@@ -235,6 +235,32 @@ describe('evidence-gated course runner', () => {
     expect(h.state().celebration?.points).toBe(0)
     expect(h.completed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ taskId, assessmentVersion: oldVersion + 1 }))
     expect(completions).toEqual(history)
+  })
+
+  it.each([
+    { course: curriculumV2Bundle, assessments: curriculumV2Assessments, taskId: 'v2-nva-ha.repair-return', scenarioId: 'v2-nva-ha' },
+    { course: scenarioBundle, assessments: scenarioAssessments, taskId: 'ha-return-path.repair', scenarioId: 'ha-return-path' },
+  ])('reassesses revised $taskId bindings without repeating awards or resetting conceptual checkpoints', async ({ course, assessments, taskId, scenarioId }) => {
+    const completions = orderedTasks(course).map(({ task, lesson }) => ({
+      courseId: course.course.id, contentVersion: course.course.contentVersion - 1, lessonId: lesson.id, taskId: task.id,
+      assessmentVersion: task.id === taskId ? 1 : task.assessmentVersion, checkId: task.checkId, awardId: task.awardId, points: task.points,
+      title: task.title, sessionId: 'historical-ha', revision: 1, scope: 1, engineVersion: 'earlier', completedAt: '2026-12-01T12:00:00Z',
+    }))
+    const before = beltProgress({ version: 1, policyVersion: 1, completions }, course.course, assessments)
+    const h = harness({ completions }, course)
+    h.load(h.bundle.scenarios.findIndex((scenario) => scenario.id === scenarioId))
+    expect(h.state().taskId).toBe(taskId)
+    await h.runner.assess()
+    expect(h.state().canContinue).toBe(false)
+    h.edit((document) => {
+      if (document.mode === 'vwan') throw new Error('Mixed topology required')
+      document.topology.udrTables.find((table) => table.id === 'remote-steering')!.routes[0].nextHopIp = '10.80.1.10'
+    })
+    await h.pass()
+    expect(h.state().taskId).toBeUndefined()
+    expect(h.state().celebration?.points).toBe(0)
+    expect(h.completed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ taskId, assessmentVersion: 2 }))
+    expect(beltProgress({ version: 1, policyVersion: 1, completions: [...h.state().completions] }, course.course, assessments)).toEqual(before)
   })
 
   it('reopens historical C02 UDR assessments without repeating awards or completed checkpoints', async () => {
@@ -510,7 +536,7 @@ describe('evidence-gated course runner', () => {
 
   it.each(['protocol', 'sourcePort', 'destinationPort', 'target'] as const)('rejects a native packet observation with the wrong %s and cannot reuse a prior trace', async (field) => {
     const topology = haLessonTopology()
-    topology.udrTables[1].routes[0].nextHopIp = '10.80.3.10'
+    topology.udrTables[1].routes[0].nextHopIp = '10.80.1.10'
     const h = checkHarness({ id: 'native-packet-check', kind: 'packet.inspected', params: {
       vnetId: 'hub', packet: haLessonPacket, requirements: haLessonRequirements,
     } }, { mode: 'full', topology }, 2)

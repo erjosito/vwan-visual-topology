@@ -13,7 +13,7 @@ import { appendTransferLesson } from './transfer-course'
 const scenarioLessonOrder = ['private-link', 'inspection-bypass', 'colocated-chain', 'dedicated-chain', 'branch-advertisement', 'wan-isolation', 'tiered-incident', 'ha-return-path', 'hybrid-preference', 'multihub-labels', 'routing-handover']
 export const scenarioAssessments = scenarioLessonOrder.map((id) => ({ taskId: `${id}.explain`, assessmentVersion: 1, checkId: `${id}.quiz` }))
 const scenarioCourse: CourseBundle['course'] = {
-  id: 'azure-routing-scenarios', contentVersion: 9, publication: 'complete',
+  id: 'azure-routing-scenarios', contentVersion: 10, publication: 'complete',
   title: previewCourse.title, lessonOrder: scenarioLessonOrder,
   belts: previewCourse.belts.map((belt, index) => ({
     ...belt, pointsRequired: [0, 100, 225, 425, 675, 1075, 1575][index],
@@ -162,8 +162,8 @@ const definitions = [
     id: 'ha-return-path', points: 250,
     title: l('HA transit: an independent return path', 'HA 転送: 独立した復路'),
     objective: l('Diagnose asymmetric NVA transit without confusing a declared health snapshot with live failover.', '宣言された正常性のスナップショットとライブ フェールオーバーを区別し、NVA 転送の非対称性を診断します。'),
-    repair: l('In VNet Remote workload, edit the existing Application return UDR (10.81.0.0/16) in Independent remote return, the route table attached to subnet Remote workload. Restore the original client/server conversation through the same eligible NVA in both directions. Keep forward HA-ports steering, the original primary backend, endpoints and Operations reachability. Compare a VirtualAppliance next hop through Transit VIP 10.80.3.10 with pinning the currently selected NVA: either must meet this snapshot, but a pin does not follow later backend selection. This is a configuration repair, not automated failover.',
-      'VNet Remote workload の Remote workload サブネットに関連付いた Independent remote return ルート テーブルで、既存の Application return UDR (10.81.0.0/16) を編集します。元の通信を双方向とも同じ適格 NVA 経由に復旧し、往路 HA ポート転送、元のプライマリ、エンドポイント、Operations を保持します。VirtualAppliance 次ホップを Transit VIP 10.80.3.10 にする方法と現在選択中の NVA に固定する方法を比較します。どちらもこのスナップショットを満たす必要がありますが、固定は後の選択に追従しません。これは構成の修復であり、自動フェールオーバーではありません。'),
+    repair: l('In VNet Remote workload, edit the existing Application return UDR (10.81.0.0/16) in Independent remote return, the route table attached to subnet Remote workload. Restore the original client/server conversation through the same eligible NVA in both directions. Keep forward HA-ports steering, the original primary backend, endpoints and Operations reachability. Preferred NVA 10.80.1.4, Standby NVA 10.80.1.5 and Transit VIP 10.80.1.10 share NVA transit 10.80.1.0/24 in this teaching layout. Compare a VirtualAppliance next hop through Transit VIP with pinning the currently selected NVA: either must meet this snapshot, but a pin does not follow later backend selection. The separate public LB provides ungraded TCP/UDP outbound SNAT for each NVA’s own traffic using illustrative IP 203.0.113.80, independently of private probe health. No public inbound or workload-transit Internet HA is supplied; guest NAT/steering and session resilience need separate qualification. This is a configuration repair, not automated failover.',
+      'VNet Remote workload の Remote workload サブネットに関連付いた Independent remote return ルート テーブルで、既存の Application return UDR (10.81.0.0/16) を編集します。元の通信を双方向とも同じ適格 NVA 経由に復旧し、往路 HA ポート転送、元のプライマリ、エンドポイント、Operations を保持します。この教材では Preferred NVA 10.80.1.4、Standby NVA 10.80.1.5、Transit VIP 10.80.1.10 が NVA transit 10.80.1.0/24 を共有します。VirtualAppliance 次ホップを Transit VIP にする方法と現在選択中の NVA に固定する方法を比較します。どちらもこのスナップショットを満たす必要がありますが、固定は後の選択に追従しません。別のパブリック LB は無採点の準備済み構成として、例示 IP 203.0.113.80 で各 NVA 自身が開始する TCP/UDP 通信の送信 SNAT を提供します。プライベート プローブのヘルスとは独立しており、パブリック受信やワークロード中継のインターネット HA は提供しません。ゲスト NAT・誘導とセッション回復性は別途検証が必要です。これは構成の修復であり、自動フェールオーバーではありません。'),
     before: { vnetId: 'application', subnetId: 'work', prefix: '10.82.0.0/16' },
     after: { vnetId: 'remote', subnetId: 'remote-work', prefix: '10.81.0.0/16' },
     requirements: haLessonRequirements,
@@ -268,7 +268,9 @@ for (const [index, definition] of definitions.entries()) {
     { suffix: 'explain', points: 20, title: l('Explain the architectural consequence', '設計上の意味を説明する'),
       instruction: definition.question,
       checkId: `${id}.quiz`, guidanceIds: [] },
-  ].map(({ suffix, ...task }) => ({ ...task, id: `${id}.${suffix}`, assessmentVersion: 1, awardId: `${id}.${suffix}`, hints: [] }))
+  ].map(({ suffix, ...task }) => ({ ...task, id: `${id}.${suffix}`,
+    assessmentVersion: id === 'ha-return-path' && ['load', 'inspect', 'repair', 'return'].includes(suffix) ? 2 : 1,
+    awardId: `${id}.${suffix}`, hints: [] }))
   if (id === 'inspection-bypass') {
     scenarioBundle.guidance.push(...['a', 'b'].map((vnetId) => ({
       id: `${id}.peer-${vnetId}`, action: 'peering.command' as const, params: { vnetAId: vnetId, vnetBId: 'hub' },
@@ -295,7 +297,7 @@ for (const [index, definition] of definitions.entries()) {
           'ルート テーブルは関連付いたサブネットから出る通信の UDR をまとめるもので、ファイアウォール規則ではありません。VNet Application の Workload に関連付いた application-policy と、VNet Partner の Workload に関連付いた partner-policy の空のルート テーブルに、有効な UDR を各 1 つ追加します。宛先 10.0.0.0/8、次ホップ VirtualAppliance、IP 10.20.1.4 (Inspection firewall) とします。/16 はまだ追加せず、次に重複ルートを比較します。'),
         checkId: `${id}.summary-check`, guidanceIds: [`${id}.table-a-work`, `${id}.table-b-work`], hints: [] })
   }
-  scenarioBundle.lessons.push({ id, contentVersion: id === 'inspection-bypass' ? 2 : 1, scenarioId: id, title: definition.title, objective: definition.objective,
+  scenarioBundle.lessons.push({ id, contentVersion: ['inspection-bypass', 'ha-return-path'].includes(id) ? 2 : 1, scenarioId: id, title: definition.title, objective: definition.objective,
     prerequisites: index ? [definitions[index - 1].id] : [], taskOrder: tasks.map((task) => task.id), tasks })
 }
 appendHybridLesson(scenarioBundle)

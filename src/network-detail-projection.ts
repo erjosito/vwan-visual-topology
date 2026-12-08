@@ -13,6 +13,8 @@ export interface DetailEntity {
   addresses: string[]
   subnetAddresses?: { subnetId: string; address: string }[]
   workloadIds: string[]
+  backingDeviceId?: string
+  nicIds?: string[]
   target?: DetailTarget
   original: object
   loadBalancer?: {
@@ -129,6 +131,17 @@ export function networkDetailProjection(topology: InventoryTopology, owner: Inve
       id: application.id, name: application.name, kind: 'application', label: 'Application reference',
       subnetIds, addresses: [], workloadIds: [], original: application,
     })
+  }
+  for (const entity of entities.filter(entity => entity.kind === 'appliance')) {
+    const backingWorkloads = workloads.filter(workload => entity.workloadIds.includes(workload.id))
+    const backingNics = nics.filter(nic => backingWorkloads.some(workload => workload.nicIds.includes(nic.id)))
+    entity.nicIds = backingNics.map(nic => nic.id)
+    entity.subnetIds = [...new Set([...entity.subnetIds, ...backingNics.flatMap(nic => nic.ipConfigurations.map(config => config.subnetId))])]
+  }
+  for (const entity of entities.filter(entity => entity.kind === 'nic')) {
+    const backingIds = entities.filter(candidate => candidate.kind === 'appliance'
+      && candidate.nicIds?.includes(entity.id)).map(candidate => candidate.id)
+    if (backingIds.length === 1) entity.backingDeviceId = backingIds[0]
   }
   return entities
 }

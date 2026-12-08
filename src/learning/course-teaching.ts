@@ -251,8 +251,8 @@ const taskTeaching: Record<string, { paragraphs: Localized[]; references: Return
   'tiered-incident.return': { paragraphs: [l('Inspection hub’s route for 10.25.0.0/16 must lead toward the original Indirect workload owner, not simply toward the transport service used for Partner. Compare the destination and next-stage owner here with the earlier 10.22.0.0/16 source lookup.',
     'Inspection hub の 10.25.0.0/16 は、Partner 向けの転送サービスへ単に向けるのではなく、元の Indirect workload の所有先へ導く必要があります。この宛先と次の段階の所有先を、先ほどの 10.22.0.0/16 の送信元検索と比較します。')],
     references: [serviceChaining, selection] },
-  'ha-return-path.load': { paragraphs: [l('This new snapshot changes names and prefixes and introduces a load-balanced NVA pair: client 10.81.1.10, server 10.82.1.10, transit frontend 10.80.3.10. A frontend can select the request’s backend without controlling the remote subnet’s reply route. Read the original packet tuple and both selected appliances before editing.',
-    'この新しいスナップショットでは、名前とプレフィックスを変え、負荷分散された 2 台の NVA を導入します。クライアントは 10.81.1.10、サーバーは 10.82.1.10、転送フロントエンドは 10.80.3.10 です。フロントエンドが要求のバックエンドを選んでも、リモート サブネットの復路は制御しません。編集前に元のタプルと両方向の装置を読みます。')],
+  'ha-return-path.load': { paragraphs: [l('This new snapshot changes names and prefixes and introduces a load-balanced NVA pair: client 10.81.1.10, server 10.82.1.10, transit frontend 10.80.1.10. The two original NVAs (.4 and .5) and internal VIP (.10) share NVA transit 10.80.1.0/24. A frontend can select the request’s backend without controlling the remote subnet’s reply route. The separate public outbound-only LB prepares NVA-originated SNAT, independently of private probe health, not workload Internet HA or session resilience. Read the original packet tuple and both selected appliances before editing.',
+    'この新しいスナップショットでは、名前とプレフィックスを変え、負荷分散された 2 台の NVA を導入します。クライアントは 10.81.1.10、サーバーは 10.82.1.10、転送フロントエンドは 10.80.1.10 です。元の 2 NVA（.4 と .5）と内部 VIP（.10）は NVA transit 10.80.1.0/24 を共有します。フロントエンドが要求のバックエンドを選んでも、リモート サブネットの復路は制御しません。別の送信専用パブリック LB は、プライベート プローブのヘルスと独立した NVA 自身が開始する通信の SNAT 用で、ワークロードのインターネット HA やセッション回復性を意味しません。編集前に元のタプルと両方向の装置を読みます。')],
     references: topics.ha.references },
   'ha-return-path.inspect': { paragraphs: [l('The application route sends the server destination toward the transit frontend. That tells you where the request enters HA steering, not which appliance the reply will reach. The packet probe next distinguishes the original client/server tuple from the frontend and backend identities.',
     'アプリのルートは、サーバー宛てを転送フロントエンドへ送ります。これは要求が HA 転送に入る場所であり、復路がどの装置へ届くかは示しません。次のパケット プローブで、元のクライアントとサーバーのタプルを、フロントエンドおよびバックエンドの識別子と区別します。')],
@@ -359,8 +359,8 @@ const taskHints: Record<string, Localized[]> = {
   'ha-return-path.repair': [
     l('Each direction can be routable while a stateful conversation is asymmetric. Compare the NVA chosen for the original packet with the appliance targeted by the reply.',
       '各方向にルートがあっても、ステートフルな通信が非対称になる場合があります。元のパケットが選んだ NVA と、応答の転送先装置を比較します。'),
-    l('Inspect Remote workload’s return steering policy. Compare its next hop with the transit frontend at 10.80.3.10; do not change the original packet or backend ownership.',
-      'Remote workload の復路ポリシーを確認し、ネクストホップを転送フロントエンド 10.80.3.10 と比較します。元のパケットやバックエンドの所有関係は変更しません。'),
+    l('Inspect Remote workload’s return steering policy. Compare its next hop with the transit frontend at 10.80.1.10; do not change the original packet or backend ownership.',
+      'Remote workload の復路ポリシーを確認し、ネクストホップを転送フロントエンド 10.80.1.10 と比較します。元のパケットやバックエンドの所有関係は変更しません。'),
   ],
   'hybrid-preference.repair': [
     l('Enabling the backup connection and accepting its BGP advertisements are separate from choosing the preferred route.',

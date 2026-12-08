@@ -7,17 +7,17 @@ import { loadLanguage, translate } from '../src/messages'
 import '../src/network-detail-messages-ja'
 import '../src/packet-messages-ja'
 
+async function detailIcon(page: Page, name: string) {
+  return page.evaluate(async (name) =>
+    (await import(/* @vite-ignore */ `/src/assets/azure/${name}.svg?import`)).default as string, name)
+}
+
 for (const language of ['en', 'ja'] as const) {
   test(`${language}: HA LB is one resource with separate frontend placement and backend membership`, async ({ page }) => {
     await loadLanguage(language)
     const t = (message: string) => translate(language, message)
     const topology = haLessonTopology()
-    topology.inventory!.publicIps.push({ id: 'public-ip', name: 'Public IP', address: '203.0.113.8', sku: 'Standard', allocation: 'Static' })
-    topology.inventory!.publicIps.push({ id: 'unallocated-ip', name: 'Unknown public IP', sku: 'Standard', allocation: 'Static' })
-    topology.inventory!.loadBalancers!.push({ ...structuredClone(topology.inventory!.loadBalancers![0]), id: 'public-lb', name: 'Public LB',
-      frontends: [{ id: 'public-front', name: 'Public frontend A', kind: 'public', publicIpId: 'public-ip' },
-        { id: 'public-front-b', name: 'Public frontend B', kind: 'public', publicIpId: 'unallocated-ip' }],
-      pools: [], probes: [], rules: [], inboundNatRules: [], outboundRules: [] })
+    const outboundLb = topology.inventory!.loadBalancers!.find(lb => lb.frontends.some(frontend => frontend.kind === 'public'))!
     await page.addInitScript(({ topology, language }) => {
       localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
       localStorage.setItem('aznet-ui-preview:v1', 'false')
@@ -32,23 +32,46 @@ for (const language of ['en', 'ja'] as const) {
     const lb = dialog.locator('[data-original-entity="load-balancer:transit-lb"]')
     await expect(lb).toHaveCount(1)
     await expect(lb).toContainText(t('Internal Standard Load Balancer'))
-    await expect(lb).toContainText('10.80.3.10')
+    await expect(lb).toContainText('10.80.1.10')
     await expect(lb).toContainText('Preferred NVA')
     await expect(lb).toContainText('Standby NVA')
     await expect(dialog.getByRole('region', { name: t('Shared original entities'), exact: true })).toHaveCount(0)
     await expect(dialog.locator('[data-subnet-id] [data-entity-kind="load-balancer"]')).toHaveCount(0)
-    await dialog.locator('[data-subnet-id="primary-subnet"]').getByRole('button', { name: `${t('Backend membership')}: Transit LB`, exact: true }).click()
+    await expect(dialog.locator('[data-original-entity^="appliance:"]')).toHaveCount(2)
+    await expect(dialog.locator('[data-original-entity^="nic:"]')).toHaveCount(2)
+    const [vmIcon, nicIcon] = await Promise.all([detailIcon(page, 'virtual-machine'), detailIcon(page, 'network-interface')])
+    for (const id of ['primary', 'standby']) {
+      await expect(dialog.locator(`[data-backing-relationship="${id}-nic:${id}"] [data-original-entity="appliance:${id}"]`)).toHaveCount(1)
+      await expect(dialog.locator(`[data-original-entity="appliance:${id}"] > .detail-device-target > img`)).toHaveAttribute('src', vmIcon)
+      await expect(dialog.locator(`[data-original-entity="nic:${id}-nic"] > .detail-device-target > img`)).toHaveAttribute('src', nicIcon)
+    }
+    await expect(dialog.locator('[data-attachment-graph="nva-subnet"] > svg > path')).toHaveCount(2)
+    const stemX = await dialog.locator('[data-attachment-graph="nva-subnet"] > svg > path').first()
+      .evaluate((path: SVGPathElement) => path.getPointAtLength(0).matrixTransform(path.getScreenCTM()!).x)
+    const shortcuts = await dialog.locator('[data-subnet-id="nva-subnet"] .detail-lb-relationship')
+      .evaluateAll(buttons => buttons.map(button => button.getBoundingClientRect().left))
+    expect(shortcuts.every(left => left > stemX + 8)).toBe(true)
+    await dialog.locator('[data-subnet-id="nva-subnet"]').getByRole('button', { name: `${t('Frontend placement and backend membership')}: Transit LB`, exact: true }).click()
     await expect(lb.locator('.detail-device-target')).toBeFocused()
     await page.keyboard.press('Shift+F10')
     await dialog.getByRole('menuitem', { name: t('Standard Load Balancers'), exact: true }).click()
     await expect(dialog.getByTestId('load-balancer-editor').locator('summary').first()).toBeFocused()
     await expect(dialog.getByTestId('load-balancer-editor').getByLabel(t('Select original LB'), { exact: true })).toHaveValue('transit-lb')
-    await lb.getByRole('button', { name: `${t('Subnet')}: Transit frontend`, exact: true }).click()
-    await expect(dialog.locator('[data-subnet-id="frontend-subnet"] .detail-subnet-target')).toBeFocused()
-    const publicLb = dialog.locator('[data-original-entity="load-balancer:public-lb"]')
+    await lb.getByRole('button', { name: `${t('Subnet')}: NVA transit`, exact: true }).first().click()
+    await expect(dialog.locator('[data-subnet-id="nva-subnet"] .detail-subnet-target')).toBeFocused()
+    const publicLb = dialog.locator(`[data-original-entity="load-balancer:${outboundLb.id}"]`)
     await expect(publicLb).toContainText(t('Public Standard Load Balancer'))
-    await expect(publicLb).toContainText('203.0.113.8')
-    await expect(publicLb).toContainText(t('IP address unknown'))
+    await expect(publicLb).toContainText(topology.inventory!.publicIps[0].address!)
+    await expect(publicLb).toContainText('Preferred NVA')
+    await expect(publicLb).toContainText('Standby NVA')
+    await dialog.locator('[data-original-entity="nic:primary-nic"] > .detail-device-target').focus()
+    await page.keyboard.press('Shift+F10')
+    await expect(dialog.getByRole('menuitem', { name: t('NIC NSG'), exact: true })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await dialog.locator('[data-original-entity="appliance:primary"] > .detail-device-target').focus()
+    await page.keyboard.press('Shift+F10')
+    await expect(dialog.getByRole('menuitem', { name: t('Disable NIC IP Forwarding'), exact: true })).toBeVisible()
+    await page.keyboard.press('Escape')
     expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology)).toEqual(topology)
   })
@@ -110,6 +133,38 @@ test('preview shared references reveal the original subnet across subnet pages a
   await original.getByRole('button', { name: 'Subnet: Application subnet · first', exact: true }).click()
   await expect(dialog.getByRole('button', { name: 'Subnet: Application subnet 10.10.1.0/24', exact: true })).toBeFocused()
   await expect(dialog.getByLabel('Search subnets', { exact: true })).toHaveValue('')
+  expect(await read()).toEqual(before)
+})
+
+test('same-subnet multi-NIC NVA has one canonical VM, searchable NIC references and independent native actions', async ({ page }) => {
+  const topology = graphicalDetailTopology('full', 15)
+  if (topology.version !== 2) throw new Error('Expected native VNet fixture')
+  const inventory = topology.inventory!, nic = inventory.nics[0]
+  inventory.workloads[0].backingDeviceId = 'original-nva'
+  inventory.workloads[0].nicIds.push('additional-nic')
+  nic.ipConfigurations = [{ ...nic.ipConfigurations[0], privateIp: '10.10.1.8' }]
+  inventory.nics.splice(1, 0, {
+    ...structuredClone(nic), id: 'additional-nic', name: 'Additional NIC',
+    ipConfigurations: [{ ...nic.ipConfigurations[0], id: 'additional-ip', privateIp: '10.10.1.9' }],
+  })
+  const { dialog, read } = await openDiagram(page, 'full', 0, topology)
+  const before = await read()
+  const original = dialog.locator('[data-original-entity="appliance:original-nva"]')
+  const branch = dialog.locator('[data-subnet-id="first"]')
+  await branch.getByLabel('Search attached entities', { exact: true }).fill('Original NVA')
+  await expect(branch.locator('[data-backing-reference="original-nva"]')).toHaveCount(2)
+  await branch.locator('[data-backing-reference="original-nva"]').first().click()
+  await expect(original).toHaveCount(1)
+  await expect(original.locator(':scope > .detail-device-target > img')).toHaveAttribute('src', await detailIcon(page, 'virtual-machine'))
+  await expect(dialog.locator('[data-subnet-id] [data-entity-kind="appliance"]')).toHaveCount(0)
+  await expect(original.locator(':scope > .detail-device-target')).toBeFocused()
+  await page.keyboard.press('Shift+F10')
+  await expect(dialog.getByRole('menuitem', { name: 'Disable NIC IP Forwarding', exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await branch.locator('[data-original-entity="nic:additional-nic"] > .detail-device-target').focus()
+  await page.keyboard.press('Shift+F10')
+  await expect(dialog.getByRole('menuitem', { name: 'NIC NSG', exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
   expect(await read()).toEqual(before)
 })
 
@@ -197,13 +252,12 @@ for (const preview of [true, false]) {
     }))
     expect(dimensions.every((pipe) => pipe.width > pipe.height * 5 && pipe.radius >= pipe.height / 2)).toBe(true)
     expect(dimensions[0].color).not.toBe(dimensions[1].color)
-    for (const [id, icon] of [['original-nic', 'virtual-machine'], ['original-nva', 'virtual-machine'], ['firewall-device', 'firewall'],
+    for (const [id, icon] of [['original-nic', 'network-interface'], ['original-nva', 'virtual-machine'], ['firewall-device', 'firewall'],
       ['original-gateway', 'virtual-network-gateway'], ['route-server', 'route-server'], ['original-nat', 'nat-gateway'],
       ['original-lb', 'load-balancer'], ['endpoint', 'private-endpoint'], ['service', 'application-gateway'],
       ['unassigned-nic', 'network-interface']]) {
       const resource = diagram.locator(`[data-entity-id="${id}"]`).first()
-      const expectedIcon = await page.evaluate(async (name) =>
-        (await import(/* @vite-ignore */ `/src/assets/azure/${name}.svg?import`)).default as string, icon)
+      const expectedIcon = await detailIcon(page, icon)
       await expect(resource.locator('img')).toHaveAttribute('src', expectedIcon)
       await expect.poll(() => resource.locator('img').evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true)
       const target = resource.locator('.detail-device-target')

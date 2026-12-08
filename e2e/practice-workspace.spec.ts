@@ -1,8 +1,12 @@
 import { expect, test, type Page } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
 import { exercises } from '../src/learning/exercises'
-import { practiceWorkspaceKey, type PracticeWorkspace } from '../src/learning/practice-workspace'
+import { admitPracticeDocument, practiceWorkspaceKey, type PracticeWorkspace } from '../src/learning/practice-workspace'
+import { curriculumV2Bundle } from '../src/learning/curriculum-v2'
+import { scenarioBundle } from '../src/learning/scenario-course'
+import { guidedProgressKey } from '../src/learning/progress-ledger'
 import { progressKey } from '../src/learning/progress'
-import { currentCurriculumStorageState, openLearning, learningOptions } from './learning-helpers'
+import { currentCurriculumStorageState, openLearning, learningOptions, seedCurrentTask } from './learning-helpers'
 import { sidebarLabels } from '../src/learning/sidebar-content'
 import { practiceLabels } from '../src/learning/practice-content'
 import { hubFirewallTopology, azHubFirewallTopology } from '../tests/fixtures/hub-firewall'
@@ -54,6 +58,87 @@ async function move(page: Page, vwan: boolean) {
   await (vwan ? node(page, vwan) : page.getByTestId('aznet-select-vnet-a')).focus()
   await page.keyboard.press(vwan ? 'Alt+ArrowRight' : 'ArrowRight')
   await expect(undo(page)).toBeEnabled()
+}
+
+for (const language of ['en', 'ja'] as const) {
+  for (const legacy of [false, true]) {
+    test(`${language}: obsolete ${legacy ? 'legacy' : 'C10'} HA practice stays editable and backs up before consented restart`, async ({ page }) => {
+      await seedCurrentTask(page, 'v2-nva-ha.responsibilities', language)
+      const document = structuredClone(curriculumV2Bundle.scenarios.find((scenario) => scenario.id === 'v2-nva-ha')!.document)
+      if (document.mode === 'vwan') throw new Error('Mixed HA fixture required')
+      const hub = document.topology.vnets.find((vnet) => vnet.id === 'hub')!
+      hub.x = 100; hub.y = 100
+      hub.subnets = [...hub.subnets.filter((subnet) => !['nva-subnet', 'primary-subnet', 'standby-subnet', 'frontend-subnet'].includes(subnet.id)),
+        { id: 'primary-subnet', name: 'Edited preferred transit', prefix: '10.80.1.0/24' },
+        { id: 'standby-subnet', name: 'Standby transit', prefix: '10.80.2.0/24' },
+        { id: 'frontend-subnet', name: 'Transit frontend', prefix: '10.80.3.0/24' }]
+      for (const [index, id] of ['primary', 'standby'].entries()) {
+        Object.assign(hub.appliances.find((device) => device.id === id)!, { subnetId: `${id}-subnet`, privateIp: `10.80.${index + 1}.4` })
+        Object.assign(document.topology.inventory!.nics.find((nic) => nic.id === `${id}-nic`)!.ipConfigurations[0],
+          { subnetId: `${id}-subnet`, privateIp: `10.80.${index + 1}.4` })
+      }
+      Object.assign(document.topology.inventory!.loadBalancers!.find((lb) => lb.id === 'transit-lb')!.frontends[0],
+        { subnetId: 'frontend-subnet', privateIp: '10.80.3.10' })
+      document.topology.udrTables.find((table) => table.id === 'application-steering')!.routes[0].nextHopIp = '10.80.3.10'
+      document.topology.udrTables.find((table) => table.id === 'remote-steering')!.routes[0].nextHopIp = '10.80.1.4'
+      const bundle = legacy ? scenarioBundle : curriculumV2Bundle
+      const scenarioId = legacy ? 'ha-return-path' : 'v2-nva-ha'
+      const originalRaw = JSON.stringify({ version: 1, active: true, returnProvider: 'azure-net',
+        courseId: bundle.course.id, scenarioId, document }, null, 2)
+      await page.addInitScript(({ raw, key }) => {
+        if (!sessionStorage.getItem('obsolete-ha-fixture')) {
+          localStorage.setItem(key, raw)
+          sessionStorage.setItem('obsolete-ha-fixture', 'true')
+        }
+      }, { raw: originalRaw, key: practiceWorkspaceKey })
+      await seed(page, false)
+      const originals = await stored(page)
+      await expect(bar(page).getByTestId('obsolete-ha-practice')).toContainText(practiceLabels.obsoleteHa[language])
+      await bar(page).getByRole('button', { name: practiceLabels.resumePractice[language], exact: true }).click()
+      await expect(page.getByTestId('aznet-vnet-hub')).toBeVisible()
+      await page.getByTestId('aznet-select-vnet-hub').focus()
+      await page.keyboard.press('ArrowRight')
+      await expect.poll(async () => {
+        const saved = await practice(page)
+        return saved.document.mode === 'vwan' ? undefined : saved.document.topology.vnets.find((vnet) => vnet.id === 'hub')?.x
+      }).not.toBe(100)
+      await expect(bar(page).getByTestId('obsolete-ha-practice')).toContainText(practiceLabels.obsoleteHa[language])
+      await openLearning(page)
+      const sidebar = page.getByTestId('learning-sidebar')
+      await expect(sidebar.locator('fieldset input[type=radio]').first()).toBeDisabled()
+      const progress = await page.evaluate((key) => localStorage.getItem(key), guidedProgressKey)
+      await sidebar.getByRole('button', { name: sidebarLabels.pause[language], exact: true }).click()
+      const retained = await practice(page)
+      const restart = bar(page).getByRole('button', { name: practiceLabels.restartHa[language], exact: true })
+      await restart.click()
+      const confirmation = bar(page).getByRole('dialog', { name: practiceLabels.restartHa[language], exact: true })
+      await expect(confirmation).toContainText(practiceLabels.restartHaConfirm[language])
+      await page.keyboard.press('Escape')
+      await expect(restart).toBeFocused()
+      expect(await practice(page)).toEqual(retained)
+      const originalDownload = page.waitForEvent('download')
+      await bar(page).getByRole('button', { name: practiceLabels.backupHa[language], exact: true }).click()
+      expect(await readFile((await (await originalDownload).path())!, 'utf8')).toBe(originalRaw)
+      await restart.click()
+      const replacementDownload = page.waitForEvent('download')
+      await confirmation.getByRole('button', { name: practiceLabels.replaceHaConfirm[language], exact: true }).click()
+      expect(await readFile((await (await replacementDownload).path())!, 'utf8')).toBe(originalRaw)
+      await expect(confirmation).not.toBeVisible()
+      const expected = await admitPracticeDocument(structuredClone(bundle.scenarios.find((scenario) => scenario.id === scenarioId)!.document))
+      await expect.poll(async () => (await practice(page)).document).toEqual(expected)
+      if (expected.mode === 'vwan') throw new Error('Mixed HA starter required')
+      const currentHub = expected.topology.vnets.find((vnet) => vnet.id === 'hub')!
+      expect(currentHub.subnets.filter((subnet) => subnet.name !== 'GatewaySubnet').map((subnet) => subnet.id)).toEqual(['nva-subnet'])
+      expect(currentHub.appliances.map((device) => device.privateIp).sort()).toEqual(['10.80.1.4', '10.80.1.5'])
+      expect(expected.topology.inventory!.loadBalancers!.find((lb) => lb.id === 'transit-lb')!.frontends[0])
+        .toMatchObject({ subnetId: 'nva-subnet', privateIp: '10.80.1.10' })
+      await expect(bar(page).getByTestId('obsolete-ha-practice')).toHaveCount(0)
+      expect(await stored(page)).toEqual(originals)
+      expect(await page.evaluate((key) => localStorage.getItem(key), guidedProgressKey)).toBe(progress)
+      await bar(page).getByRole('button', { name: practiceLabels.returnDesign[language], exact: true }).click()
+      await expect(node(page, false)).toBeVisible()
+    })
+  }
 }
 
 for (const language of ['en', 'ja'] as const) {

@@ -2,6 +2,11 @@
   min-width: 720px;
 }
 
+.aznet-routes-window .subnet-effective-routes > tbody > tr > td {
+  padding-block: 6px;
+  line-height: 1.4;
+}
+
 .subnet-route-ip {
   display: block;
 }
