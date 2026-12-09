@@ -1,4 +1,5 @@
 .network-detail {
+  --detail-pipe-thickness: 52px;
   width: min(1120px, calc(100vw - 32px));
   max-width: calc(100vw - 32px);
   max-height: calc(100dvh - 32px);
@@ -32,7 +33,7 @@
 .detail-subnet-tone-3 { --subnet-color: #bc731e; }
 .detail-subnet h4 { margin: 0; }
 .network-detail .detail-subnet-target {
-  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 10px 24px;
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: var(--detail-pipe-thickness); padding: 10px 24px;
   border: 2px solid var(--subnet-color); border-radius: 999px;
   background: linear-gradient(180deg, color-mix(in srgb, var(--subnet-color) 12%, var(--surface)), color-mix(in srgb, var(--subnet-color) 26%, var(--surface)));
   box-shadow: inset 0 -4px 0 color-mix(in srgb, var(--subnet-color) 30%, transparent);
@@ -72,7 +73,7 @@
 .detail-pagination { flex-wrap: wrap; margin-top: 12px; }
 .detail-workload-inventory > summary { cursor: pointer; font-weight: 600; }
 @media (max-width: 640px) {
-  .network-detail { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; box-sizing: border-box; }
+  .network-detail { --detail-pipe-thickness: 80px; width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; box-sizing: border-box; }
   .network-detail-graph { padding: 12px; }
   .network-detail .detail-subnet-target { gap: 8px; padding: 10px 14px; flex-wrap: wrap; }
   .detail-subnet-target code { margin-inline-start: 36px; width: 100%; }
@@ -83,17 +84,15 @@
 .detail-lb-endpoint { display: grid; gap: .25rem; padding: .5rem; border-inline-start: 3px solid var(--border); min-width: 0; }
 .detail-lb-endpoint small, .detail-lb-endpoint code { overflow-wrap: anywhere; }
 .detail-subnet-layout { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; }
-.detail-subnet-layout.has-public-lb { grid-template-columns: minmax(0, 1fr) 48px; }
+.detail-subnet-layout.has-public-lb { grid-template-columns: minmax(0, 1fr) var(--detail-pipe-thickness); }
 .detail-subnet-list { min-width: 0; }
 .detail-internet-boundary {
-  border: 2px solid var(--accent); border-radius: 999px; margin-block: 24px;
+  border: 2px solid var(--accent); border-radius: 999px; margin: 24px 0;
   background: color-mix(in srgb, var(--accent) 12%, var(--surface));
-  display: flex; align-items: center; justify-content: center; gap: 20px; padding: 20px 6px;
+  display: flex; align-items: center; justify-content: center; padding: 20px 6px;
   writing-mode: vertical-rl; text-orientation: mixed; font-size: 13px;
 }
-.detail-internet-boundary small { font-size: 10px; }
 .detail-lb-cluster { display: grid; grid-template-columns: minmax(80px, 140px) minmax(0, 340px) minmax(80px, 140px); gap: 20px; }
-.detail-subnet:has(.detail-public-lbs .detail-device) > h4 { margin-inline-end: 160px; }
 .detail-lb-cluster > * { min-width: 0; }
 .detail-lb-cluster > .detail-attachments > .detail-device-grid { padding-inline: 8px; }
 .detail-lb-cluster .detail-device-target { gap: 20px; }
@@ -108,9 +107,7 @@
 .detail-configuration:not([open]) { display: none; }
 @media (max-width: 640px) {
   .detail-subnet-layout { gap: 10px; }
-  .detail-subnet-layout.has-public-lb { grid-template-columns: minmax(0, 1fr) 32px; }
   .detail-lb-cluster { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr); gap: 8px; }
-  .detail-subnet:has(.detail-public-lbs .detail-device) > h4 { margin-inline-end: 0; }
   .detail-lb-cluster .detail-device-grid { grid-template-columns: minmax(0, 1fr); }
   .detail-lb-cluster .detail-device-target { padding-inline: 0; }
   .detail-lb-cluster .detail-resource-icon { width: 32px; height: 32px; }
