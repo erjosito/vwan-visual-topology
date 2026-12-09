@@ -312,7 +312,7 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
           </section>}
           </div>
           {loadBalancers.some(publicLb) && <aside className="detail-internet-boundary" aria-label={t('Public Internet')}>
-            <strong>{t('Public Internet')}</strong><small>{t('Public frontend')}</small>
+            <strong>{t('Public Internet')}</strong>
           </aside>}
           </div>
           {subnetPagination}
