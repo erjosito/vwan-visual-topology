@@ -33,6 +33,7 @@ test(`basic HTTP gateway authoring ${locale} preserves identities, independent t
   const open = async () => {
     await page.getByTestId('aznet-vnet-proxy').click()
     await page.getByRole('button', { name: t('VNet detail'), exact: true }).click()
+    await openNetworkConfiguration(page, locale)
     return page.getByTestId('network-detail-dialog')
   }
   const dialog = await open(), editor = dialog.getByTestId('http-proxy-editor')
@@ -95,6 +96,7 @@ test(`basic HTTP gateway authoring ${locale} preserves identities, independent t
   await expect(panel.getByTestId('application-decisions')).toHaveCount(0)
   await inspect('not-assessed')
   await expect(panel.getByText(t('WAF_v2 requires an explicitly disabled policy for this pass-through slice. An unknown required WAF policy cannot qualify the request.'), { exact: true }).first()).toBeVisible()
+  await closeNetworkConfiguration(page, locale)
   await dialog.getByRole('button', { name: t('Close VNet detail'), exact: true }).click()
   await page.getByRole('button', { name: t('↶ Undo'), exact: true }).click()
   expect(await read()).toEqual(saved)
@@ -116,6 +118,7 @@ test(`basic HTTP frontends ${locale} require explicit selection when ambiguous`,
   await page.getByLabel(t('Theme'), { exact: true }).selectOption(locale === 'ja' ? 'light' : 'dark')
   await page.getByTestId('aznet-vnet-proxy').click()
   await page.getByRole('button', { name: t('VNet detail'), exact: true }).click()
+  await openNetworkConfiguration(page, locale)
   const panel = page.getByTestId('application-flow-panel')
   await panel.getByLabel(t('Original client or resolver'), { exact: true }).selectOption({ label: 'client VM / client NIC / Primary (100.64.1.4) [Client / client]' })
   const inspect = async (outcome: string) => {
@@ -160,6 +163,7 @@ test(`composed HTTP Firewall ${stage} ${locale} keeps original ingress and nativ
   const open = async () => {
     await page.getByTestId('aznet-vnet-proxy').click()
     await page.getByRole('button', { name: t('VNet detail'), exact: true }).click()
+    await openNetworkConfiguration(page, locale)
   }
   const inspect = async () => {
     const panel = page.getByTestId('application-flow-panel')
@@ -584,6 +588,7 @@ test('offline Electron keeps unavailable contracts honest through UI and desktop
       if (await tools.getAttribute('aria-expanded') !== 'true') await tools.click()
       await page.locator('.workspace-tools-panel').getByRole('searchbox').fill('VNet の詳細')
       await page.getByRole('button', { name: 'VNet の詳細', exact: true }).click()
+      await openNetworkConfiguration(page, 'ja')
       const panel = page.getByTestId('application-flow-panel')
       await panel.getByLabel(t('Original HTTP frontend'), { exact: true }).selectOption('private')
       await panel.getByLabel(t('Absolute request path'), { exact: true }).fill('/unchanged/path')
