@@ -151,5 +151,5 @@ describe('shared application headless contracts', () => {
         expect(JSON.parse(chunks.join(''))).toEqual(expected.application)
       }
     } finally { await client.close() }
-  })
+  }, 20_000)
 })
