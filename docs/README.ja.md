@@ -343,6 +343,15 @@ v2 複数 SNAT は最大 4 NVA、後続ルールは変換後タプル、逆変�
 VNet 全体のトランジットではありません。プライベート Application Gateway TCP と
 Standard／Premium Firewall 明示／捕捉プロキシは別々のクライアント／上流接続を扱います。
 HTTP Host と非検査 HTTPS SNI の宛先動作は異なります。全フィールドの画面操作を保証しません。
+基本 v2 HTTP(S) は明示的に選択した AppGW のパブリック／プライベート
+フロントエンドと元のプライベート バックエンドを扱い、往路と復路を個別に評価します。
+プロビジョニング時の従来型／拡張機能と、不明な WAF ポリシーは別の判定条件です。
+選択した一つの区間に一つの元の Firewall のみを組み合わせます。
+宣言されたプライベート SNAT 範囲を使うネットワーク ルール、
+第三の接続を作るアプリケーション ルール捕捉、または選択した AppGW
+プライベート フロントエンドへのパブリック Firewall DNAT が対象です。
+X-Forwarded-For はメタデータであり、NSG の送信元 IP ではありません。
+[HTTP／Firewall 契約（英語）](l7-dns-design.md#basic-https-and-firewall-composition-157-610)を参照してください。
 汎用 HTTP、Front Door、実 DNS、TLS 検査、任意追加ルーター合成、容量、可用性は未対応／未評価です。
 [契約（英語）](../src/application-capabilities.ts)とインストール済み MCP 情報を参照してください。
 

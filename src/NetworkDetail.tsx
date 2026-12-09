@@ -9,6 +9,7 @@ import { DnatEditor } from './DnatEditor'
 import { LoadBalancerEditor } from './LoadBalancerEditor'
 import { PrivateLinkEditor } from './PrivateLinkEditor'
 import { TcpProxyEditor } from './TcpProxyEditor'
+import { HttpProxyEditor } from './HttpProxyEditor'
 import { FirewallProxyEditor } from './FirewallProxyEditor'
 import './network-detail.css'
 import './network-detail-messages-ja'
@@ -360,6 +361,7 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
         topology={topology} owner={owner} change={change} onSelect={(id) => { setQuery(''); onSelect(id) }} />
       <PrivateLinkEditor topology={topology} owner={owner} change={change} />
       <TcpProxyEditor topology={topology} owner={owner} change={change} />
+      <HttpProxyEditor topology={topology} owner={owner} change={change} />
       <FirewallProxyEditor topology={topology} owner={owner} change={change} />
       {selected && <form data-testid="selected-workload-form" key={JSON.stringify([selected, nics.filter((nic) => selected.nicIds.includes(nic.id)), topology.inventory?.publicIps])} onSubmit={(event) => {
         event.preventDefault()

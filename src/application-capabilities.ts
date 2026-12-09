@@ -5,8 +5,8 @@ export const applicationCapabilities = {
   requestVersion: 1,
   minimumContractVersion: 2,
   operations: ['application'],
-  providers: ['application-gateway-tcp', 'azure-firewall-explicit-proxy', 'azure-firewall-application-proxy'] as string[],
-  scope: 'Native v2 private Application Gateway TCP and original Standard/Premium Firewall explicit or transparently intercepted application proxy with declared policy and original DNS-bound workload. HTTP Host retargeting and non-inspected HTTPS SNI preserve distinct destination semantics. Separate connections and independent returns. Generic HTTP/DNS, TLS inspection, inherited policies, extra routers and Private Link composition remain unavailable.',
+  providers: ['application-gateway-tcp', 'azure-firewall-explicit-proxy', 'azure-firewall-application-proxy', 'application-gateway-http', 'application-gateway-firewall-composition'] as string[],
+  scope: 'Native v2 Application Gateway private TCP, basic Standard_v2/WAF_v2 HTTP(S) with explicit public/private frontend and provisioned deployment capability, and original Standard/Premium Firewall proxies. HTTP permits one original private workload backend and at most one Firewall network/application-rule or public-DNAT stage on one selected leg. Native routes, NSGs, declared policy/NAT and independent returns qualify each separate connection; X-Forwarded-For is metadata, not transport identity. Path routing, generic HTTP/DNS, WAF threat inspection, real TLS, inherited policy, arbitrary router chains and Private Link composition remain unavailable.',
   limits: applicationLimits,
   privacy: 'Offline declared configuration only; no DNS queries, probes, credentials, telemetry or origin fetches.',
 }

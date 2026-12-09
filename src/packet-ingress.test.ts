@@ -175,7 +175,7 @@ describe('explicit public ingress and owned DNAT', () => {
 
   it('validates original rule targets/priorities and separates unknown rules, missing mappings and unsupported public SKUs', () => {
     for (const change of [
-      (topology: ReturnType<typeof router>) => { topology.inventory!.routerDnatPolicies![0].rules[0].target.nicId = 'missing' },
+      (topology: ReturnType<typeof router>) => { topology.inventory!.routerDnatPolicies![0].rules[0].target = { ...target, nicId: 'missing' } },
       (topology: ReturnType<typeof router>) => { topology.inventory!.routerDnatPolicies![0].rules.push({ ...topology.inventory!.routerDnatPolicies![0].rules[0], id: 'other' }) },
       (topology: ReturnType<typeof router>) => { topology.inventory!.routerDnatPolicies![0].rules[0].sourcePrefixes = ['asg:unsupported'] },
     ]) {

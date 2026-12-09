@@ -402,6 +402,14 @@ Private Application Gateway TCP and Standard/Premium Firewall explicit or
 intercepted application proxies model separate client/upstream connections using
 original declarations. HTTP Host and non-inspected HTTPS SNI have different
 destination semantics. These contracts do not promise UI editors for every field.
+Basic v2 HTTP(S) additionally supports an explicitly selected public/private AppGW
+frontend, one original private backend and independently routed responses.
+Provisioned traditional/enhanced deployment capability and unknown WAF policy are
+separate gates. At most one original Firewall stage on one chosen leg is qualified:
+network-rule forwarding with declared private SNAT ranges, application-rule
+interception with a third connection, or public Firewall DNAT to the selected
+private frontend. X-Forwarded-For remains metadata, never an NSG source identity.
+See [the exact HTTP/Firewall contract](l7-dns-design.md#basic-https-and-firewall-composition-157-610).
 Generic HTTP delivery, Front Door, live DNS, TLS inspection, arbitrary extra-router
 composition, capacity and application availability remain unavailable/unassessed.
 Use the [current application contract](../src/application-capabilities.ts) and

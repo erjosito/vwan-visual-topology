@@ -186,12 +186,14 @@ edits cannot delete a referenced endpoint while leaving a broken save.
 There are at most 32 services, 32 profiles, 64 references and 32 bounded
 unsupported-feature names per entry. Application entities count against the
 existing aggregate platform node bound. Native v2 service declarations can carry
-strictly admitted `tcpProxy` or `firewallProxy` configuration. Arbitrary
+strictly admitted `tcpProxy`, `httpProxy` or `firewallProxy` configuration. Arbitrary
 listener/rule/member/endpoint fields are not thereby enabled.
 
 | Implemented provider slice | Required declarations and limits |
 | --- | --- |
 | Private Application Gateway TCP | Original Standard_v2/WAF_v2 gateway subnet, one private frontend/declared instance and an original workload backend. TCP passthrough uses separate client/proxy and proxy/backend connections and independent replies. No HTTP/WAF inspection, TLS termination, public frontend, autoscale or Private Link/extra-router composition. |
+| Basic Application Gateway HTTP(S) | Original Standard_v2/WAF_v2, separate provisioned traditional/enhanced capability, explicit public/private frontend, exact optional host/basic rule, one healthy private workload backend and independently routed connections/replies. HTTPS is configuration-only; WAF_v2 requires explicitly disabled policy. No path routing, real TLS, WAF threat inspection or availability certification. |
+| AppGW / Firewall composition | One Firewall stage on one chosen HTTP leg: explicit network-rule allow with actual private SNAT ranges and independent return, application-rule interception with original DNS binding and third connection, or original public Firewall DNAT to the selected AppGW private frontend. Original resource adapters, not invented NICs; no arbitrary chains. |
 | Firewall explicit/application proxy | Original native v2 Standard/Premium Firewall, policy and declared DNS-bound private workload. Explicit HTTP/HTTPS CONNECT or intercepted HTTP/non-inspected HTTPS. Network rules precede application rules; HTTP Host can retarget through a declared binding while HTTPS SNI retains the original destination. No live DNS, TLS inspection, inherited policies, IDPS, public upstream or Private Link/extra-router composition. |
 
 [`application.ts`](src/application.ts) and
@@ -211,7 +213,12 @@ the original native `document`, and one `application` field:
   ports are 1–65535 and scheme is `http`/`https`. Absolute paths exclude
   queries/fragments, backslashes, dot segments and ambiguous encoded
   separators/control characters. Percent escapes are uppercased, not decoded
-  into a guessed provider-specific matching algorithm.
+  into a guessed provider-specific matching algorithm. Optional `frontendId`
+  selects an original HTTP frontend; inference is limited to a single frontend.
+  Optional `sourcePort` otherwise retains ephemeral-port uncertainty. Optional
+  `ingressPublicIpId` selects original public Firewall DNAT and requires an explicit
+  source port; `port` is then the Firewall frontend port and the translated port
+  must match the HTTP listener. Workload-to-public hairpin/egress remains unassessed.
 - TCP: `{version: 1, kind: "tcp", serviceId, client, sourcePort, port}` for the
   private Application Gateway provider. Both ports are explicit integers 1–65535.
 - Firewall proxy: `{version: 1, kind: "firewall-proxy", serviceId, client,
@@ -226,15 +233,19 @@ the original native `document`, and one `application` field:
 
 The ordered evidence separates the applicable DNS selection, listener matching,
 request routing or Firewall policy decisions, original IPv4 TCP network legs,
-and conditional response assumptions. Implemented proxies expose independent
-forward/reply evidence for both connections. Absent provider facts remain explicit `null`/empty candidates,
+and conditional response assumptions. HTTP additionally gates declared deployment
+management constraints and WAF disposition. Implemented proxies expose independent
+forward/reply evidence for every connection, including nested Firewall proxy legs.
+`application.http` carries path/backend scheme and appended X-Forwarded-For metadata
+separately from transport identities and any Firewall-instance uncertainty.
+Absent provider facts remain explicit `null`/empty candidates,
 never fabricated addresses or packet evidence. Configuration and availability
 are separate; availability is always `not-assessed`. Unsupported providers and
 unknown prerequisites cannot produce a configured result or training grade.
 Independent definite failures may still aggregate as violations. Existing
 packet requests and native routing engines are unchanged.
 
-The EN/JA VNet detail panel inspects identities, exposes bounded TCP/Firewall
+The EN/JA VNet detail panel inspects identities, exposes bounded TCP/HTTP/Firewall
 proxy editors and highlights original subnet/workload cards for the selected
 request. Full request/configuration shapes remain discoverable through MCP;
 an implemented contract does not promise a UI editor for every field.
@@ -244,7 +255,7 @@ Inspection uses the same bounded/cancellable browser worker and headless
 executor; native export/reload/undo retains the optional inventory. Request
 drafts/results are ephemeral. No DNS, probes, TLS checks, arbitrary origin
 fetches, cloud calls or telemetry are introduced. The broader HTTP Application
-Gateway, Traffic Manager and Front Door designs remain separate from these
+Gateway path-routing, Traffic Manager and Front Door designs remain separate from these
 bounded providers; no exercises, Azure capture or deployment support are implied
 by their application contracts. See the [design status](docs/l7-dns-design.md#current-implementation-status).
 

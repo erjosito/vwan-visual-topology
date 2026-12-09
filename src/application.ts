@@ -5,6 +5,7 @@ import type { NsgAssessment } from './packet-security'
 import type { PrivateDnsWorkspace } from './private-dns-workspace'
 import { evaluateTcpProxy } from './application-tcp'
 import { evaluateFirewallProxy } from './application-firewall'
+import { evaluateHttpProxy } from './application-http'
 import { ipv4 } from './validation'
 import { applicationReferenceExists, fail, normalizeApplicationHost, object, reference, text, validateApplicationInventory } from './application-inventory'
 export { normalizeApplicationHost } from './application-inventory'
@@ -27,7 +28,26 @@ export interface ApplicationService {
   references: ApplicationReference[]
   unsupportedFeatures: string[]
   tcpProxy?: TcpProxyConfiguration
+  httpProxy?: HttpProxyConfiguration
   firewallProxy?: FirewallProxyConfiguration
+}
+export type HttpFrontend = { id: string } & ({ kind: 'public'; publicIpId: string } | { kind: 'private'; address?: string })
+export interface HttpProxyConfiguration {
+  sku: 'Standard_v2' | 'WAF_v2'
+  deployment: 'traditional' | 'enhanced' | 'unknown'
+  subnetId: string
+  instanceAddress?: string
+  frontends: HttpFrontend[]
+  listener: { id: string; frontendId: string; scheme: 'http' | 'https'; port: number; host?: string }
+  ruleId: string
+  rulePriority: number
+  poolId: string
+  backend: WorkloadIpReference
+  backendScheme: 'http' | 'https'
+  backendPort: number
+  declaredHealth: 'healthy' | 'unhealthy' | 'unknown'
+  provisioningState: 'succeeded' | 'unknown'
+  waf: 'disabled' | 'unknown'
 }
 export interface FirewallProxyConfiguration {
   applianceId: string
@@ -35,7 +55,7 @@ export interface FirewallProxyConfiguration {
   sku: 'Standard' | 'Premium'
   configuration: 'complete' | 'unknown'
   parentPolicy: 'none' | 'unknown'
-  dnat: 'none' | 'unknown'
+  dnat: 'none' | 'declared' | 'unknown'
   threatIntelligence: 'off' | 'unknown'
   idps: 'off' | 'unknown'
   tlsInspection: 'off' | 'unknown'
@@ -87,7 +107,7 @@ type FirewallProxyRequest = {
   sourcePort: number; scheme: 'http' | 'https'; host: string; port: number
 } & ({ mode: 'explicit'; proxyPort: number } | { mode: 'transparent'; destinationAddress: string })
 export type ApplicationRequest =
-  | { version: 1; kind: 'http'; serviceId: string; client: ApplicationClient; scheme: 'http' | 'https'; host: string; port: number; path: string }
+  | { version: 1; kind: 'http'; serviceId: string; client: ApplicationClient; scheme: 'http' | 'https'; host: string; port: number; path: string; frontendId?: string; sourcePort?: number; ingressPublicIpId?: string }
   | { version: 1; kind: 'tcp'; serviceId: string; client: ApplicationClient; sourcePort: number; port: number }
   | FirewallProxyRequest
   | { version: 1; kind: 'dns'; profileId: string; resolver: ApplicationClient; name: string; evaluatedAt: string; cache: 'fresh' }
@@ -103,9 +123,12 @@ type Decision<K extends string, E> = {
 }
 export type ApplicationDecision =
   | Decision<'dns-selection', { profileId: string; method: string | null; candidates: { endpointId: string; name: string; enabled: boolean | 'unknown'; health: 'healthy' | 'unhealthy' | 'unknown' }[]; ttl: number | null; cache: 'fresh'; evaluatedAt: string }>
-  | Decision<'listener-match', { serviceId: string; listenerId: string | null; ruleId: string | null; priority: number | null; scheme: 'http' | 'https' | 'tcp'; host: string | null; port: number }>
+  | Decision<'listener-match', { serviceId: string; listenerId: string | null; ruleId: string | null; priority: number | null; scheme: 'http' | 'https' | 'tcp'; host: string | null; port: number; frontendId?: string }>
+  | Decision<'gateway-readiness', { deployment: HttpProxyConfiguration['deployment']; management: ApplicationOutcome; waf: 'disabled' | 'not-applicable' | 'unknown' }>
   | Decision<'request-route', { serviceId: string; path: string; poolId: string | null; candidates: ApplicationReference[]; unsupportedFeatures: string[] }>
-  | Decision<'network-leg', { leg: 'client-to-proxy' | 'proxy-to-backend'; source: ApplicationClient | ApplicationReference | null; target: ApplicationReference | null; before: (FiveTuple & { protocol: 'tcp' }) | null; after: (FiveTuple & { protocol: 'tcp' }) | null; packetEvidence: { section: 'packet'; direction: 'forward' | 'reply'; stepIndexes: number[] } | { section: 'application-connections'; connectionId: string } | null }>
+  | Decision<'network-leg', { leg: 'client-to-proxy' | 'proxy-to-backend' | 'firewall-to-backend'; source: ApplicationClient | ApplicationReference | null; target: ApplicationReference | null; before: (FiveTuple & { protocol: 'tcp' }) | null; after: (FiveTuple & { protocol: 'tcp' }) | null; packetEvidence: { section: 'packet'; direction: 'forward' | 'reply'; stepIndexes: number[] } | { section: 'application-connections'; connectionId: string } | null }>
+  | Decision<'firewall-stage', { applianceId: string; policyId: string; groupId: string | null; collectionId: string | null; ruleId: string | null;
+      ruleType: 'network' | 'application' | 'dnat' | null; action: 'allow' | 'deny' | null; dnsBindingId?: string; sourceTranslation: 'preserve' | 'instance' | 'unknown' }>
   | Decision<'response-assumption', { conditional: true; owner: ApplicationReference | null; httpAvailability: 'not-assessed'; tlsAvailability: 'not-assessed' }>
   | Decision<'firewall-policy', { applianceId: string | null; policyId: string | null; groupId: string | null; collectionId: string | null;
       ruleId: string | null; ruleType: 'network' | 'application' | null; action: 'allow' | 'deny' | null;
@@ -118,11 +141,14 @@ export interface ApplicationResult {
   decisions: ApplicationDecision[]
   uncertainties: { decisionId: string; reasons: string[]; references: ApplicationReference[] }[]
   limitations: string[]
-  connections?: { id: 'client-to-proxy' | 'proxy-to-backend'; forward: PacketLeg; reply: PacketLeg; returnVariants?: PacketLeg[]; nsg: { forward: NsgAssessment; reply: NsgAssessment } }[]
+  connections?: { id: 'client-to-proxy' | 'proxy-to-backend' | 'firewall-to-backend'; forward: PacketLeg; reply: PacketLeg; returnVariants?: PacketLeg[]; nsg: { forward: NsgAssessment; reply: NsgAssessment } }[]
+  http?: { path: string; backendScheme: 'http' | 'https'; backendPort: number; appendedXForwardedFor: string; transportPeerUncertainty?: string[] }
 }
 export const applicationDecisionLabels: Record<ApplicationDecision['kind'], string> = {
   'dns-selection': 'DNS selection',
   'listener-match': 'Listener match',
+  'gateway-readiness': 'Gateway deployment and WAF constraints',
+  'firewall-stage': 'Composed Firewall stage',
   'request-route': 'Request route',
   'network-leg': 'Network leg',
   'response-assumption': 'Response assumption',
@@ -145,7 +171,7 @@ function client(value: unknown): ApplicationClient {
   return entry as unknown as ApplicationClient
 }
 export function validateApplicationRequest(value: unknown): ApplicationRequest {
-  const entry = object(value, ['version', 'kind', 'serviceId', 'client', 'scheme', 'host', 'port', 'path', 'profileId', 'resolver', 'name', 'evaluatedAt', 'cache', 'sourcePort', 'mode', 'proxyPort', 'destinationAddress'])
+  const entry = object(value, ['version', 'kind', 'serviceId', 'client', 'scheme', 'host', 'port', 'path', 'profileId', 'resolver', 'name', 'evaluatedAt', 'cache', 'sourcePort', 'mode', 'proxyPort', 'destinationAddress', 'frontendId', 'ingressPublicIpId'])
   if (entry.version !== 1) fail('unsupported request version')
   if (entry.kind === 'firewall-proxy') {
     object(entry, ['version', 'kind', 'serviceId', 'client', 'mode', 'sourcePort', 'proxyPort', 'scheme', 'host', 'port', 'destinationAddress'])
@@ -168,9 +194,12 @@ export function validateApplicationRequest(value: unknown): ApplicationRequest {
     return { version: 1, kind: 'tcp', serviceId, client: source, port: entry.port as number, sourcePort: entry.sourcePort as number }
   }
   if (entry.kind === 'http') {
-    object(entry, ['version', 'kind', 'serviceId', 'client', 'scheme', 'host', 'port', 'path'])
+    object(entry, ['version', 'kind', 'serviceId', 'client', 'scheme', 'host', 'port', 'path', 'frontendId', 'sourcePort', 'ingressPublicIpId'])
     text(entry.serviceId); client(entry.client)
     if (!['http', 'https'].includes(entry.scheme as string) || !Number.isInteger(entry.port) || (entry.port as number) < 1 || (entry.port as number) > 65535) fail('HTTP(S) scheme and port 1-65535 required')
+    if (entry.frontendId !== undefined) text(entry.frontendId)
+    if (entry.ingressPublicIpId !== undefined) text(entry.ingressPublicIpId)
+    if (entry.sourcePort !== undefined && (typeof entry.sourcePort !== 'number' || !Number.isInteger(entry.sourcePort) || entry.sourcePort < 1 || entry.sourcePort > 65535)) fail('HTTP source port 1-65535 required')
     return { ...entry, host: normalizeApplicationHost(entry.host), path: normalizeApplicationPath(entry.path) } as ApplicationRequest
   }
   if (entry.kind === 'dns') {
@@ -194,6 +223,8 @@ export function aggregateApplicationDecisions(kind: ApplicationRequest['kind'], 
       case 'network-leg': return entry.evidence.source === null || entry.evidence.target === null || entry.evidence.before === null
         || entry.evidence.after === null || entry.evidence.packetEvidence === null
       case 'response-assumption': return false
+      case 'gateway-readiness': return entry.evidence.management !== 'satisfied' || entry.evidence.waf === 'unknown'
+      case 'firewall-stage': return entry.evidence.ruleId === null || entry.evidence.action !== 'allow' || entry.evidence.sourceTranslation === 'unknown'
       case 'firewall-policy': return entry.evidence.applianceId === null || entry.evidence.policyId === null || entry.evidence.groupId === null
         || entry.evidence.collectionId === null || entry.evidence.ruleId === null || entry.evidence.ruleType !== 'application'
         || entry.evidence.action !== 'allow' || entry.evidence.dnsBindingId === null || entry.evidence.backend === null
@@ -204,6 +235,7 @@ export function aggregateApplicationDecisions(kind: ApplicationRequest['kind'], 
   if (kind === 'firewall-proxy') return ['firewall-policy', 'response-assumption'].every((kind) => decisions.some((entry) => entry.kind === kind))
     && ['client-to-proxy', 'proxy-to-backend'].every((leg) => decisions.some((entry) => entry.kind === 'network-leg' && entry.evidence.leg === leg))
     && decisions.every((entry) => ['firewall-policy', 'network-leg', 'response-assumption'].includes(entry.kind)) ? 'satisfied' : 'not-assessed'
+  if (kind === 'http' && !decisions.some((entry) => entry.kind === 'gateway-readiness')) return 'not-assessed'
   if (!['listener-match', 'request-route', 'response-assumption'].every((kind) => decisions.some((entry) => entry.kind === kind))
     || !['client-to-proxy', 'proxy-to-backend'].every((leg) => decisions.some((entry) => entry.kind === 'network-leg' && entry.evidence.leg === leg))
     || decisions.some((entry) => entry.kind === 'dns-selection')) return 'not-assessed'
@@ -234,6 +266,12 @@ export function evaluateApplication(topology: InventoryTopology, input: Applicat
     return result
   }
   if (request.kind === 'tcp') return fail('TCP requires an original application service')
+  if (request.kind === 'http' && entry.kind !== 'traffic-manager' && entry.httpProxy) {
+    const result = evaluateHttpProxy(topology, request, entry)
+    result.configuration = aggregateApplicationDecisions('http', result.decisions)
+    result.limitations.unshift(applicationOffline)
+    return result
+  }
   const selected: ApplicationReference = { kind: request.kind === 'http' ? 'service' : 'dns-profile', id: entry.id }
   const references = [selected, ...entry.references, ...(source.kind === 'workload' ? [source] : [])]
   const base = { outcome: 'not-assessed' as const, reasons: [applicationUnavailable], references, provenance: 'unsupported-provider' as const }

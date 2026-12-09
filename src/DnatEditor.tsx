@@ -3,6 +3,7 @@ import './packet-messages-ja'
 import { t } from './i18n'
 import { namedEndpoints, type DnatRule, type InventoryTopology, type PublicIp, type RouterDnatPolicy, type RouterSnatOwner } from './inventory'
 import { packetEndpointOptions } from './packet-flow'
+import type { ApplicationFrontendReference } from './packet-service-point'
 
 export function DnatEditor({ topology, owner, name, kind, change }: {
   topology: InventoryTopology; owner: RouterSnatOwner; name: string; kind: RouterDnatPolicy['kind']
@@ -14,8 +15,15 @@ export function DnatEditor({ topology, owner, name, kind, change }: {
   const save = useRef<HTMLButtonElement>(null)
   const endpoints = packetEndpointOptions(topology).filter((option) =>
     !namedEndpoints(topology).find((entry) => entry.workload.id === option.ref.workloadId)?.workload.backingDeviceId)
-  const targetKey = selected ? endpoints.find((option) => option.ref.workloadId === selected.target.workloadId
-    && option.ref.nicId === selected.target.nicId && option.ref.ipConfigurationId === selected.target.ipConfigurationId)?.key ?? '' : ''
+  const serviceTargets = kind === 'firewall-dnat' ? (topology.application?.services ?? []).flatMap((service) => (service.httpProxy?.frontends ?? [])
+    .filter((frontend) => frontend.kind === 'private').map((frontend) => ({
+      key: JSON.stringify(['application-frontend', service.id, frontend.id]), label: `${service.name} / ${frontend.id}`,
+      ref: { kind: 'application-frontend' as const, serviceId: service.id, frontendId: frontend.id },
+    }))) : []
+  const target = selected?.target
+  const targetKey = !target ? '' : 'kind' in target ? JSON.stringify(['application-frontend', target.serviceId, target.frontendId])
+    : endpoints.find((option) => option.ref.workloadId === target.workloadId && option.ref.nicId === target.nicId
+      && option.ref.ipConfigurationId === target.ipConfigurationId)?.key ?? ''
   return <details data-testid="router-dnat-editor">
     <summary>{name}: {t(kind === 'firewall-dnat' ? 'Firewall public DNAT' : 'Explicit NVA guest DNAT')}</summary>
     <p>{t('Explicit IPv4 TCP/UDP frontend, source filter and original backend only. A matching NAT rule does not establish downstream permission, a listener or guest readiness.')}</p>
@@ -82,12 +90,15 @@ export function DnatEditor({ topology, owner, name, kind, change }: {
       <button type="button" onClick={() => setSelectedId('')}>{t('Add DNAT rule')}</button>
       <form key={JSON.stringify([selected, policy.publicIpIds])} onSubmit={(event) => {
         event.preventDefault()
-        const data = new FormData(event.currentTarget), endpoint = endpoints.find((option) => option.key === data.get('target'))!.ref
+        const data = new FormData(event.currentTarget), key = data.get('target')
+        const endpoint = endpoints.find((option) => option.key === key)?.ref
+        const serviceTarget: ApplicationFrontendReference | undefined = serviceTargets.find((option) => option.key === key)?.ref
+        if (!endpoint && !serviceTarget) throw new Error('Select an original DNAT workload or Application Gateway frontend.')
         const rule: DnatRule = { id: selected?.id ?? `dnat-rule-${crypto.randomUUID()}`, name: String(data.get('name')),
           priority: Number(data.get('priority')), protocol: String(data.get('protocol')) as 'tcp' | 'udp',
           sourcePrefixes: String(data.get('sources')).split(',').map((prefix) => prefix.trim()).filter(Boolean),
           publicIpId: String(data.get('frontend')), frontendPort: Number(data.get('frontendPort')),
-          target: { workloadId: endpoint.workloadId, nicId: endpoint.nicId, ipConfigurationId: endpoint.ipConfigurationId },
+          target: serviceTarget ?? { workloadId: endpoint!.workloadId, nicId: endpoint!.nicId, ipConfigurationId: endpoint!.ipConfigurationId },
           translatedPort: Number(data.get('translatedPort')) }
         if (change((draft) => {
           const current = draft.inventory!.routerDnatPolicies!.find((policy) => policy.owner.kind === owner.kind && policy.owner.id === owner.id)!
@@ -107,6 +118,7 @@ export function DnatEditor({ topology, owner, name, kind, change }: {
         <label>{t('DNAT original backend')}<select name="target" aria-label={t('DNAT original backend')} required defaultValue={targetKey}>
           <option value="">{t('Select an IP configuration')}</option>
           {endpoints.map((option) => <option key={option.key} value={option.key}>{option.label}</option>)}
+          {serviceTargets.map((option) => <option key={option.key} value={option.key}>{option.label}</option>)}
         </select></label>
         <label>{t('DNAT backend port')}<input name="translatedPort" type="number" min="1" max="65535" required defaultValue={selected?.translatedPort ?? 443} /></label>
         {policy.rulesStatus === 'unknown' && <label><input type="checkbox" name="complete" />{t('Declare this edited rule set complete')}</label>}

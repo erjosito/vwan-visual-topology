@@ -12,9 +12,226 @@ import '../src/application-messages-ja'
 import '../src/network-detail-messages-ja'
 import '../src/packet-messages-ja'
 import { applicationTcpTopology } from '../tests/fixtures/application-tcp'
+import { applicationHttpRequest, applicationHttpTopology } from '../tests/fixtures/application-http'
+import { applicationHttpFirewallRequest, applicationHttpFirewallTopology } from '../tests/fixtures/application-http-firewall'
+import { createPlatformRequest } from '../src/platform/request'
 import { applicationFirewallTopology, applicationFirewallTransparentTopology } from '../tests/fixtures/application-firewall'
 
 for (const locale of ['en', 'ja'] as const) {
+test(`basic HTTP gateway authoring ${locale} preserves identities, independent tuples and metadata after reload and undo`, async ({ page }) => {
+  await loadLanguage(locale)
+  const t = (message: string) => translate(locale, message), topology = applicationHttpTopology()
+  delete topology.application
+  await page.addInitScript(({ topology, locale }) => {
+    if (!localStorage.getItem('aznet-visual-topology:v1')) localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
+    localStorage.setItem('vwan-visual-topology:language:v1', locale)
+  }, { topology, locale })
+  await page.setViewportSize({ width: locale === 'ja' ? 390 : 1440, height: 1000 })
+  await page.goto('/?mode=full')
+  await page.getByLabel(t('Theme'), { exact: true }).selectOption(locale === 'ja' ? 'dark' : 'light')
+  const open = async () => {
+    await page.getByTestId('aznet-vnet-proxy').click()
+    await page.getByRole('button', { name: t('VNet detail'), exact: true }).click()
+    return page.getByTestId('network-detail-dialog')
+  }
+  const dialog = await open(), editor = dialog.getByTestId('http-proxy-editor')
+  await editor.locator('summary').focus()
+  await page.keyboard.press('Enter')
+  const form = editor.getByTestId('http-proxy-form')
+  await form.getByLabel(t('HTTP gateway name'), { exact: true }).fill('Original HTTP gateway')
+  await form.getByLabel(t('Provisioned deployment capability'), { exact: true }).selectOption('enhanced')
+  await form.getByLabel(t('Private frontend IPv4 (blank means unknown)'), { exact: true }).fill('10.92.1.10')
+  await form.getByLabel(t('Serving instance IPv4 (blank means unknown)'), { exact: true }).fill('10.92.1.4')
+  await form.getByLabel(t('Original HTTP backend'), { exact: true }).selectOption({ label: 'backend VM / backend NIC / Primary (10.93.1.4)' })
+  await form.getByLabel(t('Backend HTTP port'), { exact: true }).fill('15433')
+  await form.getByLabel(t('Declared HTTP backend health'), { exact: true }).selectOption('healthy')
+  await form.getByLabel(t('Declare successful service provisioning (unverified)'), { exact: true }).check()
+  await form.getByRole('button', { name: t('Save original HTTP proxy'), exact: true }).click()
+  const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology)
+  const saved = await read(), config = saved.application.services[0].httpProxy
+  expect(saved.inventory.publicIps).toEqual([])
+  expect(config.backendScheme).toBe('http')
+  expect(config.listener.scheme).toBe('https')
+  const inspect = async (outcome = 'satisfied') => {
+    const panel = dialog.getByTestId('application-flow-panel')
+    await panel.getByLabel(t('Original client or resolver'), { exact: true }).selectOption({ label: 'client VM / client NIC / Primary (100.64.1.4) [Client / client]' })
+    await panel.getByLabel(t('TCP source port'), { exact: true }).fill('51001')
+    await panel.getByLabel(t('Absolute request path'), { exact: true }).fill('/unchanged/path')
+    await panel.getByRole('button', { name: t('Inspect application contract'), exact: true }).click()
+    await expect(panel.getByTestId('application-decisions').getByRole('heading', {
+      name: `${t('Configuration')}: ${t(outcome)} · ${t('Application availability')}: ${t('not-assessed')}`, exact: true,
+    })).toBeVisible()
+    return panel
+  }
+  let panel = await inspect()
+  const metadata = panel.getByTestId('application-http-metadata')
+  await expect(metadata).toContainText('/unchanged/path')
+  await expect(metadata).toContainText('HTTP:15433')
+  await expect(metadata.locator('code').last()).toHaveText('100.64.1.4')
+  for (const id of ['client-to-proxy', 'proxy-to-backend']) {
+    const connection = panel.getByTestId(`application-connection-${id}`)
+    await connection.locator('summary').first().focus()
+    await page.keyboard.press('Enter')
+    await expect(connection.getByTestId('application-connection-tuple').first()).toHaveText(id === 'client-to-proxy'
+      ? '100.64.1.4:51001 -> 10.92.1.10:443' : '10.92.1.4:49152 -> 10.93.1.4:15433')
+  }
+  const availability = panel.getByTestId('application-decisions').getByRole('heading').first().locator('span').last()
+  await availability.focus()
+  await expect(availability).toHaveAccessibleDescription(locale === 'ja' ? /判断できません/ : /do not justify a decision/)
+  expect((await new AxeBuilder({ page }).include('[data-testid="http-proxy-editor"]').include('[data-testid="application-flow-panel"]').analyze()).violations).toEqual([])
+  expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true)
+  await page.reload()
+  await open()
+  panel = await inspect()
+  expect(await read()).toEqual(saved)
+  await editor.locator('summary').click()
+  await editor.getByLabel(t('Original HTTP gateway'), { exact: true }).selectOption(saved.application.services[0].id)
+  await form.getByLabel(t('Gateway SKU'), { exact: true }).selectOption('WAF_v2')
+  await form.getByRole('button', { name: t('Save original HTTP proxy'), exact: true }).click()
+  const edited = (await read()).application.services[0].httpProxy
+  expect([edited.listener.id, edited.ruleId, edited.poolId, edited.frontends[0].id])
+    .toEqual([config.listener.id, config.ruleId, config.poolId, config.frontends[0].id])
+  await expect(panel.getByTestId('application-decisions')).toHaveCount(0)
+  await inspect('not-assessed')
+  await expect(panel.getByText(t('WAF_v2 requires an explicitly disabled policy for this pass-through slice. An unknown required WAF policy cannot qualify the request.'), { exact: true }).first()).toBeVisible()
+  await dialog.getByRole('button', { name: t('Close VNet detail'), exact: true }).click()
+  await page.getByRole('button', { name: t('↶ Undo'), exact: true }).click()
+  expect(await read()).toEqual(saved)
+})
+
+test(`basic HTTP frontends ${locale} require explicit selection when ambiguous`, async ({ page }) => {
+  await loadLanguage(locale)
+  const t = (message: string) => translate(locale, message), topology = applicationHttpTopology()
+  topology.inventory!.publicIps.push({ id: 'original-gateway-pip', name: 'Original gateway public IP', sku: 'Standard', allocation: 'Static', address: '198.51.100.40' })
+  const service = topology.application!.services[0]
+  service.httpProxy!.frontends.push({ id: 'original-public', kind: 'public', publicIpId: 'original-gateway-pip' })
+  service.references.push({ kind: 'public-ip', id: 'original-gateway-pip' })
+  await page.addInitScript(({ topology, locale }) => {
+    localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
+    localStorage.setItem('vwan-visual-topology:language:v1', locale)
+  }, { topology, locale })
+  await page.setViewportSize({ width: locale === 'ja' ? 390 : 1440, height: 1000 })
+  await page.goto('/?mode=full')
+  await page.getByLabel(t('Theme'), { exact: true }).selectOption(locale === 'ja' ? 'light' : 'dark')
+  await page.getByTestId('aznet-vnet-proxy').click()
+  await page.getByRole('button', { name: t('VNet detail'), exact: true }).click()
+  const panel = page.getByTestId('application-flow-panel')
+  await panel.getByLabel(t('Original client or resolver'), { exact: true }).selectOption({ label: 'client VM / client NIC / Primary (100.64.1.4) [Client / client]' })
+  const inspect = async (outcome: string) => {
+    await panel.getByRole('button', { name: t('Inspect application contract'), exact: true }).click()
+    await expect(panel.getByTestId('application-decisions').getByRole('heading', {
+      name: `${t('Configuration')}: ${t(outcome)} · ${t('Application availability')}: ${t('not-assessed')}`, exact: true,
+    })).toBeVisible()
+  }
+  await inspect('not-assessed')
+  await expect(panel.getByText(t('Select an original frontend explicitly. Only a single unambiguous frontend may be inferred; client kind never selects exposure.'), { exact: true }).first()).toBeVisible()
+  await expect(panel.getByTestId('application-connection-proxy-to-backend')).toHaveCount(0)
+  const frontend = panel.getByLabel(t('Original HTTP frontend'), { exact: true })
+  await frontend.focus()
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  await expect(frontend).toHaveValue('private')
+  await inspect('satisfied')
+  await frontend.selectOption('original-public')
+  await inspect('violated')
+  await expect(panel.getByText(t('The exact original frontend, HTTP(S) scheme, port and optional hostname select the basic rule.'), { exact: true }).first()).toBeVisible()
+  await expect(panel.getByTestId('application-connection-proxy-to-backend')).toHaveCount(0)
+  expect((await new AxeBuilder({ page }).include('[data-testid="application-flow-panel"]').analyze()).violations).toEqual([])
+})
+
+for (const stage of ['application', 'dnat'] as const) {
+test(`composed HTTP Firewall ${stage} ${locale} keeps original ingress and native connection identities`, async ({ page }) => {
+  await loadLanguage(locale)
+  const t = (message: string) => translate(locale, message), topology = applicationHttpFirewallTopology(stage)
+  const externalRequests: string[] = []
+  await page.route('**/*', async (route) => {
+    const url = new URL(route.request().url())
+    if (url.hostname !== '127.0.0.1' && url.hostname !== 'localhost') { externalRequests.push(url.origin); await route.abort() }
+    else await route.continue()
+  })
+  await page.addInitScript(({ topology, locale }) => {
+    if (!localStorage.getItem('aznet-visual-topology:v1')) localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
+    localStorage.setItem('vwan-visual-topology:language:v1', locale)
+  }, { topology, locale })
+  await page.setViewportSize({ width: locale === 'ja' ? 390 : 1440, height: 1000 })
+  await page.goto('/?mode=full')
+  await page.getByLabel(t('Theme'), { exact: true }).selectOption(locale === 'ja' ? 'dark' : 'light')
+  const open = async () => {
+    await page.getByTestId('aznet-vnet-proxy').click()
+    await page.getByRole('button', { name: t('VNet detail'), exact: true }).click()
+  }
+  const inspect = async () => {
+    const panel = page.getByTestId('application-flow-panel')
+    await panel.getByLabel(t('Original HTTP frontend'), { exact: true }).selectOption('private')
+    if (stage === 'dnat') {
+      await panel.getByLabel(t('Firewall DNAT ingress public IP'), { exact: true }).selectOption('firewall-public')
+      await panel.getByLabel(t('Request port'), { exact: true }).fill('8443')
+    } else await panel.getByLabel(t('Original client or resolver'), { exact: true }).selectOption({ label: 'client VM / client NIC / Primary (100.64.1.4) [Client / client]' })
+    await panel.getByRole('button', { name: t('Inspect application contract'), exact: true }).click()
+    await expect(panel.getByTestId('application-decisions').getByRole('heading', {
+      name: `${t('Configuration')}: ${t('satisfied')} · ${t('Application availability')}: ${t('not-assessed')}`, exact: true,
+    })).toBeVisible()
+    await expect(panel.getByText(t('Composed Firewall stage'), { exact: true })).toBeVisible()
+    const client = panel.getByTestId('application-connection-client-to-proxy')
+    await client.locator('summary').first().click()
+    await expect(client.getByTestId('application-connection-tuple').first()).toHaveText(stage === 'dnat'
+      ? '198.51.100.10:49152 -> 203.0.113.20:8443' : '100.64.1.4:49152 -> 10.92.1.10:443')
+    const backend = panel.getByTestId('application-connection-proxy-to-backend')
+    await backend.locator('summary').first().click()
+    await expect(backend.getByTestId('application-connection-tuple').first()).toHaveText('10.92.1.4:49152 -> 10.93.1.4:15433')
+    const metadata = panel.getByTestId('application-http-metadata')
+    await expect(metadata).toContainText('HTTP:15433')
+    if (stage === 'application') {
+      await expect(backend.getByTestId('application-native-status').first()).toHaveText('proxy-intercepted')
+      const nested = panel.getByTestId('application-connection-firewall-to-backend')
+      await nested.locator('summary').first().focus()
+      await page.keyboard.press('Enter')
+      await expect(nested.getByTestId('application-connection-tuple').first()).toHaveText('10.92.2.4:49152 -> 10.93.1.4:15433')
+      await expect(metadata.locator('code').nth(2)).toHaveText('100.64.1.4')
+    } else {
+      await expect(panel.getByTestId('application-connection-firewall-to-backend')).toHaveCount(0)
+      await expect(metadata.locator('code').nth(2)).toHaveText('10.92.2.4')
+      await expect(metadata).toContainText(`${t('Transport peer uncertainty')}: 10.92.2.0/26`)
+      await client.locator('summary').last().click()
+      await expect(client.getByTestId('application-connection-tuple').last()).toHaveText('10.92.1.10:443 -> 10.92.2.4:49152')
+    }
+    return panel
+  }
+  await open()
+  await inspect()
+  if (stage === 'dnat') {
+    const editor = page.getByTestId('firewall-proxy-editor')
+    await editor.locator('summary').click()
+    await editor.getByLabel(t('Original Firewall service'), { exact: true }).selectOption('firewall-service')
+    await expect(editor.getByLabel(t('Firewall DNAT configuration'), { exact: true })).toHaveValue('declared')
+    await expect(editor.getByLabel(t('Declare complete policy without inheritance, threat intelligence, IDPS or TLS inspection (unverified)'), { exact: true })).toBeChecked()
+    await editor.getByRole('button', { name: t('Save original Firewall policy'), exact: true }).click()
+    await expect(editor.getByRole('alert')).toHaveCount(0)
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.application.services[1].firewallProxy.dnat)).toBe('declared')
+  }
+  await page.reload()
+  await open()
+  const panel = await inspect()
+  expect((await new AxeBuilder({ page }).include('[data-testid="application-flow-panel"]').analyze()).violations).toEqual([])
+  expect(await page.getByTestId('network-detail-dialog').evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true)
+  const request = createPlatformRequest({ contractVersion: 2, operation: 'application', document: { mode: 'full', topology },
+    application: stage === 'dnat' ? applicationHttpFirewallRequest() : applicationHttpRequest() })
+  expect(await page.evaluate(async (input) => {
+    const module = await import(/* @vite-ignore */ '/src/platform/browser.ts')
+    return module.runBrowserSimulation(input)
+  }, request)).toEqual(executePlatform(request))
+  expect(externalRequests).toEqual([])
+  if (stage === 'dnat') {
+    await panel.getByLabel(t('Firewall DNAT ingress public IP'), { exact: true }).selectOption('')
+    await panel.getByRole('button', { name: t('Inspect application contract'), exact: true }).click()
+    await expect(panel.getByTestId('application-decisions').getByRole('heading', {
+      name: `${t('Configuration')}: ${t('violated')} · ${t('Application availability')}: ${t('not-assessed')}`, exact: true,
+    })).toBeVisible()
+    await expect(panel.getByTestId('application-connection-proxy-to-backend')).toHaveCount(0)
+  }
+})
+}
+
 test(`Firewall explicit proxy authoring ${locale} preserves original policy and conditional connections after reload`, async ({ page }) => {
   await loadLanguage(locale)
   const t = (message: string) => translate(locale, message)
@@ -37,7 +254,8 @@ test(`Firewall explicit proxy authoring ${locale} preserves original policy and 
   await form.getByLabel(t('Firewall service name'), { exact: true }).fill('Original Firewall proxy')
   await form.getByLabel(t('Original Firewall policy ID'), { exact: true }).fill(config.policyId)
   await form.getByLabel(t('Enable explicit proxy in the declared policy'), { exact: true }).check()
-  await form.getByLabel(t('Declare complete policy without inheritance, DNAT, threat intelligence, IDPS or TLS inspection (unverified)'), { exact: true }).check()
+  await form.getByLabel(t('Declare complete policy without inheritance, threat intelligence, IDPS or TLS inspection (unverified)'), { exact: true }).check()
+  await form.getByLabel(t('Firewall DNAT configuration'), { exact: true }).selectOption('none')
   await form.getByLabel(t('Declare successful service provisioning (unverified)'), { exact: true }).check()
   await form.getByLabel(t('Original DNS bindings (JSON)'), { exact: true }).fill(JSON.stringify(config.dnsBindings))
   await form.getByLabel(t('Original policy collections (JSON)'), { exact: true }).fill('{')
@@ -316,6 +534,9 @@ test('native edit/undo/export retains application identities and blocks deleting
 })
 
 test('offline Electron keeps unavailable contracts honest through UI and desktop worker', async ({ playwright }, testInfo) => {
+  test.setTimeout(120000)
+  await loadLanguage('ja')
+  const t = (message: string) => translate('ja', message)
   const profile = testInfo.outputPath('electron-profile')
   await mkdir(profile, { recursive: true })
   let application: ElectronApplication | undefined
@@ -341,6 +562,66 @@ test('offline Electron keeps unavailable contracts honest through UI and desktop
     const result = await page.evaluate(async (request) => window.desktopSimulator!.simulate(request), applicationPlatformRequest())
     expect(result).toEqual({ ok: true, value: executePlatform(applicationPlatformRequest()) })
     await page.screenshot({ path: testInfo.outputPath('electron-ja-offline-contracts.png'), fullPage: true })
+    for (const stage of ['basic', 'network', 'application', 'dnat'] as const) {
+      const topology = stage === 'basic' ? applicationHttpTopology() : applicationHttpFirewallTopology(stage)
+      const request = createPlatformRequest({ contractVersion: 2, operation: 'application', document: { mode: 'full', topology },
+        application: stage === 'dnat' ? applicationHttpFirewallRequest() : applicationHttpRequest() })
+      await replaceActiveSavedTopology(page, 'azure-net', JSON.stringify({ sampleId: '', topology }))
+      await page.goto('app://simulator/?mode=full')
+      await page.getByTestId('aznet-vnet-proxy').click()
+      await openWorkspaceActions(page)
+      const tools = page.getByRole('button', { name: 'ツール', exact: true })
+      if (await tools.getAttribute('aria-expanded') !== 'true') await tools.click()
+      await page.locator('.workspace-tools-panel').getByRole('searchbox').fill('VNet の詳細')
+      await page.getByRole('button', { name: 'VNet の詳細', exact: true }).click()
+      const panel = page.getByTestId('application-flow-panel')
+      await panel.getByLabel(t('Original HTTP frontend'), { exact: true }).selectOption('private')
+      await panel.getByLabel(t('Absolute request path'), { exact: true }).fill('/unchanged/path')
+      if (stage === 'dnat') {
+        await panel.getByLabel(t('Firewall DNAT ingress public IP'), { exact: true }).selectOption('firewall-public')
+        await panel.getByLabel(t('Request port'), { exact: true }).fill('8443')
+      } else await panel.getByLabel(t('Original client or resolver'), { exact: true }).selectOption({ label: 'client VM / client NIC / Primary (100.64.1.4) [Client / client]' })
+      await panel.getByRole('button', { name: t('Inspect application contract'), exact: true }).click()
+      await expect(panel.getByTestId('application-decisions').getByRole('heading', {
+        name: `${t('Configuration')}: ${t('satisfied')} · ${t('Application availability')}: ${t('not-assessed')}`, exact: true,
+      })).toBeVisible()
+      for (const id of ['client-to-proxy', 'proxy-to-backend', ...(stage === 'application' ? ['firewall-to-backend'] : [])]) {
+        const connection = panel.getByTestId(`application-connection-${id}`)
+        await connection.locator('summary').first().click()
+        await expect(connection.getByTestId('application-connection-tuple').first()).toHaveText(id === 'client-to-proxy'
+          ? stage === 'dnat' ? '198.51.100.10:49152 -> 203.0.113.20:8443' : '100.64.1.4:49152 -> 10.92.1.10:443'
+          : id === 'firewall-to-backend' ? '10.92.2.4:49152 -> 10.93.1.4:15433' : '10.92.1.4:49152 -> 10.93.1.4:15433')
+      }
+      const metadata = panel.getByTestId('application-http-metadata')
+      await expect(metadata).toContainText('/unchanged/path')
+      await expect(metadata).toContainText('HTTP:15433')
+      await expect(metadata.locator('code').nth(2)).toHaveText(stage === 'dnat' ? '10.92.2.4' : '100.64.1.4')
+      if (stage !== 'basic') await expect(panel.getByText(t('Composed Firewall stage'), { exact: true })).toBeVisible()
+      if (stage === 'application') await expect(panel.getByTestId('application-connection-proxy-to-backend').getByTestId('application-native-status').first()).toHaveText('proxy-intercepted')
+      const desktop = await page.evaluate(async (request) => window.desktopSimulator!.simulate(request), request)
+      expect(desktop).toEqual({ ok: true, value: executePlatform(request) })
+      if (!desktop.ok) throw new Error('Offline desktop simulation failed')
+      const observed = desktop.value.application!
+      expect(observed.configuration).toBe('satisfied')
+      expect(observed.availability).toBe('not-assessed')
+      expect(observed.connections!.map((connection) => connection.id)).toEqual([
+        'client-to-proxy', 'proxy-to-backend', ...(stage === 'application' ? ['firewall-to-backend'] : []),
+      ])
+      const backend = observed.connections![1]
+      expect(backend.forward.tuple?.sourceAddress).toBe('10.92.1.4')
+      expect(backend.forward.native).toBeDefined()
+      expect(backend.reply.native).toBeDefined()
+      if (stage === 'network') {
+        expect(backend.forward.steps.some((step) => step.entity.id === 'firewall')).toBe(true)
+        expect(backend.reply.steps.some((step) => step.entity.id === 'firewall')).toBe(true)
+      }
+      if (stage === 'application') expect(observed.connections![2].forward.tuple?.sourceAddress).toBe('10.92.2.4')
+      if (stage === 'dnat') {
+        expect(observed.connections![0].forward.steps.at(-1)!.after).toMatchObject({ destinationAddress: '10.92.1.10', destinationPort: 443 })
+        expect(observed.connections![0].reply.steps.some((step) => step.after?.sourceAddress === '203.0.113.20' && step.after.destinationAddress === '198.51.100.10')).toBe(true)
+        expect(observed.http?.transportPeerUncertainty).toEqual(['10.92.2.0/26'])
+      }
+    }
   } finally {
     try { await application?.close() }
     finally { await rm(profile, { recursive: true, force: true }) }
