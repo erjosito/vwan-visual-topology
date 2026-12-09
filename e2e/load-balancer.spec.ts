@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { openPacketTrace, closePacketTrace } from './packet-trace-helpers'
+import { openPacketTrace, closePacketTrace, openNetworkConfiguration, closeNetworkConfiguration } from './packet-trace-helpers'
 import { createEmptyAzNetTopology } from '../src/azure-net/model'
 import { executePlatform } from '../src/platform/service'
 import type { PlatformRequest } from '../src/platform/contract'
@@ -87,6 +87,7 @@ for (const internal of [false, true]) {
     await page.getByTestId('aznet-vnet-network').click()
     await page.getByRole('button', { name: 'VNet detail', exact: true }).click()
     const dialog = page.getByTestId('network-detail-dialog'), editor = dialog.getByTestId('load-balancer-editor')
+    await openNetworkConfiguration(page)
     await editor.locator('summary').first().click()
     const create = editor.getByTestId('create-lb-form')
     await create.getByLabel('LB name', { exact: true }).fill('Application LB')
@@ -177,6 +178,7 @@ for (const internal of [false, true]) {
     }, input)).toEqual(executePlatform(input))
     if (await page.getByTestId('packet-trace-dialog').isVisible()) await closePacketTrace(page)
     expect(await dialog.evaluate((dialog) => dialog.scrollWidth <= dialog.clientWidth + 1)).toBe(true)
+    await closeNetworkConfiguration(page)
     await page.keyboard.press('Escape')
     await expect(dialog).not.toBeVisible()
     await expect(page.getByTestId('aznet-subnet-lb-pill').first()).toBeVisible()
@@ -186,6 +188,7 @@ for (const internal of [false, true]) {
     await page.reload()
     await page.getByTestId('aznet-vnet-network').click()
     await page.getByRole('button', { name: 'VNet の詳細', exact: true }).click()
+    await openNetworkConfiguration(page, 'ja')
     await editor.locator('summary').first().click()
     await editor.getByLabel('元の LB を選択', { exact: true }).selectOption(lb.id)
     await editor.locator('summary').filter({ hasText: '通常の LB ルール' }).click()
@@ -212,6 +215,7 @@ test('dense LB search retains original selection and reaches backends beyond the
   await page.getByTestId('aznet-vnet-network').click()
   await page.getByRole('button', { name: 'VNet detail', exact: true }).click()
   const dialog = page.getByTestId('network-detail-dialog'), editor = dialog.getByTestId('load-balancer-editor')
+  await openNetworkConfiguration(page)
   await editor.locator('summary').first().click()
   const search = editor.getByLabel('Search original LBs', { exact: true }), selection = editor.getByLabel('Select original LB', { exact: true })
   await search.fill('Service124')

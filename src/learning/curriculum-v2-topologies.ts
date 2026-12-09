@@ -102,7 +102,7 @@ function hybrid(kind: 'static' | 'bgp' | 'er' | 'locations' | 'backup') {
   return t
 }
 function ha() {
-  const t = haLessonTopology()
+  const t = haLessonTopology(true)
   t.vnets.find((v) => v.id === 'remote')!.name = 'Partner'
   t.vnets.push(net('tenant', 'Restricted tenant', 83))
   const hub = t.vnets.find((v) => v.id === 'hub')!

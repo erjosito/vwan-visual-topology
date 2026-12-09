@@ -235,11 +235,13 @@ try {
     await page.keyboard.press('Shift+F10')
     await page.getByRole('menuitem', { name: 'Open VNet detail', exact: true }).click()
     const detail = page.getByTestId('network-detail-dialog')
+    await detail.getByRole('button', { name: 'Configuration and workload inventory', exact: true }).click()
     await detail.getByRole('button', { name: 'Desktop workload', exact: true }).click()
     const workloadForm = detail.locator('form').filter({ has: page.getByRole('heading', { name: 'Selected workload', exact: true }) })
     await workloadForm.getByLabel('Workload name', { exact: true }).fill('Edited desktop workload')
     await workloadForm.getByRole('button', { name: 'Save workload', exact: true }).click()
     await expect(detail.getByRole('button', { name: 'Edited desktop workload', exact: true })).toBeVisible()
+    await detail.getByRole('button', { name: 'Close configuration', exact: true }).click()
     await page.keyboard.press('Escape')
     await expect(detailNode).toBeFocused()
     const menuWindow = await application.evaluate(({ BrowserWindow }) => {

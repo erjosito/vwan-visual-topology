@@ -149,6 +149,7 @@ async function configure(page: Page, task: CourseTask, check: Extract<CourseChec
       const workload = before.inventory!.workloads.find((item) => item.id === health.target!.workloadId)!
       await section.locator('label').filter({ hasText: `${workload.name} /` }).getByRole('combobox').selectOption(health.status!)
     }
+    await page.getByTestId('network-configuration-dialog').getByRole('button', { name: translate(language, 'Close configuration'), exact: true }).click()
     await page.getByTestId('network-detail-dialog').getByRole('button', { name: translate(language, 'Close VNet detail'), exact: true }).click()
   }
   await expect.poll(async () => matchesConfiguration(await topology(page), check.params.expected), { message: task.id }).toBe(true)
@@ -278,6 +279,7 @@ for (const language of ['en', 'ja'] as const) {
     ])
     const outbound = initial.inventory!.loadBalancers!.find((lb) => lb.id === 'nva-outbound-lb')!
     expect(initial.inventory!.loadBalancers).toHaveLength(2)
+    expect(initial.inventory!.loadBalancers![0].probes[0].health!.map(state => state.status)).toEqual(['healthy', 'healthy'])
     expect(outbound).toMatchObject({ frontends: [{ kind: 'public', publicIpId: 'nva-outbound-ip' }],
       probes: [], rules: [], inboundNatRules: [], outboundRules: [{ protocol: 'any' }] })
     const sidebar = learningSidebar(page)

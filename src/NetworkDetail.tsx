@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { t } from './i18n'
 import { inventoryOwners, pruneDeletedInventory, sameInventoryOwner, validateInventory, type InventoryOwner, type InventoryTopology } from './inventory'
 import { pruneDeletedPrivateDns } from './dns-workspace-admission'
@@ -20,6 +20,7 @@ import { revisionOf } from './platform/service'
 import { TopologyContextMenu, type ContextAction } from './TopologyContextMenu'
 import { networkDetailProjection, type DetailEntity, type DetailTarget } from './network-detail-projection'
 import { NetworkDetailAttachments } from './NetworkDetailAttachments'
+import { NetworkDetailRelationships } from './NetworkDetailRelationships'
 import subnetIcon from './assets/azure/subnet.svg'
 import virtualNetworkIcon from './assets/azure/virtual-network.svg'
 import { guidanceAnchor } from './learning/guidance'
@@ -47,22 +48,30 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
   const opener = useRef(document.activeElement)
   const closeButton = useRef<HTMLButtonElement>(null)
   const saveButton = useRef<HTMLButtonElement>(null)
+  const graph = useRef<HTMLDivElement>(null)
+  const configurationDialog = useRef<HTMLDialogElement>(null)
+  const configurationCloseButton = useRef<HTMLButtonElement>(null)
+  const configurationOpener = useRef<Element | null>(null)
+  type Configuration = { kind: 'all' | 'workload' | 'load-balancer' | 'subnet' | 'application'; subnetId?: string; selector?: string }
+  const [configuration, setConfiguration] = useState<Configuration | undefined>(() => initialLoadBalancerId
+    ? { kind: 'load-balancer', selector: `[data-learning-anchor=${JSON.stringify(guidanceAnchor('load-balancer-health', owner.id, initialLoadBalancerId))}]` } : undefined)
   const pendingAction = useRef<(() => void) | undefined>(undefined)
-  const focusEditor = (selector: string) => {
-    const element = dialog.current?.querySelector<HTMLElement>(selector)
-    if (!element) return
-    for (let ancestor: HTMLElement | null = element; ancestor && ancestor !== dialog.current; ancestor = ancestor.parentElement) {
-      if (ancestor instanceof HTMLDetailsElement) ancestor.open = true
-    }
-    element.scrollIntoView({ block: 'center' })
-    ;(element.matches('button, input, select, summary') ? element : element.querySelector<HTMLElement>('summary, button, input, select'))?.focus()
+  const openConfiguration = (value: Configuration) => {
+    if (!configurationDialog.current?.open) configurationOpener.current = document.activeElement
+    setConfiguration(value)
+  }
+  const closeConfiguration = () => {
+    configurationDialog.current?.close()
+    setConfiguration(undefined)
+    if (configurationOpener.current?.isConnected && 'focus' in configurationOpener.current) (configurationOpener.current as HTMLElement).focus({ preventScroll: true })
+    else closeButton.current?.focus({ preventScroll: true })
   }
   const [query, setQuery] = useState('')
   const [loadBalancerId, setLoadBalancerId] = useState(initialLoadBalancerId)
   const [subnetQuery, setSubnetQuery] = useState('')
   const [subnetPage, setSubnetPage] = useState(0)
   const [sharedFocus, setSharedFocus] = useState<{ key: string; sequence: number }>()
-  const [subnetFocus, setSubnetFocus] = useState<{ id: string; editor?: string }>()
+  const [subnetFocus, setSubnetFocus] = useState<{ id: string }>()
   const [menu, setMenu] = useState<{ title: string; actions: ContextAction[]; x: number; y: number; invoker: HTMLElement }>()
   const [error, setError] = useState('')
   const [declarePublicIp, setDeclarePublicIp] = useState(false)
@@ -87,6 +96,12 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
   const attachedEntities = entities.filter((entity) => entity.kind !== 'load-balancer')
   const sharedEntities = attachedEntities.filter((entity) => entity.subnetIds.length > 1 || (entity.nicIds?.length ?? 0) > 1)
   const subnetNames = new Map(network?.subnets.map((subnet) => [subnet.id, subnet.name]))
+  const lbSubnet = (entity: DetailEntity) => entity.subnetIds[0]
+    ?? entity.loadBalancer?.pools.flatMap(pool => pool.members.flatMap(member => member.subnetId ? [member.subnetId] : []))[0]
+  const publicLb = (entity: DetailEntity) => entity.loadBalancer?.frontends.some(frontend => frontend.kind === 'public')
+  const placedLbs = loadBalancers.filter(entity => network?.subnets.some(subnet => subnet.id === lbSubnet(entity)))
+  const showLoadBalancers = (values: DetailEntity[]) => <NetworkDetailAttachments entities={values} workloads={workloads} selectedId={selectedId}
+    compactLoadBalancers focusRequest={sharedFocus} onSelect={selectWorkload} onActions={entityActions} />
   const revealOriginal = (entity: DetailEntity) => setSharedFocus((previous) => ({
     key: `${entity.kind}:${entity.id}`, sequence: (previous?.sequence ?? 0) + 1,
   }))
@@ -95,21 +110,50 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
     if (index < 0) return
     setSubnetQuery('')
     setSubnetPage(Math.floor(index / 100))
-    setSubnetFocus({ id, editor })
+    setSubnetFocus({ id })
+    if (editor) openConfiguration({ kind: 'subnet', subnetId: id, selector: editor })
   }
   const matchingSubnets = (network?.subnets ?? []).filter((subnet) => [subnet.id, subnet.name, subnet.prefix].join(' ').toLocaleLowerCase().includes(subnetQuery.toLocaleLowerCase()))
   const currentSubnetPage = Math.min(subnetPage, Math.max(0, Math.ceil(matchingSubnets.length / 100) - 1))
+  const visibleSubnets = matchingSubnets.slice(currentSubnetPage * 100, (currentSubnetPage + 1) * 100)
+  const subnetPagination = matchingSubnets.length > 100 && <div className="row">
+    <button type="button" disabled={currentSubnetPage === 0} onClick={() => setSubnetPage(currentSubnetPage - 1)}>{t('Previous subnets')}</button>
+    <span role="status">{t('Subnet page {0} of {1}', currentSubnetPage + 1, Math.ceil(matchingSubnets.length / 100))}</span>
+    <button type="button" disabled={(currentSubnetPage + 1) * 100 >= matchingSubnets.length} onClick={() => setSubnetPage(currentSubnetPage + 1)}>{t('Next subnets')}</button>
+  </div>
+  useLayoutEffect(() => {
+    const previous = returnFocus ?? opener.current
+    dialog.current?.showModal()
+    closeButton.current?.focus()
+    return () => {
+      if (previous?.isConnected && 'focus' in previous) (previous as HTMLElement).focus({ preventScroll: true })
+      const action = pendingAction.current
+      pendingAction.current = undefined
+      if (action) queueMicrotask(action)
+    }
+  }, [returnFocus])
+  useLayoutEffect(() => {
+    if (!configuration) return
+    const popup = configurationDialog.current
+    if (!popup) return
+    if (!popup.open) popup.showModal()
+    const element = configuration.selector ? popup.querySelector<HTMLElement>(configuration.selector) : undefined
+    if (element) {
+      for (let ancestor: HTMLElement | null = element; ancestor && ancestor !== popup; ancestor = ancestor.parentElement) {
+        if (ancestor instanceof HTMLDetailsElement) ancestor.open = true
+      }
+      element.scrollIntoView({ block: 'start' })
+      ;(element.matches('button, input, select, summary') ? element : element.querySelector<HTMLElement>('summary, button, input, select'))?.focus()
+    } else configurationCloseButton.current?.focus()
+  }, [configuration])
   useLayoutEffect(() => {
     if (!subnetFocus) return
     const element = [...(dialog.current?.querySelectorAll<HTMLElement>('[data-subnet-id]') ?? [])].find((entry) => entry.dataset.subnetId === subnetFocus.id)
     if (!element) return
     const content = element.querySelector<HTMLDetailsElement>('.detail-subnet-content')
     if (content) content.open = true
-    if (subnetFocus.editor) focusEditor(`[data-subnet-id=${JSON.stringify(subnetFocus.id)}] ${subnetFocus.editor}`)
-    else {
-      element.scrollIntoView({ block: 'center' })
-      element.querySelector<HTMLButtonElement>('.detail-subnet-target')?.focus({ preventScroll: true })
-    }
+    element.scrollIntoView({ block: 'center' })
+    element.querySelector<HTMLButtonElement>('.detail-subnet-target')?.focus({ preventScroll: true })
     setSubnetFocus(undefined)
   }, [subnetFocus, currentSubnetPage])
   const change = (update: (draft: InventoryTopology) => void) => {
@@ -125,26 +169,12 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
       return true
     } catch (error) { setError(error instanceof Error ? error.message : t('Inventory edit failed.')); return false }
   }
-  useEffect(() => {
-    const previous = returnFocus ?? opener.current
-    dialog.current?.showModal()
-    closeButton.current?.focus()
-    return () => {
-      if (previous?.isConnected && 'focus' in previous) (previous as HTMLElement).focus({ preventScroll: true })
-      const action = pendingAction.current
-      pendingAction.current = undefined
-      if (action) queueMicrotask(action)
-    }
-  }, [returnFocus])
-  useEffect(() => {
-    if (initialLoadBalancerId) focusEditor(`[data-learning-anchor=${JSON.stringify(guidanceAnchor('load-balancer-health', owner.id, initialLoadBalancerId))}]`)
-  }, [initialLoadBalancerId, owner.id])
   const close = () => dialog.current?.close()
-  const leaveFor = (action: () => void) => { pendingAction.current = action; close() }
+  const leaveFor = (action: () => void) => { pendingAction.current = action; if (configurationDialog.current?.open) closeConfiguration(); close() }
   const selectWorkload = (id: string) => {
     setQuery('')
     onSelect(id)
-    requestAnimationFrame(() => focusEditor('[data-testid="selected-workload-form"] input'))
+    openConfiguration({ kind: 'workload', selector: '[data-testid="selected-workload-form"] input' })
   }
   const sharedActions = (target: DetailTarget): ContextAction[] => (getContextActions?.(target) ?? []).map(function wrap(action): ContextAction {
     return { ...action, children: action.children?.map(wrap),
@@ -161,7 +191,10 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
     const actions = entity.target ? sharedActions(entity.target) : []
     for (const id of entity.workloadIds) {
       const workload = workloads.find((workload) => workload.id === id)
-      if (workload) actions.unshift({ label: t('Edit workload: {0}', workload.name), run: () => selectWorkload(id) })
+      if (workload) {
+        actions.unshift({ label: t('Edit workload: {0}', workload.name), run: () => selectWorkload(id) })
+        if (onTracePacket) actions.push({ label: t('Trace packets from this workload'), run: () => onTracePacket({ owner, workloadId: id }) })
+      }
     }
     if (entity.kind === 'nic') {
       const backingIds = workloads.filter((workload) => entity.workloadIds.includes(workload.id)).flatMap((workload) => workload.backingDeviceId ? [workload.backingDeviceId] : [])
@@ -174,7 +207,7 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
       actions.push({ label: t('NIC NSG'), disabled: !workload, run: workload ? () => {
         setQuery(workload.id)
         onSelect(workload.id)
-        requestAnimationFrame(() => focusEditor(`[data-testid=${JSON.stringify(`nsg-editor-nic-${entity.id}`)}]`))
+        openConfiguration({ kind: 'workload', selector: `[data-testid=${JSON.stringify(`nsg-editor-nic-${entity.id}`)}]` })
       } : undefined })
     }
     if (entity.kind === 'nat') actions.push({ label: t('Internet egress'), disabled: !entity.subnetIds.length, run: () => {
@@ -183,9 +216,13 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
     } })
     if (entity.kind === 'load-balancer') actions.push({ label: t('Standard Load Balancers'), run: () => {
       setLoadBalancerId(entity.id)
-      requestAnimationFrame(() => focusEditor('[data-testid="load-balancer-editor"]'))
+      openConfiguration({ kind: 'load-balancer', selector: '[data-testid="load-balancer-editor"]' })
     } })
-    if (entity.kind === 'application') actions.push({ label: t('Application and DNS contracts'), run: () => focusEditor('[data-testid="application-flow-panel"]') })
+    if (entity.kind === 'load-balancer') actions.push({ label: t('Load Balancer relationships'), run: () => {
+      setLoadBalancerId(entity.id)
+      openConfiguration({ kind: 'load-balancer' })
+    } })
+    if (entity.kind === 'application') actions.push({ label: t('Application and DNS contracts'), run: () => openConfiguration({ kind: 'application', selector: '[data-testid="application-flow-panel"]' }) })
     if (entity.kind === 'private-endpoint' && entity.subnetIds[0]) {
       const subnetId = entity.subnetIds[0], children = sharedActions({ kind: 'subnet', id: subnetId })
       if (children.length) actions.push({ label: t('Subnet actions: {0}', network?.subnets.find((subnet) => subnet.id === subnetId)?.name ?? subnetId), children })
@@ -193,19 +230,23 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
     if (!actions.length) actions.push({ label: t('Declared association only; no device actions are modeled.'), disabled: true })
     openActions(entity.name, actions, invoker, x, y)
   }
+  const contextMenu = menu && <TopologyContextMenu x={menu.x} y={menu.y} title={menu.title} actions={menu.actions}
+    onClose={() => { if (menu.invoker.isConnected) menu.invoker.focus({ preventScroll: true }); setMenu(undefined) }} />
   return <dialog ref={dialog} className="object-dialog network-detail" aria-labelledby="network-detail-title"
-    data-testid="network-detail-dialog" onClose={onClose} onCancel={(event) => { event.preventDefault(); close() }}
+    data-testid="network-detail-dialog" onClose={event => { if (event.target === event.currentTarget) onClose() }} onCancel={(event) => { event.preventDefault(); close() }}
     onKeyDown={(event) => {
       if (event.nativeEvent.isComposing) return
+      if (configurationDialog.current?.open) return
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (menu) { menu.invoker.focus(); setMenu(undefined) } else close() }
       if (event.key === 'Tab') {
         const controls = [...event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), summary, [tabindex="0"]')]
-          .filter((entry) => entry.getClientRects().length > 0)
+          .filter((entry) => entry.checkVisibility({ checkVisibilityCSS: true }))
         if (event.shiftKey && document.activeElement === controls[0]) { event.preventDefault(); controls.at(-1)?.focus() }
         else if (!event.shiftKey && document.activeElement === controls.at(-1)) { event.preventDefault(); controls[0]?.focus() }
       }
     }}>
     <header className="row dialog-heading"><h2 id="network-detail-title">{t('VNet detail')}: {network?.name ?? t('Unavailable')}</h2>
+      <button type="button" onClick={() => openConfiguration({ kind: 'all' })}>{t('Configuration and workload inventory')}</button>
       {onTracePacket && <button type="button" onClick={() => onTracePacket({ owner })}>{t('Packet tracing')}</button>}
       <button ref={closeButton} type="button" onClick={close} aria-label={t('Close VNet detail')}>{t('Close')}</button></header>
     {!network ? <p role="status">{t('The original network is no longer available. No replacement network is shown.')}</p> : <>
@@ -217,20 +258,30 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
       <button type="button" onClick={(event) => {
         const bounds = event.currentTarget.getBoundingClientRect()
         onSelectTarget?.({ kind: 'network', id: owner.id })
-        openActions(network.name, sharedActions({ kind: 'network', id: owner.id }), event.currentTarget, bounds.left, bounds.bottom)
+        openActions(network.name, [
+          { label: t('Configuration and workload inventory'), run: () => openConfiguration({ kind: 'all' }) },
+          ...(onTracePacket ? [{ label: t('Packet tracing'), run: () => onTracePacket({ owner }) }] : []),
+          ...sharedActions({ kind: 'network', id: owner.id }),
+        ], event.currentTarget, bounds.left, bounds.bottom)
       }}>{t('Network actions')}</button>
       </div>
         <section aria-label={t('Subnets and NIC attachments')}>
           <label className="detail-subnet-search">{t('Search subnets')}<input type="search" value={subnetQuery} onChange={(event) => { setSubnetQuery(event.target.value); setSubnetPage(0) }} /></label>
           {!network.subnets.length && <p>{t('No detailed subnets have been declared. No workload addressing is inferred from VNet prefixes.')}</p>}
-          {matchingSubnets.slice(currentSubnetPage * 100, (currentSubnetPage + 1) * 100).map((subnet) => {
+          <div className={`detail-subnet-layout${loadBalancers.some(publicLb) ? ' has-public-lb' : ''}`} ref={graph}>
+          <NetworkDetailRelationships graph={graph} loadBalancers={loadBalancers} />
+          <div className="detail-subnet-list">
+          {visibleSubnets.map((subnet) => {
             const addressError = subnetAddressError(network.prefixes, subnet.prefix)
             const attached = nics.filter((nic) => nic.ipConfigurations.some((config) => config.subnetId === subnet.id))
             const directions = [...new Set(boundaries.filter((boundary) => boundary.subnetIds.includes(subnet.id)
               || (ipv4(boundary.destination) !== undefined && contains(subnet.prefix, ipv4(boundary.destination)!))).map((boundary) => boundary.direction))]
             const subnetActions = () => { onSelectTarget?.({ kind: 'subnet', id: subnet.id }); return [...sharedActions({ kind: 'subnet', id: subnet.id }),
-              { label: t('Subnet NSG'), run: () => focusEditor(`[data-testid=${JSON.stringify(`nsg-editor-subnet-${subnet.id}`)}]`) }]
+              { label: t('Subnet configuration'), run: () => revealSubnet(subnet.id, '.detail-subnet-policies') },
+              { label: t('Subnet NSG'), run: () => revealSubnet(subnet.id, `[data-testid=${JSON.stringify(`nsg-editor-subnet-${subnet.id}`)}]`) },
+              ...(onTracePacket ? [{ label: t('Packet tracing'), run: () => onTracePacket({ owner }) }] : [])]
             }
+            const localLbs = placedLbs.filter(entity => lbSubnet(entity) === subnet.id)
             return <article className={`detail-subnet detail-subnet-tone-${network.subnets.indexOf(subnet) % 4}`} key={subnet.id} data-testid="detail-subnet" data-subnet-id={subnet.id}>
               <h4><button type="button" className="detail-subnet-target" aria-label={`${t('Subnet')}: ${subnet.name} ${subnet.prefix}`}
                 title={`${subnet.name} · ${subnet.prefix} · ${subnet.id}`}
@@ -247,49 +298,24 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
               {directions.map((direction) => <p key={direction}><strong>{t(direction === 'forward' ? 'Forward routing' : 'Reply routing')}</strong></p>)}
               <p className="detail-subnet-count">{t('{0} NIC attachments', attached.length)}</p>
               <details open className="detail-subnet-content"><summary>{t('Attached devices and policies')}</summary>
-              {loadBalancers.flatMap((entity) => {
-                const frontend = entity.subnetIds.includes(subnet.id)
-                const backend = entity.loadBalancer?.pools.some((pool) => pool.members.some((member) => member.subnetId === subnet.id))
-                return frontend || backend ? [<button type="button" className="detail-lb-relationship" key={entity.id}
-                  onClick={() => revealOriginal(entity)}>
-                  {t(frontend && backend ? 'Frontend placement and backend membership' : frontend ? 'Frontend placement' : 'Backend membership')}: {entity.name}
-                </button>] : []
-              })}
+              <div className={localLbs.length ? 'detail-lb-cluster' : undefined}>
+              {localLbs.length > 0 && <div className="detail-internal-lbs">{showLoadBalancers(localLbs.filter(entity => !publicLb(entity)))}</div>}
               <NetworkDetailAttachments key={subnet.id} entities={attachedEntities.filter((entity) => entity.subnetIds.includes(subnet.id))}
                 workloads={workloads} selectedId={selectedId} selectedTargetId={selectedTargetId} subnetId={subnet.id}
                 onRevealOriginal={revealOriginal} onSelect={selectWorkload} onActions={entityActions} />
-              <details className="detail-subnet-policies"><summary>{t('Subnet configuration')}</summary>
-              <NatGatewayEditor topology={topology} owner={owner} subnetId={subnet.id} change={change} />
-              <NsgEditor topology={topology} owner={owner} target={{ kind: 'subnet', id: subnet.id }} change={change} />
-              {topology.version === 2 && topology.vnets.find((vnet) => vnet.id === owner.id)?.appliances
-                .filter((device) => device.subnetId === subnet.id && device.kind === 'vnra').map((device) => <div key={device.id} data-testid="detail-vnra">
-                  <strong>{t('Managed VNRA')}: {device.name}</strong> · <code>{device.privateIp}</code> · <code>{device.id}</code>
-                  {onApplianceAction && <div>
-                    <button type="button" onClick={() => leaveFor(() => onApplianceAction(owner.id, device.id, 'configure'))}>{t('Configure Managed VNRA')}</button>
-                    <button type="button" onClick={() => leaveFor(() => onApplianceAction(owner.id, device.id, 'routes'))}>{t('Inspect Appliance Subnet Effective Routes')}</button>
-                  </div>}
-                </div>)}
-              {topology.version === 2 && topology.vnets.find((vnet) => vnet.id === owner.id)?.appliances
-                .filter((device) => device.subnetId === subnet.id && device.kind !== 'vnra').map((device) => <div key={device.id}>
-                  <RouterSnatEditor topology={topology} owner={{ kind: 'appliance', id: device.id }} name={device.name}
-                    kind={device.kind === 'azure-firewall' ? 'firewall-network-rules' : 'nva-snat'} change={change} />
-                  <DnatEditor topology={topology} owner={{ kind: 'appliance', id: device.id }} name={device.name}
-                    kind={device.kind === 'azure-firewall' ? 'firewall-dnat' : 'nva-dnat'} change={change} />
-                </div>)}
-              </details></details>
+              {localLbs.length > 0 && <div className="detail-public-lbs">{showLoadBalancers(localLbs.filter(entity => publicLb(entity)))}</div>}
+              </div></details>
             </article>
           })}
-          {matchingSubnets.length > 100 && <div className="row">
-            <button type="button" disabled={currentSubnetPage === 0} onClick={() => setSubnetPage(currentSubnetPage - 1)}>{t('Previous subnets')}</button>
-            <span role="status">{t('Subnet page {0} of {1}', currentSubnetPage + 1, Math.ceil(matchingSubnets.length / 100))}</span>
-            <button type="button" disabled={(currentSubnetPage + 1) * 100 >= matchingSubnets.length} onClick={() => setSubnetPage(currentSubnetPage + 1)}>{t('Next subnets')}</button>
-          </div>}
-          {loadBalancers.length > 0 && <section className="detail-load-balancers" aria-label={t('Load Balancer relationships')}>
-            <h4>{t('Load Balancer relationships')}</h4>
-            <p>{t('One resource per Load Balancer. Frontend placement and backend membership are separate declared relationships, not forwarding paths.')}</p>
-            <NetworkDetailAttachments entities={loadBalancers} workloads={workloads} selectedId={selectedId}
-              focusRequest={sharedFocus} subnetNames={subnetNames} onRevealSubnet={revealSubnet} onSelect={selectWorkload} onActions={entityActions} />
+          {loadBalancers.some(entity => !placedLbs.includes(entity)) && <section className="detail-network-devices" aria-label={t('Load Balancer relationships')}>
+            {showLoadBalancers(loadBalancers.filter(entity => !placedLbs.includes(entity)))}
           </section>}
+          </div>
+          {loadBalancers.some(publicLb) && <aside className="detail-internet-boundary" aria-label={t('Public Internet')}>
+            <strong>{t('Public Internet')}</strong><small>{t('Public frontend')}</small>
+          </aside>}
+          </div>
+          {subnetPagination}
           {sharedEntities.length > 0 && <section className="detail-shared-devices" aria-label={t('Shared original entities')}>
             <h4>{t('Shared original entities')}</h4>
             <p>{t('Each shared entity is shown once here. Subnet branches are references to this original, not copies or forwarding paths.')}</p>
@@ -304,8 +330,9 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
           </section>}
         </section>
         <p className="detail-diagram-help">{t('Subnet pipes and branches show declared attachments, not forwarding links. Right-click or press Shift+F10 on a resource for actions.')}</p>
+        {loadBalancers.length > 0 && <p className="detail-diagram-help">{t('Solid lines: frontend placement. Dashed lines: NIC backend membership. The Internet bar is a public frontend boundary, not a subnet or a forwarding path.')}</p>}
       </div>
-      {error && <p role="alert" className="notice error">{error}</p>}
+      {error && !configuration && <p role="alert" className="notice error">{error}</p>}
       {boundaries.length > 0 && <section aria-label={t('Selected flow boundaries')}>
         <h3>{t('Selected flow boundaries')}</h3>
         {boundaries.slice(0, 16).map((boundary, index) => <p key={index}>
@@ -314,7 +341,20 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
         </p>)}
         <p>{t('External destinations remain boundary references; no global Internet links are added.')}</p>
       </section>}
-      <details className="detail-configuration" open><summary>{t('Configuration and workload inventory')}</summary>
+      <dialog ref={configurationDialog} className="object-dialog network-detail detail-configuration" data-testid="network-configuration-dialog"
+        onClose={event => event.stopPropagation()}
+        aria-labelledby="network-configuration-title" onCancel={event => { event.preventDefault(); event.stopPropagation(); closeConfiguration() }}
+        onKeyDown={event => {
+          event.stopPropagation()
+          if (event.key === 'Escape' && !event.nativeEvent.isComposing) { event.preventDefault(); closeConfiguration() }
+        }}>
+        <header className="row dialog-heading"><h2 id="network-configuration-title">{t(configuration?.kind === 'workload' ? 'Selected workload'
+          : configuration?.kind === 'subnet' ? 'Subnet configuration' : configuration?.kind === 'load-balancer' ? 'Standard Load Balancers'
+            : configuration?.kind === 'application' ? 'Application and DNS contracts' : 'Configuration and workload inventory')}</h2>
+          {onTracePacket && <button type="button" onClick={() => onTracePacket({ owner, ...(configuration?.kind === 'workload' && selected ? { workloadId: selected.id } : {}) })}>{t('Packet tracing')}</button>}
+          <button ref={configurationCloseButton} type="button" onClick={closeConfiguration} aria-label={t('Close configuration')}>{t('Close')}</button></header>
+        {error && <p role="alert" className="notice error">{error}</p>}
+        <div hidden={configuration?.kind !== 'all'}>
         <p><code>{owner.id}</code> · {network.prefixes.join(', ')}</p>
         <p>{t('This is a view of the original topology. Workloads are endpoints, not extra routers. Declare original NSGs, NAT, ingress and Standard Load Balancers without adding global Internet links.')}</p>
         {owner.kind === 'spoke' && <form onSubmit={(event) => {
@@ -348,19 +388,56 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
                 {network.subnets.find((subnet) => subnet.id === config.subnetId)?.name}
                 {config.publicIpId && <> · {t('Public IP')}: <code>{topology.inventory?.publicIps.find((entry) => entry.id === config.publicIpId)?.address ?? t('Address unknown')}</code> ({t('association only; translation not assessed')})</>}
               </p>)}
-              <NsgEditor topology={topology} owner={owner} target={{ kind: 'nic', id: nic.id }} change={change} />
+              {configuration?.kind === 'all' && <NsgEditor topology={topology} owner={owner} target={{ kind: 'nic', id: nic.id }} change={change} />}
             </div>)}
           </article>)}
           {!workloads.length && <p>{t('No named workloads are declared. Legacy subnet probes remain available; they are not discovered VMs.')}</p>}
           </details>
         </section>
+        </div>
+        {configuration?.kind === 'all' && <>
+          <label className="detail-subnet-search">{t('Search subnets')}<input type="search" value={subnetQuery} onChange={event => { setSubnetQuery(event.target.value); setSubnetPage(0) }} /></label>
+          {subnetPagination}
+        </>}
+        {(configuration?.kind === 'all' || configuration?.kind === 'subnet') && (configuration.kind === 'all'
+          ? visibleSubnets : network.subnets.filter(subnet => subnet.id === configuration.subnetId)).map(subnet =>
+          <details className="detail-subnet-policies" key={subnet.id} data-configuration-subnet={subnet.id}><summary>{t('Subnet configuration')}: {subnet.name}</summary>
+            <NatGatewayEditor topology={topology} owner={owner} subnetId={subnet.id} change={change} />
+            <NsgEditor topology={topology} owner={owner} target={{ kind: 'subnet', id: subnet.id }} change={change} />
+            {topology.version === 2 && topology.vnets.find(vnet => vnet.id === owner.id)?.appliances.filter(device => device.subnetId === subnet.id).map(device =>
+              <div key={device.id}>
+                {device.kind === 'vnra' && onApplianceAction ? <div data-testid="detail-vnra">
+                  <strong>{t('Managed VNRA')}: {device.name}</strong> · <code>{device.privateIp}</code> · <code>{device.id}</code>
+                  <button type="button" onClick={() => leaveFor(() => onApplianceAction(owner.id, device.id, 'configure'))}>{t('Configure Managed VNRA')}</button>
+                  <button type="button" onClick={() => leaveFor(() => onApplianceAction(owner.id, device.id, 'routes'))}>{t('Inspect Appliance Subnet Effective Routes')}</button>
+                </div> : <>
+                  <RouterSnatEditor topology={topology} owner={{ kind: 'appliance', id: device.id }} name={device.name}
+                    kind={device.kind === 'azure-firewall' ? 'firewall-network-rules' : 'nva-snat'} change={change} />
+                  <DnatEditor topology={topology} owner={{ kind: 'appliance', id: device.id }} name={device.name}
+                    kind={device.kind === 'azure-firewall' ? 'firewall-dnat' : 'nva-dnat'} change={change} />
+                </>}
+              </div>)}
+          </details>)}
+      <div hidden={configuration?.kind !== 'all' && configuration?.kind !== 'application'}>
       <ApplicationFlowPanel key={revisionOf(topology)} topology={topology} owner={owner} result={applicationResult}
         onResult={(result) => setApplicationEvidence({ topology, result })} />
+      </div>
+      <div hidden={configuration?.kind !== 'all' && configuration?.kind !== 'load-balancer'}>
+      {configuration?.kind === 'load-balancer' && <><h3>{t('Load Balancer relationships')}</h3>
+      <NetworkDetailAttachments entities={loadBalancers.filter(entity => entity.id === loadBalancerId)}
+        workloads={workloads} selectedId={selectedId} subnetNames={subnetNames} onRevealSubnet={id => { closeConfiguration(); revealSubnet(id) }}
+        onSelect={selectWorkload} onActions={entityActions} /></>}
       <LoadBalancerEditor key={loadBalancerId ?? ''} initialSelectedId={loadBalancerId}
         topology={topology} owner={owner} change={change} onSelect={(id) => { setQuery(''); onSelect(id) }} />
+      </div>
+      <div hidden={configuration?.kind !== 'all'}>
       <PrivateLinkEditor topology={topology} owner={owner} change={change} />
       <TcpProxyEditor topology={topology} owner={owner} change={change} />
       <FirewallProxyEditor topology={topology} owner={owner} change={change} />
+      </div>
+      <div hidden={configuration?.kind !== 'all' && configuration?.kind !== 'workload'}>
+      {configuration?.kind === 'workload' && selected && nics.filter(nic => selected.nicIds.includes(nic.id)).map(nic =>
+        <NsgEditor key={nic.id} topology={topology} owner={owner} target={{ kind: 'nic', id: nic.id }} change={change} />)}
       {selected && <form data-testid="selected-workload-form" key={JSON.stringify([selected, nics.filter((nic) => selected.nicIds.includes(nic.id)), topology.inventory?.publicIps])} onSubmit={(event) => {
         event.preventDefault()
         const data = new FormData(event.currentTarget)
@@ -411,9 +488,11 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
           if (change((draft) => {
             draft.inventory!.workloads = draft.inventory!.workloads.filter((workload) => workload.id !== selected.id)
             draft.inventory!.nics = draft.inventory!.nics.filter((nic) => !selected.nicIds.includes(nic.id))
-          })) { onSelect(''); closeButton.current?.focus() }
+          })) { onSelect(''); if (configuration?.kind === 'workload') closeConfiguration(); else configurationCloseButton.current?.focus() }
         }}>{t('Remove workload and NICs')}</button>
       </form>}
+      </div>
+      <div hidden={configuration?.kind !== 'all'}>
       <form data-testid="add-workload-form" onSubmit={(event) => {
         event.preventDefault()
         const form = event.currentTarget, data = new FormData(form)
@@ -439,9 +518,10 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
         <label>{t('Public IPv4 address (blank means unknown)')}<input name="publicAddress" disabled={!declarePublicIp} /></label>
         <button type="submit" disabled={!network.subnets.length}>{t('Add workload and NIC')}</button>
       </form>
-      </details>
+      </div>
+      {configuration && contextMenu}
+      </dialog>
     </>}
-    {menu && <TopologyContextMenu x={menu.x} y={menu.y} title={menu.title} actions={menu.actions}
-      onClose={() => { if (menu.invoker.isConnected) menu.invoker.focus({ preventScroll: true }); setMenu(undefined) }} />}
+    {!configuration && contextMenu}
   </dialog>
 }

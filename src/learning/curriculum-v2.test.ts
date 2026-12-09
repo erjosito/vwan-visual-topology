@@ -352,12 +352,21 @@ describe('curriculum v2 native routing references', () => {
       expect(shortcut.assessments.find((a) => a.id === id)?.outcome, id).toBe('violated')
     }
   })
-  it('qualifies the primary HA state before changing health', () => {
+  it('starts active/active with both NVAs eligible, then qualifies the unchanged steering with one unhealthy', () => {
     const primary = curriculumV2Reference('v2-nva-ha', 'repair-return'), standby = curriculumV2Reference('v2-nva-ha')
+    const starter = curriculumV2Topologies['v2-nva-ha']
+    expect(starter.inventory!.loadBalancers![0].probes[0].health!.map(state => state.status)).toEqual(['healthy', 'healthy'])
+    expect(starter.vnets[0].appliances.map(device => device.name)).toEqual(['NVA 1', 'NVA 2'])
     expect(standby.udrTables).toEqual(primary.udrTables)
     const result = executePlatform({ contractVersion: 1, operation: 'evaluate',
       document: { mode: 'full', topology: primary }, requirements: curriculumV2HaRequirements('primary') })
     expect(result.assessments.map((a) => [a.id, a.outcome])).toEqual(curriculumV2HaRequirements('primary').map((r) => [r.id, 'satisfied']))
+    const trace = executePlatform({ contractVersion: 2, operation: 'simulate', document: { mode: 'full', topology: primary }, packet: curriculumV2Packet })
+    expect(trace.packet?.haPorts?.forward[0].eligible.map(target => target.workloadId)).toEqual(['primary-vm', 'standby-vm'])
+    primary.inventory!.loadBalancers![0].probes[0].health![1].status = 'unhealthy'
+    const check = curriculumV2Bundle.checks.find(check => check.id === 'v2-nva-ha.repair-return.check')!
+    if (check.kind !== 'topology.configured') throw new Error('Expected native configuration check')
+    expect(matchesConfiguration(primary, check.params.expected)).toBe(false)
   })
   it.each(['repair-return', 'standby-snapshot'] as const)('keeps private HA and independent NVA TCP/UDP outbound qualified together at %s', (step) => {
     const topology = curriculumV2Reference('v2-nva-ha', step), backend = step === 'repair-return' ? 'primary' : 'standby'

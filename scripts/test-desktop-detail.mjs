@@ -64,6 +64,7 @@ try {
     await expect(form.getByLabel('Workload name', { exact: true })).toBeFocused()
     await form.getByLabel('Workload name', { exact: true }).fill('Edited desktop original')
     await form.getByRole('button', { name: 'Save workload', exact: true }).click()
+    await detail.getByRole('button', { name: 'Close configuration', exact: true }).click()
     await expect(original).toContainText('Edited desktop original')
     await first.getByLabel('Search attached entities', { exact: true }).fill('vm-144')
     await expect(first.getByTestId('detail-device')).toHaveCount(1)
@@ -81,11 +82,13 @@ try {
     await node.focus()
     await page.keyboard.press('Shift+F10')
     await page.getByRole('menuitem', { name: 'Open VNet detail', exact: true }).click()
+    await detail.getByRole('button', { name: 'Configuration and workload inventory', exact: true }).click()
     await expect(form.getByLabel('Workload name', { exact: true })).toHaveValue('Edited desktop original')
     await expect(first.getByTestId('detail-device')).toHaveCount(12)
     const expected = structuredClone(before)
     expected.inventory.workloads[0].name = 'Edited desktop original'
     expect(await read()).toEqual(expected)
+    await detail.getByRole('button', { name: 'Close configuration', exact: true }).click()
     await page.keyboard.press('Escape')
     results.push({ mode, preview: true, diagramFirst: true, azureIcons: true, attachments: 145, originalIdentity: true, editUndoRedo: true, keyboardFocus: true })
   }

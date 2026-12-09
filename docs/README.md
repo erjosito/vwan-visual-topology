@@ -541,10 +541,13 @@ explicit TCP/UDP outbound rules, without probes or inbound rules. This supplies
 each NVA's own directly routed Internet SNAT independently of private probe
 health, not workload-transit Internet HA or session resilience.
 
-The VNet detail diagram shows each LB once under **Load Balancer relationships**.
-Internal/public frontend type, known IPs and frontend subnet placement are separate
-from backend workload/NIC membership. Subnet relationship buttons locate that one
-resource; they are not extra LBs or forwarding links. Missing addresses stay unknown.
+The VNet detail diagram places each LB once beside its backend NICs. Solid lines
+connect internal frontends to their declared subnet and public frontends to the
+right-hand **Public Internet** boundary; dashed lines connect declared NIC backends.
+The public LB is aligned with its backend group, not assigned to a subnet. The
+Internet bar is not a subnet, a global routing link or evidence of Internet access.
+Missing addresses stay unknown. Right-click (or Shift+F10) the LB for **Standard
+Load Balancers** or **Load Balancer relationships** in a focused configuration dialog.
 
 NICs use network-interface icons. A declared single-NIC NVA is connected beneath
 its NIC rather than shown as a second sibling VM. Devices backed by multiple NICs
@@ -552,7 +555,7 @@ have one shared original, including when those NICs occupy the same subnet;
 NIC references reveal that original without copying it. NIC NSG and NVA actions
 remain separate. These are inventory relationships, not forwarding paths.
 
-1. Open the owning **VNet detail > Standard Load Balancers**, choose **Select
+1. Open the owning **VNet detail > Configuration and workload inventory > Standard Load Balancers**, choose **Select
    original LB**, then expand **Ordinary LB rules** and name the rule. Enable **Internal HA ports
    with Floating IP** and **Declare tuple-preserving NVA forwarding (unverified)**,
    bind the original frontend/pool/probe and choose **Save LB rule**.
@@ -568,6 +571,13 @@ remain separate. These are inventory relationships, not forwarding paths.
    original NIC/IP identity. Choose original source/destination workloads and
    **Trace packet routing**. Inspect both legs, selected backend, probe evidence
    and symmetry; **Highlight original backend** locates the actual workload.
+
+VNet detail is diagram-first: subnet configuration, workload/NIC edits and
+application contracts open in separate dialogs through resource context menus.
+**Configuration and workload inventory** in its header retains the complete
+authoring entry point. **Trace packets from this workload** is also available
+directly from a NIC/NVA context menu. Escape closes the focused popup first and
+returns focus to its invoker without closing the diagram.
    The route next hop stays the VIP and the packet tuple is preserved, not DNATed.
    The diagram separates forward/reply hop chains, tuple changes, NSG outcomes
    and conditional/unknown boundaries. Detailed evidence remains available.
