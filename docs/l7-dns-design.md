@@ -6,7 +6,7 @@ a current feature inventory and do not deploy resources or certify availability.
 
 ## Current implementation status
 
-Reviewed on 2026-12-03, including the resource-selected private-DNS slice.
+Reviewed on 2026-12-09, including basic HTTP(S) and bounded Firewall composition.
 The foundation has advanced beyond identity-only inventory:
 
 | Area | Current status |
@@ -14,7 +14,8 @@ The foundation has advanced beyond identity-only inventory:
 | Private Application Gateway TCP | Implemented bounded native v2 Standard_v2/WAF_v2 passthrough with one declared instance, original workload backend, separate connections and independent replies. This is not the HTTP listener/path-routing design below. |
 | Firewall explicit/intercepted application proxy | Implemented bounded native v2 Standard/Premium original policy and DNS-bound private workload. Explicit HTTP/HTTPS CONNECT and intercepted HTTP/non-inspected HTTPS are distinct; declared bindings are not DNS execution. |
 | Resource-selected private DNS | Native v1/v2 editor supports explicit zones, A/CNAME records, links, Blob service identities and bounded VM autoregistration with save/Undo. On-prem targets are catalog-only. This is separate from application requests, Traffic Manager, forwarding, live DNS and grading. See [the current DNS contract](private-dns.md). |
-| Generic HTTP Application Gateway routing | Planned design below; TCP passthrough does not implement host/path routing, HTTP/WAF inspection or TLS termination. |
+| Basic Application Gateway HTTP(S) | Native v2 Standard_v2/WAF_v2, explicit public/private frontend, one exact optional host/basic rule and private workload backend. Separate instance-sourced backend connection, independent replies, declared deployment/health/WAF gates. Path routing remains planned. |
+| Bounded AppGW / Firewall compositions | Parallel routing, one network-rule or intercepted application-rule backend stage, or public Firewall DNAT to the selected private AppGW frontend. Original policy/NAT and independent returns are required; no arbitrary chains. |
 | Front Door and Traffic Manager DNS selection | Unavailable. Retained application inventory/request identities do not constitute an enabled provider. |
 
 Use [`application-capabilities.ts`](../src/application-capabilities.ts), installed
@@ -38,12 +39,86 @@ See [the platform contract guide](../PLATFORM.md#applicationdns-contracts-founda
 and `src/application.ts` for exact admitted shapes and limits.
 
 At introduction, the foundation had no enabled provider. Current native v2
-`tcpProxy` and `firewallProxy` schemas now admit the explicitly implemented
+`tcpProxy`, `httpProxy` and `firewallProxy` schemas now admit the explicitly implemented
 configurations; arbitrary listeners, HTTP routing, origin groups and DNS methods
 are not enabled by accepting those children. Implemented requests can assess
 declared configuration and network legs, while availability remains unassessed.
 Unsupported HTTP/DNS providers cannot produce a configured result. No live DNS
 lookup, health check or network-leg fabrication is performed.
+
+## Basic HTTP(S) and Firewall composition (#157, #610)
+
+`httpProxy` is optional and separately qualified: adding HTTP request syntax or
+an Application Gateway identity does not enable HTTP on a TCP-only service.
+SKU (`Standard_v2`/`WAF_v2`) and provisioned deployment capability
+(`traditional`/`enhanced`/`unknown`) are distinct. Enhanced includes gateways
+provisioned through the legacy network-isolation feature. A private IP or current
+feature registration never establishes that capability.
+
+Declare at most one public-IP reference and one private in-subnet frontend,
+one listener bound to an original frontend ID, a distinct rule/pool and priority
+1-20000, one original private workload/NIC/IP backend, independent frontend and
+backend HTTP(S) protocols/ports, health and provisioning. The optional exact
+hostname is canonical; a basic rule forwards the whole normalized path unchanged.
+`frontendId` selects exposure even for workload clients; only a single frontend
+may be inferred. Workload-to-public egress/hairpin composition remains unassessed,
+not silently redirected to a private frontend. Unknown allocations do not pass.
+
+Management constraints are a separate decision from application connections.
+Traditional deployments require a public frontend, an active Internet default
+route and, when an NSG is declared, bounded GatewayManager TCP 65200-65535 and
+Internet egress permission. Unknown service-tag/literal overlap stays unassessed;
+no current Azure service-tag IP list is invented. Enhanced deployments require
+the declared `Microsoft.Network/applicationGateways` subnet delegation and may
+use private-only frontends, default-route overrides and deny-all outbound controls.
+These are configuration constraints, not observed Azure provisioning or metrics.
+WAF_v2 requires explicitly disabled/pass-through WAF for a qualified result;
+unknown applicable policy gates satisfaction. HTTPS declares configuration only.
+
+The original gateway instance sources a new backend TCP connection. Its address
+is different from the frontend; ephemeral ports remain uncertain unless explicitly
+supplied by the client. `result.http` retains the unchanged path, backend
+protocol/port and gateway-appended X-Forwarded-For separately from native tuples.
+After Firewall DNAT, that appended peer is a representative Firewall instance,
+with its entire subnet uncertainty retained, not a recovered Internet identity.
+
+For #610, at most **one original Firewall stage on one chosen leg** is qualified:
+
+- Parallel: a backend default route to Firewall does not override its more-specific
+  route to the AppGW instance. Backend egress is a separate evaluation.
+- AppGW before Firewall: original network rules take precedence and require an
+  explicit network-rule SNAT declaration. Actual custom private ranges replace
+  defaults. Preserved-source replies must traverse that same Firewall; private
+  SNAT independently qualifies every usable Firewall-instance return address
+  in the bounded /24-/26 subnet. An application-rule allow instead needs the
+  original host/backend DNS binding and native interception, and produces a
+  third `firewall-to-backend` TCP connection. Network forwarding is never relabeled
+  as application proxying.
+- Firewall before AppGW: select `ingressPublicIpId` and an explicit client source
+  port. Original `firewall-dnat` rules may target
+  `{kind: "application-frontend", serviceId, frontendId}`. The application operation
+  supplies that exact service adapter to packet ingress; generic packet tracing
+  cannot fabricate a workload NIC. The original DNAT rule translates to the
+  private frontend/port and Firewall instance source; the gateway reply starts
+  at that frontend, reverses the Firewall mapping and independently reaches the
+  external client. An accompanying original Firewall policy must explicitly
+  declare `dnat: "declared"`; standalone proxy operations still reject DNAT.
+
+Unknown policy, extra routers, TLS inspection/IDPS/threat-intelligence controls,
+Private Link, public/DNS/hybrid backends, rewrites, redirects and arbitrary proxy
+chains remain unassessed. A passed client leg never certifies backend delivery.
+Availability is always unassessed: no HTTP 200, certificate/handshake validation,
+WAF threat inspection, live health or session/capacity guarantees are synthesized.
+Native JSON/Undo and shared browser/Node/MCP workers preserve the same original
+identities and evidence. Azure capture and equivalent Bicep deployment are not
+implemented for this slice.
+
+Document-derived references (reviewed 2026-12-09, not live-Azure qualification):
+[architectures and packet walks](https://learn.microsoft.com/en-us/azure/architecture/example-scenario/gateway/firewall-application-gateway),
+[private-deployment capabilities](https://learn.microsoft.com/en-us/azure/application-gateway/application-gateway-private-deployment),
+[proxy connection semantics](https://learn.microsoft.com/en-us/azure/application-gateway/how-application-gateway-works).
+The original ordered path-rule design below remains a later #157 increment,
+not part of basic matching.
 
 ## Boundary and evaluation
 

@@ -284,9 +284,9 @@ describe('optional application inventory admission', () => {
 })
 
 describe('application negotiation and safe requests', () => {
-  it('requires explicit v2 negotiation and advertises only the qualified private TCP provider', () => {
+  it('requires explicit v2 negotiation and advertises only the qualified proxy providers', () => {
     const input = applicationPlatformRequest()
-    expect(capabilities).toMatchObject({ contractVersion: 2, supportedContractVersions: [1, 2], application: { providers: ['application-gateway-tcp', 'azure-firewall-explicit-proxy', 'azure-firewall-application-proxy'], minimumContractVersion: 2 } })
+    expect(capabilities).toMatchObject({ contractVersion: 2, supportedContractVersions: [1, 2], application: { providers: ['application-gateway-tcp', 'azure-firewall-explicit-proxy', 'azure-firewall-application-proxy', 'application-gateway-http', 'application-gateway-firewall-composition'], minimumContractVersion: 2 } })
     expect(() => validateRequest({ ...input, contractVersion: 1 })).toThrow('contractVersion 2')
     expect(() => validateRequest({ ...input, contractVersion: 3 })).toThrow('version')
     const legacyEnvelope = { ...input, contractVersion: 1, operation: 'validate' }

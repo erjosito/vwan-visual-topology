@@ -5,6 +5,7 @@ import { traceNodePath } from './paths'
 import { simulateAzNet, traceAzNetFlow, type AzSimulationResult } from './azure-net/engine'
 import { completePacketNsg, type TupleUncertainty } from './packet-security'
 import type { FiveTuple, PacketLeg, PacketRequest, PacketResult, WorkloadEndpoint } from './packet-flow'
+import { resolveServiceConnectionPoint, type ApplicationFrontendReference, type ServiceConnectionPoint } from './packet-service-point'
 
 const reverse = (tuple: FiveTuple): FiveTuple => ({ ...tuple, sourceAddress: tuple.destinationAddress, destinationAddress: tuple.sourceAddress,
   sourcePort: tuple.destinationPort, destinationPort: tuple.sourcePort })
@@ -51,7 +52,8 @@ function route(topology: InventoryTopology, simulation: Simulation | AzSimulatio
 
 export { route as traceInventoryPacketLeg }
 
-export function tracePublicIngress(topology: InventoryTopology, request: PacketRequest, simulation?: Simulation | AzSimulationResult): PacketResult {
+export function tracePublicIngress(topology: InventoryTopology, request: PacketRequest, simulation?: Simulation | AzSimulationResult,
+  serviceFrontend?: ApplicationFrontendReference): PacketResult {
   const result: PacketResult = { source: request.source, target: request.target,
     forward: { direction: 'forward', routing: 'not-assessed', steps: [], reasons: [] },
     reply: { direction: 'reply', routing: 'not-assessed', steps: [], reasons: [] },
@@ -85,6 +87,7 @@ export function tracePublicIngress(topology: InventoryTopology, request: PacketR
   const direct = namedEndpoints(topology).filter((entry) => entry.config.publicIpId === frontendId && !entry.workload.backingDeviceId)
   if (policies.length + direct.length > 1) return stop('The frontend has ambiguous service or NIC ownership; no backend is selected.')
   let endpoint: NamedEndpoint | undefined = direct[0]
+  let servicePoint: ServiceConnectionPoint | undefined
   let mapped = original
   let uncertainty: TupleUncertainty | undefined
   let deviceId: string | undefined
@@ -104,8 +107,17 @@ export function tracePublicIngress(topology: InventoryTopology, request: PacketR
       && rule.protocol === request.protocol && rule.frontendPort === request.destinationPort
       && rule.sourcePrefixes.some((prefix) => contains(prefix, ipv4(source.address)!)))
     if (!rule) return stop('No declared DNAT rule matches this frontend, source prefix, protocol and port.', true)
-    endpoint = namedEndpoints(topology).find((entry) => entry.workload.id === rule.target.workloadId
-      && entry.nic.id === rule.target.nicId && entry.config.id === rule.target.ipConfigurationId)
+    const target = rule.target
+    if ('kind' in target) {
+      if (!serviceFrontend || target.serviceId !== serviceFrontend.serviceId || target.frontendId !== serviceFrontend.frontendId) {
+        return stop('Service DNAT requires the explicitly selected original application frontend; no workload NIC is fabricated.')
+      }
+      servicePoint = resolveServiceConnectionPoint(topology, target)
+    } else {
+      if (serviceFrontend) return stop('The matching DNAT rule targets a workload, not the explicitly selected original application frontend.')
+      endpoint = namedEndpoints(topology).find((entry) => entry.workload.id === target.workloadId
+        && entry.nic.id === target.nicId && entry.config.id === target.ipConfigurationId)
+    }
     if (policy.owner.kind !== 'appliance' || topology.version !== 2) return stop('The original secured-hub private translation interface is not modeled.')
     const vnet = topology.vnets.find((vnet) => vnet.appliances.some((device) => device.id === policy.owner.id))
     const device = vnet?.appliances.find((device) => device.id === policy.owner.id)
@@ -114,16 +126,16 @@ export function tracePublicIngress(topology: InventoryTopology, request: PacketR
     if (device.kind !== (policy.kind === 'firewall-dnat' ? 'azure-firewall' : 'nva-vm')) return stop('The declared DNAT service does not match its original device.')
     if (!device.enableIpForwarding) return stop('The original DNAT appliance has IP forwarding disabled.', true)
     if (policy.kind === 'firewall-dnat' && subnet.name !== 'AzureFirewallSubnet') return stop('Firewall public DNAT requires its original AzureFirewallSubnet.')
-    if (!endpoint || !endpointValid(topology, endpoint)) return stop('The DNAT target has missing, unknown or ambiguous original NIC addressing.')
+    if ((!endpoint || !endpointValid(topology, endpoint)) && !servicePoint) return stop('The DNAT target has missing, unknown or ambiguous original NIC addressing.')
     deviceId = device.id; deviceAddress = device.privateIp; deviceSubnetId = subnet.id
     deviceOwner = { kind: 'vnet', id: vnet!.id }; deviceSubnetPrefix = subnet.prefix
-    mapped = { ...original, destinationAddress: endpoint.config.privateIp!, destinationPort: rule.translatedPort,
+    mapped = { ...original, destinationAddress: servicePoint?.address ?? endpoint!.config.privateIp!, destinationPort: rule.translatedPort,
       sourceAddress: policy.kind === 'firewall-dnat' || policy.sourceTranslation === 'interface' ? device.privateIp : original.sourceAddress }
     if (policy.kind === 'firewall-dnat') uncertainty = { sourceAddressPrefixes: [subnet.prefix] }
     const pre = policy.kind === 'nva-dnat' ? { ...original, destinationAddress: device.privateIp } : original
     const nativeSimulation = simulation ?? simulateAzNet(topology)
     result.forward = route(topology, nativeSimulation, deviceOwner, subnet.id, mapped, 'forward',
-      { owner: endpoint.nic.owner, subnetId: endpoint.config.subnetId }, device.id, device.privateIp)
+      { owner: servicePoint?.owner ?? endpoint!.nic.owner, subnetId: servicePoint?.subnetId ?? endpoint!.config.subnetId }, device.id, device.privateIp)
     result.forward.tuple = original
     if (hasOtherRouter(result.forward, device.id)) return stop('Downstream gateways or additional translation stages are unassessed; DNAT does not bypass them.')
     const index = result.forward.steps.findIndex((step) => step.entity.kind === 'appliance' && step.entity.id === device.id)
@@ -146,10 +158,13 @@ export function tracePublicIngress(topology: InventoryTopology, request: PacketR
       steps: [{ entity: { kind: 'public-ip', id: frontendId }, before: original, after: mapped,
         evidence: 'Standard public-IP platform destination mapping reaches the original VM private NIC address. NSGs see this private destination and the Internet client source.' }] }
   }
-  const target = ref(endpoint!), nativeSimulation = simulation ?? (topology.version === 1 ? simulate(topology) : simulateAzNet(topology))
-  if (result.forward.routing === 'reachable') result.forward.steps.push({ entity: { kind: 'workload', id: endpoint!.workload.id },
+  const target = servicePoint ? request.target : ref(endpoint!), nativeSimulation = simulation ?? (topology.version === 1 ? simulate(topology) : simulateAzNet(topology))
+  const targetOwner = servicePoint?.owner ?? endpoint!.nic.owner, targetSubnet = servicePoint?.subnetId ?? endpoint!.config.subnetId
+  if (result.forward.routing === 'reachable') result.forward.steps.push({ entity: servicePoint
+    ? { kind: 'application-frontend', id: `${serviceFrontend!.serviceId}/${serviceFrontend!.frontendId}` } : { kind: 'workload', id: endpoint!.workload.id },
     before: mapped, after: mapped, ...(uncertainty ? { uncertainty } : {}),
-    evidence: `Translated destination targets original NIC ${endpoint!.nic.id}, IP configuration ${endpoint!.config.id}; listener and workload delivery remain unassessed.` })
+    evidence: servicePoint ? 'Translated destination reaches the selected original Application Gateway frontend, not a workload NIC or transparent backend.'
+      : `Translated destination targets original NIC ${endpoint!.nic.id}, IP configuration ${endpoint!.config.id}; listener and workload delivery remain unassessed.` })
   const response = reverse(mapped)
   if (!policy) {
     result.reply = route(topology, nativeSimulation, endpoint!.nic.owner, endpoint!.config.subnetId, response, 'reply', undefined, undefined, undefined, true)
@@ -159,7 +174,7 @@ export function tracePublicIngress(topology: InventoryTopology, request: PacketR
     } else if (result.reply.routing === 'reachable') result.reply.steps.push({ entity: { kind: 'public-ip', id: frontendId },
       before: response, after: reverse(original), evidence: 'Conditional response reverses this VM ingress mapping. NAT Gateway precedence for new outbound flows does not replace the existing public-IP response owner.' })
   } else if (mapped.sourceAddress !== original.sourceAddress) {
-    result.reply = route(topology, nativeSimulation, endpoint!.nic.owner, endpoint!.config.subnetId, response, 'reply',
+    result.reply = route(topology, nativeSimulation, targetOwner, targetSubnet, response, 'reply',
       { owner: deviceOwner!, subnetId: deviceSubnetId! })
     if (uncertainty) result.reply.steps = result.reply.steps.map((step) => ({
       ...step, uncertainty: { destinationAddressPrefixes: uncertainty.sourceAddressPrefixes },
@@ -169,7 +184,7 @@ export function tracePublicIngress(topology: InventoryTopology, request: PacketR
       result.reply.reasons.push('The backend response crosses another router; exact inverse translation is not inferred.')
     }
     if (uncertainty && topology.version === 2) {
-      const table = (nativeSimulation as AzSimulationResult).subnetTables[endpoint!.config.subnetId]
+      const table = (nativeSimulation as AzSimulationResult).subnetTables[targetSubnet]
       const domain = cidr(deviceSubnetPrefix!)!
       if (!table || table.routes.some((route) => {
         const range = cidr(route.prefix)
@@ -206,7 +221,7 @@ export function tracePublicIngress(topology: InventoryTopology, request: PacketR
     before: response, after: null, evidence: 'A complete reachable response through the original translation owner is not established.' })
   result.nsg = completePacketNsg(topology, target, result.forward, result.reply, { outcome: 'allowed', checks: [] },
     nativeSimulation, mapped.sourceAddress !== original.sourceAddress ? 'snat' : 'none', !policy,
-    policy?.kind === 'nva-dnat' ? deviceId : undefined)
+    policy?.kind === 'nva-dnat' ? deviceId : undefined, servicePoint)
   result.security = result.nsg.forward.outcome === 'denied' ? 'denied' : 'not-assessed'
   result.ingress = result.nsg.forward.outcome === 'denied' || result.forward.routing === 'unreachable' ? 'blocked'
     : result.forward.routing === 'reachable' && result.nsg.forward.outcome === 'allowed' ? 'configured' : 'not-assessed'

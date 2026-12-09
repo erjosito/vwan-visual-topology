@@ -9,6 +9,7 @@ import { DnatEditor } from './DnatEditor'
 import { LoadBalancerEditor } from './LoadBalancerEditor'
 import { PrivateLinkEditor } from './PrivateLinkEditor'
 import { TcpProxyEditor } from './TcpProxyEditor'
+import { HttpProxyEditor } from './HttpProxyEditor'
 import { FirewallProxyEditor } from './FirewallProxyEditor'
 import './network-detail.css'
 import './network-detail-messages-ja'
@@ -433,6 +434,7 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
       <div hidden={configuration?.kind !== 'all'}>
       <PrivateLinkEditor topology={topology} owner={owner} change={change} />
       <TcpProxyEditor topology={topology} owner={owner} change={change} />
+      <HttpProxyEditor topology={topology} owner={owner} change={change} />
       <FirewallProxyEditor topology={topology} owner={owner} change={change} />
       </div>
       <div hidden={configuration?.kind !== 'all' && configuration?.kind !== 'workload'}>

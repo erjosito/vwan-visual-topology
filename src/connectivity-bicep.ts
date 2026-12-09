@@ -199,8 +199,8 @@ export function generateConnectivityBicep(topology: { inventory?: NetworkInvento
     const device = vnet?.appliances.find((app) => app.id === policy.owner.id)
     if (policy.kind !== 'firewall-dnat' || policy.owner.kind !== 'appliance' || device?.kind !== 'azure-firewall'
       || policy.rulesStatus === 'unknown' || !policy.publicIpIds.length || policy.publicIpIds.some((id) => !publicSymbols.has(id))
-      || policy.rules.some((rule) => !nicSymbols.has(rule.target.nicId)
-        || !inventory.nics.find((nic) => nic.id === rule.target.nicId)?.ipConfigurations.find((config) => config.id === rule.target.ipConfigurationId)?.privateIp)) {
+      || policy.rules.some(({ target }) => 'kind' in target || !nicSymbols.has(target.nicId)
+        || !inventory.nics.find((nic) => nic.id === target.nicId)?.ipConfigurations.find((config) => config.id === target.ipConfigurationId)?.privateIp)) {
       warnings.push('Router DNAT is omitted unless a complete supported Azure Firewall interface, public pool and original addressed NIC backend are declared. NVA guest rules and unknown policy are retained only in native JSON.')
       continue
     }
@@ -212,7 +212,9 @@ export function generateConnectivityBicep(topology: { inventory?: NetworkInvento
       `        publicIPAddress: { id: ${publicSymbols.get(id)}.id }`, `      } }`))
     lines.push(`    ]`, `    natRuleCollections: [`)
     for (const [index, rule] of [...policy.rules].sort((a, b) => a.priority - b.priority).entries()) {
-      const privateIp = inventory.nics.find((nic) => nic.id === rule.target.nicId)!.ipConfigurations.find((config) => config.id === rule.target.ipConfigurationId)!.privateIp!
+      const target = rule.target
+      if ('kind' in target) throw new Error('Application Gateway DNAT compositions are not equivalent Bicep deployments. Preserve native JSON.')
+      const privateIp = inventory.nics.find((nic) => nic.id === target.nicId)!.ipConfigurations.find((config) => config.id === target.ipConfigurationId)!.privateIp!
       lines.push(`      { name: 'dnat-${index + 1}', properties: {`, `        priority: ${100 + index}`, `        action: { type: 'Dnat' }`,
         `        rules: [`, `          { name: 'rule-${index + 1}', protocols: [ '${rule.protocol.toUpperCase()}' ]`,
         `            sourceAddresses: [`, ...rule.sourcePrefixes.map((prefix) => `              ${quote(prefix)}`), `            ]`,

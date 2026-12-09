@@ -103,7 +103,7 @@ export interface DnatRule {
   sourcePrefixes: string[]
   publicIpId: string
   frontendPort: number
-  target: WorkloadIpReference
+  target: WorkloadIpReference | import('./packet-service-point').ApplicationFrontendReference
   translatedPort: number
 }
 export type RouterDnatPolicy = {
@@ -554,6 +554,13 @@ export function validateInventory(topology: InventoryTopology): void {
       const sources = list(rule.sourcePrefixes, 'DNAT source prefixes')
       if (!sources.length || sources.some((prefix) => !cidr(text(prefix, 'DNAT source prefix')))) fail('DNAT requires explicit IPv4 source prefixes')
       const target = object(rule.target)
+      if (target.kind === 'application-frontend') {
+        if (policy.kind !== 'firewall-dnat' || Object.keys(target).some((field) => !['kind', 'serviceId', 'frontendId'].includes(field))) fail('only Firewall DNAT supports original application frontend targets')
+        const serviceId = text(target.serviceId, 'DNAT service ID', true), frontendId = text(target.frontendId, 'DNAT service frontend ID', true)
+        const service = topology.application?.services.find((entry) => entry.id === serviceId && entry.kind === 'application-gateway')
+        if (topology.version !== 2 || !service?.httpProxy?.frontends.some((entry) => entry.id === frontendId && entry.kind === 'private')) fail('DNAT requires an original private HTTP service frontend')
+        continue
+      }
       if (Object.keys(target).some((field) => !['workloadId', 'nicId', 'ipConfigurationId'].includes(field))) fail('unsupported DNAT target field')
       for (const field of ['workloadId', 'nicId', 'ipConfigurationId']) text(target[field], `DNAT target ${field}`, true)
       const endpoint = namedEndpoints(topology).find(({ workload, nic, config }) => workload.id === target.workloadId
@@ -866,8 +873,10 @@ export function pruneDeletedInventory(next: InventoryTopology, previous: Invento
     if (workload.backingDeviceId && oldDevices.has(workload.backingDeviceId) && !newDevices.has(workload.backingDeviceId)) delete workload.backingDeviceId
   }
   for (const policy of next.inventory.routerDnatPolicies ?? []) {
-    policy.rules = policy.rules.filter((rule) => namedEndpoints(next).some(({ workload, nic, config }) =>
-      workload.id === rule.target.workloadId && nic.id === rule.target.nicId && config.id === rule.target.ipConfigurationId))
+    policy.rules = policy.rules.filter(({ target }) => 'kind' in target ? next.application?.services.some((service) =>
+      service.id === target.serviceId && service.httpProxy?.frontends.some((frontend) => frontend.id === target.frontendId && frontend.kind === 'private'))
+      : namedEndpoints(next).some(({ workload, nic, config }) =>
+        workload.id === target.workloadId && nic.id === target.nicId && config.id === target.ipConfigurationId))
   }
   if (next.inventory.loadBalancers) next.inventory.loadBalancers = next.inventory.loadBalancers.filter((lb) => {
     const oldOwner = before.find((owner) => sameInventoryOwner(owner, lb.owner)), newOwner = after.find((owner) => sameInventoryOwner(owner, lb.owner))
