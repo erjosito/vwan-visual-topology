@@ -1,6 +1,9 @@
 import { registerJapaneseMessages } from './messages'
 
 registerJapaneseMessages({
+  'Public Internet': 'パブリック インターネット',
+  'Close configuration': '構成を閉じる',
+  'Solid lines: frontend placement. Dashed lines: NIC backend membership. The Internet bar is a public frontend boundary, not a subnet or a forwarding path.': '実線はフロントエンドの配置、破線は NIC のバックエンド所属を示します。インターネットのバーはパブリック フロントエンドの境界であり、サブネットや転送経路ではありません。',
   'Trace packets from this workload': 'このワークロードからパケットを追跡',
   'Load Balancer relationships': 'ロード バランサーの関連付け',
   'One resource per Load Balancer. Frontend placement and backend membership are separate declared relationships, not forwarding paths.': 'ロード バランサーはそれぞれ 1 つのリソースです。フロントエンドの配置とバックエンドの所属は別々の定義済みの関連付けであり、転送経路ではありません。',

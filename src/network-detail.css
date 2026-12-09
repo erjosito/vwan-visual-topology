@@ -70,8 +70,6 @@
 .detail-device code { font-size: 11px; }
 .network-detail .detail-workload-reference { width: 100%; margin-top: 4px; font-size: 11px; padding: 4px; border: 0; background: transparent; color: var(--accent); }
 .detail-pagination { flex-wrap: wrap; margin-top: 12px; }
-.detail-configuration { border-top: 1px solid var(--border); margin-top: 16px; padding-top: 12px; }
-.detail-configuration > summary { cursor: pointer; font-weight: 600; }
 .detail-workload-inventory > summary { cursor: pointer; font-weight: 600; }
 @media (max-width: 640px) {
   .network-detail { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; box-sizing: border-box; }
@@ -81,8 +79,42 @@
   .detail-device-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 110px), 1fr)); }
   .detail-network-heading { flex-wrap: wrap; }
 }
-.detail-load-balancers .detail-device-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
 .detail-lb-relationships { display: grid; gap: .6rem; min-width: 0; }
 .detail-lb-endpoint { display: grid; gap: .25rem; padding: .5rem; border-inline-start: 3px solid var(--border); min-width: 0; }
 .detail-lb-endpoint small, .detail-lb-endpoint code { overflow-wrap: anywhere; }
-.detail-lb-relationship { display: block; max-width: calc(100% - 56px); margin: .4rem 0 .4rem 56px; white-space: normal; text-align: start; }
+.detail-subnet-layout { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; }
+.detail-subnet-layout.has-public-lb { grid-template-columns: minmax(0, 1fr) 48px; }
+.detail-subnet-list { min-width: 0; }
+.detail-internet-boundary {
+  border: 2px solid var(--accent); border-radius: 999px; margin-block: 24px;
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  display: flex; align-items: center; justify-content: center; gap: 20px; padding: 20px 6px;
+  writing-mode: vertical-rl; text-orientation: mixed; font-size: 13px;
+}
+.detail-internet-boundary small { font-size: 10px; }
+.detail-lb-cluster { display: grid; grid-template-columns: minmax(80px, 140px) minmax(0, 340px) minmax(80px, 140px); gap: 20px; }
+.detail-subnet:has(.detail-public-lbs .detail-device) > h4 { margin-inline-end: 160px; }
+.detail-lb-cluster > * { min-width: 0; }
+.detail-lb-cluster > .detail-attachments > .detail-device-grid { padding-inline: 8px; }
+.detail-lb-cluster .detail-device-target { gap: 20px; }
+.detail-internal-lbs, .detail-public-lbs { padding-top: 24px; }
+.detail-internal-lbs .detail-device-grid, .detail-public-lbs .detail-device-grid { grid-template-columns: minmax(0, 1fr); }
+.detail-lb-summary { display: grid; gap: 6px; font-size: 11px; }
+.detail-lb-edges { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.detail-lb-edges path { fill: none; stroke: var(--accent); stroke-width: 1.75; stroke-linejoin: round; }
+.detail-lb-edges [data-lb-relationship="backend"] { stroke-dasharray: 5 4; }
+.detail-resource-icon { position: relative; background: var(--surface); }
+.detail-configuration { padding: 16px; }
+.detail-configuration:not([open]) { display: none; }
+@media (max-width: 640px) {
+  .detail-subnet-layout { gap: 10px; }
+  .detail-subnet-layout.has-public-lb { grid-template-columns: minmax(0, 1fr) 32px; }
+  .detail-lb-cluster { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr); gap: 8px; }
+  .detail-subnet:has(.detail-public-lbs .detail-device) > h4 { margin-inline-end: 0; }
+  .detail-lb-cluster .detail-device-grid { grid-template-columns: minmax(0, 1fr); }
+  .detail-lb-cluster .detail-device-target { padding-inline: 0; }
+  .detail-lb-cluster .detail-resource-icon { width: 32px; height: 32px; }
+  .detail-lb-cluster .detail-device-target strong { font-size: 11px; }
+  .detail-lb-cluster .detail-device-target small { font-size: 9px; }
+  .detail-lb-cluster .detail-device code { font-size: 9px; }
+}
