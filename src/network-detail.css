@@ -73,7 +73,7 @@
 .detail-pagination { flex-wrap: wrap; margin-top: 12px; }
 .detail-workload-inventory > summary { cursor: pointer; font-weight: 600; }
 @media (max-width: 640px) {
-  .network-detail { --detail-pipe-thickness: 76px; width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; box-sizing: border-box; }
+  .network-detail { --detail-pipe-thickness: 80px; width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; box-sizing: border-box; }
   .network-detail-graph { padding: 12px; }
   .network-detail .detail-subnet-target { gap: 8px; padding: 10px 14px; flex-wrap: wrap; }
   .detail-subnet-target code { margin-inline-start: 36px; width: 100%; }
