@@ -14,7 +14,7 @@ const peer = (id: string): AzVnetPeering => ({
   aToB: { ...flags }, bToA: { ...flags },
 })
 
-export function haLessonTopology() {
+export function haLessonTopology(activeActive = false) {
   const topology = createEmptyAzNetTopology()
   topology.name = 'HA transit: an independent return path'
   topology.vnets = [
@@ -22,7 +22,7 @@ export function haLessonTopology() {
       subnets: [
         { id: 'nva-subnet', name: 'NVA transit', prefix: '10.80.1.0/24', defaultOutboundAccess: false },
       ], gateways: [], appliances: ['primary', 'standby'].map((id, index) => ({
-        id, name: id === 'primary' ? 'Preferred NVA' : 'Standby NVA', kind: 'nva-vm',
+        id, name: activeActive ? `NVA ${index + 1}` : id === 'primary' ? 'Preferred NVA' : 'Standby NVA', kind: 'nva-vm',
         subnetId: 'nva-subnet', privateIp: `10.80.1.${index + 4}`,
         enableIpForwarding: true, inspectsTraffic: true, staticRoutes: [],
       })) },
@@ -45,12 +45,12 @@ export function haLessonTopology() {
   topology.inventory = {
     publicIps: [{ id: 'nva-outbound-ip', name: 'Illustrative NVA outbound IP', address: '203.0.113.80', sku: 'Standard', allocation: 'Static' }],
     workloads: [
-      ...['primary', 'standby'].map((id) => ({ id: `${id}-vm`, name: `${id} VM`, nicIds: [`${id}-nic`], backingDeviceId: id })),
+      ...['primary', 'standby'].map((id, index) => ({ id: `${id}-vm`, name: activeActive ? `NVA ${index + 1} VM` : `${id} VM`, nicIds: [`${id}-nic`], backingDeviceId: id })),
       { id: 'client', name: 'Application client', nicIds: ['client-nic'] },
       { id: 'server', name: 'Remote server', nicIds: ['server-nic'] },
     ],
     nics: [
-      ...['primary', 'standby'].map((id, index) => ({ id: `${id}-nic`, name: `${id} NIC`, owner: { kind: 'vnet' as const, id: 'hub' },
+      ...['primary', 'standby'].map((id, index) => ({ id: `${id}-nic`, name: activeActive ? `NVA ${index + 1} NIC` : `${id} NIC`, owner: { kind: 'vnet' as const, id: 'hub' },
         ipConfigurations: [{ id: `${id}-ip`, name: 'Primary', subnetId: 'nva-subnet', privateIp: `10.80.1.${index + 4}`, primary: true }] })),
       { id: 'client-nic', name: 'Client NIC', owner: { kind: 'vnet', id: 'application' },
         ipConfigurations: [{ id: 'client-ip', name: 'Primary', subnetId: 'work', privateIp: '10.81.1.10' }] },
@@ -62,7 +62,7 @@ export function haLessonTopology() {
       frontends: [{ id: 'transit-vip', name: 'Transit VIP', kind: 'private', subnetId: 'nva-subnet', privateIp: '10.80.1.10' }],
       pools: [{ id: 'transit-pool', name: 'Original NVAs', members: [backend('primary'), backend('standby')] }],
       probes: [{ id: 'transit-probe', name: 'Declared transit health', protocol: 'tcp', port: 8080,
-        health: [{ target: backend('primary'), status: 'healthy' }, { target: backend('standby'), status: 'unhealthy' }] }],
+        health: [{ target: backend('primary'), status: 'healthy' }, { target: backend('standby'), status: activeActive ? 'healthy' : 'unhealthy' }] }],
       rules: [{ id: 'transit-rule', name: 'Floating HA ports', frontendId: 'transit-vip', poolId: 'transit-pool', probeId: 'transit-probe',
         protocol: 'all', frontendPort: 0, backendPort: 0, haPorts: true, floatingIp: true,
         haPortsForwarding: 'preserve-tuple', disableOutboundSnat: true }],

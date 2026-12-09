@@ -13,6 +13,7 @@ import '../src/network-detail-messages-ja'
 import '../src/packet-messages-ja'
 import { applicationTcpTopology } from '../tests/fixtures/application-tcp'
 import { applicationFirewallTopology, applicationFirewallTransparentTopology } from '../tests/fixtures/application-firewall'
+import { openNetworkConfiguration, closeNetworkConfiguration } from './packet-trace-helpers'
 
 for (const locale of ['en', 'ja'] as const) {
 test(`Firewall explicit proxy authoring ${locale} preserves original policy and conditional connections after reload`, async ({ page }) => {
@@ -29,6 +30,7 @@ test(`Firewall explicit proxy authoring ${locale} preserves original policy and 
   const open = async () => {
     await page.getByTestId('aznet-vnet-proxy').click()
     await page.getByRole('button', { name: t('VNet detail'), exact: true }).click()
+    await openNetworkConfiguration(page, locale)
     return page.getByTestId('network-detail-dialog')
   }
   const dialog = await open(), editor = dialog.getByTestId('firewall-proxy-editor')
@@ -95,6 +97,7 @@ test(`Firewall transparent proxy ${locale} preserves native interception and ori
   const open = async () => {
     await page.getByTestId('aznet-vnet-proxy').click()
     await page.getByRole('button', { name: t('VNet detail'), exact: true }).click()
+    await openNetworkConfiguration(page, locale)
   }
   const inspect = async () => {
     const panel = page.getByTestId('application-flow-panel')
@@ -146,6 +149,7 @@ test(`private TCP authoring ${locale} exposes separate connection tuples and pre
   const open = async () => {
     await page.getByTestId('aznet-vnet-proxy').click()
     await page.getByRole('button', { name: t('VNet detail'), exact: true }).click()
+    await openNetworkConfiguration(page, locale)
     return page.getByTestId('network-detail-dialog')
   }
   const dialog = await open(), editor = dialog.getByTestId('tcp-proxy-editor')
@@ -225,6 +229,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
       await page.keyboard.press('Enter')
       const dialog = page.getByTestId('network-detail-dialog'), panel = page.getByTestId('application-flow-panel')
       await expect(dialog.getByRole('button', { name: t('Close VNet detail'), exact: true })).toBeFocused()
+      await openNetworkConfiguration(page, locale)
       await expect(panel.getByRole('heading', { name: t('Application and DNS contracts'), exact: true })).toBeVisible()
       await expect(panel.getByText('Declared gateway {0}', { exact: true })).toBeVisible()
       const inspect = panel.getByRole('button', { name: t('Inspect application contract'), exact: true })
@@ -270,12 +275,14 @@ for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
       await page.screenshot({ path: testInfo.outputPath(`${mode}-${locale}-application-contracts.png`), fullPage: true })
       const persisted = JSON.parse((await page.evaluate((key) => localStorage.getItem(key), key))!)
       expect((persisted.topology ?? persisted).application).toEqual(topology.application)
+      await closeNetworkConfiguration(page, locale)
       await page.keyboard.press('Escape')
       await expect(dialog).not.toBeVisible()
       await expect(opener).toBeFocused()
       await page.reload()
       await node.click()
       await opener.click()
+      await openNetworkConfiguration(page, locale)
       await expect(panel.getByText('Declared gateway {0}', { exact: true })).toBeVisible()
       await expect(panel.getByTestId('application-decisions')).toHaveCount(0)
       expect(unexpected).toEqual([])
@@ -291,6 +298,7 @@ test('native edit/undo/export retains application identities and blocks deleting
   await page.getByTestId('aznet-vnet-original-network').click()
   await page.getByRole('button', { name: 'VNet detail', exact: true }).click()
   const dialog = page.getByTestId('network-detail-dialog')
+  await openNetworkConfiguration(page)
   await dialog.getByRole('button', { name: 'Inspect application contract', exact: true }).click()
   await expect(dialog.getByTestId('application-decisions')).toBeVisible()
   await dialog.getByRole('button', { name: 'Original workload', exact: true }).click()
@@ -300,6 +308,7 @@ test('native edit/undo/export retains application identities and blocks deleting
   await dialog.getByRole('button', { name: 'Remove workload and NICs', exact: true }).click()
   await expect(dialog.getByRole('alert')).toContainText('Application:')
   await expect(dialog.getByRole('button', { name: 'Edited original', exact: true })).toBeVisible()
+  await closeNetworkConfiguration(page)
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: '↶ Undo', exact: true }).click()
   const persisted = JSON.parse((await page.evaluate((key) => localStorage.getItem(key), key))!).topology
@@ -335,6 +344,7 @@ test('offline Electron keeps unavailable contracts honest through UI and desktop
     if (await tools.getAttribute('aria-expanded') !== 'true') await tools.click()
     await page.locator('.workspace-tools-panel').getByRole('searchbox').fill('VNet の詳細')
     await page.getByRole('button', { name: 'VNet の詳細', exact: true }).click()
+    await openNetworkConfiguration(page, 'ja')
     const panel = page.getByTestId('application-flow-panel')
     await panel.getByRole('button', { name: translate('ja', 'Inspect application contract'), exact: true }).click()
     await expect(panel.getByTestId('application-decisions')).toBeVisible()

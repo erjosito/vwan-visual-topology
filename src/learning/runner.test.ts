@@ -259,7 +259,8 @@ describe('evidence-gated course runner', () => {
     await h.pass()
     expect(h.state().taskId).toBeUndefined()
     expect(h.state().celebration?.points).toBe(0)
-    expect(h.completed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ taskId, assessmentVersion: 2 }))
+    expect(h.completed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ taskId,
+      assessmentVersion: orderedTasks(course).find(entry => entry.task.id === taskId)!.task.assessmentVersion }))
     expect(beltProgress({ version: 1, policyVersion: 1, completions: [...h.state().completions] }, course.course, assessments)).toEqual(before)
   })
 

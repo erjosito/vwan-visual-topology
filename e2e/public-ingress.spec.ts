@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { openPacketTrace, closePacketTrace } from './packet-trace-helpers'
+import { openPacketTrace, closePacketTrace, openNetworkConfiguration } from './packet-trace-helpers'
 import { createEmptyAzNetTopology } from '../src/azure-net/model'
 import { executePlatform } from '../src/platform/service'
 import type { PlatformRequest } from '../src/platform/contract'
@@ -47,7 +47,8 @@ for (const kind of ['direct', 'azure-firewall', 'nva-vm'] as const) {
     const dialog = page.getByTestId('network-detail-dialog')
     if (kind !== 'direct') {
       const editor = dialog.getByTestId('router-dnat-editor')
-      await dialog.locator('[data-subnet-id="router-subnet"] .detail-subnet-policies > summary').click()
+      await openNetworkConfiguration(page)
+      await dialog.locator('[data-configuration-subnet="router-subnet"] > summary').click()
       await editor.locator('summary').first().click()
       await editor.getByLabel('DNAT public IPv4 frontends (comma-separated; ? means unknown)', { exact: true }).fill('20.40.50.60')
       if (kind === 'nva-vm') await editor.getByLabel('Guest DNAT source translation', { exact: true }).selectOption('interface')
@@ -69,6 +70,7 @@ for (const kind of ['direct', 'azure-firewall', 'nva-vm'] as const) {
     await expect(packet.getByTestId('packet-flow-result')).toContainText('Public ingress: configured')
     await expect(packet.getByRole('heading', { name: 'Reply routing: reachable', exact: true })).toBeVisible()
     await packet.getByRole('button', { name: 'Highlight original backend', exact: true }).click()
+    await openNetworkConfiguration(page)
     await expect(dialog.locator('.detail-workload[data-selected="true"]')).toContainText('Server')
     await openPacketTrace(page)
     await packet.getByRole('region', { name: 'Forward routing', exact: true }).locator('summary').click()
@@ -92,7 +94,8 @@ for (const kind of ['direct', 'azure-firewall', 'nva-vm'] as const) {
     await expect(packet.getByLabel('パケット宛先', { exact: true })).toBeVisible()
     await closePacketTrace(page, 'ja')
     if (kind !== 'direct') {
-      await dialog.locator('[data-subnet-id="router-subnet"] .detail-subnet-policies > summary').click()
+      await openNetworkConfiguration(page, 'ja')
+      await dialog.locator('[data-configuration-subnet="router-subnet"] > summary').click()
       await dialog.getByTestId('router-dnat-editor').locator('summary').first().click()
       await expect(dialog.getByRole('button', { name: 'DNAT ルールを保存', exact: true })).toBeVisible()
     }

@@ -3,7 +3,7 @@ import { haPacket, haPortsTopology } from '../tests/fixtures/ha-ports'
 import { executePlatform } from '../src/platform/service'
 import { loadLanguage, translate } from '../src/messages'
 import '../src/packet-messages-ja'
-import { openPacketTrace, closePacketTrace } from './packet-trace-helpers'
+import { openPacketTrace, closePacketTrace, openNetworkConfiguration } from './packet-trace-helpers'
 
 for (const language of ['en', 'ja'] as const) {
   test(`${language}: author floating HA ports, inspect original tuple/backend evidence and retain native IDs`, async ({ page }) => {
@@ -20,6 +20,7 @@ for (const language of ['en', 'ja'] as const) {
     await page.getByTestId('aznet-vnet-hub').click()
     await page.getByRole('button', { name: t('VNet detail'), exact: true }).click()
     const dialog = page.getByTestId('network-detail-dialog'), editor = dialog.getByTestId('load-balancer-editor')
+    await openNetworkConfiguration(page, language)
     await editor.locator('summary').first().click()
     await editor.getByLabel(t('Select original LB'), { exact: true }).selectOption('transit-lb')
     await editor.locator('summary').filter({ hasText: t('Ordinary LB rules') }).click()
@@ -44,6 +45,7 @@ for (const language of ['en', 'ja'] as const) {
     await expect(panel.getByTestId('packet-flow-result')).toContainText('10.81.1.10:49152')
     await expect(panel.getByTestId('packet-flow-result')).toContainText('10.82.1.10:443')
     await evidence.getByRole('button', { name: t('Highlight original backend'), exact: true }).first().click()
+    await openNetworkConfiguration(page, language)
     await expect(dialog.locator('.detail-workload[data-selected="true"]')).toContainText('primary VM')
     const request = { contractVersion: 2 as const, operation: 'simulate' as const,
       document: { mode: 'full' as const, topology: original }, packet: haPacket }
