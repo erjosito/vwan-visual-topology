@@ -579,6 +579,8 @@ remain separate. These are inventory relationships, not forwarding paths.
    original NIC/IP identity. Choose original source/destination workloads and
    **Trace packet routing**. Inspect both legs, selected backend, probe evidence
    and symmetry; **Highlight original backend** locates the actual workload.
+   Packet path cards show resource names, with original IDs available on hover
+   and in routing evidence. Unresolved resources retain their IDs.
 
 VNet detail is diagram-first: subnet configuration, workload/NIC edits and
 application contracts open in separate dialogs through resource context menus.

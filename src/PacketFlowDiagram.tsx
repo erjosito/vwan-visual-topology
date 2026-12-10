@@ -1,5 +1,6 @@
 import { t } from './i18n'
-import type { FiveTuple, PacketResult } from './packet-flow'
+import type { FiveTuple, PacketResult, PacketStep } from './packet-flow'
+import type { InventoryTopology } from './inventory'
 import virtualMachine from './assets/azure/virtual-machine.svg'
 import loadBalancer from './assets/azure/load-balancer.svg'
 import virtualNetwork from './assets/azure/virtual-network.svg'
@@ -11,7 +12,31 @@ function Tuple({ tuple }: { tuple: FiveTuple }) {
     <code>{tuple.destinationAddress}:{tuple.destinationPort}</code></div>
 }
 
-export function PacketFlowDiagram({ result, onHighlight }: { result: PacketResult; onHighlight?: (id: string) => void }) {
+function resourceName(topology: InventoryTopology, entity: PacketStep['entity']) {
+  const inventory = topology.inventory
+  const vnets = topology.version === 2 ? topology.vnets.filter((vnet) => !entity.vnetId || vnet.id === entity.vnetId) : []
+  const resources: { id: string; name: string }[] = entity.kind === 'subnet' ? vnets.flatMap((vnet) => vnet.subnets)
+    : entity.kind === 'workload' ? inventory?.workloads ?? []
+    : entity.kind === 'nic' ? inventory?.nics ?? []
+    : entity.kind === 'load-balancer' ? inventory?.loadBalancers ?? []
+    : entity.kind === 'public-ip' ? inventory?.publicIps ?? []
+    : entity.kind === 'nat-gateway' ? inventory?.natGateways ?? []
+    : entity.kind === 'private-link-service' ? inventory?.privateLinkServices ?? []
+    : entity.kind === 'private-endpoint' ? vnets.flatMap((vnet) => vnet.subnets.flatMap((subnet) => subnet.privateEndpoints ?? []))
+    : entity.kind === 'appliance' ? vnets.flatMap((vnet) => vnet.appliances)
+    : entity.kind === 'vnet-gateway' ? vnets.flatMap((vnet) => vnet.gateways)
+    : entity.kind === 'route-server' ? vnets.flatMap((vnet) => vnet.routeServer ? [vnet.routeServer] : [])
+    : entity.kind === 'site' ? topology.sites
+    : entity.kind === 'hub' && topology.version === 1 ? topology.hubs
+    : entity.kind === 'vwan-hub' && topology.version === 2 ? topology.vwanHubs
+    : entity.kind === 'er-location' && topology.version === 2 ? topology.erLocations : []
+  const matches = resources.filter((resource) => resource.id === entity.id)
+  return matches.length === 1 && matches[0].name ? matches[0].name : entity.id
+}
+
+export function PacketFlowDiagram({ topology, result, onHighlight }: {
+  topology: InventoryTopology; result: PacketResult; onHighlight?: (id: string) => void
+}) {
   return <section className="packet-visual" aria-label={t('Packet assessment diagram')} data-testid="packet-flow-diagram">
     <p>{t('Modeled evidence, not live traffic. Routing reachability does not establish delivery. Unknown and conditional boundaries remain explicit.')}</p>
     <dl className="packet-assessment-summary">
@@ -33,7 +58,7 @@ export function PacketFlowDiagram({ result, onHighlight }: { result: PacketResul
             <div className="packet-hop-heading"><span className="packet-hop-number">{index + 1}</span>
               <img src={step.entity.kind === 'workload' || step.entity.kind === 'appliance' ? virtualMachine
                 : step.entity.kind === 'load-balancer' ? loadBalancer : step.entity.kind.includes('gateway') ? gateway : virtualNetwork} alt="" />
-              <span><small>{t(step.entity.kind)}</small><code>{step.entity.id}</code></span>
+              <span><small>{t(step.entity.kind)}</small><span title={step.entity.id}>{resourceName(topology, step.entity)}</span></span>
               {step.entity.kind === 'workload' && onHighlight && <button type="button" onClick={() => onHighlight(step.entity.id)}>{t('Inspect workload')}</button>}
             </div>
             <p>{t(step.evidence)}</p>
