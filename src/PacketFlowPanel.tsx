@@ -107,7 +107,7 @@ export function PacketFlowPanel({ topology, simulation, onHighlight, guidanceVne
     {result && <div ref={resultElement} data-testid="packet-flow-result"
       data-learning-anchor={submitted?.observation?.vnetId
         ? guidanceAnchor('packet-result', submitted.observation.vnetId, submitted.observation.prefix) : undefined}>
-      <PacketFlowDiagram result={result} onHighlight={onHighlight} />
+      <PacketFlowDiagram topology={topology} result={result} onHighlight={onHighlight} />
       {submitted?.observation && session?.learningView?.open && session.learningState?.automatic && !session.learningState.reviewId
         && session.learningState.observation?.token === submitted.observation.token
         && <LearningInspection observation={submitted.observation} prefixPresent={false} onObserve={session.reportLearningObservation} />}

@@ -19,7 +19,7 @@ function responseSteps(topology: InventoryTopology, trace: AzFlowTrace, tuple: F
     || hop.nodeKind === 'vwan-hub' && (owner.kind !== 'hub' || hop.nodeId !== owner.id) && topology.version === 2
       && topology.vwanHubs.find((hub) => hub.id === hop.nodeId)?.routingIntent.private)
   return { unknown: unknown >= 0, steps: (unknown >= 0 ? trace.hops.slice(0, unknown + 1) : trace.hops).map((hop, index): PacketStep => ({
-    entity: { kind: hop.nodeKind, id: hop.nodeId }, before: tuple, after: index === unknown ? null : tuple, evidence: hop.detail,
+    entity: { kind: hop.nodeKind, id: hop.nodeId, vnetId: hop.vnetId }, before: tuple, after: index === unknown ? null : tuple, evidence: hop.detail,
     ...(hop.matchedRoute ? { routeId: hop.matchedRoute.id } : {}), ...(hop.edgeId ? { edgeId: hop.edgeId } : {}),
   })) }
 }

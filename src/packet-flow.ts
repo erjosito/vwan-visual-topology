@@ -24,7 +24,7 @@ export interface FiveTuple {
 }
 export interface PacketRequest { source: PacketEndpoint; target: PacketEndpoint; protocol: 'tcp' | 'udp'; sourcePort: number; destinationPort: number }
 export interface PacketStep {
-  entity: { kind: string; id: string }
+  entity: { kind: string; id: string; vnetId?: string }
   before: FiveTuple
   after: FiveTuple | null
   evidence: string
@@ -197,7 +197,7 @@ export function tracePacket(topology: InventoryTopology, request: PacketRequest,
         ? 'Routing reaches a different network than the selected endpoint; the endpoint identity does not override forwarding.'
         : trace.summaryReason],
       steps: trace.hops.flatMap((hop) => [{
-        entity: { kind: hop.nodeKind, id: hop.nodeId }, before: packet,
+        entity: { kind: hop.nodeKind, id: hop.nodeId, vnetId: hop.vnetId }, before: packet,
         after: to.native!.kind === 'internet' && hop.action === 'delivered' ? null : packet, evidence: hop.detail,
         ...(hop.edgeId ? { edgeId: hop.edgeId } : {}), ...(hop.matchedRoute ? { routeId: hop.matchedRoute.id } : {}),
         ...(hop.hubTableId ? { tableId: hop.hubTableId } : {}),

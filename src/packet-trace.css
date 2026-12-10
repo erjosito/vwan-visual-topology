@@ -18,7 +18,7 @@
 .packet-hop:not(:last-child)::after { content: '↓'; position: absolute; bottom: -1.4rem; inset-inline-start: 1rem; }
 .packet-hop-heading { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
 .packet-hop-heading img { width: 1.6rem; height: 1.6rem; }
-.packet-hop-heading > span:last-of-type { display: grid; min-width: 0; }
+.packet-hop-heading > span:last-of-type { display: grid; min-width: 0; overflow-wrap: anywhere; }
 .packet-hop-number { border: 1px solid var(--border); border-radius: 50%; min-width: 1.5rem; text-align: center; }
 .packet-trace-dialog code, .packet-hop p { overflow-wrap: anywhere; }
 .packet-boundary { border-inline-start: 3px dashed var(--text-muted); padding-inline-start: .6rem; }
