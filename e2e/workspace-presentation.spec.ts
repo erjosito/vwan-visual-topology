@@ -13,6 +13,66 @@ const { version } = JSON.parse(readFileSync(new URL('../package.json', import.me
 test.use({ storageState: { cookies: [], origins: [] } })
 
 for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
+  for (const theme of ['light', 'dark']) for (const preview of [true, false]) {
+    test(`${mode} ${theme} ${preview ? 'new' : 'legacy'}: menu action palettes distinguish enabled and disabled commands`, async ({ page }) => {
+      await page.setViewportSize({ width: 1440, height: 1000 })
+      await page.addInitScript(({ theme, preview }) => {
+        localStorage.setItem('aznet-theme', theme)
+        localStorage.setItem('aznet-ui-preview:v1', String(preview))
+      }, { theme, preview })
+      await page.goto(`/?mode=${mode}`)
+      const controls = page.locator('.unified-topbar-controls, .aznet-topbar-controls')
+      await expect(controls).toBeVisible()
+      const assertPalettes = async () => {
+        const failures = await controls.locator('button').evaluateAll(buttons => buttons.flatMap(button => {
+          if (!button.checkVisibility({ checkVisibilityCSS: true })) return []
+          const style = getComputedStyle(button)
+          const probe = document.createElement('span')
+          probe.style.color = 'var(--text-muted)'
+          probe.style.backgroundColor = 'var(--surface-muted)'
+          button.append(probe)
+          const muted = getComputedStyle(probe)
+          const mutedText = style.color === muted.color
+          const disabledPalette = mutedText && style.backgroundColor === muted.backgroundColor
+          probe.remove()
+          return (button.disabled ? !disabledPalette || style.cursor !== 'not-allowed' : mutedText)
+            ? [button.textContent?.trim()] : []
+        }))
+        expect(failures).toEqual([])
+      }
+      if (preview) {
+        for (const label of ['File', 'Edit', 'View', 'Checks', 'Learn', 'Help']) {
+          const group = controls.locator(':scope > .presentation-group').filter({ has: page.locator(':scope > summary', { hasText: new RegExp(`^${label}$`) }) })
+          await group.locator(':scope > summary').click()
+          await expect(group).toHaveAttribute('open')
+          await assertPalettes()
+          if (label === 'Edit') {
+            await expect(group.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled()
+            await expect(group.getByRole('button', { name: 'Redo', exact: true })).toBeDisabled()
+          }
+          await page.keyboard.press('Escape')
+        }
+        await controls.locator(':scope > .presentation-group').filter({ has: page.locator('summary', { hasText: /^Checks$/ }) }).locator('summary').click()
+      } else {
+        await assertPalettes()
+        if (mode !== 'vwan') await expect(controls.getByRole('button', { name: /Undo/ })).toBeDisabled()
+      }
+      const trace = controls.getByTestId('packet-trace-open')
+      await expect(trace).toBeEnabled()
+      const enabledColor = await controls.getByTestId('private-dns-assessment-open').evaluate(button => getComputedStyle(button).color)
+      await expect(trace).toHaveCSS('color', enabledColor)
+      if (preview) {
+        await expect(controls.getByRole('button', { name: 'Check routing', exact: true })).toHaveCSS('color', enabledColor)
+        await expect(controls.getByRole('button', { name: /^Advanced checks/ })).toHaveCSS('color', enabledColor)
+      }
+      await trace.hover()
+      await expect(trace).toHaveCSS('color', enabledColor)
+      await assertPalettes()
+    })
+  }
+}
+
+for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
   for (const language of ['en', 'ja'] as const) for (const width of [1440, 390]) {
     test(`${mode} ${language} ${width}px: conventional command order keeps document, view and learning commands reachable`, async ({ page }) => {
       await page.setViewportSize({ width, height: 1000 })

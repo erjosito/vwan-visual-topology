@@ -181,13 +181,13 @@
 }
 
 .aznet-topbar .aznet-btn {
-  background: var(--surface-muted);
-  color: var(--text-muted);
+  background: var(--surface);
+  color: var(--text);
   border-color: var(--border);
 }
 
 .aznet-topbar .aznet-btn:hover:not(:disabled) {
-  background: var(--surface-muted);
+  background: var(--surface-hover);
 }
 
 .aznet-btn-primary {
