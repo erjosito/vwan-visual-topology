@@ -10,6 +10,88 @@ import { composedNat } from '../tests/fixtures/composed-nat'
 import { privateLinkTopology } from '../tests/fixtures/private-link'
 import { openPacketTrace, closePacketTrace, openNetworkConfiguration, closeNetworkConfiguration } from './packet-trace-helpers'
 import { loadLanguage, translate } from '../src/messages'
+import { haLessonTopology } from '../src/learning/ha-scenario'
+
+for (const language of ['en', 'ja'] as const) {
+  test(`${language}: NVA detail context menu opens original declared backend health`, async ({ page }) => {
+    const topology = haLessonTopology(true)
+    if (language === 'ja') topology.inventory!.loadBalancers!.push({
+      ...structuredClone(topology.inventory!.loadBalancers![0]), id: 'second-transit-lb', name: 'Second transit LB',
+      frontends: [{ id: 'second-vip', name: 'Second VIP', kind: 'private', subnetId: 'nva-subnet', privateIp: '10.80.1.11' }],
+      pools: [{ ...structuredClone(topology.inventory!.loadBalancers![0].pools[0]), id: 'second-pool' }],
+      probes: [{ ...structuredClone(topology.inventory!.loadBalancers![0].probes[0]), id: 'second-probe' }],
+      rules: [],
+    })
+    const before = structuredClone(topology)
+    await page.addInitScript((topology) => {
+      if (!localStorage.getItem('aznet-visual-topology:v1')) localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
+    }, topology)
+    await loadLanguage(language)
+    const t = (message: string) => translate(language, message)
+    await page.setViewportSize({ width: language === 'ja' ? 390 : 1440, height: 1000 })
+    await page.goto('/?mode=full')
+    await page.evaluate(async (language) => { const { setLanguage } = await import('/src/i18n.ts'); await setLanguage(language) }, language)
+    await page.getByLabel('Theme', { exact: true }).selectOption(language === 'ja' ? 'dark' : 'light')
+    await page.getByTestId('aznet-vnet-hub').click()
+    await page.getByRole('button', { name: t('VNet detail'), exact: true }).click()
+    const dialog = page.getByTestId('network-detail-dialog')
+    const nva = dialog.getByRole('button', { name: 'NVA: NVA 1', exact: true })
+    const openHealth = async (id: string, keyboard = false) => {
+      if (keyboard) { await nva.focus(); await page.keyboard.press('Shift+F10') }
+      else await nva.click({ button: 'right' })
+      await dialog.getByRole('menuitem', { name: t('Declare LB backend health'), exact: true }).click()
+      if (language === 'ja') {
+        await expect(dialog.getByRole('menuitem', { name: 'NVA-originated outbound LB', exact: true })).toHaveCount(0)
+        await dialog.getByRole('menuitem', { name: id === 'transit-lb' ? 'Transit LB' : 'Second transit LB', exact: true }).click()
+      }
+      const configuration = page.getByTestId('network-configuration-dialog')
+      await expect(configuration.getByLabel(t('Select original LB'), { exact: true })).toHaveValue(id)
+      const health = configuration.getByTestId('selected-lb').getByRole('group', { name: 'Declared transit health · TCP:8080', exact: true })
+      await expect(health).toBeVisible()
+      await expect(configuration.getByText(t('Independent LB health probes'), { exact: false }).first()).toBeFocused()
+      return health
+    }
+    const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology)
+    let health = await openHealth('transit-lb', true)
+    expect(await read()).toEqual(before)
+    await health.getByRole('combobox').first().selectOption('unhealthy')
+    const expected = structuredClone(before)
+    const declarations = expected.inventory!.loadBalancers![0].probes[0].health
+    const primaryHealth = declarations.shift()!
+    primaryHealth.status = 'unhealthy'
+    declarations.push(primaryHealth)
+    await expect.poll(read).toEqual(expected)
+    await expect(health.getByRole('combobox').nth(1)).toHaveValue('healthy')
+    await closeNetworkConfiguration(page, language)
+    await expect(nva).toBeFocused()
+    const primary = dialog.locator('[data-original-entity="appliance:primary"]')
+    await expect(primary).toHaveAttribute('data-declared-health', language === 'ja' ? 'mixed' : 'unhealthy')
+    await expect(primary.locator('.detail-backend-health')).toContainText(t(language === 'ja' ? 'Some LB probes declared unhealthy' : 'LB probes declared unhealthy'))
+    await expect(nva).toHaveAccessibleDescription(/Transit LB \/ Declared transit health/)
+    await expect(nva).toHaveCSS('border-top-style', 'dashed')
+    await expect(nva.locator('.detail-resource-icon')).toHaveCSS('filter', language === 'ja' ? 'none' : 'grayscale(1)')
+    await expect(dialog.locator('[data-original-entity="appliance:standby"]')).not.toHaveAttribute('data-declared-health')
+    if (language === 'ja') {
+      health = await openHealth('second-transit-lb')
+      await expect(health.getByRole('combobox').first()).toHaveValue('healthy')
+      await closeNetworkConfiguration(page, language)
+    }
+    health = await openHealth('transit-lb')
+    await expect(health.getByRole('combobox').first()).toHaveValue('unhealthy')
+    await closeNetworkConfiguration(page, language)
+    await dialog.getByRole('button', { name: t('Close VNet detail'), exact: true }).click()
+    await page.reload()
+    await expect.poll(read).toEqual(expected)
+    await page.getByTestId('aznet-vnet-hub').click()
+    await page.getByRole('button', { name: t('VNet detail'), exact: true }).click()
+    await expect(primary).toHaveAttribute('data-declared-health', language === 'ja' ? 'mixed' : 'unhealthy')
+    health = await openHealth('transit-lb')
+    await health.getByRole('combobox').first().selectOption('healthy')
+    await closeNetworkConfiguration(page, language)
+    await expect(primary).not.toHaveAttribute('data-declared-health')
+    await expect(primary.locator('.detail-backend-health')).toHaveCount(0)
+  })
+}
 
 for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
   test(`${mode}: workload shortcuts restore the original packet source in the shared troubleshooting dialog`, async ({ page }) => {

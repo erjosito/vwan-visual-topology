@@ -581,6 +581,14 @@ remain separate. These are inventory relationships, not forwarding paths.
    and symmetry; **Highlight original backend** locates the actual workload.
    Packet path cards show resource names, with original IDs available on hover
    and in routing evidence. Unresolved resources retain their IDs.
+5. To declare an NVA backend healthy or unhealthy, right-click its representation
+   in **VNet detail** and choose **Declare LB backend health**. If it belongs to
+   multiple load balancers with probes, select the intended LB. This opens its
+   existing **Independent LB health probes** controls; declarations are per probe,
+   not a global NVA failure or a live health observation.
+   The NVA shows a crossed, red warning and dimmed icon when all its declared LB
+   probes are unhealthy. Mixed probe declarations use an amber warning instead.
+   Restoring health removes the warning; unknown health is not treated as failure.
 
 VNet detail is diagram-first: subnet configuration, workload/NIC edits and
 application contracts open in separate dialogs through resource context menus.
