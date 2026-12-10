@@ -1,5 +1,74 @@
 import { expect, test } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
+import { openFileMenu } from './document-action-helpers'
+
+for (const mode of ['vwan', 'hub-spoke', 'full']) for (const preview of [true, false]) {
+  test(`${mode} ${preview ? 'new' : 'legacy'} UI: Save opens Save As only until a destination is confirmed`, async ({ page }) => {
+    await page.addInitScript(preview => {
+      localStorage.setItem('aznet-ui-preview:v1', String(preview))
+      const browser = window as Window & { pickerCount: number }
+      browser.pickerCount = 0
+      Object.defineProperty(window, 'showSaveFilePicker', { value: async (options: { suggestedName: string }) => {
+        browser.pickerCount++
+        return (await navigator.storage.getDirectory()).getFileHandle(options.suggestedName, { create: true })
+      } })
+    }, preview)
+    await page.goto(`/?mode=${mode}`)
+    await expect(page.getByTestId(mode === 'vwan' ? 'vwan-app' : 'aznet-app')).toBeVisible()
+    const chooser = page.getByRole('dialog', { name: 'Save As', exact: true, includeHidden: true })
+    await openFileMenu(page)
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(chooser).toBeVisible()
+    await expect(chooser.getByRole('combobox', { name: 'Destination', exact: true })).toHaveValue('file')
+    expect(await page.evaluate(() => (window as Window & { pickerCount: number }).pickerCount)).toBe(0)
+    await chooser.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(chooser).toHaveCount(0)
+    for (const shortcut of ['Control+s', 'Meta+s', 'Control+Shift+s', 'Meta+Shift+s']) {
+      await page.keyboard.press(shortcut)
+      await expect(chooser).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(chooser).toHaveCount(0)
+    }
+    await openFileMenu(page)
+    await page.getByRole('button', { name: 'Save As', exact: true }).click()
+    await expect(chooser).toBeVisible()
+    await chooser.getByLabel('Name', { exact: true }).fill('save-command-regression')
+    await chooser.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(chooser).toHaveCount(0)
+    for (const entry of ['button', 'Control+s', 'Meta+s']) {
+      const name = `Saved using ${entry}`
+      if (mode === 'vwan') await page.getByLabel('Topology name', { exact: true }).fill(name)
+      if (entry === 'button') {
+        await openFileMenu(page)
+        await page.getByRole('button', { name: 'Save', exact: true }).click()
+      } else await page.keyboard.press(entry)
+      await expect(page.getByRole('button', { name: 'Save', exact: true, includeHidden: true })).toBeEnabled()
+      await expect.poll(() => page.evaluate(async () => {
+        const handle = await (await navigator.storage.getDirectory()).getFileHandle('save-command-regression.json')
+        return JSON.parse(await (await handle.getFile()).text()).name
+      })).toBe(mode === 'vwan' ? name : 'Empty Topology')
+      await expect(chooser).toHaveCount(0)
+    }
+    expect(await page.evaluate(() => (window as Window & { pickerCount: number }).pickerCount)).toBe(1)
+    await page.getByRole('button', { name: 'New topology tab', exact: true }).click()
+    await expect(page.getByRole('tab', { name: 'Empty Topology', exact: true }).last()).toHaveAttribute('aria-selected', 'true')
+    for (const restored of [false, true]) {
+      if (restored) await page.reload()
+      await openFileMenu(page)
+      await page.getByRole('button', { name: 'Save', exact: true }).click()
+      await expect(chooser).toBeVisible()
+      await expect(chooser.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('Empty Topology')
+      await chooser.getByRole('button', { name: 'Cancel', exact: true }).click()
+      await expect(chooser).toHaveCount(0)
+      await page.keyboard.press('Control+s')
+      await expect(chooser).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(chooser).toHaveCount(0)
+      expect(await page.evaluate(() => (window as Window & { pickerCount: number }).pickerCount)).toBe(restored ? 0 : 1)
+    }
+    await page.evaluate(async () => { await (await navigator.storage.getDirectory()).removeEntry('save-command-regression.json') })
+  })
+}
 
 test('closing a saved document keeps unapplied configuration until Apply or explicit Discard', async ({ page }) => {
   await page.addInitScript(() => {
