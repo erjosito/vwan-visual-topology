@@ -211,6 +211,17 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
         openConfiguration({ kind: 'workload', selector: `[data-testid=${JSON.stringify(`nsg-editor-nic-${entity.id}`)}]` })
       } : undefined })
     }
+    if (entity.kind === 'appliance') {
+      const healthActions = [...new Map(entity.backendHealth?.map(health => [health.loadBalancerId, health])).values()]
+        .map((health): ContextAction => ({ label: health.loadBalancerName, run: () => {
+          const lbId = health.loadBalancerId
+          setLoadBalancerId(lbId)
+          openConfiguration({ kind: 'load-balancer',
+            selector: `[data-learning-anchor=${JSON.stringify(guidanceAnchor('load-balancer-health', owner.id, lbId))}]` })
+        } }))
+      if (healthActions.length) actions.push({ label: t('Declare LB backend health'), menuGroup: 'configure',
+        ...(healthActions.length === 1 ? { run: healthActions[0].run } : { children: healthActions }) })
+    }
     if (entity.kind === 'nat') actions.push({ label: t('Internet egress'), disabled: !entity.subnetIds.length, run: () => {
       const subnetId = invoker.closest<HTMLElement>('[data-subnet-id]')?.dataset.subnetId ?? entity.subnetIds[0]
       if (subnetId) revealSubnet(subnetId, '.nat-gateway-editor summary')
@@ -428,7 +439,7 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
       <NetworkDetailAttachments entities={loadBalancers.filter(entity => entity.id === loadBalancerId)}
         workloads={workloads} selectedId={selectedId} subnetNames={subnetNames} onRevealSubnet={id => { closeConfiguration(); revealSubnet(id) }}
         onSelect={selectWorkload} onActions={entityActions} /></>}
-      <LoadBalancerEditor key={loadBalancerId ?? ''} initialSelectedId={loadBalancerId}
+      <LoadBalancerEditor key={JSON.stringify([loadBalancerId, configuration?.selector])} initialSelectedId={loadBalancerId}
         topology={topology} owner={owner} change={change} onSelect={(id) => { setQuery(''); onSelect(id) }} />
       </div>
       <div hidden={configuration?.kind !== 'all'}>
