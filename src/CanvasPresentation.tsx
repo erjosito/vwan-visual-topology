@@ -7,6 +7,12 @@ import './canvas-presentation.css'
 const storageKey = 'aznet-canvas-style:v1'
 const connectionStorageKey = 'aznet-connection-style:v1'
 const selectionActionsStorageKey = 'aznet-selection-actions:v1'
+const spokeGroupingStorageKey = 'aznet-spoke-grouping:v1'
+
+function readSpokeGrouping() {
+  try { return localStorage.getItem(spokeGroupingStorageKey) === 'true' }
+  catch { return false }
+}
 
 function readSelectionActionsVisible() {
   try { return localStorage.getItem(selectionActionsStorageKey) !== 'false' }
@@ -32,6 +38,7 @@ export function CanvasPresentationProvider({ children }: { children: ReactNode }
   const [headerActionsOpen, setHeaderActionsOpen] = useState(false)
   const [connectionStyle, setConnectionStyle] = useState(readConnectionStyle)
   const [selectionActionsVisible, setSelectionActionsVisible] = useState(readSelectionActionsVisible)
+  const [groupEquivalentSpokes, setGroupEquivalentSpokes] = useState(readSpokeGrouping)
   const selectionActionsPosition = useRef<CanvasPanelPosition | undefined>(undefined)
   const getSelectionActionsPosition = useCallback(() => selectionActionsPosition.current, [])
   const rememberSelectionActionsPosition = useCallback((position: CanvasPanelPosition) => {
@@ -55,6 +62,7 @@ export function CanvasPresentationProvider({ children }: { children: ReactNode }
       if (event.key === storageKey || event.key === null) setStyle(readStyle())
       if (event.key === connectionStorageKey || event.key === null) setConnectionStyle(readConnectionStyle())
       if (event.key === selectionActionsStorageKey || event.key === null) setSelectionActionsVisible(readSelectionActionsVisible())
+      if (event.key === spokeGroupingStorageKey || event.key === null) setGroupEquivalentSpokes(readSpokeGrouping())
     }
     window.addEventListener('storage', sync)
     return () => window.removeEventListener('storage', sync)
@@ -70,6 +78,11 @@ export function CanvasPresentationProvider({ children }: { children: ReactNode }
     toggleHeaderActions: () => setHeaderActionsOpen(value => !value),
     connectionStyle,
     selectionActionsVisible,
+    groupEquivalentSpokes,
+    setGroupEquivalentSpokes: (next) => {
+      setGroupEquivalentSpokes(next)
+      try { localStorage.setItem(spokeGroupingStorageKey, String(next)) } catch { /* Keep the in-session choice. */ }
+    },
     setSelectionActionsVisible: (next) => {
       setSelectionActionsVisible(next)
       try { localStorage.setItem(selectionActionsStorageKey, String(next)) } catch { /* Keep the in-session choice. */ }
@@ -175,9 +188,18 @@ export function CanvasStyleSettings({ labeled = true }: { labeled?: boolean }) {
       <option value="curved">{t('Curved links')}</option>
       <option value="straight">{t('Straight links')}</option>
     </select></label>
+    <SpokeGroupingSetting />
     {preview && <label className="row"><input type="checkbox" checked={selectionActionsVisible}
       onChange={event => setSelectionActionsVisible(event.target.checked)} />{t('Show selection actions')}</label>}
   </>
+}
+
+export function SpokeGroupingSetting() {
+  const { groupEquivalentSpokes, setGroupEquivalentSpokes } = useCanvasPresentation()
+  return <label className="row" title={t('Visual group only. Original VNets, prefixes and routing are unchanged.')}>
+    <input type="checkbox" checked={groupEquivalentSpokes} onChange={event => setGroupEquivalentSpokes(event.target.checked)} />
+    {t('Group equivalent spokes')}
+  </label>
 }
 
 export function CanvasMaximizeButton() {

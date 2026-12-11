@@ -253,7 +253,13 @@ export function validateTopology(input: unknown): Topology {
       if (!cidr(prefix)) fail(`Invalid spoke IPv4 network CIDR: ${prefix}`)
       return prefix
     })
-    if (!prefixes.length) fail('A spoke needs at least one prefix.')
+    if (spoke.addressSpaceStatus !== undefined && spoke.addressSpaceStatus !== 'unknown') fail('Invalid spoke address-space status.')
+    if (!prefixes.length && spoke.addressSpaceStatus !== 'unknown') {
+      fail(`A spoke needs at least one prefix. VNet: ${text(spoke.name, 'Spoke name')} (${text(spoke.id, 'Spoke ID')}). Supply its address space or explicitly mark addressSpaceStatus as unknown.`)
+    }
+    if (!prefixes.length && spoke.subnets !== undefined && array(spoke.subnets, 512, 'Spoke subnets').length) {
+      fail('A VNet with unknown address space cannot contain subnet inventory.')
+    }
     const nvaSpokeIds = spoke.nvaSpokeIds === undefined
       ? undefined
       : [...new Set(array(spoke.nvaSpokeIds, 50, 'Spoke NVA attachments').map((entry) => text(entry, 'Spoke NVA id')))]
@@ -266,6 +272,7 @@ export function validateTopology(input: unknown): Topology {
       ...(label === undefined ? {} : { label }),
       ...(hubId === undefined ? {} : { hubId }),
       prefixes,
+      ...(!prefixes.length ? { addressSpaceStatus: 'unknown' as const } : {}),
       ...(nvaSpokeIds?.length ? { nvaSpokeIds } : {}),
       ...(spoke.propagateDefaultRoute === true ? { propagateDefaultRoute: true } : {}),
       ...(spoke.hubRouting === undefined ? {} : { hubRouting: hubRouting(spoke.hubRouting, hubId) }),

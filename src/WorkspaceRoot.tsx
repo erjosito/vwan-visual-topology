@@ -1,5 +1,5 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { t, useLanguage } from './i18n'
+import { localizeDiagnostic, t, useLanguage } from './i18n'
 import { randomUUID } from './random-id'
 import { CanvasMaximizeButton } from './CanvasPresentation'
 import { useCanvasPresentation } from './useCanvasPresentation'
@@ -559,7 +559,7 @@ function Workspace({ visible = true }: { visible?: boolean }) {
       request.current++
     }
   }, [ownership.status, visible])
-  const openDocument = async (input: unknown, source?: CloudDocumentSource,
+  const openDocumentCore = async (input: unknown, source?: CloudDocumentSource,
     options?: { sampleId?: string; candidateId?: string; destination?: ArtifactDestination }) => {
     if (!visibleRef.current) throw new Error('Return to your design before loading a document.')
     const ticket = ++request.current
@@ -570,18 +570,19 @@ function Workspace({ visible = true }: { visible?: boolean }) {
       return
     }
     let openedId: string | undefined
+    let recoveredImport = false
     const commit = async (provider: WorkspaceProvider, replacement?: string, capture?: unknown) => {
       if (ticket !== request.current) return
       if (source && source.accountId !== accountRef.current) throw new Error('The cloud account changed while loading the design.')
-      if (!open(provider, replacement, capture, false, options?.candidateId)) throw new Error(selectionFailure)
+      if (!open(provider, replacement, capture, false, recoveredImport ? undefined : options?.candidateId)) throw new Error(selectionFailure)
       const opened = documents.active()!
       openedId = opened.id
       const raw = replacement ? JSON.parse(replacement) : undefined
       const normalized = raw ? provider === 'vwan' ? raw : raw.topology : input
-      if (source) {
+      if (source && !recoveredImport) {
         opened.save.link(source, normalized, provider)
         await opened.commands?.loaded({ kind: 'cloud', ...source }, normalized)
-      } else if (options?.destination && !capture) {
+      } else if (options?.destination && !capture && !recoveredImport) {
         await opened.commands?.loaded(options.destination, normalized)
       }
     }
@@ -595,8 +596,10 @@ function Workspace({ visible = true }: { visible?: boolean }) {
       const imported = importAzNetCapture(input)
       await commit('azure-net', JSON.stringify({ sampleId: '', topology: imported.topology }), input)
     } else if ('version' in input && input.version === 1 && !('kind' in input)) {
-      const { validateTopology } = await import('./validation')
-      const topology = validateTopology(input)
+      const { prepareNativeImport, confirmNativeImport } = await import('./native-import')
+      const { topology, unresolved } = prepareNativeImport(input)
+      if (ticket !== request.current || !confirmNativeImport(unresolved)) return
+      recoveredImport = unresolved.length > 0
       await commit('vwan', JSON.stringify(topology))
     } else {
       const { parseAzNetTopology } = await import('./azure-net/admission')
@@ -604,6 +607,15 @@ function Workspace({ visible = true }: { visible?: boolean }) {
       await commit('azure-net', JSON.stringify({ sampleId: options?.sampleId ?? '', topology }))
     }
     return openedId
+  }
+  const reportImportError = (error: unknown) => setNotice(`Import rejected: ${error instanceof SyntaxError
+    ? 'Invalid JSON. Check the file syntax.' : error instanceof Error ? error.message : 'Unexpected import error.'}`)
+  const openDocument = async (...args: Parameters<typeof openDocumentCore>) => {
+    try { setNotice(''); return await openDocumentCore(...args) }
+    catch (error) {
+      reportImportError(error)
+      throw error
+    }
   }
   const loadFile = async () => {
     if (practiceRef.current?.current?.active || !visibleRef.current) throw new Error('Return to your design before loading a file.')
@@ -637,7 +649,10 @@ function Workspace({ visible = true }: { visible?: boolean }) {
         }
       }
     } catch (error) {
-      if (!(error instanceof Error && error.name === 'AbortError')) throw error
+      if (!(error instanceof Error && error.name === 'AbortError')) {
+        reportImportError(error)
+        throw error
+      }
     } finally {
       if (!adopted) {
         runtime.browser.release(candidateId)
@@ -680,7 +695,7 @@ function Workspace({ visible = true }: { visible?: boolean }) {
     },
     openLibrary: () => { leavePractice(); request.current++; setLibraryOpen(true) },
     newDocument: () => { void newWorkspace() },
-    openDocument, getRequestVersion: () => request.current,
+    openDocument, reportImportError, getRequestVersion: () => request.current,
     documentSave: practicing || !visible ? undefined : activeSave,
     artifactCommands: practicing || !visible ? undefined : design?.commands,
     loadFile,
@@ -772,7 +787,9 @@ function Workspace({ visible = true }: { visible?: boolean }) {
         onClose={tab => closeTabs([tab])} onNew={() => { void newWorkspace() }} /> : null }}>
     <div className={`simulator-shell${maximized ? ' canvas-maximized' : ''}`} data-canvas-style={style} data-ui-preview={presentationPreview || undefined}
       data-header-actions={headerActionsOpen || undefined}>
-      {notice && !libraryOpen && <p role="alert">{t(notice)}</p>}
+      {notice && !libraryOpen && <div role="alert" className="notice error workspace-import-notice">{localizeDiagnostic(notice)}
+        <button type="button" onClick={() => setNotice('')}>{t('Dismiss')}</button>
+      </div>}
       {practiceReady && active && !practicing && !libraryOpen && (ownership.status === 'blocked' || ownership.status === 'memory')
         && <Suspense fallback={null}><DocumentRecoveryNotice blocked={ownership.status === 'blocked'} /></Suspense>}
       <CanvasMaximizeButton />

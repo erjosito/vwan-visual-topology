@@ -23,6 +23,8 @@ import type { AzFlowTrace, AzSimulationResult } from './engine'
 import type { AzNetTopology, AzPeeringDirectionFlags, AzUdrTable, AzVNet } from './model'
 import { resolvedWans } from '../wan-scopes'
 import { privateDnsZoneBoxes } from '../private-dns-layout'
+import { groupAzNetSpokes, isHubVnetRole, spokeGroupProjection } from '../spoke-groups'
+import { SpokeCloud } from '../SpokeCloud'
 
 const zoomLimits = { minZoom: 0.65, maxZoom: 1.6, zoomStep: 0.15 }
 const WanFabricScene = lazy(() => import('./WanFabricScene').then((module) => ({ default: module.WanFabricScene })))
@@ -170,10 +172,6 @@ function getVnetBoxHeight(vnet: AzVNet, topology: AzNetTopology): number {
   return headerH + controlStripH + mappedArsLinks(vnet, topology).length * 44 + subnetsH
 }
 
-function isHubVnetRole(role: string): boolean {
-  return role === 'hub' || role === 'hub-vnet' || role === 'transit' || role === 'transit-vnet'
-}
-
 function computePositions(topology: AzNetTopology): {
   connectedGroups: Record<string, BoxPosition>
   wans: Record<string, BoxPosition>
@@ -281,7 +279,8 @@ export function AzureNetDiagram({
   onShowIssues,
   onClearHighlights,
 }: AzureNetDiagramProps) {
-  const { connectionStyle } = useCanvasPresentation()
+  const { connectionStyle, groupEquivalentSpokes } = useCanvasPresentation()
+  const [expandedSpokes, setExpandedSpokes] = useState<Set<string>>(() => new Set())
   const shellRef = useRef<HTMLDivElement | null>(null)
   const svgRef = useRef<SVGSVGElement | null>(null)
   const hoverTimerRef = useRef<number | null>(null)
@@ -368,7 +367,25 @@ export function AzureNetDiagram({
     void import('./connected-group-links').then((module) => { if (active) setGroupScene(module) })
     return () => { active = false }
   }, [hasGroups, groupScene])
-  const positions = computePositions(topology)
+  const selectedPeering = selected?.kind === 'peering' ? topology.vnetPeerings.find(link => link.id === selected.peeringId) : undefined
+  const focusedPeering = focusSelection?.kind === 'peering' ? topology.vnetPeerings.find(link => link.id === focusSelection.peeringId) : undefined
+  const excludedSpokes = new Set(groupEquivalentSpokes ? [
+    ...expandedSpokes,
+    ...topology.vnets.filter(vnet => faults[vnet.id] || risks[vnet.id] || vnetAddressError(vnet)
+      || vnet.subnets.some(subnet => faults[subnet.id] || risks[subnet.id] || subnetAddressError(vnet.prefixes, subnet.prefix))).map(vnet => vnet.id),
+    ...(selected && 'vnetId' in selected ? [selected.vnetId] : []),
+    ...(focusSelection && 'vnetId' in focusSelection ? [focusSelection.vnetId] : []),
+    ...[selectedPeering, focusedPeering].flatMap(link => link ? [link.vnetAId, link.vnetBId] : []),
+    ...topology.vnetPeerings.filter(link => faults[link.id] || risks[link.id]).flatMap(link => [link.vnetAId, link.vnetBId]),
+    ...(frameRequest ? [frameRequest.vnetId] : []),
+  ] : [])
+  const spokeGroups = groupEquivalentSpokes && !forwardTrace && !reverseTrace
+    && !additionalForwardTraces.length && !additionalReverseTraces.length
+    && !(showDiagnosticBadges && diagnostics.some(finding => finding.severity !== 'info'))
+    ? groupAzNetSpokes(topology, excludedSpokes) : []
+  const { visible: visualVnets, hidden: hiddenSpokes, byRepresentative: groupedSpokes } = spokeGroupProjection(topology.vnets, spokeGroups)
+  const positions = computePositions({ ...topology, vnets: visualVnets })
+  for (const group of spokeGroups) for (const member of group.members) positions.vnets[member.id] = positions.vnets[group.representative.id]
   positions.connectedGroups = groupScene?.connectedGroupBoxes(topology) ?? {}
   const frameGuidance = useEffectEvent(() => {
     const box = frameRequest && positions.vnets[frameRequest.vnetId]
@@ -536,8 +553,9 @@ export function AzureNetDiagram({
     ...visibleGroupLinks,
     ...azInterHubLinks(topology),
     ...(topology.interWanVpns ?? []).map((link) => ({ id: link.id, from: `vwan-hub:${link.aHubId}`, to: `vwan-hub:${link.bHubId}` })),
-    ...topology.vnetPeerings.map((link) => ({ id: link.id, from: `vnet:${link.vnetAId}`, to: `vnet:${link.vnetBId}` })),
-    ...topology.vnets.flatMap((vnet) => vnet.vwanHubAttachment ? [{
+    ...topology.vnetPeerings.filter(link => !hiddenSpokes.has(link.vnetAId) && !hiddenSpokes.has(link.vnetBId))
+      .map((link) => ({ id: link.id, from: `vnet:${link.vnetAId}`, to: `vnet:${link.vnetBId}` })),
+    ...visualVnets.flatMap((vnet) => vnet.vwanHubAttachment ? [{
       id: `vhub-attach:${vnet.id}:${vnet.vwanHubAttachment.hubId}`, from: `vnet:${vnet.id}`, to: `vwan-hub:${vnet.vwanHubAttachment.hubId}`,
     }] : []),
     ...topology.erLinks.map((link) => ({ id: link.id, from: `er-location:${link.locationId}`, to: targetKey(link.targetKind, link.targetId) })),
@@ -752,6 +770,7 @@ export function AzureNetDiagram({
           links={visibleGroupLinks} curves={connectionCurves} forwardEdges={forwardEdges} reverseEdges={reverseEdges}
           dimmedConnections={dimmedConnections} /></Suspense>}
         {topology.vnetPeerings.map((peering) => {
+          if (hiddenSpokes.has(peering.vnetAId) || hiddenSpokes.has(peering.vnetBId)) return null
           const boxA = positions.vnets[peering.vnetAId]
           const boxB = positions.vnets[peering.vnetBId]
           if (!boxA || !boxB) return null
@@ -896,7 +915,7 @@ export function AzureNetDiagram({
           </DiagramButton>
         })}
         {/* 2. VNet-to-vWAN Hub Attachments */}
-        {topology.vnets.map((vnet) => {
+        {visualVnets.map((vnet) => {
           const att = vnet.vwanHubAttachment
           if (!att) return null
           const edgeId = `vhub-attach:${vnet.id}:${att.hubId}`
@@ -1304,9 +1323,15 @@ export function AzureNetDiagram({
         </CanvasVisualBoundary>}
 
         {/* 6. Compound VNet Cards */}
-        {topology.vnets.map((vnet, vnetIndex) => {
+        {visualVnets.map((vnet, vnetIndex) => {
           const box = positions.vnets[vnet.id]
           if (!box) return null
+          const group = groupedSpokes.get(vnet.id)
+          if (group) return <SpokeCloud key={vnet.id} members={group.members} x={box.x + box.width / 2} y={box.y + box.height / 2}
+            onExpand={() => {
+              setExpandedSpokes(previous => new Set([...previous, ...group.members.map(member => member.id)]))
+              requestAnimationFrame(() => svgRef.current?.querySelector<SVGGElement>(`[data-testid="aznet-vnet-${CSS.escape(vnet.id)}"] [role="button"]`)?.focus())
+            }} />
           const isVnetSelected = selected?.kind === 'vnet' && selected.vnetId === vnet.id
           const membershipDescription = selectedGroup && selectedGroupMembers.has(vnet.id)
             ? `${t('Connected group {0}', selectedGroup.name)}. ${t('Applied connectivity, not an AVNM network group. Membership links are not packet paths.')}`
@@ -2105,6 +2130,8 @@ export function AzureNetDiagram({
         </button>
         {focusSelection && <button type="button" onClick={() => setFocusSelection(undefined)}>{t('Restore all connections')}</button>}
         {onResetLayout && <button type="button" onClick={onResetLayout}>{t('Reset layout')}</button>}
+        {groupEquivalentSpokes && expandedSpokes.size > 0 && <button type="button" onClick={() => setExpandedSpokes(new Set())}>{t('Collapse spoke groups')}</button>}
+        {groupEquivalentSpokes && hiddenSpokes.size > 0 && <span role="status">{t('Visual group only. Original VNets, prefixes and routing are unchanged.')}</span>}
         {hasActiveHighlights && (
           <button
             type="button"
