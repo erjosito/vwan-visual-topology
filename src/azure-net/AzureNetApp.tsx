@@ -2393,7 +2393,9 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                 applyLoadedTopology('', parseAzNetJson(text))
                 setWorkspaceNotice('')
               } catch (error) {
-                setWorkspaceNotice(`Import rejected; the active design is unchanged. ${workspaceError(error)}`)
+                if (!mounted.current || request !== sampleRequest.current) return
+                if (workspaceSession?.reportImportError) workspaceSession.reportImportError(error)
+                else setWorkspaceNotice(`Import rejected; the active design is unchanged. ${workspaceError(error)}`)
               }
             }}
           />

@@ -71,10 +71,13 @@ an observed BGP route or an NVA declaration.
 - Preserve one native spoke per original VNet, its hub attachment and every
   known canonical IPv4 prefix. Do not silently combine VNets, truncate arrays,
   drop connections or change VPN/ExpressRoute transports to make validation pass.
-- Native VWAN spokes require 1-30 prefixes each. Unknown or unread address space
-  is not an empty, valid spoke. Obtain the missing inventory or explicitly exclude
-  the unresolved VNet in a companion omissions report; never invent its address.
-  Prefix limits are application budgets, not Azure quotas.
+- Addressed native VWAN spokes require 1-30 prefixes each. Unknown or unread
+  address space requires an explicit `addressSpaceStatus: "unknown"` placeholder
+  with `prefixes: []`, not an ordinary empty spoke. Preserve every unresolved
+  identity and attachment, disclose that routing coverage is incomplete and
+  obtain the missing inventory; never invent an address or claim complete route
+  evaluation. The UI offers reviewed recovery, but headless callers must supply
+  this marker deliberately. Prefix limits are application budgets, not Azure quotas.
 - Preserve supplied `learnSiteRoutes` settings in a structural correction.
   A separate simulation candidate may enable learning of supplied site prefixes
   only as an explicit assumption. Sites with no prefixes or downstream exports

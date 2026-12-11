@@ -3,6 +3,23 @@ import { workspaceCapabilitiesJa } from './workspace-capabilities-ja'
 
 // English source messages are stable catalog keys. Numbered slots contain opaque user data.
 export const ja: Record<string, string> = {
+  'These VNets have no address space:': '次の VNet のアドレス空間がありません:',
+  'And {0} more.': 'ほか {0} 件。',
+  'Load them with address space explicitly marked unknown? No prefixes will be invented or VNets removed. Routing coverage will be incomplete until their addresses are supplied. The original file will not be overwritten.': 'アドレス空間を不明として読み込みますか? プレフィックスの推測や VNet の削除は行いません。アドレスが指定されるまでルーティングの評価範囲は不完全です。元のファイルは上書きしません。',
+  'VNet address space is unknown; routing coverage is incomplete.': 'VNet のアドレス空間が不明なため、ルーティングの評価範囲は不完全です。',
+  'Address space unknown': 'アドレス空間が不明',
+  'A spoke needs at least one prefix. VNet: {0} ({1}). Supply its address space or explicitly mark addressSpaceStatus as unknown.': 'スポークには少なくとも 1 つのプレフィックスが必要です。VNet: {0} ({1})。アドレス空間を指定するか、addressSpaceStatus を明示的に unknown にしてください。',
+  'VNet {0} ({1}): address space is unknown; no prefixes were inferred. Routing coverage is incomplete.': 'VNet {0} ({1}): アドレス空間が不明です。プレフィックスは推測していません。ルーティングの評価範囲は不完全です。',
+  'Bicep export is unavailable while VNet address spaces are unknown. Supply the missing prefixes first.': 'VNet のアドレス空間が不明な間は Bicep をエクスポートできません。先に不足するプレフィックスを指定してください。',
+  'Invalid spoke address-space status.': 'スポークのアドレス空間の状態が無効です。',
+  'A VNet with unknown address space cannot contain subnet inventory.': 'アドレス空間が不明な VNet にサブネットのインベントリを含めることはできません。',
+  'Group equivalent spokes': '同等のスポークをグループ化',
+  'Expand {0} equivalent spokes': '同等のスポーク {0} 個を展開',
+  '{0} spokes': 'スポーク {0} 個',
+  'Same hub and configuration': '同じハブと構成',
+  'Click to expand': 'クリックして展開',
+  'Collapse spoke groups': 'スポークのグループを折りたたむ',
+  'Visual group only. Original VNets, prefixes and routing are unchanged.': '表示上のグループのみです。元の VNet、プレフィックス、ルーティングは変更しません。',
   'Inter-WAN VPN': 'WAN 間 VPN',
   'Explicit static IPv4 route exports': '明示的な静的 IPv4 ルートのエクスポート',
   'Selected Default-table routes only. Empty exports advertise nothing. No managed-gateway BGP negotiation or default-route export. Check the return direction independently.': '選択された Default テーブルのルートのみです。空のエクスポートでは何も広告しません。マネージドゲートウェイ間の BGP ネゴシエーションとデフォルトルートのエクスポートには対応しません。復路は個別に確認してください。',

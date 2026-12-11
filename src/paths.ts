@@ -134,7 +134,9 @@ export function traceNodePath(topology: Topology, simulation: Simulation, source
     })) : []
   }
   if (Object.values(simulation.hubTableCoverage ?? {}).some((tables) => tables[DEFAULT_HUB_TABLE]?.complete === false)) {
-    return [{ hubs: [], status: 'unknown', termination: 'unknown-context', traceComplete: false, steps: [hubRoutingCoverageMessage] }]
+    return [{ hubs: [], status: 'unknown', termination: 'unknown-context', traceComplete: false,
+      steps: [...new Set(Object.values(simulation.hubTableCoverage ?? {}).flatMap(tables =>
+        tables[DEFAULT_HUB_TABLE]?.limitations ?? [hubRoutingCoverageMessage]))] }]
   }
   const learned = siteRoutes ?? azureRoutesAtSites(topology, simulation)
   if (!learned.converged) return [{ hubs: [], steps: ['On-premises Azure advertisement propagation did not converge.'], status: 'unreachable', termination: 'nonconverged', traceComplete: false }]

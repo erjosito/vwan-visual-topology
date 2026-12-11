@@ -75,6 +75,7 @@ export function propagatesRemotely(config: HubRoutingConfiguration, origin: HubR
 export function hubTableCoverage(topology: Topology): Record<string, Record<string, { complete: boolean; limitations: string[] }>> {
   const attachments = [...topology.spokes, ...topology.connections, ...(topology.erLinks ?? []), ...p2sAttachments(topology)]
     .filter((entry) => !('enabled' in entry) || entry.enabled)
+  const unknownAddresses = topology.spokes.some(spoke => spoke.addressSpaceStatus === 'unknown')
   const unknownPropagation = topology.hubs.some((hub) => hub.routeTablesStatus === 'unknown')
     || attachments.some((entry) => {
       const hub = topology.hubs.find((hub) => hub.id === entry.hubId)
@@ -108,7 +109,10 @@ export function hubTableCoverage(topology: Topology): Record<string, Record<stri
       || (table.id !== DEFAULT_HUB_TABLE && table.id !== NONE_HUB_TABLE
         && topology.hubs.some((origin) => origin.routingIntent.private || origin.routingIntent.internet))
     const conflicts = hub.routingIntent.private || hub.routingIntent.internet ? routingIntentConflicts(hub) : []
-    const complete = !unknownPropagation && !unsupported && !conflicts.length
-    return [table.id, { complete, limitations: complete ? [] : [hubRoutingCoverageMessage, ...conflicts] }]
+    const complete = !unknownAddresses && !unknownPropagation && !unsupported && !conflicts.length
+    return [table.id, { complete, limitations: complete ? [] : [
+      ...(unknownAddresses ? ['VNet address space is unknown; routing coverage is incomplete.'] : []),
+      ...(unknownPropagation || unsupported || conflicts.length ? [hubRoutingCoverageMessage, ...conflicts] : []),
+    ] }]
   }))]))
 }
