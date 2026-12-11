@@ -1,6 +1,9 @@
 import { cidr, contains, ipv4 } from '../validation'
 import { sameWan } from '../wan-scopes'
 import { interWanExportIncludes, interWanVpnErrors } from '../inter-wan-vpn'
+import { azP2sClientRoutes, parseAzP2s } from './p2s'
+import { p2sLimitation } from '../p2s'
+import { p2sAttachments } from '../hub-routing'
 import { azWanBranchTransit } from './wan-ownership'
 import { vnetCommunityHelp, vnetCommunityValues } from '../vnet-communities'
 import { routingLimitation, unscopedRoutingLimitations, type RoutingLimitation } from '../routing-evidence'
@@ -156,6 +159,7 @@ export type AzEndpointRef =
   | { kind: 'subnet'; vnetId: string; subnetId: string }
   | { kind: 'site'; siteId: string }
   | { kind: 'vwanHub'; hubId: string }
+  | { kind: 'p2sClient'; clientId: string }
   | { kind: 'internet'; ip?: string }
 
 export interface AzTraceHop {
@@ -163,7 +167,7 @@ export interface AzTraceHop {
   cpeLookup?: CpeRouteLookup
   vpnTunnelIds?: string[]
   index: number
-  nodeKind: 'subnet' | 'vnet-gateway' | 'route-server' | 'appliance' | 'vwan-hub' | 'er-location' | 'site' | 'internet'
+  nodeKind: 'subnet' | 'vnet-gateway' | 'route-server' | 'appliance' | 'vwan-hub' | 'er-location' | 'site' | 'internet' | 'p2s-client' | 'p2s-gateway'
   nodeId: string
   vnetId?: string
   nodeName: string
@@ -355,6 +359,7 @@ export function simulateAzNet(topology: AzNetTopology): AzSimulationResult {
 
 function simulateAzNetSettled(topology: AzNetTopology): AzSimulationResult {
   validateVpnNat(topology)
+  parseAzP2s(topology)
   const interWanErrors = interWanVpnErrors(topology.wans, topology.vwanHubs, topology.interWanVpns)
   if (interWanErrors.length) throw new Error(interWanErrors.join(' '))
   const groupErrors = connectedGroupErrors(topology)
@@ -1124,6 +1129,14 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
   // 5. Populate Virtual WAN Hubs (for Hybrid topologies)
   for (const hub of topology.vwanHubs) {
     const entries: AzBgpRibEntry[] = []
+    for (const config of p2sAttachments(topology).filter(config => config.hubId === hub.id && config.enabled && config.hubRouting.status !== 'unknown')) {
+      for (const prefix of config.pools) entries.push({
+        id: JSON.stringify(['p2s-pool', hub.id, config.id, prefix]), prefix, asPath: [],
+        nextHopName: config.name, nextHopKind: 'p2s-gateway', nextHopId: config.gatewayId,
+        originProtocol: 'P2S', hubTransport: 'P2S', preferred: true, connectionId: config.id,
+        explanation: 'Declared P2S client pool; not an observed gateway advertisement.',
+      })
+    }
     for (const vnet of topology.vnets) {
       if (vnet.vwanHubAttachment?.enabled && vnet.vwanHubAttachment.hubId === hub.id) {
         for (const route of connectionStaticRoutes(topology, vnet)) {
@@ -2048,6 +2061,9 @@ export function locateDestinationIp(
     }
   }
 
+  const client = topology.p2sClients?.find(client => client.address === destinationIp)
+  if (client) return { label: `${client.name} (${destinationIp})`, endpoint: { kind: 'p2sClient', clientId: client.id } }
+
   for (const connection of topology.vpnConnections) {
     const rule = connection.nat?.rules.find((rule) => contains(rule.externalMapping, ipNum))
     if (!rule) continue
@@ -2270,6 +2286,36 @@ function traceAzNetFlowCore(
         traversedApplianceIds, traversedEdgeIds, traversedVnetIds, summaryReason: 'Conditional return source does not match its original appliance interface.' }
       cursor = { kind: 'appliance', vnetId: source.vnetId, applianceId: appliance.id }
     } else cursor = { kind: 'subnet', vnetId: source.vnetId, subnetId: source.subnetId, fromExternalVnet: false, viaVnra: false }
+  } else if (source.kind === 'p2sClient') {
+    const client = topology.p2sClients?.find(client => client.id === source.clientId)
+    const gateway = topology.p2sGateways?.find(gateway => gateway.id === client?.gatewayId)
+    pushHop({ nodeKind: 'p2s-client', nodeId: source.clientId, nodeName: client?.name ?? source.clientId,
+      action: 'origin', detail: p2sLimitation })
+    const stopped = (status: AzTraceStatus, summaryReason: string): AzFlowTrace =>
+      ({ source, destinationIp, destinationLabel: targetInfo.label, status, summaryReason, hops, traversedApplianceIds, traversedEdgeIds, traversedVnetIds })
+    if (!client || !gateway || options?.sourceAddress !== undefined && options.sourceAddress !== client.address) {
+      return stopped('not-assessed', 'P2S source requires its original client, gateway and declared assigned address.')
+    }
+    const evidence = azP2sClientRoutes(topology, simulation, client)
+    if (!evidence.complete) return stopped('not-assessed', 'P2S client routes or gateway routing are unknown.')
+    if (!client.connected || !gateway.enabled) return stopped('dropped-no-route', 'P2S client or gateway is disabled.')
+    if (topology.p2sGateways?.some(gateway => gateway.configurations.some(config => config.pools.some(pool => contains(pool, ipNum))))) {
+      return stopped('not-assessed', 'P2S client-to-client traffic is not assessed.')
+    }
+    if (!evidence.prefixes.some(prefix => contains(prefix, ipNum))) {
+      return stopped('dropped-no-route', 'No client-installed or declared route for this destination.')
+    }
+    const route = (simulation.vwanHubTables[gateway.hubId]?.[DEFAULT_HUB_TABLE] ?? [])
+      .filter(route => route.preferred && contains(route.prefix, ipNum))
+      .sort((a, b) => cidr(b.prefix)!.length - cidr(a.prefix)!.length)[0]
+    if (route && route.originProtocol !== 'VNet' && route.hubTransport !== 'VNet' && !azWanBranchTransit(topology, gateway.hubId)) {
+      return stopped('dropped-no-route', 'WAN branch-to-branch propagation does not supply this route to the P2S client.')
+    }
+    traversedEdgeIds.push(`p2s-client:${client.id}`, `p2s-gateway:${gateway.id}`)
+    hops[hops.length - 1].edgeId = `p2s-client:${client.id}`
+    pushHop({ nodeKind: 'p2s-gateway', nodeId: gateway.id, nodeName: gateway.name, action: 'gateway-transit',
+      edgeId: `p2s-gateway:${gateway.id}`, detail: `Declared connected client ${client.address}; client routes: ${client.routes.status}. P2S ingress uses the Default hub table.` })
+    cursor = { kind: 'vwan-hub', hubId: gateway.hubId, tableId: DEFAULT_HUB_TABLE }
   } else if (source.kind === 'site') {
     const site = topology.sites.find((s) => s.id === source.siteId)
     pushHop({
@@ -3772,6 +3818,32 @@ function traceAzNetFlowCore(
           viaVnra: false,
         }
         continue
+      }
+
+      if (selectedHubRoute?.nextHopKind === 'p2s-gateway') {
+        const gateway = topology.p2sGateways?.find(gateway => gateway.id === selectedHubRoute.nextHopId && gateway.hubId === hub.id)
+        const client = topology.p2sClients?.find(client => client.gatewayId === gateway?.id
+          && client.configurationId === selectedHubRoute.connectionId && client.address === destinationIp)
+        const ownerMatches = options?.destinationEndpoint?.kind !== 'p2sClient' || options.destinationEndpoint.clientId === client?.id
+        const delivered = !!gateway?.enabled && !!client?.connected && ownerMatches
+        pushHop({ nodeKind: 'vwan-hub', nodeId: hub.id, nodeName: hub.name, action: 'vwan-transit',
+          hubTableId: tableId, edgeId: gateway ? `p2s-gateway:${gateway.id}` : undefined, detail: `P2S pool route ${selectedHubRoute.prefix}.` })
+        if (gateway) {
+          traversedEdgeIds.push(`p2s-gateway:${gateway.id}`)
+          pushHop({ nodeKind: 'p2s-gateway', nodeId: gateway.id, nodeName: gateway.name, action: 'gateway-transit',
+            edgeId: client ? `p2s-client:${client.id}` : undefined, detail: p2sLimitation })
+        }
+        if (client) {
+          traversedEdgeIds.push(`p2s-client:${client.id}`)
+          pushHop({ nodeKind: 'p2s-client', nodeId: client.id, nodeName: client.name, action: delivered ? 'delivered' : 'dropped',
+            detail: delivered ? 'Declared connected representative client owns this assigned IPv4 address.' : 'Representative P2S client is disconnected.' })
+        }
+        return { source, destinationIp, destinationLabel: targetInfo.label,
+          status: delivered ? 'delivered' : 'not-assessed', hops,
+          traversedApplianceIds, traversedEdgeIds, traversedVnetIds,
+          summaryReason: delivered ? 'Reached the declared connected P2S client, not measured packet delivery.'
+            : !ownerMatches ? 'P2S destination does not match the asserted original client identity.'
+              : client ? 'Representative P2S client is disconnected.' : 'No declared connected client owns this P2S pool address.' }
       }
 
       // Check if attached vWAN Hub has Internet Routing Intent for public Internet destinations

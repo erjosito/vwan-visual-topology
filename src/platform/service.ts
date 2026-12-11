@@ -146,7 +146,10 @@ export function validateRequest(input: unknown): PlatformRequest {
           } else if (endpoint.kind === 'site' && 'siteId' in endpoint) {
             keys(endpoint, ['kind', 'siteId'])
             if (typeof endpoint.siteId !== 'string') throw new Error('Invalid site endpoint.')
-          } else throw new Error('Only owned subnet/site endpoints are supported for Azure-network assertions.')
+          } else if (endpoint.kind === 'p2sClient' && 'clientId' in endpoint) {
+            keys(endpoint, ['kind', 'clientId'])
+            if (typeof endpoint.clientId !== 'string') throw new Error('Invalid P2S client endpoint.')
+          } else throw new Error('Only owned subnet/site/P2S client endpoints are supported for Azure-network assertions.')
         }
       }
       if ([requirement.requiredFirewallHubId, requirement.requiredApplianceId].some((id) => id !== undefined && (typeof id !== 'string' || !id))) throw new Error('Invalid inspection waypoint.')
@@ -194,6 +197,7 @@ function normalize(document: PlatformDocument): PlatformDocument {
   const errors = validateAzNetTopology(topology)
   if (errors.length) throw new Error(errors.slice(0, 20).join('\n'))
   checkNodes((topology.connectedGroups?.length ?? 0) + (topology.wans?.length ?? 0) + topology.vnets.length + topology.sites.length + topology.vwanHubs.length
+    + (topology.p2sGateways?.length ?? 0) + (topology.p2sClients?.length ?? 0)
     + (topology.application?.services.length ?? 0) + (topology.application?.dnsProfiles.length ?? 0)
     + (topology.application?.privateDns?.resources.length ?? 0) + (topology.application?.privateDns?.configuration.zones.length ?? 0), topology.inventory)
   return { mode: document.mode, topology }
@@ -269,7 +273,7 @@ export function executePlatform(input: unknown): PlatformResult {
       if (simulation.controlPlaneComplete === false) result.status = 'not assessed'
       if (request.packet) result.packet = tracePacket(document.topology, request.packet, simulation)
       result.limitations = simulation.warnings
-      const endpoints = getAzNetEndpoints(document.topology).filter((endpoint) => ['workload', 'site'].includes(endpoint.group))
+      const endpoints = getAzNetEndpoints(document.topology).filter((endpoint) => ['workload', 'site', 'p2s-client'].includes(endpoint.group))
       result.routingLimitations = unscopedRoutingLimitations(simulation.warnings, simulation.routingLimitations)
       const requestRevision = revisionOf(request.document)
       for (const requirement of request.requirements ?? []) {

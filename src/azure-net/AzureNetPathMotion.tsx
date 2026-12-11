@@ -25,6 +25,13 @@ export default function AzureNetPathMotion({ topology, groupLinks, connectionCur
   for (const link of topology.interWanVpns ?? []) {
     if (link.enabled && link.status === 'configured') addMotionEdge(link.id, `vwan-hub:${link.aHubId}`, `vwan-hub:${link.bHubId}`)
   }
+  for (const gateway of topology.p2sGateways ?? []) {
+    if (!gateway.enabled || gateway.status === 'unknown') continue
+    addMotionEdge(`p2s-gateway:${gateway.id}`, `p2s-gateway:${gateway.id}`, `vwan-hub:${gateway.hubId}`)
+    for (const client of (topology.p2sClients ?? []).filter(client => client.gatewayId === gateway.id && client.connected)) {
+      addMotionEdge(`p2s-client:${client.id}`, `p2s-client:${client.id}`, `p2s-gateway:${gateway.id}`)
+    }
+  }
   for (const link of groupLinks) addMotionEdge(link.id, link.from, link.to)
   for (const peering of topology.vnetPeerings) {
     if (peering.enabled) addMotionEdge(peering.id, `vnet:${peering.vnetAId}`, `vnet:${peering.vnetBId}`)

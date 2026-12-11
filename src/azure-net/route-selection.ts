@@ -19,9 +19,9 @@ export interface AzBgpRibEntry {
   sourceVnetId?: string
   nextHopName: string
   nextHopIp?: string
-  nextHopKind: 'er-location' | 'site' | 'vnet-gateway' | 'appliance' | 'vwan-hub' | 'local' | 'hub-firewall'
+  nextHopKind: 'er-location' | 'site' | 'vnet-gateway' | 'appliance' | 'vwan-hub' | 'local' | 'hub-firewall' | 'p2s-gateway'
   nextHopId: string
-  originProtocol: 'ExpressRoute' | 'VPN' | 'BGP-NVA' | 'VNet' | 'InterHub' | 'Static'
+  originProtocol: 'ExpressRoute' | 'VPN' | 'BGP-NVA' | 'VNet' | 'InterHub' | 'Static' | 'P2S'
   preferred: boolean
   tieSelection?: 'ecmp-eligible' | 'unresolved'
   weight?: number
@@ -35,7 +35,7 @@ export interface AzBgpRibEntry {
   protectedVnet?: boolean
   hubPath?: string[]
   vpnStatic?: boolean
-  hubTransport?: Transport | 'VNet'
+  hubTransport?: Transport | 'VNet' | 'P2S'
   erVwanVnetOrigin?: boolean
   secureOrigin?: boolean
   localPreference?: number
@@ -138,7 +138,7 @@ export function chooseHubWinners(hub: { id: string; preference: 'ExpressRoute' |
     const routes = entries.filter((route) => route.prefix === prefix)
     const candidates = routes.map((route): Candidate => ({
       key: route.id, prefix, asPath: route.asPath, weight: route.weight,
-      kind: route.nextHopKind === 'hub-firewall' || (route.staticRouteName && !route.originHubTableId) ? 'hub-static' : route.originProtocol === 'VNet' ? 'system' : route.vpnStatic ? 'vpn-static' : 'bgp',
+      kind: route.nextHopKind === 'hub-firewall' || (route.staticRouteName && !route.originHubTableId) ? 'hub-static' : route.originProtocol === 'VNet' || route.originProtocol === 'P2S' ? 'system' : route.vpnStatic ? 'vpn-static' : 'bgp',
       transport: route.nextHopKind === 'hub-firewall' ? 'Firewall' : route.hubTransport ?? (route.originProtocol === 'VNet' ? 'VNet' : route.originProtocol === 'BGP-NVA' ? 'SpokeNVA' : route.originProtocol === 'VPN' ? 'VPN' : 'ExpressRoute'),
       connectionId: route.connectionId ?? '', siteId: '', originHubId: route.originHubTableId ? route.nextHopId : hub.id,
       remote: Boolean(route.originHubTableId), secureOrigin: route.secureOrigin,

@@ -13,6 +13,8 @@ import { parseVnetBgpCommunities } from '../vnet-communities'
 import { parseWarningAcknowledgements } from '../warning-acknowledgements'
 import { connectedGroupErrors } from './connected-groups'
 import { interWanVpnErrors } from '../inter-wan-vpn'
+import { parseAzP2s } from './p2s'
+import { p2sAttachments } from '../hub-routing'
 
 export const AZNET_MAX_JSON_LENGTH = 4_000_000
 const MAX_ITEMS = 4096
@@ -247,6 +249,12 @@ export function parseAzNetTopology(input: unknown): AzNetTopology {
   unique([...(topology.connectedGroups ?? []), ...(topology.wans ?? []), ...topology.vnets, ...topology.vwanHubs, ...topology.erLocations, ...topology.sites, ...topology.udrTables,
     ...topology.vnetPeerings, ...topology.erLinks, ...(topology.erGlobalReachLinks ?? []), ...topology.vpnConnections, ...topology.siteLinks, ...(topology.interWanVpns ?? []),
     ...topology.vwanHubs.flatMap((hub) => hub.firewall ? [hub.firewall] : [])])
+  Object.assign(topology, parseAzP2s(topology, value => {
+    id(value, 'P2S ID')
+    const key = value as string
+    unique([{ id: key }])
+    return key
+  }))
   for (const hub of topology.vwanHubs) unique(hub.routeTables ?? [], new Set())
   if ((topology.wans?.length ?? 0) > 2) fail('wans', 'A maximum of two Virtual WANs is supported.')
   for (const hub of topology.vwanHubs) {
@@ -401,8 +409,9 @@ export function parseAzNetTopology(input: unknown): AzNetTopology {
     }
   }
   for (const hub of topology.vwanHubs) {
-    const branches = [...topology.erLinks, ...topology.vpnConnections].filter((link) =>
-      link.targetKind === 'vwan-hub' && link.targetId === hub.id)
+    const branches = [...[...topology.erLinks, ...topology.vpnConnections].filter((link) =>
+      link.targetKind === 'vwan-hub' && link.targetId === hub.id),
+    ...p2sAttachments(topology).filter(config => config.hubId === hub.id)]
     if (branches.some((branch) => branch.hubRouting && branch.hubRouting.status !== 'unknown'
       && branch.hubRouting.associatedTableId !== DEFAULT_HUB_TABLE)) {
       fail(hub.id, 'Branch connections must associate with the Default route table')

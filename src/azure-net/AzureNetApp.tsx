@@ -116,6 +116,8 @@ const VnetConnectionEditor = lazy(() => import('./VnetConnectionEditor'))
 const GatewayCoexistenceAutoFix = lazy(() => import('./GatewayCoexistenceAutoFix'))
 const HubConfiguration = lazy(() => import('./HubConfiguration').then((module) => ({ default: module.HubConfiguration })))
 const InterWanVpnEditor = lazy(() => import('./InterWanVpnEditor'))
+const P2sGatewayConfiguration = lazy(() => import('./P2sConfiguration').then(module => ({ default: module.P2sGatewayConfiguration })))
+const P2sClientConfiguration = lazy(() => import('./P2sConfiguration').then(module => ({ default: module.P2sClientConfiguration })))
 const WanFabricEditor = lazy(() => import('./WanFabricEditor').then((module) => ({ default: module.WanFabricEditor })))
 const ConnectedGroupEditor = lazy(() => import('./ConnectedGroupEditor'))
 const HubCapabilitiesDialog = lazy(() => import('../HubCapabilitiesDialog'))
@@ -137,7 +139,7 @@ const SubnetPrefixEditor = lazy(() => import('./AddressPrefixEditors').then((mod
 const SitePrefixEditor = lazy(() => import('./AddressPrefixEditors').then((module) => ({ default: module.SitePrefixEditor })))
 const LearningInspection = lazy(() => import('../learning/LearningInspection').then(module => ({ default: module.LearningInspection })))
 const FindingEvidence = lazy(() => import('./FindingEvidence'))
-const fabricContextKinds = ['wan', 'vwan-hub', 'er-location', 'er-global-reach-link', 'er-link', 'inter-wan-vpn', 'vpn-connection', 'site', 'site-link']
+const fabricContextKinds = ['wan', 'vwan-hub', 'er-location', 'er-global-reach-link', 'er-link', 'inter-wan-vpn', 'vpn-connection', 'site', 'site-link', 'p2s-gateway', 'p2s-client']
 
 function useSubnetAddressEditing(commit: (updater: (draft: AzNetTopology) => void) => boolean, onError: (message: string) => void) {
   const commitRef = useRef(commit)
@@ -1955,7 +1957,8 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
   const entityId = (target: AzSelectedEntity) => 'groupId' in target ? target.groupId : 'wanId' in target ? target.wanId : 'vnetId' in target ? target.vnetId
     : 'siteId' in target ? target.siteId : 'hubId' in target ? target.hubId
       : 'locationId' in target ? target.locationId : 'linkId' in target ? target.linkId
-        : 'peeringId' in target ? target.peeringId : 'connectionId' in target ? target.connectionId : target.siteLinkId
+        : 'peeringId' in target ? target.peeringId : 'connectionId' in target ? target.connectionId
+          : 'clientId' in target ? target.clientId : 'gatewayId' in target ? target.gatewayId : target.siteLinkId
   const bgpResourceFor = (target?: AzSelectedEntity): import('../bgp-neighbors').BgpResourceRef | undefined =>
     target?.kind === 'gateway' ? { kind: 'gateway', id: target.gatewayId }
       : target?.kind === 'route-server' ? { kind: 'route-server', id: target.routeServerId }
@@ -3442,6 +3445,11 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                 {selected.kind === 'vpn-connection' && <HybridConnectionEditor key={selected.connectionId} topology={topology} simulation={simulation} connectionId={selected.connectionId} commit={commitTopology} />}
                 {selected.kind === 'inter-wan-vpn' && <Suspense fallback={null}><InterWanVpnEditor
                   topology={topology} linkId={selected.linkId} commit={commitTopology} /></Suspense>}
+                {selected.kind === 'p2s-client' && <P2sClientConfiguration key={JSON.stringify(topology.p2sClients?.find(client => client.id === selected.clientId))}
+                  topology={topology} clientId={selected.clientId} simulation={simulation} commit={commitTopology} />}
+                {selected.kind === 'p2s-gateway' && <P2sGatewayConfiguration topology={topology}
+                  hubId={topology.p2sGateways?.find(gateway => gateway.id === selected.gatewayId)?.hubId ?? ''}
+                  commit={commitTopology} onSelectClient={clientId => setSelected({ kind: 'p2s-client', clientId })} />}
                 {selected.kind === 'er-link' && <HybridConnectionEditor key={selected.linkId} topology={topology} connectionId={selected.linkId} commit={commitTopology} />}
                 {selected.kind === 'appliance' && <HybridNvaEditor key={selected.applianceId} topology={topology} applianceId={selected.applianceId} commit={commitTopology} />}
                 {nvaCreationVnetId && selectedVnetId === nvaCreationVnetId && <NvaCreationEditor key={nvaCreationVnetId}
@@ -4401,6 +4409,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                     .filter((h) => selected.kind !== 'vwan-hub' || h.id === selected.hubId)
                     .map((hub) => (
                       <Suspense key={hub.id} fallback={null}><HubConfiguration hub={hub} topology={topology}
+                        onSelectP2sClient={clientId => setSelected({ kind: 'p2s-client', clientId })}
                         commit={commitTopology} onAttach={(vnetId) => attachVnetToHub(vnetId, hub.id)}
                         focusFirewall={firewallEditorHubId === hub.id} initialOpen={guidanceNavigation}
                         learningAnchor={guidanceAnchor('hub-editor', hub.id)} onFirewallSnat={() => setSnatHubId(hub.id)}

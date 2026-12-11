@@ -13,9 +13,10 @@ import { ErHubLearningSettings } from '../ErRouteLearningSettings'
 const RouteMaps = lazy(() => import('./RouteMapsPanel').then((module) => ({ default: module.AzRouteMapsPanel })))
 const VpnNat = lazy(() => import('../VpnNatEditor').then((module) => ({ default: module.VpnNatHubEditor })))
 const InterWanVpnEditor = lazy(() => import('./InterWanVpnEditor'))
+const P2sGatewayConfiguration = lazy(() => import('./P2sConfiguration').then(module => ({ default: module.P2sGatewayConfiguration })))
 
 export function HubConfiguration({ hub, topology, commit, onAttach, onFirewallSnat, onClose, onError,
-  focusFirewall, initialOpen, learningAnchor }: {
+  focusFirewall, initialOpen, learningAnchor, onSelectP2sClient }: {
   hub: AzVwanHub
   topology: AzNetTopology
   commit: (update: (draft: AzNetTopology) => void) => boolean
@@ -26,6 +27,7 @@ export function HubConfiguration({ hub, topology, commit, onAttach, onFirewallSn
   focusFirewall: boolean
   initialOpen: boolean
   learningAnchor: string
+  onSelectP2sClient?: (id: string) => void
 }) {
   const update = (patch: Partial<AzVwanHub>) => commit((draft) => {
     Object.assign(draft.vwanHubs.find((entry) => entry.id === hub.id)!, patch)
@@ -51,6 +53,7 @@ export function HubConfiguration({ hub, topology, commit, onAttach, onFirewallSn
       </div>
     </InspectorSection>
     {topology.wans?.length === 2 && <Suspense fallback={null}><InterWanVpnEditor topology={topology} hubId={hub.id} commit={commit} /></Suspense>}
+    <Suspense fallback={null}><P2sGatewayConfiguration topology={topology} hubId={hub.id} commit={commit} onSelectClient={onSelectP2sClient} /></Suspense>
     <HubTablesEditor hub={hub} topology={topology} commit={commit} onAttach={onAttach}
       initialOpen={initialOpen} focusFirewall={focusFirewall}>
       <form onSubmit={(event) => {
