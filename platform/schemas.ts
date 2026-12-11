@@ -116,6 +116,7 @@ export function discoverSchema(mode: PlatformMode, topic: SchemaTopic) {
       authoritativeValidation: 'start_simulation with operation:validate; JSON Schema acceptance is not semantic validity, modeled support or a passing assessment.',
     },
     compatibility: {
+      interWanVpns: 'Full Hybrid supports one explicit static route-export link between hubs in different explicit WANs. Empty exports advertise nothing; unknown evidence is not assessed. Older builds may retain this optional native-v2 field without modeling it; use a build advertising wanFabrics inter-WAN support. No P2S or managed-gateway BGP is added.',
       evaluate: 'Requires 1-64 uniquely identified requirements.',
       application: 'Requires contractVersion 2 and application; excludes packet, vpnPacket and requirements. Application declarations in topology also require version 2.',
       packet: 'Top-level packet and vpnPacket require simulate. VPN packet/transition require hub-spoke or full; transitions allow simulate or evaluate.',

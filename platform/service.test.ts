@@ -20,6 +20,7 @@ import { bgpNeighborTopology, bgpNeighborVwanTopology } from '../tests/fixtures/
 import { coexistenceTopology, erRouteLearningTopology } from '../tests/fixtures/coexistence'
 import { routeCoverage } from '../src/platform/routing-coverage'
 import { connectedGroupTopology } from '../tests/fixtures/connected-groups'
+import { azInterWanFixture } from '../tests/fixtures/az-inter-wan'
 import { queryEvidence } from './evidence'
 import { discoverSchema, schemaTopics, simulationRequestSchema } from './schemas'
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv'
@@ -27,6 +28,26 @@ import type { JsonSchemaType } from '@modelcontextprotocol/sdk/validation'
 
 const require = createRequire(import.meta.url)
 const compiled = require('../platform-dist/service.cjs') as { executePlatform: typeof executePlatform }
+it('preserves explicit inter-WAN routes, original identities and uncertainty through compiled workers', async () => {
+  const input: PlatformRequest = { contractVersion: 1, operation: 'evaluate',
+    document: { mode: 'full', topology: azInterWanFixture() }, requirements: [{
+      id: 'cross-wan', kind: 'flow',
+      source: { kind: 'subnet', vnetId: 'vnet-a', subnetId: 'subnet-a' },
+      target: { kind: 'subnet', vnetId: 'vnet-b', subnetId: 'subnet-b' },
+      sourceAddress: '10.1.1.4', destinationAddress: '10.2.1.4', expectation: 'allow',
+    }] }
+  const jobs = new PlatformJobs(resolve('platform-dist', 'worker.cjs'))
+  try {
+    for (const status of ['configured', 'unknown'] as const) {
+      if (input.document.mode === 'vwan') throw new Error('Expected native Full Hybrid.')
+      input.document.topology.interWanVpns![0].status = status
+      const expected = executePlatform(input)
+      expect(expected.assessments[0].outcome).toBe(status === 'configured' ? 'satisfied' : 'not assessed')
+      expect(compiled.executePlatform(input)).toEqual(expected)
+      expect(await jobs.run(input)).toEqual(expected)
+    }
+  } finally { jobs.close() }
+})
 function sample(file: string) { return JSON.parse(readFileSync(new URL(`../public/docs/samples/${file}`, import.meta.url), 'utf8')) }
 export const request = (): PlatformRequest => ({
   contractVersion: 1, operation: 'simulate',

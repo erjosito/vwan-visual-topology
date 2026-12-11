@@ -9,6 +9,7 @@ import { evaluateErSkuRegionalCompatibility } from './er-locations-catalog'
 import { attachmentHubRouting, DEFAULT_HUB_TABLE, hubRouteTables, hubStaticPrefixes, hubTableCoverage, propagatesLocally, propagatesRemotely } from './hub-routing'
 import { routingIntentForwarding } from './routing-intent'
 import { sameWan, wanBranchTransit } from './wan-scopes'
+import { interWanExportIncludes } from './inter-wan-vpn'
 import { p2sAttachments, p2sLimitation } from './p2s'
 import { chooseVwanHubRoutes, RFC1918_PREFIXES } from './hub-route-selection'
 export { chooseVwanHubRoutes, RFC1918_PREFIXES } from './hub-route-selection'
@@ -306,7 +307,7 @@ function simulateHubRoutes(topology: Topology, siteExportsOverride?: SiteRouting
         return hubTables[from][DEFAULT_HUB_TABLE].flatMap((row) => row.selected)
           .filter((route) => !route.interWanVpnId && route.kind !== 'policy' && route.prefix !== '0.0.0.0/0'
             && (route.transport === 'VNet' || wanBranchTransit(topology, from))
-            && exported.some((prefix) => cidr(prefix)!.length <= cidr(route.prefix)!.length && contains(prefix, cidr(route.prefix)!.network)))
+            && interWanExportIncludes(exported, route.prefix))
           .map((route) => ({
             ...route, key: `${vpn.id}:${route.key}`, kind: 'vpn-static', transport: 'VPN',
             // Explicit route exports do not predict negotiated gateway AS paths or shared-ASN handling.

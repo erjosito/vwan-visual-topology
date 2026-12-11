@@ -12,6 +12,7 @@ import { ErHubLearningSettings } from '../ErRouteLearningSettings'
 
 const RouteMaps = lazy(() => import('./RouteMapsPanel').then((module) => ({ default: module.AzRouteMapsPanel })))
 const VpnNat = lazy(() => import('../VpnNatEditor').then((module) => ({ default: module.VpnNatHubEditor })))
+const InterWanVpnEditor = lazy(() => import('./InterWanVpnEditor'))
 
 export function HubConfiguration({ hub, topology, commit, onAttach, onFirewallSnat, onClose, onError,
   focusFirewall, initialOpen, learningAnchor }: {
@@ -49,6 +50,7 @@ export function HubConfiguration({ hub, topology, commit, onAttach, onFirewallSn
         <ErHubLearningSettings value={hub} onChange={update} />
       </div>
     </InspectorSection>
+    {topology.wans?.length === 2 && <Suspense fallback={null}><InterWanVpnEditor topology={topology} hubId={hub.id} commit={commit} /></Suspense>}
     <HubTablesEditor hub={hub} topology={topology} commit={commit} onAttach={onAttach}
       initialOpen={initialOpen} focusFirewall={focusFirewall}>
       <form onSubmit={(event) => {

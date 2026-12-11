@@ -65,14 +65,14 @@ server.registerTool('get_schema', {
     hubOwnership: 'Every hub must carry wanId matching an explicit scope. Omit scopes for legacy single-WAN behavior. Empty scopes are allowed only without hubs. At most two scopes, Standard only.',
     boundary: 'WANs are membership fabrics, never forwarding endpoints. Cross-WAN backbone propagation is disabled. Membership links are excluded from rendered packet paths.',
   } } : {}),
-  ...(mode === 'vwan' ? { optionalWanFederation: {
+  ...(mode !== 'hub-spoke' ? { optionalWanFederation: {
     wans: [{ id: 'wan-a', name: 'WAN A' }, { id: 'wan-b', name: 'WAN B' }],
     hubOwnership: 'Every hub must carry wanId matching an explicit scope. Without scopes the legacy single-WAN behavior is unchanged.',
     interWanVpns: [{ id: 'tunnel', name: 'Declared S2S', aHubId: 'hub-in-a', bHubId: 'hub-in-b', enabled: true,
       status: 'configured or unknown', aToB: ['10.10.0.0/16'], bToA: ['10.20.0.0/16'] }],
-    boundary: 'Cross-WAN S2S needs two explicit WANs and at most one manually declared route-export link; selected Default-table IPv4 routes only. P2S requires explicit client routes and pool exports. Gateway session negotiation and default-route exports unsupported. Independent node/input/output budgets still apply.',
-  },
-  optionalP2s: {
+    boundary: 'Cross-WAN S2S needs two explicit WANs and at most one manually declared route-export link; selected Default-table IPv4 routes only, no reflection. P2S remains native v1 only. Gateway session negotiation and default-route exports unsupported. Independent node/input/output budgets still apply.',
+  } } : {}),
+  ...(mode === 'vwan' ? { optionalP2s: {
     p2sGateways: [{ id: 'user-gateway', name: 'Remote access', hubId: 'original hub ID', enabled: true, status: 'configured',
       configurations: [{ id: 'user-configuration', name: 'Users', pools: ['172.30.240.0/24'],
         hubRouting: { status: 'configured', associatedTableId: 'defaultRouteTable', propagatedTableIds: ['defaultRouteTable'], labels: ['default'] } }] }],

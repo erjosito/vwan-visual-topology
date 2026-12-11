@@ -5,6 +5,7 @@ import type { Candidate } from '../routing'
 import type { AzArsPreference, AzErLink } from './model'
 
 export interface AzBgpRibEntry {
+  interWanVpnId?: string
   erOrigin?: { kind: 'standalone-vnet' | 'vwan-vnet' | 'transit'; hubId?: string }
   vpnTunnelId?: string
   vpnGatewayInstanceId?: string

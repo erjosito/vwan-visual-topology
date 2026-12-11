@@ -67,6 +67,7 @@ export function useAzSelection(topology: AzNetTopology, onSelectionChange: () =>
       case 'peering': return topology.vnetPeerings.some(item => item.id === selected.peeringId)
       case 'er-link': return topology.erLinks.some(item => item.id === selected.linkId)
       case 'er-global-reach-link': return topology.erGlobalReachLinks?.some(item => item.id === selected.linkId)
+      case 'inter-wan-vpn': return topology.interWanVpns?.some(item => item.id === selected.linkId)
       case 'vpn-connection': return topology.vpnConnections.some(item => item.id === selected.connectionId)
       case 'site-link': return topology.siteLinks.some(item => item.id === selected.siteLinkId)
     }

@@ -1,4 +1,4 @@
-import type { HubRouteTable, HubRoutingConfiguration, LayoutMode, NodePosition, Preference, RouteMap, RouteMapAssignment, VirtualWan } from '../model'
+import type { HubRouteTable, HubRoutingConfiguration, InterWanVpn, LayoutMode, NodePosition, Preference, RouteMap, RouteMapAssignment, VirtualWan } from '../model'
 import type { NetworkInventory } from '../inventory'
 import type { ApplicationInventory } from '../application'
 import { cidr, contains, ipv4 } from '../validation'
@@ -413,6 +413,7 @@ export interface AzNetTopology {
   udrTables: AzUdrTable[]
   vwanHubs: AzVwanHub[]
   wans?: VirtualWan[]
+  interWanVpns?: InterWanVpn[]
   erLocations: AzErLocation[]
   erLinks: AzErLink[]
   erGlobalReachLinks?: AzErGlobalReachLink[]

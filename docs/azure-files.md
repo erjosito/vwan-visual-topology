@@ -337,8 +337,23 @@ WAN fabric capsules and dashed membership links are not forwarding hops.
 Select a WAN or hub to reveal its direct backbone links. Traces and exported
 flow scenes use direct hub-to-hub traversal, never membership links.
 Legacy files display an implicit WAN without rewriting their JSON just to render.
-These controls are also available for Full Hybrid virtual hubs, with isolated
-WAN routing but no inferred or authored Full Hybrid inter-WAN VPN support.
+These controls are also available for Full Hybrid virtual hubs. Full Hybrid
+supports one explicit static inter-WAN VPN between original hubs in two
+different explicit WANs. From a hub context menu, choose **Create inter-WAN VPN**
+and a hub in the other WAN. Configure its independent **A to B / B to A export
+prefixes**, evidence and enabled state in the link or endpoint hub editor.
+Empty export lists advertise nothing. Only selected Default-table IPv4 routes
+contained by an export prefix cross the link; imported routes are not reflected.
+Default-route exports and negotiated managed-gateway BGP are unsupported.
+Branch-origin exports respect the exporting WAN's branch-transit setting.
+Unknown provenance or incomplete endpoint routing cannot certify reachability
+or isolation. Deleting an endpoint removes its VPN; both edits are undoable.
+
+Native JSON preserves the link and future extension fields. Use a build whose
+capabilities advertise Full Hybrid inter-WAN support: older native-v2 readers
+can retain the optional field without simulating it. Bicep export rejects this
+model rather than silently dropping the link. This does not add Full Hybrid
+P2S clients, gateway configuration capture or Azure deployment.
 Applied connected VNet groups are available in H&S and Full Hybrid; see the
 [supported contract and boundaries](#applied-connected-vnet-groups).
 
