@@ -1,6 +1,13 @@
 import { registerJapaneseMessages } from './messages'
 
 registerJapaneseMessages({
+  'Flow explorer': 'フロー エクスプローラー',
+  'Explore flows from this subnet': 'このサブネットからのフローを調査',
+  'Explore flows to this subnet': 'このサブネットへのフローを調査',
+  'Trace this LB rule': 'この LB 規則を追跡',
+  'Trace packets to this workload': 'このワークロードへのパケットを追跡',
+  'Trace from this IP configuration': 'この IP 構成から追跡',
+  'Trace to this IP configuration': 'この IP 構成へ追跡',
   'Public Internet': 'パブリック インターネット',
   'Close configuration': '構成を閉じる',
   'Solid lines: frontend placement. Dashed lines: NIC backend membership. The Internet bar is a public frontend boundary, not a subnet or a forwarding path.': '実線はフロントエンドの配置、破線は NIC のバックエンド所属を示します。インターネットのバーはパブリック フロントエンドの境界であり、サブネットや転送経路ではありません。',

@@ -10,13 +10,15 @@ import { confirmConfigurationSwitch } from './configuration-selection'
 import { useWorkspaceEditorState, useWorkspaceSession, useWorkspaceStorage } from './workspace-context'
 import { WorkspaceCanvasTabs, WorkspaceTabPanel } from './WorkspaceTabs'
 import { DocumentActions } from './DocumentActions'
-import { lazy, Suspense, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import { packetNativePaths, type FlowIntent, type FlowLaunchContext } from './flow-explorer'
+import type { PacketResult } from './packet-flow'
 import type { FormEvent } from 'react'
 import { example, objectLabels, topologyObject } from './model'
 import type { LayoutMode, ObjectSelection, RouteMapDirection, RouterSelection, Topology } from './model'
 import { simulate } from './routing'
 import { vwanDisplayResult, vwanDisplaySimulation, vwanRoutingInput } from './vwan-routing-input'
-import { ipv4, validateTopology } from './validation'
+import { contains, ipv4, validateTopology } from './validation'
 import { TopologyDiagram } from './TopologyDiagram'
 import type { DiagramContextMenu } from './TopologyDiagram'
 import type { ContextAction } from './TopologyContextMenu'
@@ -60,7 +62,7 @@ import { pruneDeletedPrivateDns } from './dns-workspace-admission'
 import { measureAzWork, useMeasuredRender } from './azure-net/performance'
 
 const NetworkDetail = lazy(() => import('./NetworkDetail').then((module) => ({ default: module.NetworkDetail })))
-const PacketTraceDialog = lazy(() => import('./PacketTraceDialog'))
+const FlowExplorer = lazy(() => import('./FlowExplorer'))
 const PrivateDnsDialog = lazy(() => import('./PrivateDnsDialog'))
 const VwanRoutingMatrix = lazy(() => import('./VwanRoutingMatrix'))
 const CanvasSelectionActions = lazy(() => import('./CanvasSelectionActions').then(module => ({ default: module.CanvasSelectionActions })))
@@ -105,7 +107,15 @@ function App() {
   }, [language])
   const [selection, setSelection] = useWorkspaceEditorState<ObjectSelection>('vwan.selection')
   const [detailOwner, setDetailOwner] = useWorkspaceEditorState<string>('vwan.detail')
-  const [packetRequest, setPacketRequest] = useState<import('./PacketTraceDialog').PacketTraceContext>()
+  const [packetRequest, setPacketRequestState] = useState<FlowLaunchContext>()
+  const [flowIntent, setFlowIntent] = useWorkspaceEditorState<FlowIntent>('flow.intent', 'routing')
+  const [flowReturnDetail, setFlowReturnDetail] = useState<string>()
+  const [flowDetailSuspended, setFlowDetailSuspended] = useState(false)
+  const [packetProjection, setPacketProjection] = useState<{ topology: Topology; result: PacketResult }>()
+  const setPacketRequest = (request: FlowLaunchContext) => {
+    setFlowReturnDetail(detailOwner); setFlowDetailSuspended(true)
+    setPacketRequestState(request); setFlowIntent('packet'); setPanel('paths')
+  }
   const [inventorySelection, setInventorySelection] = useWorkspaceEditorState<string>('vwan.inventory')
   const [vnetConnectionId, setVnetConnectionId] = useWorkspaceEditorState<string>('vwan.vnetConnection')
   const [routerState, setRouter] = useWorkspaceEditorState<ObjectSelection>('vwan.router')
@@ -287,9 +297,13 @@ function App() {
   const [highlighting, setHighlighting] = useWorkspaceEditorState('vwan.highlighting', false)
   const layout = topology.layout?.mode ?? 'layered'
   const [zoom, setZoom] = useWorkspaceEditorState('vwan.zoom', 1)
-  const [source, setSource] = useWorkspaceEditorState('vwan.source', '')
+  const [source, setSourceValue] = useWorkspaceEditorState('vwan.source', '')
+  const [sourceLaunch, setSourceLaunch] = useWorkspaceEditorState<FlowLaunchContext>('vwan.flowSourceContext')
+  const [targetLaunch, setTargetLaunch] = useWorkspaceEditorState<FlowLaunchContext>('vwan.flowTargetContext')
+  const setSource = (value: string) => { setSourceValue(value); setSourceLaunch(undefined) }
   const [sourceTableId, setSourceTableId] = useWorkspaceEditorState('vwan.sourceTable', DEFAULT_HUB_TABLE)
-  const [target, setTarget] = useWorkspaceEditorState('vwan.target', '')
+  const [target, setTargetValue] = useWorkspaceEditorState('vwan.target', '')
+  const setTarget = (value: string) => { setTargetValue(value); setTargetLaunch(undefined) }
   const [destination, setDestination] = useWorkspaceEditorState('vwan.destination', '')
   const [destinationPrefix, setDestinationPrefix] = useWorkspaceEditorState('vwan.destinationPrefix', '')
   const [tracing, setTracing] = useWorkspaceEditorState('vwan.tracing', false)
@@ -306,6 +320,7 @@ function App() {
   const displayNames = useMemo(() => JSON.parse(routingInput.nameRevision) as string[], [routingInput.nameRevision])
   const rawSimulation = useMemo(() => measureAzWork('simulation', () => simulate(routingTopology)), [routingTopology])
   const simulation = useMemo(() => measureAzWork('display-binding', () => vwanDisplaySimulation(rawSimulation, displayNames)), [rawSimulation, displayNames])
+  const receivePacketResult = useCallback((result?: PacketResult) => setPacketProjection(result ? { topology, result } : undefined), [topology])
   const nvaSiteIds = useMemo(() => embeddedSpokeNvaSiteIds(topology), [topology])
   const nodes: (PathNode & { name: string })[] = [
     ...topology.hubs.map((n) => ({ kind: 'hub' as const, id: n.id, name: n.name })),
@@ -316,13 +331,15 @@ function App() {
   const sourceNode = nodes.find((n) => nodeKey(n) === source)
   const sourceHub = sourceNode?.kind === 'hub' ? topology.hubs.find((hub) => hub.id === sourceNode.id) : undefined
   const sourceTables = sourceHub ? hubRouteTables(sourceHub).filter((table) => table.id !== 'noneRouteTable') : []
-  const sourceContextId = sourceTables.some((table) => table.id === sourceTableId) ? sourceTableId : DEFAULT_HUB_TABLE
+  const sourceContextId = sourceTableId
   const targetNode = nodes.find((n) => nodeKey(n) === target)
+  const missingSubnetContext = [sourceLaunch, targetLaunch].some((context) => context?.subnetId
+    && !topology.spokes.find((spoke) => spoke.id === context.owner?.id)?.subnets?.some((subnet) => subnet.id === context.subnetId))
   const rawPaths = useMemo(() => {
-    if (!tracing || groupTrace) return []
+    if (!tracing || groupTrace || missingSubnetContext) return []
     return measureAzWork('trace', () => source && topologyObject(routingTopology, parseNode(source))
       ? traceNodePath(routingTopology, rawSimulation, parseNode(source), destination, undefined, sourceContextId) : [])
-  }, [tracing, source, routingTopology, rawSimulation, destination, groupTrace, sourceContextId])
+  }, [tracing, source, routingTopology, rawSimulation, destination, groupTrace, sourceContextId, missingSubnetContext])
   const groupedPaths = useMemo(() => {
     if (!tracing || !groupTrace) return []
     return measureAzWork('trace', () => traceGroupedPaths(activeTopology, simulation,
@@ -330,6 +347,15 @@ function App() {
   }, [tracing, groupTrace, activeTopology, simulation, source, target])
   const paths: (NodePath | GroupPath)[] = useMemo(() => groupTrace ? groupedPaths : vwanDisplayResult(rawPaths, displayNames),
     [groupTrace, groupedPaths, rawPaths, displayNames])
+  const reversePaths = useMemo(() => {
+    if (!tracing || groupTrace || !source || !target || missingSubnetContext) return []
+    const from = parseNode(source), to = parseNode(target)
+    if (from.kind === 'hub' || to.kind === 'hub' || !topologyObject(routingTopology, from) || !topologyObject(routingTopology, to)) return []
+    const targetAddress = ipv4(destination)
+    if (targetAddress === undefined || !nodePrefixes(routingTopology, to).some((prefix) => contains(prefix, targetAddress))) return []
+    const prefix = nodePrefixes(routingTopology, from)[0]
+    return prefix ? vwanDisplayResult(traceNodePath(routingTopology, rawSimulation, to, sourceLaunch?.address ?? prefix.split('/')[0]), displayNames) : []
+  }, [tracing, groupTrace, source, target, destination, routingTopology, rawSimulation, displayNames, sourceLaunch?.address, missingSubnetContext])
   const inspected = topologyObject(topology, router)
   const hub = router.kind === 'hub' ? topology.hubs.find((h) => h.id === router.id) : undefined
   const activeView = routeView === 'firewall' && !hub?.firewall && !hub?.routingIntent.private && !hub?.routingIntent.internet ? 'bgp' : routeView
@@ -349,7 +375,9 @@ function App() {
     return prefixes.flatMap((prefix) => traceNodePath(activeTopology, simulation, { kind: 'site', id: router.id }, prefix.split('/')[0], routing))
   }, [highlighting, router.kind, router.id, activeTopology, simulation, prefix])
   const diagnosticPaths = (panel === 'diagnostics' || panel === 'issues') && diagnosticHighlight?.revision === routingKey ? diagnosticHighlight.paths : undefined
-  const diagramPaths = diagnosticPaths ?? (tracing ? paths : siteHighlight)
+  const packetCanvasResult = packetProjection?.topology === topology ? packetProjection.result : undefined
+  const diagramPaths = flowIntent === 'packet' ? packetNativePaths(packetCanvasResult)
+    : diagnosticPaths ?? (tracing ? paths : siteHighlight)
   const showDiagnostic = (finding: DiagnosticsFinding) => {
     const name = (node?: PathNode) => node ? topologyObject(topology, node)?.name ?? node.id : ''
     setDiagnosticHighlight({ revision: routingKey, findingId: finding.id, paths: [
@@ -396,6 +424,11 @@ function App() {
     clearHistory()
     save(next, false); setSelection(undefined); setPanel(undefined); setEditorRequest(undefined); setContextMenu(undefined); setClearRequested(false)
     setTracing(false); setGroupTrace(undefined); setHighlighting(false); setPrefix(''); setVpnConversion(undefined)
+    setSource(''); setTarget(''); setDestination(''); setDestinationPrefix('')
+    setPacketRequestState(undefined); setPacketProjection(undefined); setFlowIntent('routing'); setFlowReturnDetail(undefined)
+    setFlowDetailSuspended(false)
+    for (const key of workspaceSession?.editorState?.keys() ?? []) if (key.startsWith('flow.packet.')) workspaceSession?.editorState?.delete(key)
+    setDetailOwner(undefined)
     setRouter({ kind: 'hub', id: next.hubs[0]?.id ?? '' })
   }
   const loadGallerySample = async (id: string, signal: AbortSignal) => {
@@ -463,11 +496,11 @@ function App() {
     } : undefined)
   const showRoutes = (value: ObjectSelection, firewall = false, mode: RouteMode = 'bgp') => { selectRouter(value); setRouteView(firewall ? 'firewall' : 'bgp'); setRouteMode(mode); setPanel('routes') }
   const openPath = (value: PathNode, direction: 'to' | 'from') => {
+    setFlowIntent('routing')
     setDiagnosticHighlight(undefined)
     setGroupTrace(undefined)
-    const other = nodes.find((n) => nodeKey(n) !== nodeKey(value) && (direction === 'from' || nodePrefixes(topology, n).length))
-    const src = direction === 'to' ? value : other
-    const dst = direction === 'to' ? other : value
+    const src = direction === 'to' ? value : undefined
+    const dst = direction === 'from' ? value : undefined
     setSource(src ? nodeKey(src) : ''); setTarget(dst ? nodeKey(dst) : '')
     setDestination(dst ? nodePrefixes(topology, dst)[0]?.split('/')[0] ?? '' : '')
     setDestinationPrefix(dst ? nodePrefixes(topology, dst)[0] ?? '' : '')
@@ -478,11 +511,12 @@ function App() {
     return [...pathGroups.map(({ group, label }) => ({
       label: t(label),
       run: () => {
+        setFlowIntent('routing')
         setDiagnosticHighlight(undefined)
         setGroupTrace({ group, direction })
         setSource(direction === 'to' ? nodeKey(value) : ''); setTarget(direction === 'from' ? nodeKey(value) : '')
         setDestination(''); setDestinationPrefix(''); setHighlighting(false); setTracing(true)
-        if (panel === 'paths') setPanel(undefined)
+        setPanel('paths')
       },
     })), ...(others.length ? others.map((other) => {
       const src = direction === 'to' ? value : other
@@ -494,11 +528,12 @@ function App() {
         children: prefixes.length ? prefixes.map((prefix) => ({
           label: prefix,
           run: () => {
+            setFlowIntent('routing')
             setDiagnosticHighlight(undefined)
             setGroupTrace(undefined)
             setSource(nodeKey(src)); setTarget(nodeKey(dst)); setDestinationPrefix(prefix); setDestination(prefix.split('/')[0])
             setHighlighting(false); setTracing(true)
-            if (panel === 'paths') setPanel(undefined)
+            setPanel('paths')
           },
         })) : [{ label: t("No destination prefixes configured"), disabled: true }],
       }
@@ -746,7 +781,11 @@ function App() {
     ...(path.siteHops?.map((id) => topology.sites.find((s) => s.id === id)?.name) ?? [topology.spokes.find((s) => s.id === path.siteId)?.name]),
   ].filter((name, index, all) => !!name && name !== all[index - 1]).join(' → ')
   const submitPath = (event: FormEvent) => { event.preventDefault(); setGroupTrace(undefined); setHighlighting(false); setTracing(true) }
-  const closePanel = () => setPanel(undefined)
+  const closePanel = () => {
+    setPanel(undefined)
+    setFlowDetailSuspended(false)
+    if (flowReturnDetail) { setDetailOwner(flowReturnDetail); setFlowReturnDetail(undefined) }
+  }
 
   return <div className="app canvas-app mode-vwan" data-testid="vwan-app" data-inventory-selection={inventorySelection} data-revision={import.meta.env.VITE_APP_REVISION || 'development'}>
     {routingMatrixWanId && <Suspense fallback={null}><VwanRoutingMatrix topology={topology} wanId={routingMatrixWanId} onClose={() => setRoutingMatrixWanId(undefined)} /></Suspense>}
@@ -755,10 +794,22 @@ function App() {
     {snatHubId && <Suspense fallback={null}><RouterSnatDialog topology={topology} owner={{ kind: 'hub', id: snatHubId }}
       name={topology.hubs.find((hub) => hub.id === snatHubId)?.name ?? snatHubId} commit={(mutate) => update((next) => mutate(next))}
       onClose={() => setSnatHubId(undefined)} /></Suspense>}
-    {packetRequest && <Suspense fallback={null}><PacketTraceDialog request={packetRequest} ownerKind="spoke" topology={topology} simulation={simulation}
-      onSelectWorkload={setInventorySelection} onOpenNetwork={setDetailOwner} /></Suspense>}
     {detailOwner && <Suspense fallback={null}><NetworkDetail topology={topology} owner={{ kind: 'spoke', id: detailOwner }}
+      suspended={flowDetailSuspended}
       onTracePacket={setPacketRequest}
+      onExploreFlow={(context) => {
+        setFlowReturnDetail(detailOwner); setFlowDetailSuspended(true)
+        if (context.role === 'target') {
+          setTarget(context.owner?.kind === 'spoke' ? `spoke:${context.owner.id}` : '')
+          const subnet = topology.spokes.find((spoke) => spoke.id === context.owner?.id)?.subnets?.find((subnet) => subnet.id === context.subnetId)
+          setTargetLaunch(context)
+          setDestinationPrefix(subnet?.prefix ?? ''); setDestination(context.address ?? subnet?.prefix.split('/')[0] ?? '')
+        } else {
+          setSource(context.owner?.kind === 'spoke' ? `spoke:${context.owner.id}` : '')
+          setSourceLaunch(context)
+        }
+        setGroupTrace(undefined); setTracing(false); setFlowIntent('routing'); setPanel('paths')
+      }}
       selectedId={inventorySelection} onSelect={setInventorySelection} commit={(mutate) => update((next) => mutate(next))}
       selectedTargetId={selection?.id}
       onSelectTarget={(target) => { if (target.kind === 'network' || target.kind === 'site') selectObject({ kind: target.kind === 'site' ? 'site' : 'spoke', id: target.id }) }}
@@ -818,6 +869,7 @@ function App() {
           {!workspaceSession?.presentationPreview && <button onClick={() => window.open(language === 'ja' ? '/docs/index.html?lang=ja' : '/docs/index.html', '_blank', 'noopener,noreferrer')}>{t("Docs")}</button>}
         </>}
         checks={<PresentationGroup label={t('Checks')} title={t('Routing checks')}>
+          <button type="button" data-testid="flow-explorer-open" onClick={() => { setFlowIntent('routing'); setPanel('paths') }}>{t('Flow explorer')}</button>
           <button type="button" data-testid="packet-trace-open" onClick={() => setPacketRequest({})}>{t('Packet tracing')}</button>
           {workspaceSession?.presentationPreview && <>
           <button disabled={currentCheck?.status === 'running'} onClick={checkRouting}
@@ -925,25 +977,81 @@ function App() {
               title={selectedObject.name} actions={getContextActions(selection, undefined, true)}
               onRun={() => setContextMenu(undefined)} onAll={() => setToolsOpenRequest(request => request + 1)} /></Suspense>}
             emptyActions={<CanvasStartActions onAdd={() => setToolsOpenRequest(request => request + 1)} onExamples={() => setPanel('samples')} />}
-            canvasStatus={(highlighting || tracing || !!diagnosticPaths?.length || routingIssues.length > 0) && <div className="highlight-status" role="status">{(highlighting || tracing || !!diagnosticPaths?.length) ? (diagnosticPaths?.length ? t('Diagnostic path evidence') : tracing ? groupTrace ? `${groupSummary} · ${paths.length ? pathStatus : t("No matching sources or destination prefixes configured")}` : t('Path: {0} → {1} · {2} · {3}', sourceNode?.name ?? t('source'), targetNode?.name ?? destination, destinationPrefix || destination, pathStatus) : prefix ? t("Preferred routes to {0}", prefix) : t("Preferred routes · {0}", inspected?.name ?? t('Router'))) : t('{0} routing issues', routingIssues.length)}{tracing && <button onClick={() => setPanel('paths')}>{t("Path details")}</button>}{(highlighting || tracing || !!diagnosticPaths?.length) && <button onClick={() => { setDiagnosticHighlight(undefined); setHighlighting(false); setTracing(false); setPrefix('') }}>{t("Clear highlighting")}</button>}{routingIssues.length > 0 && <button onClick={clearHighlightsAndIcons}>{t("Clear highlights & icons")}</button>}</div>}
+            canvasStatus={flowIntent === 'routing' && (highlighting || tracing || !!diagnosticPaths?.length || routingIssues.length > 0) && <div className="highlight-status" role="status">{(highlighting || tracing || !!diagnosticPaths?.length) ? (diagnosticPaths?.length ? t('Diagnostic path evidence') : tracing ? groupTrace ? `${groupSummary} · ${paths.length ? pathStatus : t("No matching sources or destination prefixes configured")}` : t('Path: {0} → {1} · {2} · {3}', sourceNode?.name ?? t('source'), targetNode?.name ?? destination, destinationPrefix || destination, pathStatus) : prefix ? t("Preferred routes to {0}", prefix) : t("Preferred routes · {0}", inspected?.name ?? t('Router'))) : t('{0} routing issues', routingIssues.length)}{tracing && <button onClick={() => setPanel('paths')}>{t("Path details")}</button>}{(highlighting || tracing || !!diagnosticPaths?.length) && <button onClick={() => { setDiagnosticHighlight(undefined); setHighlighting(false); setTracing(false); setPrefix('') }}>{t("Clear highlighting")}</button>}{routingIssues.length > 0 && <button onClick={clearHighlightsAndIcons}>{t("Clear highlights & icons")}</button>}</div>}
             onZoom={setZoom} layoutControls={<>
               <select aria-label={t("Visualization mode")} value={layout} onChange={(e) => update((next) => { next.layout ??= { mode: 'layered', positions: {} }; next.layout.mode = e.target.value as LayoutMode })}>
                 <option value="layered">{t("Layered topology")}</option><option value="constellation">{t("Network constellation")}</option>
               </select>
               <button disabled={!Object.keys(topology.layout?.positions[layout] ?? {}).length} title={t("Restore automatic positions in the current visualization only")} onClick={() => update((next) => { if (next.layout) delete next.layout.positions[layout] })}>{t("Reset layout")}</button>
             </>}
-            issues={routingIssues} onShowIssues={(finding) => { setRoutingIssueId(finding.id); setReviewCoverage(false); setPanel('issues'); showDiagnostic(finding) }} hubId={highlighting && router.kind === 'hub' ? router.id : ''} erLocationId={highlighting && router.kind === 'erLocation' ? router.id : undefined} selected={selectedRoutes} selectedSiteRoutes={highlighting && router.kind === 'site' ? simulation.siteTables[router.id]?.filter((r) => !prefix || r.prefix === prefix) : undefined} sourceConnectionIds={diagramPaths.flatMap((p) => p.sourceConnectionId ? [p.sourceConnectionId] : [])} sourceSiteLinkIds={diagramPaths.flatMap((p) => p.sourceSiteLinkIds ?? [])} sourceErLinkIds={diagramPaths.flatMap((path) => path.sourceErLinkIds ?? [])} paths={diagramPaths} sourceSpokeIds={diagramPaths.flatMap((path) => path.sourceSpokeId ? [path.sourceSpokeId] : [])} tracing={tracing || siteHighlight.length > 0 || !!diagnosticPaths?.length} layout={layout} zoom={zoom} selection={selection} onObjectClick={selectObject} onVnetConnectionClick={openVnetConnection} onShowRouteMapRules={showRouteMapRules} onNodeMove={(id, position) => update((next) => { next.layout ??= { mode: layout, positions: {} }; next.layout.positions[layout] ??= {}; next.layout.positions[layout]![id] = position })} onObjectContextMenu={(value) => { if (value.selection) selectObject(value.selection); setContextMenu(value) }} />
+            issues={routingIssues} onShowIssues={(finding) => { setRoutingIssueId(finding.id); setReviewCoverage(false); setPanel('issues'); showDiagnostic(finding) }}
+            hubId={flowIntent === 'routing' && highlighting && router.kind === 'hub' ? router.id : ''}
+            erLocationId={flowIntent === 'routing' && highlighting && router.kind === 'erLocation' ? router.id : undefined}
+            selected={flowIntent === 'routing' ? selectedRoutes : []}
+            selectedSiteRoutes={flowIntent === 'routing' && highlighting && router.kind === 'site' ? simulation.siteTables[router.id]?.filter((r) => !prefix || r.prefix === prefix) : undefined}
+            sourceConnectionIds={diagramPaths.flatMap((p) => p.sourceConnectionId ? [p.sourceConnectionId] : [])}
+            sourceSiteLinkIds={diagramPaths.flatMap((p) => p.sourceSiteLinkIds ?? [])} sourceErLinkIds={diagramPaths.flatMap((path) => path.sourceErLinkIds ?? [])}
+            paths={diagramPaths} sourceSpokeIds={diagramPaths.flatMap((path) => path.sourceSpokeId ? [path.sourceSpokeId] : [])}
+            tracing={flowIntent === 'packet' ? !!packetCanvasResult : tracing || siteHighlight.length > 0 || !!diagnosticPaths?.length}
+            layout={layout} zoom={zoom} selection={selection} onObjectClick={selectObject} onVnetConnectionClick={openVnetConnection} onShowRouteMapRules={showRouteMapRules}
+            onNodeMove={(id, position) => update((next) => { next.layout ??= { mode: layout, positions: {} }; next.layout.positions[layout] ??= {}; next.layout.positions[layout]![id] = position })}
+            onObjectContextMenu={(value) => { if (value.selection) selectObject(value.selection); setContextMenu(value) }} />
+          {flowIntent === 'packet' && packetCanvasResult && <div className="flow-canvas-summary" role="status">
+            <strong>{t('Packet')}: {t('Forward routing')} {t(packetCanvasResult.forward.routing)} · {t('Reply routing')} {t(packetCanvasResult.reply.routing)}</strong>
+            <p>{t('NSG filtering')}: {t(packetCanvasResult.security)} · {t('Translation')}: {t(packetCanvasResult.translation)} · {t('Application delivery')}: {t(packetCanvasResult.delivery)}</p>
+          </div>}
           {panel === 'routes' && inspected && !scenario.affected[router.id] && <RouteInspector key={`${router.kind}:${router.id}:${routeMode}`} topology={activeTopology} simulation={simulation} comparisonSession={comparisonSession} router={router} view={activeView} mode={routeMode} onRouter={selectRouter} onView={(view) => { setRouteView(view); setPrefix(''); setHighlighting(false) }} onPreference={(preference) => update((next) => { next.hubs.find((h) => h.id === router.id)!.preference = preference })} onPrefix={(value, tableId) => { setPrefix(value); setHighlightTableId(tableId ?? DEFAULT_HUB_TABLE); setHighlighting(true); setTracing(false) }} onClose={closePanel} />}
           {panel === 'maps' && <Suspense fallback={null}><RouteMapsPanel key={mapRouter ? nodeKey(mapRouter) : 'resources'} topology={topology} simulation={simulation} router={mapRouter} connectionId={mapConnectionId} onRouter={(value) => { setMapRouter(value); setMapConnectionId(undefined) }} onSave={save} onClose={closePanel} /></Suspense>}
           {panel === 'rules' && mapRouter && <RouteMapInspector topology={topology} router={mapRouter} direction={mapDirection} connectionId={mapConnectionId} onDirection={setMapDirection} onConnection={setMapConnectionId} onConfigure={openRouteMaps} onClose={closePanel} />}
           {panel === 'static' && mapRouter && <StaticRoutingPanel key={nodeKey(mapRouter)} topology={topology} router={mapRouter} onSave={save} onClose={closePanel} />}
           {panel === 'vpnWizard' && vpnConversion && <Suspense fallback={<p role="status">{t('Loading workspace…')}</p>}><VpnRoutingWizard key={`${vpnConversion.connectionId}:${vpnConversion.mode}`} topology={topology} connectionId={vpnConversion.connectionId} mode={vpnConversion.mode} onSave={save} onClose={closePanel} /></Suspense>}
-          {panel === 'paths' && <CanvasOverlay title={t("Path explorer")} className="path-panel" onClose={closePanel}>
-            <button type="button" onClick={() => setPacketRequest({})}>{t('Packet tracing')}</button>
+          {panel === 'paths' && <CanvasOverlay title={t("Flow explorer")} className={`path-panel${detailOwner && !flowDetailSuspended ? ' flow-suspended' : ''}`} onClose={closePanel} restoreFocus>
+            <Suspense fallback={<p role="status">{t('Loading workspace…')}</p>}><FlowExplorer intent={flowIntent} onIntent={setFlowIntent}
+              suspended={!!detailOwner && !flowDetailSuspended}
+              request={packetRequest} topology={topology} simulation={simulation}
+              routeContext={{ ...(sourceLaunch ?? (sourceNode?.kind === 'spoke' ? { owner: { kind: 'spoke', id: sourceNode.id } as const } : {})),
+                target: targetLaunch ? { ...targetLaunch, address: destination }
+                  : targetNode?.kind === 'spoke' ? { owner: { kind: 'spoke', id: targetNode.id }, address: destination } : {} }}
+              routingResult={{ kind: 'vwan', paths, reverse: reversePaths }} onPacketResult={receivePacketResult}
+              onRefinePacket={setPacketRequest}
+              onPacketEndpoints={(context) => {
+                setSource(context.owner?.kind === 'spoke' ? `spoke:${context.owner.id}` : '')
+                setTarget(context.target?.owner?.kind === 'spoke' ? `spoke:${context.target.owner.id}` : '')
+                setSourceLaunch(context); setTargetLaunch(context.target)
+                setDestination(context.target?.address ?? ''); setDestinationPrefix('')
+                setGroupTrace(undefined); setTracing(false); setFlowIntent('routing')
+              }}
+              onHighlight={(id, nicId) => {
+                const workload = topology.inventory?.workloads.find((workload) => workload.id === id)
+                const nics = topology.inventory?.nics.filter((nic) => workload?.nicIds.includes(nic.id) && (!nicId || nic.id === nicId)) ?? []
+                const owner = nics[0]?.owner
+                if (owner?.kind === 'spoke' && nics.every((nic) => nic.owner.kind === owner.kind && nic.owner.id === owner.id)) {
+                  setInventorySelection(id); setFlowDetailSuspended(false); setDetailOwner(owner.id)
+                } else setError(t('Choose an original NIC to inspect this workload across multiple networks.'))
+              }} onClose={closePanel}>
+            {(sourceLaunch?.subnetId || targetLaunch?.subnetId) && <p className="flow-provenance">
+              {t('Native VWAN routes use owner-level forwarding; original subnet and workload context is retained for packet refinement.')}
+              <br /><code>{sourceLaunch?.workloadId ?? sourceLaunch?.subnetId} → {targetLaunch?.workloadId ?? targetLaunch?.subnetId}</code>
+            </p>}
+            {missingSubnetContext && <p role="alert">{t('The original subnet is unavailable. Choose an existing endpoint explicitly.')}</p>}
             {tracing && groupTrace && <p><strong>{groupSummary}</strong>{t(". Each source is traced independently to the destination prefixes; reverse-path symmetry is not assumed.")}</p>}
+            {tracing && groupTrace && <section aria-label={t('Grouped routing results')}>
+              <p>{t('{0} native path alternatives shown. Shared destination prefixes retain all advertisers.', paths.length)}</p>
+              {groupedPaths.map((path, index) => <div key={index}>
+                <button type="button" disabled={!path.sourceNode || !path.targetNode} onClick={() => {
+                  if (!path.sourceNode || !path.targetNode) return
+                  setSource(nodeKey(path.sourceNode)); setTarget(nodeKey(path.targetNode))
+                  setDestination(path.destinationPrefix.split('/')[0]); setDestinationPrefix(path.destinationPrefix)
+                  setGroupTrace(undefined); setTracing(true)
+                }}>{path.sourceName} → {path.destinationName} · {path.destinationPrefix} · {t(path.status)}</button>
+                {!path.targetNode && <p>{t('Multiple original owners advertise this prefix. Choose an explicit destination before pair refinement.')}</p>}
+              </div>)}
+            </section>}
             <p className="muted">{t("Longest-prefix forwarding and preferred BGP paths, not shortest graphical distance. ECMP paths remain highlighted together. Hub destinations use attached-spoke prefixes. Sites without assigned prefixes offer explicit connection advertisements as destination choices; these can be transit prefixes.")}</p>
             <form className="path-form" onSubmit={submitPath}><div className="form-grid"><label className="field"><span>{t("Source node")}</span><select aria-label={t("Source node")} value={source} onChange={(e) => { setSource(e.target.value); setTracing(false) }}><option value="">{t("Select source")}</option>{nodes.map((n) => <option key={nodeKey(n)} value={nodeKey(n)}>{n.name} ({t(n.kind)})</option>)}</select></label><label className="field"><span>{t("Destination node")}</span><select aria-label={t("Destination node")} value={target} onChange={(e) => { const prefixes = nodePrefixes(topology, parseNode(e.target.value)); setTarget(e.target.value); setDestination(prefixes[0]?.split('/')[0] ?? ''); setDestinationPrefix(prefixes[0] ?? ''); setTracing(false) }}><option value="">{t("Select destination")}</option>{nodes.map((n) => <option key={nodeKey(n)} value={nodeKey(n)}>{n.name} ({t(n.kind)})</option>)}</select></label></div>
-              {sourceHub && !groupTrace && <label className="field"><span>{t('Source hub route table')}</span><select aria-label={t('Source hub route table')} value={sourceContextId} onChange={(event) => { setSourceTableId(event.target.value); setTracing(false) }}>{sourceTables.map((table) => <option key={table.id} value={table.id}>{table.name} · {table.id}</option>)}</select></label>}
+              {sourceHub && !groupTrace && <label className="field"><span>{t('Source hub route table')}</span><select aria-label={t('Source hub route table')} value={sourceContextId} onChange={(event) => { setSourceTableId(event.target.value); setTracing(false) }}>
+                {!sourceTables.some((table) => table.id === sourceContextId) && <option value={sourceContextId}>{t('Unavailable')}: {sourceContextId}</option>}
+                {sourceTables.map((table) => <option key={table.id} value={table.id}>{table.name} · {table.id}</option>)}</select></label>}
               <label className="field"><span>{t("Destination prefix")}</span><select aria-label={t("Destination prefix")} value={destinationPrefix} onChange={(e) => { setDestinationPrefix(e.target.value); setDestination(e.target.value.split('/')[0]); setTracing(false) }}><option value="">{t("Custom IPv4 address")}</option>{targetNode && nodePrefixes(topology, targetNode).map((p) => <option key={p}>{p}</option>)}</select></label>
               {!destinationPrefix && <label className="field"><span>{t("Destination IPv4")}</span><input aria-label={t("Destination IPv4")} value={destination} onChange={(e) => { setDestination(e.target.value); setTracing(false) }} required /></label>}<p className="muted">{t("A prefix selection traces its network address. Choose Custom IPv4 address to test a more-specific destination within that range.")}</p><button className="primary" disabled={!sourceNode || !targetNode || ipv4(destination) === undefined || !simulation.converged}>{t("Show preferred path")}</button>
             </form>
@@ -952,7 +1060,8 @@ function App() {
               document={{ mode: 'vwan', topology: activeTopology }}
               flow={{ id: 'selected-flow', kind: 'flow', source: parseNode(source), target: parseNode(target),
                 sourceAddress: nodePrefixes(activeTopology, sourceNode)[0].split('/')[0], destinationAddress: destination, expectation: 'allow' }} /></Suspense>}
-            {tracing && <div className="flow-results" aria-live="polite">{paths.map((path, i) => <article key={i} className={`flow-result ${path.status}`}><strong>{'destinationPrefix' in path && `${path.sourceName} → ${path.destinationName} · ${path.destinationPrefix} · `}{path.status === 'unknown' ? t("Not assessed") : path.status === 'delivered' ? t("Reachable") : path.status === 'loop' ? t("Forwarding loop") : t("No route")}{paths.length > 1 ? t(" · path {0}", i + 1) : ''}</strong><p>{pathTitle(path)}</p><details><summary>{t("Why this path?")}</summary><ol>{path.steps.map((step, index) => <li key={index}>{localizeDiagnostic(step)}</li>)}</ol></details></article>)}{!paths.length && <p className="empty">{groupTrace ? t("No matching sources or destination prefixes configured.") : t("No trace available for this source or provisional routing state.")}</p>}</div>}
+            {tracing && <div className="flow-results flow-route-evidence" aria-live="polite">{paths.map((path, i) => <article key={i} className={`flow-result ${path.status}`}><strong>{'destinationPrefix' in path && `${path.sourceName} → ${path.destinationName} · ${path.destinationPrefix} · `}{path.status === 'unknown' ? t("Not assessed") : path.status === 'delivered' ? t("Reachable") : path.status === 'loop' ? t("Forwarding loop") : t("No route")}{paths.length > 1 ? t(" · path {0}", i + 1) : ''}</strong><p>{pathTitle(path)}</p><details><summary>{t("Why this path?")}</summary><ol>{path.steps.map((step, index) => <li key={index}>{localizeDiagnostic(step)}</li>)}</ol></details></article>)}{!paths.length && <p className="empty">{groupTrace ? t("No matching sources or destination prefixes configured.") : t("No trace available for this source or provisional routing state.")}</p>}</div>}
+            </FlowExplorer></Suspense>
           </CanvasOverlay>}
           {panel === 'notes' && <CanvasOverlay title={t("Model notes and warnings")} className="model-notes" onClose={closePanel}>
             <h3>{t("Planning model, not an Azure control plane")}</h3><p>{t("One Standard Virtual WAN with table-local route selection and connection association/propagation. Legacy authored designs use Default. Labels are case-sensitive; unsupported static and ambiguous contexts remain unassessed. See #22.")} <a href="https://github.com/erjosito/vwan-visual-topology/issues/22" target="_blank" rel="noreferrer">#22</a></p><p>{t("Routing intent uses separate hub policy and firewall forwarding tables. Firewall rules, NAT, sessions, communities, MED, Global Reach, shared-circuit reflection and arrival/failback timing are not simulated. Custom contexts involving secured hubs remain unassessed.")}</p>

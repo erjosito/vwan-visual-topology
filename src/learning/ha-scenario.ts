@@ -1,12 +1,8 @@
 import { createEmptyAzNetTopology, type AzVnetPeering } from '../azure-net/model'
-import type { PacketRequest } from '../packet-flow'
 import type { Requirement } from '../platform/contract'
+import { haLessonPacket } from '../ha-packet-preset'
+export { haLessonPacket } from '../ha-packet-preset'
 
-export const haLessonPacket: PacketRequest = {
-  source: { kind: 'workload', workloadId: 'client', nicId: 'client-nic', ipConfigurationId: 'client-ip' },
-  target: { kind: 'workload', workloadId: 'server', nicId: 'server-nic', ipConfigurationId: 'server-ip' },
-  protocol: 'tcp', sourcePort: 49152, destinationPort: 443,
-}
 const backend = (id: string) => ({ workloadId: `${id}-vm`, nicId: `${id}-nic`, ipConfigurationId: `${id}-ip` })
 const flags = { allowVirtualNetworkAccess: true, allowForwardedTraffic: true, allowGatewayTransit: false, useRemoteGateways: false }
 const peer = (id: string): AzVnetPeering => ({

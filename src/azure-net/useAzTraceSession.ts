@@ -18,10 +18,8 @@ export function useAzTraceSession(routingTopology: AzNetTopology, activeTopology
   const [groupTrace, setGroupTrace] = useWorkspaceEditorState<{
     anchorKey: string; direction: 'to' | 'from'; group: 'workload' | 'site'
   } | null>('aznet.groupTrace', null)
-  const rawSourceOpt = traceSourceKey ? rawEndpointOptions.find(option => option.key === traceSourceKey)
-    : rawEndpointOptions.find(option => option.group === 'workload') ?? rawEndpointOptions[0]
-  const rawDestOpt = traceDestKey ? rawEndpointOptions.find(option => option.key === traceDestKey)
-    : rawEndpointOptions[rawEndpointOptions.length - 1] ?? rawEndpointOptions[0]
+  const rawSourceOpt = rawEndpointOptions.find(option => option.key === traceSourceKey)
+  const rawDestOpt = rawEndpointOptions.find(option => option.key === traceDestKey)
   const resolvedSourceOpt = endpointOptions.find(option => option.key === rawSourceOpt?.key)
   const resolvedDestOpt = endpointOptions.find(option => option.key === rawDestOpt?.key)
   const customIpNumber = customDestIp.trim() ? ipv4(customDestIp.trim()) : undefined

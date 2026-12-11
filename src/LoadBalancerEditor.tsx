@@ -5,8 +5,9 @@ import { inventoryOwners, namedEndpoints, sameInventoryOwner, workloadEndpointKe
   type LoadBalancerFrontend, type LoadBalancerRule, type NetworkLoadBalancer, type WorkloadIpReference } from './inventory'
 import { guidanceAnchor } from './learning/guidance'
 
-export function LoadBalancerEditor({ topology, owner, change, onSelect, initialSelectedId }: {
+export function LoadBalancerEditor({ topology, owner, change, onSelect, initialSelectedId, onTraceRule }: {
   topology: InventoryTopology; owner: InventoryOwner; change: (update: (draft: InventoryTopology) => void) => boolean; onSelect: (id: string) => void; initialSelectedId?: string
+  onTraceRule?: (loadBalancerId: string, ruleId: string) => void
 }) {
   const [selectedId, setSelectedId] = useState(initialSelectedId ?? '')
   const [kind, setKind] = useState<'public' | 'private'>('public')
@@ -215,6 +216,8 @@ export function LoadBalancerEditor({ topology, owner, change, onSelect, initialS
       </details>
       <details><summary>{t('Ordinary LB rules')} ({lb.rules.length})</summary>
         {lb.rules.map((rule) => <p key={rule.id}><code>{rule.name} · {rule.protocol} · {rule.frontendPort} → {rule.backendPort}</code>
+          {onTraceRule && !rule.haPorts && !rule.floatingIp && rule.protocol !== 'all'
+            && <button type="button" onClick={() => onTraceRule(lb.id, rule.id)}>{t('Trace this LB rule')}</button>}
           <button type="button" onClick={() => { setRuleId(rule.id); setHaRule(rule.haPorts === true && rule.floatingIp === true) }}>{t('Edit LB rule')}</button>
           <button type="button" onClick={() => { if (update((lb) => { lb.rules = lb.rules.filter((entry) => entry.id !== rule.id) })) setRuleId('') }}>{t('Remove LB rule')}</button>
         </p>)}

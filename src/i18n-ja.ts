@@ -956,6 +956,7 @@ export const ja: Record<string, string> = {
   'Remove': '削除',
   'Add advertised route': 'アドバタイズするルートを追加',
   'Path explorer': 'パス エクスプローラー',
+  'Flow explorer': 'フロー エクスプローラー',
   '. Each source is traced independently to the destination prefixes; reverse-path symmetry is not assumed.': '。各送信元から宛先プレフィックスへのパスを個別にトレースします。戻りパスの対称性は仮定しません。',
   'Longest-prefix forwarding and preferred BGP paths, not shortest graphical distance. ECMP paths remain highlighted together. Hub destinations use attached-spoke prefixes. Sites without assigned prefixes offer explicit connection advertisements as destination choices; these can be transit prefixes.': '図上の最短距離ではなく、最長プレフィックス一致による転送と優先 BGP パスを使用します。ECMP パスは同時に強調表示されます。ハブの宛先には接続済みスポークのプレフィックスを使用します。プレフィックス未割り当てのサイトでは、接続の明示的なアドバタイズを宛先として選択できます。これには中継先プレフィックスも含まれます。',
   'Source node': '送信元ノード',

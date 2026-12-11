@@ -47,7 +47,7 @@ test('recorded S4 hybrid BGP origins, asymmetric inspection and native round-tri
     await expect(page.getByTestId('aznet-forward-hops')).not.toContainText('vm-hub-nva')
     await expect(page.getByTestId('aznet-reverse-hops')).toContainText('vm-hub-nva')
   }
-  await page.getByRole('button', { name: 'Close Path explorer', exact: true }).click()
+  await page.getByRole('button', { name: 'Close Flow explorer', exact: true }).click()
   const downloadPromise = page.waitForEvent('download')
   await downloadTopologyCopy(page)
   const exported = JSON.parse(await readFile((await (await downloadPromise).path())!, 'utf8'))
@@ -95,7 +95,7 @@ for (const id of ['access-disabled', 'access-corrected']) {
       await expect(page.getByTestId('aznet-forward-hops')).toContainText('vnra1')
       await expect(page.getByTestId('aznet-forward-hops')).toContainText('vnra2')
     }
-    await page.getByRole('button', { name: 'Close Path explorer', exact: true }).click()
+    await page.getByRole('button', { name: 'Close Flow explorer', exact: true }).click()
     const downloadPromise = page.waitForEvent('download')
     await downloadTopologyCopy(page)
     const download = await downloadPromise

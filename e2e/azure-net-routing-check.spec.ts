@@ -234,7 +234,7 @@ for (const mode of ['hub-spoke', 'full']) {
     await expect(failure).toContainText('useRemoteGateways / allowGatewayTransit')
     await failure.getByRole('button', { name: /Trace Flow/ }).click()
     await expect(page.getByTestId('aznet-symmetry-verdict')).toContainText('Flow Blocked')
-    await page.getByRole('button', { name: 'Close Path explorer', exact: true }).click()
+    await page.getByRole('button', { name: 'Close Flow explorer', exact: true }).click()
     await page.getByTestId('aznet-peering-pill-peer').hover({ force: true })
     await page.getByTestId('aznet-peering-hover-card').getByLabel('Use Remote GW', { exact: true }).last().check()
     await page.mouse.move(10, 10)

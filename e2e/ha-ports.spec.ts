@@ -4,8 +4,106 @@ import { executePlatform } from '../src/platform/service'
 import { loadLanguage, translate } from '../src/messages'
 import '../src/packet-messages-ja'
 import { openPacketTrace, closePacketTrace, openNetworkConfiguration } from './packet-trace-helpers'
+import '../src/flow-explorer-messages-ja'
+
+test('packet evidence belongs to its document and removed identities never select replacement inventory', async ({ page }) => {
+  const topology = haPortsTopology()
+  await page.addInitScript((topology) => {
+    localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
+  }, topology)
+  await page.goto('/?mode=full')
+  let panel = await openPacketTrace(page, 'en', false)
+  await panel.getByRole('button', { name: 'Exact curriculum probe', exact: true }).click()
+  await panel.getByRole('button', { name: 'Trace packet routing', exact: true }).click()
+  const identity = await panel.getByTestId('packet-flow-result').getAttribute('data-result-id')
+  await closePacketTrace(page)
+  const replacement = structuredClone(topology)
+  replacement.name = 'Replacement document without client'
+  replacement.inventory!.workloads = replacement.inventory!.workloads.filter((workload) => workload.id !== 'client')
+  replacement.inventory!.nics = replacement.inventory!.nics.filter((nic) => nic.id !== 'client-nic')
+  await page.getByLabel('Import topology file', { exact: true }).setInputFiles({
+    name: 'replacement.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(replacement)),
+  })
+  await expect(page.getByRole('tab', { name: replacement.name, exact: true })).toBeVisible()
+  const azurePanelClose = page.getByRole('button', { name: 'Close Azure & Bicep', exact: true })
+  if (await azurePanelClose.isVisible()) await azurePanelClose.click()
+  panel = await openPacketTrace(page, 'en', false)
+  await expect(panel.getByLabel('Packet source', { exact: true })).toHaveValue('')
+  await expect(panel.getByTestId('packet-flow-result')).toHaveCount(0)
+  await expect(panel.getByRole('button', { name: 'Exact curriculum probe', exact: true })).toHaveCount(0)
+  await closePacketTrace(page)
+  await page.getByRole('tab', { name: topology.name, exact: true }).click()
+  panel = await openPacketTrace(page, 'en', false)
+  await expect(panel.getByLabel('Packet source', { exact: true })).toHaveValue('["workload","client","client-nic","client-ip"]')
+  await expect(panel.getByTestId('packet-flow-result')).toHaveAttribute('data-result-id', identity!)
+})
 
 for (const language of ['en', 'ja'] as const) {
+  test(`${language}: Flow explorer preserves one explicit preset result across views and invalidates edited traffic`, async ({ page }) => {
+    await loadLanguage(language)
+    const t = (message: string) => translate(language, message)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.addInitScript(({ topology, language }) => {
+      localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
+      localStorage.setItem('vwan-visual-topology:language:v1', language)
+    }, { topology: haPortsTopology(), language })
+    await page.goto('/?mode=full')
+    const panel = await openPacketTrace(page, language, false)
+    const explorer = page.getByTestId('flow-explorer')
+    await expect(panel.getByTestId('packet-flow-result')).toHaveCount(0)
+    await expect(panel.getByLabel(t('Source port'), { exact: true })).not.toBeVisible()
+    await panel.getByRole('button', { name: t('Exact curriculum probe'), exact: true }).click()
+    await expect(panel.getByTestId('packet-flow-result')).toHaveCount(0)
+    await panel.getByRole('button', { name: t('Trace packet routing'), exact: true }).click()
+    const result = panel.getByTestId('packet-flow-result')
+    const identity = await result.getAttribute('data-result-id')
+    expect(identity).toBeTruthy()
+    await expect(panel.getByTestId('packet-flow-diagram')).toContainText('primary')
+    const projectedPaths = page.locator('.aznet-edge-path[stroke="var(--forward)"], .aznet-edge-path[stroke="var(--return)"]')
+    await expect(projectedPaths.first()).toBeVisible()
+    await expect(page.locator('.path-flow')).toHaveCount(0)
+    const pathGeometry = () => projectedPaths.evaluateAll((paths) => paths.map((path) => path.getAttribute('d')))
+    const geometry = await pathGeometry()
+    expect(geometry.length).toBeGreaterThan(0)
+    for (const view of ['Evidence', 'Topology', 'Hop diagram']) {
+      await explorer.getByRole('button', { name: t(view), exact: true }).click()
+      await expect(result).toHaveAttribute('data-result-id', identity!)
+      expect(await pathGeometry()).toEqual(geometry)
+      await expect(panel.getByTestId('packet-assessment-summary')).toContainText(t('Application delivery'))
+    }
+    if (language === 'en') {
+      await page.setViewportSize({ width: 1440, height: 1100 })
+      await explorer.getByRole('button', { name: 'Packet', exact: true }).scrollIntoViewIfNeeded()
+      await page.screenshot({ path: test.info().outputPath('flow-explorer-desktop.png'), fullPage: true })
+      await page.setViewportSize({ width: 390, height: 844 })
+      await expect(explorer.getByRole('button', { name: 'Back to topology', exact: true })).toBeVisible()
+      await page.screenshot({ path: test.info().outputPath('flow-explorer-narrow.png'), fullPage: true })
+      await page.setViewportSize({ width: 1440, height: 1100 })
+    }
+    await expect(explorer.getByRole('button', { name: t('Export flow diagram'), exact: true })).toHaveCount(0)
+    await explorer.getByRole('button', { name: t('Routing'), exact: true }).click()
+    await expect(page.getByTestId('aznet-trace-source-select')).toHaveValue(JSON.stringify(['workload', 'client', 'client-nic', 'client-ip']))
+    await expect(page.getByTestId('aznet-trace-dest-select')).toHaveValue(JSON.stringify(['workload', 'server', 'server-nic', 'server-ip']))
+    await expect(explorer.getByLabel(t('Destination port'), { exact: true })).not.toBeVisible()
+    await explorer.getByRole('button', { name: t('Packet'), exact: true }).click()
+    await expect(result).toHaveAttribute('data-result-id', identity!)
+    await panel.getByLabel(t('Destination port'), { exact: true }).fill('444')
+    await expect(result).toHaveCount(0)
+    await expect(page.locator('.path-flow')).toHaveCount(0)
+    await expect(projectedPaths).toHaveCount(0)
+    await expect(panel.getByRole('status')).toContainText(t('The topology or probe changed. Run the probe again for current evidence.'))
+    await closePacketTrace(page, language)
+    await openPacketTrace(page, language, false)
+    await expect(panel.getByLabel(t('Destination port'), { exact: true })).toHaveValue('444')
+    await expect(result).toHaveCount(0)
+    await panel.getByLabel(t('Destination port'), { exact: true }).fill('443')
+    await expect(result).toHaveCount(0)
+    await expect(projectedPaths).toHaveCount(0)
+    await panel.getByRole('button', { name: t('Trace packet routing'), exact: true }).click()
+    await expect(result).toBeVisible()
+    await expect(result).not.toHaveAttribute('data-result-id', identity!)
+  })
+
   test(`${language}: author floating HA ports, inspect original tuple/backend evidence and retain native IDs`, async ({ page }) => {
     await loadLanguage(language)
     const t = (message: string) => translate(language, message)

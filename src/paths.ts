@@ -46,7 +46,8 @@ export function traceGroupedPaths(topology: Topology, simulation: Simulation, an
   if (direction === 'from') {
     return nodes.flatMap((source) => [...new Set(nodePrefixes(topology, anchor))].flatMap((prefix) =>
       traceNodePath(topology, simulation, source, prefix.split('/')[0], siteRoutes)
-        .map((path) => ({ ...path, sourceName: source.name, destinationPrefix: prefix, destinationName: object.name }))))
+        .map((path) => ({ ...path, sourceName: source.name, destinationPrefix: prefix, destinationName: object.name,
+          sourceNode: { kind: source.kind, id: source.id }, targetNode: anchor }))))
   }
   const destinations = new Map<string, string[]>()
   for (const node of nodes) {
@@ -54,8 +55,12 @@ export function traceGroupedPaths(topology: Topology, simulation: Simulation, an
       destinations.set(prefix, [...new Set([...(destinations.get(prefix) ?? []), node.name])])
     }
   }
-  return [...destinations].flatMap(([prefix, names]) => traceNodePath(topology, simulation, anchor, prefix.split('/')[0], siteRoutes)
-    .map((path) => ({ ...path, sourceName: object.name, destinationPrefix: prefix, destinationName: names.join(', ') })))
+  return [...destinations].flatMap(([prefix, names]) => {
+    const owners = nodes.filter((node) => nodePrefixes(topology, node).includes(prefix))
+    return traceNodePath(topology, simulation, anchor, prefix.split('/')[0], siteRoutes)
+      .map((path) => ({ ...path, sourceName: object.name, destinationPrefix: prefix, destinationName: names.join(', '),
+        sourceNode: anchor, ...(owners.length === 1 ? { targetNode: { kind: owners[0].kind, id: owners[0].id } } : {}) }))
+  })
 }
 
 export function traceNodePath(topology: Topology, simulation: Simulation, source: PathNode, destination: string, siteRoutes?: ReturnType<typeof azureRoutesAtSites>, hubTableId = DEFAULT_HUB_TABLE): NodePath[] {

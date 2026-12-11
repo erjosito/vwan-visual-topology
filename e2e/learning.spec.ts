@@ -257,6 +257,7 @@ test('default mobile packet guidance reveals the exact native probe without chan
       'workload', endpoint.workloadId, endpoint.nicId, endpoint.ipConfigurationId,
     ]))
   }
+  if (!await panel.getByLabel('Source port', { exact: true }).isVisible()) await panel.getByText('Traffic details', { exact: true }).click()
   await panel.getByLabel('Source port', { exact: true }).fill(String(check.params.packet.sourcePort))
   await panel.getByLabel('Destination port', { exact: true }).fill(String(check.params.packet.destinationPort))
   await expect(panel.getByRole('button', { name: 'Trace packet routing', exact: true })).toBeVisible()

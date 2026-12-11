@@ -573,14 +573,20 @@ remain separate. These are inventory relationships, not forwarding paths.
 3. Associate a source-subnet UDR with next-hop type `VirtualAppliance` and the
    internal frontend's private IP. Configure the selected NVA's onward route and
    forwarding and an independent return path through the same required backend.
-4. Open **Checks > Packet tracing** (also available from the route/path tracer).
-   VNet detail contains only a shortcut, not an embedded tracer; the selected
-   workload also offers **Trace packets from this workload** to preselect its
-   original NIC/IP identity. Choose original source/destination workloads and
-   **Trace packet routing**. Inspect both legs, selected backend, probe evidence
+4. Open **Checks > Flow explorer > Packet** (old packet/path shortcuts open the
+   same workspace). Choose **Exact curriculum probe** for the HA exercise, or
+   select original source/destination workloads, then **Trace packet routing**.
+   Presets never run automatically. Protocol and destination port stay visible;
+   **Traffic details** exposes source port. Each field identifies explicit,
+   context-configured or representative values. One probe does not establish
+   behavior for every port or client. Inspect both legs, selected backend, probe evidence
    and symmetry; **Highlight original backend** locates the actual workload.
    Packet path cards show resource names, with original IDs available on hover
    and in routing evidence. Unresolved resources retain their IDs.
+   **Topology**, **Hop diagram** and **Evidence** share the same submitted result;
+   switching presentation does not rerun it. Editing traffic or topology
+   invalidates evidence and its canvas projection. Existing export is
+   **Route-only export**, not a packet export.
 5. To declare an NVA backend healthy or unhealthy, right-click its representation
    in **VNet detail** and choose **Declare LB backend health**. If it belongs to
    multiple load balancers with probes, select the intended LB. This opens its
@@ -596,6 +602,13 @@ application contracts open in separate dialogs through resource context menus.
 authoring entry point. **Trace packets from this workload** is also available
 directly from a NIC/NVA context menu. Escape closes the focused popup first and
 returns focus to its invoker without closing the diagram.
+Subnet **Trace from here** / **Trace to here** opens live **Routing** without
+ports or workload inventory. Workload/NIC actions retain original identities;
+multiple IP configurations require a choice, and inventory configuration offers
+exact from/to actions beside each IP configuration. Group routing retains
+direction, shown/total coverage and individual-pair drill-down. Packet refinement
+requires concrete identities, never a fabricated workload. Desktop investigations
+can resize or expand beside the canvas; narrow screens provide **Back to topology**.
    The route next hop stays the VIP and the packet tuple is preserved, not DNATed.
    The diagram separates forward/reply hop chains, tuple changes, NSG outcomes
    and conditional/unknown boundaries. Detailed evidence remains available.
