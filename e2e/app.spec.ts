@@ -501,6 +501,7 @@ test('ER locations connect hubs and sites, expose filtered advertisements, trace
   await expect.poll(() => motionDirections(page, siteLink.id)).toEqual([{ from: 'dc', to: saved.erLocations![0].id }])
   await expect.poll(() => motionDirections(page, hubLink.id)).toEqual([{ from: saved.erLocations![0].id, to: 'eu' }])
   expect((await motionFlows(page)).map((flow) => flow.map((edge) => edge.id))).toContainEqual([siteLink.id, hubLink.id, 'interhub:eu:us', 'us-apps'])
+  await page.getByRole('button', { name: 'Close Flow explorer', exact: true }).click()
   await page.getByRole('button', { name: 'Clear highlighting', exact: true }).click()
   const exported = await downloadTopology(page)
   await page.reload()
@@ -1589,7 +1590,8 @@ for (const mode of ['layered', 'constellation'] as const) {
       { id: 'host', from: 'eu', to: 'host' },
       { id: 'downstream', from: 'host', to: 'branch' },
     ]))
-    await page.getByRole('button', { name: 'Path details', exact: true }).click()
+    await expect(dialog(page, 'Flow explorer')).toBeVisible()
+    await page.getByTestId('flow-explorer').getByRole('button', { name: 'Evidence', exact: true }).click()
     await expect(page.locator('.flow-result')).toContainText('NVA VNet')
     await expect(page.locator('.flow-result')).toContainText('Reachable')
     await page.keyboard.press('Escape')
