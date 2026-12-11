@@ -618,6 +618,8 @@ export function AzureNetDiagram({
   const prominent = new Set([
     ...forwardEdges, ...reverseEdges, ...Object.keys(faults),
     ...topology.vnetPeerings.filter((link) => !link.enabled || !link.aToB.allowVirtualNetworkAccess || !link.bToA.allowVirtualNetworkAccess).map((link) => link.id),
+    ...topology.vnets.flatMap((vnet) => vnet.vwanHubAttachment && !vnet.vwanHubAttachment.enabled
+      ? [`vhub-attach:${vnet.id}:${vnet.vwanHubAttachment.hubId}`] : []),
     ...[...topology.erLinks, ...topology.vpnConnections].filter((link) => !link.enabled || disabledDevices.has(link.targetId) || faults[link.targetId]).map((link) => link.id),
     ...[...(topology.erGlobalReachLinks ?? []), ...topology.siteLinks].filter((link) => !link.enabled).map((link) => link.id),
     ...(showDiagnosticBadges ? diagnostics.flatMap((finding) => (finding.occurrences ?? [finding])
@@ -632,6 +634,24 @@ export function AzureNetDiagram({
     'data-canvas-connection-id': id,
     'data-connection-dimmed': dimmedConnections.has(id) ? 'true' : undefined,
   })
+  const connectionAttributes = (id: string, enabled: boolean, detail?: string) => {
+    const edge = connectionCurves.get(id)
+    const target = [...topology.erLinks, ...topology.vpnConnections].find((link) => link.id === id)?.targetId
+    const failures = [...new Set([id, target, edge?.from.slice(edge.from.indexOf(':') + 1), edge?.to.slice(edge.to.indexOf(':') + 1)]
+      .flatMap((nodeId) => nodeId ? (faults[nodeId] ?? []).map((fault) => fault.name) : []))]
+    return {
+      ...focusAttributes(id),
+      'data-configured-enabled': String(enabled),
+      'data-flow-direction': forwardEdges.has(id) ? reverseEdges.has(id) ? 'both' : 'forward' : reverseEdges.has(id) ? 'return' : undefined,
+      'aria-description': [
+        t(enabled ? 'Configured enabled (solid). This is not a live health check.' : 'Configured disabled (dotted).'),
+        forwardEdges.has(id) ? t('Forward flow.') : '',
+        reverseEdges.has(id) ? t('Return flow.') : '',
+        detail,
+        failures.length ? t('Simulated failure: {0}', failures.join(', ')) : '',
+      ].filter(Boolean).join(' '),
+    }
+  }
   const hasRouteMapPolicies = !!topology.routeMaps?.length || topology.vnets.some((vnet) => !!vnet.routeServer?.routeMaps?.length)
   const viewW = 1180 / zoom
   const viewH = 790 / zoom
@@ -759,14 +779,16 @@ export function AzureNetDiagram({
           } else {
             flagsSummary.push('Fwd:Partial/Off')
           }
-          if (brokenAccess) {
+          if (!peering.enabled) flagsSummary.push('OFF')
+          if (!peering.aToB.allowVirtualNetworkAccess || !peering.bToA.allowVirtualNetworkAccess) {
             flagsSummary.push('VNetAccess:OFF')
           }
 
           return (
             <DiagramButton
               key={peering.id}
-              {...focusAttributes(peering.id)}
+              {...connectionAttributes(peering.id, peering.enabled, !peering.aToB.allowVirtualNetworkAccess || !peering.bToA.allowVirtualNetworkAccess
+                ? t('VNet access is restricted by peering flags.') : undefined)}
               className="aznet-edge-group"
               data-testid={`aznet-peering-${peering.id}`}
               role="button"
@@ -811,11 +833,12 @@ export function AzureNetDiagram({
               }}
               style={{ cursor: 'pointer' }}
             >
-              <CanvasEdgeSelection selected={isSelected} path={curve.d} />
+              <CanvasEdgeSelection selected={isSelected} path={curve.d} dotted={!peering.enabled} />
               <path className="aznet-edge-path" d={curve.d} fill="none"
                 stroke={stroke}
                 strokeWidth={inForward || inReverse || isSelected ? 4 : 2.5}
-                strokeDasharray={brokenAccess ? '6 5' : inReverse && !inForward ? '7 4' : undefined}
+                strokeDasharray={peering.enabled ? undefined : '2 7'}
+                strokeLinecap={peering.enabled ? undefined : 'round'}
               />
               <rect
                 data-testid={`aznet-peering-pill-${peering.id}`}
@@ -859,7 +882,7 @@ export function AzureNetDiagram({
             if (!readOnly && onOpenVnetConnection) onOpenVnetConnection(vnet.id)
             else onSelect(entity)
           }
-          return <DiagramButton key={edgeId} {...focusAttributes(edgeId)}
+          return <DiagramButton key={edgeId} {...connectionAttributes(edgeId, att.enabled)}
             className="aznet-edge-group" data-testid={`aznet-vnet-connection-${vnet.id}`}
             role="button" tabIndex={0} aria-label={t('Configure virtual hub connection') + ` ${vnet.name}`}
             aria-pressed={selected?.kind === 'vnet' && selected.vnetId === vnet.id}
@@ -870,15 +893,15 @@ export function AzureNetDiagram({
               event.stopPropagation()
               onContextMenu?.({ kind: 'entity', entity, x: event.clientX, y: event.clientY })
             }}>
-            <CanvasEdgeSelection selected={selected?.kind === 'vnet' && selected.vnetId === vnet.id} path={curve.d} />
+            <CanvasEdgeSelection selected={selected?.kind === 'vnet' && selected.vnetId === vnet.id} path={curve.d} dotted={!att.enabled} />
             <path className="aznet-edge-path" d={curve.d} fill="none"
               stroke={inForward ? 'var(--forward)' : inReverse ? 'var(--return)' : 'var(--info)'}
               strokeWidth={inForward || inReverse ? 4 : 2.5}
-              strokeDasharray={!att.enabled ? '6 5' : inReverse && !inForward ? '7 4' : undefined} />
+              strokeDasharray={att.enabled ? undefined : '2 7'} strokeLinecap={att.enabled ? undefined : 'round'} />
             <rect x={curve.label.x - 62} y={curve.label.y - 11} width={124} height={22} rx={6}
               fill="var(--surface)" stroke="var(--info)" />
             <text x={curve.label.x} y={curve.label.y + 4} textAnchor="middle" fontSize={10} fill="var(--text)">
-              {t('VNet connection')}{!att.enabled ? t(' (down)') : ''}
+              {t('VNet connection')}{!att.enabled ? ' · OFF' : ''}
             </text>
           </DiagramButton>
         })}
@@ -919,7 +942,7 @@ export function AzureNetDiagram({
           return (
             <DiagramButton
               key={link.id}
-              {...focusAttributes(link.id)}
+              {...connectionAttributes(link.id, link.enabled, hasSkuMismatch ? t('ExpressRoute SKU mismatch.') : undefined)}
               className="aznet-edge-group"
               data-testid={`aznet-erlink-${link.id}`}
               role="button"
@@ -946,11 +969,12 @@ export function AzureNetDiagram({
               }}
               style={{ cursor: 'pointer' }}
             >
-              <CanvasEdgeSelection selected={isSelected} path={curve.d} />
+              <CanvasEdgeSelection selected={isSelected} path={curve.d} dotted={!link.enabled} />
               <path className="aznet-edge-path" d={curve.d} fill="none"
                 stroke={stroke}
                 strokeWidth={inForward || inReverse || isSelected ? 4.2 : 2.8}
-                strokeDasharray={!link.enabled || hasSkuMismatch ? '5 4' : inReverse && !inForward ? '7 4' : undefined}
+                strokeDasharray={link.enabled ? undefined : '2 7'}
+                strokeLinecap={link.enabled ? undefined : 'round'}
               />
               <rect
                 x={midX - 48}
@@ -1000,7 +1024,7 @@ export function AzureNetDiagram({
           return (
             <DiagramButton
               key={grLink.id}
-              {...focusAttributes(grLink.id)}
+              {...connectionAttributes(grLink.id, grLink.enabled)}
               className="aznet-edge-group"
               data-testid={`aznet-ergrlink-${grLink.id}`}
               role="button"
@@ -1033,11 +1057,12 @@ export function AzureNetDiagram({
               }}
               style={{ cursor: 'pointer' }}
             >
-              <CanvasEdgeSelection selected={isSelected} path={curve.d} />
+              <CanvasEdgeSelection selected={isSelected} path={curve.d} dotted={!grLink.enabled} />
               <path className="aznet-edge-path" d={curve.d} fill="none"
                 stroke={stroke}
                 strokeWidth={inForward || inReverse || isSelected ? 4 : 2.6}
-                strokeDasharray="6 3"
+                strokeDasharray={grLink.enabled ? undefined : '2 7'}
+                strokeLinecap={grLink.enabled ? undefined : 'round'}
               />
               <rect
                 x={midX - 50}
@@ -1100,7 +1125,8 @@ export function AzureNetDiagram({
           return (
             <DiagramButton
               key={conn.id}
-              {...focusAttributes(conn.id)}
+              {...connectionAttributes(conn.id, conn.enabled, unavailable
+                ? t('VPN underlay {0}: {1}', underlay.state, underlay.reason) : undefined)}
               className="aznet-edge-group"
               data-testid={`aznet-vpnconn-${conn.id}`}
               role="button"
@@ -1133,11 +1159,12 @@ export function AzureNetDiagram({
               }}
               style={{ cursor: 'pointer' }}
             >
-              <CanvasEdgeSelection selected={isSelected} path={curve.d} />
+              <CanvasEdgeSelection selected={isSelected} path={curve.d} dotted={!conn.enabled} />
               <path className="aznet-edge-path" d={curve.d} fill="none"
                 stroke={stroke}
                 strokeWidth={inForward || inReverse || isSelected ? 3.8 : 2.2}
-                strokeDasharray="6 4"
+                strokeDasharray={conn.enabled ? undefined : '2 7'}
+                strokeLinecap={conn.enabled ? undefined : 'round'}
               />
               <rect
                 x={midX - (unavailable ? 96 : conn.underlay ? 66 : 42)}
@@ -1185,7 +1212,7 @@ export function AzureNetDiagram({
           return (
             <DiagramButton
               key={sLink.id}
-              {...focusAttributes(sLink.id)}
+              {...connectionAttributes(sLink.id, sLink.enabled)}
               className="aznet-edge-group"
               data-testid={`aznet-sitelink-${sLink.id}`}
               role="button"
@@ -1212,11 +1239,12 @@ export function AzureNetDiagram({
               }}
               style={{ cursor: 'pointer' }}
             >
-              <CanvasEdgeSelection selected={isSelected} path={curve.d} />
+              <CanvasEdgeSelection selected={isSelected} path={curve.d} dotted={!sLink.enabled} />
               <path className="aznet-edge-path" d={curve.d} fill="none"
                 stroke={stroke}
                 strokeWidth={inForward || inReverse || isSelected ? 3.6 : 2}
-                strokeDasharray="4 4"
+                strokeDasharray={sLink.enabled ? undefined : '2 7'}
+                strokeLinecap={sLink.enabled ? undefined : 'round'}
               />
               <rect
                 x={midX - 38}
@@ -2027,6 +2055,10 @@ export function AzureNetDiagram({
             scheduleClosePopover={scheduleClosePopover} onClose={() => setHoverPopover(null)} /></Suspense>
         </CanvasVisualBoundary>}
 
+      <p className="aznet-link-legend">
+        {t('Connection lines: solid = configured enabled; dotted + OFF = configured disabled. Labels identify transport. Configuration is not live health.')}
+        {' '}{t('Flow direction uses moving markers and Forward/Return labels, not base-line dashes. Ownership and placement lines are separate.')}
+      </p>
       <CanvasControls zoom={zoom} onZoom={setZoom} {...availableZoomLimits}
         status={focusSelection && <div className="connection-focus-status" role="status" data-testid="connection-focus-status">
           <p>{focusTarget

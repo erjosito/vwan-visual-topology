@@ -288,6 +288,14 @@
   font-size: 12px;
 }
 
+.aznet-link-legend {
+  margin: 0;
+  padding: 6px 12px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 11px;
+}
+
 .aznet-analysis-actions {
   display: flex;
   flex-wrap: wrap;
