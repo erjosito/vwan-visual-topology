@@ -156,6 +156,24 @@ export function fabricContextMenuSpec({
       }) },
     ] }
   }
+  if (target.kind === 'p2s-gateway' || target.kind === 'p2s-client') {
+    const client = target.kind === 'p2s-client' ? topology.p2sClients?.find(client => client.id === target.clientId) : undefined
+    const gateway = topology.p2sGateways?.find(gateway => gateway.id === (target.kind === 'p2s-gateway' ? target.gatewayId : client?.gatewayId))
+    if (!gateway) return null
+    return { title: client?.name ?? gateway.name, actions: [
+      { label: t(client ? 'Configure P2S client' : 'Configure P2S gateway'), onSelect: () => { if (setSelected(target)) setActiveTab('editor') } },
+      ...(client ? pathContextActions(endpointOptions.filter(endpoint => endpoint.ref.kind === 'p2sClient' && endpoint.ref.clientId === client.id)) : []),
+      { label: t(client ? client.connected ? 'Disconnect P2S client' : 'Connect P2S client' : gateway.enabled ? 'Disable P2S gateway' : 'Enable P2S gateway'),
+        onSelect: () => commitTopology(draft => {
+          if (client) draft.p2sClients!.find(value => value.id === client.id)!.connected = !client.connected
+          else draft.p2sGateways!.find(value => value.id === gateway.id)!.enabled = !gateway.enabled
+        }) },
+      { label: t(client ? 'Delete P2S client' : 'Remove P2S gateway'), danger: true, onSelect: () => commitTopology(draft => {
+        if (client) draft.p2sClients = draft.p2sClients?.filter(value => value.id !== client.id)
+        else draft.p2sGateways = draft.p2sGateways?.filter(value => value.id !== gateway.id)
+      }) },
+    ] }
+  }
   if (target.kind === 'er-global-reach-link') {
     const gr = (topology.erGlobalReachLinks ?? []).find((l) => l.id === target.linkId)
     if (!gr) return null

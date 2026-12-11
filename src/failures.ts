@@ -125,6 +125,11 @@ export function projectAzFailures(baseline: AzNetTopology, faults: FailureDomain
   for (const l of baseline.vpnConnections) inherit(l.id, [l.siteId, l.targetId])
   for (const l of baseline.siteLinks) inherit(l.id, [l.siteAId, l.siteBId])
   for (const l of baseline.interWanVpns ?? []) inherit(l.id, [l.aHubId, l.bHubId])
+  for (const gateway of baseline.p2sGateways ?? []) {
+    inherit(gateway.id, [gateway.hubId])
+    for (const config of gateway.configurations) inherit(config.id, [gateway.id])
+  }
+  for (const client of baseline.p2sClients ?? []) inherit(client.id, [client.gatewayId])
   const alive = (item: { id: string }) => !affected[item.id]
   const active = structuredClone(baseline)
   active.vnets = active.vnets.filter(alive).map((vnet) => {
@@ -143,5 +148,7 @@ export function projectAzFailures(baseline: AzNetTopology, faults: FailureDomain
   active.vpnConnections = active.vpnConnections.filter(alive)
   active.siteLinks = active.siteLinks.filter(alive)
   if (active.interWanVpns !== undefined) active.interWanVpns = active.interWanVpns.filter(alive)
+  if (active.p2sGateways !== undefined) active.p2sGateways = active.p2sGateways.filter(alive)
+  if (active.p2sClients !== undefined) active.p2sClients = active.p2sClients.filter(alive)
   return { active, affected, unassessed, domains: domainList([...baseline.vnets, ...baseline.vwanHubs].map((n) => n.region), baseline.sites, baseline.erLocations) }
 }

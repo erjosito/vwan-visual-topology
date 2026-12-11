@@ -10,7 +10,7 @@ const legacyRouting: HubRoutingConfiguration = {
   status: 'configured', associatedTableId: DEFAULT_HUB_TABLE, propagatedTableIds: [DEFAULT_HUB_TABLE], labels: ['default'],
 }
 
-export function p2sAttachments(topology: Topology) {
+export function p2sAttachments(topology: Pick<Topology, 'p2sGateways'>) {
   return (topology.p2sGateways ?? []).flatMap(gateway => gateway.configurations.map(config => ({
     ...config, hubId: gateway.hubId, enabled: gateway.enabled, gatewayId: gateway.id,
     hubRouting: gateway.status === 'unknown' ? { ...config.hubRouting, status: 'unknown' as const } : config.hubRouting,

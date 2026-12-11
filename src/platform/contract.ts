@@ -20,7 +20,7 @@ export const latestContractVersion = 2 as const
 export const supportedContractVersions = [contractVersion, latestContractVersion] as const
 export const platformModes = ['vwan', 'hub-spoke', 'full'] as const
 export const platformOperations = ['validate', 'simulate', 'evaluate', 'application'] as const
-export const engineVersion = '2026.12.01.1'
+export const engineVersion = '2026.12.11.1'
 export type PlatformMode = typeof platformModes[number]
 export type PlatformDocument =
   | { mode: 'vwan'; topology: Topology }
@@ -146,10 +146,13 @@ export const capabilities = {
   topologyVersions: { vwan: 1, 'hub-spoke': 2, full: 2 },
   operations: platformOperations,
   p2s: {
-    modes: ['vwan'], topologyVersion: 1,
+    modes: ['vwan', 'hub-spoke', 'full'], topologyVersion: 1, topologyVersions: { vwan: 1, 'hub-spoke': 2, full: 2 },
     endpoints: ['p2sClient'], evidence: 'Declared representative IPv4 client with predicted, configured, observed or unknown client routes.',
+    endpointShapes: { vwan: { kind: 'p2sClient', id: 'original client ID' },
+      nativeV2: { kind: 'p2sClient', clientId: 'original client ID' } },
     routing: 'Gateway pools and hub table contexts, independent forward/reply paths and bounded directional static inter-WAN S2S exports. No negotiated managed-gateway BGP.',
-    collection: 'Opt-in selected-hub gateway configuration only; no authentication, session inventory or installed client route collection.',
+    collection: 'Legacy VWAN opt-in selected-hub gateway configuration only; Full Hybrid capture import does not reconstruct P2S. No authentication, session inventory or installed client route collection.',
+    compatibility: 'topologyVersion retains the legacy VWAN version; use topologyVersions per mode. Native v2 readers must advertise P2S support. Older builds can retain optional p2sGateways/p2sClients fields without modeling them. Bicep export rejects rather than omitting P2S.',
     unknown: ['packet delivery in Azure', 'authentication', 'geographic selection', 'gateway-instance distribution',
       'client-to-client', 'IPv6', 'forced tunneling', 'protocol-specific route limits and OS metrics'],
   },

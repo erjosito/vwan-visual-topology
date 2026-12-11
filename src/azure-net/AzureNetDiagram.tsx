@@ -33,6 +33,7 @@ const AzureNetPathMotion = lazy(() => import('./AzureNetPathMotion'))
 const AzureNetHoverEditor = lazy(() => import('./AzureNetHoverEditor'))
 const AzureNetPolicyScene = lazy(() => import('./AzureNetPolicyScene'))
 const PrivateDnsScene = lazy(() => import('../PrivateDnsScene'))
+const P2sScene = lazy(() => import('./P2sScene'))
 
 export type AzSelectedEntity =
   | { kind: 'connected-group'; groupId: string }
@@ -46,6 +47,8 @@ export type AzSelectedEntity =
   | { kind: 'er-link'; linkId: string }
   | { kind: 'er-global-reach-link'; linkId: string }
   | { kind: 'inter-wan-vpn'; linkId: string }
+  | { kind: 'p2s-client'; clientId: string }
+  | { kind: 'p2s-gateway'; gatewayId: string }
   | { kind: 'vpn-connection'; connectionId: string }
   | { kind: 'site-link'; siteLinkId: string }
   | { kind: 'vwan-hub'; hubId: string }
@@ -537,6 +540,15 @@ export function AzureNetDiagram({
     ...Object.entries(positions.erLocations).map(([id, box]) => [`er-location:${id}`, box] as const),
     ...Object.entries(positions.sites).map(([id, box]) => [`site:${id}`, box] as const),
   ])
+  const p2sY = Math.max(400, ...[...motionBoxes.values()].map(box => box.y + box.height)) + 80
+  for (const [index, gateway] of (topology.p2sGateways ?? []).entries()) {
+    const saved = topology.layout?.positions[topology.layout.mode]?.[gateway.id]
+    motionBoxes.set(`p2s-gateway:${gateway.id}`, { x: saved?.x ?? 100 + index * 300, y: saved?.y ?? p2sY, width: 240, height: 72 })
+    for (const [clientIndex, client] of (topology.p2sClients ?? []).filter(client => client.gatewayId === gateway.id).entries()) {
+      const saved = topology.layout?.positions[topology.layout.mode]?.[client.id]
+      motionBoxes.set(`p2s-client:${client.id}`, { x: saved?.x ?? 100 + index * 300, y: saved?.y ?? p2sY + 120 + clientIndex * 110, width: 240, height: 72 })
+    }
+  }
   const deviceOwners = new Map(topology.vnets.flatMap((vnet) =>
     [...vnet.gateways, ...vnet.appliances].map((device) => [device.id, `vnet:${vnet.id}`] as const),
   ))
@@ -553,6 +565,8 @@ export function AzureNetDiagram({
     ...visibleGroupLinks,
     ...azInterHubLinks(topology),
     ...(topology.interWanVpns ?? []).map((link) => ({ id: link.id, from: `vwan-hub:${link.aHubId}`, to: `vwan-hub:${link.bHubId}` })),
+    ...(topology.p2sGateways ?? []).map(gateway => ({ id: `p2s-gateway:${gateway.id}`, from: `p2s-gateway:${gateway.id}`, to: `vwan-hub:${gateway.hubId}` })),
+    ...(topology.p2sClients ?? []).map(client => ({ id: `p2s-client:${client.id}`, from: `p2s-client:${client.id}`, to: `p2s-gateway:${client.gatewayId}` })),
     ...topology.vnetPeerings.filter(link => !hiddenSpokes.has(link.vnetAId) && !hiddenSpokes.has(link.vnetBId))
       .map((link) => ({ id: link.id, from: `vnet:${link.vnetAId}`, to: `vnet:${link.vnetBId}` })),
     ...visualVnets.flatMap((vnet) => vnet.vwanHubAttachment ? [{
@@ -914,6 +928,10 @@ export function AzureNetDiagram({
             </text>
           </DiagramButton>
         })}
+        {!!topology.p2sGateways?.length && <Suspense fallback={null}><P2sScene topology={topology} boxes={motionBoxes}
+          curves={connectionCurves} selected={selected} onSelect={onSelect} onContextMenu={onContextMenu}
+          onKeyDown={openKeyboardContext} forwardEdges={forwardEdges} reverseEdges={reverseEdges}
+          failedIds={new Set(Object.keys(faults))} /></Suspense>}
         {/* 2. VNet-to-vWAN Hub Attachments */}
         {visualVnets.map((vnet) => {
           const att = vnet.vwanHubAttachment

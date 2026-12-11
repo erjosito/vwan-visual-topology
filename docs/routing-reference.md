@@ -44,6 +44,23 @@ before comparing preferences. [Custom table contexts](hub-route-table-contexts.m
 [explicit WAN fabrics](azure-files.md#authoring-vwan-fabrics) have separate bounds.
 Neither peering nor shared group membership establishes arbitrary transit.
 
+### Declared P2S clients
+
+Full Hybrid native v2 and legacy VWAN share the bounded P2S contracts and
+client-route evidence rules. Gateway configuration IDs identify pool-route
+attachments; the gateway and representative client remain distinct original
+forwarding nodes. P2S uses the Default ingress domain, configured propagation and
+WAN branch controls. Cross-WAN forwarding requires explicit destination exports
+and independent return exports for the client pool.
+
+Predicted client routes are assumptions derived before intent redirection;
+configured/observed installed-route declarations gate client egress. Observed
+routes require a timestamp, and unknown evidence cannot certify reachability or
+isolation. Disabled gateways withdraw pools. An undeclared address in a known
+pool is not a delivered client. Authentication, forced tunneling, client-to-client,
+OS routing and live packet delivery remain outside the model.
+See [authoring, compatibility and capture boundaries](azure-files.md#bounded-p2s-remote-access).
+
 ### Equal-ranked BGP candidates are not installed ECMP proof
 
 The BGP table retains all model-equal `=` candidates in neutral rows, with a

@@ -441,7 +441,8 @@ compatible editor. The simulator supports at most two WAN scopes, not an Azure q
 
 This is a simulator edit, not an Azure resource move or negotiated gateway
 session. Unknown provenance stays unassessed; Full Hybrid does not author or infer
-this inter-WAN VPN. Native JSON and Undo/Redo retain fabric edits. Native VWAN
+this inter-WAN VPN automatically. Full Hybrid supports explicit authoring from a
+hub's **Create inter-WAN VPN** context action. Native JSON and Undo/Redo retain fabric edits. Native VWAN
 multi-WAN and Full Hybrid explicit-WAN Bicep export are blocked rather than
 flattening ownership. See [the full contract](./azure-files.md#authoring-vwan-fabrics).
 
@@ -449,27 +450,36 @@ flattening ownership. See [the full contract](./azure-files.md#authoring-vwan-fa
 
 ### Configure bounded P2S remote access
 
-**Prerequisite:** native VWAN, not Classic or Full Hybrid. Open a native VWAN
-file/sample explicitly if your current design uses the mixed native-v2 provider.
+**Prerequisite:** an explicit virtual hub. Full Hybrid native v2 and legacy
+native VWAN both support declared P2S remote access. No classic VNet P2S gateway
+or automatic provider conversion is implied.
 
-1. Right-click a hub, choose **Configure P2S gateway**, then **Add P2S gateway**.
+1. In Full Hybrid, choose **Configure virtual hub**, expand **P2S remote access**
+   and choose **Add P2S gateway**. In legacy VWAN, use **Configure P2S gateway**.
    Review gateway provenance, connection configurations and non-overlapping IPv4
-   **Client address pools**. Save the hub first.
-2. Choose **Add P2S client** from the hub menu. Select its gateway/configuration,
-   one exact pool address and **Declared connected client**.
+   **Client address pools**. Choose **Save P2S gateway** in Full Hybrid, or save the
+   legacy hub.
+2. In Full Hybrid, complete **Add representative P2S client** below the saved
+   gateway, then **Save P2S client**. Legacy VWAN uses **Add P2S client** in the hub
+   menu. Select one configuration, one exact pool address and
+   **Declared connected client**. Addresses are explicit, not automatically assigned.
 3. Set **Client route evidence**: **predicted** derives non-default routes from
    the hub's Default domain as an assumption; **configured** declares installed
    routes; **observed** also requires a capture timestamp; **unknown** cannot
-   certify forwarding. Use **Client routes** to inspect the resulting prefixes.
+   certify forwarding. The client editor shows the resulting prefixes.
 4. Trace client-to-destination and destination-to-client independently. Across
    an explicit inter-WAN VPN, destination exports and reply exports for the P2S
    pool are both required. A delivered forward trace alone is insufficient.
 
-Native JSON retains clients and evidence modes. Opt-in collector
+Native JSON retains clients and evidence modes. The legacy VWAN opt-in collector
 `-IncludeP2s` reads allowlisted gateway/configuration/pool facts, not authentication,
-sessions, representative clients or installed client routes. Bicep export is
-blocked. Automatic landscape diagnostics still enumerate spokes/sites; headless
-clients should request explicit `p2sClient` flow requirements. Split-tunnel IPv4
+sessions, representative clients or installed client routes. Full Hybrid capture
+import does not reconstruct P2S. Bicep export is
+blocked. Full Hybrid landscape diagnostics include representative clients;
+legacy landscape diagnostics still enumerate spokes/sites. Native-v2 headless
+endpoints use `{kind:"p2sClient",clientId:"original ID"}`; v1 uses `id`.
+Older native-v2 readers may retain these fields without modeling them, so require
+advertised P2S capability. Split-tunnel IPv4
 only: no profile download, authentication, automatic geographic hub selection,
 client-to-client, forced tunneling, OS metrics, live sessions or packet-delivery
 certification. See [P2S boundaries](./azure-files.md#bounded-p2s-remote-access).

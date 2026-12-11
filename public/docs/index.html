@@ -700,7 +700,7 @@
             <li>Inspect routes and trace both directions after moving. Automatic backbone transit stays within each WAN. Capsules and dashed membership links show ownership, not packet hops. Move all member hubs before deleting a WAN.</li>
             <li>For an existing explicit native-VWAN inter-WAN VPN declaration, such as a reviewed two-capture composition, edit either endpoint hub's <strong>S2S tunnel enabled</strong>, <strong>VPN model provenance</strong> and <strong>A to B / B to A IPv4 export prefixes</strong>. These allowlists export selected Default-table routes; empty means no export. Declare destination and return exports independently.</li>
           </ol>
-          <p>This edits the simulator, not Azure resources or negotiated gateway sessions. Unknown provenance stays unassessed. Full Hybrid does not author or infer this inter-WAN VPN. Native JSON and Undo/Redo preserve fabric edits. Native VWAN multi-WAN and Full Hybrid explicit-WAN Bicep export are blocked rather than flattening ownership. <a href="https://github.com/erjosito/vwan-visual-topology/blob/main/docs/azure-files.md#authoring-vwan-fabrics">Technical contract</a>.</p>
+          <p>This edits the simulator, not Azure resources or negotiated gateway sessions. Unknown provenance stays unassessed. Full Hybrid supports the hub's <strong>Create inter-WAN VPN</strong> context action, not implicit transit. Native JSON and Undo/Redo preserve fabric edits. Native VWAN multi-WAN and Full Hybrid explicit-WAN Bicep export are blocked rather than flattening ownership. <a href="https://github.com/erjosito/vwan-visual-topology/blob/main/docs/azure-files.md#authoring-vwan-fabrics">Technical contract</a>.</p>
         </div>
         <div data-i18n-lang="ja">
           <h2>VWAN ファブリックとバックボーン</h2>
@@ -711,32 +711,32 @@
             <li>移動後はルートと両方向の追跡を確認します。自動バックボーンは同一 WAN 内のみです。カプセルと破線は所有権でパケット ホップではありません。WAN 削除前に全ハブを移動します。</li>
             <li>確認済みの 2 キャプチャ合成などで既存のネイティブ VWAN 間 VPN 宣言がある場合、どちらかのハブで <strong>S2S tunnel enabled</strong>、<strong>VPN model provenance</strong>、<strong>A to B / B to A IPv4 export prefixes</strong> を編集します。この欄は英語表示です。選択済み Default ルートを方向別にエクスポートし、空欄はエクスポートなしです。宛先と復路を別々に宣言します。</li>
           </ol>
-          <p>これはシミュレーター編集で Azure リソース変更やセッション確立ではありません。不明な根拠は未評価です。Full Hybrid はこの WAN 間 VPN を作成／推測しません。ネイティブ JSON と元に戻す／やり直しで保持します。複数 WAN のネイティブ VWAN と明示 WAN の Full Hybrid の Bicep は平坦化せず拒否します。<a href="https://github.com/erjosito/vwan-visual-topology/blob/main/docs/azure-files.md#authoring-vwan-fabrics">契約（英語）</a>。</p>
+          <p>これはシミュレーター編集で Azure リソース変更やセッション確立ではありません。不明な根拠は未評価です。Full Hybrid はハブの <strong>WAN 間 VPN を作成</strong>で明示的に作成でき、自動的には推測しません。ネイティブ JSON と元に戻す／やり直しで保持します。複数 WAN のネイティブ VWAN と明示 WAN の Full Hybrid の Bicep は平坦化せず拒否します。<a href="https://github.com/erjosito/vwan-visual-topology/blob/main/docs/azure-files.md#authoring-vwan-fabrics">契約（英語）</a>。</p>
         </div>
       </section>
 
       <section class="card" id="p2s-remote-access">
         <div data-i18n-lang="en">
           <h2>Bounded P2S Remote Access</h2>
-          <p><strong>Prerequisite:</strong> native VWAN only, not Classic or Full Hybrid. Explicitly open a native VWAN file/sample if the current design uses the mixed native-v2 provider.</p>
+          <p><strong>Prerequisite:</strong> an explicit virtual hub. Full Hybrid native v2 and legacy native VWAN support declared P2S. Classic VNet P2S gateways and automatic provider conversion are not implemented.</p>
           <ol>
-            <li>Right-click a hub, choose <strong>Configure P2S gateway</strong>, then <strong>Add P2S gateway</strong>. Review gateway provenance, connection configurations and non-overlapping IPv4 <strong>Client address pools</strong>. Save the hub first.</li>
-            <li>Choose <strong>Add P2S client</strong> from the hub menu. Select the gateway/configuration, one exact pool address and <strong>Declared connected client</strong>.</li>
+            <li>In Full Hybrid, choose <strong>Configure virtual hub</strong>, expand <strong>P2S remote access</strong>, add the gateway, review provenance and non-overlapping IPv4 pools, then <strong>Save P2S gateway</strong>. Legacy VWAN uses <strong>Configure P2S gateway</strong> and saves the hub.</li>
+            <li>In Full Hybrid, choose <strong>Add representative P2S client</strong> below the saved gateway, enter one explicit configuration/pool address and save. Legacy VWAN retains <strong>Add P2S client</strong> in the hub menu. Addresses and connected status are declared, not discovered.</li>
             <li>Choose <strong>Client route evidence</strong>: <strong>predicted</strong> derives non-default routes from the hub's Default domain as an assumption; <strong>configured</strong> declares installed routes; <strong>observed</strong> requires a capture timestamp; <strong>unknown</strong> cannot certify forwarding. Inspect prefixes through <strong>Client routes</strong>.</li>
             <li>Trace client-to-destination and destination-to-client independently. Across an explicit inter-WAN VPN, both destination exports and reply exports for the P2S pool are required. Forward success alone is insufficient.</li>
           </ol>
-          <p>Native JSON retains clients and evidence modes. Opt-in collector <code>-IncludeP2s</code> reads allowlisted gateway/configuration/pool facts, not authentication, sessions, representative clients or installed client routes. Bicep export is blocked. Automatic landscape diagnostics still enumerate spokes/sites; request explicit headless <code>p2sClient</code> flow requirements. Split-tunnel IPv4 only: no profile download, authentication, geographic hub selection, client-to-client, forced tunneling, OS metrics, live sessions or packet-delivery certification. <a href="https://github.com/erjosito/vwan-visual-topology/blob/main/docs/azure-files.md#bounded-p2s-remote-access">Full boundaries</a>.</p>
+          <p>Native JSON and Undo/Redo retain clients, evidence and deletion ownership. Full Hybrid landscape diagnostics include clients. Native-v2 headless endpoints use <code>{kind:"p2sClient",clientId:"original ID"}</code>; v1 uses <code>id</code>. Require advertised P2S support because older v2 readers may retain fields without modeling them. Legacy collector <code>-IncludeP2s</code> captures configuration, not clients/sessions/installed routes; Full Hybrid capture reconstruction is not added. Bicep rejects P2S. Split-tunnel IPv4 only: no authentication, profile download, geographic selection, client-to-client, forced tunneling, OS metrics, live sessions or delivery certification. <a href="https://github.com/erjosito/vwan-visual-topology/blob/main/docs/azure-files.md#bounded-p2s-remote-access">Full boundaries</a>.</p>
         </div>
         <div data-i18n-lang="ja">
           <h2>限定 P2S リモート アクセス</h2>
-          <p><strong>前提:</strong> ネイティブ VWAN のみで、Classic／Full Hybrid は対象外です。現在の設計が混在 v2 の場合は、ネイティブ VWAN ファイル／サンプルを明示的に開いてください。</p>
+          <p><strong>前提:</strong> 明示的な仮想ハブが必要です。Full Hybrid のネイティブ v2 と従来の VWAN が対応します。Classic VNet の P2S ゲートウェイや自動変換は対象外です。</p>
           <ol>
-            <li>ハブを右クリックして <strong>P2S ゲートウェイを構成</strong>、<strong>P2S ゲートウェイを追加</strong>を選びます。根拠、接続構成、重複しない IPv4 クライアント アドレス プールを確認し、先にハブを保存します。</li>
-            <li>ハブの <strong>P2S クライアントを追加</strong>で、ゲートウェイ／構成、プール内の正確な 1 アドレス、接続済みクライアントの宣言を指定します。</li>
+            <li>Full Hybrid はハブ構成の <strong>P2S リモート アクセス</strong>でゲートウェイを追加し、根拠と重複しない IPv4 プールを確認して保存します。従来の VWAN は <strong>P2S ゲートウェイを構成</strong>からハブを保存します。</li>
+            <li>Full Hybrid は保存したゲートウェイの下の <strong>代表 P2S クライアントを追加</strong>で構成と正確なプール内 IPv4 を指定して保存します。従来の VWAN はハブ メニューの <strong>P2S クライアントを追加</strong>を使います。アドレスと接続状態は明示した仮定です。</li>
             <li>ルート証拠の <strong>predicted</strong> はハブの Default ドメインから非既定ルートを予測する仮定、<strong>configured</strong> はインストール済みルートの手動宣言、<strong>observed</strong> は取得時刻付き実測、<strong>unknown</strong> は転送を保証しない不明です。<strong>クライアント ルート</strong>でプレフィックスを確認します。</li>
             <li>クライアントから宛先と、宛先からクライアントを別々に追跡します。明示 WAN 間 VPN では宛先のエクスポートと P2S プールへの復路エクスポートが両方必要で、往路成功だけでは不十分です。</li>
           </ol>
-          <p>ネイティブ JSON はクライアントと証拠モードを保持します。コレクターの任意指定 <code>-IncludeP2s</code> は許可リスト内のゲートウェイ／構成／プールを取得しますが、認証、セッション、代表クライアント、インストール済みルートは取得しません。Bicep は拒否します。全体診断はスポーク／サイトが対象で、ヘッドレスは <code>p2sClient</code> フロー要件を明示します。スプリット トンネル IPv4 のみで、プロファイル取得、認証、地理的ハブ選択、クライアント間、強制トンネル、OS メトリック、実セッションや配信認定は対象外です。<a href="https://github.com/erjosito/vwan-visual-topology/blob/main/docs/azure-files.md#bounded-p2s-remote-access">制限（英語）</a>。</p>
+          <p>JSON と元に戻す／やり直しはクライアント、証拠、削除の依存関係を保持します。Full Hybrid の全体診断はクライアントを含みます。v2 の <code>p2sClient</code> は <code>clientId</code>、v1 は <code>id</code> を使います。古い v2 ビルドはフィールドを保持しても評価しないため P2S 対応能力を確認してください。従来の <code>-IncludeP2s</code> は構成のみを取得し、Full Hybrid の取得変換は追加しません。Bicep は拒否します。認証、プロファイル取得、地理的選択、クライアント間、強制トンネル、OS メトリック、実セッションや配信認定は対象外です。<a href="https://github.com/erjosito/vwan-visual-topology/blob/main/docs/azure-files.md#bounded-p2s-remote-access">制限（英語）</a>。</p>
         </div>
       </section>
 

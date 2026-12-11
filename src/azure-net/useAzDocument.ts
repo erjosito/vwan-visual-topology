@@ -14,6 +14,7 @@ import { pruneAzSiteRouteMaps } from './route-maps'
 import { pruneAzArsRouteMaps } from './ars-route-maps'
 import { measureAzWork } from './performance'
 import { applyAzRoutingIntentEdit } from './routing-intent'
+import { parseAzP2s, pruneDeletedAzP2s } from './p2s'
 
 function resolveInitialUrlSample() {
   if (typeof window === 'undefined') return null
@@ -100,6 +101,7 @@ export function useAzDocument(onError: (message: string) => void, onChange: (nex
       next = measureAzWork('commit', () => {
         const draft = cloneAzNetTopology(topology)
         updater(draft)
+        pruneDeletedAzP2s(draft, topology)
         applyAzRoutingIntentEdit(topology, draft)
         validateUdrRegionEdit(topology, draft)
         pruneAzSiteRouteMaps(draft)
@@ -109,9 +111,12 @@ export function useAzDocument(onError: (message: string) => void, onChange: (nex
         validateInventory(draft)
         validateApplicationInventory(draft)
         validateVpnNat(draft)
+        parseAzP2s(draft)
         const interWanErrors = interWanVpnErrors(draft.wans, draft.vwanHubs, draft.interWanVpns)
         if (interWanErrors.length) throw new Error(interWanErrors.join(' '))
         if (JSON.stringify(draft.interWanVpns) !== JSON.stringify(topology.interWanVpns)
+          || JSON.stringify(draft.p2sGateways) !== JSON.stringify(topology.p2sGateways)
+          || JSON.stringify(draft.p2sClients) !== JSON.stringify(topology.p2sClients)
           || JSON.stringify(draft.wans) !== JSON.stringify(topology.wans)
           || draft.vwanHubs.some((hub) => hub.wanId !== topology.vwanHubs.find((previous) => previous.id === hub.id)?.wanId)) {
           parseAzNetTopology(draft)

@@ -403,11 +403,14 @@ cleared by this declaration.
 
 ## Bounded P2S remote access
 
-The native VWAN model supports explicit P2S gateways, connection configurations,
-IPv4 pools and representative connected clients. Open a hub's context menu,
-choose **Configure P2S gateway**, save the configuration, then **Add P2S client**.
+Full Hybrid native v2 and legacy native VWAN support explicit P2S gateways,
+connection configurations, IPv4 pools and representative connected clients.
+In Full Hybrid, open **Configure virtual hub**, expand **P2S remote access**,
+save the gateway and add an explicitly addressed representative client below it.
+Legacy VWAN retains **Configure P2S gateway** and **Add P2S client** in the hub menu.
 Pools must not overlap other pools, VNet/site prefixes or captured hub
-infrastructure prefixes. Each client belongs to one configuration and has one
+infrastructure prefixes. Native v2 also rejects overlap with known hub prefixes
+and VPN NAT mappings; P2S NAT is not implemented. Each client belongs to one configuration and has one
 exact pool address. Budgets are 20 gateways (one per hub), 8 configurations per
 gateway, 16 pools per configuration, 64 pools total and 64 representative clients.
 
@@ -426,12 +429,22 @@ reply exports break remote access even when the forward path succeeds. Unknown
 gateway/connection contexts remain unknown. Disabled gateways withdraw pools;
 disconnected or undeclared pool addresses cannot certify delivery. Private routing
 intent manages the connection context and uses separate Firewall onward routes.
-Automatic landscape diagnostics still enumerate spokes/sites; use explicit flow
-requirements for P2S clients. Bicep export blocks P2S rather than silently omitting
-it. Native JSON/share/restore retains the declarations; other workspace modes do
-not silently convert them.
+Full Hybrid landscape diagnostics include representative clients; legacy
+landscape diagnostics still enumerate spokes/sites. Native-v2 flow endpoints use
+`{kind:"p2sClient",clientId:"original ID"}`; legacy v1 endpoints use `id`.
+Bicep export blocks P2S rather than silently omitting it. Native JSON/share/restore,
+Undo/Redo and regional failure projection retain original identities and dependent
+gateway/configuration/client ownership. Deleting a hub, gateway or configuration
+removes its dependent clients in the same edit.
 
-Opt into bounded configuration collection with:
+These are optional native-v2 fields, not a document conversion. Older readers can
+retain `p2sGateways` and `p2sClients` without implementing their semantics. Discover
+`capabilities.p2s` and require native-v2 support before evaluating such a document;
+pin the engine revision when reproducing results. No reader-retirement or automatic
+native-v1 migration is included.
+
+Configuration collection remains the legacy VWAN capture path. Full Hybrid
+capture import does not reconstruct P2S gateways or client evidence. Opt in with:
 
 ```powershell
 .\collect-azure-vwan.ps1 -VirtualWanId $wanId -IncludeP2s `

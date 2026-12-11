@@ -1066,7 +1066,7 @@ export function createAzNetConnectivityAnalysis(
   const { topology, simulation, scope } = structuredClone({ topology: input, simulation: inputSimulation, scope: inputScope })
   const endpoints = getAzNetEndpoints(topology)
   const workloads = endpoints.filter((e) => e.group === 'workload')
-  const sites = endpoints.filter((e) => e.group === 'site')
+  const sites = endpoints.filter((e) => e.group === 'site' || scope.scope === 'landscape' && e.group === 'p2s-client')
   const findings: AzDiagnosticFinding[] = []
   let total = 0
   let checked = 0

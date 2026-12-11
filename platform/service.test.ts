@@ -21,6 +21,8 @@ import { coexistenceTopology, erRouteLearningTopology } from '../tests/fixtures/
 import { routeCoverage } from '../src/platform/routing-coverage'
 import { connectedGroupTopology } from '../tests/fixtures/connected-groups'
 import { azInterWanFixture } from '../tests/fixtures/az-inter-wan'
+import { azP2sTopology } from '../tests/fixtures/az-p2s'
+import { createFlowExportScene } from '../src/flow-export'
 import { queryEvidence } from './evidence'
 import { discoverSchema, schemaTopics, simulationRequestSchema } from './schemas'
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv'
@@ -49,6 +51,37 @@ it('preserves explicit inter-WAN routes, original identities and uncertainty thr
   } finally { jobs.close() }
 })
 function sample(file: string) { return JSON.parse(readFileSync(new URL(`../public/docs/samples/${file}`, import.meta.url), 'utf8')) }
+it('preserves Full Hybrid P2S evidence, endpoint identities and independent replies through compiled workers', async () => {
+  const topology = azP2sTopology()
+  const input: PlatformRequest = { contractVersion: 1, operation: 'evaluate', document: { mode: 'full', topology }, requirements: [{
+    id: 'remote-client', kind: 'flow', source: { kind: 'p2sClient', clientId: 'client' },
+    target: { kind: 'subnet', vnetId: 'remote-work', subnetId: 'remote-work-subnet' },
+    sourceAddress: '172.30.240.4', destinationAddress: '10.3.0.4', expectation: 'allow',
+  }] }
+  const jobs = new PlatformJobs(resolve('platform-dist', 'worker.cjs'))
+  try {
+    for (const status of ['predicted', 'unknown', 'configured'] as const) {
+      topology.p2sClients![0].routes = { status, prefixes: status === 'configured' ? ['10.0.0.0/8'] : [] }
+      if (status === 'configured') topology.interWanVpns![0].aToB = ['10.0.0.0/8']
+      const expected = executePlatform(input)
+      expect(expected.errors).toEqual([])
+      expect(expected.assessments[0].outcome).toBe(status === 'predicted' ? 'satisfied' : status === 'unknown' ? 'not assessed' : 'violated')
+      expect(compiled.executePlatform(input)).toEqual(expected)
+      expect(await jobs.run(input)).toEqual(expected)
+      const scene = createFlowExportScene(expected, 'remote-client', { width: 900, durationMs: 1500 })
+      if (status === 'predicted') {
+        for (const lane of scene.lanes) {
+          expect(lane.nodes.map(node => node.id)).toEqual(expect.arrayContaining(['p2s-client:client', 'p2s-gateway:user-vpn',
+            'vwan-hub:access', 'vwan-hub:regional', 'vwan-hub:remote']))
+        }
+      }
+    }
+    const requirement = input.requirements![0]
+    if (requirement.kind !== 'flow') throw new Error('Expected the P2S flow requirement.')
+    requirement.source = { kind: 'p2sClient', clientId: 'absent' }
+    expect(executePlatform(input).assessments[0].outcome).toBe('not assessed')
+  } finally { jobs.close() }
+})
 export const request = (): PlatformRequest => ({
   contractVersion: 1, operation: 'simulate',
   document: { mode: 'vwan', topology: sample('hub-routing-preferences.json') },
@@ -72,6 +105,9 @@ describe('topic-specific schema discovery', () => {
     const flow = { id: 'original-goal', kind: 'flow', source: endpoint, target: endpoint,
       sourceAddress: '10.0.0.4', destinationAddress: '10.1.0.4', expectation: 'allow' }
     expect(check(flow).valid).toBe(true)
+    const p2s = mode === 'vwan' ? { kind: 'p2sClient', id: 'original-client' } : { kind: 'p2sClient', clientId: 'original-client' }
+    expect(check({ ...flow, source: p2s }).valid).toBe(true)
+    expect(check({ ...flow, source: mode === 'vwan' ? { kind: 'p2sClient', clientId: 'original-client' } : { kind: 'p2sClient', id: 'original-client' } }).valid).toBe(false)
     expect(check({ ...flow, source: mode === 'vwan' ? { kind: 'site', siteId: 'site-a' } : { kind: 'site', id: 'site-a' } }).valid).toBe(false)
     expect(check({ ...flow, inventedGoal: true }).valid).toBe(false)
     expect(check({ ...flow, id: 'x'.repeat(121) }).valid).toBe(false)

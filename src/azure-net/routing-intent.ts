@@ -10,6 +10,8 @@ function scope(topology: AzNetTopology) {
       ...(['erLinks', 'vpnConnections'] as const).flatMap((kind) =>
         topology[kind].filter((link) => link.targetKind === 'vwan-hub')
           .map((owner) => ({ key: `${kind}:${owner.id}`, hubId: owner.targetId, owner }))),
+      ...(topology.p2sGateways ?? []).flatMap(gateway => gateway.configurations.map(owner =>
+        ({ key: `p2s:${owner.id}`, hubId: gateway.hubId, owner }))),
     ],
   }
 }
