@@ -122,9 +122,11 @@ export function CanvasStartActions({ onAdd, onExamples }: { onAdd: () => void; o
   </nav>
 }
 
-export function CanvasEdgeSelection({ selected, path }: { selected: boolean; path: string }) {
+export function CanvasEdgeSelection({ selected, path, dotted = false }: { selected: boolean; path: string; dotted?: boolean }) {
+  // Disabled halos scale with the base path so their gaps stay aligned while zooming.
   return selected ? <path className="canvas-edge-selection" d={path} fill="none" stroke="var(--focus)"
-    strokeWidth={8} strokeDasharray="1 5" strokeLinecap="round" vectorEffect="non-scaling-stroke"
+    strokeWidth={dotted ? 6 : 8} strokeDasharray={dotted ? '0 9' : '1 5'} strokeDashoffset={dotted ? -1 : undefined}
+    strokeLinecap="round" vectorEffect={dotted ? undefined : 'non-scaling-stroke'}
     pointerEvents="none" aria-hidden="true" /> : null
 }
 

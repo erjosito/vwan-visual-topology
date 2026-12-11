@@ -93,7 +93,7 @@ function WanMeshScene({ topology, curves, selected, forwardEdges, reverseEdges, 
       data-connection-dimmed={dimmedConnections.has(link.id) ? 'true' : undefined}
       data-testid="aznet-inter-hub-edge" className="aznet-edge-path" d={curve.d}
       fill="none" stroke={forward ? 'var(--forward)' : reverse ? 'var(--return)' : 'var(--link)'}
-      strokeWidth={forward || reverse ? 4 : 2} strokeDasharray={forward ? undefined : '7 4'}>
+      strokeWidth={forward || reverse ? 4 : 2}>
       <title>{t('Virtual WAN inter-hub transit')}</title>
     </path>
   })

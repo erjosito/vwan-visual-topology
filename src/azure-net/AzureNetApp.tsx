@@ -2940,7 +2940,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                 onClose={() => { setActiveTab(null); setFlowDetailSuspended(false); if (flowReturnDetail) { setDetailOwner(flowReturnDetail); setFlowReturnDetail(undefined) } }}>
               <div className="aznet-card" data-testid="aznet-path-tracer-panel">
                 <h3>{t('Route tracing and symmetry')}</h3>
-                <p className="aznet-path-legend">Forward: green · Return: amber/dashed. Representative IP per prefix; firewall policy and exhaustive ECMP are not simulated.</p>
+                <p className="aznet-path-legend">{t('Forward: green. Return: amber. Moving markers and Forward/Return labels show direction; base-line patterns show configured state.')} Representative IP per prefix; firewall policy and exhaustive ECMP are not simulated.</p>
                 <p className="flow-provenance">
                   {t('Source')}: <code>{resolvedSourceOpt?.defaultIp ?? t('Unavailable')}</code> ({t(resolvedSourceOpt?.group === 'named-workload' ? 'Context-configured traffic' : 'Representative prefix address')})
                   <br />{t('Destination')}: <code>{customDestIp.trim() || resolvedDestOpt?.defaultIp || t('Unavailable')}</code> ({t(customDestIp.trim() ? 'Explicit traffic values' : resolvedDestOpt?.group === 'named-workload' ? 'Context-configured traffic' : 'Representative prefix address')})

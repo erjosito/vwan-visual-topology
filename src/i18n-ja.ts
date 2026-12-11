@@ -3,6 +3,18 @@ import { workspaceCapabilitiesJa } from './workspace-capabilities-ja'
 
 // English source messages are stable catalog keys. Numbered slots contain opaque user data.
 export const ja: Record<string, string> = {
+  'Link states': '接続線の状態',
+  'Configured enabled (solid). This is not a live health check.': '構成上は有効 (実線) です。実際の稼働状態の確認ではありません。',
+  'Configured disabled (dotted).': '構成上は無効 (点線) です。',
+  'Forward flow.': '往路フロー。',
+  'Return flow.': '復路フロー。',
+  'Simulated failure: {0}': 'シミュレーション上の障害: {0}',
+  'VNet access is restricted by peering flags.': 'ピアリングのフラグによって VNet アクセスが制限されています。',
+  'ExpressRoute SKU mismatch.': 'ExpressRoute SKU が一致していません。',
+  'VPN underlay {0}: {1}': 'VPN アンダーレイ {0}: {1}',
+  'Connection lines: solid = configured enabled; dotted + OFF = configured disabled. Labels identify transport. Configuration is not live health.': '接続線: 実線 = 構成上は有効、点線 + OFF = 構成上は無効。ラベルはトランスポートを示します。構成は実際の稼働状態ではありません。',
+  'Flow direction uses moving markers and Forward/Return labels, not base-line dashes. Ownership and placement lines are separate.': 'フローの方向は移動マーカーと往路/復路ラベルで示し、接続線の破線では区別しません。所属や配置を示す線は別です。',
+  'Forward: green. Return: amber. Moving markers and Forward/Return labels show direction; base-line patterns show configured state.': '往路: 緑、復路: 黄。移動マーカーと往路/復路ラベルが方向を示し、接続線のパターンは構成状態を示します。',
   'Modeled subnet effective routes': 'モデル上のサブネット有効ルート',
   'Subnet-level model approximation, not a captured Azure NIC table.': 'サブネット単位の近似モデルです。Azure NIC から取得したテーブルではありません。',
   'Model evidence': 'モデルの証跡',
