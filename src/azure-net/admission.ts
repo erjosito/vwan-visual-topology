@@ -12,6 +12,7 @@ import { validateSubnetPeeringScopes } from './subnet-peering'
 import { parseVnetBgpCommunities } from '../vnet-communities'
 import { parseWarningAcknowledgements } from '../warning-acknowledgements'
 import { connectedGroupErrors } from './connected-groups'
+import { interWanVpnErrors } from '../inter-wan-vpn'
 
 export const AZNET_MAX_JSON_LENGTH = 4_000_000
 const MAX_ITEMS = 4096
@@ -160,6 +161,10 @@ const schema = object({
 }, {
   subtitle: text, routeMaps: maps, allowBranchToBranchTraffic: bool,
   wans: array(object(named, { allowBranchToBranchTraffic: bool })),
+  interWanVpns: array(object({
+    ...named, aHubId: id, bHubId: id, enabled: bool, status: choice('configured', 'unknown'),
+    aToB: array(prefix), bToA: array(prefix),
+  })),
   connectedGroups: array(object({ ...named, memberVnetIds: array(id) }, { scope: choice('regional', 'global') })),
   warningAcknowledgements: (value) => { parseWarningAcknowledgements(value) },
   erGlobalReachLinks: array(object({ ...named, locationAId: id, locationBId: id, enabled: bool })),
@@ -240,7 +245,7 @@ export function parseAzNetTopology(input: unknown): AzNetTopology {
   const allAppliances = topology.vnets.flatMap((vnet) => vnet.appliances)
   const gateways = topology.vnets.flatMap((vnet) => vnet.gateways)
   unique([...(topology.connectedGroups ?? []), ...(topology.wans ?? []), ...topology.vnets, ...topology.vwanHubs, ...topology.erLocations, ...topology.sites, ...topology.udrTables,
-    ...topology.vnetPeerings, ...topology.erLinks, ...(topology.erGlobalReachLinks ?? []), ...topology.vpnConnections, ...topology.siteLinks,
+    ...topology.vnetPeerings, ...topology.erLinks, ...(topology.erGlobalReachLinks ?? []), ...topology.vpnConnections, ...topology.siteLinks, ...(topology.interWanVpns ?? []),
     ...topology.vwanHubs.flatMap((hub) => hub.firewall ? [hub.firewall] : [])])
   for (const hub of topology.vwanHubs) unique(hub.routeTables ?? [], new Set())
   if ((topology.wans?.length ?? 0) > 2) fail('wans', 'A maximum of two Virtual WANs is supported.')
@@ -250,6 +255,8 @@ export function parseAzNetTopology(input: unknown): AzNetTopology {
       ref(hub.wanId, topology.wans, 'Virtual WAN ownership')
     } else if (hub.wanId !== undefined) fail(hub.id, 'Scoped hubs require an explicit wans collection.')
   }
+  const interWanErrors = interWanVpnErrors(topology.wans, topology.vwanHubs, topology.interWanVpns)
+  if (interWanErrors.length) fail('Inter-WAN VPN', interWanErrors.join(' '))
   const policies = (owner: { routeMaps?: AzNetTopology['routeMaps']; routeMapAssignments?: { connectionId: string; inboundMapId?: string; outboundMapId?: string }[] }, links: { id: string }[]) => {
     unique(owner.routeMaps ?? [])
     for (const map of owner.routeMaps ?? []) {

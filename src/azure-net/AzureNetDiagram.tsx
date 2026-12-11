@@ -43,6 +43,7 @@ export type AzSelectedEntity =
   | { kind: 'peering'; peeringId: string }
   | { kind: 'er-link'; linkId: string }
   | { kind: 'er-global-reach-link'; linkId: string }
+  | { kind: 'inter-wan-vpn'; linkId: string }
   | { kind: 'vpn-connection'; connectionId: string }
   | { kind: 'site-link'; siteLinkId: string }
   | { kind: 'vwan-hub'; hubId: string }
@@ -534,6 +535,7 @@ export function AzureNetDiagram({
   const connections = [
     ...visibleGroupLinks,
     ...azInterHubLinks(topology),
+    ...(topology.interWanVpns ?? []).map((link) => ({ id: link.id, from: `vwan-hub:${link.aHubId}`, to: `vwan-hub:${link.bHubId}` })),
     ...topology.vnetPeerings.map((link) => ({ id: link.id, from: `vnet:${link.vnetAId}`, to: `vnet:${link.vnetBId}` })),
     ...topology.vnets.flatMap((vnet) => vnet.vwanHubAttachment ? [{
       id: `vhub-attach:${vnet.id}:${vnet.vwanHubAttachment.hubId}`, from: `vnet:${vnet.id}`, to: `vwan-hub:${vnet.vwanHubAttachment.hubId}`,
@@ -868,6 +870,31 @@ export function AzureNetDiagram({
         {topology.vwanHubs.length > 1 && <Suspense fallback={null}><WanFabricScene topology={topology}
           curves={connectionCurves} selected={selected} forwardEdges={forwardEdges} reverseEdges={reverseEdges}
           dimmedConnections={dimmedConnections} /></Suspense>}
+        {(topology.interWanVpns ?? []).map((link) => {
+          const curve = connectionCurves.get(link.id)?.curve
+          if (!curve) return null
+          const entity: AzSelectedEntity = { kind: 'inter-wan-vpn', linkId: link.id }
+          const isSelected = selected?.kind === 'inter-wan-vpn' && selected.linkId === link.id
+          const stroke = faults[link.id] ? 'var(--error)' : forwardEdges.has(link.id) ? 'var(--forward)'
+            : reverseEdges.has(link.id) ? 'var(--return)' : isSelected ? 'var(--accent)' : 'var(--link)'
+          return <DiagramButton key={link.id} {...connectionAttributes(link.id, link.enabled)}
+            className="aznet-edge-group" data-testid={`aznet-interwan-${link.id}`}
+            role="button" tabIndex={0}
+            aria-label={t('Select inter-WAN VPN {0}', link.name)} aria-pressed={isSelected}
+            onKeyDown={(event) => openKeyboardContext(event, entity)}
+            onClick={(event) => { event.stopPropagation(); onSelect(entity) }}
+            onContextMenu={(event) => {
+              event.preventDefault(); event.stopPropagation(); onSelect(entity)
+              onContextMenu?.({ kind: 'entity', x: event.clientX, y: event.clientY, entity })
+            }}>
+            <CanvasEdgeSelection selected={isSelected} path={curve.d} dotted={!link.enabled} />
+            <path className="aznet-edge-path" d={curve.d} fill="none" stroke={stroke} strokeWidth={3}
+              strokeDasharray={link.enabled ? undefined : '2 7'} strokeLinecap={link.enabled ? undefined : 'round'} />
+            <text x={curve.label.x} y={curve.label.y - 8} textAnchor="middle" fill="var(--text)" fontSize={10}>
+              {t('Inter-WAN VPN')}{!link.enabled ? ` · ${t('OFF')}` : ''}{link.status === 'unknown' ? ` · ${t('Unknown')}` : ''}
+            </text>
+          </DiagramButton>
+        })}
         {/* 2. VNet-to-vWAN Hub Attachments */}
         {topology.vnets.map((vnet) => {
           const att = vnet.vwanHubAttachment

@@ -1,5 +1,6 @@
 import { cidr, contains, ipv4 } from '../validation'
 import { sameWan } from '../wan-scopes'
+import { interWanExportIncludes, interWanVpnErrors } from '../inter-wan-vpn'
 import { azWanBranchTransit } from './wan-ownership'
 import { vnetCommunityHelp, vnetCommunityValues } from '../vnet-communities'
 import { routingLimitation, unscopedRoutingLimitations, type RoutingLimitation } from '../routing-evidence'
@@ -354,6 +355,8 @@ export function simulateAzNet(topology: AzNetTopology): AzSimulationResult {
 
 function simulateAzNetSettled(topology: AzNetTopology): AzSimulationResult {
   validateVpnNat(topology)
+  const interWanErrors = interWanVpnErrors(topology.wans, topology.vwanHubs, topology.interWanVpns)
+  if (interWanErrors.length) throw new Error(interWanErrors.join(' '))
   const groupErrors = connectedGroupErrors(topology)
   if (groupErrors.length) throw new Error(groupErrors.join(' '))
   let result = simulateAzNetPass(topology)
@@ -795,7 +798,7 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
           }))))
         const routes = previous?.vwanHubTables[hub.id]?.[azHubAssociation(link.hubRouting)] ?? seeds
         const exported = hubAdvertisements(topology, hub.id, link.id,
-          routes.filter((route) => !route.vpnStatic && route.connectionId !== link.id), link.propagateDefaultRoute, true)
+          routes.filter((route) => (!route.vpnStatic || route.interWanVpnId) && route.connectionId !== link.id), link.propagateDefaultRoute, true)
         for (const route of exported) {
             entries.push({
               ...route,
@@ -1244,10 +1247,30 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
       return [...routes.filter((route) => route.vpnStatic || route.staticRouteName), ...applyAzHubRouteMap(
         topology, hub.id, connectionId, 'inbound', routes.filter((route) => !route.vpnStatic && !route.staticRouteName))]
     })
-    vwanFirewallRibs[hub.id] = chooseHubWinners(hub, imported)
+    const vpnImports = (topology.interWanVpns ?? []).flatMap((vpn): AzBgpRibEntry[] => {
+      if (!vpn.enabled || vpn.status !== 'configured' || ![vpn.aHubId, vpn.bHubId].includes(hub.id)) return []
+      const from = hub.id === vpn.bHubId ? vpn.aHubId : vpn.bHubId
+      const exported = hub.id === vpn.bHubId ? vpn.aToB : vpn.bToA
+      return (previous?.vwanHubTables[from]?.[DEFAULT_HUB_TABLE] ?? [])
+        .filter((route) => route.preferred && !route.interWanVpnId && route.nextHopKind !== 'hub-firewall'
+          && (route.originProtocol === 'VNet' || route.hubTransport === 'VNet' || azWanBranchTransit(topology, from))
+          && interWanExportIncludes(exported, route.prefix))
+        .map((route) => ({
+          ...route, id: JSON.stringify(['inter-wan', vpn.id, hub.id, route.id]),
+          connectionId: vpn.id, interWanVpnId: vpn.id, originHubTableId: undefined, originHubRouteId: undefined,
+          nextHopKind: 'vwan-hub', nextHopId: from,
+          nextHopName: topology.vwanHubs.find((source) => source.id === from)!.name,
+          originProtocol: 'VPN', hubTransport: 'VPN', asPath: [], vpnStatic: true,
+          secureOrigin: undefined, staticRouteName: undefined,
+          hubPath: [...new Set([...(route.hubPath ?? []), from, hub.id])],
+          explanation: `Explicit static route export over inter-WAN VPN ${vpn.name}; no negotiated BGP session is implied.`,
+        }))
+    })
+    vwanFirewallRibs[hub.id] = chooseHubWinners(hub, [...imported, ...vpnImports])
     vwanHubTables[hub.id] = Object.fromEntries(hubRouteTables(hub).map((table) => [
-      table.id, chooseHubWinners(hub, imported.filter((route) =>
-        propagatesLocally(routingIntentForwarding(hub, azHubRouting(attachments.find((attachment) => attachment.id === route.connectionId)?.hubRouting)), table))),
+      table.id, chooseHubWinners(hub, [...imported.filter((route) =>
+        propagatesLocally(routingIntentForwarding(hub, azHubRouting(attachments.find((attachment) => attachment.id === route.connectionId)?.hubRouting)), table)),
+      ...(table.id === DEFAULT_HUB_TABLE ? vpnImports : [])]),
     ]))
   }
 
@@ -3789,6 +3812,23 @@ function traceAzNetFlowCore(
           detail: `${hub.name} table ${tableId} forwards to ${remoteHub.name} table ${selectedHubRoute.originHubTableId}`,
         })
         cursor = { kind: 'vwan-hub', hubId: remoteHub.id, tableId: selectedHubRoute.originHubTableId }
+        continue
+      }
+      if (selectedHubRoute?.nextHopKind === 'vwan-hub' && selectedHubRoute.interWanVpnId) {
+        const vpn = topology.interWanVpns?.find((link) => link.id === selectedHubRoute.interWanVpnId && link.enabled && link.status === 'configured')
+        const remoteHub = topology.vwanHubs.find((candidate) => candidate.id === selectedHubRoute.nextHopId)
+        if (!vpn || !remoteHub || sameWan(hub, remoteHub)
+          || ![vpn.aHubId, vpn.bHubId].includes(hub.id) || ![vpn.aHubId, vpn.bHubId].includes(remoteHub.id)) {
+          return { source, destinationIp, destinationLabel: targetInfo.label, status: 'not-assessed',
+            hops, traversedApplianceIds, traversedEdgeIds, traversedVnetIds,
+            summaryReason: 'Inter-WAN forwarding requires an enabled configured VPN between the original endpoint hubs.' }
+        }
+        pushHop({
+          nodeKind: 'vwan-hub', nodeId: hub.id, nodeName: hub.name, action: 'vwan-transit',
+          hubTableId: tableId, edgeId: vpn.id, bgpTie: hubTie ? 'unresolved' : undefined,
+          detail: `${hub.name} forwards over explicit static inter-WAN VPN ${vpn.name} to ${remoteHub.name}.`,
+        })
+        cursor = { kind: 'vwan-hub', hubId: remoteHub.id, tableId: DEFAULT_HUB_TABLE }
         continue
       }
       if (selectedHubRoute?.nextHopKind === 'appliance') {

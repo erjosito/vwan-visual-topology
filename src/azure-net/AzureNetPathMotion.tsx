@@ -22,6 +22,9 @@ export default function AzureNetPathMotion({ topology, groupLinks, connectionCur
     motionEdges.set(id, { id, from, to, start: curve.start, end: curve.end, control: curve.control })
   }
   for (const link of azInterHubLinks(topology)) addMotionEdge(link.id, link.from, link.to)
+  for (const link of topology.interWanVpns ?? []) {
+    if (link.enabled && link.status === 'configured') addMotionEdge(link.id, `vwan-hub:${link.aHubId}`, `vwan-hub:${link.bHubId}`)
+  }
   for (const link of groupLinks) addMotionEdge(link.id, link.from, link.to)
   for (const peering of topology.vnetPeerings) {
     if (peering.enabled) addMotionEdge(peering.id, `vnet:${peering.vnetAId}`, `vnet:${peering.vnetBId}`)

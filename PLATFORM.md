@@ -64,6 +64,14 @@ exports share the native engine. Fabric/membership graphics are not forwarding
 hops. Missing regional evidence and unqualified coexistence remain unassessed;
 native JSON preserves groups while unsupported conversion fails explicitly.
 
+Full Hybrid also supports the [bounded explicit inter-WAN static VPN](docs/azure-files.md#authoring-vwan-fabrics).
+One link connects original hubs in two explicit WANs using independent IPv4
+export lists from selected Default-table routes, not managed-gateway BGP.
+Unknown evidence is not assessed; unsupported Bicep export is rejected.
+P2S remains native-v1-only. Older native-v2 readers can retain the new optional
+field without modeling it, so discover the installed build's `wanFabrics`
+capability before assessing these documents.
+
 ## Scoped routing evidence (#386)
 
 Mixed-provider exact-route assessments carry additive `coverage`: provider,

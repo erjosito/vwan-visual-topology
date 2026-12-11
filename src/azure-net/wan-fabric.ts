@@ -1,6 +1,7 @@
 import { implicitWanId, resolvedWanId, resolvedWans } from '../wan-scopes'
 import type { AzNetTopology } from './model'
 import { t } from '../i18n'
+import { interWanVpnErrors } from '../inter-wan-vpn'
 import type { AzSelectedEntity } from './AzureNetDiagram'
 export { azWanBranchTransit } from './wan-ownership'
 
@@ -101,6 +102,8 @@ export function assignAzHubWan(topology: AzNetTopology, hubId: string, wanId: st
   if (!wans.some((wan) => wan.id === wanId)) throw new Error('Select a Virtual WAN.')
   const hub = topology.vwanHubs.find((entry) => entry.id === hubId)
   if (!hub) throw new Error('Virtual WAN hub not found.')
+  const errors = interWanVpnErrors(topology.wans, topology.vwanHubs.map((entry) => entry.id === hubId ? { ...entry, wanId } : entry), topology.interWanVpns)
+  if (errors.length) throw new Error(errors.join(' '))
   hub.wanId = wanId
 }
 

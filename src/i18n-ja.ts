@@ -3,6 +3,21 @@ import { workspaceCapabilitiesJa } from './workspace-capabilities-ja'
 
 // English source messages are stable catalog keys. Numbered slots contain opaque user data.
 export const ja: Record<string, string> = {
+  'Inter-WAN VPN': 'WAN 間 VPN',
+  'Explicit static IPv4 route exports': '明示的な静的 IPv4 ルートのエクスポート',
+  'Selected Default-table routes only. Empty exports advertise nothing. No managed-gateway BGP negotiation or default-route export. Check the return direction independently.': '選択された Default テーブルのルートのみです。空のエクスポートでは何も広告しません。マネージドゲートウェイ間の BGP ネゴシエーションとデフォルトルートのエクスポートには対応しません。復路は個別に確認してください。',
+  'VPN name': 'VPN 名',
+  'Route evidence': 'ルートの証跡',
+  'A to B export prefixes': 'A から B へのエクスポートプレフィックス',
+  'B to A export prefixes': 'B から A へのエクスポートプレフィックス',
+  'Save inter-WAN VPN': 'WAN 間 VPN を保存',
+  'Delete inter-WAN VPN': 'WAN 間 VPN を削除',
+  'Configure inter-WAN VPN': 'WAN 間 VPN を構成',
+  'Disable inter-WAN VPN': 'WAN 間 VPN を無効にする',
+  'Enable inter-WAN VPN': 'WAN 間 VPN を有効にする',
+  'Create inter-WAN VPN': 'WAN 間 VPN を作成',
+  'Create an inter-WAN VPN from a hub context menu after creating a second WAN.': '2 つ目の WAN を作成した後、ハブのコンテキストメニューから WAN 間 VPN を作成します。',
+  'Select inter-WAN VPN {0}': 'WAN 間 VPN {0} を選択',
   'Link states': '接続線の状態',
   'Configured enabled (solid). This is not a live health check.': '構成上は有効 (実線) です。実際の稼働状態の確認ではありません。',
   'Configured disabled (dotted).': '構成上は無効 (点線) です。',

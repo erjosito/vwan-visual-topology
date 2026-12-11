@@ -94,5 +94,14 @@ export function azHubTableCoverage(topology: AzNetTopology) {
       entry.limitations = ['Retained mixed hub policy configuration is not modeled; reachability is not established.']
     }
   }
+  for (const link of topology.interWanVpns ?? []) {
+    if (!link.enabled) continue
+    if (link.status === 'unknown' || [link.aHubId, link.bHubId].some((id) => !coverage[id]?.[DEFAULT_HUB_TABLE]?.complete)) {
+      for (const tables of Object.values(coverage)) for (const entry of Object.values(tables)) {
+        entry.complete = false
+        entry.limitations = [...entry.limitations, 'Inter-WAN VPN provenance or endpoint Default-table routing is incomplete; reachability and isolation are not established.']
+      }
+    }
+  }
   return coverage
 }

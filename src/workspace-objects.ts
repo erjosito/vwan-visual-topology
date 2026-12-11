@@ -41,7 +41,7 @@ export function azWorkspaceIdentity(selection: AzSelectedEntity): WorkspaceIdent
     case 'route-server': id = selection.routeServerId; break
     case 'appliance': id = selection.applianceId; break
     case 'peering': id = selection.peeringId; break
-    case 'er-link': case 'er-global-reach-link': id = selection.linkId; break
+    case 'er-link': case 'er-global-reach-link': case 'inter-wan-vpn': id = selection.linkId; break
     case 'vpn-connection': id = selection.connectionId; break
     case 'site-link': id = selection.siteLinkId; break
     case 'vwan-hub': id = selection.hubId; break
@@ -110,6 +110,8 @@ export function azWorkspaceObjects(topology: AzNetTopology): readonly WorkspaceO
     }
   }
   for (const hub of topology.vwanHubs) add(hub, { kind: 'vwan-hub', hubId: hub.id }, 'Virtual WAN hub')
+  for (const link of topology.interWanVpns ?? []) add(link, { kind: 'inter-wan-vpn', linkId: link.id }, 'Inter-WAN VPN',
+    names(link.aHubId, link.bHubId), [], link.enabled)
   for (const site of topology.sites) add(site, { kind: 'site', siteId: site.id }, 'site')
   for (const location of topology.erLocations) add(location, { kind: 'er-location', locationId: location.id }, 'ER location')
   for (const peering of topology.vnetPeerings) add(peering, { kind: 'peering', peeringId: peering.id }, 'VNet peering',

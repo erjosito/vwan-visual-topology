@@ -56,6 +56,18 @@ export function fabricContextMenuSpec({
       title: `Virtual WAN Hub · ${hub.name}`,
       actions: [
         { label: t('Configure virtual hub'), onSelect: () => openHubConnections(hub.id) },
+        ...(hub.wanId && topology.wans?.length === 2 && !topology.interWanVpns?.length
+          && topology.vwanHubs.some((other) => other.wanId && other.wanId !== hub.wanId) ? [{
+          label: t('Create inter-WAN VPN'), children: topology.vwanHubs.filter((other) => other.wanId && other.wanId !== hub.wanId).map((other) => ({
+            label: other.name, onSelect: () => {
+              const id = `interwan-${crypto.randomUUID()}`
+              if (commitTopology((draft) => {
+                draft.interWanVpns = [{ id, name: `${hub.name} / ${other.name}`, aHubId: hub.id, bHubId: other.id,
+                  enabled: true, status: 'configured', aToB: [], bToA: [] }]
+              }) && setSelected({ kind: 'inter-wan-vpn', linkId: id })) setActiveTab('editor')
+            },
+          })),
+        }] : []),
         { label: t(hub.firewall ? 'Configure Azure Firewall' : 'Add Azure Firewall'), onSelect: () => openHubConnections(hub.id, true) },
         { label: t('Gateway capabilities (modeled)'), onSelect: () => setCapabilitiesHubId(hub.id) },
         {
@@ -119,6 +131,7 @@ export function fabricContextMenuSpec({
           onSelect: () => {
             commitTopology((draft) => {
               draft.vwanHubs = draft.vwanHubs.filter((h) => h.id !== hub.id)
+              if (draft.interWanVpns) draft.interWanVpns = draft.interWanVpns.filter((link) => link.aHubId !== hub.id && link.bHubId !== hub.id)
               draft.erLinks = draft.erLinks.filter((l) => !(l.targetKind === 'vwan-hub' && l.targetId === hub.id))
               draft.vpnConnections = draft.vpnConnections.filter((c) => !(c.targetKind === 'vwan-hub' && c.targetId === hub.id))
               for (const vnet of draft.vnets) {
@@ -129,6 +142,19 @@ export function fabricContextMenuSpec({
         },
       ],
     }
+  }
+  if (target.kind === 'inter-wan-vpn') {
+    const vpn = topology.interWanVpns?.find((link) => link.id === target.linkId)
+    if (!vpn) return null
+    return { title: vpn.name, actions: [
+      { label: t('Configure inter-WAN VPN'), onSelect: () => { if (setSelected(target)) setActiveTab('editor') } },
+      { label: t(vpn.enabled ? 'Disable inter-WAN VPN' : 'Enable inter-WAN VPN'), onSelect: () => commitTopology((draft) => {
+        draft.interWanVpns!.find((link) => link.id === vpn.id)!.enabled = !vpn.enabled
+      }) },
+      { label: t('Delete inter-WAN VPN'), danger: true, onSelect: () => commitTopology((draft) => {
+        draft.interWanVpns = draft.interWanVpns?.filter((link) => link.id !== vpn.id)
+      }) },
+    ] }
   }
   if (target.kind === 'er-global-reach-link') {
     const gr = (topology.erGlobalReachLinks ?? []).find((l) => l.id === target.linkId)

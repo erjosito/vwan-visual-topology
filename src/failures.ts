@@ -124,6 +124,7 @@ export function projectAzFailures(baseline: AzNetTopology, faults: FailureDomain
   for (const l of baseline.erGlobalReachLinks ?? []) inherit(l.id, [l.locationAId, l.locationBId])
   for (const l of baseline.vpnConnections) inherit(l.id, [l.siteId, l.targetId])
   for (const l of baseline.siteLinks) inherit(l.id, [l.siteAId, l.siteBId])
+  for (const l of baseline.interWanVpns ?? []) inherit(l.id, [l.aHubId, l.bHubId])
   const alive = (item: { id: string }) => !affected[item.id]
   const active = structuredClone(baseline)
   active.vnets = active.vnets.filter(alive).map((vnet) => {
@@ -141,5 +142,6 @@ export function projectAzFailures(baseline: AzNetTopology, faults: FailureDomain
   if (active.erGlobalReachLinks !== undefined) active.erGlobalReachLinks = active.erGlobalReachLinks.filter(alive)
   active.vpnConnections = active.vpnConnections.filter(alive)
   active.siteLinks = active.siteLinks.filter(alive)
+  if (active.interWanVpns !== undefined) active.interWanVpns = active.interWanVpns.filter(alive)
   return { active, affected, unassessed, domains: domainList([...baseline.vnets, ...baseline.vwanHubs].map((n) => n.region), baseline.sites, baseline.erLocations) }
 }
