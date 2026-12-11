@@ -20,11 +20,14 @@ import { erRouteLearningTopology } from '../tests/fixtures/coexistence'
 import { vpnGatewayModeTopology } from '../tests/fixtures/vpn-gateway-mode'
 import { discoverSchema, schemaTopics } from './schemas'
 
-it('serves bounded topic schemas over stdio while preserving mode-only discovery and explicit errors', async () => {
+it('exposes every server tool in repository registration and serves bounded topic schemas over stdio', async () => {
   const client = new Client({ name: 'schema-discovery-test', version: '1' })
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [serverPath], stderr: 'pipe' }))
   try {
     const inventory = await client.listTools()
+    const registration = JSON.parse(readFileSync(resolve('.github', 'mcp.json'), 'utf8'))
+    expect(registration.mcpServers['azure-network-simulator'].tools.toSorted())
+      .toEqual(inventory.tools.map(tool => tool.name).toSorted())
     expect(inventory.tools.find(tool => tool.name === 'get_schema')?.inputSchema.required).toEqual(['mode'])
     for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
       for (const topic of schemaTopics) {

@@ -963,6 +963,16 @@ For example, merge this entry into your client's MCP-server configuration
 ```
 
 For source builds, use the absolute path to `platform-dist/mcp.cjs` instead.
+Both `node_modules` and `platform-dist` are generated, gitignored directories:
+a fresh checkout or worktree must restore dependencies and build its own platform.
+If startup reports `MODULE_NOT_FOUND` before the MCP initialize handshake,
+check the configured entry path first. Run `npm ci` and `npm run build:platform`
+in the intended checkout, then restart the server. Building one worktree does not
+repair a registration pointing to another checkout. Keep `mcp.cjs`, `worker.cjs`
+and `render-worker.cjs` from the same build; prefer a portable package at a stable
+path if the development worktree will be removed.
+The repository allowlist includes `query_evidence` and `release_job`, so clients
+can inspect scoped evidence and reclaim retained jobs without restarting.
 Review/enable the server through your client's trust flow; configuration does
 not grant blanket permissions. Node must be on the client's PATH, or `command`
 must be the absolute path to its executable. The server uses stdio, not a URL
