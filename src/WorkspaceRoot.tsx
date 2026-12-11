@@ -787,7 +787,7 @@ function Workspace({ visible = true }: { visible?: boolean }) {
         onClose={tab => closeTabs([tab])} onNew={() => { void newWorkspace() }} /> : null }}>
     <div className={`simulator-shell${maximized ? ' canvas-maximized' : ''}`} data-canvas-style={style} data-ui-preview={presentationPreview || undefined}
       data-header-actions={headerActionsOpen || undefined}>
-      {notice && !libraryOpen && <div role="alert" className="notice error workspace-import-notice">{localizeDiagnostic(notice)}
+      {notice && !libraryOpen && <div role="alert" className="notice error workspace-import-notice"><span>{localizeDiagnostic(notice)}</span>
         <button type="button" onClick={() => setNotice('')}>{t('Dismiss')}</button>
       </div>}
       {practiceReady && active && !practicing && !libraryOpen && (ownership.status === 'blocked' || ownership.status === 'memory')

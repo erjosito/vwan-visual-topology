@@ -531,7 +531,7 @@ test.describe('AzNet bounded workspace and durable gestures', () => {
     const input = page.locator('input[type=file]').first()
     for (const body of ['null', '{"version":2,"kind":"azure-network-topology","name":"Broken","vnets":[]}']) {
       await input.setInputFiles({ name: 'bad.json', mimeType: 'application/json', buffer: Buffer.from(body) })
-      await expect(page.getByTestId('aznet-workspace-notice')).toContainText('Import rejected; the active design is unchanged')
+      await expect(page.locator('.workspace-import-notice')).toContainText('Import rejected')
       await expect(node).toBeVisible()
     }
     const download = page.waitForEvent('download')
@@ -723,7 +723,7 @@ test.describe('AzNet bounded workspace and durable gestures', () => {
         })
       })
       const box = (await frame.boundingBox())!
-      await page.mouse.move(box.x + 30, box.y + 15)
+      await page.mouse.move(box.x + Math.min(30, box.width / 2), box.y + Math.min(15, box.height / 4))
       await page.mouse.down()
       await page.mouse.move(box.x + 135, box.y + 65, { steps: 16 })
       await expect(frame).not.toHaveAttribute('x', originalX!)

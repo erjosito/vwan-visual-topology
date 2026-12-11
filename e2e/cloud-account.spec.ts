@@ -808,7 +808,7 @@ test('an acknowledged upload keeps later edits dirty and imports open independen
     expect(current.vnets.length).toBe(JSON.parse(uploaded.raw).topology.vnets.length + 1)
     const input = page.locator('input[type=file]').first()
     await input.setInputFiles({ name: 'bad.json', mimeType: 'application/json', buffer: Buffer.from('{"version":99}') })
-    await expect(page.getByTestId('aznet-workspace-notice')).toContainText('Import rejected')
+    await expect(page.locator('.workspace-import-notice')).toContainText('Import rejected')
     const linked = await documentCloudMetadata(page)
     expect(linked).not.toBeNull()
     await input.setInputFiles({ name: 'replacement.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(current)) })
