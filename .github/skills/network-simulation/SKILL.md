@@ -60,6 +60,35 @@ The simulator models steady-state routing, not elapsed Azure convergence,
 traffic delivery, firewall rules/NAT/session enforcement or vendor internals.
 It reevaluates HRP changes immediately and does not require route bouncing.
 
+## Azure discovery to native topology
+
+Treat Azure inventory, captured route observations and an authored simulation
+as different evidence sources. Structural Azure capture import does not
+reconstruct external advertisements, spoke NVA BGP peers, interface IPs or
+downstream routing. An ASN, hub `ASPath` preference or Routing Intent is not
+an observed BGP route or an NVA declaration.
+
+- Preserve one native spoke per original VNet, its hub attachment and every
+  known canonical IPv4 prefix. Do not silently combine VNets, truncate arrays,
+  drop connections or change VPN/ExpressRoute transports to make validation pass.
+- Native VWAN spokes require 1-30 prefixes each. Unknown or unread address space
+  is not an empty, valid spoke. Obtain the missing inventory or explicitly exclude
+  the unresolved VNet in a companion omissions report; never invent its address.
+  Prefix limits are application budgets, not Azure quotas.
+- Preserve supplied `learnSiteRoutes` settings in a structural correction.
+  A separate simulation candidate may enable learning of supplied site prefixes
+  only as an explicit assumption. Sites with no prefixes or downstream exports
+  cannot generate advertisements merely by enabling learning. Do not substitute
+  model-default ASNs for captured ASN evidence or invent observed AS paths.
+- Compare resource IDs, attachments, prefix sets, connection transports and
+  learning settings before and after transformation. Report every difference,
+  including omitted resources and native defaults applied during admission.
+- Validate the exact output through `start_simulation`, then use uniquely
+  identified route assertions for the intended modeled advertisements.
+  Import success establishes structural validity, not live routing parity.
+
+See `docs/azure-files.md` for the customer-facing discovery checklist.
+
 ## Targeted evidence
 
 When `query_evidence` is offered, prefer it for a specific failed/unknown
