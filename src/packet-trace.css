@@ -1,7 +1,3 @@
-.packet-trace-dialog { width: min(1120px, calc(100vw - 2rem)); max-width: calc(100vw - 2rem); max-height: 90dvh; overflow: auto; }
-.packet-trace-dialog .packet-panel form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: .75rem; }
-.packet-trace-dialog label { display: grid; gap: .25rem; min-width: 0; }
-.packet-trace-dialog input, .packet-trace-dialog select { width: 100%; min-width: 0; }
 .packet-visual { margin-block: 1rem; }
 .packet-assessment-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: .5rem; }
 .packet-assessment-summary > div { border: 1px solid var(--border); border-radius: .5rem; padding: .6rem; }
@@ -20,7 +16,7 @@
 .packet-hop-heading img { width: 1.6rem; height: 1.6rem; }
 .packet-hop-heading > span:last-of-type { display: grid; min-width: 0; overflow-wrap: anywhere; }
 .packet-hop-number { border: 1px solid var(--border); border-radius: 50%; min-width: 1.5rem; text-align: center; }
-.packet-trace-dialog code, .packet-hop p { overflow-wrap: anywhere; }
+.packet-hop p { overflow-wrap: anywhere; }
 .packet-boundary { border-inline-start: 3px dashed var(--text-muted); padding-inline-start: .6rem; }
 .packet-translation { display: grid; gap: .35rem; }
 @media (max-width: 700px) { .packet-flow-lanes { grid-template-columns: 1fr; } }

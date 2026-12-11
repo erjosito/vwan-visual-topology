@@ -20,6 +20,33 @@ function design(internal: boolean) {
   return topology
 }
 
+test('LB rule shortcut uses its configured UDP port without submitting a representative packet', async ({ page }) => {
+  const topology = design(true)
+  topology.inventory!.loadBalancers = [{ id: 'service', name: 'Original LB', owner: { kind: 'vnet', id: 'network' }, sku: 'Standard',
+    frontends: [{ id: 'frontend', name: 'Internal', kind: 'private', subnetId: 'front', privateIp: '10.1.2.10' }],
+    pools: [{ id: 'pool', name: 'Servers', members: [{ workloadId: 'server', nicId: 'nic', ipConfigurationId: 'ip' }] }],
+    probes: [{ id: 'probe', name: 'TCP health', protocol: 'tcp', port: 8080, health: [] }],
+    rules: [{ id: 'udp-rule', name: 'UDP 9443', frontendId: 'frontend', poolId: 'pool', probeId: 'probe', protocol: 'udp', frontendPort: 9443, backendPort: 8443 }],
+    inboundNatRules: [], outboundRules: [] }]
+  await page.addInitScript((topology) => localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology })), topology)
+  await page.goto('/?mode=full')
+  await page.getByTestId('aznet-vnet-network').click()
+  await page.getByRole('button', { name: 'VNet detail', exact: true }).click()
+  const configuration = await openNetworkConfiguration(page)
+  const editor = configuration.getByTestId('load-balancer-editor')
+  await editor.locator('summary').first().click()
+  await editor.getByLabel('Select original LB', { exact: true }).selectOption('service')
+  await editor.locator('summary').filter({ hasText: 'Ordinary LB rules' }).click()
+  await editor.getByRole('button', { name: 'Trace this LB rule', exact: true }).click()
+  const explorer = page.getByTestId('flow-explorer')
+  await expect(explorer).toHaveAttribute('data-intent', 'packet')
+  await expect(explorer.getByLabel('Protocol', { exact: true })).toHaveValue('udp')
+  await expect(explorer.getByLabel('Destination port', { exact: true })).toHaveValue('9443')
+  await expect(explorer.getByLabel('Packet destination', { exact: true })).toHaveValue('["lb","service","frontend"]')
+  await expect(explorer.getByTestId('packet-flow-result')).toHaveCount(0)
+  await expect(explorer.getByLabel('Traffic summary')).toContainText('Context-configured traffic')
+})
+
 test('original connectivity capture persists provenance and unknown health; denied rules never certify packet isolation', async ({ page }) => {
   const subscription = '11111111-1111-1111-1111-111111111111'
   const base = `/subscriptions/${subscription}/resourceGroups/network/providers/Microsoft.Network`

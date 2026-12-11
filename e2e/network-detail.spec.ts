@@ -94,6 +94,58 @@ for (const language of ['en', 'ja'] as const) {
 }
 
 for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
+  test(`${mode}: subnet routing stays inventory-free and packet refinement never invents an endpoint`, async ({ page }) => {
+    const topology = design(mode), key = mode === 'vwan' ? 'vwan-visual-topology:v1' : 'aznet-visual-topology:v1'
+    delete topology.inventory
+    await page.addInitScript(({ topology, key }) => {
+      localStorage.setItem(key, JSON.stringify(topology.version === 1 ? topology : { sampleId: '', topology }))
+    }, { topology, key })
+    await page.goto(`/?mode=${mode}`)
+    await (mode === 'vwan' ? page.locator('.spoke-node[data-node-id="network"]') : page.getByTestId('aznet-vnet-network')).click()
+    await page.getByRole('button', { name: 'VNet detail', exact: true }).click()
+    const detail = page.getByTestId('network-detail-dialog'), subnet = detail.getByRole('button', { name: 'Subnet: App subnet 10.1.1.0/24', exact: true })
+    for (const role of ['from', 'to']) {
+      await subnet.focus()
+      await page.keyboard.press('Shift+F10')
+      await detail.getByRole('menuitem', { name: `Explore flows ${role} this subnet`, exact: true }).click()
+      const explorer = page.getByTestId('flow-explorer')
+      await expect(explorer).toHaveAttribute('data-intent', 'routing')
+      if (mode === 'vwan') await expect(explorer.getByLabel(role === 'from' ? 'Source node' : 'Destination node', { exact: true })).toHaveValue('spoke:network')
+      else await expect(page.getByTestId(role === 'from' ? 'aznet-trace-source-select' : 'aznet-trace-dest-select')).toHaveValue('subnet:network:app')
+      await expect(explorer.getByLabel('Destination port', { exact: true })).not.toBeVisible()
+      await explorer.getByRole('button', { name: 'Packet', exact: true }).click()
+      await expect(explorer.getByLabel(role === 'from' ? 'Packet source' : 'Packet destination', { exact: true })).toHaveValue('')
+      await expect(explorer.getByTestId('packet-flow-result')).toHaveCount(0)
+      await expect(explorer).toContainText('Subnets, sites and groups are not workload inventory.')
+      await closePacketTrace(page)
+      await expect(subnet).toBeFocused()
+    }
+    const saved = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), key)
+    expect(saved.topology ?? saved).toEqual(topology)
+  })
+
+  test(`${mode}: ambiguous workload launches require an IP choice and exact destination actions retain it`, async ({ page }) => {
+    const topology = design(mode), key = mode === 'vwan' ? 'vwan-visual-topology:v1' : 'aznet-visual-topology:v1'
+    topology.inventory!.nics[1].ipConfigurations.push({ id: 'ip-secondary', name: 'Secondary', subnetId: 'app', privateIp: '10.1.1.6' })
+    await page.addInitScript(({ topology, key }) => {
+      localStorage.setItem(key, JSON.stringify(topology.version === 1 ? topology : { sampleId: '', topology }))
+    }, { topology, key })
+    await page.goto(`/?mode=${mode}`)
+    await (mode === 'vwan' ? page.locator('.spoke-node[data-node-id="network"]') : page.getByTestId('aznet-vnet-network')).click()
+    await page.getByRole('button', { name: 'VNet detail', exact: true }).click()
+    const configuration = await openNetworkConfiguration(page)
+    await configuration.getByRole('button', { name: 'Database', exact: true }).click()
+    await configuration.getByRole('button', { name: 'Trace packets from this workload', exact: true }).click()
+    const explorer = page.getByTestId('flow-explorer')
+    await expect(explorer.getByLabel('Packet source', { exact: true })).toHaveValue('')
+    await expect(explorer).toContainText('Multiple NIC/IP configurations match.')
+    await closePacketTrace(page)
+    await configuration.getByRole('button', { name: 'Trace to this IP configuration', exact: true }).nth(1).click()
+    await expect(explorer.getByLabel('Packet destination', { exact: true })).toHaveValue('["workload","vm-b","nic-b","ip-secondary"]')
+    await expect(explorer.getByLabel('Packet source', { exact: true })).toHaveValue('')
+    await expect(explorer.getByTestId('packet-flow-result')).toHaveCount(0)
+  })
+
   test(`${mode}: workload shortcuts restore the original packet source in the shared troubleshooting dialog`, async ({ page }) => {
     const topology = design(mode), key = mode === 'vwan' ? 'vwan-visual-topology:v1' : 'aznet-visual-topology:v1'
     await page.addInitScript(({ topology, key, mode }) => {
@@ -135,13 +187,13 @@ for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
       const tracer = page.getByTestId('packet-trace-dialog')
       await expect(tracer.getByRole('button', { name: t('Close packet tracing'), exact: true })).toBeFocused()
       await page.keyboard.press('Shift+Tab')
-      await expect(tracer.locator(':focus')).toHaveCount(1)
+      await expect(page.getByTestId('flow-explorer').locator(':focus')).toHaveCount(1)
       await panel.getByLabel(t('Packet source'), { exact: true }).selectOption(JSON.stringify(['workload', 'vm:a', 'nic-a', 'ip-a']))
       await panel.getByLabel(t('Packet destination'), { exact: true }).selectOption(JSON.stringify(['workload', 'vm-b', 'nic-b', 'ip-b']))
       await panel.getByRole('button', { name: t('Trace packet routing'), exact: true }).click()
       await expect(panel.getByTestId('packet-diagram-forward').locator('.packet-hop')).not.toHaveCount(0)
       await expect(panel.getByTestId('packet-diagram-reply')).toContainText('10.1.1.5')
-      await expect(panel.getByTestId('packet-flow-diagram')).toContainText(t('Application delivery'))
+      await expect(panel.getByTestId('packet-assessment-summary')).toContainText(t('Application delivery'))
       expect(await tracer.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true)
       await panel.getByLabel(t('Destination port'), { exact: true }).fill('444')
       await expect(panel.getByTestId('packet-flow-diagram')).toHaveCount(0)

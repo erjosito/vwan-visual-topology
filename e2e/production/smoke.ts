@@ -155,7 +155,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
     // Allow measured core-growth headroom; optional-feature exclusions below remain independent.
     expect(graph.localGzipBytes).toBeLessThanOrEqual(330_000)
     expect(graph.rawBytes).toBeLessThanOrEqual(1_200_000)
-    expect(graph.files.some(({ path }: { path: string }) => /\/(?:packet-flow|PacketTraceDialog)-/.test(path))).toBe(false)
+    expect(graph.files.some(({ path }: { path: string }) => /\/(?:packet-flow|FlowExplorer|ha-packet-preset)-/.test(path))).toBe(false)
     expect(graph.files.some(({ path }: { path: string }) => /\/(?:japanese-catalog|vnet-community-messages-ja)-/.test(path))).toBe(false)
     expect(graph.files.some(({ path }: { path: string }) => /\/(?:practice-session|PracticeWorkspaceBar|ProgressRecovery)-/.test(path))).toBe(false)
     expect(graph.files.some(({ path }: { path: string }) => /\/flow-gif-codec-/.test(path))).toBe(false)
@@ -529,7 +529,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
       await page.getByTestId('aznet-trace-dest-select').selectOption('site:site-munich-hq:172.16.10.0/24')
       await page.getByTestId('aznet-run-trace-btn').click()
       await expect(page.getByTestId('aznet-symmetry-verdict')).toBeVisible()
-      await page.getByRole('button', { name: 'Close Path explorer', exact: true }).click()
+      await page.getByRole('button', { name: 'Close Flow explorer', exact: true }).click()
     }
     const download = page.waitForEvent('download')
     await downloadTopologyCopy(page)

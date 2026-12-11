@@ -64,6 +64,7 @@ test('entry graph retains the measured local gzip budget without eagerly referen
   assert.ok(!graph.files.some(({ path }) => /\/(?:App|AzureNetApp)-/.test(path)))
   assert.ok(!graph.files.some(({ path }) => /\/flow-gif-codec-/.test(path)))
   assert.ok(!graph.files.some(({ path }) => /\/japanese-catalog-/.test(path)))
+  assert.ok(!graph.files.some(({ path }) => /\/(?:FlowExplorer|packet-flow|ha-packet-preset)-/.test(path)))
 })
 
 test('Japanese localization does not eagerly load optional gallery evidence', async () => {
