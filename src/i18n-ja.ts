@@ -3,6 +3,7 @@ import { workspaceCapabilitiesJa } from './workspace-capabilities-ja'
 
 // English source messages are stable catalog keys. Numbered slots contain opaque user data.
 export const ja: Record<string, string> = {
+  'Link states': '接続線の状態',
   'Configured enabled (solid). This is not a live health check.': '構成上は有効 (実線) です。実際の稼働状態の確認ではありません。',
   'Configured disabled (dotted).': '構成上は無効 (点線) です。',
   'Forward flow.': '往路フロー。',

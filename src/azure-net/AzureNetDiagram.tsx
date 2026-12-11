@@ -2055,10 +2055,11 @@ export function AzureNetDiagram({
             scheduleClosePopover={scheduleClosePopover} onClose={() => setHoverPopover(null)} /></Suspense>
         </CanvasVisualBoundary>}
 
-      <p className="aznet-link-legend">
-        {t('Connection lines: solid = configured enabled; dotted + OFF = configured disabled. Labels identify transport. Configuration is not live health.')}
-        {' '}{t('Flow direction uses moving markers and Forward/Return labels, not base-line dashes. Ownership and placement lines are separate.')}
-      </p>
+      <details className="aznet-link-legend">
+        <summary>{t('Link states')}</summary>
+        <p>{t('Connection lines: solid = configured enabled; dotted + OFF = configured disabled. Labels identify transport. Configuration is not live health.')}</p>
+        <p>{t('Flow direction uses moving markers and Forward/Return labels, not base-line dashes. Ownership and placement lines are separate.')}</p>
+      </details>
       <CanvasControls zoom={zoom} onZoom={setZoom} {...availableZoomLimits}
         status={focusSelection && <div className="connection-focus-status" role="status" data-testid="connection-focus-status">
           <p>{focusTarget
