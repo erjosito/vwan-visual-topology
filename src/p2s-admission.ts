@@ -1,8 +1,8 @@
-import type { P2sClient, P2sGateway, Topology } from './model'
+import type { P2sClient, P2sGateway } from './model'
 import { cidr, contains, ipv4 } from './ipv4'
 import { DEFAULT_HUB_TABLE } from './hub-routing'
 
-export function parseP2s(input: Record<string, unknown>, topology: Pick<Topology, 'hubs' | 'spokes' | 'sites'>, id: (value: unknown) => string,
+export function parseP2s(input: Record<string, unknown>, topology: { hubs: { id: string }[]; spokes: { prefixes: string[] }[]; sites: { prefixes: string[] }[] }, id: (value: unknown) => string,
   routing: (value: unknown, hubId: string) => P2sGateway['configurations'][number]['hubRouting']) {
   const object = (value: unknown): Record<string, unknown> => {
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('P2S requires a JSON object.')

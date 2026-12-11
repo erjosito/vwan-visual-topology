@@ -38,6 +38,7 @@ export function generateAzNetBicep(
   topology: AzNetTopology,
   options: AzNetBicepOptions = {},
 ): BicepExport {
+  if (topology.p2sGateways?.length || topology.p2sClients?.length) throw new Error('P2S gateways and representative clients are not deployed by this Bicep starter. Preserve native JSON; omitting them would change connectivity.')
   if (topology.interWanVpns?.length) throw new Error('Explicit inter-WAN VPN route exports are not deployed by this Bicep starter. Preserve native JSON; omitting the link would change connectivity.')
   if (topology.connectedGroups?.length) throw new Error('Connected groups require AVNM connectivity configuration deployment, which this Bicep starter does not support. Preserve native JSON; groups cannot be flattened into VNet peerings.')
   if (topology.wans?.length || topology.vwanHubs.some((hub) => hub.wanId !== undefined)) {

@@ -32,7 +32,7 @@ server.registerTool('get_schema', {
   ...capabilities,
   envelope: { contractVersion: 1, operation: 'evaluate', document: { mode, topology: 'native topology JSON shown below' }, requirements: [], budget: { maxMillis: 15000, maxOutputBytes: 8000000 } },
   endpointShapes: mode === 'vwan' ? [{ kind: 'spoke', id: 'ID' }, { kind: 'site', id: 'ID' }, { kind: 'hub', id: 'ID' }, { kind: 'p2sClient', id: 'ID' }]
-    : [{ kind: 'subnet', vnetId: 'ID', subnetId: 'ID' }, { kind: 'site', siteId: 'ID' }],
+    : [{ kind: 'subnet', vnetId: 'ID', subnetId: 'ID' }, { kind: 'site', siteId: 'ID' }, { kind: 'p2sClient', clientId: 'ID' }],
   requirementShapes: [
     ...(mode === 'vwan' ? [] : [{ id: 'unique-tunnel-id', kind: 'vpn-tunnel', connectionId: 'original-connection-id', tunnelId: 'original-tunnel-id',
       expectation: 'eligible or ineligible', binding: { azureAddress: 'fixed IPv4', cpeAddress: 'fixed IPv4', gatewayInstanceId: 'original-instance-id' },
@@ -70,9 +70,9 @@ server.registerTool('get_schema', {
     hubOwnership: 'Every hub must carry wanId matching an explicit scope. Without scopes the legacy single-WAN behavior is unchanged.',
     interWanVpns: [{ id: 'tunnel', name: 'Declared S2S', aHubId: 'hub-in-a', bHubId: 'hub-in-b', enabled: true,
       status: 'configured or unknown', aToB: ['10.10.0.0/16'], bToA: ['10.20.0.0/16'] }],
-    boundary: 'Cross-WAN S2S needs two explicit WANs and at most one manually declared route-export link; selected Default-table IPv4 routes only, no reflection. P2S remains native v1 only. Gateway session negotiation and default-route exports unsupported. Independent node/input/output budgets still apply.',
+    boundary: 'Cross-WAN S2S needs two explicit WANs and at most one manually declared route-export link; selected Default-table IPv4 routes only, no reflection. P2S pool prefixes need explicit return exports. Gateway session negotiation and default-route exports unsupported. Independent node/input/output budgets still apply.',
   } } : {}),
-  ...(mode === 'vwan' ? { optionalP2s: {
+  optionalP2s: {
     p2sGateways: [{ id: 'user-gateway', name: 'Remote access', hubId: 'original hub ID', enabled: true, status: 'configured',
       configurations: [{ id: 'user-configuration', name: 'Users', pools: ['172.30.240.0/24'],
         hubRouting: { status: 'configured', associatedTableId: 'defaultRouteTable', propagatedTableIds: ['defaultRouteTable'], labels: ['default'] } }] }],
@@ -80,7 +80,7 @@ server.registerTool('get_schema', {
       address: '172.30.240.4', connected: true, routes: { status: 'predicted', prefixes: [] } }],
     clientRoutes: 'Predicted prefixes must be empty. Configured/observed routes supply IPv4 prefixes; observed requires capturedAt. Unknown evidence cannot pass. No forced tunneling or client-to-client assessment.',
     boundary: capabilities.p2s,
-  } } : {}),
+  },
   optionalStaticHubFirewall: { firewall: { id: 'original-local-firewall', name: 'Local Azure Firewall' },
     staticRoute: { name: 'inspect-private', destinationType: 'CIDR', destinations: ['10.0.0.0/8'], nextHopType: 'ResourceId', nextHop: 'original-local-firewall' },
     boundary: 'Single hub, routing intent disabled; define the route in the ingress associated hub table. Unknown targets remain unassessed.' },
