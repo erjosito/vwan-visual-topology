@@ -265,6 +265,8 @@ test('default mobile packet guidance reveals the exact native probe without chan
   await expect(sidebar(page).getByTestId('learning-debrief')).toHaveCount(0)
   expect((await saved(page)).document).toEqual(before.document)
   expect(await page.evaluate(key => localStorage.getItem(key), guidedProgressKey)).toBe(awards)
+  await page.getByRole('button', { name: 'Close Flow explorer', exact: true }).click()
+  await expect(sidebar(page)).toBeVisible()
 })
 
 test('default mobile table guidance preserves practice and distinguishes an absent prefix from a different lookup table', async ({ page }) => {

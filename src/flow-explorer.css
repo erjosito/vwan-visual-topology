@@ -20,7 +20,7 @@
 .flow-canvas-summary { position: absolute; inset-inline-start: .75rem; bottom: .75rem; max-width: min(440px, calc(100% - 1.5rem)); padding: .6rem; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: .5rem; pointer-events: none; }
 .flow-canvas-summary p { margin: .25rem 0 0; }
 @media (max-width: 700px) {
-  .canvas-stage:has(.canvas-overlay:not(.flow-suspended) .flow-explorer) { z-index: 26; }
-  .canvas-overlay:has(.flow-explorer) { position: fixed; inset: 0 !important; width: 100%; min-width: 0; max-width: 100%; max-height: 100dvh; height: 100dvh; resize: none; border-radius: 0; z-index: 30; }
+  .canvas-stage:has(.canvas-overlay:not(.flow-suspended) .flow-explorer) { z-index: 51; }
+  .canvas-overlay:has(.flow-explorer) { position: fixed; inset: 0 !important; width: 100%; min-width: 0; max-width: 100%; max-height: 100dvh; height: 100dvh; resize: none; border-radius: 0; z-index: 60; }
   .flow-explorer.flow-expanded .packet-flow-lanes { grid-template-columns: 1fr; }
 }
