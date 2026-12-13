@@ -201,6 +201,9 @@ function simulateHubRoutes(topology: Topology, siteExportsOverride?: SiteRouting
     }
   }
   const warnings: string[] = []
+  for (const spoke of topology.spokes.filter(spoke => spoke.addressSpaceStatus === 'unknown')) {
+    warnings.push(`VNet ${spoke.name} (${spoke.id}): address space is unknown; no prefixes were inferred. Routing coverage is incomplete.`)
+  }
   if (topology.wans) warnings.push('Inter-WAN connectivity is limited to explicit static S2S directional IPv4 exports; managed-gateway BGP is unsupported. P2S transit is a declared routing assumption, not Azure packet-delivery qualification.')
   if (topology.p2sGateways?.length) warnings.push(p2sLimitation)
   if (topology.spokes.some((spoke) => spoke.bgpCommunities)) warnings.push(vnetCommunityHelp)
@@ -352,7 +355,7 @@ function simulateHubRoutes(topology: Topology, siteExportsOverride?: SiteRouting
     }
   }
   if (Object.values(tableCoverage).some((tables) => Object.values(tables).some((context) => !context.complete))) {
-    warnings.push('Hub route-table configuration is unknown or unsupported; reachability is not established. See #22.')
+    warnings.push(...new Set(Object.values(tableCoverage).flatMap(tables => Object.values(tables).flatMap(context => context.limitations))))
   }
   if (!converged) warnings.push('The best-path advertisement model did not converge. Tables are provisional; flow tracing is disabled.')
   if (topology.routeMaps?.length || topology.connections.some((c) => c.inbound.length || c.outbound.length)) {
@@ -522,7 +525,7 @@ export function traceFlow(topology: Topology, simulation: Simulation, hubId: str
     const coverage = simulation.hubTableCoverage?.[current]?.[contextId]
     if (coverage?.complete === false || (simulation.hubTables && !simulation.hubTables[current]?.[contextId])) {
       append({ hubs: [...visited, current], firewalls, status: 'unknown', termination: 'unknown-context', traceComplete: false,
-        steps: [...steps, `${name}: ${contextId}`, 'Hub route-table configuration is unknown or unsupported; reachability is not established. See #22.'] })
+        steps: [...steps, `${name}: ${contextId}`, ...(coverage?.limitations ?? ['Hub route-table configuration is unknown or unsupported; reachability is not established. See #22.'])] })
       return
     }
     if (visited.includes(current)) {

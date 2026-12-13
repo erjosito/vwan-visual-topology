@@ -6,7 +6,7 @@ import { lazy, Suspense, useState } from 'react'
 import { LearningStatus } from './learning/LearningStatus'
 import { CloudMenu } from './cloud/CloudMenu'
 import { PresentationGroup, PresentationToggle } from './WorkspacePresentation'
-import { CanvasStyleSettings, WorkspaceActionsToggle } from './CanvasPresentation'
+import { CanvasStyleSettings, SpokeGroupingSetting, WorkspaceActionsToggle } from './CanvasPresentation'
 import { DocumentSaveStatus } from './cloud/DocumentSaveStatus'
 import { DocumentArtifactStatus } from './DocumentActions'
 import { PlatformLinks } from './PlatformLinks'
@@ -39,6 +39,7 @@ export function WorkspaceViewMenu() {
     <ThemeSelector />
     <LanguageSelector />
     {session?.presentationPreview && <CanvasStyleSettings />}
+    {!session?.presentationPreview && <SpokeGroupingSetting />}
     {session?.presentationPreview && <PresentationToggle />}
   </PresentationGroup>
 }
