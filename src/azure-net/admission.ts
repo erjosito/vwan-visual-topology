@@ -6,7 +6,7 @@ import type { HubRoutingConfiguration } from '../model'
 import { validateInventory } from '../inventory'
 import { validateApplicationInventory } from '../application-inventory'
 import { azHubPolicyLinks } from './route-maps'
-import { cidr, ipv4, isVwanNvaAsn } from '../validation'
+import { cidr, ipv4, isVwanNvaAsn, validateTopology } from '../validation'
 import { validateVpnNat } from '../vpn-nat'
 import { validateSubnetPeeringScopes } from './subnet-peering'
 import { parseVnetBgpCommunities } from '../vnet-communities'
@@ -224,6 +224,16 @@ export function parseAzNetTopology(input: unknown): AzNetTopology {
   const clean = boundedJson(input)
   schema(clean, 'Topology')
   const topology = clean as AzNetTopology
+  if (topology.azureImport !== undefined) {
+    topology.azureImport = validateTopology({
+      version: 1, name: topology.name,
+      wans: topology.wans,
+      hubs: topology.vwanHubs.map(hub => ({ ...hub, routingIntent: { ...hub.routingIntent,
+        privatePrefixes: hub.routingIntent.privatePrefixes ?? [] } })),
+      spokes: topology.vnets.map(vnet => ({ id: vnet.id, name: vnet.name, prefixes: vnet.prefixes })),
+      sites: [], connections: [], siteLinks: [], azureImport: topology.azureImport,
+    }).azureImport
+  }
   validateVpnNat(topology)
   const ids = new Set<string>()
   const unique = (items: { id: string }[], scope = ids) => {

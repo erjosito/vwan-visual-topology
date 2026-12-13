@@ -80,6 +80,7 @@ const bgpRoute = z.object({
 })
 const bgpRoutes = dictionary(z.array(bgpRoute).max(20_000))
 export const networkObservationSchema: z.ZodType<AzCapturedObservations> = z.object({
+  wan: z.array(observationSchema).max(2).optional(),
   capturedAt: text, collectorVersion: text, resourceGroup: text, subscriptionId: text.optional(),
   nicEffectiveRoutes: z.array(z.object({
     nicName: text, nicId: text, vnetName: text, subnetName: text, vnetPrefixes: texts.optional(),

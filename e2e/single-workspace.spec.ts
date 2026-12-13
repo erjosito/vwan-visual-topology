@@ -5,6 +5,7 @@ import { example } from '../src/model'
 import { sampleHybridVwanAndHubSpoke } from '../src/azure-net/model'
 import { workspaceArchiveKey, workspaceSessionKey, workspaceStorageKeys } from '../src/workspace-session'
 import { observationFixture } from '../tests/azure-observation-fixture'
+import { importAzNetCapture } from '../src/azure-net/azure-import'
 import { exercises } from '../src/learning/exercises'
 
 for (const language of ['en', 'ja'] as const) for (const entry of ['menu', 'library'] as const) {
@@ -511,21 +512,26 @@ test('topology tabs support cross-provider keyboard activation and narrow layout
   }
 })
 
-test('accepted capture review is not replayed over an edited topology when returning to its tab', async ({ page }) => {
+test('native WAN capture is not replayed over an edited topology when returning to its tab', async ({ page }) => {
+  const capture = { ...observationFixture(), version: 1 }
+  const imported = importAzNetCapture(capture).topology
   await page.goto('/')
   await page.getByLabel('Import topology file', { exact: true }).setInputFiles({
     name: 'capture.json', mimeType: 'application/json',
-    buffer: Buffer.from(JSON.stringify({ ...observationFixture(), version: 1 })),
+    buffer: Buffer.from(JSON.stringify(capture)),
   })
-  const review = page.getByRole('dialog', { name: 'Azure files', exact: true })
-  await review.getByLabel('I understand this is a structure-only import, not verified Azure routing.').check()
-  await review.getByRole('button', { name: 'Replace workspace with Azure capture' }).click()
-  await page.getByLabel('Topology name', { exact: true }).fill('Accepted capture')
+  const review = page.getByRole('dialog', { name: 'Azure & Bicep', exact: true })
+  await expect(page.getByTestId('aznet-wan-capture-report')).toBeVisible()
+  await review.getByRole('button', { name: 'Close Azure & Bicep', exact: true }).click()
+  await page.getByTestId(`aznet-select-vnet-${imported.vnets[0].id}`).focus()
+  await page.keyboard.press('Shift+F10')
+  await page.getByRole('menuitem', { name: 'Configure VNet & Elements', exact: true }).click()
+  await page.getByRole('textbox', { name: `VNet name ${imported.vnets[0].name}`, exact: true }).fill('Edited original VNet')
   const tabs = page.getByRole('tablist', { name: 'Designs', exact: true })
   await tabs.getByRole('tab').first().click()
   await expect(page.getByTestId('aznet-app')).toBeVisible()
-  await tabs.getByRole('tab', { name: 'Accepted capture', exact: true }).click()
-  await expect(page.getByLabel('Topology name', { exact: true })).toHaveValue('Accepted capture')
+  await tabs.getByRole('tab', { name: imported.name, exact: true }).click()
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.vnets[0].name)).toBe('Edited original VNet')
   await expect(review.getByRole('heading', { name: 'Review Azure capture' })).toHaveCount(0)
 })
 
@@ -593,16 +599,16 @@ test('fresh web and desktop enter the same empty mixed workspace with both creat
   }
 })
 
-test('cross-provider captures retain native review and partial comparison behavior', async ({ page }) => {
+test('WAN and resource-group captures retain native structure and partial comparison behavior', async ({ page }) => {
   await page.goto('/')
   await page.getByLabel('Import topology file', { exact: true }).setInputFiles({
     name: 'vwan-capture.json', mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify({ ...observationFixture(), version: 1 })),
   })
-  const review = page.getByRole('dialog', { name: 'Azure files', exact: true })
-  await expect(review.getByRole('heading', { name: 'Review Azure capture' })).toBeVisible()
-  await expect(review.getByRole('button', { name: 'Replace workspace with Azure capture' })).toBeDisabled()
-  await review.getByRole('button', { name: 'Cancel Azure import' }).click()
+  const review = page.getByRole('dialog', { name: 'Azure & Bicep', exact: true })
+  await expect(page.getByTestId('aznet-wan-capture-report')).toBeVisible()
+  await expect(page.getByTestId('aznet-app')).toBeVisible()
+  await review.getByRole('button', { name: 'Close Azure & Bicep', exact: true }).click()
   const original = await page.evaluate(() => localStorage.getItem('vwan-visual-topology:v1'))
   await page.getByLabel('Import topology file', { exact: true }).setInputFiles({
     name: 'mixed-capture.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({

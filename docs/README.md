@@ -207,6 +207,14 @@ Right-click any node and select **Open path explorer** to trace specific source-
 
 ## 8. Azure Bicep Export & Observed Snapshot Comparison
 
+Full Hybrid **Load file** accepts original WAN captures and explicit two-WAN
+capture envelopes as native-v2 documents, retaining VNet prefixes, hub contexts
+and optional P2S pools without fabricating subnets or clients. **Azure & Bicep**
+also offers Virtual WAN collection scope, bounded native hub-next-hop comparison
+and a selected single-WAN Bicep starter for reviewed hubs, secured-hub Routing
+Intent and existing-VNet attachments. Preview and cost acknowledgment are
+required. See [supported resources and evidence limits](azure-files.md#full-hybrid-wan-files).
+
 Open **Azure**, then the applicable **Azure files** or **Azure & Bicep** panel to:
 - **Download a scoped Azure Bicep starter (`.bicep`)**. Review prerequisites, supported resources and omissions before deployment; it is not a complete production design. The VWAN attachment starter does not modify existing VNets.
 - **Download the read-only PowerShell Azure CLI collector script ([`scripts/collect-azure-vwan.ps1`](https://github.com/erjosito/vwan-visual-topology-feedback/blob/main/scripts/collect-azure-vwan.ps1))** to collect a live Virtual WAN topology and effective route tables from Azure:
@@ -443,7 +451,7 @@ This is a simulator edit, not an Azure resource move or negotiated gateway
 session. Unknown provenance stays unassessed; Full Hybrid does not author or infer
 this inter-WAN VPN automatically. Full Hybrid supports explicit authoring from a
 hub's **Create inter-WAN VPN** context action. Native JSON and Undo/Redo retain fabric edits. Native VWAN
-multi-WAN and Full Hybrid explicit-WAN Bicep export are blocked rather than
+multi-WAN and Full Hybrid inter-WAN Bicep export are blocked rather than
 flattening ownership. See [the full contract](./azure-files.md#authoring-vwan-fabrics).
 
 <a id="vnet-address-space-endpoints"></a>
@@ -498,8 +506,8 @@ or automatic provider conversion is implied.
 
 Native JSON retains clients and evidence modes. The legacy VWAN opt-in collector
 `-IncludeP2s` reads allowlisted gateway/configuration/pool facts, not authentication,
-sessions, representative clients or installed client routes. Full Hybrid capture
-import does not reconstruct P2S. Bicep export is
+sessions, representative clients or installed client routes. Full Hybrid WAN
+capture import retains P2S configurations and pools without inventing clients. Bicep export is
 blocked. Full Hybrid landscape diagnostics include representative clients;
 legacy landscape diagnostics still enumerate spokes/sites. Native-v2 headless
 endpoints use `{kind:"p2sClient",clientId:"original ID"}`; v1 uses `id`.

@@ -196,6 +196,15 @@ Web 版では、**ヘルプ > Windows アプリ**から [Microsoft Store の製�
 
 ## 8. Azure Bicep エクスポートと実環境スナップショット比較
 
+Full Hybrid の **ファイルを読み込み** は WAN キャプチャと明示的な 2 WAN の
+キャプチャ エンベロープをネイティブ v2 文書として読み込みます。元の VNet
+プレフィックス、ハブ テーブル コンテキスト、任意の P2S プールを保持し、
+サブネットやクライアントは推測しません。**Azure & Bicep** では Virtual WAN の
+収集対象、元のネクスト ホップ ID の限定比較、単一 WAN の Bicep スターターを
+選択できます。確認したハブ、セキュリティ保護ハブの Routing Intent、既存 VNet
+接続のみを出力し、プレビューと費用の確認が必要です。
+[対応範囲と制限（英語）](azure-files.md#full-hybrid-wan-files)。
+
 **Azure** から適用可能な **Azure files** または **Azure & Bicep** パネルを開きます。
 - **限定的な Bicep スターター (`.bicep`) のダウンロード**: 対応リソースを出力します。前提条件と未出力項目を確認してください。完全な本番デプロイではなく、VWAN 接続スターターは既存 VNet を変更しません。
 - **読み取り専用 PowerShell Azure CLI 収集スクリプト ([`scripts/collect-azure-vwan.ps1`](https://github.com/erjosito/vwan-visual-topology-feedback/blob/main/scripts/collect-azure-vwan.ps1)) のダウンロード**: 実際の Azure 環境から Virtual WAN トポロジと有効なルート テーブルを取得します。
@@ -397,7 +406,7 @@ Blob はストレージ アカウント名と元のプライベート エンド�
 不明な根拠は未評価です。Full Hybrid はハブのコンテキスト メニューから
 **WAN 間 VPN を作成**できますが、自動的には推測しません。
 ネイティブ JSON と元に戻す／やり直しで保持します。複数 WAN のネイティブ VWAN と
-明示 WAN を含む Full Hybrid の Bicep 出力は、所有権を平坦化せず拒否します。
+WAN 間接続を含む Full Hybrid の Bicep 出力は、所有権を平坦化せず拒否します。
 [詳細（英語）](./azure-files.md#authoring-vwan-fabrics)。
 
 <a id="vnet-address-space-endpoints"></a>

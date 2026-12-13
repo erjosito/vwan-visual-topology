@@ -2378,15 +2378,11 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                   await workspaceSession.openDocument(raw)
                   return
                 }
-                if (raw && typeof raw === 'object' && 'kind' in raw && raw.kind === 'azure-vwan-capture' && workspaceSession) {
-                  await workspaceSession.openDocument(raw)
-                  return
-                }
                 if (raw && typeof raw === 'object' && 'version' in raw && raw.version === 1 && !('kind' in raw) && workspaceSession) {
                   await workspaceSession.openDocument(raw)
                   return
                 }
-                if (raw && typeof raw === 'object' && 'kind' in raw && raw.kind === 'azure-network-capture') {
+                if (raw && typeof raw === 'object' && 'kind' in raw && ['azure-network-capture', 'azure-vwan-capture', 'azure-vwan-federation'].includes(String(raw.kind))) {
                   applyCapture(raw, await import('./azure-import'))
                   return
                 }
@@ -2411,7 +2407,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
               try {
                 if (file.size > AZNET_MAX_JSON_LENGTH) throw new Error('JSON exceeds 4 MB limit.')
                 const raw = JSON.parse(await file.text()) as Record<string, unknown>
-                if (raw.kind === 'azure-network-capture') {
+                if (['azure-network-capture', 'azure-vwan-capture', 'azure-vwan-federation'].includes(String(raw.kind))) {
                   const { importAzNetCapture, compareAzNetWithObservations } = await import('./azure-import')
                   const imported = importAzNetCapture(raw)
                   setCaptureNotices(imported.warnings)
@@ -2426,8 +2422,11 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                     setCaptureComparison(report)
                     setCaptureRevision(baselineRevision)
                     setActiveTab('azure')
+                  } else {
+                    setCaptureComparison(null); setCaptureRevision(baselineRevision); setActiveTab('azure')
+                    setCaptureNotices([...imported.warnings, t('No route observations were captured. Routing remains unassessed.')])
                   }
-                }
+                } else throw new Error('Expected an Azure network or WAN capture. The current design is unchanged.')
               } catch (error) {
                 setWorkspaceNotice(`Comparison import rejected: ${workspaceError(error)}`)
               }
