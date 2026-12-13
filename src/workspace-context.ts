@@ -22,6 +22,7 @@ export const WorkspaceSessionContext = createContext<{
   presentationPreview?: boolean
   setPresentationPreview?: (preview: boolean) => void
   openDocument: (input: unknown, source?: CloudDocumentSource, options?: { sampleId?: string; candidateId?: string; destination?: ArtifactDestination }) => Promise<string | undefined>
+  reportImportError?: (error: unknown) => void
   artifactCommands?: ReturnType<typeof createDocumentCommands>
   loadFile?: () => Promise<void>
   clearDocument?: () => void

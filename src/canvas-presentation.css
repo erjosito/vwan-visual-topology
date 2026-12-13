@@ -65,3 +65,12 @@
   .canvas-maximized .canvas-maximize-icon { display: none; }
   .simulator-shell.canvas-maximized .canvas-controls-stack { max-width: calc(100% - 180px); }
 }
+.workspace-import-notice {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  flex-shrink: 0;
+  overflow-wrap: anywhere;
+}
+.spoke-group-cloud { cursor: pointer; }
+.spoke-group-cloud:focus-visible > path { stroke: var(--focus); stroke-width: 4; }

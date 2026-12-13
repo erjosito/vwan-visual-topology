@@ -24,6 +24,8 @@ import { RouteMapPreview } from './RouteMapPreview'
 import { PathMotion } from './PathMotion'
 import type { MotionFlow, MotionSegment } from './PathMotion'
 import { privateDnsZoneBoxes } from './private-dns-layout'
+import { groupVwanSpokes, spokeGroupProjection } from './spoke-groups'
+import { SpokeCloud } from './SpokeCloud'
 
 const PrivateDnsScene = lazy(() => import('./PrivateDnsScene'))
 
@@ -69,7 +71,8 @@ function SpokeNvaIcon({ spokeId }: { spokeId: string }) {
 
 export function TopologyDiagram({ readOnly = false, topology, faults = {}, risks = {}, onRisk, issues = [], onShowIssues, hubId, erLocationId, selected, selectedSiteRoutes, sourceSiteLinkIds = [], sourceConnectionIds = [], sourceErLinkIds = [], layout = 'layered', zoom = 1, paths, sourceSpokeIds = [], tracing, selection, onObjectClick, onVnetConnectionClick, onOpenDns, onObjectContextMenu, onNodeMove, onShowRouteMapRules, onZoom, onClearSelection, layoutControls, canvasStatus, emptyActions, selectionActions }: Props) {
   const language = useLanguage()
-  const { connectionStyle } = useCanvasPresentation()
+  const { connectionStyle, groupEquivalentSpokes } = useCanvasPresentation()
+  const [expandedSpokes, setExpandedSpokes] = useState<Set<string>>(() => new Set())
   const diagramCurve = (a: NodePosition, b: NodePosition, aSize: NodePosition, bSize: NodePosition, bend = 0, index = 0, count = 1, reversed = false) =>
     baseDiagramCurve(a, b, aSize, bSize, connectionBend(connectionStyle, bend, index, count) * (reversed && connectionStyle !== 'default' ? -1 : 1))
   const svg = useRef<SVGSVGElement>(null)
@@ -103,7 +106,15 @@ export function TopologyDiagram({ readOnly = false, topology, faults = {}, risks
     onPan: (delta) => setPan((value) => ({ x: value.x + delta.x, y: value.y + delta.y })),
     isDragging: () => !!drag.current || !!panDrag.current,
   })
-  const { positions, width: networkWidth, height: networkHeight } = diagramLayout(topology, layout)
+  const excludedSpokes = new Set(groupEquivalentSpokes ? [
+    ...expandedSpokes, ...Object.keys(faults), ...Object.keys(risks), ...sourceSpokeIds,
+    ...(selection ? [selection.id] : []),
+    ...selected.flatMap(route => [route.connectionId, route.siteId, ...(route.nvaSpokeId ? [route.nvaSpokeId] : [])]),
+  ] : [])
+  const spokeGroups = groupEquivalentSpokes && !tracing && !issues.length ? groupVwanSpokes(topology, excludedSpokes) : []
+  const { visible: visualSpokes, hidden: hiddenSpokes, byRepresentative: groupedSpokes } = spokeGroupProjection(topology.spokes, spokeGroups)
+  const { positions, width: networkWidth, height: networkHeight } = diagramLayout({ ...topology, spokes: visualSpokes }, layout)
+  for (const group of spokeGroups) for (const member of group.members) positions.set(member.id, positions.get(group.representative.id)!)
   const nvaSiteMap = new Map(topology.connections.filter((c) => c.transport === 'SpokeNVA' && c.spokeId).map((c) => [c.siteId, c.spokeId!]))
   const visualId = (id: string) => nvaSiteMap.get(id) ?? id
   if (moving) {
@@ -148,7 +159,7 @@ export function TopologyDiagram({ readOnly = false, topology, faults = {}, risks
       return { ...connection, curve: diagramCurve(point(connection.hubId), point(connection.siteId), hubSize, nodeSize, bend, siblings.indexOf(connection), siblings.length), side: bend < 0 ? -1 : 1,
         endpoints: [{ kind: 'hub', id: connection.hubId }, { kind: 'site', id: connection.siteId }] as RouterSelection[] }
     }),
-    ...topology.spokes.filter((spoke): spoke is typeof spoke & { hubId: string } => Boolean(spoke.hubId)).map((spoke) => ({
+    ...visualSpokes.filter((spoke): spoke is typeof spoke & { hubId: string } => Boolean(spoke.hubId)).map((spoke) => ({
       id: spoke.id, name: spoke.name, enabled: true, curve: diagramCurve(point(spoke.id), point(spoke.hubId), nodeSize, hubSize, 12), side: 1,
       endpoints: [{ kind: 'hub', id: spoke.hubId }] as RouterSelection[],
     })),
@@ -473,7 +484,7 @@ export function TopologyDiagram({ readOnly = false, topology, faults = {}, risks
         <path data-testid={`interwan-${vpn.id}`} className={`network-link VPN ${!vpn.enabled || vpn.status === 'unknown' ? 'disabled-link' : ''} ${activeHubEdges.has(edgeKey(vpn.aHubId, vpn.bHubId)) ? 'preferred-link' : ''}`} d={edge.d} />
         {badge(`S2S VPN · ${vpn.name}${!vpn.enabled ? ' (down)' : vpn.status === 'unknown' ? ' (unknown)' : ''}`, edge.label)}</g>
     })}
-    {topology.spokes.filter((spoke): spoke is typeof spoke & { hubId: string } => Boolean(spoke.hubId)).map((spoke) => {
+    {visualSpokes.filter((spoke): spoke is typeof spoke & { hubId: string } => Boolean(spoke.hubId)).map((spoke) => {
       const nvas = topology.connections.filter((connection) => connection.transport === 'SpokeNVA' && connection.spokeId === spoke.id)
       const active = activeConnections.has(spoke.id) || sourceSpokeIds.includes(spoke.id)
         || nvas.some((connection) => activeConnections.has(connection.id))
@@ -579,8 +590,14 @@ export function TopologyDiagram({ readOnly = false, topology, faults = {}, risks
         {renderCustomLabel(hub.id, hub.label, 62)}
       </DiagramButton>
     })}
-    {topology.spokes.map((spoke) => {
+    {visualSpokes.map((spoke) => {
       const p = point(spoke.id)
+      const group = groupedSpokes.get(spoke.id)
+      if (group) return <SpokeCloud key={spoke.id} members={group.members} x={p.x} y={p.y}
+        onExpand={() => {
+          setExpandedSpokes(previous => new Set([...previous, ...group.members.map(member => member.id)]))
+          requestAnimationFrame(() => svg.current?.querySelector<SVGGElement>(`[data-node-id="${CSS.escape(spoke.id)}"]`)?.focus())
+        }} />
       const nvas = topology.connections.filter((connection) => connection.transport === 'SpokeNVA' && connection.spokeId === spoke.id)
       const nvaSite = nvas[0] ? topology.sites.find((site) => site.id === nvas[0].siteId) : undefined
       const standalone = !spoke.hubId
@@ -594,7 +611,7 @@ export function TopologyDiagram({ readOnly = false, topology, faults = {}, risks
         {nvas.length > 0 && <SpokeNvaIcon spokeId={spoke.id} />}
         <DiagramNodeBadge label={nvas.length > 0 ? t("SPOKE VNET · BGP NVA") : standalone ? t("AZURE VNET") : t("SPOKE VNET")} x={-56} y={-35} width={138} tone={nvas.length ? 'info' : 'muted'} />
         <DiagramNodeText text={spoke.name} x={0} y={nvas.length > 0 ? -3 : 6} width={164} fontSize={15} anchor="middle" className="node-name" />
-        <DiagramNodeText text={`${spoke.prefixes[0] ?? ''}${spoke.prefixes.length > 1 ? ` +${spoke.prefixes.length - 1}` : ''}${inventory.nics ? ` · VM ${inventory.workloads} / NIC ${inventory.nics}` : ''}${inventory.natGateways ? ` · NAT ${inventory.natGateways}` : ''}${inventory.nsgs ? ` · NSG ${inventory.nsgs}` : ''}`} x={0} y={nvas.length > 0 ? 16 : 28} width={164} fontSize={10.5} anchor="middle" className="node-detail" weight={400} />
+        <DiagramNodeText text={`${spoke.addressSpaceStatus === 'unknown' ? t('Address space unknown') : spoke.prefixes[0] ?? ''}${spoke.prefixes.length > 1 ? ` +${spoke.prefixes.length - 1}` : ''}${inventory.nics ? ` · VM ${inventory.workloads} / NIC ${inventory.nics}` : ''}${inventory.natGateways ? ` · NAT ${inventory.natGateways}` : ''}${inventory.nsgs ? ` · NSG ${inventory.nsgs}` : ''}`} x={0} y={nvas.length > 0 ? 16 : 28} width={164} fontSize={10.5} anchor="middle" className="node-detail" weight={400} />
         {nvas.length > 0 && nvaSite && <DiagramNodeText text={`AS${nvaSite.asn} · ${nvas[0].peerIp}${nvas.length > 1 ? ` +${nvas.length - 1}` : ''}`} x={0} y={34} width={164} fontSize={10.5} anchor="middle" className="node-detail node-prefixes" weight={400} />}
         {renderCustomLabel(spoke.id, effectiveLabel, 58)}
         {inventory.nsgs > 0 && !nvas.length && <g data-testid="vwan-spoke-nsg-pill">
@@ -686,6 +703,9 @@ export function TopologyDiagram({ readOnly = false, topology, faults = {}, risks
       scroll.current?.scrollTo(0, 0)
     }} onFitView={() => {
       setFitting(true); setPan({ x: 0, y: 0 }); onZoom(1); scroll.current?.scrollTo(0, 0)
-    }}>{layoutControls}</CanvasControls>
+    }}>{layoutControls}
+      {groupEquivalentSpokes && expandedSpokes.size > 0 && <button type="button" onClick={() => setExpandedSpokes(new Set())}>{t('Collapse spoke groups')}</button>}
+      {groupEquivalentSpokes && hiddenSpokes.size > 0 && <span role="status">{t('Visual group only. Original VNets, prefixes and routing are unchanged.')}</span>}
+    </CanvasControls>
   </>
 }

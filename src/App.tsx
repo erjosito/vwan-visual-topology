@@ -186,6 +186,7 @@ function App() {
       if (selection && !topologyObject(next, selection)) setSelection(undefined)
     },
   })
+  const unknownAddressSpokes = topology.spokes.filter(spoke => spoke.addressSpaceStatus === 'unknown')
   const [faults, setFaults] = useWorkspaceEditorState<FailureDomain[]>('vwan.faults', [])
   const [resilience, setResilience] = useWorkspaceEditorState<{ revision: string; report: ResilienceReport }>('vwan.resilience')
   const [resilienceEndpoint, setResilienceEndpoint] = useWorkspaceEditorState<string>('vwan.resilienceEndpoint')
@@ -756,7 +757,12 @@ function App() {
         const next = importAzureCapture(input)
         setPendingAzureImport({ revision, topology: next }); setError(''); setPanel('azure')
       } else reset(validateTopology(input))
-    } catch (error) { if (revision === importRequest.current) setError(`Import rejected: ${message(error)}`) }
+    } catch (error) {
+      if (revision === importRequest.current) {
+        if (workspaceSession?.reportImportError) workspaceSession.reportImportError(error)
+        else setError(`Import rejected: ${message(error)}`)
+      }
+    }
   }
   const importSessionCapture = useEffectEvent(() => {
     if (!workspaceSession?.capture) return
@@ -920,6 +926,12 @@ function App() {
     <WorkspaceTabPanel>
       <section className="workspace-heading"><div><p className="eyebrow">{t("NETWORK WORKSPACE")}</p><input className="topology-name" aria-label={t("Topology name")} maxLength={120} value={topology.name} onChange={(e) => update((next) => { next.name = e.target.value })} /></div><div className="stats"><span><strong>{topology.hubs.length}</strong>  {t("hubs")}</span><span><strong>{topology.spokes.length}</strong>  {t("spokes")}</span><span><strong>{topology.sites.length - nvaSiteIds.size}</strong>  {t("sites")}</span>{nvaSiteIds.size > 0 && <span><strong>{nvaSiteIds.size}</strong>  {t("spoke NVAs")}</span>}{!!topology.erLocations?.length && <span><strong>{topology.erLocations.length}</strong>  {t("ER locations")}</span>}</div></section>
       {error && <div role="alert" className="notice error">{localizeDiagnostic(error)}<button aria-label={t("Dismiss error")} onClick={() => setError('')}>{t("Dismiss")}</button></div>}
+      {unknownAddressSpokes.length > 0 && <div className="notice" role="status">
+        {t('VNet address space is unknown; routing coverage is incomplete.')} {' '}
+        {unknownAddressSpokes.slice(0, 5).map(spoke => <button key={spoke.id}
+          type="button" onClick={() => setEditorRequest({ kind: 'spoke', id: spoke.id })}>{spoke.name}</button>)}
+        {unknownAddressSpokes.length > 5 && t('And {0} more.', unknownAddressSpokes.length - 5)}
+      </div>}
       {initialBackup && <div className="notice">{t("The saved workspace could not be loaded. Download the original before editing or closing this page.")} <button onClick={() => exportTopology(initialBackup)}>{t("Download original saved topology")}</button></div>}
       {saveError && <p role="alert" className="notice error">{localizeDiagnostic(saveError)}</p>}
       {topology.azureImport && <div className="notice" role="status">{t("Azure structure-only import · simulated routes are not verified Azure effective routes.")} <button onClick={() => setPanel('azure')}>{t("Review import limitations")}</button></div>}
