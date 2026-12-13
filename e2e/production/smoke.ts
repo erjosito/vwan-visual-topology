@@ -223,7 +223,7 @@ for (const mode of ['full']) {
     const firstOptionalPanelMs = performance.now() - panelStart
     const originalTab = await page.evaluate(() => JSON.parse(localStorage.getItem('network-simulator:workspace-tabs:v1')!).activeId)
     const switchStart = performance.now()
-    const file = 'public\\docs\\samples\\azure-net\\hub-spoke-firewall-udr.json'
+    const file = resolve('public', 'docs', 'samples', 'azure-net', 'hub-spoke-firewall-udr.json')
     await page.locator('input[data-desktop-import]').setInputFiles({ name: 'compatible.json', mimeType: 'application/json', buffer: await readFile(file) })
     await ready(page, 'full')
     await page.locator(`#workspace-tab-${originalTab}`).click()

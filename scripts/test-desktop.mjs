@@ -712,9 +712,10 @@ try {
   await page.getByTestId('aznet-app').waitFor()
   await expect(page.getByRole('button', { name: 'Feedback', exact: true })).toBeDisabled()
   expect(await page.locator('.feedback-modal').count()).toBe(0)
-  const documentationWindow = application.waitForEvent('window')
-  await page.getByRole('button', { name: 'Docs', exact: true }).click()
-  const documentation = await documentationWindow
+  const [documentation] = await Promise.all([
+    application.waitForEvent('window'),
+    page.getByRole('button', { name: 'Docs', exact: true }).click(),
+  ])
   await documentation.waitForLoadState()
   expect(documentation.url()).toContain('app://simulator/docs/')
   expect(await documentation.evaluate(() => typeof window.desktopSimulator)).toBe('undefined')

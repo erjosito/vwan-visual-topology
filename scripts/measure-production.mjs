@@ -1,5 +1,5 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { dirname, resolve } from 'node:path'
 import { chromium } from '@playwright/test'
 import { createProductionServer } from './production-server.mjs'
 import { assetGraph, initialAssetGraph } from './production-assets.mjs'
@@ -38,7 +38,7 @@ try {
     const firstOptionalPanelMs = performance.now() - start
     await page.getByTestId('aznet-close-sample-gallery-btn').click()
     const switchStart = performance.now()
-    const file = 'public\\docs\\samples\\azure-net\\hub-spoke-firewall-udr.json'
+    const file = resolve('public', 'docs', 'samples', 'azure-net', 'hub-spoke-firewall-udr.json')
     await page.locator('input[data-desktop-import]').setInputFiles({
       name: 'compatible.json', mimeType: 'application/json', buffer: await readFile(file),
     })
