@@ -32,7 +32,7 @@ server.registerTool('get_schema', {
   ...capabilities,
   envelope: { contractVersion: 1, operation: 'evaluate', document: { mode, topology: 'native topology JSON shown below' }, requirements: [], budget: { maxMillis: 15000, maxOutputBytes: 8000000 } },
   endpointShapes: mode === 'vwan' ? [{ kind: 'spoke', id: 'ID' }, { kind: 'site', id: 'ID' }, { kind: 'hub', id: 'ID' }, { kind: 'p2sClient', id: 'ID' }]
-    : [{ kind: 'subnet', vnetId: 'ID', subnetId: 'ID' }, { kind: 'site', siteId: 'ID' }, { kind: 'p2sClient', clientId: 'ID' }],
+    : [{ kind: 'subnet', vnetId: 'ID', subnetId: 'ID' }, { kind: 'vnet', vnetId: 'ID' }, { kind: 'site', siteId: 'ID' }, { kind: 'p2sClient', clientId: 'ID' }],
   requirementShapes: [
     ...(mode === 'vwan' ? [] : [{ id: 'unique-tunnel-id', kind: 'vpn-tunnel', connectionId: 'original-connection-id', tunnelId: 'original-tunnel-id',
       expectation: 'eligible or ineligible', binding: { azureAddress: 'fixed IPv4', cpeAddress: 'fixed IPv4', gatewayInstanceId: 'original-instance-id' },

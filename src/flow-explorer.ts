@@ -3,6 +3,7 @@ import type { PacketEndpoint, PacketResult, WorkloadEndpoint } from './packet-fl
 import type { AzFlowTrace, AzPairFlowAnalysis } from './azure-net/engine'
 import type { NodePath } from './paths'
 import type { AzEndpointOption } from './azure-net/endpoints'
+import { contains, ipv4 } from './validation'
 
 export type FlowIntent = 'routing' | 'packet'
 export type FlowView = 'topology' | 'hops' | 'evidence'
@@ -75,6 +76,7 @@ export function azEndpointContext(topology: InventoryTopology, option?: AzEndpoi
   }
 
   return option.ref.kind === 'subnet' ? { owner: { kind: 'vnet', id: option.ref.vnetId }, subnetId: option.ref.subnetId, address: option.defaultIp }
+    : option.ref.kind === 'vnet' ? { owner: { kind: 'vnet', id: option.ref.vnetId }, address: option.defaultIp }
     : option.ref.kind === 'internet' ? { packetEndpoint: { kind: 'external', address: option.defaultIp } } : {}
 }
 
@@ -88,6 +90,7 @@ export function azContextEndpointKey(topology: InventoryTopology, options: AzEnd
       && (!context.ipConfigurationId || context.ipConfigurationId === candidate.ipConfigurationId)
       && (!context.owner || candidate.owner && sameInventoryOwner(context.owner, candidate.owner))
     return !!context.owner && candidate.owner && sameInventoryOwner(context.owner, candidate.owner)
+      && (option.ref.kind !== 'vnet' || !context.address || contains(option.prefix, ipv4(context.address) ?? -1))
       && option.group !== 'named-workload' && (!context.subnetId || candidate.subnetId === context.subnetId)
   })
   return candidates.length === 1 ? candidates[0].key : ''

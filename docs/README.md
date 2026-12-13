@@ -446,6 +446,31 @@ hub's **Create inter-WAN VPN** context action. Native JSON and Undo/Redo retain 
 multi-WAN and Full Hybrid explicit-WAN Bicep export are blocked rather than
 flattening ownership. See [the full contract](./azure-files.md#authoring-vwan-fabrics).
 
+<a id="vnet-address-space-endpoints"></a>
+
+### Trace a VNet without subnet inventory
+
+In Full Hybrid, a VNet with declared IPv4 prefixes and an empty `subnets` array
+offers one routing endpoint per address-space prefix. Right-click the original
+VNet, choose **Open path explorer**, then select the source and destination
+prefixes in **Routing**. Review forward and return separately. Known subnet
+inventory keeps its existing subnet endpoints; no aggregate endpoint replaces it.
+
+The result reaches declared address space, not a fabricated subnet, NIC or
+workload. The bounded slice supports local address space, attached virtual hubs
+(including explicit inter-WAN and P2S routing) and ordinary whole-VNet peering.
+Subnet-scoped peering, connected-group, classic-gateway, appliance and Internet
+handoffs from an address-space cursor remain explicitly not assessed. Hub
+Routing Intent can still traverse its original Firewall. No packet/application
+endpoint or new address-space route-table query is inferred. Unknown evidence
+cannot certify delivery or isolation.
+
+Native-v2 headless flows use `{kind:"vnet",vnetId:"original ID"}` with explicit
+source/destination addresses. Require `capabilities.vnetAddressSpaceEndpoints`;
+older builds cannot assess this endpoint. Native JSON keeps its original VNet
+and empty subnet inventory. This is not a legacy converter or saved-design
+migration.
+
 <a id="p2s-remote-access"></a>
 
 ### Configure bounded P2S remote access

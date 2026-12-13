@@ -20,7 +20,7 @@ export const latestContractVersion = 2 as const
 export const supportedContractVersions = [contractVersion, latestContractVersion] as const
 export const platformModes = ['vwan', 'hub-spoke', 'full'] as const
 export const platformOperations = ['validate', 'simulate', 'evaluate', 'application'] as const
-export const engineVersion = '2026.12.11.1'
+export const engineVersion = '2026.12.13.1'
 export type PlatformMode = typeof platformModes[number]
 export type PlatformDocument =
   | { mode: 'vwan'; topology: Topology }
@@ -144,6 +144,12 @@ export const capabilities = {
   contractVersion: latestContractVersion, supportedContractVersions, engineVersion,
   modes: platformModes,
   topologyVersions: { vwan: 1, 'hub-spoke': 2, full: 2 },
+  vnetAddressSpaceEndpoints: {
+    modes: ['hub-spoke', 'full'], topologyVersion: 2, endpoint: { kind: 'vnet', vnetId: 'original VNet ID' },
+    scope: 'Subnet-free VNets only; one routing witness per declared IPv4 address space. Original IDs, local/virtual-hub/ordinary-peering forwarding and independent replies.',
+    limitations: 'Reaching declared VNet address space is not subnet, NIC, workload or live packet delivery. No packet/application endpoints, subnet UDRs, Internet breakout, ConnectedGroup or appliance handoffs are inferred.',
+    compatibility: 'Require advertised vnetAddressSpaceEndpoints support. Existing native v2 documents and subnet endpoints are unchanged.',
+  },
   operations: platformOperations,
   p2s: {
     modes: ['vwan', 'hub-spoke', 'full'], topologyVersion: 1, topologyVersions: { vwan: 1, 'hub-spoke': 2, full: 2 },

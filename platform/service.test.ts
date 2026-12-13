@@ -22,6 +22,7 @@ import { routeCoverage } from '../src/platform/routing-coverage'
 import { connectedGroupTopology } from '../tests/fixtures/connected-groups'
 import { azInterWanFixture } from '../tests/fixtures/az-inter-wan'
 import { azP2sTopology } from '../tests/fixtures/az-p2s'
+import { addressSpaceParity } from '../tests/fixtures/address-space-parity'
 import { createFlowExportScene } from '../src/flow-export'
 import { queryEvidence } from './evidence'
 import { discoverSchema, schemaTopics, simulationRequestSchema } from './schemas'
@@ -30,6 +31,22 @@ import type { JsonSchemaType } from '@modelcontextprotocol/sdk/validation'
 
 const require = createRequire(import.meta.url)
 const compiled = require('../platform-dist/service.cjs') as { executePlatform: typeof executePlatform }
+it('preserves subnet-free address-space endpoints and uncertainty through compiled workers', async () => {
+  const { native } = addressSpaceParity()
+  const input: PlatformRequest = { contractVersion: 1, operation: 'evaluate', document: { mode: 'full', topology: native },
+    requirements: [{ id: 'address-space', kind: 'flow', source: { kind: 'vnet', vnetId: 'local' },
+      target: { kind: 'vnet', vnetId: 'remote-work' }, sourceAddress: '10.11.0.4', destinationAddress: '10.3.0.4', expectation: 'allow' }] }
+  const jobs = new PlatformJobs(resolve('platform-dist', 'worker.cjs'))
+  try {
+    for (const status of ['configured', 'unknown'] as const) {
+      native.interWanVpns![0].status = status
+      const expected = executePlatform(input)
+      expect(expected.assessments[0].outcome).toBe(status === 'configured' ? 'satisfied' : 'not assessed')
+      expect(compiled.executePlatform(input)).toEqual(expected)
+      expect(await jobs.run(input)).toEqual(expected)
+    }
+  } finally { jobs.close() }
+})
 it('preserves explicit inter-WAN routes, original identities and uncertainty through compiled workers', async () => {
   const input: PlatformRequest = { contractVersion: 1, operation: 'evaluate',
     document: { mode: 'full', topology: azInterWanFixture() }, requirements: [{
@@ -107,6 +124,11 @@ describe('topic-specific schema discovery', () => {
     expect(check(flow).valid).toBe(true)
     const p2s = mode === 'vwan' ? { kind: 'p2sClient', id: 'original-client' } : { kind: 'p2sClient', clientId: 'original-client' }
     expect(check({ ...flow, source: p2s }).valid).toBe(true)
+    if (mode !== 'vwan') {
+      expect(check({ ...flow, source: { kind: 'vnet', vnetId: 'original-vnet' } }).valid).toBe(true)
+      expect(check({ ...flow, source: { kind: 'vnet', id: 'original-vnet' } }).valid).toBe(false)
+      expect(check({ ...flow, source: { kind: 'vnet', vnetId: 'original-vnet', subnetId: 'invented' } }).valid).toBe(false)
+    }
     expect(check({ ...flow, source: mode === 'vwan' ? { kind: 'p2sClient', clientId: 'original-client' } : { kind: 'p2sClient', id: 'original-client' } }).valid).toBe(false)
     expect(check({ ...flow, source: mode === 'vwan' ? { kind: 'site', siteId: 'site-a' } : { kind: 'site', id: 'site-a' } }).valid).toBe(false)
     expect(check({ ...flow, inventedGoal: true }).valid).toBe(false)

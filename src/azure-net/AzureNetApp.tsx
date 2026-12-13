@@ -1233,7 +1233,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
       const peers = endpointOptions.filter((e) => azEndpointKey(e.ref) !== azEndpointKey(anchor.ref))
       return [
         ...(['workload', 'site'] as const).map((group) => ({
-          label: group === 'workload' ? 'All workload subnets' : 'All on-premises sites',
+          label: group === 'workload' ? t('All workload endpoints') : 'All on-premises sites',
           disabled: !peers.some((e) => e.group === group),
           onSelect: () => {
             setFlowIntent('routing')
@@ -1449,7 +1449,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
               onSelect: () => attachVnetToHub(vnet.id, hub.id),
             })) : [{ label: t('No virtual hubs. Add a virtual hub first.'), disabled: true }],
           }]),
-          ...pathContextActions(endpointOptions.filter((e) => e.ref.kind === 'subnet' &&
+          ...pathContextActions(endpointOptions.filter((e) => (e.ref.kind === 'subnet' || e.ref.kind === 'vnet') &&
             e.ref.vnetId === vnet.id && e.group === 'workload')),
           {
             label: 'Inspect Effective Routes',
@@ -2484,8 +2484,8 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
               setShowDiagnosticBadges(false)
             }}>Clear routing check</button>
             {analysisRequest?.scope === 'landscape' && <p>
-              Assumes connectivity is required between all workload subnets and distinct on-premises sites; intentional isolation may appear as disconnected pairs.
-              {' '}One representative IP per subnet/site prefix, at most {AZ_NET_PAIR_LIMIT} pairs per batch. Infrastructure-only subnets, Internet availability,
+              Assumes connectivity is required between all workload endpoints (known subnets or subnet-free VNet address spaces) and distinct on-premises sites; intentional isolation may appear as disconnected pairs.
+              {' '}One representative IP per subnet, subnet-free VNet prefix or site prefix, at most {AZ_NET_PAIR_LIMIT} pairs per batch. Infrastructure-only subnets, Internet availability,
               exhaustive address-space/ECMP coverage, firewall rules, NSGs and host/service availability are not verified.
             </p>}
           </div>}
@@ -3184,7 +3184,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                   <select className="aznet-select" data-testid="aznet-analysis-scope" value={analysisScope}
                     onChange={(e) => { setAnalysisScope(e.target.value as typeof analysisScope); setAnalysisRequest(null) }}>
                     <option value="pair">Selected source / destination pair</option>
-                    <option value="onprem">All workload subnets ↔ on-premises prefixes</option>
+                    <option value="onprem">All workload endpoints ↔ on-premises prefixes</option>
                     <option value="all">All workload pairs and workload ↔ on-premises prefixes</option>
                     <option value="landscape">Whole landscape, including distinct on-premises site pairs</option>
                   </select>
@@ -3326,7 +3326,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                         <p data-testid="aznet-root-impact">
                           {(() => {
                             const impact = azFindingImpact([finding], endpointOptions)
-                            return `1 root-cause issue; ${impact.pairs} affected flow pairs, ${impact.workloads} workload subnets, ${impact.sites} sites, ${impact.prefixes} prefixes.`
+                            return `1 root-cause issue; ${impact.pairs} affected flow pairs, ${impact.workloads} workload endpoints, ${impact.sites} sites, ${impact.prefixes} prefixes.`
                           })()}
                         </p>
                         {finding.summary !== finding.title && <p style={{ margin: '0 0 6px 0', fontSize: 11.5, color: 'var(--text)' }}>

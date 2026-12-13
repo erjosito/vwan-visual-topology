@@ -346,6 +346,7 @@
         <li><a href="#example-indirect-return">Example 7: Indirect Firewall Spoke</a></li>
         <li><a href="#private-dns">Resource-selected Private DNS</a></li>
         <li><a href="#vwan-fabrics">VWAN Fabrics &amp; Backbone Scope</a></li>
+        <li><a href="#vnet-address-space-endpoints">Subnet-free VNet Tracing</a></li>
         <li><a href="#p2s-remote-access">Bounded P2S Remote Access</a></li>
         <li><a href="#connected-vnet-groups">Applied Connected VNet Groups</a></li>
         <li><a href="#er-route-learning">ExpressRoute Receiving Controls</a></li>
@@ -375,6 +376,7 @@
         <li><a href="#example-indirect-return">サンプル 7: 間接 Firewall スポーク</a></li>
         <li><a href="#private-dns">リソースを選択するプライベート DNS</a></li>
         <li><a href="#vwan-fabrics">VWAN ファブリックとバックボーン</a></li>
+        <li><a href="#vnet-address-space-endpoints">サブネット情報のない VNet の追跡</a></li>
         <li><a href="#p2s-remote-access">限定 P2S リモート アクセス</a></li>
         <li><a href="#connected-vnet-groups">適用済み接続 VNet グループ</a></li>
         <li><a href="#er-route-learning">ExpressRoute 受信側設定</a></li>
@@ -712,6 +714,21 @@
             <li>確認済みの 2 キャプチャ合成などで既存のネイティブ VWAN 間 VPN 宣言がある場合、どちらかのハブで <strong>S2S tunnel enabled</strong>、<strong>VPN model provenance</strong>、<strong>A to B / B to A IPv4 export prefixes</strong> を編集します。この欄は英語表示です。選択済み Default ルートを方向別にエクスポートし、空欄はエクスポートなしです。宛先と復路を別々に宣言します。</li>
           </ol>
           <p>これはシミュレーター編集で Azure リソース変更やセッション確立ではありません。不明な根拠は未評価です。Full Hybrid はハブの <strong>WAN 間 VPN を作成</strong>で明示的に作成でき、自動的には推測しません。ネイティブ JSON と元に戻す／やり直しで保持します。複数 WAN のネイティブ VWAN と明示 WAN の Full Hybrid の Bicep は平坦化せず拒否します。<a href="https://github.com/erjosito/vwan-visual-topology/blob/main/docs/azure-files.md#authoring-vwan-fabrics">契約（英語）</a>。</p>
+        </div>
+      </section>
+
+      <section class="card" id="vnet-address-space-endpoints">
+        <div data-i18n-lang="en">
+          <h2>Subnet-free VNet address-space tracing</h2>
+          <p>In Full Hybrid, a VNet with declared IPv4 prefixes and no subnet inventory offers one Routing endpoint per prefix. Right-click the original VNet and choose <strong>Open path explorer</strong>, then select source and destination prefixes and review forward and return separately. Known subnet endpoints remain unchanged.</p>
+          <p>This reaches declared address space, not an invented subnet, NIC or workload. Local, attached virtual-hub (including explicit inter-WAN and P2S) and ordinary whole-VNet peering routing are bounded. Address-space cursor handoffs to subnet-scoped peering, connected groups, classic gateways, appliances and Internet remain not assessed; hub Routing Intent may still traverse its original Firewall. No packet/application endpoint, new exact-table query or live delivery is implied. Native JSON keeps empty subnet inventory.</p>
+          <p>Native-v2 headless flows use <code>{kind:"vnet",vnetId:"original ID"}</code> and explicit IPv4 addresses. Require <code>capabilities.vnetAddressSpaceEndpoints</code> for older-reader compatibility. This does not convert legacy designs or remove the legacy provider.</p>
+        </div>
+        <div data-i18n-lang="ja">
+          <h2>サブネット情報のない VNet のアドレス空間追跡</h2>
+          <p>Full Hybrid では、IPv4 プレフィックスと空のサブネット情報を持つ VNet に、プレフィックスごとのルーティング エンドポイントを用意します。元の VNet を右クリックして<strong>パス エクスプローラーを開く</strong>を選び、送信元と宛先、往路と復路を別々に確認します。既知のサブネットのエンドポイントは変更しません。</p>
+          <p>宣言済みアドレス空間への到達性であり、サブネット、NIC、ワークロードは推測しません。ローカル、接続された仮想ハブ、明示 WAN 間 VPN、P2S、通常の VNet 全体ピアリングを限定評価します。サブネット範囲ピアリング、接続グループ、Classic ゲートウェイ、アプライアンス、インターネットへの引き渡しは未評価です。ハブの Routing Intent は元の Firewall を経由できます。パケット、アプリケーション、追加のルート テーブルや実通信は推測しません。JSON の空のサブネット情報を保持します。</p>
+          <p>v2 フローは <code>{kind:"vnet",vnetId:"元の ID"}</code> と明示 IPv4 アドレスを使います。古いビルドとの互換性は <code>capabilities.vnetAddressSpaceEndpoints</code> で確認してください。従来設計の自動変換や旧プロバイダー削除ではありません。</p>
         </div>
       </section>
 

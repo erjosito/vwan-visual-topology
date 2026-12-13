@@ -157,6 +157,7 @@ export interface AzSimulationResult {
 
 export type AzEndpointRef =
   | { kind: 'subnet'; vnetId: string; subnetId: string }
+  | { kind: 'vnet'; vnetId: string }
   | { kind: 'site'; siteId: string }
   | { kind: 'vwanHub'; hubId: string }
   | { kind: 'p2sClient'; clientId: string }
@@ -167,7 +168,7 @@ export interface AzTraceHop {
   cpeLookup?: CpeRouteLookup
   vpnTunnelIds?: string[]
   index: number
-  nodeKind: 'subnet' | 'vnet-gateway' | 'route-server' | 'appliance' | 'vwan-hub' | 'er-location' | 'site' | 'internet' | 'p2s-client' | 'p2s-gateway'
+  nodeKind: 'subnet' | 'vnet' | 'vnet-gateway' | 'route-server' | 'appliance' | 'vwan-hub' | 'er-location' | 'site' | 'internet' | 'p2s-client' | 'p2s-gateway'
   nodeId: string
   vnetId?: string
   nodeName: string
@@ -1518,12 +1519,29 @@ function compileSingleSubnetEffectiveRoutes(
   vwanHubTables: Record<string, Record<string, AzBgpRibEntry[]>>,
   prefixRanges: Map<string, ReturnType<typeof cidr>>,
 ): AzSubnetRouteTableResult {
+  return {
+    ...compileVnetEffectiveRoutes(topology, vnet, subnet, gatewayRibs, routeServerRibs,
+      routeServerOutbound, vwanHubTables, prefixRanges),
+    subnetId: subnet.id, subnetName: subnet.name, subnetPrefix: subnet.prefix,
+  }
+}
+
+function compileVnetEffectiveRoutes(
+  topology: AzNetTopology,
+  vnet: AzVNet,
+  scope: { id: string; name: string; routeTableId?: string },
+  gatewayRibs: Record<string, AzBgpRibEntry[]>,
+  routeServerRibs: Record<string, AzBgpRibEntry[]>,
+  routeServerOutbound: Record<string, Record<string, AzBgpRibEntry[]>>,
+  vwanHubTables: Record<string, Record<string, AzBgpRibEntry[]>>,
+  prefixRanges: Map<string, ReturnType<typeof cidr>>,
+): Omit<AzSubnetRouteTableResult, 'subnetId' | 'subnetName' | 'subnetPrefix'> {
   const rangeFor = (prefix: string) => {
     if (!prefixRanges.has(prefix)) prefixRanges.set(prefix, cidr(prefix))
     return prefixRanges.get(prefix)
   }
-  const associatedTable = subnet.routeTableId
-    ? topology.udrTables.find((t) => t.id === subnet.routeTableId)
+  const associatedTable = scope.routeTableId
+    ? topology.udrTables.find((t) => t.id === scope.routeTableId)
     : undefined
   const udrTable = associatedTable && !udrAssociationError(topology, vnet, associatedTable) ? associatedTable : undefined
   const bgpPropagationDisabled = Boolean(udrTable?.disableBgpRoutePropagation)
@@ -1537,7 +1555,7 @@ function compileSingleSubnetEffectiveRoutes(
   // A. System Routes: Local VNet prefixes
   for (const prefix of vnet.prefixes) {
     candidates.push({
-      id: `sys:local:${subnet.id}:${prefix}`,
+      id: `sys:local:${scope.id}:${prefix}`,
       prefix,
       source: 'System',
       nextHopType: 'VnetLocal',
@@ -1551,7 +1569,7 @@ function compileSingleSubnetEffectiveRoutes(
 
   // B. System Routes: Default Internet route
   candidates.push({
-    id: `sys:internet:${subnet.id}:0.0.0.0/0`,
+    id: `sys:internet:${scope.id}:0.0.0.0/0`,
     prefix: '0.0.0.0/0',
     source: 'System',
     nextHopType: 'Internet',
@@ -1567,7 +1585,7 @@ function compileSingleSubnetEffectiveRoutes(
       if (participatingIds && !participatingIds.includes(s.id)) continue
       for (const pe of s.privateEndpoints ?? []) {
         const pePolicy = s.privateEndpointNetworkPolicies ?? 'Disabled'
-        const id = `sys:pe:${subnet.id}:${pe.id}`
+        const id = `sys:pe:${scope.id}:${pe.id}`
         privateEndpointVnetPrefixes.set(id, targetVnet.prefixes)
         candidates.push({
           id,
@@ -1591,7 +1609,7 @@ function compileSingleSubnetEffectiveRoutes(
   const groupPeerIds = new Set((topology.connectedGroups ?? []).filter((group) => group.memberVnetIds.includes(vnet.id)).flatMap((group) => group.memberVnetIds))
   for (const other of groupPeerIds.size ? topology.vnets.filter((other) => groupPeerIds.has(other.id)) : []) {
     for (const { prefix, groups } of connectedGroupRoutesBetween(topology, vnet.id, other.id)) candidates.push({
-      id: `sys:connected-group:${JSON.stringify([subnet.id, other.id, prefix])}`,
+      id: `sys:connected-group:${JSON.stringify([scope.id, other.id, prefix])}`,
       prefix, source: 'System', nextHopType: 'ConnectedGroup',
       nextHopResourceId: other.id, nextHopName: other.name,
       connectedGroupIds: groups.map((group) => group.id),
@@ -1607,7 +1625,7 @@ function compileSingleSubnetEffectiveRoutes(
     // Connected peerings retain address-space routes even when access blocks forwarding.
     for (const prefix of peeringPrefixes(rel.peering, otherVnet)) {
       const peeringRoute: AzEffectiveRoute = {
-        id: `sys:peering:${subnet.id}:${rel.peering.id}:${prefix}`,
+        id: `sys:peering:${scope.id}:${rel.peering.id}:${prefix}`,
         prefix,
         source: 'System',
         nextHopType: 'VNetPeering',
@@ -1642,7 +1660,7 @@ function compileSingleSubnetEffectiveRoutes(
       for (const r of arsWinners) {
         if (r.nextHopKind === 'appliance') {
           rawBgpRoutes.push({
-            id: `bgp:ars:${subnet.id}:${ars.id}:${r.id}`,
+            id: `bgp:ars:${scope.id}:${ars.id}:${r.id}`,
             prefix: r.prefix,
             source: 'RouteServer',
             nextHopType: 'VirtualAppliance',
@@ -1655,7 +1673,7 @@ function compileSingleSubnetEffectiveRoutes(
           })
         } else if (r.nextHopKind === 'vnet-gateway') {
           rawBgpRoutes.push({
-            id: `bgp:ars-gw:${subnet.id}:${ars.id}:${r.id}`,
+            id: `bgp:ars-gw:${scope.id}:${ars.id}:${r.id}`,
             prefix: r.prefix,
             source: 'VirtualNetworkGateway',
             nextHopType: 'VirtualNetworkGateway',
@@ -1682,7 +1700,7 @@ function compileSingleSubnetEffectiveRoutes(
         if (rawBgpRoutes.some((existing) => existing.prefix === r.prefix && existing.nextHopResourceId === gw.id && !existing.connectionId)) {
           continue
         }
-        const id = `bgp:gw:${subnet.id}:${gw.id}:${r.id}`
+        const id = `bgp:gw:${scope.id}:${gw.id}:${r.id}`
         const erConnection = topology.erLinks.find((link) => link.id === r.connectionId)
         // Without ARS, coexisting ER wins identical prefixes before comparing AS-path lengths.
         if (!ars && gw.kind === 'Vpn' && erPrefixes.has(r.prefix)) vpnCoexistenceBackups.add(id)
@@ -1742,7 +1760,7 @@ function compileSingleSubnetEffectiveRoutes(
           (cidr(route.prefix)?.length ?? 33) <= cidr(r.prefix)!.length && contains(route.prefix, cidr(r.prefix)!.network))) continue
         const viaSecuredFirewall = hub.routingIntent.private
         rawBgpRoutes.push({
-          id: `bgp:vhub:${subnet.id}:${hub.id}:${r.id}`,
+          id: `bgp:vhub:${scope.id}:${hub.id}:${r.id}`,
           prefix: r.prefix,
           source: 'VirtualNetworkGateway',
           nextHopType: 'VirtualNetworkGateway',
@@ -1756,7 +1774,7 @@ function compileSingleSubnetEffectiveRoutes(
     }
   }
 
-  if (bgpPropagationDisabled && subnet.name !== 'GatewaySubnet') {
+  if (bgpPropagationDisabled && scope.name !== 'GatewaySubnet') {
     for (const bgpRoute of rawBgpRoutes) {
       suppressedBgpRoutes.push({
         ...bgpRoute,
@@ -1775,7 +1793,7 @@ function compileSingleSubnetEffectiveRoutes(
       const targetAppliance =
         udr.nextHopType === 'VirtualAppliance' ? findApplianceByIp(topology, udr.nextHopIp, vnet.id) : undefined
       candidates.push({
-        id: `udr:${subnet.id}:${udr.id}`,
+        id: `udr:${scope.id}:${udr.id}`,
         prefix: udr.prefix,
         source: 'User',
         nextHopType: mapUdrNextHop(udr.nextHopType),
@@ -1801,7 +1819,7 @@ function compileSingleSubnetEffectiveRoutes(
       const reserved = cidr(prefix)!
       if (vnet.prefixes.some((local) => (cidr(local)?.length ?? 33) <= reserved.length && contains(local, reserved.network))) continue
       candidates.push({
-        id: `sys:reserved:${subnet.id}:${prefix}`, prefix, source: 'System', nextHopType: 'None',
+        id: `sys:reserved:${scope.id}:${prefix}`, prefix, source: 'System', nextHopType: 'None',
         nextHopName: 'Discard', originLabel: 'System · Reserved address space', asPath: [], active: true,
       })
     }
@@ -1936,9 +1954,6 @@ function compileSingleSubnetEffectiveRoutes(
   return {
     vnetId: vnet.id,
     vnetName: vnet.name,
-    subnetId: subnet.id,
-    subnetName: subnet.name,
-    subnetPrefix: subnet.prefix,
     udrTableId: udrTable?.id,
     udrTableName: udrTable?.name,
     bgpPropagationDisabled,
@@ -1969,7 +1984,7 @@ function mapUdrNextHop(nextHopType: AzUdrNextHopType): AzEffectiveNextHopType {
  * respecting Private Endpoint `/32` Network Policies vs. UDRs.
  */
 export function lookupSubnetEffectiveRoute(
-  table: AzSubnetRouteTableResult,
+  table: Pick<AzSubnetRouteTableResult, 'routes'>,
   destinationIp: string,
 ): AzEffectiveRoute | undefined {
   const ipNum = ipv4(destinationIp)
@@ -2041,7 +2056,7 @@ export function locateDestinationIp(
         const defaultSubnet = vnet.subnets[0]
         return {
           label: `${vnet.name} (${destinationIp})`,
-          endpoint: defaultSubnet ? { kind: 'subnet', vnetId: vnet.id, subnetId: defaultSubnet.id } : undefined,
+          endpoint: defaultSubnet ? { kind: 'subnet', vnetId: vnet.id, subnetId: defaultSubnet.id } : { kind: 'vnet', vnetId: vnet.id },
           vnet,
           subnet: defaultSubnet,
         }
@@ -2163,7 +2178,7 @@ function traceAzNetFlowCore(
     vpnTranslation?: (connectionId: string, direction: 'ingress' | 'egress', destinationAddress: string) =>
       { destinationAddress: string; detail: string; blocked?: string } },
 ): AzFlowTrace {
-  let targetInfo = locateDestinationIp(topology, destinationIp, source.kind === 'subnet' ? source.vnetId : undefined)
+  let targetInfo = locateDestinationIp(topology, destinationIp, source.kind === 'subnet' || source.kind === 'vnet' ? source.vnetId : undefined)
   const hops: AzTraceHop[] = []
   const traversedApplianceIds: string[] = []
   const traversedEdgeIds: string[] = []
@@ -2205,7 +2220,17 @@ function traceAzNetFlowCore(
     }
   }
 
-  const sourceVnet = source.kind === 'subnet' ? topology.vnets.find((vnet) => vnet.id === source.vnetId) : undefined
+  if (options?.destinationEndpoint?.kind === 'vnet') {
+    const endpoint = options.destinationEndpoint
+    const intended = topology.vnets.find(vnet => vnet.id === endpoint.vnetId)
+    if (!intended || intended.subnets.length || !intended.prefixes.some(prefix => contains(prefix, ipNum))) {
+      return { source, destinationIp, destinationLabel: targetInfo.label, status: 'not-assessed', hops,
+        traversedApplianceIds, traversedEdgeIds, traversedVnetIds,
+        summaryReason: 'VNet destination requires an original subnet-free owner and an address in its declared IPv4 space.' }
+    }
+  }
+
+  const sourceVnet = source.kind === 'subnet' || source.kind === 'vnet' ? topology.vnets.find((vnet) => vnet.id === source.vnetId) : undefined
   const erUnknown = simulation.erRouteLearningDecisions?.find((decision) => !decision.complete && contains(decision.prefix, ipNum)
     && (decision.owner.kind === 'vwan-hub'
       ? source.kind === 'vwanHub' && source.hubId === decision.owner.id || sourceVnet?.vwanHubAttachment?.hubId === decision.owner.id
@@ -2256,6 +2281,7 @@ function traceAzNetFlowCore(
 
   type Cursor =
     | { kind: 'subnet'; vnetId: string; subnetId: string; fromExternalVnet: boolean; viaVnra: boolean }
+    | { kind: 'vnet'; vnetId: string }
     | { kind: 'appliance'; vnetId: string; applianceId: string }
     | { kind: 'vnet-gateway'; vnetId: string; gatewayId: string; direction: 'egress' | 'ingress' }
     | { kind: 'vwan-hub'; hubId: string; tableId: string }
@@ -2265,7 +2291,20 @@ function traceAzNetFlowCore(
   let cursor: Cursor
   let originVnetId: string | undefined
 
-  if (source.kind === 'subnet') {
+  if (source.kind === 'vnet') {
+    originVnetId = source.vnetId
+    pushHop({ nodeKind: 'vnet', nodeId: source.vnetId, vnetId: source.vnetId,
+      nodeName: sourceVnet?.name ?? source.vnetId, action: 'origin',
+      detail: 'Declared VNet address-space origin; no subnet, NIC or workload is inferred.' })
+    if (!sourceVnet || sourceVnet.subnets.length || !sourceVnet.prefixes.length
+      || options?.sourceApplianceId || options?.applicationProxyId
+      || options?.sourceAddress !== undefined && !sourceVnet.prefixes.some(prefix => contains(prefix, ipv4(options.sourceAddress!) ?? -1))) {
+      return { source, destinationIp, destinationLabel: targetInfo.label, status: 'not-assessed', hops,
+        traversedApplianceIds, traversedEdgeIds, traversedVnetIds,
+        summaryReason: 'VNet address-space endpoints require an original subnet-free VNet and an address in its declared IPv4 space.' }
+    }
+    cursor = { kind: 'vnet', vnetId: source.vnetId }
+  } else if (source.kind === 'subnet') {
     originVnetId = source.vnetId
     const vnet = topology.vnets.find((v) => v.id === source.vnetId)
     const subnet = vnet?.subnets.find((s) => s.id === source.subnetId)
@@ -2492,6 +2531,61 @@ function traceAzNetFlowCore(
       }
     }
     visitedStates.add(stateKey)
+
+    if (stepCursor.kind === 'vnet') {
+      const vnet = topology.vnets.find(vnet => vnet.id === stepCursor.vnetId)
+      const stopped = (status: AzTraceStatus, reason: string, route?: AzEffectiveRoute, edgeId?: string): AzFlowTrace => {
+        pushHop({ nodeKind: 'vnet', nodeId: stepCursor.vnetId, vnetId: stepCursor.vnetId,
+          nodeName: vnet?.name ?? stepCursor.vnetId, action: status === 'delivered' ? 'delivered' : 'dropped',
+          matchedRoute: route, edgeId, detail: reason })
+        return { source, destinationIp, destinationLabel: targetInfo.label, status, hops,
+          traversedApplianceIds, traversedEdgeIds, traversedVnetIds, summaryReason: reason }
+      }
+      if (!vnet || vnet.subnets.length) return stopped('not-assessed', 'Address-space forwarding requires an original subnet-free VNet.')
+      if (vnet.prefixes.some(prefix => contains(prefix, ipNum))) {
+        const intended = options?.destinationEndpoint
+        if (intended && (intended.kind !== 'vnet' || intended.vnetId !== vnet.id)) {
+          return stopped('not-assessed', 'Reached VNet address space does not match the asserted original endpoint.')
+        }
+        return stopped('delivered', `Reached declared address space in ${vnet.name} (${destinationIp}); no subnet, NIC or workload delivery is inferred.`)
+      }
+      const table = compileVnetEffectiveRoutes(topology, vnet, { id: `vnet:${vnet.id}`, name: vnet.name },
+        simulation.gatewayRibs, simulation.routeServerRibs, simulation.routeServerOutbound ?? {},
+        simulation.vwanHubTables, new Map())
+      const matched = lookupSubnetEffectiveRoute(table, destinationIp)
+      if (!matched) return stopped('dropped-no-route', 'No declared address-space route matches the destination.')
+      if (matched.nextHopType === 'None') return stopped('dropped-blackhole', `Address-space route ${matched.prefix} has next hop None.`, matched)
+      if (matched.nextHopType === 'VirtualNetworkGateway') {
+        const hub = topology.vwanHubs.find(hub => hub.id === matched.nextHopResourceId
+          && vnet.vwanHubAttachment?.enabled && vnet.vwanHubAttachment.hubId === hub.id)
+        if (hub) {
+          pushHop({ nodeKind: 'vnet', nodeId: vnet.id, vnetId: vnet.id, nodeName: vnet.name,
+            action: 'vwan-transit', edgeId: `vhub-attach:${vnet.id}:${hub.id}`, matchedRoute: matched,
+            detail: `Declared address-space route enters attached virtual hub ${hub.name}.` })
+          cursor = { kind: 'vwan-hub', hubId: hub.id, tableId: azHubAssociation(vnet.vwanHubAttachment?.hubRouting) }
+          continue
+        }
+      }
+      if (matched.nextHopType === 'VNetPeering') {
+        const peer = topology.vnets.find(peer => peer.id === matched.nextHopResourceId)
+        if (!peer) return stopped('not-assessed', 'Address-space peering route has no original VNet owner.', matched)
+        if (targetInfo.ambiguousVnetIds && new Set(table.routes.filter(route => route.active
+          && route.nextHopType === 'VNetPeering' && contains(route.prefix, ipNum)).map(route => route.nextHopResourceId)).size > 1) {
+          return stopped('not-assessed', 'Overlapping remote peering destinations require an unambiguous original owner.', matched)
+        }
+        const subnet = peer.subnets.find(subnet => contains(subnet.prefix, ipNum))
+        const check = validatePeeringTransition(vnet, peer, originVnetId !== vnet.id, false, undefined, subnet?.id)
+        if (!check.ok) return stopped(check.status, check.reason, matched, check.peeringId)
+        if (peer.subnets.length && !subnet) return stopped('not-assessed', 'Destination is outside the known peer subnet inventory.', matched)
+        pushHop({ nodeKind: 'vnet', nodeId: vnet.id, vnetId: vnet.id, nodeName: vnet.name,
+          action: 'peering-cross', edgeId: check.peering.id, matchedRoute: matched,
+          detail: `Declared address-space route crosses peering ${check.peering.name} to ${peer.name}.` })
+        cursor = subnet ? { kind: 'subnet', vnetId: peer.id, subnetId: subnet.id, fromExternalVnet: true, viaVnra: false }
+          : { kind: 'vnet', vnetId: peer.id }
+        continue
+      }
+      return stopped('not-assessed', `Address-space forwarding through ${matched.nextHopType} requires subnet-level facts; no handoff or Internet breakout is inferred.`, matched)
+    }
 
     if (stepCursor.kind === 'subnet') {
       const vnet = topology.vnets.find((v) => v.id === stepCursor.vnetId)
@@ -2846,13 +2940,13 @@ function traceAzNetFlowCore(
           edgeId: check.peering.id,
           detail: `Crosses VNet Peering "${check.peering.name}" from ${vnet.name} to ${peerVnet.name}`,
         })
-        cursor = {
+        cursor = peerVnet.subnets.length ? {
           kind: 'subnet',
           vnetId: peerVnet.id,
           subnetId: (targetSubnet ?? peerVnet.subnets[0]).id,
           fromExternalVnet: true,
           viaVnra: stepCursor.viaVnra,
-        }
+        } : { kind: 'vnet', vnetId: peerVnet.id }
         continue
       }
 
@@ -3799,7 +3893,7 @@ function traceAzNetFlowCore(
           v.vwanHubAttachment.hubId === hub.id &&
           v.prefixes.some((p) => cidr(p) && contains(p, ipNum)),
       ) : undefined
-      if (attachedTargetVnet && attachedTargetVnet.subnets[0]) {
+      if (attachedTargetVnet) {
         pushHop({
           nodeKind: 'vwan-hub',
           nodeId: hub.id,
@@ -3810,13 +3904,13 @@ function traceAzNetFlowCore(
           bgpTie: hubTie ? 'unresolved' : undefined,
           detail: `${hub.name} forwards over VNet connection to ${attachedTargetVnet.name}`,
         })
-        cursor = {
+        cursor = attachedTargetVnet.subnets.length ? {
           kind: 'subnet',
           vnetId: attachedTargetVnet.id,
           subnetId: attachedTargetVnet.subnets[0].id,
           fromExternalVnet: true,
           viaVnra: false,
-        }
+        } : { kind: 'vnet', vnetId: attachedTargetVnet.id }
         continue
       }
 

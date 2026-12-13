@@ -467,7 +467,7 @@ export function AzureNetDiagram({
       if (kind === 'vnet') {
         const peering = finding.peeringId && topology.vnetPeerings.find((p) => p.id === finding.peeringId)
         return members.some((entry) => entry.vnetId === id) || (peering && (peering.vnetAId === id || peering.vnetBId === id)) ||
-          endpoints.some((ref) => ref?.kind === 'subnet' && ref.vnetId === id)
+          endpoints.some((ref) => (ref?.kind === 'subnet' || ref?.kind === 'vnet') && ref.vnetId === id)
       }
       if (kind === 'site') return endpoints.some((ref) => ref?.kind === 'site' && ref.siteId === id)
       if (kind === 'vwan-hub') return endpoints.some((ref) => ref?.kind === 'vwanHub' && ref.hubId === id)
