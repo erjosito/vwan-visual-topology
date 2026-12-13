@@ -1,4 +1,4 @@
-import { expect, test } from './vwan-example-fixture'
+import { expect, test } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
 
 async function readable(root: Locator) {
@@ -56,7 +56,7 @@ async function menu(page: Page, mode: string) {
 }
 
 for (const theme of ['light', 'dark']) {
-  for (const mode of ['vwan', 'hub-spoke', 'full']) {
+  for (const mode of ['full']) {
     test(`${theme}: ${mode} diagrams, menus, route/path/analysis windows and shared popups`, async ({ page }, testInfo) => {
       await page.setViewportSize({ width: 1440, height: 1000 })
       await page.goto(`/?mode=${mode}${mode === 'vwan' ? '' : '&sample=hub-spoke-firewall-udr'}`)
@@ -161,7 +161,7 @@ test('preference persists across reload/modes; system follows OS and storage upd
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
   await page.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('dark')
   await page.reload()
-  for (const mode of ['hub-spoke', 'full', 'vwan']) {
+  for (const mode of ['full']) {
     await page.goto(`/?mode=${mode}`)
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
     await expect(page.getByRole('combobox', { name: 'Theme', exact: true })).toHaveValue('dark')
@@ -181,7 +181,7 @@ test('preference persists across reload/modes; system follows OS and storage upd
 
 test('small screens retain legible themes, catalog details and light print output', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 })
-  for (const mode of ['vwan', 'hub-spoke', 'full']) {
+  for (const mode of ['full']) {
     await page.goto(`/?mode=${mode}`)
     for (const theme of ['light', 'dark']) {
       await page.getByRole('combobox', { name: 'Theme', exact: true }).selectOption(theme)

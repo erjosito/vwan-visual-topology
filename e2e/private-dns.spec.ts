@@ -40,7 +40,7 @@ async function seed(page: Page, mode: 'vwan' | 'hub-spoke' | 'full', { preview =
   await page.goto(`/?mode=${mode}`)
 }
 
-for (const mode of ['hub-spoke', 'full'] as const) for (const preview of [false, true]) {
+for (const mode of ['full'] as const) for (const preview of [false, true]) {
   test(`${mode} ${preview ? 'current' : 'legacy'}: subnet and tools actions share private endpoint creation with original ownership`, async ({ page }) => {
     await seed(page, mode, { preview })
     const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology)
@@ -103,7 +103,7 @@ test('narrow Japanese tools entry requires explicit PE ownership without a canva
   expect(await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(before)
 })
 
-for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
+for (const mode of ['full'] as const) {
   test(`${mode}: configuration and saved-only assessment stay separate through Undo, Redo and reload`, async ({ page }) => {
     await seed(page, mode)
     let dialog = await openAssessment(page)

@@ -35,7 +35,7 @@ async function menu(page: Page, id: string, action: string) {
 const inspect = (page: Page) => menu(page, 'aznet-site-dc', 'Inspect Site BGP Route Table')
 const configure = (page: Page) => menu(page, 'aznet-select-vnet-hub', 'Configure VNet & Elements')
 
-for (const [mode, transport] of [['hub-spoke', 'ExpressRoute'], ['full', 'Vpn']] as const) {
+for (const [mode, transport] of [['full', 'ExpressRoute'], ['full', 'Vpn']] as const) {
   test(`${mode} edits ${transport} gateway summaries, keeps uncovered spaces and round-trips persistence/JSON and legacy read-only snapshots`, async ({ page, browser }) => {
     test.setTimeout(60_000)
     await page.addInitScript((value) => {
@@ -90,7 +90,7 @@ for (const [mode, transport] of [['hub-spoke', 'ExpressRoute'], ['full', 'Vpn']]
 
 test('gateway-prefix editing rejects overlapping, noncanonical and unsupported-family values without constraining them to VNet spaces', async ({ page }) => {
   await page.addInitScript((value) => localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology: value })), topology('ExpressRoute'))
-  await page.goto('/?mode=hub-spoke')
+  await page.goto('/?mode=full')
   await configure(page)
   const prefixes = page.getByRole('textbox', { name: 'Advertised gateway prefixes Hub', exact: true })
   for (const [value, error] of [['10.0.0.0/8, 10.1.0.0/16', 'overlap'], ['fd00::/48', 'IPv4'], ['10.0.0.1/16', 'invalid advertised gateway prefix']]) {

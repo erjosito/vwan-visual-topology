@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 
 test('partial and legacy empty NIC captures never display a complete-match badge', async ({ page }) => {
-  await page.goto('/?mode=hub-spoke')
+  await page.goto('/?mode=full')
   const capture = {
     kind: 'azure-network-capture', version: 2, resourceGroup: 'rg',
     vnets: [{ id: 'known', name: 'Known VNet', addressSpace: { addressPrefixes: ['10.42.0.0/16'] },

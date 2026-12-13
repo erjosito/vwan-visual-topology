@@ -7,17 +7,18 @@ specification or a deployed-version guarantee. Start with the
 The [capability map](capability-documentation-map.md) separates UI, headless,
 capture and export support.
 
-## Choose the native provider
+## Full Hybrid routing contexts
 
 | Document | Routing owner | Inspect |
 | --- | --- | --- |
-| Native v1 Virtual WAN | Hub, attachment and explicit hub route-table context | Hub BGP candidates, effective routes, Firewall onward routes and independent site/spoke paths |
+| Native v2 Virtual WAN | Hub, attachment and explicit hub route-table context | Hub BGP candidates, effective routes, Firewall onward routes and independent site/VNet paths |
 | Native v2 classic VNet | Original subnet, peering, gateway, Route Server and appliance | Subnet effective routes and suppression reasons, original gateway/ARS/NVA RIBs and both forwarding directions |
-| Native v2 mixed network | Original VNet resources plus explicit virtual hubs and WAN ownership | Both subnet and hub evidence, including the actual ER/VPN/connection-static boundary |
+| Native v2 combined design | Original VNet resources plus explicit virtual hubs and WAN ownership | Both subnet and hub evidence, including the actual ER/VPN/connection-static boundary |
 
-A unified canvas does not convert providers. Saving or retaining a field does not
+Full Hybrid is the only provider. Retired modes and legacy v1 JSON are rejected
+without conversion. Saving or retaining a field does not
 implement its semantics. Discover the installed MCP shapes with
-`get_capabilities` and `get_schema`; do not infer v1 behavior from a v2 example.
+`get_capabilities` and `get_schema` with `mode: full`.
 
 ## Virtual WAN selection and forwarding
 

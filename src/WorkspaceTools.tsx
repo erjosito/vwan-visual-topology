@@ -189,9 +189,9 @@ export function WorkspaceTools<Selection>({ creationActions, resourceActions = [
         {(!query || capabilityMatches.length > 0) && <details className="workspace-tools-objects" data-testid="workspace-capabilities" open={query ? true : undefined}>
           <summary>{t('Capability coverage')}</summary>
           <div style={{ overflowX: 'auto' }}>
-            <table><thead><tr><th>{t('Capability')}</th><th>{t('Dedicated VWAN')}</th><th>{t('Classic networking')}</th><th>{t('Mixed networking')}</th></tr></thead>
+            <table><thead><tr><th>{t('Capability')}</th><th>Full Hybrid</th></tr></thead>
               <tbody>{capabilityMatches.map((row) => <tr key={row.feature}><th scope="row">{capabilityText(row.feature)}</th>
-                {(['vwan', 'classic', 'mixed'] as const).map((provider) => <td key={provider}>{t(row[provider] ? 'Supported' : 'Not applicable')}</td>)}
+                <td>{t('Supported')}</td>
               </tr>)}</tbody></table>
           </div>
           {workspaceCapabilityLimits.map((limit) => <p className="muted" key={limit}>{capabilityText(limit)}</p>)}

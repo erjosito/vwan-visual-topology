@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import AxeBuilder from '@axe-core/playwright'
 import { readFileSync } from 'node:fs'
 
-for (const mode of ['hub-spoke', 'full']) {
+for (const mode of ['full']) {
   test(`${mode} keeps gateway advertisements scoped to the requested peer and one local endpoint`, async ({ page }) => {
     await page.goto(`/?mode=${mode}`)
     await page.locator('input[data-desktop-import]').setInputFiles(resolve('tests', 'fixtures', 'gateway-advertised-capture.json'))
@@ -99,7 +99,7 @@ test('retains native configuration-only endpoint associations without inventing 
   expect((await new AxeBuilder({ page }).include('[data-testid="captured-bgp-neighbors"]').analyze()).violations).toEqual([])
 })
 
-for (const mode of ['hub-spoke', 'full']) {
+for (const mode of ['full']) {
   test(`${mode} scopes captured gateway neighbors to one local endpoint without inventing instance mappings or counters`, async ({ page }) => {
     await page.goto(`/?mode=${mode}`)
     await page.locator('input[data-desktop-import]').setInputFiles(resolve('tests', 'fixtures', 'gateway-bgp-capture.json'))
@@ -148,7 +148,7 @@ test('keeps captured gateway neighbors readable and keyboard-operable in a narro
   expect((await new AxeBuilder({ page }).include('[data-testid="captured-bgp-neighbors"]').analyze()).violations).toEqual([])
 })
 
-for (const mode of ['hub-spoke', 'full']) {
+for (const mode of ['full']) {
   test(`${mode} inspects gateway learned routes only for the captured endpoint and explicit source peer`, async ({ page }) => {
     await page.goto(`/?mode=${mode}`)
     await page.locator('input[data-desktop-import]').setInputFiles(resolve('tests', 'fixtures', 'gateway-route-capture.json'))

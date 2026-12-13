@@ -15,6 +15,9 @@ export class RenderJobs {
   constructor(private workerFile = join(__dirname, 'render-worker.cjs')) {}
 
   start(result: PlatformResult, assessmentId: string, input: FlowExportOptions = {}) {
+    if (result.document?.mode !== 'full' || result.document.topology.version !== 2) {
+      throw new Error('Only full mode with native topology v2 is supported.')
+    }
     this.prune()
     if (this.active >= 1 || this.jobs.size >= 4) throw new Error('Render capacity reached; wait for active work or release retained artifacts.')
     const options = flowExportOptions(input)

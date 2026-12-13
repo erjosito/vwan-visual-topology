@@ -108,7 +108,7 @@ export const networkObservationSchema: z.ZodType<AzCapturedObservations> = z.obj
   count + nic.effectiveRoutes.reduce((sum, route) => sum + Math.max(1, route.addressPrefix.length), 0), 0) <= 100_000)
 
 export const manifestSchema = z.object({
-  kind: z.literal('aznetsim-discrepancy'), version: z.literal(1), mode: z.enum(['vwan', 'azure-network']),
+  kind: z.literal('aznetsim-discrepancy'), version: z.literal(1), mode: z.literal('azure-network'),
   createdAt: timestamp, comparisonAt: timestamp.nullable(),
   app: z.object({ version: id, revision: id, engineRevision: id, host: z.enum(['web', 'windows']) }),
   summary: z.string().trim().min(5).max(120), expected: z.string().trim().min(1).max(4000), actual: z.string().trim().min(1).max(4000),

@@ -52,8 +52,9 @@ describe('reviewable native imports with unknown addresses', () => {
         })),
       ],
     })
-    expect(result.errors).toEqual([])
-    expect(result.assessments.map(assessment => assessment.outcome)).toEqual(['not assessed', 'not assessed', 'not assessed'])
+    expect(result.status).toBe('invalid')
+    expect(result.errors[0].message).toContain('Only full mode')
+    expect(result.assessments).toEqual([])
     expect(() => generateBicep(topology, { wanName: 'wan', location: 'swedencentral', hubs: [] })).toThrow(/address spaces are unknown/)
   })
 })

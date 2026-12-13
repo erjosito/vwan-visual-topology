@@ -117,7 +117,7 @@ test('header and sidebar share a single accessible learning-status panel', async
   await expect(page.getByTestId('learning-status')).toHaveAttribute('aria-expanded', 'false')
 })
 
-for (const mode of ['vwan', 'hub-spoke', 'full']) {
+for (const mode of ['full']) {
   for (const [preview, language] of [[true, 'en'], [false, 'en'], [true, 'ja']] as const) {
     test(`${mode} ${preview ? 'new' : 'legacy'} ${language}: belt and learning menu share a direct start/continue entry`, async ({ page }) => {
       await page.addInitScript(({ preview, language, topology }) => {

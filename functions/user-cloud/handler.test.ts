@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { cloudFixture, testOwner } from '../../tests/user-cloud-fixture'
 import { createEmptyAzNetTopology } from '../../src/azure-net/model'
-import { example } from '../../src/model'
 import type { CloudShare } from '../../src/cloud/contracts'
 import type { ContainerClient } from '@azure/storage-blob'
 import { Readable } from 'node:stream'
@@ -246,7 +245,7 @@ describe('user-isolated, conditional cloud operations', () => {
     expect(cloud.data.size).toBe(0)
     expect((await cloud.request('/api/cloud/progress', { method: 'OPTIONS', headers: { Origin: 'https://app.test' } })).status).toBe(204)
   })
-  it.each([createEmptyAzNetTopology(), example])('round-trips an admitted native topology without exposing another owner', async topology => {
+  it.each([createEmptyAzNetTopology()])('round-trips an admitted native topology without exposing another owner', async topology => {
     const cloud = cloudFixture(), value = { version: 1, name: 'Private design', topology }
     const saved = await cloud.request(path, { method: 'PUT', headers: headers(), body: JSON.stringify(value) })
     expect(saved.status).toBe(200)
@@ -258,6 +257,15 @@ describe('user-isolated, conditional cloud operations', () => {
     expect(JSON.stringify([...cloud.data.keys()])).toContain(testOwner('alice'))
     expect((await cloud.request(path, { method: 'DELETE', headers: headers('bob', (saved.headers as Record<string, string>).ETag) })).status).toBe(404)
     expect((await cloud.request(path, { headers: headers() })).status).toBe(200)
+  })
+  it('rejects legacy VWAN JSON without replacing the native saved record', async () => {
+    const cloud = cloudFixture(), value = { version: 1, name: 'Native design', topology: createEmptyAzNetTopology() }
+    const saved = await cloud.request(path, { method: 'PUT', headers: headers(), body: JSON.stringify(value) })
+    const replacement = await cloud.request(path, { method: 'PUT',
+      headers: headers('alice', (saved.headers as Record<string, string>).ETag),
+      body: JSON.stringify({ ...value, topology: { version: 1, name: 'Legacy WAN', hubs: [], spokes: [], sites: [], connections: [], siteLinks: [] } }) })
+    expect(replacement.status).toBe(400)
+    expect((await cloud.request(path, { headers: headers() })).jsonBody).toEqual(value)
   })
   it('rejects stale overwrites/deletes, unconditioned writes and invalid record ownership fields', async () => {
     const cloud = cloudFixture()

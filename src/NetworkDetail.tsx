@@ -457,8 +457,8 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
               </div>)}
           </details>)}
       <div hidden={configuration?.kind !== 'all' && configuration?.kind !== 'application'}>
-      <ApplicationFlowPanel key={revisionOf(topology)} topology={topology} owner={owner} result={applicationResult}
-        onResult={(result) => setApplicationEvidence({ topology, result })} />
+      {topology.version === 2 && <ApplicationFlowPanel key={revisionOf(topology)} topology={topology} owner={owner} result={applicationResult}
+        onResult={(result) => setApplicationEvidence({ topology, result })} />}
       </div>
       <div hidden={configuration?.kind !== 'all' && configuration?.kind !== 'load-balancer'}>
       {configuration?.kind === 'load-balancer' && <><h3>{t('Load Balancer relationships')}</h3>

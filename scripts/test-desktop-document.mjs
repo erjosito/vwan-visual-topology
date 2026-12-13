@@ -6,7 +6,8 @@ const root = resolve('test-artifacts', 'desktop')
 await mkdir(root, { recursive: true })
 const directory = await mkdtemp(join(root, 'document-capability-'))
 const source = join(directory, 'source.json'), copy = join(directory, 'copy.json')
-const content = name => JSON.stringify({ version: 1, name, hubs: [], sites: [], spokes: [], connections: [], siteLinks: [], routeMaps: [] })
+const content = name => JSON.stringify({ version: 2, kind: 'azure-network-topology', name, vnets: [], vwanHubs: [], sites: [],
+  vpnConnections: [], siteLinks: [], udrTables: [], vnetPeerings: [], erLocations: [], erLinks: [], erGlobalReachLinks: [] })
 let application
 try {
   await writeFile(source, content('Original'))

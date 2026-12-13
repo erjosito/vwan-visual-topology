@@ -49,8 +49,7 @@ export function WorkspaceLibrary({ required, notice, onOpen, onNew, onClose, onR
       let name = text('Unreadable recovery copy', '読み取れない復元用コピー')
       try {
         const parsed = JSON.parse(raw), topology = parsed.topology ?? parsed
-        const provider = topology.version === 1 && !topology.kind ? 'vwan'
-          : topology.version === 2 && topology.kind === 'azure-network-topology' ? 'azure-net' : undefined
+        const provider = topology.version === 2 && topology.kind === 'azure-network-topology' ? 'azure-net' : undefined
         if (typeof topology.name === 'string') name = topology.name.slice(0, 120)
         if (provider) tab = { id, provider, name }
       } catch {}
@@ -84,7 +83,7 @@ export function WorkspaceLibrary({ required, notice, onOpen, onNew, onClose, onR
     {onResumePractice && <button type="button" onClick={onResumePractice}>{text('Resume practice', '練習を再開')}</button>}
     {choices.map((choice) => <section key={choice.provider}>
       <h3>{choice.name}</h3>
-      <p>{choice.provider === 'vwan' ? text('Virtual WAN topology · original format retained', 'Virtual WAN トポロジ・元の形式を維持') : text('Saved topology · original format retained', '保存済みトポロジ・元の形式を維持')}</p>
+      <p>{text('Full Hybrid topology', 'Full Hybrid トポロジ')}</p>
       <button type="button" onClick={() => onOpen(choice.provider)}>{text('Open saved topology', '保存済みトポロジを開く')}: {choice.name}</button>
       <button type="button" onClick={() => download(choice.raw, `${choice.provider}-saved-original.json`)}>{text('Export saved original', '保存済みの原本をエクスポート')}: {choice.name}</button>
     </section>)}

@@ -32,7 +32,7 @@ export function useAzDocument(onError: (message: string) => void, onChange: (nex
       sampleId: cachedHistory.sampleId, topology: cachedHistory.topology,
       snapshotImported: false, recovery: cachedHistory.recovery,
     }
-    if (workspaceSession?.practice && workspaceSession.practice.document.mode !== 'vwan') return {
+    if (workspaceSession?.practice) return {
       sampleId: '', topology: workspaceSession.practice.document.topology, snapshotImported: false, recovery: [],
     }
     const stored = loadAzWorkspace(workspaceStorage, window.location.hash)
@@ -76,7 +76,7 @@ export function useAzDocument(onError: (message: string) => void, onChange: (nex
     }
     try {
       if (workspaceSession?.practice && workspaceSession.savePractice) {
-        workspaceSession.savePractice({ mode: workspaceSession.practice.document.mode === 'hub-spoke' ? 'hub-spoke' : 'full', topology })
+        workspaceSession.savePractice({ mode: 'full', topology })
       } else {
         measureAzWork('persist', () => workspaceStorage.setItem(AZNET_STORAGE_KEY, JSON.stringify({ sampleId, topology })))
       }

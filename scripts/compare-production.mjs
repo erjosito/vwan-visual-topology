@@ -55,13 +55,13 @@ function summarize(reports) {
   }
   return {
     initialReferencedGraph: reports[0].initialReferencedGraph,
-    modes: ['vwan', 'hub-spoke', 'full'].map((mode) => {
+    modes: ['full'].map((mode) => {
       const entries = reports.map((report) => report.modes.find((entry) => entry.mode === mode))
       if (entries.some((entry) => JSON.stringify(entry.initialRequests) !== JSON.stringify(entries[0].initialRequests))) {
         throw new Error(`Startup requests varied across repeated ${mode} runs`)
       }
       return { mode, language: 'en', initialRequests: entries[0].initialRequests,
-        ...Object.fromEntries(['readyMs', 'firstOptionalPanelMs', 'firstInactiveWorkspaceMs', 'firstJapaneseSwitchMs']
+        ...Object.fromEntries(['readyMs', 'firstOptionalPanelMs', 'firstAdditionalDocumentMs', 'firstJapaneseSwitchMs']
           .map((key) => [key, distribution(entries.map((entry) => entry[key]))])),
         firstJapaneseSwitchWorkspace: entries[0].firstJapaneseSwitchWorkspace }
     }),

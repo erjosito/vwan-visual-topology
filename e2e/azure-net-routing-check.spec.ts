@@ -24,7 +24,7 @@ function missingTransitTopology() {
   return topology
 }
 
-async function load(page: Page, topology: AzNetTopology, mode = 'hub-spoke') {
+async function load(page: Page, topology: AzNetTopology, mode = 'full') {
   await page.addInitScript((value) => {
     localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology: value }))
   }, topology)
@@ -211,7 +211,7 @@ test('queued diagnosis replies cannot cross document owners and interrupted runs
   await expect(page.locator('[data-testid^="aznet-finding-badge-"]')).toHaveCount(0)
 })
 
-for (const mode of ['hub-spoke', 'full']) {
+for (const mode of ['full']) {
   test(`${mode} checks the landscape in one click, navigates endpoint badges and refreshes repaired routing`, async ({ page }) => {
     await load(page, missingTransitTopology(), mode)
     await expect(page.getByRole('dialog')).toHaveCount(0)
@@ -284,7 +284,7 @@ test('checks site-only landscapes and marks both disconnected sites without sele
 })
 
 test('never claims success for empty, invalid or pair-limited coverage', async ({ page }) => {
-  await page.goto('/?mode=hub-spoke')
+  await page.goto('/?mode=full')
   await page.getByTestId('aznet-check-routing-btn').click()
   const status = page.getByTestId('aznet-routing-check-status')
   await expect(status).toContainText('No eligible endpoint pairs were checked')

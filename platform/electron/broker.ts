@@ -7,7 +7,7 @@ import { importAzureCapture } from '../../src/azure-import'
 import { importAzNetCapture } from '../../src/azure-net/azure-import'
 
 export type Scope = { subscriptionId: string; tenantId: string }
-export type Collection = Scope & { mode: 'vwan' | 'hub-spoke' | 'full'; target: string }
+export type Collection = Scope & { mode: 'vwan' | 'full'; target: string }
 export type Executor = (args: string[], timeout: number, signal?: AbortSignal) => Promise<string>
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
 
@@ -107,7 +107,7 @@ export class AzureBroker {
 
   collect(input: Collection) { return this.track(async () => {
     if (this.collecting) throw new Error('A collection is already running.')
-    if (!input || !['vwan', 'hub-spoke', 'full'].includes(input.mode) || Object.keys(input).some((key) => !['subscriptionId','tenantId','mode','target'].includes(key))) throw new Error('Invalid collection request.')
+    if (!input || !['vwan', 'full'].includes(input.mode) || Object.keys(input).some((key) => !['subscriptionId','tenantId','mode','target'].includes(key))) throw new Error('Explicit WAN or resource-group collection scope required.')
     const args = scopeArguments({ subscriptionId: input.subscriptionId, tenantId: input.tenantId })
     if (typeof input.target !== 'string' || input.target.length > 512 || /["\r\n\0]/.test(input.target)) throw new Error('Invalid collection target.')
     if (input.mode === 'vwan') {

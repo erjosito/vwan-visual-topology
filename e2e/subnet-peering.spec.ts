@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import { parseAzNetJson } from '../src/azure-net/admission'
 import { simulateAzNet, traceAzNetFlow } from '../src/azure-net/engine'
 
-for (const mode of ['hub-spoke', 'full']) {
+for (const mode of ['full']) {
   test(`${mode} authors selected subnet scope, keeps stable IDs and original flags, and restores scope through history and reload`, async ({ page }) => {
     const topology = parseAzNetJson(readFileSync(resolve('public', 'docs', 'samples', 'azure-net', 'subnet-peering.json'), 'utf8'))
     delete topology.vnetPeerings[0].scope

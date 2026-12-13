@@ -3,14 +3,13 @@ import { applicationFixture, dnsRequest } from '../tests/fixtures/application'
 import { evaluateApplication, validateApplicationRequest } from './application'
 import { defaultPeeringFlags } from './azure-net/model'
 import { simulateAzNet } from './azure-net/engine'
-import { simulate } from './routing'
 import { evaluatePrivateDns, privateDnsLimits, validatePrivateDnsRequest } from './private-dns'
 import type { PrivateDnsRequest } from './private-dns'
 import type { InventoryOwner } from './inventory'
 import type { PlatformMode } from './platform/contract'
 
-function request(mode: PlatformMode = 'full'): PrivateDnsRequest {
-  const owner: InventoryOwner = { kind: mode === 'vwan' ? 'spoke' : 'vnet', id: 'original-network' }
+function request(_mode: PlatformMode = 'full'): PrivateDnsRequest {
+  const owner: InventoryOwner = { kind: 'vnet', id: 'original-network' }
   return {
     version: 1, name: 'APP.Example.test.', type: 'A', cache: 'fresh',
     resolver: { owner, dnsServers: 'azure-provided' },
@@ -24,10 +23,10 @@ function request(mode: PlatformMode = 'full'): PrivateDnsRequest {
 }
 
 describe('bounded private DNS model contracts', () => {
-  it.each(['vwan', 'hub-spoke', 'full'] as const)('resolves declared A sets in %s without changing native or legacy application results', (mode) => {
+  it.each(['full'] as const)('resolves declared A sets in %s without changing native or legacy application results', (mode) => {
     const topology = applicationFixture(mode), input = request(mode)
     const before = structuredClone({ topology, input })
-    const native = () => topology.version === 1 ? simulate(topology) : simulateAzNet(topology)
+    const native = () => simulateAzNet(topology)
     const simulation = JSON.stringify(native()), legacyDns = evaluateApplication(topology, dnsRequest())
     const result = evaluatePrivateDns(topology, input)
     expect(result).toMatchObject({ version: 1, status: 'answered', name: 'app.example.test', type: 'A', cache: 'fresh',

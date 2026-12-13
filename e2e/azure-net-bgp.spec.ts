@@ -219,7 +219,7 @@ test('site table retains locally prepended VPN alternatives and tied ER rows thr
   expect(keyErrors).toEqual([])
 })
 
-for (const mode of ['hub-spoke', 'full']) {
+for (const mode of ['full']) {
   test(`${mode} supports sixteen ARS peers with late-peer policy evidence and persistent membership`, async ({ page }) => {
     const topology = bgpTopology()
     const hub = topology.vnets[0]

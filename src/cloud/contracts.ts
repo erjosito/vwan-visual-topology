@@ -1,5 +1,4 @@
 import { parseAzNetTopology } from '../azure-net/admission'
-import { validateTopology } from '../validation'
 
 export { parseProgressLedger } from '../learning/progress-ledger'
 export type { ProgressLedger } from '../learning/progress-ledger'
@@ -32,8 +31,7 @@ export function parseCloudTopology(input: unknown): CloudTopology {
   }
   const topology = value.topology
   if (!topology || typeof topology !== 'object') throw new Error('A native topology is required.')
-  const admitted = 'version' in topology && topology.version === 1 && !('kind' in topology)
-    ? validateTopology(topology) : parseAzNetTopology(topology)
+  const admitted = parseAzNetTopology(topology)
   const result: CloudTopology = { version: 1, ...parseCloudMetadata({ name: value.name, description: value.description }), topology: admitted }
   if (new TextEncoder().encode(JSON.stringify(result)).length > cloudLimits.bytes) throw new Error('Cloud topology size limit exceeded.')
   return result

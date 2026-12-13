@@ -40,7 +40,7 @@ async function subnetMenu(page: Page, id: string) {
   await page.keyboard.press('Shift+F10')
 }
 
-for (const mode of ['hub-spoke', 'full']) {
+for (const mode of ['full']) {
   test(`${mode} aggregates shared return-routing causes, drills into every flow and updates partial repairs`, async ({ page }) => {
     const topology = inspectionTopology()
     topology.vnets[1].subnets.push({ id: 'work2', name: 'Workload 2', prefix: '10.1.2.0/24', routeTableId: 'outbound' })

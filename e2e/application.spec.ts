@@ -424,7 +424,7 @@ test(`private TCP authoring ${locale} exposes separate connection tuples and pre
 })
 }
 
-for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
+for (const mode of ['full'] as const) {
   for (const locale of ['en', 'ja'] as const) {
     test(`${mode} ${locale}: original-identity contracts, keyboard, narrow layout and worker parity`, async ({ page }, testInfo) => {
       await loadLanguage(locale)

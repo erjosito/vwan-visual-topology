@@ -52,9 +52,7 @@ export function DiscrepancyTools({ source, onImport }: { source: DiscrepancySour
     <p>{t('Replay uses the current engine and recorded evidence, not a live Azure connection. Original results remain in report.json.')}</p>
     <details><summary>{t('Bundle contents')}</summary><ul>{discrepancyFiles.map(file => <li key={file}><code>{file}</code></li>)}</ul>
       <p>{source.topology.name} · {source.mode}</p>
-      <p>{source.mode === 'vwan'
-        ? `${source.topology.hubs.length} hubs / ${source.topology.spokes.length} spokes / ${source.session?.observation.tables.length ?? 0} observed tables`
-        : `${source.topology.vnets.length} VNets / ${source.observations?.nicEffectiveRoutes.length ?? 0} observed NICs`}</p>
+      <p>{`${source.topology.vnets.length} VNets / ${source.observations?.nicEffectiveRoutes.length ?? 0} observed NICs`}</p>
     </details>
     <label className="field"><span>{t('Summary')}</span><input value={summary} minLength={5} maxLength={120} onChange={event => { setSummary(event.target.value); changed() }} /></label>
     <label className="field"><span>{t('Expected result')}</span><textarea aria-label={t('Expected result')} rows={3} maxLength={4000} value={expected} onChange={event => { setExpected(event.target.value); changed() }} /></label>

@@ -31,7 +31,7 @@ async function seed(page: Page, mode: 'vwan' | 'hub-spoke' | 'full', japanese = 
   await page.goto(`/?mode=${mode}`)
 }
 
-for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
+for (const mode of ['full'] as const) {
   test(`${mode}: global zones and declared DNS links follow atomic edits, history and reload`, async ({ page }) => {
     await seed(page, mode)
     const zones = page.locator('[data-testid^="private-dns-zone-"]')

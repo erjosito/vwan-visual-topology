@@ -49,7 +49,7 @@ async function speeds(page: Page) {
   }))
 }
 
-for (const mode of ['hub-spoke', 'full']) {
+for (const mode of ['full']) {
   test(`${mode} keeps active flow evidence and dialogs independent of canvas selection`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 1000 })
     await trace(page, mode)

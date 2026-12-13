@@ -7,7 +7,9 @@
 
 **Azure Network Simulator (AzNetSim)** is a local-first topology designer and explainable planning simulator for classic Azure VNets, hub-and-spoke, Virtual WAN, and hybrid/on-premises networks. Browser and Windows desktop clients share the simulation platform; no Azure credentials are needed for simulation. Explore effective routes, BGP/UDRs, Route Server, Firewall/NVA paths, and supported packet-flow declarations. It is not a live Azure control plane or a guarantee of packet delivery.
 
-The examples cover **Virtual WAN, classic VNets and mixed networks**. Start with the [controlled experiments](#worked-experiments), then explore the [sample catalog](./sample-catalog.md) and [current routing reference](./routing-reference.md). `vwan-simulator.com` and legacy files/links remain supported; browser saves remain separate per website origin.
+The examples cover **Virtual WAN, classic VNets and mixed networks** in the sole **Full Hybrid** provider. Start with the [controlled experiments](#worked-experiments), then explore the [sample catalog](./sample-catalog.md) and [current routing reference](./routing-reference.md). `vwan-simulator.com` remains supported; browser saves remain separate per website origin.
+
+**Provider retirement:** use native v2 designs and `?mode=full`. Standalone VWAN and separate hub-and-spoke entry points are no longer supported. Legacy v1 VWAN JSON is rejected without conversion or modification of saved originals. The historical v1 examples below document routing mechanisms, not importable designs; use the native Sample topologies gallery for runnable examples. WAN captures and the reviewed selected-WAN Bicep starter remain available through Azure & Bicep.
 
 The [capability/documentation map](./capability-documentation-map.md) links current
 provider support, UI/headless assessment, capture/export limits and focused evidence.

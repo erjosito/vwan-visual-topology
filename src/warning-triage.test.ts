@@ -76,7 +76,7 @@ describe('warning triage identity and admission', () => {
     setWarningAcknowledgement(topology, token, true)
     const restored = validateTopology(JSON.parse(JSON.stringify(topology)))
     expect(restored.warningAcknowledgements).toEqual([token])
-    expect((parseCloudTopology({ version: 1, name: 'Saved', topology }).topology as typeof topology).warningAcknowledgements).toEqual([token])
+    expect(() => parseCloudTopology({ version: 1, name: 'Retired', topology })).toThrow('expected 2')
     expect(routingRevision(topology)).toBe(revision)
     expect(simulate(topology)).toEqual(routes)
     expect(analyzeRouting(topology, { version: 1, intents: [], failureAnalysis: false })).toEqual(report)

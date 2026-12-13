@@ -22,7 +22,7 @@ export type PracticeStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'
 export function isObsoleteHaPractice(practice: Pick<PracticeWorkspace, 'courseId' | 'scenarioId' | 'document'>): boolean {
   if (!(practice.courseId === 'azure-routing-v2' && practice.scenarioId === 'v2-nva-ha'
     || practice.courseId === 'azure-routing-scenarios' && practice.scenarioId === 'ha-return-path')
-    || practice.document.mode === 'vwan') return false
+    ) return false
   const topology = practice.document.topology
   const oldSubnets = new Set(['primary-subnet', 'standby-subnet', 'frontend-subnet'])
   const hub = topology.vnets.find((vnet) => vnet.id === 'hub')
@@ -35,15 +35,11 @@ export function isObsoleteHaPractice(practice: Pick<PracticeWorkspace, 'courseId
         && (oldSubnets.has(frontend.subnetId) || frontend.privateIp === '10.80.3.10'))))
 }
 
-export const practiceProvider = (document: PlatformDocument): WorkspaceProvider =>
-  document.mode === 'vwan' ? 'vwan' : 'azure-net'
+export const practiceProvider = (_document: PlatformDocument): WorkspaceProvider =>
+  'azure-net'
 
 export async function admitPracticeDocument(document: PlatformDocument): Promise<PlatformDocument> {
-  if (document?.mode === 'vwan') {
-    const { validateTopology } = await import('../validation')
-    return { mode: 'vwan', topology: validateTopology(document.topology) }
-  }
-  if (document?.mode === 'hub-spoke' || document?.mode === 'full') {
+  if (document?.mode === 'full') {
     const { parseAzNetTopology } = await import('../azure-net/admission')
     return { mode: document.mode, topology: parseAzNetTopology(document.topology) }
   }
@@ -52,7 +48,7 @@ export async function admitPracticeDocument(document: PlatformDocument): Promise
 
 function checkEnvelope(value: PracticeWorkspace) {
   if (!value || value.version !== 1 || typeof value.active !== 'boolean'
-    || !['vwan', 'azure-net'].includes(value.returnProvider)
+    || value.returnProvider !== 'azure-net'
     || [value.courseId, value.scenarioId].some((id) => typeof id !== 'string' || !/^[a-z][a-z0-9.-]{0,119}$/.test(id))
     || Object.keys(value).some((key) => !['version', 'courseId', 'scenarioId', 'active', 'returnProvider', 'document'].includes(key))) {
     throw new Error(practiceReadFailure)

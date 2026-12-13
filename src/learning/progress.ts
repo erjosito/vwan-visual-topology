@@ -60,7 +60,7 @@ export function outcomeFor(exercise: Exercise, result: PlatformResult): Attempt[
     || result.assessments.some((item) => {
       const coverage = item.coverage, requirement = exercise.requirements.find(requirement => requirement.id === item.id)
       return !['satisfied', 'violated'].includes(item.outcome) || coverage && (!coverage.complete
-        || coverage.provider !== 'azure-net' || result.document?.mode === 'vwan' || coverage.revision !== result.revision
+        || coverage.provider !== 'azure-net' || coverage.revision !== result.revision
         || coverage.engineVersion !== engineVersion || coverage.limitationIds.length || requirement?.kind !== 'route'
         || (requirement.hubTableId !== undefined
           ? coverage.scope.kind !== 'hub-table' || coverage.scope.hubId !== requirement.table || coverage.scope.tableId !== requirement.hubTableId

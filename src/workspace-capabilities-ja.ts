@@ -28,5 +28,5 @@ export const workspaceCapabilitiesJa: Record<string, string> = {
   'Hub route maps are unsupported on integrated SD-WAN. Spoke NVA policies use the hosting VNet connection. Static VPN bypasses BGP policies.': '統合 SD-WAN ではハブ ルート マップは非対応です。スポーク NVA ポリシーはホスト VNet 接続を使用します。静的 VPN は BGP ポリシーを適用しません。',
   'Incomplete or non-converged routing cannot certify reachability or isolation. Aggregate advertisements do not fill holes.': '不完全または未収束のルーティングでは、到達性や分離を保証できません。集約広告は未到達範囲を補完しません。',
   'Internet ingress, translator/session behavior, load balancers and NSGs require their separate bounded packet assessment; application delivery is not certified.': 'インターネット受信、変換とセッション動作、ロード バランサー、NSG には専用の限定的パケット評価が必要です。アプリケーション配信は保証しません。',
-  'Legacy designs retain their native provider and exact IDs. Automatic conversion, unified defaults and selector retirement are separate work.': '既存の設計は元のプロバイダーと正確な ID を保持します。自動変換、既定値の統一とモード選択の廃止は別の作業です。',
+  'Full Hybrid is the only simulator provider. Legacy VWAN JSON and retired mode entry points are rejected, not converted. Native v2 supports Virtual WAN and hub-and-spoke resources.': 'Full Hybrid が唯一のシミュレーター プロバイダーです。旧 VWAN JSON と廃止したモードの入口は拒否し、自動変換しません。native v2 は Virtual WAN とハブ＆スポークをサポートします。',
 }
