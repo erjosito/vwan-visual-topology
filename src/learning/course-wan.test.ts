@@ -5,7 +5,6 @@ import { validateCourse } from './course-validation'
 
 function document(id: string) {
   const result = structuredClone(exampleCourse.scenarios.find((item) => item.id === id)!.document)
-  if (result.mode === 'vwan') throw new Error('Mixed provider required')
   return result
 }
 
@@ -103,7 +102,6 @@ describe('secured WAN and hybrid transfer content', () => {
   it('refuses unknown hub capture coverage rather than admitting it as a valid mandatory checkpoint', () => {
     const bundle = structuredClone(exampleCourse)
     const scenario = bundle.scenarios.find((item) => item.id === 'secured-wan')!
-    if (scenario.document.mode === 'vwan') throw new Error('Mixed provider required')
     scenario.document.topology.vwanHubs[0].routeTablesStatus = 'unknown'
     expect(assess(scenario.document, 'wan-evidence').status).toBe('not assessed')
     expect(() => validateCourse(bundle)).toThrow()

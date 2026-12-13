@@ -4,7 +4,7 @@ param(
     [Parameter(Mandatory)][ValidateSet('accounts','targets','collect')][string]$Operation,
     [string]$SubscriptionId,
     [string]$TenantId,
-    [ValidateSet('vwan','hub-spoke','full')][string]$Mode = 'vwan',
+    [ValidateSet('vwan','full')][string]$Mode = 'full',
     [string]$Target,
     [string]$OutputFile,
     [string]$CollectorRoot

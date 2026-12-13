@@ -24,7 +24,7 @@ function connectedGroupTopology() {
   return topology
 }
 
-for (const mode of ['hub-spoke', 'full']) for (const profile of [
+for (const mode of ['full']) for (const profile of [
   { width: 1440, theme: 'light', ja: false, preview: false },
   { width: 390, theme: 'dark', ja: true, preview: true },
 ]) test(`Connected group selection emphasizes declared members, not route eligibility (${mode}, ${profile.theme})`, async ({ page }) => {
@@ -119,10 +119,7 @@ for (const mode of ['hub-spoke', 'full']) for (const profile of [
   await members(['a', 'b', 'unknown'])
 })
 
-for (const profile of [
-  { mode: 'hub-spoke', preview: false, ja: false },
-  { mode: 'full', preview: true, ja: true },
-]) test(`Connected groups author membership, scope, history and safe deletion (${profile.mode})`, async ({ page }) => {
+for (const profile of [{ mode: 'full', preview: false, ja: false }, { mode: 'full', preview: true, ja: true }]) test(`Connected groups author membership, scope, history and safe deletion (${profile.ja ? 'ja' : 'en'})`, async ({ page }) => {
   const text = (en: string, ja: string) => profile.ja ? ja : en
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.addInitScript(({ topology, profile }) => {
@@ -306,7 +303,7 @@ test('Connected groups keep the workspace usable when an optional hover editor c
     localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
   }, topology)
   await page.route('**/AzureNetHoverEditor*', (route) => route.abort())
-  await page.goto('/?mode=hub-spoke')
+  await page.goto('/?mode=full')
   const saved = await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))
   await page.getByTestId('aznet-peering-pill-existing-peering').hover()
   await expect(page.getByRole('status').filter({ hasText: 'Optional canvas visual unavailable.' })).toBeVisible()

@@ -5,6 +5,8 @@
 
 **インタラクティブ Web ドキュメント (日本語):** [https://aznet-simulator.com/docs/?lang=ja](https://aznet-simulator.com/docs/?lang=ja)
 
+**プロバイダーの統合:** Full Hybrid のみを使用します。Virtual WAN とハブ＆スポークの機能は native v2 で引き続き利用できます。独立した VWAN とハブ＆スポークのモード、および旧 VWAN v1 JSON の読み込みは廃止しました。旧データは自動変換や削除を行いません。以下の旧 v1 実例は履歴資料です。実行可能な実例はサンプル ギャラリーから開いてください。WAN キャプチャの読み込みと選択した WAN の Bicep 出力は Azure & Bicep で利用できます。
+
 **Azure Network Simulator (AzNetSim)** は、クラシック Azure VNet、ハブ＆スポーク、Virtual WAN、ハイブリッド／オンプレミス ネットワークを対象とする、ローカル ファーストのトポロジ デザイナー兼説明可能な計画用シミュレーターです。ブラウザー版と Windows デスクトップ版は共通のシミュレーション基盤を使用し、シミュレーションに Azure の資格情報は不要です。有効なルート、BGP／UDR、Route Server、Firewall／NVA の経路、対応するパケット フローを確認できます。実際の Azure コントロール プレーンやパケット配信を保証するものではありません。
 
 実践サンプルは **Virtual WAN、従来型 VNet、混在ネットワーク**を扱います。[対照付き実験](#worked-experiments)、[サンプル カタログ（英語）](./sample-catalog.md)、[現在のルーティング リファレンス（英語）](routing-reference.md)から開始してください。`vwan-simulator.com` と既存のファイル／リンクは引き続き利用できます。保存データは Web サイトのオリジンごとに独立しています。

@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { applicationDecisionLabels, applicationOffline, applicationUnavailable } from './application'
 import type { ApplicationReference, ApplicationRequest, ApplicationResult } from './application'
-import type { InventoryOwner, InventoryTopology } from './inventory'
+import type { InventoryOwner } from './inventory'
+import type { AzNetTopology } from './azure-net/model'
 import { sameInventoryOwner } from './inventory'
 import { packetEndpointOptions } from './packet-flow'
 import { runBrowserSimulation } from './platform/browser'
@@ -11,7 +12,7 @@ import { assessmentStatusDescriptions } from './status-descriptions'
 import './application-messages-ja'
 
 export function ApplicationFlowPanel({ topology, owner, result, onResult }: {
-  topology: InventoryTopology
+  topology: AzNetTopology
   owner: InventoryOwner
   result?: ApplicationResult
   onResult: (result: ApplicationResult | undefined) => void
@@ -73,7 +74,7 @@ export function ApplicationFlowPanel({ topology, owner, result, onResult }: {
       try {
         const response = await runBrowserSimulation(createPlatformRequest({
           contractVersion: 2, operation: 'application', application,
-          document: topology.version === 1 ? { mode: 'vwan', topology } : { mode: 'full', topology },
+          document: { mode: 'full', topology },
         }), controller.signal)
         if (job.current !== controller) return
         if (response.errors.length) setError('The request could not be assessed. Check the original identities, hostname, path and explicit evaluation time.')

@@ -5,7 +5,6 @@ import { validateTopology } from './validation'
 import { parseAzNetTopology } from './azure-net/admission'
 import { executePlatform, validateRequest } from './platform/service'
 import { capabilities } from './platform/contract'
-import { simulate } from './routing'
 import { simulateAzNet } from './azure-net/engine'
 import { applicationTcpTopology, applicationTcpRequest } from '../tests/fixtures/application-tcp'
 import { tracePacket } from './packet-flow'
@@ -208,15 +207,15 @@ describe('original Firewall explicit proxy', () => {
 })
 
 describe('optional application inventory admission', () => {
-  it.each(['vwan', 'hub-spoke', 'full'] as const)('round trips original %s identities without changing native simulation or legacy saves', (mode) => {
+  it.each(['full'] as const)('round trips original %s identities without changing native simulation or legacy saves', (mode) => {
     const topology = applicationFixture(mode), original = structuredClone(topology)
-    const parsed = topology.version === 1 ? validateTopology(topology) : parseAzNetTopology(topology)
+    const parsed = parseAzNetTopology(topology)
     expect(parsed.application).toEqual(topology.application)
     const legacy = structuredClone(topology)
     delete legacy.application
-    const native = (value: typeof topology) => value.version === 1 ? simulate(value) : simulateAzNet(value)
+    const native = (value: typeof topology) => simulateAzNet(value)
     expect(native(parsed)).toEqual(native(legacy))
-    const legacyParsed = legacy.version === 1 ? validateTopology(legacy) : parseAzNetTopology(legacy)
+    const legacyParsed = parseAzNetTopology(legacy)
     expect(Object.hasOwn(legacyParsed, 'application')).toBe(false)
     expect(executePlatform({ contractVersion: 1, operation: 'validate', document: { mode, topology: legacy } }).status).toBe('complete')
     expect(topology).toEqual(original)

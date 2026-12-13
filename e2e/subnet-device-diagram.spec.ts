@@ -270,7 +270,7 @@ test('preview Japanese narrow detail retains translated graph relationships', as
     localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
   }, topology)
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto('/?mode=hub-spoke')
+  await page.goto('/?mode=full')
   await page.getByTestId('aznet-vnet-detail-network').click()
   await openDetail(page, true, true)
   const dialog = page.getByTestId('network-detail-dialog')
@@ -353,7 +353,7 @@ for (const preview of [true, false]) {
   })
 }
 
-for (const mode of ['vwan', 'hub-spoke', 'full']) {
+for (const mode of ['full']) {
   test(`preview ${mode}: graphical branches, one original, keyboard actions and undo`, async ({ page }, info) => {
     const { dialog, opener, read } = await openDiagram(page, mode)
     const before = await read()

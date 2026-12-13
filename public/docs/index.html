@@ -317,10 +317,6 @@
         <span data-i18n-lang="en">Launch Simulator</span>
         <span data-i18n-lang="ja">シミュレーターを起動</span>
       </a>
-      <a class="btn" href="/?sample=three-hub-all-features-asymmetric">
-        <span data-i18n-lang="en">Load 3-Hub Showcase</span>
-        <span data-i18n-lang="ja">3 ハブ サンプルを開く</span>
-      </a>
       <a class="btn" href="https://github.com/erjosito/vwan-visual-topology-feedback/issues">
         <span data-i18n-lang="en">Feedback &amp; Community</span>
         <span data-i18n-lang="ja">フィードバックとコミュニティ</span>
@@ -401,7 +397,7 @@
           <p>
             <strong>Azure Network Simulator (AzNetSim)</strong> is a local-first topology designer and explainable planning simulator for classic Azure VNets, hub-and-spoke, Virtual WAN, and hybrid/on-premises networks. Simulation runs locally in the browser or Windows desktop without requiring Azure credentials. It is not a live Azure control plane or proof of packet delivery.
           </p>
-          <p>Start with the <a href="#worked-experiments">controlled classic and mixed-network experiments</a> or the original Virtual WAN examples. Explore <a href="/?mode=full&amp;sample=hub-spoke-firewall-udr" style="color:var(--accent)">classic hub-and-spoke</a> or the <a href="#example-indirect-return">mixed Virtual WAN and indirect-spoke reference</a>. Saved designs stay separate per website origin; legacy files and links remain compatible.</p>
+          <p>Start with the <a href="#worked-experiments">controlled classic and mixed-network experiments</a> or the original Virtual WAN examples. Explore <a href="/?mode=full&amp;sample=hub-spoke-firewall-udr" style="color:var(--accent)">classic hub-and-spoke</a> or the <a href="#example-indirect-return">mixed Virtual WAN and indirect-spoke reference</a>. Saved designs stay separate per website origin; Full Hybrid is the only provider; legacy VWAN v1 JSON and retired mode links are rejected without conversion.</p>
           <div class="grid-2">
             <div class="feature-box">
               <h4>Classic VNets &amp; Hybrid Networks</h4>
@@ -576,7 +572,7 @@
       <section class="card" id="routing-reference">
         <div data-i18n-lang="en">
           <h2>Current Routing Reference</h2>
-          <p>Native v1 Virtual WAN selects routes in an explicit hub/table context. Native v2 classic and mixed networks retain original subnets, gateways, Route Servers and appliances. A unified canvas does not convert providers. Inspect the exact source table, not a similarly named resource.</p>
+          <p>Full Hybrid native v2 selects Virtual WAN routes in an explicit hub/table context and retains original VNets, subnets, gateways, Route Servers and appliances. The standalone VWAN and separate hub-and-spoke modes are retired. Historical v1 examples are not importable. Inspect the exact source table, not a similarly named resource.</p>
           <p>For an equal prefix, VWAN prefers hub statics, then local spoke system routes; secure remote-origin filtering follows. ASPath preference compares shortest received paths before locality. Next come local attachments and the ER versus S2S VPN preference. Other preferences then compare ER weight and shortest paths. Remaining ties are modeled ECMP, not a predicted hash. Destination lookups still use longest-prefix match.</p>
           <p>Classic subnet lookups also start with longest-prefix match, then equal-prefix route-source preference. Ordinary equal-prefix UDRs beat BGP/system routes; private endpoint overrides have separate policy rules. Follow the winning next hop through its own onward table and independently inspect the return. Visible peering routes do not prove forwarding permission.</p>
           <p>Route-level delivery does not prove NSG permission, NAT ownership, Firewall policy, application service availability or live sessions. Missing, unsupported and not-assessed results never pass. Recalculation is immediate steady-state modeling, not elapsed Azure convergence.</p>
@@ -695,7 +691,7 @@
       <section class="card" id="vwan-fabrics">
         <div data-i18n-lang="en">
           <h2>VWAN Fabrics &amp; Backbone Scope</h2>
-          <p><strong>Prerequisite:</strong> native VWAN or Full Hybrid virtual hubs. The unified workspace preserves distinct providers; native v1 samples open their compatible editor. At most two WAN scopes are modeled, not an Azure quota.</p>
+          <p><strong>Prerequisite:</strong> Full Hybrid native v2 virtual hubs. The unified workspace uses one provider and does not convert historical v1 samples. At most two WAN scopes are modeled, not an Azure quota.</p>
           <ol>
             <li>Use <strong>Add VWAN</strong> on the canvas to create a Standard WAN. Creating the first hub also creates its WAN. Additional hubs join the only existing WAN or ask for an owner.</li>
             <li>Select a WAN to rename it or add hubs. Native VWAN uses <strong>Allow branch-to-branch traffic</strong>; Full Hybrid uses <strong>WAN branch-to-branch route propagation</strong> and <strong>Add hub to this WAN</strong>. In native VWAN edit the hub's <strong>Virtual WAN scope</strong>, review previous/new peers and confirm the membership change before saving. In Full Hybrid use <strong>Virtual WAN membership</strong>, review peers and choose <strong>Move hub</strong>.</li>
@@ -722,7 +718,7 @@
           <h2>Subnet-free VNet address-space tracing</h2>
           <p>In Full Hybrid, a VNet with declared IPv4 prefixes and no subnet inventory offers one Routing endpoint per prefix. Right-click the original VNet and choose <strong>Open path explorer</strong>, then select source and destination prefixes and review forward and return separately. Known subnet endpoints remain unchanged.</p>
           <p>This reaches declared address space, not an invented subnet, NIC or workload. Local, attached virtual-hub (including explicit inter-WAN and P2S) and ordinary whole-VNet peering routing are bounded. Address-space cursor handoffs to subnet-scoped peering, connected groups, classic gateways, appliances and Internet remain not assessed; hub Routing Intent may still traverse its original Firewall. No packet/application endpoint, new exact-table query or live delivery is implied. Native JSON keeps empty subnet inventory.</p>
-          <p>Native-v2 headless flows use <code>{kind:"vnet",vnetId:"original ID"}</code> and explicit IPv4 addresses. Require <code>capabilities.vnetAddressSpaceEndpoints</code> for older-reader compatibility. This does not convert legacy designs or remove the legacy provider.</p>
+          <p>Native-v2 headless flows use <code>{kind:"vnet",vnetId:"original ID"}</code> and explicit IPv4 addresses. Require <code>capabilities.vnetAddressSpaceEndpoints</code> for older-reader compatibility. Legacy designs are not converted; the standalone VWAN provider has been removed.</p>
         </div>
         <div data-i18n-lang="ja">
           <h2>サブネット情報のない VNet のアドレス空間追跡</h2>
@@ -735,7 +731,7 @@
       <section class="card" id="p2s-remote-access">
         <div data-i18n-lang="en">
           <h2>Bounded P2S Remote Access</h2>
-          <p><strong>Prerequisite:</strong> an explicit virtual hub. Full Hybrid native v2 and legacy native VWAN support declared P2S. Classic VNet P2S gateways and automatic provider conversion are not implemented.</p>
+          <p><strong>Prerequisite:</strong> an explicit virtual hub. Full Hybrid native v2 supports declared P2S. Classic VNet P2S gateways and automatic provider conversion are not implemented.</p>
           <ol>
             <li>In Full Hybrid, choose <strong>Configure virtual hub</strong>, expand <strong>P2S remote access</strong>, add the gateway, review provenance and non-overlapping IPv4 pools, then <strong>Save P2S gateway</strong>. Legacy VWAN uses <strong>Configure P2S gateway</strong> and saves the hub.</li>
             <li>In Full Hybrid, choose <strong>Add representative P2S client</strong> below the saved gateway, enter one explicit configuration/pool address and save. Legacy VWAN retains <strong>Add P2S client</strong> in the hub menu. Addresses and connected status are declared, not discovered.</li>
@@ -990,25 +986,25 @@ npm run mcp</code></pre>
                 <td><strong>1. Hub Routing Preferences</strong></td>
                 <td><code>ExpressRoute</code> vs <code>ASPath</code> hub routing preference with dual ExpressRoute + BGP VPN links</td>
                 <td><a href="./samples/hub-routing-preferences.json" download style="color:var(--accent)">hub-routing-preferences.json</a></td>
-                <td><a href="/?sample=hub-routing-preferences" style="color:var(--accent)">Open in Simulator →</a></td>
+                <td>Open in Simulator → (historical v1 example)</td>
               </tr>
               <tr>
                 <td><strong>2. Secured Hub &amp; Routing Intent</strong></td>
                 <td>Azure Firewall Private &amp; Internet Routing Intent, <code>0.0.0.0/0</code> propagation to Spokes &amp; Static S2S VPN</td>
                 <td><a href="./samples/secured-hub-routing-intent.json" download style="color:var(--accent)">secured-hub-routing-intent.json</a></td>
-                <td><a href="/?sample=secured-hub-routing-intent" style="color:var(--accent)">Open in Simulator →</a></td>
+                <td>Open in Simulator → (historical v1 example)</td>
               </tr>
               <tr>
                 <td><strong>3. Spoke BGP NVA Transit</strong></td>
                 <td>Spoke VNet BGP NVA peering with hub, downstream standalone VNet, and downstream partner site</td>
                 <td><a href="./samples/spoke-bgp-nva-transit.json" download style="color:var(--accent)">spoke-bgp-nva-transit.json</a></td>
-                <td><a href="/?sample=spoke-bgp-nva-transit" style="color:var(--accent)">Open in Simulator →</a></td>
+                <td>Open in Simulator → (historical v1 example)</td>
               </tr>
               <tr>
                 <td><strong>4. 3-Hub Enterprise Showcase (Asymmetric)</strong></td>
                 <td>3 Hubs, all preferences, Secured Hubs, ER + BGP/Static VPN + SD-WAN, Spoke NVA, Route Maps, Asymmetric routing</td>
                 <td><a href="./samples/three-hub-all-features-asymmetric.json" download style="color:var(--accent)">three-hub-all-features-asymmetric.json</a></td>
-                <td><a href="/?sample=three-hub-all-features-asymmetric" style="color:var(--accent)">Open in Simulator →</a></td>
+                <td>Open in Simulator → (historical v1 example)</td>
               </tr>
             </tbody>
           </table>
@@ -1030,25 +1026,25 @@ npm run mcp</code></pre>
                 <td><strong>1. ハブのルーティングの優先順位</strong></td>
                 <td>ExpressRoute と BGP VPN の二重接続における <code>ExpressRoute</code> 優先と <code>ASPath</code> 優先の比較</td>
                 <td><a href="./samples/hub-routing-preferences.json" download style="color:var(--accent)">hub-routing-preferences.json</a></td>
-                <td><a href="/?sample=hub-routing-preferences" style="color:var(--accent)">シミュレーターで開く →</a></td>
+                <td>シミュレーターで開く → (historical v1 example)</td>
               </tr>
               <tr>
                 <td><strong>2. セキュリティで保護された仮想ハブとルーティング インテント</strong></td>
                 <td>Azure Firewall のプライベート / インターネット ルーティング インテント、スポークおよび静的 S2S VPN への <code>0.0.0.0/0</code> 伝達</td>
                 <td><a href="./samples/secured-hub-routing-intent.json" download style="color:var(--accent)">secured-hub-routing-intent.json</a></td>
-                <td><a href="/?sample=secured-hub-routing-intent" style="color:var(--accent)">シミュレーターで開く →</a></td>
+                <td>シミュレーターで開く → (historical v1 example)</td>
               </tr>
               <tr>
                 <td><strong>3. スポーク BGP NVA トランジット</strong></td>
                 <td>スポーク VNet 内の BGP NVA とハブのピアリング、配下のスタンドアロン VNet およびパートナー サイトのトランジット</td>
                 <td><a href="./samples/spoke-bgp-nva-transit.json" download style="color:var(--accent)">spoke-bgp-nva-transit.json</a></td>
-                <td><a href="/?sample=spoke-bgp-nva-transit" style="color:var(--accent)">シミュレーターで開く →</a></td>
+                <td>シミュレーターで開く → (historical v1 example)</td>
               </tr>
               <tr>
                 <td><strong>4. 3 ハブ全機能ショーケース（非対称ルーティング）</strong></td>
                 <td>3 ハブ、全優先順位、Secured Hub、ER + BGP/静的 VPN + SD-WAN、スポーク NVA、ルート マップ、非対称ルーティング診断</td>
                 <td><a href="./samples/three-hub-all-features-asymmetric.json" download style="color:var(--accent)">three-hub-all-features-asymmetric.json</a></td>
-                <td><a href="/?sample=three-hub-all-features-asymmetric" style="color:var(--accent)">シミュレーターで開く →</a></td>
+                <td>シミュレーターで開く → (historical v1 example)</td>
               </tr>
             </tbody>
           </table>
@@ -1066,7 +1062,7 @@ npm run mcp</code></pre>
             <li><strong>North Europe Hub (ASPath Preference)</strong> stays on local VPN. Trace owned WEU <code>10.10.1.4</code> and Dublin <code>10.50.1.4</code> independently both ways; hub preference does not remove Dublin's three equal-cost return options.</li>
           </ul>
           <div class="sample-actions">
-            <a class="btn primary" href="/?sample=hub-routing-preferences">Open Example 1 in Simulator</a>
+            Open Example 1 in Simulator (historical v1 example)
             <a class="btn" href="./samples/hub-routing-preferences.json" download>Download hub-routing-preferences.json</a>
           </div>
         </div>
@@ -1080,7 +1076,7 @@ npm run mcp</code></pre>
             <li><strong>North Europe Hub (ASPath Preference)</strong> はローカル VPN のままです。WEU <code>10.10.1.4</code> と Dublin <code>10.50.1.4</code> の両方向を独立に確認します。ハブの優先順位は Dublin の 3 つの同順位復路を削除しません。</li>
           </ul>
           <div class="sample-actions">
-            <a class="btn primary" href="/?sample=hub-routing-preferences">サンプル 1 をシミュレーターで開く</a>
+            サンプル 1 をシミュレーターで開く (historical v1 example)
             <a class="btn" href="./samples/hub-routing-preferences.json" download>hub-routing-preferences.json をダウンロード</a>
           </div>
         </div>
@@ -1106,7 +1102,7 @@ npm run mcp</code></pre>
             <li><strong>Boston Retail Branch</strong> connects over a <strong>Static S2S VPN</strong> with <code>Propagate Default Route (0.0.0.0/0)</code> enabled, learning the Secured Hub's firewall-backed default route.</li>
           </ul>
           <div class="sample-actions">
-            <a class="btn primary" href="/?sample=secured-hub-routing-intent">Open Example 2 in Simulator</a>
+            Open Example 2 in Simulator (historical v1 example)
             <a class="btn" href="./samples/secured-hub-routing-intent.json" download>Download secured-hub-routing-intent.json</a>
           </div>
         </div>
@@ -1120,7 +1116,7 @@ npm run mcp</code></pre>
             <li><strong>Boston Retail Branch</strong> は <code>既定ルートの伝達 (0.0.0.0/0)</code> を有効にした <strong>静的 S2S VPN</strong> で接続されており、Secured Hub の Azure Firewall を次ホップとする既定ルートを学習します。</li>
           </ul>
           <div class="sample-actions">
-            <a class="btn primary" href="/?sample=secured-hub-routing-intent">サンプル 2 をシミュレーターで開く</a>
+            サンプル 2 をシミュレーターで開く (historical v1 example)
             <a class="btn" href="./samples/secured-hub-routing-intent.json" download>secured-hub-routing-intent.json をダウンロード</a>
           </div>
         </div>
@@ -1146,7 +1142,7 @@ npm run mcp</code></pre>
             <li>Behind the NVA sits a standalone Azure VNet (<strong>AI Shared Services VNet</strong>, <code>10.99.0.0/16</code>) that is peered only to the NVA spoke, plus an on-premises partner site (<strong>Chicago Partner Enclave</strong>, <code>172.30.0.0/16</code>).</li>
           </ul>
           <div class="sample-actions">
-            <a class="btn primary" href="/?sample=spoke-bgp-nva-transit">Open Example 3 in Simulator</a>
+            Open Example 3 in Simulator (historical v1 example)
             <a class="btn" href="./samples/spoke-bgp-nva-transit.json" download>Download spoke-bgp-nva-transit.json</a>
           </div>
         </div>
@@ -1160,7 +1156,7 @@ npm run mcp</code></pre>
             <li>NVA の背後には、NVA スポークにのみ VNet ピアリングされたスタンドアロン Azure VNet（<strong>AI Shared Services VNet</strong>、<code>10.99.0.0/16</code>）と、オンプレミスのパートナー拠点（<strong>Chicago Partner Enclave</strong>、<code>172.30.0.0/16</code>）が接続されています。</li>
           </ul>
           <div class="sample-actions">
-            <a class="btn primary" href="/?sample=spoke-bgp-nva-transit">サンプル 3 をシミュレーターで開く</a>
+            サンプル 3 をシミュレーターで開く (historical v1 example)
             <a class="btn" href="./samples/spoke-bgp-nva-transit.json" download>spoke-bgp-nva-transit.json をダウンロード</a>
           </div>
         </div>
@@ -1186,7 +1182,7 @@ npm run mcp</code></pre>
             <li>Clear only <code>64496 64496</code> in <code>WEU-ER-Out-Prepend-64496</code>. Forward stays ER; return gains an equal-cost ER option alongside VPN, not guaranteed single-path symmetry. Tokyo <code>10.30.1.4</code> and SD-WAN <code>10.140.1.4</code> remain inspected at Japan East both ways. Restore the prepends.</li>
           </ul>
           <div class="sample-actions">
-            <a class="btn primary" href="/?sample=three-hub-all-features-asymmetric">Open 3-Hub Showcase in Simulator</a>
+            Open 3-Hub Showcase in Simulator (historical v1 example)
             <a class="btn" href="./samples/three-hub-all-features-asymmetric.json" download>Download three-hub-all-features-asymmetric.json</a>
           </div>
         </div>
@@ -1200,7 +1196,7 @@ npm run mcp</code></pre>
             <li><code>WEU-ER-Out-Prepend-64496</code> の <code>64496 64496</code> だけを消すと往路は ER のまま、復路は VPN と同順位の ER が加わります。単一パスの対称性は保証しません。Tokyo <code>10.30.1.4</code> と SD-WAN <code>10.140.1.4</code> は両方向で Japan East の検査を保持します。確認後に復元します。</li>
           </ul>
           <div class="sample-actions">
-            <a class="btn primary" href="/?sample=three-hub-all-features-asymmetric">3 ハブ ショーケースをシミュレーターで開く</a>
+            3 ハブ ショーケースをシミュレーターで開く (historical v1 example)
             <a class="btn" href="./samples/three-hub-all-features-asymmetric.json" download>three-hub-all-features-asymmetric.json をダウンロード</a>
           </div>
         </div>

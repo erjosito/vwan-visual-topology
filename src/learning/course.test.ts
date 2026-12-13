@@ -45,7 +45,6 @@ describe('declarative guided course content', () => {
         expect(line).toContain(language === 'en' ? 'route table' : 'ルート テーブル')
       }
       for (const { document } of bundle.scenarios) {
-        if (document.mode === 'vwan') continue
         for (const vnet of document.topology.vnets) for (const subnet of vnet.subnets) {
           for (const owner of [vnet.name, vnet.id]) for (const child of [subnet.name, subnet.id]) {
             for (const scope of [`${owner} / ${child}`, `${owner}/${child}`]) {
@@ -83,7 +82,6 @@ describe('declarative guided course content', () => {
   it('grounds the peering lesson in exact-route and bidirectional shared-engine evidence', () => {
     const bundle = structuredClone(exampleCourse)
     const document = bundle.scenarios[0].document
-    if (document.mode === 'vwan') throw new Error('Mixed-network fixture required')
     document.topology.vnetPeerings.push({
       id: 'learner-peering', name: 'Learner connection', vnetAId: 'a', vnetBId: 'b', enabled: true,
       aToB: { allowVirtualNetworkAccess: true, allowForwardedTraffic: true, allowGatewayTransit: false, useRemoteGateways: false },
@@ -99,7 +97,6 @@ describe('declarative guided course content', () => {
   it.each(['disable-route', 'remove-association'])('accepts supported advanced repair: %s', (repair) => {
     const bundle = structuredClone(exampleCourse)
     const document = bundle.scenarios[1].document
-    if (document.mode === 'vwan') throw new Error('Mixed-network fixture required')
     if (repair === 'disable-route') document.topology.udrTables[0].routes[0].enabled = false
     else delete document.topology.vnets[0].subnets[0].routeTableId
     expect(outcome(bundle, 1).assessments.map((assessment) => assessment.outcome)).toEqual(['satisfied'])

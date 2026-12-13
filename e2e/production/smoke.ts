@@ -32,7 +32,7 @@ async function ready(page: Page, mode: string) {
 
 test.describe('default presentation', () => {
   test.use({ storageState: { cookies: [], origins: [] } })
-  for (const mode of ['vwan', 'hub-spoke', 'full']) {
+  for (const mode of ['full']) {
     test(`${mode}: new UI starts by default and legacy remains available`, async ({ page }) => {
       await page.goto(`/?mode=${mode}`)
       await ready(page, mode)
@@ -81,23 +81,6 @@ test('AzNetSim documentation branding and language switching work under producti
   await expect(page).toHaveTitle('Azure Network Simulator (AzNetSim)')
 })
 
-for (const hostname of ['vwan-simulator.com', 'www.vwan-simulator.com', 'aznet-simulator.com', 'www.aznet-simulator.com']) {
-  test(`${hostname}: shared empty default and compatible aliases use the same artifact`, async ({ page }) => {
-    const origin = `http://${hostname}:4174`
-    await page.goto(`${origin}/`)
-    await ready(page, 'full')
-    await expect(page.locator('[data-testid^="aznet-vnet-"]')).toHaveCount(0)
-    await page.goto(`${origin}/?mode=unknown`)
-    await ready(page, 'full')
-    await page.goto(`${origin}/workspace?mode=vwan-only`)
-    await ready(page, 'vwan')
-    await page.reload()
-    await ready(page, 'vwan')
-    await page.goto(`${origin}/?mode=full`)
-    await ready(page, 'full')
-    expect(new URL(page.url()).searchParams.get('mode')).toBe('full')
-  })
-}
 
 for (const [preference, system, expected] of [
   ['light', 'dark', 'light'], ['dark', 'light', 'dark'],
@@ -129,7 +112,7 @@ test('pre-paint theme tolerates unavailable storage', async ({ page }) => {
   await page.evaluate(() => { Storage.prototype.getItem = () => null })
 })
 
-for (const mode of ['vwan', 'hub-spoke', 'full']) {
+for (const mode of ['full']) {
   test(`${mode}: measured startup requests exclude the inactive root; optional panels and first switch work`, async ({ page }, testInfo) => {
     const requests = new Set<string>()
     page.on('response', (response) => {
@@ -238,19 +221,15 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
     await expect(gallery).toHaveCount(0)
     await expect(galleryOpener).toBeFocused()
     const firstOptionalPanelMs = performance.now() - panelStart
-    if (mode === 'vwan') await page.getByLabel('Topology name', { exact: true }).fill('Preserved production design')
-    const nextMode = mode === 'vwan' ? 'full' : 'vwan'
+    const originalTab = await page.evaluate(() => JSON.parse(localStorage.getItem('network-simulator:workspace-tabs:v1')!).activeId)
     const switchStart = performance.now()
-    const file = nextMode === 'vwan' ? 'public/docs/samples/hub-routing-preferences.json' : 'public/docs/samples/azure-net/hub-spoke-firewall-udr.json'
+    const file = resolve('public', 'docs', 'samples', 'azure-net', 'hub-spoke-firewall-udr.json')
     await page.locator('input[data-desktop-import]').setInputFiles({ name: 'compatible.json', mimeType: 'application/json', buffer: await readFile(file) })
-    await ready(page, nextMode)
-    await page.getByTestId('workspace-library-open').click()
-    await page.getByRole('dialog', { name: 'Workspace', exact: true }).getByRole('button', { name: /^Open saved topology:/ }).filter({
-      hasText: mode === 'vwan' ? 'Preserved production design' : 'Empty Topology',
-    }).click()
+    await ready(page, 'full')
+    await page.locator(`#workspace-tab-${originalTab}`).click()
     await ready(page, mode)
     await testInfo.attach('startup-local-measurement', {
-      body: JSON.stringify({ readyMs, firstOptionalPanelMs, firstInactiveWorkspaceMs: performance.now() - switchStart, graph, compression: 'local gzip; not Azure transfer' }, null, 2),
+      body: JSON.stringify({ readyMs, firstOptionalPanelMs, firstAdditionalDocumentMs: performance.now() - switchStart, graph, compression: 'local gzip; not Azure transfer' }, null, 2),
       contentType: 'application/json',
     })
 
@@ -276,115 +255,7 @@ test('authentication bridge is standalone, same-origin frameable and does not re
   await expect(page.frameLocator('#auth-frame').locator('body')).toContainText(/Sign-in|Completing Microsoft/)
 })
 
-test('a delayed Japanese switch preserves drafts and both cached languages work offline', async ({ page, context }) => {
-  const topology = JSON.parse(await readFile('public/docs/samples/hub-routing-preferences.json', 'utf8'))
-  await page.addInitScript((topology) => {
-    if (!localStorage.getItem('vwan-visual-topology:v1')) localStorage.setItem('vwan-visual-topology:v1', JSON.stringify(topology))
-  }, topology)
-  await page.goto('/?mode=vwan')
-  await ready(page, 'vwan')
-  const original = await page.evaluate(() => localStorage.getItem('vwan-visual-topology:v1'))
-  await page.locator('.hub-node').first().focus()
-  await page.keyboard.press('Shift+F10')
-  await page.getByRole('menuitem', { name: 'Edit configuration', exact: true }).click()
-  await page.getByLabel('Name', { exact: true }).fill('Uncommitted original draft')
-  let release!: () => void
-  const delayed = new Promise<void>((resolve) => { release = resolve })
-  await page.route(/\/japanese-catalog[.-]/, async (route) => { await delayed; await route.continue() })
-  const language = page.locator('header [data-language-selector]')
-  await language.focus()
-  await language.selectOption('ja')
-  try {
-    await expect(language).toBeDisabled()
-    await expect(language).toBeFocused()
-    await expect(page.locator('html')).toHaveAttribute('lang', 'en')
-    await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Uncommitted original draft')
-    expect(await page.evaluate(() => localStorage.getItem('vwan-visual-topology:v1'))).toBe(original)
-  } finally { release() }
-  await expect(page.locator('html')).toHaveAttribute('lang', 'ja')
-  await expect(language).toBeEnabled()
-  await expect(language).toBeFocused()
-  await expect(page.getByLabel('名前', { exact: true })).toHaveValue('Uncommitted original draft')
-  await context.setOffline(true)
-  await language.selectOption('en')
-  await expect(page.locator('html')).toHaveAttribute('lang', 'en')
-  await language.selectOption('ja')
-  await expect(page.locator('html')).toHaveAttribute('lang', 'ja')
-  await expect(page.getByLabel('名前', { exact: true })).toHaveValue('Uncommitted original draft')
-  expect(await page.evaluate(() => localStorage.getItem('vwan-visual-topology:v1'))).toBe(original)
-})
-
-test('a failed optional language load preserves the active workspace and supports reload recovery', async ({ page }) => {
-  await page.goto('/?mode=vwan')
-  await ready(page, 'vwan')
-  await page.getByLabel('Topology name', { exact: true }).fill('Protected language failure design')
-  const original = await page.evaluate(() => localStorage.getItem('vwan-visual-topology:v1'))
-  await page.route(/\/japanese-catalog[.-]/, (route) => route.abort('failed'))
-  const language = page.locator('header [data-language-selector]')
-  await language.selectOption('ja')
-  await expect(page.getByRole('alert')).toContainText('Language could not load')
-  await expect(page.locator('html')).toHaveAttribute('lang', 'en')
-  await expect(language).toBeEnabled()
-  expect(await page.evaluate(() => localStorage.getItem('vwan-visual-topology:v1'))).toBe(original)
-  await page.unroute(/\/japanese-catalog[.-]/)
-  await page.getByRole('button', { name: 'Reload workspace', exact: true }).click()
-  await ready(page, 'vwan')
-  await language.selectOption('ja')
-  await expect(page.locator('html')).toHaveAttribute('lang', 'ja')
-  await expect(page.getByLabel('トポロジ名', { exact: true })).toHaveValue('Protected language failure design')
-  expect(await page.evaluate(() => localStorage.getItem('vwan-visual-topology:v1'))).toBe(original)
-})
-
-test('initial Japanese load failures keep original bytes and allow explicit English recovery or Japanese reload', async ({ page }) => {
-  const topology = JSON.parse(await readFile('public/docs/samples/hub-routing-preferences.json', 'utf8'))
-  await page.addInitScript((topology) => {
-    if (!localStorage.getItem('vwan-visual-topology:v1')) localStorage.setItem('vwan-visual-topology:v1', JSON.stringify(topology))
-    if (!localStorage.getItem('vwan-visual-topology:language:v1')) localStorage.setItem('vwan-visual-topology:language:v1', 'ja')
-  }, topology)
-  await page.route(/\/japanese-catalog[.-]/, (route) => route.abort('failed'))
-  await page.goto('/?mode=vwan')
-  await expect(page.getByRole('alert')).toContainText('Workspace could not load')
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('vwan-visual-topology:v1')!))).toEqual(topology)
-  await page.getByRole('button', { name: 'Use English', exact: true }).click()
-  await ready(page, 'vwan')
-  await expect(page.locator('html')).toHaveAttribute('lang', 'en')
-  const original = await page.evaluate(() => localStorage.getItem('vwan-visual-topology:v1'))
-  await page.unroute(/\/japanese-catalog[.-]/)
-  await page.locator('header [data-language-selector]').selectOption('ja')
-  await expect(page.locator('html')).toHaveAttribute('lang', 'ja')
-  await page.reload()
-  await ready(page, 'vwan')
-  await expect(page.locator('html')).toHaveAttribute('lang', 'ja')
-  await expect(page.getByLabel('トポロジ名', { exact: true })).toHaveValue(topology.name)
-  expect(await page.evaluate(() => localStorage.getItem('vwan-visual-topology:v1'))).toBe(original)
-})
-
-test('a delayed or failed inactive workspace retains loading/recovery controls and the saved design', async ({ page }) => {
-  await page.goto('/?mode=vwan')
-  await ready(page, 'vwan')
-  await page.getByLabel('Topology name', { exact: true }).fill('Saved recovery design')
-  const saved = await page.evaluate(() => localStorage.getItem('vwan-visual-topology:v1'))
-  let release!: () => void
-  const pending = new Promise<void>((accept) => { release = accept })
-  await page.route('**/assets/AzureNetApp-*.js', async (route) => {
-    await pending
-    await route.abort()
-  })
-  await page.locator('input[data-desktop-import]').setInputFiles({
-    name: 'mixed.json', mimeType: 'application/json', buffer: await readFile('public/docs/samples/azure-net/hub-spoke-firewall-udr.json'),
-  })
-  await expect(page.getByRole('status').filter({ hasText: 'Loading workspace' })).toBeVisible()
-  release()
-  await expect(page.getByRole('alert')).toContainText('Workspace could not load')
-  await expect(page.getByRole('button', { name: 'Reload workspace', exact: true })).toBeVisible()
-  expect(await page.evaluate(() => localStorage.getItem('vwan-visual-topology:v1'))).toBe(saved)
-  await page.getByRole('button', { name: 'Workspace', exact: true }).click()
-  await page.getByRole('button', { name: 'Open saved topology: Saved recovery design', exact: true }).click()
-  await ready(page, 'vwan')
-  await expect(page.getByLabel('Topology name', { exact: true })).toHaveValue('Saved recovery design')
-})
-
-for (const mode of ['vwan', 'hub-spoke', 'full']) {
+for (const mode of ['full']) {
   test(`${mode}: production workers, guided practice, native JSON/history and cached offline routes stay local`, async ({ page, context }) => {
     const workers: string[] = []
     const external: string[] = []

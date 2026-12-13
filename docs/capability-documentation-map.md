@@ -6,7 +6,7 @@ certify Azure behavior. Follow implementation and focused regression evidence
 when updating a claim; discover the installed MCP contract with `get_capabilities`
 and `get_schema`.
 
-**Providers:** VWAN means native v1; Classic and Full Hybrid use native v2.
+**Provider:** Full Hybrid is the only simulator, using native v2 for both Virtual WAN and classic hub-and-spoke resources. Standalone VWAN, the separate hub-and-spoke entry point and legacy v1 JSON import are retired without conversion. References to v1 fixtures below are historical shared-helper evidence, not supported provider entry points.
 The unified workspace does not erase these boundaries. **Bounded** means only
 the documented declarations and evidence are assessed. UI authoring, headless
 assessment, Azure capture and Bicep export are separate capabilities.

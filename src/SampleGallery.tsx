@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import type { ComponentProps } from 'react'
 import { t, useLanguage } from './i18n'
 import { useWorkspaceSession } from './workspace-context'
 import {
@@ -7,7 +6,6 @@ import {
   QUALIFICATION_LABELS,
   SAMPLE_ROLE_LABELS,
   SAMPLE_TRACKS,
-  VWAN_SAMPLE_GALLERY,
   type SampleDifficulty,
   type SampleGalleryEntry,
   type SampleTrackId,
@@ -243,8 +241,4 @@ export function SampleGallery({ entries, currentId, hasWorkspace, testIdPrefix, 
       })}
     </div>
   </dialog>
-}
-
-export function VwanSampleGallery(props: Omit<ComponentProps<typeof SampleGallery>, 'entries'>) {
-  return <SampleGallery {...props} entries={VWAN_SAMPLE_GALLERY} />
 }

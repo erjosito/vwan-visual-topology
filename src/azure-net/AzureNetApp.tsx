@@ -26,7 +26,6 @@ import { LearningTools } from '../learning/LearningTools'
 import { AZURE_NET_SAMPLE_OPTIONS, resolveSampleIdAlias } from '../sample-aliases'
 import type { SampleGalleryEntry } from '../sample-catalog'
 import { guidanceAnchor } from '../learning/guidance'
-import type { SimulatorMode } from '../SimulatorModeSwitch'
 import { WorkspaceAccountStatus, WorkspaceMenu } from '../WorkspaceSession'
 import { SelectionEditActions, WorkspaceCommandBar } from '../WorkspaceCommandBar'
 import { ConfigurationEditStatus, InspectorSection, PresentationGroup, PresentationToggle } from '../WorkspacePresentation'
@@ -91,10 +90,6 @@ import {
   type AzPeeringDirectionFlags,
 } from './model'
 
-interface AzureNetAppProps {
-  simulatorMode?: SimulatorMode
-  onChangeSimulatorMode?: (mode: SimulatorMode) => void
-}
 
 const NetworkDetail = lazy(() => import('../NetworkDetail').then((module) => ({ default: module.NetworkDetail })))
 const FlowExplorer = lazy(() => import('../FlowExplorer'))
@@ -156,7 +151,7 @@ function useSubnetAddressEditing(commit: (updater: (draft: AzNetTopology) => voi
   }
 }
 
-export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
+export function AzureNetApp() {
   useMeasuredRender()
   const language = useLanguage()
   const workspaceSession = useWorkspaceSession()
@@ -940,16 +935,9 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
     })
     return () => { cancelled = true }
   }, [catalogRequested, sampleGalleryOpen, sampleId])
-  const visibleCatalogEntries = useMemo(
-    () =>
-      simulatorMode === 'hub-spoke'
-        ? sampleCatalog.filter((s) => !s.fullHybridOnly)
-        : sampleCatalog,
-    [simulatorMode, sampleCatalog],
-  )
+  const visibleCatalogEntries = sampleCatalog
   const currentSampleMeta = sampleCatalog.find((s) => s.id === sampleId)
-  const sampleOptions = simulatorMode === 'hub-spoke'
-    ? AZURE_NET_SAMPLE_OPTIONS.filter(entry => !entry.fullHybridOnly) : AZURE_NET_SAMPLE_OPTIONS
+  const sampleOptions = AZURE_NET_SAMPLE_OPTIONS
 
   const handleExportJson = () => {
     const blob = new Blob([JSON.stringify(topology, null, 2)], { type: 'application/json' })
@@ -1360,15 +1348,13 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
             label: t('Add VNet here'),
             onSelect: () => addSpokeVnet(target.svgX, target.svgY),
           },
-          ...(simulatorMode === 'full'
-            ? [
+          ...[
                 { label: t('+ Virtual WAN'), disabled: wanScopes.length >= 2, onSelect: addWan },
                 {
                   label: 'Add Virtual WAN Hub here',
                   onSelect: () => addVwanHub(target.svgX, target.svgY),
                 },
-              ]
-            : []),
+              ],
           {
             label: 'Add On-Premises Site here',
             onSelect: () => addSiteNode(target.svgX, target.svgY),
@@ -2115,11 +2101,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
           return measureAzWork('resilience', () => analyzeAzResilience(routingTopology, {}, validationErrors))
         }} />
       {/* Top Navigation & Actions Bar */}
-      <header
-        className={`aznet-topbar ${
-          simulatorMode === 'hub-spoke' ? 'aznet-topbar-hubspoke' : 'aznet-topbar-full'
-        }`}
-      >
+      <header className="aznet-topbar aznet-topbar-full">
         <div className="unified-topbar-left">
           <div className="aznet-brand unified-brand">
             <div className="aznet-brand-icon" aria-hidden="true">
@@ -2153,10 +2135,10 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
             { label: t('+ Site'), testId: 'aznet-add-site-btn', run: () => addSiteNode() },
             { label: t('+ ER location'), testId: 'aznet-add-erloc-btn', run: () => addErLocationNode() },
             { label: t('+ Route Table'), testId: 'aznet-add-rt-topbar-btn', run: () => createAndAssociateRouteTable() },
-            ...(simulatorMode === 'full' ? [
+            ...[
               { label: t('+ Virtual WAN'), testId: 'aznet-add-wan-btn', disabled: wanScopes.length >= 2, run: addWan },
               { label: t('+ Virtual WAN hub'), testId: 'aznet-add-vwan-hub-btn', run: () => addVwanHub() },
-            ] : []),
+            ],
           ]} getSelection={() => {
             if (!canvasSelection) return
             const spec = getContextMenuSpec(canvasSelection, true)
@@ -2176,7 +2158,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
               title="Inspect Microsoft ExpressRoute Peering Locations, Providers & SKU Regional Reachability"
               onClick={openErLocations}>🌍 ER Locations</button>
           </>}
-          <LearningTools key={simulatorMode} document={{ mode: simulatorMode === 'hub-spoke' ? 'hub-spoke' : 'full', topology }}
+          <LearningTools document={{ mode: 'full', topology }}
             onGuide={async (cue) => {
               const { resolveGuidance } = await import('../learning/task-guidance')
               if (resolveGuidance({ mode: 'full', topology }, cue).reason) return
@@ -3049,7 +3031,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                 {singleFlowForCustomIp && <p>Custom IP is outside the selected destination prefix. Only the forward route is known; select the owning endpoint to analyze the return path.</p>}
                 {pairAnalysis && !singleFlowForCustomIp && resolvedSourceOpt && resolvedDestOpt
                   && ['subnet', 'site'].includes(resolvedSourceOpt.ref.kind) && ['subnet', 'site'].includes(resolvedDestOpt.ref.kind) && <Suspense fallback={null}><FlowExportControls
-                  document={{ mode: simulatorMode === 'hub-spoke' ? 'hub-spoke' : 'full', topology: azDisplayResult(activeTopology, displayNames) }}
+                  document={{ mode: 'full', topology: azDisplayResult(activeTopology, displayNames) }}
                   flow={{ id: 'selected-flow', kind: 'flow', source: resolvedSourceOpt.ref, target: resolvedDestOpt.ref,
                     sourceAddress: resolvedSourceOpt.defaultIp, destinationAddress: customDestIp.trim() || resolvedDestOpt.defaultIp, expectation: 'allow' }} /></Suspense>}
 

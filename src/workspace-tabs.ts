@@ -26,7 +26,7 @@ function parseSession(value: unknown): WorkspaceTabs {
   }
   const tabs = value.tabs.map((entry: unknown): WorkspaceTab => {
     if (!entry || typeof entry !== 'object' || !('id' in entry) || typeof entry.id !== 'string' || !idPattern.test(entry.id)
-      || !('provider' in entry) || (entry.provider !== 'vwan' && entry.provider !== 'azure-net')
+      || !('provider' in entry) || entry.provider !== 'azure-net'
       || !('name' in entry) || typeof entry.name !== 'string' || entry.name.length > 120) {
       throw new Error('Invalid workspace tab.')
     }

@@ -13,19 +13,19 @@ function peering(topology: AzNetTopology, a = 'a', b = 'b') {
 }
 function solution(index: number, alternate = false): PlatformDocument {
   const document = structuredClone(exercises[index].starter)
-  if (document.mode === 'vwan') {
+  if (index === 0) {
     if (alternate) {
-      document.topology.hubs[1].routeTables![0].labels = ['default']
-      document.topology.spokes[1].hubRouting = {
+      document.topology.vwanHubs[1].routeTables![0].labels = ['default']
+      document.topology.vnets[1].vwanHubAttachment!.hubRouting = {
         status: 'configured', associatedTableId: 'defaultRouteTable', propagatedTableIds: ['defaultRouteTable'], labels: ['default'],
       }
     } else {
-      document.topology.spokes[1].hubId = 'one'
-      delete document.topology.spokes[1].hubRouting
+      document.topology.vnets[1].vwanHubAttachment!.hubId = 'one'
+      delete document.topology.vnets[1].vwanHubAttachment!.hubRouting
     }
-  } else if (document.mode === 'full' && !alternate) {
+  } else if (index === 2 && !alternate) {
     document.topology.vnets[1].vwanHubAttachment = { hubId: 'hub', enabled: true }
-  } else if (!alternate || document.mode === 'full') {
+  } else if (!alternate || index === 2) {
     peering(document.topology)
   } else {
     const topology = document.topology
@@ -83,7 +83,6 @@ describe('reviewed local practice rubrics', () => {
   })
   it('does not award a pass for ambiguous endpoints, invalid input, missing/duplicate assertions or incomplete jobs', () => {
     const document = solution(1)
-    if (document.mode === 'vwan') throw new Error('Wrong fixture')
     document.topology.vnets.push({ ...structuredClone(document.topology.vnets[1]), id: 'duplicate-owner' })
     expect(outcomeFor(exercises[1], evaluate(1, document))).toBe('not assessed')
     const result = evaluate(1, solution(1))
@@ -92,7 +91,7 @@ describe('reviewed local practice rubrics', () => {
       { assessments: [...result.assessments, ...result.assessments] }, { engineVersion: 'older' },
       { assessments: [{ ...result.assessments[0], id: 'different-goal' }] },
     ]) expect(outcomeFor(exercises[1], { ...result, ...change })).toBe('not assessed')
-    expect(outcomeFor(exercises[1], evaluate(1, { mode: 'hub-spoke', topology: {} as AzNetTopology }))).toBe('not assessed')
+    expect(outcomeFor(exercises[1], evaluate(1, { mode: 'full', topology: {} as AzNetTopology }))).toBe('not assessed')
   })
   it('pins attempt history to the rubric/grader and records assistance without claiming certification', () => {
     const exercise = exercises[1], document = solution(1), draft = JSON.stringify(document.topology)

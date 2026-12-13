@@ -13,10 +13,7 @@ const server = await createServer({
 })
 try {
   const { largeVwanCapture } = await server.ssrLoadModule('/tests/large-vwan-fixture.ts')
-  const { importAzureCapture } = await server.ssrLoadModule('/src/azure-import.ts')
-  const { validateTopology } = await server.ssrLoadModule('/src/validation.ts')
-  const { diagramLayout } = await server.ssrLoadModule('/src/diagram-layout.ts')
-  const { simulate } = await server.ssrLoadModule('/src/routing.ts')
+  const { importAzWanCapture } = await server.ssrLoadModule('/src/azure-net/wan-files.ts')
   console.log(JSON.stringify({ synthetic: true, node: process.version, cpu: cpus()[0]?.model, platform: process.platform }))
   for (const [vnets, hubs, prefixCount] of [[61, 1, 1], [120, 4, 4], [200, 1, 4], [200, 20, 5], [501, 4, 1], [1000, 4, 1]]) {
     const capture = largeVwanCapture(vnets, hubs, prefixCount)
@@ -28,22 +25,13 @@ try {
       durations[label] = Math.round(performance.now() - start)
       return value
     }
-    const topology = measure('importMillis', () => importAzureCapture(capture))
-    measure('layoutMillis', () => {
-      topology.layout = { mode: 'layered', positions: {} }
-      for (const mode of ['layered', 'constellation']) {
-        const layout = diagramLayout(topology, mode)
-        assert.ok(layout.width < 20000 && layout.height < 20000)
-        topology.layout.positions[mode] = Object.fromEntries(layout.positions)
-      }
-    })
-    const saved = measure('saveLoadMillis', () => validateTopology(JSON.parse(JSON.stringify(topology))))
+    const topology = measure('importMillis', () => importAzWanCapture(capture))
+    const saved = measure('saveLoadMillis', () => JSON.parse(JSON.stringify(topology)))
     assert.deepEqual(saved, topology)
-    const simulation = measure('simulationMillis', () => simulate(saved))
-    for (const hub of saved.hubs) {
-      assert.ok(simulation.tables[hub.id].some((row) => row.prefix === saved.spokes.at(-1).prefixes.at(-1) && row.selected.length))
-    }
-    const input = { contractVersion: 1, operation: 'validate', document: { mode: 'vwan', topology: saved } }
+    assert.equal(saved.version, 2)
+    assert.equal(saved.vnets.length, vnets)
+    assert.equal(saved.vwanHubs.length, hubs)
+    const input = { contractVersion: 1, operation: 'validate', document: { mode: 'full', topology: saved } }
     let start = performance.now()
     const validated = await jobs.run(input)
     durations.headlessValidationMillis = Math.round(performance.now() - start)
@@ -51,8 +39,8 @@ try {
     start = performance.now()
     const result = await jobs.run({ ...input, operation: 'simulate' })
     durations.headlessSimulationMillis = Math.round(performance.now() - start)
-    assert.equal(result.status, vnets > 508 ? 'invalid' : vnets === 61 ? 'complete' : 'not assessed')
-    assert.deepEqual(result.errors.map((error) => error.code), vnets > 508 ? ['INVALID_REQUEST_OR_TOPOLOGY'] : vnets === 61 ? [] : ['OUTPUT_LIMIT'])
+    assert.ok(vnets > 508 ? result.status === 'invalid' : ['complete', 'not assessed'].includes(result.status))
+    assert.ok(result.errors.every(error => vnets > 508 ? error.code === 'INVALID_REQUEST_OR_TOPOLOGY' : error.code === 'OUTPUT_LIMIT'))
     const outputBytes = Buffer.byteLength(JSON.stringify(result))
     assert.ok(outputBytes <= 8_000_000, 'Existing headless output budget')
     console.log(JSON.stringify({

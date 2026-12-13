@@ -1,7 +1,5 @@
 import type { Assessment, PlatformResult } from './platform/contract'
-import type { DiagnosticsFinding, DiagnosticsReport } from './diagnostics'
 import type { AzPairFlowAnalysis, AzFlowTrace } from './azure-net/engine'
-import type { NodePath } from './paths'
 import { diagramCurve } from './diagram-layout'
 import { motionPoint, motionSamples, motionTrack } from './path-motion'
 import type { MotionSegment } from './path-motion'
@@ -45,59 +43,7 @@ export function createFlowExportScene(result: PlatformResult, assessmentId: stri
     if (lane.nodes.length > flowExportLimits.maxNodesPerLane) throw new Error('Flow exceeds the export node limit; choose a shorter flow.')
     if (!lanes.some(existing => JSON.stringify(existing) === JSON.stringify(lane))) lanes.push(lane)
   }
-  if (result.document.mode === 'vwan') {
-    const topology = result.document.topology
-    const report = assessment.evidence as DiagnosticsReport
-    if (!Array.isArray(report.findings)) throw new Error('The selected assessment is not a flow.')
-    const node = (id: string, kind: FlowExportNode['kind'] = 'transit', detail = ''): FlowExportNode => {
-      const owner = [...topology.hubs, ...topology.spokes, ...topology.sites, ...(topology.erLocations ?? []), ...(topology.p2sClients ?? []), ...(topology.p2sGateways ?? [])].find(owner => owner.id === id)
-      return { id, label: owner?.name ?? id, detail, kind }
-    }
-    const convert = (finding: DiagnosticsFinding, path: NodePath, direction: FlowExportLane['direction']) => {
-      const source = direction === 'forward' ? finding.source : finding.target
-      if (!source) return
-      const nodes = [node(source.id, 'endpoint', direction === 'forward' ? finding.sourceAddress : finding.destinationAddress)]
-      if (path.sourceP2sClientId) {
-        const gatewayId = topology.p2sClients?.find(client => client.id === path.sourceP2sClientId)?.gatewayId
-        if (gatewayId) nodes.push(node(gatewayId, 'transit', 'Declared P2S connection'))
-      }
-      for (const id of path.sourceSiteHops ?? []) nodes.push(node(id))
-      if (path.sourceNvaSpokeId) nodes.push(node(path.sourceNvaSpokeId))
-      for (const id of path.sourceErLinkIds ?? []) {
-        const locationId = topology.erLinks?.find(link => link.id === id)?.locationId
-        if (locationId) nodes.push(node(locationId))
-      }
-      for (const id of path.hubs) {
-        const context = path.hubContexts?.find(context => context.hubId === id)
-        nodes.push(node(id, 'hub', context?.tableId ?? 'defaultRouteTable'))
-        if (path.firewalls?.includes(id)) {
-          const hub = topology.hubs.find(hub => hub.id === id)
-          nodes.push({ id: hub?.firewall?.id ?? `firewall:${id}`, label: hub?.firewall?.name ?? 'Azure Firewall', detail: 'Inspection hop', kind: 'firewall' })
-        }
-      }
-      for (const id of path.erLinkIds ?? []) {
-        const locationId = topology.erLinks?.find(link => link.id === id)?.locationId
-        if (locationId) nodes.push(node(locationId))
-      }
-      for (const id of path.siteHops ?? []) nodes.push(node(id))
-      if (path.status === 'delivered' && path.siteId) {
-        if (path.terminalKind === 'p2sClient') {
-          const gatewayId = topology.p2sClients?.find(client => client.id === path.siteId)?.gatewayId
-          if (gatewayId) nodes.push(node(gatewayId, 'transit', 'Declared P2S connection'))
-        }
-        nodes.push(node(path.siteId, 'endpoint', direction === 'forward' ? finding.destinationAddress : finding.sourceAddress))
-      }
-      add({
-        direction, status: assessment.outcome === 'not assessed' || path.traceComplete === false || path.status === 'unknown' ? 'unknown' : path.status === 'delivered' ? 'delivered' : 'stopped',
-        nodes, details: path.steps,
-      })
-    }
-    const findings = report.findings.flatMap(finding => [finding, ...(finding.occurrences ?? [])])
-    for (const finding of findings) {
-      for (const path of finding.forward) convert(finding, path, 'forward')
-      for (const path of finding.reverse) convert(finding, path, 'return')
-    }
-  } else {
+  {
     const topology = result.document.topology
     const pair = assessment.evidence as AzPairFlowAnalysis
     if (!pair.forward || !pair.reverse) throw new Error('The selected assessment is not a directional flow.')

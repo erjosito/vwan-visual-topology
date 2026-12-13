@@ -51,8 +51,8 @@ function nativeContent(content: string, required = false) {
   let value: unknown
   try { value = JSON.parse(content.replace(/^\uFEFF/, '')); admitJson(value) } catch { throw new DocumentFileError('invalid') }
   const native = !!value && typeof value === 'object'
-    && (('version' in value && value.version === 1 && !('kind' in value))
-      || ('kind' in value && value.kind === 'azure-network-topology'))
+    && 'version' in value && value.version === 2
+    && 'kind' in value && value.kind === 'azure-network-topology'
   if (required && !native) throw new DocumentFileError('invalid')
   return native
 }

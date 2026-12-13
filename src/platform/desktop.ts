@@ -14,7 +14,7 @@ export interface DesktopBridge extends DesktopCloudBridge {
   openTopology(): Promise<Reply<LocalFile>>
   accounts(): Promise<Reply<DesktopAccounts>>
   targets(scope: DesktopScope): Promise<Reply<DesktopTargets>>
-  collect(request: DesktopScope & { mode: 'vwan' | 'hub-spoke' | 'full'; target: string }): Promise<Reply<LocalFile>>
+  collect(request: DesktopScope & { mode: 'vwan' | 'full'; target: string }): Promise<Reply<LocalFile>>
   simulate(request: unknown): Promise<Reply<PlatformResult>>
   openDocument(request: DesktopDocumentRequest): Promise<Reply<LocalFile>>
   saveDocument(request: DesktopSaveRequest): Promise<Reply<DesktopFileDestination | null>>

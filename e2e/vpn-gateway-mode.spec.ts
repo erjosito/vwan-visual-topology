@@ -26,7 +26,7 @@ test('ErGwScale exposes explicit public-IP evidence without guessing Standard or
   expect(saved.vnets[0].subnets).toEqual(topology.vnets[0].subnets)
 })
 
-for (const mode of ['hub-spoke', 'full']) {
+for (const mode of ['full']) {
   test(`${mode} authors receiving ExpressRoute filters and restores route learning through Undo and reload`, async ({ page }) => {
     const topology = erRouteLearningTopology()
     if (mode === 'hub-spoke') {
@@ -88,7 +88,7 @@ for (const mode of ['hub-spoke', 'full']) {
   })
 }
 
-for (const mode of ['hub-spoke', 'full']) {
+for (const mode of ['full']) {
   test(`${mode} selects gateway SKUs by keyboard and clears only the corrected coexistence warning`, async ({ page }) => {
     const topology = coexistenceTopology()
     Object.assign(topology.vnets[0].gateways[0], { sku: 'Basic', vpnGatewayGeneration: 'Generation2' })

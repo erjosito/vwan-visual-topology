@@ -68,7 +68,7 @@ for (const id of ['access-disabled', 'access-corrected']) {
     const entry = archive.cases.find((c) => c.id === id)!
     const errors: string[] = []
     page.on('pageerror', (error) => errors.push(error.message))
-    await page.goto('/?mode=hub-spoke')
+    await page.goto('/?mode=full')
     const importFile = page.locator('input[type="file"]').first()
     await importFile.setInputFiles({ name: 'vnra.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(entry.topology)) })
     await expect(page.getByTestId('aznet-vnet-spoke1-vnet')).toBeVisible()
@@ -116,7 +116,7 @@ for (const id of ['summary-only', 'explicit-spokes']) {
     const entry = archive.cases.find((c) => c.id === id)!
     const errors: string[] = []
     page.on('pageerror', (error) => errors.push(error.message))
-    await page.goto('/?mode=hub-spoke')
+    await page.goto('/?mode=full')
     const importFile = page.locator('input[type="file"]').first()
     await importFile.setInputFiles({ name: 'udr.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(entry.topology)) })
     await page.getByTestId('aznet-subnet-probe').focus()

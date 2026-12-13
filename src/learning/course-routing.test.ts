@@ -8,7 +8,6 @@ import { createCourseRunner, orderedTasks, type LearningWorkspace } from './runn
 
 function scenario(id: string) {
   const document = structuredClone(exampleCourse.scenarios.find((item) => item.id === id)!.document)
-  if (document.mode === 'vwan') throw new Error('Mixed provider required')
   return document
 }
 
@@ -91,7 +90,7 @@ describe('routing incident content', () => {
         } }
         runner.workspaceChanged()
       }
-      if (!live || live.practice.document.mode === 'vwan') throw new Error('Practice required')
+      if (!live) throw new Error('Practice required')
       if (check.kind === 'routes.inspected') runner.observe(runner.getSnapshot().observation!)
       if (check.kind === 'vnet.peered') {
         live.practice.document.topology.vnetPeerings.push({

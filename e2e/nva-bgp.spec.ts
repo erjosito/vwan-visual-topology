@@ -25,12 +25,8 @@ async function saved(page: Page) {
   return page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology)
 }
 
-for (const profile of [
-  { mode: 'vwan', preview: true, language: 'en', width: 1440 },
-  { mode: 'hub-spoke', preview: false, language: 'en', width: 1440 },
-  { mode: 'full', preview: true, language: 'ja', width: 390 },
-] as const) {
-  test(`${profile.mode}: contextual BGP inspection carries each supported resource without a generic top-bar action`, async ({ page }) => {
+for (const profile of [{ mode: 'full', preview: false, language: 'en', width: 1440 }, { mode: 'full', preview: true, language: 'ja', width: 390 }] as const) {
+  test(`${profile.language}: contextual BGP inspection carries each supported resource without a generic top-bar action`, async ({ page }) => {
     const native = bgpNeighborVwanTopology()
     native.spokes.push({ id: 'plain-vnet', name: 'Plain VNet', hubId: 'managed-hub', prefixes: ['10.80.0.0/16'] })
     const topology = profile.mode === 'vwan' ? native : bgpNeighborTopology()
@@ -80,7 +76,7 @@ for (const profile of [
   })
 }
 
-for (const mode of ['hub-spoke', 'full']) {
+for (const mode of ['full']) {
   test(`${mode} B2B gates peered-VNet reflection without losing neighbors, east control or source provenance`, async ({ page }) => {
     const topology = nvaBgpTopology()
     topology.vnets[0].routeServer!.branchToBranchTraffic = false
@@ -378,7 +374,7 @@ for (const mode of ['hub-spoke', 'full']) {
   })
 }
 
-for (const mode of ['vwan', 'full']) test(`${mode} managed BGP relationships show known hub, MSEE and VPN peers without invented sessions`, async ({ page }) => {
+for (const mode of ['full']) test(`${mode} managed BGP relationships show known hub, MSEE and VPN peers without invented sessions`, async ({ page }) => {
   const vwan = bgpNeighborVwanTopology()
   const full = bgpNeighborTopology()
   full.vwanHubs = vwan.hubs
@@ -425,7 +421,7 @@ for (const mode of ['vwan', 'full']) test(`${mode} managed BGP relationships sho
     .toEqual(mode === 'vwan' ? topology : { sampleId: '', topology })
 })
 
-for (const mode of ['vwan', 'full']) test(`${mode} static VWAN routing and disabled ER remain visible without implying BGP sessions`, async ({ page }) => {
+for (const mode of ['full']) test(`${mode} static VWAN routing and disabled ER remain visible without implying BGP sessions`, async ({ page }) => {
   const vwan = bgpNeighborVwanTopology()
   vwan.connections[0].learnSiteRoutes = false
   vwan.sites[0].vpnStaticRoutes = [{ id: 'static', prefix: '203.0.113.0/24', connectionId: 'managed-vpn' }]

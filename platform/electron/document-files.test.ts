@@ -13,7 +13,8 @@ afterEach(() => { vi.mocked(access).mockReset(); vi.mocked(link).mockReset() })
 const documentId = '11111111-1111-4111-8111-111111111111'
 const otherId = '22222222-2222-4222-8222-222222222222'
 const topology = (name: string) => JSON.stringify({
-  version: 1, name, hubs: [], sites: [], spokes: [], connections: [], siteLinks: [], routeMaps: [],
+  version: 2, kind: 'azure-network-topology', name, vnets: [], vwanHubs: [], sites: [], vpnConnections: [], siteLinks: [],
+  udrTables: [], vnetPeerings: [], erLocations: [], erLinks: [], erGlobalReachLinks: [],
 })
 const code = (value: string) => expect.objectContaining({ code: value })
 
@@ -51,6 +52,25 @@ it('loads a writable native file and updates it without a picker; Save As change
     } finally { await files.close() }
   })
 }, 35_000)
+
+it('preserves native v1 source bytes as read-only and rejects saving them without conversion', async () => {
+  await fixture(async directory => {
+    const original = join(directory, 'retired.json')
+    const content = JSON.stringify({ version: 1, name: 'Retired', hubs: [], spokes: [], sites: [], connections: [], siteLinks: [] })
+    await writeFile(original, content)
+    const save = vi.fn(async () => join(directory, 'copy.json'))
+    const files = new DesktopDocumentFiles({ open: async () => original, save })
+    try {
+      const loaded = (await files.open({ documentId }))!
+      expect(loaded.content).toBe(content)
+      expect(loaded.readOnly).toBe(true)
+      expect(loaded.destination).toBeUndefined()
+      await expect(files.save({ documentId, content })).rejects.toMatchObject(code('invalid'))
+      expect(save).not.toHaveBeenCalled()
+      expect(await readFile(original, 'utf8')).toBe(content)
+    } finally { await files.close() }
+  })
+})
 
 it('keeps the prior file capability on Save As cancellation and a failed write, and removes temporary output', async () => {
   await fixture(async directory => {

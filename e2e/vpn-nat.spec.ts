@@ -3,7 +3,7 @@ import { vpnNatFixture } from '../tests/fixtures/vpn-nat'
 import { executePlatform } from '../src/platform/service'
 import type { PlatformRequest } from '../src/platform/contract'
 
-for (const provider of ['classic', 'vwan'] as const) {
+for (const provider of ['classic'] as const) {
   test(`${provider}: author original VPN rules, assess both legs, reject dynamic external initiation, persist and localize`, async ({ page }) => {
     const errors: string[] = []
     page.on('pageerror', (error) => errors.push(error.message))

@@ -2,9 +2,9 @@ import { expect, test } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import AxeBuilder from '@axe-core/playwright'
 import { nativeSpokeGroupingTopology, mixedSpokeGroupingTopology } from '../tests/fixtures/spoke-grouping'
-import { downloadTopologyCopy, openFileMenu, openWorkspaceActions } from './document-action-helpers'
+import { downloadTopologyCopy, openWorkspaceActions } from './document-action-helpers'
 
-for (const mode of ['vwan', 'full'] as const) {
+for (const mode of ['full'] as const) {
   test(`${mode}: rejected files show a visible error outside collapsed menus and preserve the design`, async ({ page }) => {
     await page.goto(`/?mode=${mode}`)
     await expect(page.getByTestId(mode === 'vwan' ? 'vwan-app' : 'aznet-app')).toBeVisible()
@@ -17,80 +17,15 @@ for (const mode of ['vwan', 'full'] as const) {
     await expect(error).toContainText('Invalid JSON')
     expect(await page.getByRole('tab').allTextContents()).toEqual(originalTabs)
     await error.getByRole('button', { name: 'Dismiss', exact: true }).click()
-    const invalid = nativeSpokeGroupingTopology()
-    invalid.spokes[0].prefixes = ['not-an-address']
+    const invalid = { ...mixedSpokeGroupingTopology('classic'), version: 999 }
     await input.setInputFiles({ name: 'invalid-cidr.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(invalid)) })
     await expect(error).toBeVisible()
-    await expect(error).toContainText('Invalid spoke IPv4 network CIDR')
+    await expect(error).toContainText('Import rejected')
     expect(await page.getByRole('tab').allTextContents()).toEqual(originalTabs)
-  })
-
-  test(`${mode}: missing addresses require review and retain all VNets without guessing routes`, async ({ page }) => {
-    await page.goto(`/?mode=${mode}`)
-    await expect(page.getByTestId(mode === 'vwan' ? 'vwan-app' : 'aznet-app')).toBeVisible()
-    const topology = nativeSpokeGroupingTopology()
-    topology.spokes[1].prefixes = []
-    topology.spokes[4].prefixes = []
-    const upload = { name: 'unresolved-addresses.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(topology)) }
-    const before = await page.getByRole('tab').allTextContents()
-    page.once('dialog', async dialog => {
-      expect(dialog.message()).toContain('Workload 1 (spoke-1)')
-      expect(dialog.message()).toContain('Workload 4 (spoke-4)')
-      await dialog.dismiss()
-    })
-    await page.locator('input[data-desktop-import]').setInputFiles(upload)
-    expect(await page.getByRole('tab').allTextContents()).toEqual(before)
-    page.once('dialog', dialog => dialog.accept())
-    await page.locator('input[data-desktop-import]').setInputFiles(upload)
-    await expect(page.getByTestId('vwan-app')).toBeVisible()
-    await expect(page.getByRole('tab', { name: topology.name, exact: true })).toHaveAttribute('aria-selected', 'true')
-    await expect(page.locator('.spoke-node')).toHaveCount(5)
-    await expect(page.locator('svg .node-detail').filter({ hasText: 'Address space unknown' })).toHaveCount(2)
-    await expect(page.getByRole('status').filter({ hasText: 'VNet address space is unknown' })).toBeVisible()
-    const download = page.waitForEvent('download')
-    await downloadTopologyCopy(page)
-    const file = await download
-    const loaded = JSON.parse(await readFile((await file.path())!, 'utf8'))
-    expect(loaded.spokes).toEqual(topology.spokes.map(spoke => spoke.prefixes.length ? spoke : { ...spoke, addressSpaceStatus: 'unknown' }))
-    await page.reload()
-    await expect(page.locator('svg .node-detail').filter({ hasText: 'Address space unknown' })).toHaveCount(2)
   })
 }
 
-test('reviewed recovery does not bind Save to the original browser file', async ({ page }) => {
-  await page.goto('/?mode=full')
-  const topology = nativeSpokeGroupingTopology()
-  topology.spokes[0].prefixes = []
-  const original = JSON.stringify(topology)
-  await page.evaluate(async content => {
-    const directory = await navigator.storage.getDirectory()
-    const handle = await directory.getFileHandle('unresolved-source.json', { create: true })
-    const writer = await handle.createWritable()
-    await writer.write(content)
-    await writer.close()
-    Object.defineProperty(window, 'showOpenFilePicker', { value: async () => [handle] })
-  }, original)
-  await openFileMenu(page)
-  await page.getByRole('button', { name: 'Load', exact: true }).click()
-  page.once('dialog', dialog => dialog.accept())
-  await page.getByRole('dialog', { name: 'Load topology', exact: true }).getByRole('button', { name: 'Load file', exact: true }).click()
-  await expect(page.getByTestId('vwan-app')).toBeVisible()
-  await expect(page.getByRole('tab', { name: topology.name, exact: true })).toHaveAttribute('aria-selected', 'true')
-  await page.keyboard.press('Control+s')
-  const chooser = page.getByRole('dialog', { name: 'Save As', exact: true })
-  await expect(chooser).toBeVisible()
-  await chooser.getByRole('button', { name: 'Cancel', exact: true }).click()
-  const retained = await page.evaluate(async () => {
-    const directory = await navigator.storage.getDirectory()
-    const handle = await directory.getFileHandle('unresolved-source.json')
-    const content = await (await handle.getFile()).text()
-    await directory.removeEntry('unresolved-source.json')
-    return content
-  })
-  expect(retained).toBe(original)
-})
-
-for (const provider of ['vwan', 'classic', 'mixed-vwan'] as const) for (const preview of [true, false]) {
+for (const provider of ['classic', 'mixed-vwan'] as const) for (const preview of [true, false]) {
   test(`${provider} ${preview ? 'new' : 'legacy'}: View groups equivalent spokes without changing native JSON`, async ({ page }) => {
     const topology = provider === 'vwan' ? nativeSpokeGroupingTopology()
       : mixedSpokeGroupingTopology(provider === 'classic' ? 'classic' : 'vwan')

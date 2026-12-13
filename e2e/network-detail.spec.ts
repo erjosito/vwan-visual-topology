@@ -93,7 +93,7 @@ for (const language of ['en', 'ja'] as const) {
   })
 }
 
-for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
+for (const mode of ['full'] as const) {
   test(`${mode}: subnet routing stays inventory-free and packet refinement never invents an endpoint`, async ({ page }) => {
     const topology = design(mode), key = mode === 'vwan' ? 'vwan-visual-topology:v1' : 'aznet-visual-topology:v1'
     delete topology.inventory
@@ -349,7 +349,7 @@ test('isolated overlapping VNets retain distinct endpoint choices, local routing
   await expect(packet.getByRole('heading', { name: 'Forward routing: reachable', exact: true })).toBeVisible()
 })
 
-for (const mode of ['hub-spoke', 'full']) {
+for (const mode of ['full']) {
   test(`${mode}: VNet details attach coexisting gateways to the original GatewaySubnet`, async ({ page }) => {
     const topology = createEmptyAzNetTopology()
     topology.vnets = [{ id: 'network', name: 'Network', role: 'hub', region: 'westeurope', prefixes: ['10.0.0.0/16'],
@@ -442,7 +442,7 @@ function graphicalDesign(mode: string) {
   return topology.version === 1 ? validateTopology(topology) : topology
 }
 
-for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
+for (const mode of ['full'] as const) {
   test(`graphical detail ${mode}: original attachment references, keyboard actions, edits and history`, async ({ page }) => {
     const topology = graphicalDesign(mode), key = mode === 'vwan' ? 'vwan-visual-topology:v1' : 'aznet-visual-topology:v1'
     await page.addInitScript(({ key, value }) => {
@@ -565,39 +565,7 @@ test('graphical detail native shared actions release the modal for original subn
   await expect.poll(async () => (await read()).vnets[0].subnets[0].prefix).toBe('10.1.1.0/24')
 })
 
-test('graphical detail VWAN NVA invokes the original shared editor and retains history without subnet inference', async ({ page }) => {
-  const topology = graphicalDesign('vwan')
-  await page.addInitScript((topology) => {
-    if (!localStorage.getItem('vwan-visual-topology:v1')) localStorage.setItem('vwan-visual-topology:v1', JSON.stringify(topology))
-  }, topology)
-  await page.goto('/?mode=vwan')
-  const node = page.locator('.spoke-node[data-node-id="network"]')
-  await node.click()
-  await page.getByRole('button', { name: 'VNet detail', exact: true }).click()
-  const dialog = page.getByTestId('network-detail-dialog')
-  await expect(dialog.locator('[data-subnet-id] [data-entity-id="nva-original"]')).toHaveCount(0)
-  const nva = dialog.getByRole('button', { name: 'NVA: Original NVA', exact: true })
-  await nva.focus()
-  await page.keyboard.press('Shift+F10')
-  await expect(dialog.getByRole('menuitem', { name: 'BGP table', exact: true })).toBeVisible()
-  await dialog.getByRole('menuitem', { name: 'Edit configuration', exact: true }).click()
-  await expect(dialog).toHaveCount(0)
-  const editor = page.locator('.object-editor')
-  await expect(editor.getByLabel('Name', { exact: true })).toHaveValue('Original NVA')
-  await editor.getByLabel('Name', { exact: true }).fill('Renamed original NVA')
-  await editor.getByRole('button', { name: 'Save changes', exact: true }).click()
-  const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('vwan-visual-topology:v1')!))
-  await expect.poll(async () => (await read()).sites[0].name).toBe('Renamed original NVA')
-  expect((await read()).sites[0].id).toBe('nva-original')
-  await page.getByRole('button', { name: 'Undo', exact: true }).click()
-  await expect.poll(async () => (await read()).sites[0].name).toBe('Original NVA')
-  await node.click()
-  await page.getByRole('button', { name: 'VNet detail', exact: true }).click()
-  await expect(nva).toBeVisible()
-  await page.keyboard.press('Escape')
-})
-
-for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
+for (const mode of ['full'] as const) {
   test(`graphical detail ${mode}: bounded attachment pages, search, collapsing and narrow keyboard return`, async ({ page }) => {
     const topology = design(mode), key = mode === 'vwan' ? 'vwan-visual-topology:v1' : 'aznet-visual-topology:v1'
     for (let index = 0; index < 140; index++) {
@@ -658,7 +626,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
   })
 }
 
-for (const mode of ['vwan', 'full'] as const) {
+for (const mode of ['full'] as const) {
   test(`scoped NSG ${mode}: original edits, intersection, stateful response and Japanese narrow evidence`, async ({ page }) => {
     const topology = design(mode), key = mode === 'vwan' ? 'vwan-visual-topology:v1' : 'aznet-visual-topology:v1'
     await page.addInitScript(({ key, value }) => {
@@ -755,7 +723,7 @@ for (const mode of ['vwan', 'full'] as const) {
   })
 }
 
-for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
+for (const mode of ['full'] as const) {
   for (const narrow of [false, true]) {
     test(`${mode}: ${narrow ? 'narrow dark' : 'wide light'} detail edits original entities and preserves canvas state`, async ({ page }) => {
       const topology = design(mode)
@@ -1162,7 +1130,7 @@ test('large inventory remains searchable and rejected edits preserve the origina
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.vnets[0].subnets[0].prefix)).toBe('10.1.0.0/23')
 })
 
-for (const mode of ['vwan', 'hub-spoke', 'full']) {
+for (const mode of ['full']) {
   test(`${mode}: opening legacy detail does not invent workloads, NICs, public IPs or subnets`, async ({ page }) => {
     const topology = design(mode)
     delete topology.inventory

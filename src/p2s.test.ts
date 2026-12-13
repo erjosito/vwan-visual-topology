@@ -4,12 +4,10 @@ import { validateTopology } from './validation'
 import { simulate } from './routing'
 import { traceNodePath } from './paths'
 import { p2sClientRoutes } from './p2s'
-import { executePlatform } from './platform/service'
 import { deleteTopologyObject } from './topology-mutations'
 import { projectVwanFailures } from './failures'
 import { bicepDefaults, generateBicep } from './bicep-export'
 import { applyRoutingIntentEdit } from './native-routing-intent'
-import { createFlowExportScene } from './flow-export'
 
 const path = (topology = p2sTopology(), destination = '10.3.0.4') =>
   traceNodePath(topology, simulate(topology), { kind: 'p2sClient', id: 'client' }, destination)
@@ -117,21 +115,6 @@ describe('bounded declared P2S routing', () => {
     expect(() => validateTopology(topology)).toThrow(/P2S/)
   })
 
-  it('assesses exact owned forward/reply requirements through the shared headless provider', () => {
-    const request = { contractVersion: 1, operation: 'evaluate', document: { mode: 'vwan', topology: p2sTopology() },
-      requirements: [{ id: 'remote', kind: 'flow', source: { kind: 'p2sClient', id: 'client' }, target: { kind: 'spoke', id: 'remote-work' },
-        sourceAddress: '172.30.240.4', destinationAddress: '10.3.0.4', expectation: 'allow' }] }
-    const result = executePlatform(request)
-    expect(result.errors).toEqual([])
-    expect(result.assessments[0]?.outcome).toBe('satisfied')
-    const scene = createFlowExportScene(result, 'remote')
-    expect(scene.lanes[0].nodes.slice(0, 2).map(node => node.id)).toEqual(['client', 'user-vpn'])
-    expect(scene.lanes[1].nodes.slice(-2).map(node => node.id)).toEqual(['user-vpn', 'client'])
-    request.document.topology.interWanVpns![0].aToB = []
-    expect(executePlatform(request).assessments[0]?.outcome).toBe('violated')
-    request.document.topology.p2sClients![0].routes.status = 'unknown'
-    expect(executePlatform(request).assessments[0]?.outcome).toBe('not assessed')
-  })
 
   it('cascades hub failures/deletion and blocks incomplete deployment export', () => {
     const topology = p2sTopology()

@@ -1,21 +1,14 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
-import type { Topology } from './model'
-import type { ComparisonSession } from './AzureComparisonPanel'
 import type { AzNetTopology } from './azure-net/model'
 import { importAzWanCapture } from './azure-net/wan-files'
 import type { AzCapturedObservations, AzNetComparisonReport } from './azure-net/azure-import'
-import { compareAzure, comparisonProfileKey } from './azure-comparison'
-import { routingRevision } from './diagnostics'
-import { validateTopology } from './validation'
-import { manifestSchema, networkObservationSchema, observationSchema, profileSchema } from './discrepancy-schema'
+import { manifestSchema, networkObservationSchema } from './discrepancy-schema'
 import type { DiscrepancyManifest } from './discrepancy-schema'
 export { discrepancyIssueUrl } from './discrepancy-issue'
 
 export const DISCREPANCY_MAX_BYTES = 25_000_000
 export const discrepancyFiles = ['manifest.json', 'topology.json', 'evidence.json', 'report.json', 'issue.md'] as const
 export type DiscrepancySource = {
-  mode: 'vwan'; topology: Topology; session?: ComparisonSession
-} | {
   mode: 'azure-network'; topology: AzNetTopology; observations: AzCapturedObservations | null
   comparison: AzNetComparisonReport | null; notices: string[]; comparisonCurrent: boolean; capture?: unknown
 }
@@ -38,16 +31,16 @@ function notices(value: unknown): string[] {
   return value as string[]
 }
 function json(value: unknown) { return strToU8(JSON.stringify(value, null, 2)) }
-function originalCapture(value: unknown, mode: DiscrepancySource['mode']): unknown {
+function originalCapture(value: unknown): unknown {
   if (value === undefined) return undefined
   const capture = record(value)
-  if (mode === 'azure-network' && ['azure-vwan-capture', 'azure-vwan-federation'].includes(String(capture.kind))) {
+  if (['azure-vwan-capture', 'azure-vwan-federation'].includes(String(capture.kind))) {
     if (strToU8(JSON.stringify(capture)).length > 4_000_000) return invalid('Invalid original WAN capture in discrepancy bundle.')
     importAzWanCapture(capture)
     return capture
   }
-  if (capture.kind !== (mode === 'vwan' ? 'azure-vwan-capture' : 'azure-network-capture') || capture.version !== 2
-    || strToU8(JSON.stringify(capture)).length > (mode === 'vwan' ? 8_000_000 : 4_000_000)) return invalid('Invalid original Azure capture in discrepancy bundle.')
+  if (capture.kind !== 'azure-network-capture' || capture.version !== 2
+    || strToU8(JSON.stringify(capture)).length > 4_000_000) return invalid('Invalid original Azure capture in discrepancy bundle.')
   return capture
 }
 function parseJson(bytes: Uint8Array): unknown {
@@ -69,18 +62,9 @@ function parseJson(bytes: Uint8Array): unknown {
 
 export function createDiscrepancyBundle(source: DiscrepancySource, description: Description, app: Provenance, now = new Date()): Uint8Array<ArrayBuffer> {
   let evidence: unknown, originalReport: unknown = null, comparisonAt: string | null = null
-  if (source.mode === 'vwan') {
-    const session = source.session
-    const current = session?.report?.revision === routingRevision(source.topology)
-      && session.report.profileKey === comparisonProfileKey(session.profile)
-    if (session) {
-      evidence = { observation: observationSchema.parse(session.observation), profile: profileSchema.parse(session.profile),
-        capture: originalCapture(session.capture, source.mode) }
-      if (current) { originalReport = session.report; comparisonAt = session.report!.generatedAt }
-    } else evidence = null
-  } else {
+  {
     evidence = { observations: source.observations ? networkObservationSchema.parse(source.observations) : null,
-      notices: notices(source.notices), capture: originalCapture(source.capture, source.mode) }
+      notices: notices(source.notices), capture: originalCapture(source.capture) }
     if (source.comparisonCurrent && source.comparison) { originalReport = source.comparison; comparisonAt = now.toISOString() }
   }
   const manifest = manifestSchema.parse({
@@ -122,19 +106,7 @@ export async function readDiscrepancyBundle(bytes: Uint8Array): Promise<Discrepa
   const manifest = manifestSchema.parse(parse('manifest.json'))
   const topology = parse('topology.json'), evidence = parse('evidence.json'), originalReport = parse('report.json')
   let source: DiscrepancySource
-  if (manifest.mode === 'vwan') {
-    const admitted = validateTopology(topology)
-    let session: ComparisonSession | undefined
-    if (evidence !== null) {
-      const data = record(evidence)
-      const observation = observationSchema.parse(data.observation), profile = profileSchema.parse(data.profile)
-      // Recompute, never execute or trust serialized findings from another machine.
-      const report = compareAzure(admitted, observation, profile, Date.parse(manifest.comparisonAt ?? manifest.createdAt))
-      session = { observation, profile, capture: originalCapture(data.capture, manifest.mode),
-        ...(manifest.comparisonAt ? { report, replayAt: manifest.comparisonAt } : {}) }
-    }
-    source = { mode: 'vwan', topology: admitted, session }
-  } else {
+  {
     const { parseAzNetTopology } = await import('./azure-net/admission')
     const admitted = parseAzNetTopology(topology), data = record(evidence)
     const observations = data.observations === null ? null : networkObservationSchema.parse(data.observations)
@@ -144,7 +116,7 @@ export async function readDiscrepancyBundle(bytes: Uint8Array): Promise<Discrepa
       comparison = compareAzNetWithObservations(admitted, simulateAzNet(admitted), observations)
     }
     source = { mode: 'azure-network', topology: admitted, observations, comparison, notices: notices(data.notices),
-      comparisonCurrent: true, capture: originalCapture(data.capture, manifest.mode) }
+      comparisonCurrent: true, capture: originalCapture(data.capture) }
   }
   return { manifest, source, originalReport }
 }
