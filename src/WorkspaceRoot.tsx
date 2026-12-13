@@ -588,9 +588,15 @@ function Workspace({ visible = true }: { visible?: boolean }) {
     }
     if (!input || typeof input !== 'object') throw new Error('Topology object required.')
     if ('kind' in input && ['azure-vwan-capture', 'azure-vwan-federation'].includes(String(input.kind))) {
-      const { importAzureCapture } = await import('./azure-import')
-      importAzureCapture(input)
-      await commit('vwan', undefined, input)
+      if (documents.active()?.provider === 'vwan') {
+        const { importAzureCapture } = await import('./azure-import')
+        importAzureCapture(input)
+        await commit('vwan', undefined, input)
+      } else {
+        const { importAzNetCapture } = await import('./azure-net/azure-import')
+        const imported = importAzNetCapture(input)
+        await commit('azure-net', JSON.stringify({ sampleId: '', topology: imported.topology }), input)
+      }
     } else if ('kind' in input && input.kind === 'azure-network-capture') {
       const { importAzNetCapture } = await import('./azure-net/azure-import')
       const imported = importAzNetCapture(input)

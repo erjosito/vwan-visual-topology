@@ -1,5 +1,41 @@
 # Large captures and explicit two-WAN composition
 
+## Full Hybrid WAN files
+
+Full Hybrid accepts `azure-vwan-capture` v1/v2 and the bounded two-WAN
+`azure-vwan-federation` envelope through **Load file** or **Azure & Bicep**.
+Import creates a native-v2 document with original WAN/hub/VNet identities,
+all known IPv4 VNet prefixes, captured hub-table contexts and optional P2S
+gateway configurations. No subnets, external BGP advertisements, NVA peers
+or client sessions are fabricated. Missing or unread IPv4 VNet inventory is
+rejected without replacing the open design. Unknown routing contexts and
+incomplete capture scope remain explicitly unassessed.
+
+Select **Azure capture scope: Virtual WAN** for the existing read-only Windows
+collector, or download the WAN collector for offline file collection. Comparing
+does not replace the design: native hub tables are compared only with fresh,
+complete exact-prefix observations and mapped original selected next-hop IDs.
+Unmapped, stale, partial, denied, empty and unsupported observations remain
+unknown. This does not certify AS paths, firewall policy, route absence or live
+delivery. Retain a discrepancy ZIP to preserve separate observation evidence
+for replay; native JSON retains the structural capture metadata.
+
+Select **Bicep export scope: Virtual WAN Bicep starter** to deploy one new
+Standard WAN, selected hubs, optional `AZFW_Hub` firewalls using a supplied
+existing Firewall Policy ID, Routing Intent, and reviewed existing-VNet
+attachments. Explicit deployment names, locations, non-overlapping hub
+infrastructure CIDRs and target ARM IDs are required. Source capture IDs do
+not authorize deployment. Review the generated resources and exclusions and
+acknowledge costs before downloading; settings or topology edits invalidate
+the preview. P2S, federated/inter-WAN designs, unsupported table controls and
+spoke NVA/static attachment routing are blocked rather than silently flattened.
+Classic networking, devices and application/security resources are excluded.
+The separate classic network exporter remains available.
+
+This adds capture import and a bounded deployment starter, not arbitrary
+`.bicep` import or legacy VWAN JSON conversion. The standalone provider is not
+removed by this change. No Azure deployment is performed by either file workflow.
+
 These are application modeling bounds, not Azure quotas. No Azure resource or
 live tunnel is created by importing a file.
 
@@ -66,7 +102,8 @@ The standalone Bicep exporter writes both properties on
 for legacy enabled semantics. It rejects uncaptured settings rather than
 substituting Azure defaults. Both VWAN Bicep starters reject declared ER controls
 because they do not deploy the corresponding managed ER gateway. The existing
-Full Hybrid explicit-WAN rejection remains in place. Preserve native JSON.
+Full Hybrid's classic network exporter still rejects explicit WAN ownership;
+use the selected single-WAN starter above for its supported deployment slice.
 
 References: [standalone configuration and known issue](https://learn.microsoft.com/en-us/azure/expressroute/expressroute-howto-add-gateway-portal-resource-manager#enable-vnet-to-vnet-or-vnet-to-virtual-wan-traffic),
 [VWAN configuration](https://learn.microsoft.com/en-us/azure/virtual-wan/virtual-wan-expressroute-portal#enable-or-disable-vnet-to-virtual-wan-traffic-over-expressroute),
@@ -385,10 +422,9 @@ and **A to B / B to A IPv4 export prefixes**. WAN ownership is shown on hubs and
 editable in the hub dialog. Export/reload native JSON to retain these assumptions.
 Deleting an endpoint removes its VPN. Native VWAN multi-WAN Bicep export is blocked
 rather than creating one fictitious WAN; native single-WAN export retains its
-branch-transit setting. The Full Hybrid Bicep starter does not deploy explicit
-WAN fabrics or ownership, so it rejects even one explicitly declared WAN,
-including an empty fabric, rather than dropping its scoped settings or isolation.
-Preserve native JSON for these designs. Legacy/classic Bicep behavior is unchanged.
+branch-transit setting. Full Hybrid's selected single-WAN starter also retains
+that setting, but blocks federated and inter-WAN VPN designs. Preserve native
+JSON for those designs. Legacy/classic Bicep behavior is unchanged.
 Full Hybrid does not automatically add federation.
 
 ## What this does not establish
@@ -443,8 +479,8 @@ retain `p2sGateways` and `p2sClients` without implementing their semantics. Disc
 pin the engine revision when reproducing results. No reader-retirement or automatic
 native-v1 migration is included.
 
-Configuration collection remains the legacy VWAN capture path. Full Hybrid
-capture import does not reconstruct P2S gateways or client evidence. Opt in with:
+Configuration collection uses the shared WAN collector. Full Hybrid imports
+captured P2S gateways and pools but does not fabricate client evidence. Opt in with:
 
 ```powershell
 .\collect-azure-vwan.ps1 -VirtualWanId $wanId -IncludeP2s `

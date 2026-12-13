@@ -3,6 +3,20 @@ import { workspaceCapabilitiesJa } from './workspace-capabilities-ja'
 
 // English source messages are stable catalog keys. Numbered slots contain opaque user data.
 export const ja: Record<string, string> = {
+  'Azure capture scope': 'Azure キャプチャの対象',
+  'Bicep export scope': 'Bicep エクスポートの対象',
+  'Classic network resources': '従来のネットワーク リソース',
+  'Virtual WAN Bicep starter': 'Virtual WAN の Bicep スターター',
+  'Virtual WAN captures preserve original hubs, VNet address spaces, table contexts and optional P2S configuration. They do not reconstruct client sessions, external advertisements or NVA peers. Missing IPv4 inventory is rejected, not invented.': 'Virtual WAN キャプチャは元のハブ、VNet アドレス空間、テーブル コンテキスト、任意の P2S 構成を保持します。クライアント セッション、外部の経路広告、NVA ピアは再構築しません。IPv4 インベントリが不足する場合は推測せず、読み込みを拒否します。',
+  'Download WAN collector': 'WAN コレクターをダウンロード',
+  'Hub observed-route comparison': 'ハブの観測済みルートの比較',
+  '{0} matched, {1} different, {2} unassessed': '{0} 件一致、{1} 件相違、{2} 件未評価',
+  'Comparison assesses captured NIC routes or bounded hub-table next-hop identities, not end-to-end network health. Missing, partial and unsupported evidence is not a successful match. The current design is preserved.': '比較では収集済み NIC ルートまたは対象範囲内のハブ テーブルのネクスト ホップ ID を評価します。ネットワーク全体の正常性は評価しません。不足、不完全、未対応の証拠は一致成功とは扱いません。現在の設計は保持されます。',
+  'Compared exact-prefix selected original next-hop identities only; AS paths, firewall policy and live delivery are not certified.': '完全一致するプレフィックスの選択済みネクスト ホップの元の ID のみを比較しました。AS パス、ファイアウォール ポリシー、実際の配信は検証していません。',
+  'Unmapped, missing, stale, partial or unsupported table/next-hop evidence is not compared. Route absence is not inferred.': '未対応付け、不足、古い、不完全、未対応のテーブルまたはネクスト ホップの証拠は比較しません。ルートが存在しないとは推測しません。',
+  'An empty or unavailable observed table does not establish complete expected routing or isolation.': '観測テーブルが空または取得できない場合、想定されるルーティングの完全性や分離を証明するものではありません。',
+  'Full Hybrid exclusions: VNet definitions, subnet and device inventory, peerings, connected groups, UDR tables, classic ER/VPN connections, sites, site links and application/security inventory are not deployed by this selected WAN starter. Existing target VNets are attached by reviewed ARM ID only.': 'Full Hybrid の除外項目: VNet 定義、サブネットとデバイスのインベントリ、ピアリング、接続グループ、UDR テーブル、従来の ER/VPN 接続、サイト、サイト リンク、アプリケーションとセキュリティのインベントリは、この WAN スターターではデプロイしません。既存の対象 VNet は確認済み ARM ID のみで接続します。',
+  'VNet-connection static routes and spoke NVA BGP are not deployed by the VWAN Bicep starter. Preserve native JSON.': 'VNet 接続の静的ルートとスポーク NVA BGP は VWAN Bicep スターターではデプロイしません。ネイティブ JSON を保持してください。',
   'All workload endpoints': 'すべてのワークロード エンドポイント',
   'These VNets have no address space:': '次の VNet のアドレス空間がありません:',
   'And {0} more.': 'ほか {0} 件。',

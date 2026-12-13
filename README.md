@@ -275,6 +275,14 @@ VNet detail diagrams also use unchanged SVGs from the official V25 collection: *
 
 ### Azure files: offline import and Bicep export
 
+Full Hybrid now imports WAN captures directly into native-v2 documents and
+compares bounded observed hub next hops without switching providers. Its
+**Virtual WAN Bicep starter** exports one selected Standard WAN with reviewed
+hubs, secured-hub Routing Intent and existing-VNet attachments. P2S,
+federated/inter-WAN deployment and unsupported routing controls remain blocked.
+See [the precise file workflow and exclusions](docs/azure-files.md#full-hybrid-wan-files).
+This does not add legacy VWAN JSON conversion or arbitrary Bicep import.
+
 Open **Azure files** in the header. All application processing stays in the browser; this feature adds no Azure sign-in, backend, SDK, account selector or deploy button. Ordinary native JSON import/export remains unchanged.
 
 **Import:** download and review [`collect-azure-vwan.ps1`](public/scripts/collect-azure-vwan.ps1) from the app or the public repository, then run it with PowerShell 7 and an Azure CLI session authenticated **outside** this app (locally or in Cloud Shell PowerShell):

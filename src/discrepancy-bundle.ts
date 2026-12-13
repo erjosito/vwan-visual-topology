@@ -2,6 +2,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import type { Topology } from './model'
 import type { ComparisonSession } from './AzureComparisonPanel'
 import type { AzNetTopology } from './azure-net/model'
+import { importAzWanCapture } from './azure-net/wan-files'
 import type { AzCapturedObservations, AzNetComparisonReport } from './azure-net/azure-import'
 import { compareAzure, comparisonProfileKey } from './azure-comparison'
 import { routingRevision } from './diagnostics'
@@ -40,6 +41,11 @@ function json(value: unknown) { return strToU8(JSON.stringify(value, null, 2)) }
 function originalCapture(value: unknown, mode: DiscrepancySource['mode']): unknown {
   if (value === undefined) return undefined
   const capture = record(value)
+  if (mode === 'azure-network' && ['azure-vwan-capture', 'azure-vwan-federation'].includes(String(capture.kind))) {
+    if (strToU8(JSON.stringify(capture)).length > 4_000_000) return invalid('Invalid original WAN capture in discrepancy bundle.')
+    importAzWanCapture(capture)
+    return capture
+  }
   if (capture.kind !== (mode === 'vwan' ? 'azure-vwan-capture' : 'azure-network-capture') || capture.version !== 2
     || strToU8(JSON.stringify(capture)).length > (mode === 'vwan' ? 8_000_000 : 4_000_000)) return invalid('Invalid original Azure capture in discrepancy bundle.')
   return capture

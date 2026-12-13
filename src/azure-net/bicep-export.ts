@@ -1,4 +1,6 @@
-import { canonicalLocation, type BicepExport } from '../bicep-export'
+import { canonicalLocation, generateBicep, type BicepExport, type BicepSettings } from '../bicep-export'
+import { wanFileProjection } from './wan-files'
+import { parseAzNetTopology } from './admission'
 import { cidr, ipv4 } from '../validation'
 import type { AzNetTopology, AzVNet } from './model'
 import { azArsPeers, azArsSpokes } from './ars-route-maps'
@@ -11,6 +13,7 @@ import { scalableGatewayChecks } from './model'
 import { resolveUdrRegion, udrAssociationFindings, udrRegionKey } from './udr-regions'
 
 export interface AzNetBicepOptions {
+  vwan?: BicepSettings
   defaultLocation?: string
   includeGateways?: boolean
   includeRouteServers?: boolean
@@ -38,6 +41,16 @@ export function generateAzNetBicep(
   topology: AzNetTopology,
   options: AzNetBicepOptions = {},
 ): BicepExport {
+  if (options.vwan) {
+    const admitted = parseAzNetTopology(topology)
+    if (admitted.vnets.some(vnet => vnet.vwanHubAttachment?.staticRoutes?.length
+      || vnet.vwanHubAttachment?.propagateStaticRoutes || vnet.appliances.some(appliance => appliance.vwanBgpEnabled))) {
+      throw new Error('VNet-connection static routes and spoke NVA BGP are not deployed by the VWAN Bicep starter. Preserve native JSON.')
+    }
+    const exported = generateBicep(wanFileProjection(admitted), options.vwan)
+    return { ...exported, warnings: [...exported.warnings,
+      'Full Hybrid exclusions: VNet definitions, subnet and device inventory, peerings, connected groups, UDR tables, classic ER/VPN connections, sites, site links and application/security inventory are not deployed by this selected WAN starter. Existing target VNets are attached by reviewed ARM ID only.'] }
+  }
   if (topology.p2sGateways?.length || topology.p2sClients?.length) throw new Error('P2S gateways and representative clients are not deployed by this Bicep starter. Preserve native JSON; omitting them would change connectivity.')
   if (topology.interWanVpns?.length) throw new Error('Explicit inter-WAN VPN route exports are not deployed by this Bicep starter. Preserve native JSON; omitting the link would change connectivity.')
   if (topology.connectedGroups?.length) throw new Error('Connected groups require AVNM connectivity configuration deployment, which this Bicep starter does not support. Preserve native JSON; groups cannot be flattened into VNet peerings.')

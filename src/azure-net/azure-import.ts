@@ -5,6 +5,9 @@ import { cidr, ipv4 } from '../validation'
 import { contains, ipv4 as ipv4Address } from '../ipv4'
 import { importNatCapture } from './nat-capture'
 import { importConnectivityCapture } from './connectivity-capture'
+import { importAzWanCapture } from './wan-files'
+import { parseAzureObservation, type AzureObservation } from '../azure-observation'
+import { compareWanObservations, type AzWanTableComparison } from './wan-observations'
 import { validateInventory } from '../inventory'
 import type { AzSimulationResult } from './engine'
 import {
@@ -89,6 +92,7 @@ export interface AzCapturedVpnBgpEndpoint {
 }
 
 export interface AzCapturedObservations {
+  wan?: AzureObservation[]
   capturedAt: string
   collectorVersion: string
   resourceGroup: string
@@ -144,6 +148,7 @@ export interface AzSubnetComparisonSummary {
 }
 
 export interface AzNetComparisonReport {
+  hubComparisons?: AzWanTableComparison[]
   resourceGroup: string
   capturedAt: string
   subnetComparisons: AzSubnetComparisonSummary[]
@@ -245,6 +250,15 @@ export function importAzNetCapture(input: unknown): AzNetImportResult {
   const parsedInput =
     typeof input === 'string' ? (JSON.parse(input.replace(/^\uFEFF/, '')) as unknown) : input
   const root = asObject(parsedInput, 'Azure Network capture')
+  if (root.kind === 'azure-vwan-capture' || root.kind === 'azure-vwan-federation') {
+    const topology = importAzWanCapture(root)
+    const captures = root.kind === 'azure-vwan-federation' ? root.captures as unknown[] : [root]
+    const wan = captures.filter(capture => asObject(capture, 'WAN capture').version === 2).map(parseAzureObservation)
+    return { topology, warnings: topology.azureImport!.warnings, unknownAddressing: [],
+      ...(wan.length ? { observations: { capturedAt: topology.azureImport!.capturedAt,
+        collectorVersion: topology.azureImport!.collectorVersion, resourceGroup: 'Virtual WAN',
+        nicEffectiveRoutes: [], wan } } : {}) }
+  }
   if (root.kind !== 'azure-network-capture' || root.version !== 2) {
     throw new Error(
       'Unsupported Azure Network capture format. Expected kind="azure-network-capture" and version=2.',
@@ -1105,6 +1119,15 @@ export function compareAzNetWithObservations(
   simulation: AzSimulationResult,
   observations: AzCapturedObservations,
 ): AzNetComparisonReport {
+  if (observations.wan) {
+    const hubComparisons = compareWanObservations(topology, simulation, observations.wan)
+    const rows = hubComparisons.flatMap(table => table.rows)
+    return { resourceGroup: observations.resourceGroup, capturedAt: observations.capturedAt,
+      subnetComparisons: [], hubComparisons,
+      totalMatchedRoutes: rows.filter(row => row.status === 'match').length,
+      totalMismatchedRoutes: rows.filter(row => row.status === 'different').length,
+      totalUnknownRoutes: rows.filter(row => row.status === 'unknown').length }
+  }
   const subnetComparisons: AzSubnetComparisonSummary[] = []
   let totalMatchedRoutes = 0
   let totalMismatchedRoutes = 0

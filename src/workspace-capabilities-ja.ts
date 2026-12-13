@@ -1,4 +1,5 @@
 export const workspaceCapabilitiesJa: Record<string, string> = {
+  'WAN capture import and selected single-WAN Bicep starter': 'WAN キャプチャの読み込みと選択した単一 WAN の Bicep スターター',
   'Applied connected VNet groups and direct mesh routes': '適用済み接続 VNet グループと直接メッシュ ルート',
   'Connected groups use whole-VNet IPv4 membership, regional by default or explicit global scope, with at most two groups per VNet. Private Endpoint paths, appliance/gateway transit and same-pair peering priority remain unassessed. AVNM capture/deployment is not included.': '接続グループは VNet 全体の IPv4 メンバーシップを使用します。既定はリージョン内、明示設定でグローバルとなり、各 VNet は最大 2 グループに参加できます。Private Endpoint 経路、アプライアンスやゲートウェイ経由の中継、同一 VNet ペアのピアリング優先順位は未評価です。AVNM の収集とデプロイは含みません。',
   'Declared IPv4 P2S clients and independent remote-access reply paths': '指定済み IPv4 P2S クライアントと独立したリモート アクセス応答パス',

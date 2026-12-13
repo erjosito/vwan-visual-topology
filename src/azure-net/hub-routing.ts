@@ -50,6 +50,7 @@ export function azHubTableCoverage(topology: AzNetTopology) {
   const projection: Topology = {
     version: 1, name: topology.name,
     wans: topology.wans,
+    azureImport: topology.azureImport,
     hubs: topology.vwanHubs.map((hub) => ({
       ...hub, routingIntent: { ...hub.routingIntent, privatePrefixes: hub.routingIntent.privatePrefixes ?? [] },
     })),

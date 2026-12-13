@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
-import { comparisonDesign, observationFixture } from '../tests/azure-observation-fixture'
+import { comparisonDesign, observationFixture, contextObservationFixture } from '../tests/azure-observation-fixture'
 import { createEmptyAzNetTopology } from '../src/azure-net/model'
+import { importAzNetCapture } from '../src/azure-net/azure-import'
 
 const subscriptionId = '11111111-1111-1111-1111-111111111111'
 const tenantId = '22222222-2222-2222-2222-222222222222'
@@ -31,6 +32,37 @@ async function desktop(page: Page, capture: unknown, failure = '') {
     } })
   }, { capture, failure, subscriptionId, tenantId, wanId })
 }
+
+test('Full Hybrid WAN collection uses explicit read-only scope and compares without replacing the native design', async ({ page }) => {
+  const capture = contextObservationFixture()
+  await desktop(page, capture)
+  await page.goto('/?mode=full')
+  await expect(page.getByTestId('aznet-app')).toBeVisible()
+  const topology = importAzNetCapture(capture).topology
+  await page.locator('input[data-desktop-import]').setInputFiles({
+    name: 'native-wan.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(topology)),
+  })
+  await expect(page.getByTestId(`aznet-wan-${topology.wans![0].id}`)).toBeVisible()
+  const saved = await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))
+  await page.getByTestId('workspace-azure-button').click()
+  await page.getByRole('combobox', { name: 'Azure capture scope', exact: true }).selectOption('vwan')
+  await page.getByRole('button', { name: 'Read existing Azure session', exact: true }).click()
+  await page.getByRole('combobox', { name: 'Select subscription and tenant', exact: true }).selectOption(subscriptionId)
+  await page.getByRole('button', { name: 'Read available collection targets', exact: true }).click()
+  await page.getByRole('combobox', { name: 'Virtual WAN', exact: true }).selectOption(wanId)
+  const collect = page.getByRole('button', { name: 'Capture → Compare current design', exact: true })
+  await expect(collect).toBeDisabled()
+  await page.getByRole('checkbox', { name: /Confirm read-only capture scope/ }).check()
+  await collect.click()
+  await expect(page.getByTestId('aznet-comparison-report')).toContainText('2 matched')
+  expect(await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(saved)
+  expect(await page.evaluate(() => Reflect.get(window, 'azureCalls'))).toEqual([
+    { operation: 'targets', scope: { subscriptionId, tenantId } },
+    { operation: 'collect', scope: { subscriptionId, tenantId, mode: 'vwan', target: wanId } },
+  ])
+  await page.getByRole('combobox', { name: 'Azure capture scope', exact: true }).selectOption('full')
+  await expect(page.getByRole('checkbox', { name: /Confirm read-only capture scope/ })).toHaveCount(0)
+})
 
 test('Bicep export validation cannot crash Azure capture tools or replace the saved design', async ({ page }) => {
   const errors: string[] = []
@@ -80,6 +112,7 @@ test('explicit Full Hybrid WAN ownership blocks lossy Bicep while preserving the
   await expect(page.getByTestId('aznet-wan-wan-b')).toBeVisible()
   const saved = await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))
   await page.getByTestId('workspace-azure-button').click()
+  await page.getByLabel('Bicep export scope').selectOption('network')
   const card = page.getByTestId('aznet-bicep-export-card')
   await expect(card.getByRole('alert')).toContainText('Explicit Virtual WAN ownership and isolation')
   await expect(card.getByRole('alert')).toContainText('Preserve native JSON')

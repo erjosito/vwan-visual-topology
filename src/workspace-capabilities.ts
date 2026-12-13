@@ -5,7 +5,7 @@ export const workspaceCapabilities = [
   { feature: 'Classic gateways, Azure Route Server and appliances', vwan: false, classic: true, mixed: true },
   { feature: 'ExpressRoute, locations, SKU scope and Global Reach', vwan: true, classic: true, mixed: true },
   { feature: 'BGP and static VPN connections', vwan: true, classic: true, mixed: true },
-  { feature: 'Declared IPv4 P2S clients and independent remote-access reply paths', vwan: true, classic: false, mixed: false },
+  { feature: 'Declared IPv4 P2S clients and independent remote-access reply paths', vwan: true, classic: false, mixed: true },
   { feature: 'Classic BGP VPN over ER private peering with explicit underlay', vwan: false, classic: true, mixed: true },
   { feature: 'Bounded classic/VWAN VPN overlap NAT (Azure/Full Hybrid native provider)', vwan: false, classic: true, mixed: true },
   { feature: 'Integrated SD-WAN and spoke NVA BGP peering', vwan: true, classic: false, mixed: true },
@@ -19,6 +19,7 @@ export const workspaceCapabilities = [
   { feature: 'Effective routes and independent forward/reply routing', vwan: true, classic: true, mixed: true },
   { feature: 'Diagnostics, failures, practice and capture comparison', vwan: true, classic: true, mixed: true },
   { feature: 'Native JSON, share URLs and bounded Bicep starters', vwan: true, classic: true, mixed: true },
+  { feature: 'WAN capture import and selected single-WAN Bicep starter', vwan: true, classic: false, mixed: true },
 ] as const
 
 export const workspaceCapabilityLimits = [
