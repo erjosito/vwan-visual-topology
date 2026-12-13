@@ -171,7 +171,7 @@ for (const mode of ['hub-spoke', 'full']) {
     await expect(page.locator('.path-flow-circle')).toHaveCount(0)
     await openMenu(page, 'aznet-subnet-workload')
     await page.getByRole('menuitem', { name: 'Show path to', exact: true }).click()
-    await page.getByRole('menuitem', { name: 'All workload subnets', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'All workload endpoints', exact: true }).click()
     await expect(page.locator('.path-flow')).toHaveCount(2)
     expect(await forward.evaluate((node) => JSON.parse(node.getAttribute('data-segments')!))).toEqual([
       { id: 'peer', from: 'vnet:spoke', to: 'vnet:hub' },

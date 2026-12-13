@@ -701,7 +701,12 @@ document; `simulate` adds engine tables; `evaluate` also requires explicit goals
 - `flow`: unique ID, owned source/target, concrete source/destination IPv4 and
   `allow`/`deny`. VWAN endpoints use `{kind: "spoke"|"site"|"hub", id}`.
   Azure-network endpoints use `{kind: "subnet", vnetId, subnetId}` or
-  `{kind: "site", siteId}`. An optional `requiredFirewallHubId` (VWAN) or
+  `{kind: "site", siteId}`. Subnet-free VNets additionally use
+  `{kind: "vnet", vnetId}` with an address in their declared IPv4 space;
+  require `capabilities.vnetAddressSpaceEndpoints`. This is address-space
+  routing, not a fabricated subnet/NIC/workload or packet/application endpoint.
+  Exact-table queries retain their existing subnet/hub owners.
+  An optional `requiredFirewallHubId` (VWAN) or
   `requiredApplianceId` (Azure-network) checks modeled inspection.
 - `route`: unique ID, exact IPv4 prefix, `present`/`absent`, and table identity.
   VWAN uses a hub ID plus optional `hubTableId`; Azure-network uses its exact

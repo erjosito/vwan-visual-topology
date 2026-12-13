@@ -54,6 +54,7 @@ function endpointSchema(mode: PlatformMode) {
     ? z.object({ kind: z.enum(['spoke', 'site', 'hub', 'p2sClient']), id: z.string() }).strict()
     : z.discriminatedUnion('kind', [
       z.object({ kind: z.literal('subnet'), vnetId: z.string(), subnetId: z.string() }).strict(),
+      z.object({ kind: z.literal('vnet'), vnetId: originalId }).strict(),
       z.object({ kind: z.literal('site'), siteId: z.string() }).strict(),
       z.object({ kind: z.literal('p2sClient'), clientId: originalId }).strict(),
     ])
@@ -117,6 +118,7 @@ export function discoverSchema(mode: PlatformMode, topic: SchemaTopic) {
       authoritativeValidation: 'start_simulation with operation:validate; JSON Schema acceptance is not semantic validity, modeled support or a passing assessment.',
     },
     compatibility: {
+      vnetEndpoints: 'Native v2 vnet endpoints require an original VNet with no subnet inventory and an address in its declared IPv4 space. Local, virtual-hub and ordinary peering routing is modeled; no subnet, NIC, workload, packet or application endpoint is synthesized. Older builds need advertised vnetAddressSpaceEndpoints support.',
       interWanVpns: 'Full Hybrid supports one explicit static route-export link between hubs in different explicit WANs. Empty exports advertise nothing; unknown evidence is not assessed. Older builds may retain this optional native-v2 field without modeling it; use a build advertising wanFabrics inter-WAN support. No managed-gateway BGP is added.',
       p2s: 'Native v2 supports P2S gateways and representative clients using p2sGateways/p2sClients. Use original clientId endpoints, declared IPv4 route evidence and independent return routing. Older readers may retain these optional fields without modeling them; require capabilities.p2s native-v2 support. No OS, authentication, forced-tunnel or client-to-client assessment.',
       evaluate: 'Requires 1-64 uniquely identified requirements.',

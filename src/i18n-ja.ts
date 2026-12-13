@@ -3,6 +3,7 @@ import { workspaceCapabilitiesJa } from './workspace-capabilities-ja'
 
 // English source messages are stable catalog keys. Numbered slots contain opaque user data.
 export const ja: Record<string, string> = {
+  'All workload endpoints': 'すべてのワークロード エンドポイント',
   'These VNets have no address space:': '次の VNet のアドレス空間がありません:',
   'And {0} more.': 'ほか {0} 件。',
   'Load them with address space explicitly marked unknown? No prefixes will be invented or VNets removed. Routing coverage will be incomplete until their addresses are supplied. The original file will not be overwritten.': 'アドレス空間を不明として読み込みますか? プレフィックスの推測や VNet の削除は行いません。アドレスが指定されるまでルーティングの評価範囲は不完全です。元のファイルは上書きしません。',

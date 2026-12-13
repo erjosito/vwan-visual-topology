@@ -143,13 +143,16 @@ export function validateRequest(input: unknown): PlatformRequest {
           if (endpoint.kind === 'subnet') {
             keys(endpoint, ['kind', 'vnetId', 'subnetId'])
             if (typeof endpoint.vnetId !== 'string' || typeof endpoint.subnetId !== 'string') throw new Error('Invalid subnet endpoint.')
+          } else if (endpoint.kind === 'vnet' && 'vnetId' in endpoint) {
+            keys(endpoint, ['kind', 'vnetId'])
+            if (typeof endpoint.vnetId !== 'string') throw new Error('Invalid VNet address-space endpoint.')
           } else if (endpoint.kind === 'site' && 'siteId' in endpoint) {
             keys(endpoint, ['kind', 'siteId'])
             if (typeof endpoint.siteId !== 'string') throw new Error('Invalid site endpoint.')
           } else if (endpoint.kind === 'p2sClient' && 'clientId' in endpoint) {
             keys(endpoint, ['kind', 'clientId'])
             if (typeof endpoint.clientId !== 'string') throw new Error('Invalid P2S client endpoint.')
-          } else throw new Error('Only owned subnet/site/P2S client endpoints are supported for Azure-network assertions.')
+          } else throw new Error('Only owned subnet/VNet address-space/site/P2S client endpoints are supported for Azure-network assertions.')
         }
       }
       if ([requirement.requiredFirewallHubId, requirement.requiredApplianceId].some((id) => id !== undefined && (typeof id !== 'string' || !id))) throw new Error('Invalid inspection waypoint.')
