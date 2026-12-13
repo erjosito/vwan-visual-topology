@@ -4,6 +4,17 @@ import AxeBuilder from '@axe-core/playwright'
 
 
 for (const language of ['en', 'ja']) {
+  test(`${language}: native WAN subnet controls include their visible route-table badges in accessible names`, async ({ page }) => {
+    await page.addInitScript(language => localStorage.setItem('vwan-visual-topology:language:v1', language), language)
+    await page.setViewportSize({ width: 1440, height: 1000 })
+    await page.goto('/?mode=full&sample=hybrid-vwan-and-hub-spoke')
+    await expect(page.getByTestId('aznet-subnet-sub-leg-gw')).toBeVisible()
+    await expect(page.getByTestId('aznet-subnet-sub-leg-core')).toBeVisible()
+    expect((await new AxeBuilder({ page })
+      .include('[data-testid="aznet-subnet-sub-leg-gw"]')
+      .include('[data-testid="aznet-subnet-sub-leg-core"]')
+      .analyze()).violations).toEqual([])
+  })
 
   test(`${language}: mixed workspace content belongs to one main landmark`, async ({ page }) => {
     await page.addInitScript((language) => {
