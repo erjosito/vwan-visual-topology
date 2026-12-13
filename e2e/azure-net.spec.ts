@@ -17,7 +17,7 @@ async function inspectSubnet(page: Page, subnetId: string) {
   await page.getByRole('menuitem', { name: 'Inspect Subnet Effective Routes', exact: true }).click()
 }
 
-async function loadTopology(page: Page, topology: AzNetTopology, mode = 'hub-spoke') {
+async function loadTopology(page: Page, topology: AzNetTopology, mode = 'full') {
   if (await page.getByTestId('aznet-app').count()) {
     await replaceActiveSavedTopology(page, 'azure-net', JSON.stringify({ sampleId: '', topology }))
     await page.reload()

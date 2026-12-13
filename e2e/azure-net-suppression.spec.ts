@@ -28,7 +28,7 @@ function inspectionTopology() {
   return topology
 }
 
-async function load(page: Page, topology: AzNetTopology, mode = 'hub-spoke') {
+async function load(page: Page, topology: AzNetTopology, mode = 'full') {
   await page.addInitScript((value) => {
     localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology: value }))
   }, topology)
