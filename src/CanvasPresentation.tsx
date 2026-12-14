@@ -196,9 +196,9 @@ export function CanvasStyleSettings({ labeled = true }: { labeled?: boolean }) {
 
 export function SpokeGroupingSetting() {
   const { groupEquivalentSpokes, setGroupEquivalentSpokes } = useCanvasPresentation()
-  return <label className="row" title={t('Visual group only. Original VNets, prefixes and routing are unchanged.')}>
+  return <label className="row" title={t('Visual group only. Original resources, prefixes and routing are unchanged.')}>
     <input type="checkbox" checked={groupEquivalentSpokes} onChange={event => setGroupEquivalentSpokes(event.target.checked)} />
-    {t('Group equivalent spokes')}
+    {t('Group equivalent spokes and sites')}
   </label>
 }
 

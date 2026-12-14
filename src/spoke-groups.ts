@@ -1,5 +1,5 @@
 import type { Spoke, Topology } from './model'
-import type { AzNetTopology, AzVNet } from './azure-net/model'
+import type { AzNetTopology, AzSite, AzVNet } from './azure-net/model'
 import { attachmentHubRouting } from './hub-routing'
 
 export interface SpokeGroup<T> {
@@ -89,4 +89,26 @@ export function spokeGroupProjection<T extends { id: string }>(nodes: T[], group
   const byRepresentative = new Map(groups.map(group => [group.representative.id, group]))
   const hidden = new Set(groups.flatMap(group => group.members.slice(1).map(member => member.id)))
   return { byRepresentative, hidden, visible: hidden.size ? nodes.filter(node => !hidden.has(node.id)) : nodes }
+}
+
+export function groupAzNetSites(topology: AzNetTopology, excluded: ReadonlySet<string> = new Set()): SpokeGroup<AzSite>[] {
+  if (topology.application || topology.inventory) return []
+  return collectGroups(topology.sites, site => {
+    if (excluded.has(site.id) || site.vpnRouting || site.routeMapAssignments?.length
+      || topology.siteLinks.some(link => link.siteAId === site.id || link.siteBId === site.id)) return
+    const er = topology.erLinks.filter(link => link.targetKind === 'site' && link.targetId === site.id)
+    const vpn = topology.vpnConnections.filter(link => link.siteId === site.id)
+    if ((!er.length && !vpn.length) || !site.prefixes.length) return
+    const connectionIds = new Set([...er, ...vpn].map(link => link.id))
+    if (topology.vwanHubs.some(hub => hub.routeMapAssignments?.some(assignment => connectionIds.has(assignment.connectionId)))) return
+    if (er.some(link => link.hubRouting?.status === 'unknown' || link.hubRouting?.limitations?.length)) return
+    if (vpn.some(link => link.underlay || link.tunnels?.length || link.capturedConfiguration
+      || link.hubRouting?.status === 'unknown' || link.hubRouting?.limitations?.length)) return
+    const connections = [
+      ...er.map(({ id: _id, name: _name, targetId: _targetId, ...settings }) => ({ kind: 'er', ...settings })),
+      ...vpn.map(({ id: _id, name: _name, siteId: _siteId, ...settings }) => ({ kind: 'vpn', ...settings })),
+    ].sort((a, b) => configurationKey(a).localeCompare(configurationKey(b)))
+    const { id: _id, name: _name, label: _label, prefixes: _prefixes, asn: _asn, x: _x, y: _y, ...settings } = site
+    return { hubId: '', settings: { ...settings, connections } }
+  })
 }

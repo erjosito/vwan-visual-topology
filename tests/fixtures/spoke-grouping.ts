@@ -29,6 +29,7 @@ export function mixedSpokeGroupingTopology(attachment: 'classic' | 'vwan'): AzNe
       } } : {}),
     })),
   }
+
   if (attachment === 'vwan') topology.vwanHubs = native.hubs
   else {
     const flags: AzPeeringDirectionFlags = {
@@ -43,5 +44,23 @@ export function mixedSpokeGroupingTopology(attachment: 'classic' | 'vwan'): AzNe
       aToB: { ...flags, ...(index === 3 ? { allowForwardedTraffic: false } : {}) }, bToA: { ...flags },
     }))
   }
+  return topology
+}
+
+export function siteGroupingTopology(): AzNetTopology {
+  const topology = mixedSpokeGroupingTopology('vwan')
+  topology.name = 'Equivalent hybrid sites'
+  topology.erLocations = ['er-a', 'er-b'].map(id => ({ id, name: id }))
+  topology.sites = Array.from({ length: 3 }, (_, index) => ({
+    id: `site-${index}`, name: `Branch ${index}`, asn: 65001 + index, prefixes: [`172.${16 + index}.0.0/16`],
+  }))
+  topology.erLinks = topology.sites.flatMap(site => topology.erLocations.map(location => ({
+    id: `${site.id}-${location.id}`, name: `${site.name} to ${location.name}`,
+    locationId: location.id, targetKind: 'site' as const, targetId: site.id, enabled: true,
+  })))
+  topology.vpnConnections = topology.sites.flatMap(site => topology.vwanHubs.map(hub => ({
+    id: `${site.id}-${hub.id}`, name: `${site.name} to ${hub.name}`,
+    siteId: site.id, targetKind: 'vwan-hub' as const, targetId: hub.id, enabled: true, bgpEnabled: true,
+  })))
   return topology
 }

@@ -72,5 +72,5 @@
   flex-shrink: 0;
   overflow-wrap: anywhere;
 }
-.spoke-group-cloud { cursor: pointer; }
-.spoke-group-cloud:focus-visible > path { stroke: var(--focus); stroke-width: 4; }
+.presentation-node-group { cursor: pointer; }
+.presentation-node-group:focus-visible > .network-node-frame { stroke: var(--focus); stroke-width: 4; }

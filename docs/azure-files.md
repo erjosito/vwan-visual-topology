@@ -199,17 +199,31 @@ once addresses are supplied. Headless callers must supply that marker explicitly
 ordinary empty-prefix input is still rejected. Do not confuse placeholders with
 captured address evidence. Files saved with this marker require an updated simulator.
 
-For large designs, enable **View > Group equivalent spokes** (the legacy
+For large designs, enable **View > Group equivalent spokes and sites** (the legacy
 presentation exposes the same setting beside Theme and Language). Eligible
-spokes with the same hub and configuration are drawn as one cloud, without
+spokes with the same hub and configuration are drawn as one normal VNet card
+with two partially obscured rectangles behind it, without
 combining their address arrays or changing network semantics or saved positions.
 This supports both classic hub-VNet peerings and VWAN attachments. Hover for
-membership, click or press Enter to expand, then use **Collapse spoke groups**
-to regroup. Different routing/peering settings, unknown addresses, transit devices,
+membership, click or press Enter or Space to expand, then use **Regroup spokes and sites**
+to regroup. Alternatively, right-click an expanded VNet or site (keyboard:
+Shift+F10) and choose **Group with similar spokes/sites**. Regrouping clears
+selection and connection focus so they cannot strand expanded members.
+Turning grouping off resets manual expansion for the next time it is enabled.
+Different routing/peering settings, unknown addresses, transit devices,
 inventory/application-bearing designs and additional connectivity remain separate.
 Selected, failed and risk-marked members remain individual; tracing and diagnostic
 badges temporarily restore individual nodes. The setting is off by default and
 remembered per browser profile, not written to the topology.
+
+Sites use the same stacked-card convention with the normal site icon.
+Their complete ExpressRoute location and VPN target multisets must match,
+including multiple connections, enabled state and link settings, regardless
+of connection order. Site names, ASNs and originated prefixes remain distinct.
+Site-to-site links, explicit peer routing, tunnel inventory, VPN-over-ER
+underlays and route-map-bound sites remain individual. Unknown or differently
+configured connectivity is never hidden in an equivalent group. This is
+presentation only: it neither merges sites nor changes route selection.
 
 Native site prefixes describe originated networks. Connections with
 `learnSiteRoutes: false` do not import those BGP advertisements into their hubs;
