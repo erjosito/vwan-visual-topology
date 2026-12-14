@@ -2502,8 +2502,14 @@ export function AzureNetApp() {
             selected={canvasSelection}
             onSelect={selectCanvasObject}
             onClearSelection={() => setCanvasSelection(undefined)}
-            onMoveNode={(nodeKind, nodeId, x, y) => {
-              if (nodeKind === 'connected-group') void editConnectedGroup({ kind: 'move', groupId: nodeId, x, y })
+            onMoveNode={(nodeKind, nodeId, x, y, members) => {
+              if (members && (nodeKind === 'vnet' || nodeKind === 'site')) commitTopology(draft => {
+                for (const position of members) {
+                  const node = (nodeKind === 'vnet' ? draft.vnets : draft.sites).find(node => node.id === position.id)
+                  if (node) Object.assign(node, { x: position.x, y: position.y })
+                }
+              })
+              else if (nodeKind === 'connected-group') void editConnectedGroup({ kind: 'move', groupId: nodeId, x, y })
               else void editWan({ kind: 'move-node', nodeKind, nodeId, x, y })
             }}
             forwardTrace={flowIntent === 'packet' ? packetNativeTraces(packetProjection?.topology === topology ? packetProjection.result : undefined).forward : singleFlowForCustomIp ?? pairAnalysis?.forward ?? null}

@@ -36,7 +36,7 @@ export const ja: Record<string, string> = {
   'Group with similar spokes': '同様のスポークとグループ化',
   'Group with similar sites': '同様のサイトとグループ化',
   'Regroup spokes and sites': 'スポークとサイトを再グループ化',
-  'Clear selection and connection focus, then restore equivalent groups. Traces, issues and failures remain expanded.': '選択と接続の強調表示を解除して、同等のグループを復元します。トレース、問題、障害のあるリソースは展開したままです。',
+  'Visually aggregate sites and VNets that have the same connectivity pattern. Clear selection and connection focus; traces, issues and failures remain expanded.': '同じ接続パターンを持つサイトと VNet を表示上でグループ化します。選択と接続の強調表示を解除します。トレース、問題、障害のあるリソースは展開したままです。',
   'Visual group only. Original resources, prefixes and routing are unchanged.': '表示上のグループのみです。元のリソース、プレフィックス、ルーティングは変更しません。',
   'Expand {0} equivalent spokes': '同等のスポーク {0} 個を展開',
   '{0} spokes': 'スポーク {0} 個',

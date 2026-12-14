@@ -1,27 +1,28 @@
-import { useId } from 'react'
+import { useId, type KeyboardEvent, type MouseEvent, type PointerEventHandler } from 'react'
 import { DiagramButton } from './DiagramButton'
 import { DiagramNodeText } from './DiagramNodeLabels'
 import { t } from './i18n'
 import { NetworkNodeIcon } from './NetworkNodeIcon'
 
-export function PresentationNodeGroup({ members, kind, x, y, width, height, onExpand }: {
+export function PresentationNodeGroup({ members, kind, x, y, width, height, onPointerDown, onExpand }: {
   members: { id: string; name: string; prefixes: string[] }[]
   kind: 'spoke' | 'site'
   x: number
   y: number
   width: number
   height: number
-  onExpand: () => void
+  onPointerDown: PointerEventHandler<SVGGElement>
+  onExpand: (event: MouseEvent<SVGGElement> | KeyboardEvent<SVGGElement>) => void
 }) {
   const descriptionId = useId()
   return <DiagramButton data-testid={`${kind}-presentation-group`} data-member-count={members.length}
     data-representative-id={members[0].id}
     className="presentation-node-group network-node" role="button" tabIndex={0} transform={`translate(${x},${y})`}
     aria-label={t(kind === 'spoke' ? 'Expand {0} equivalent spokes' : 'Expand {0} equivalent sites', members.length)} aria-describedby={descriptionId}
-    onPointerDown={event => event.stopPropagation()}
-    onClick={event => { event.stopPropagation(); onExpand() }}
+    onPointerDown={onPointerDown}
+    onClick={event => { event.stopPropagation(); onExpand(event) }}
     onKeyDown={event => {
-      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); onExpand() }
+      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); onExpand(event) }
     }}>
     <title>{members.map(member => `${member.name}: ${member.prefixes.join(', ')}`).join('\n')}</title>
     <desc id={descriptionId}>{t('Visual group only. Original resources, prefixes and routing are unchanged.')}
