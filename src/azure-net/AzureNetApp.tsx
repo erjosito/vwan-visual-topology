@@ -1993,9 +1993,14 @@ export function AzureNetApp() {
     setRouteMapSiteId(selection.owner.kind === 'site' ? selection.owner.siteId : undefined)
     setRouteMapArsId(selection.owner.kind === 'route-server' ? selection.owner.routeServerId : undefined)
   }
-  const ordinaryContextMenuSpec = contextMenu && getContextMenuSpec(
+  const baseContextMenuSpec = contextMenu && getContextMenuSpec(
     contextMenu.kind === 'canvas' ? contextMenu : contextMenu.entity,
   )
+  const regroupAction = contextMenu?.kind === 'entity' ? contextMenu.regroup : undefined
+  const ordinaryContextMenuSpec = baseContextMenuSpec && regroupAction ? {
+    ...baseContextMenuSpec,
+    actions: [{ label: regroupAction.label, menuGroup: 'inspect' as const, onSelect: regroupAction.run }, ...baseContextMenuSpec.actions],
+  } : baseContextMenuSpec
   const policyContext = contextMenu?.kind === 'entity' ? contextMenu.routeMap : undefined
   const contextMenuSpec = ordinaryContextMenuSpec && policyContext ? {
     ...ordinaryContextMenuSpec,

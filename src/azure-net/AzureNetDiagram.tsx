@@ -23,8 +23,8 @@ import type { AzFlowTrace, AzSimulationResult } from './engine'
 import type { AzNetTopology, AzPeeringDirectionFlags, AzUdrTable, AzVNet } from './model'
 import { resolvedWans } from '../wan-scopes'
 import { privateDnsZoneBoxes } from '../private-dns-layout'
-import { groupAzNetSpokes, isHubVnetRole, spokeGroupProjection } from '../spoke-groups'
-import { SpokeCloud } from '../SpokeCloud'
+import { groupAzNetSites, groupAzNetSpokes, isHubVnetRole, spokeGroupProjection } from '../spoke-groups'
+import { PresentationNodeGroup } from '../PresentationNodeGroup'
 
 const zoomLimits = { minZoom: 0.65, maxZoom: 1.6, zoomStep: 0.15 }
 const WanFabricScene = lazy(() => import('./WanFabricScene').then((module) => ({ default: module.WanFabricScene })))
@@ -57,7 +57,7 @@ export type AzSelectedEntity =
 
 export type AzContextMenuTarget =
   | { kind: 'canvas'; x: number; y: number; svgX: number; svgY: number }
-  | { kind: 'entity'; x: number; y: number; entity: AzSelectedEntity; routeMap?: AzRouteMapSelection }
+  | { kind: 'entity'; x: number; y: number; entity: AzSelectedEntity; routeMap?: AzRouteMapSelection; regroup?: { label: string; run: () => void } }
 
 export interface AzRouteMapSelection {
   owner: Extract<AzSelectedEntity, { kind: 'site' | 'route-server' | 'vwan-hub' }>
@@ -262,7 +262,7 @@ export function AzureNetDiagram({
   selected,
   onSelect,
   onClearSelection,
-  onContextMenu,
+  onContextMenu: onEntityContextMenu,
   onMoveNode,
   onResetLayout,
   onTogglePeeringEnabled,
@@ -284,6 +284,15 @@ export function AzureNetDiagram({
 }: AzureNetDiagramProps) {
   const { connectionStyle, groupEquivalentSpokes } = useCanvasPresentation()
   const [expandedSpokes, setExpandedSpokes] = useState<Set<string>>(() => new Set())
+  const [expandedSites, setExpandedSites] = useState<Set<string>>(() => new Set())
+  const [wasGrouping, setWasGrouping] = useState(groupEquivalentSpokes)
+  if (wasGrouping !== groupEquivalentSpokes) {
+    setWasGrouping(groupEquivalentSpokes)
+    if (!groupEquivalentSpokes) {
+      setExpandedSpokes(new Set())
+      setExpandedSites(new Set())
+    }
+  }
   const shellRef = useRef<HTMLDivElement | null>(null)
   const svgRef = useRef<SVGSVGElement | null>(null)
   const hoverTimerRef = useRef<number | null>(null)
@@ -380,15 +389,57 @@ export function AzureNetDiagram({
     ...(focusSelection && 'vnetId' in focusSelection ? [focusSelection.vnetId] : []),
     ...[selectedPeering, focusedPeering].flatMap(link => link ? [link.vnetAId, link.vnetBId] : []),
     ...topology.vnetPeerings.filter(link => faults[link.id] || risks[link.id]).flatMap(link => [link.vnetAId, link.vnetBId]),
-    ...(frameRequest ? [frameRequest.vnetId] : []),
   ] : [])
-  const spokeGroups = groupEquivalentSpokes && !forwardTrace && !reverseTrace
+  const canGroup = groupEquivalentSpokes && !forwardTrace && !reverseTrace
     && !additionalForwardTraces.length && !additionalReverseTraces.length
     && !(showDiagnosticBadges && diagnostics.some(finding => finding.severity !== 'info'))
-    ? groupAzNetSpokes(topology, excludedSpokes) : []
+  const spokeGroups = canGroup ? groupAzNetSpokes(topology, excludedSpokes) : []
+  const excludedSites = new Set([
+    ...expandedSites,
+    ...topology.sites.filter(site => faults[site.id] || risks[site.id]).map(site => site.id),
+    ...[selected, focusSelection].flatMap(entity => {
+      if (entity?.kind === 'site') return [entity.siteId]
+      if (entity?.kind === 'er-link') {
+        const link = topology.erLinks.find(link => link.id === entity.linkId)
+        return link?.targetKind === 'site' ? [link.targetId] : []
+      }
+      if (entity?.kind === 'vpn-connection') return topology.vpnConnections.filter(link => link.id === entity.connectionId).map(link => link.siteId)
+      return []
+    }),
+    ...topology.erLinks.filter(link => link.targetKind === 'site' && (faults[link.id] || risks[link.id])).map(link => link.targetId),
+    ...topology.vpnConnections.filter(link => faults[link.id] || risks[link.id]).map(link => link.siteId),
+  ])
+  const siteGroups = canGroup ? groupAzNetSites(topology, excludedSites) : []
+  const eligibleSpokeGroups = groupEquivalentSpokes ? groupAzNetSpokes(topology) : []
+  const eligibleSiteGroups = groupEquivalentSpokes ? groupAzNetSites(topology) : []
+  const regroup = (kind?: 'spoke' | 'site', members?: { id: string }[]) => {
+    const ids = members && new Set(members.map(member => member.id))
+    if (kind !== 'site') setExpandedSpokes(previous => new Set([...previous].filter(id => ids && !ids.has(id))))
+    if (kind !== 'spoke') setExpandedSites(previous => new Set([...previous].filter(id => ids && !ids.has(id))))
+    setFocusSelection(undefined)
+    onClearSelection()
+    requestAnimationFrame(() => svgRef.current?.querySelector<SVGGElement>(
+      members ? `[data-representative-id="${CSS.escape(members[0].id)}"]` : '.presentation-node-group',
+    )?.focus())
+  }
+  const onContextMenu = onEntityContextMenu && ((target: AzContextMenuTarget) => {
+    if (target.kind !== 'entity' || !canGroup) { onEntityContextMenu(target); return }
+    const entity = target.entity
+    const kind = entity.kind === 'vnet' ? 'spoke' : entity.kind === 'site' ? 'site' : undefined
+    const id = entity.kind === 'vnet' ? entity.vnetId : entity.kind === 'site' ? entity.siteId : undefined
+    const group = (kind === 'spoke' ? eligibleSpokeGroups : eligibleSiteGroups).find(group => group.members.some(member => member.id === id))
+    onEntityContextMenu(group && kind ? { ...target, regroup: {
+      label: t(kind === 'spoke' ? 'Group with similar spokes' : 'Group with similar sites'),
+      run: () => regroup(kind, group.members),
+    } } : target)
+  })
   const { visible: visualVnets, hidden: hiddenSpokes, byRepresentative: groupedSpokes } = spokeGroupProjection(topology.vnets, spokeGroups)
-  const positions = computePositions({ ...topology, vnets: visualVnets })
+  const { visible: visualSites, hidden: hiddenSites, byRepresentative: groupedSites } = spokeGroupProjection(topology.sites, siteGroups)
+  const visualErLinks = topology.erLinks.filter(link => link.targetKind !== 'site' || !hiddenSites.has(link.targetId))
+  const visualVpnConnections = topology.vpnConnections.filter(link => !hiddenSites.has(link.siteId))
+  const positions = computePositions({ ...topology, vnets: visualVnets, sites: visualSites })
   for (const group of spokeGroups) for (const member of group.members) positions.vnets[member.id] = positions.vnets[group.representative.id]
+  for (const group of siteGroups) for (const member of group.members) positions.sites[member.id] = positions.sites[group.representative.id]
   positions.connectedGroups = groupScene?.connectedGroupBoxes(topology) ?? {}
   const frameGuidance = useEffectEvent(() => {
     const box = frameRequest && positions.vnets[frameRequest.vnetId]
@@ -478,7 +529,7 @@ export function AzureNetDiagram({
     ...topology.vnets.map((node) => ({ kind: 'vnet' as const, id: node.id, name: node.name, box: positions.vnets[node.id] })),
     ...topology.vwanHubs.map((node) => ({ kind: 'vwan-hub' as const, id: node.id, name: node.name, box: positions.vwanHubs[node.id] })),
     ...topology.erLocations.map((node) => ({ kind: 'er-location' as const, id: node.id, name: node.name, box: positions.erLocations[node.id] })),
-    ...topology.sites.map((node) => ({ kind: 'site' as const, id: node.id, name: node.name, box: positions.sites[node.id] })),
+    ...visualSites.map((node) => ({ kind: 'site' as const, id: node.id, name: node.name, box: positions.sites[node.id] })),
   ]
 
   const clientToSvgDelta = (dx: number, dy: number) => {
@@ -572,9 +623,9 @@ export function AzureNetDiagram({
     ...visualVnets.flatMap((vnet) => vnet.vwanHubAttachment ? [{
       id: `vhub-attach:${vnet.id}:${vnet.vwanHubAttachment.hubId}`, from: `vnet:${vnet.id}`, to: `vwan-hub:${vnet.vwanHubAttachment.hubId}`,
     }] : []),
-    ...topology.erLinks.map((link) => ({ id: link.id, from: `er-location:${link.locationId}`, to: targetKey(link.targetKind, link.targetId) })),
+    ...visualErLinks.map((link) => ({ id: link.id, from: `er-location:${link.locationId}`, to: targetKey(link.targetKind, link.targetId) })),
     ...(topology.erGlobalReachLinks ?? []).map((link) => ({ id: link.id, from: `er-location:${link.locationAId}`, to: `er-location:${link.locationBId}` })),
-    ...topology.vpnConnections.map((link) => ({ id: link.id, from: `site:${link.siteId}`, to: targetKey(link.targetKind, link.targetId) })),
+    ...visualVpnConnections.map((link) => ({ id: link.id, from: `site:${link.siteId}`, to: targetKey(link.targetKind, link.targetId) })),
     ...topology.siteLinks.map((link) => ({ id: link.id, from: `site:${link.siteAId}`, to: `site:${link.siteBId}` })),
   ]
   const pairKey = (from: string, to?: string) => JSON.stringify([from, to].sort())
@@ -971,7 +1022,7 @@ export function AzureNetDiagram({
         })}
 
         {/* 3. ExpressRoute Links (via MSEE Locations) */}
-        {topology.erLinks.map((link) => {
+        {visualErLinks.map((link) => {
           const locBox = positions.erLocations[link.locationId]
           if (!locBox) return null
           let targetBox: BoxPosition | undefined
@@ -1153,7 +1204,7 @@ export function AzureNetDiagram({
         })}
 
         {/* 4. S2S VPN / SD-WAN Overlay Connections */}
-        {topology.vpnConnections.map((conn) => {
+        {visualVpnConnections.map((conn) => {
           const siteBox = positions.sites[conn.siteId]
           if (!siteBox) return null
           let targetBox: BoxPosition | undefined
@@ -1345,7 +1396,7 @@ export function AzureNetDiagram({
           const box = positions.vnets[vnet.id]
           if (!box) return null
           const group = groupedSpokes.get(vnet.id)
-          if (group) return <SpokeCloud key={vnet.id} members={group.members} x={box.x + box.width / 2} y={box.y + box.height / 2}
+          if (group) return <PresentationNodeGroup key={vnet.id} members={group.members} kind="spoke" {...box}
             onExpand={() => {
               setExpandedSpokes(previous => new Set([...previous, ...group.members.map(member => member.id)]))
               requestAnimationFrame(() => svgRef.current?.querySelector<SVGGElement>(`[data-testid="aznet-vnet-${CSS.escape(vnet.id)}"] [role="button"]`)?.focus())
@@ -1959,9 +2010,15 @@ export function AzureNetDiagram({
         })}
 
         {/* 9. On-Premises Sites */}
-        {topology.sites.map((site) => {
+        {visualSites.map((site) => {
           const box = positions.sites[site.id]
           if (!box) return null
+          const group = groupedSites.get(site.id)
+          if (group) return <PresentationNodeGroup key={site.id} members={group.members} kind="site" {...box}
+            onExpand={() => {
+              setExpandedSites(previous => new Set([...previous, ...group.members.map(member => member.id)]))
+              requestAnimationFrame(() => svgRef.current?.querySelector<SVGGElement>(`[data-testid="aznet-site-${CSS.escape(site.id)}"]`)?.focus())
+            }} />
           const isSelected = selected?.kind === 'site' && selected.siteId === site.id
           return (
             <DiagramButton
@@ -2148,8 +2205,12 @@ export function AzureNetDiagram({
         </button>
         {focusSelection && <button type="button" onClick={() => setFocusSelection(undefined)}>{t('Restore all connections')}</button>}
         {onResetLayout && <button type="button" onClick={onResetLayout}>{t('Reset layout')}</button>}
-        {groupEquivalentSpokes && expandedSpokes.size > 0 && <button type="button" onClick={() => setExpandedSpokes(new Set())}>{t('Collapse spoke groups')}</button>}
-        {groupEquivalentSpokes && hiddenSpokes.size > 0 && <span role="status">{t('Visual group only. Original VNets, prefixes and routing are unchanged.')}</span>}
+        {groupEquivalentSpokes && (eligibleSpokeGroups.length > 0 || eligibleSiteGroups.length > 0) &&
+          <button type="button" disabled={!canGroup} onClick={() => regroup()}
+            title={t('Clear selection and connection focus, then restore equivalent groups. Traces, issues and failures remain expanded.')}>
+            {t('Regroup spokes and sites')}
+          </button>}
+        {groupEquivalentSpokes && (hiddenSpokes.size > 0 || hiddenSites.size > 0) && <span role="status">{t('Visual group only. Original resources, prefixes and routing are unchanged.')}</span>}
         {hasActiveHighlights && (
           <button
             type="button"

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { mixedSpokeGroupingTopology, nativeSpokeGroupingTopology } from '../tests/fixtures/spoke-grouping'
-import { groupAzNetSpokes, groupVwanSpokes, spokeGroupProjection } from './spoke-groups'
+import { mixedSpokeGroupingTopology, nativeSpokeGroupingTopology, siteGroupingTopology } from '../tests/fixtures/spoke-grouping'
+import { groupAzNetSites, groupAzNetSpokes, groupVwanSpokes, spokeGroupProjection } from './spoke-groups'
 import { validateTopology } from './validation'
 import { simulate } from './routing'
+import { simulateAzNet } from './azure-net/engine'
 
 describe('view-only equivalent spoke groups', () => {
   it('groups native spokes by effective configuration and hub without combining their prefixes', () => {
@@ -67,5 +68,55 @@ describe('view-only equivalent spoke groups', () => {
     topology.vnetPeerings.push({ ...topology.vnetPeerings[0], id: 'extra', vnetBId: 'hub-b' })
     topology.vnets[1].vwanHubAttachment = { hubId: 'vhub', enabled: true }
     expect(groupAzNetSpokes(topology)).toEqual([])
+  })
+
+  it.each(['er', 'vpn', 'both'] as const)('groups %s site connectivity independent of order without changing identities or forwarding', transport => {
+    const topology = siteGroupingTopology()
+    if (transport === 'er') topology.vpnConnections = []
+    if (transport === 'vpn') topology.erLinks = []
+    topology.erLinks.reverse()
+    topology.vpnConnections.reverse()
+    const original = structuredClone(topology)
+    const routing = simulateAzNet(topology)
+    const groups = groupAzNetSites(topology)
+    expect(groups.map(group => group.members.map(member => member.id))).toEqual([['site-0', 'site-1', 'site-2']])
+    expect(spokeGroupProjection(topology.sites, groups).visible).toEqual([topology.sites[0]])
+    expect(groupAzNetSites(topology, new Set(['site-0']))[0].members.map(member => member.id)).toEqual(['site-1', 'site-2'])
+    expect(topology).toEqual(original)
+    expect(simulateAzNet(topology)).toEqual(routing)
+  })
+
+  it('compares complete connection multisets, targets and policies, not just the first connection', () => {
+    const changes = [
+      (topology: ReturnType<typeof siteGroupingTopology>) => { topology.erLinks[1].locationId = 'er-a' },
+      (topology: ReturnType<typeof siteGroupingTopology>) => { topology.vpnConnections[1].targetId = 'hub-a' },
+      (topology: ReturnType<typeof siteGroupingTopology>) => { topology.vpnConnections[1].enabled = false },
+      (topology: ReturnType<typeof siteGroupingTopology>) => { topology.erLinks[1].prepend = [65001] },
+      (topology: ReturnType<typeof siteGroupingTopology>) => { topology.vpnConnections[1].bgpEnabled = false },
+      (topology: ReturnType<typeof siteGroupingTopology>) => { topology.vpnConnections[1].staticPrefixes = ['192.168.0.0/16'] },
+      (topology: ReturnType<typeof siteGroupingTopology>) => { topology.vpnConnections.push({ ...topology.vpnConnections[0], id: 'extra' }) },
+      (topology: ReturnType<typeof siteGroupingTopology>) => { topology.vpnConnections.pop(); topology.vpnConnections.pop() },
+    ]
+    for (const change of changes) {
+      const topology = siteGroupingTopology()
+      change(topology)
+      const groups = groupAzNetSites(topology)
+      expect(groups).toHaveLength(1)
+      expect(groups[0].members).toHaveLength(2)
+    }
+  })
+
+  it('does not group unknown, policy-bound or special site connectivity', () => {
+    for (const change of [
+      (topology: ReturnType<typeof siteGroupingTopology>) => { topology.sites[0].routeMapAssignments = [{ connectionId: topology.erLinks[0].id, inboundMapId: 'policy' }] },
+      (topology: ReturnType<typeof siteGroupingTopology>) => { topology.vwanHubs[0].routeMapAssignments = [{ connectionId: topology.vpnConnections[0].id, inboundMapId: 'policy' }] },
+      (topology: ReturnType<typeof siteGroupingTopology>) => { topology.siteLinks = [{ id: 'site-link', name: 'Link', siteAId: 'site-0', siteBId: 'site-1', enabled: true }] },
+      (topology: ReturnType<typeof siteGroupingTopology>) => { topology.vpnConnections[0].hubRouting = { status: 'unknown', associatedTableId: 'defaultRouteTable', propagatedTableIds: [], labels: [] } },
+      (topology: ReturnType<typeof siteGroupingTopology>) => { topology.sites[0].vpnRouting = { contextId: 'peer', localAddresses: [], peerRoutes: [] } },
+    ]) {
+      const topology = siteGroupingTopology()
+      change(topology)
+      expect(groupAzNetSites(topology).flatMap(group => group.members.map(member => member.id))).not.toContain('site-0')
+    }
   })
 })
