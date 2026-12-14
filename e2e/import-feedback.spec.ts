@@ -3,6 +3,92 @@ import { readFile } from 'node:fs/promises'
 import AxeBuilder from '@axe-core/playwright'
 import { mixedSpokeGroupingTopology, siteGroupingTopology } from '../tests/fixtures/spoke-grouping'
 import { downloadTopologyCopy, openWorkspaceActions } from './document-action-helpers'
+import type { AzNetTopology } from '../src/azure-net/model'
+
+for (const provider of ['classic', 'vwan', 'sites'] as const) for (const preview of [true, false]) {
+  test(`${provider} ${preview ? 'new' : 'legacy'}: collapsed groups drag all members durably without expanding`, async ({ page }) => {
+    const topology = provider === 'sites' ? siteGroupingTopology() : mixedSpokeGroupingTopology(provider)
+    const nodes = provider === 'sites' ? topology.sites : topology.vnets
+    for (const [index, node] of nodes.entries()) Object.assign(node, { x: 100 + index * 330, y: 180 })
+    await page.addInitScript(preview => {
+      localStorage.setItem('aznet-ui-preview:v1', String(preview))
+      localStorage.setItem('aznet-spoke-grouping:v1', 'true')
+    }, preview)
+    await page.setViewportSize({ width: 1440, height: 1000 })
+    await page.goto('/?mode=full')
+    await page.locator('input[data-desktop-import]').setInputFiles({
+      name: 'drag-groups.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(topology)),
+    })
+    const group = page.getByTestId(provider === 'sites' ? 'site-presentation-group' : 'spoke-presentation-group')
+    const frame = group.locator('[data-group-layer="front"]')
+    const svg = page.getByTestId('aznet-diagram-svg')
+    await expect(group).toHaveAttribute('data-member-count', '3')
+    const stored = () => page.evaluate(() =>
+      JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology as AzNetTopology)
+    const original = await stored()
+    const transform = await group.getAttribute('transform')
+    const regroup = page.getByRole('button', { name: 'Regroup spokes and sites', exact: true })
+    await expect(regroup).toHaveAttribute('title', /Visually aggregate sites and VNets that have the same connectivity pattern/)
+    await page.getByRole('combobox', { name: 'Canvas zoom', exact: true }).selectOption('1.25')
+    const viewBox = await svg.getAttribute('viewBox')
+
+    for (const cancel of ['Escape', 'pointercancel', 'lostpointercapture']) {
+      const box = (await frame.boundingBox())!
+      await page.mouse.move(box.x + 30, box.y + 15)
+      await page.mouse.down()
+      await page.mouse.move(box.x + 90, box.y + 55, { steps: 4 })
+      await expect(group).not.toHaveAttribute('transform', transform!)
+      if (cancel === 'Escape') await page.keyboard.press('Escape')
+      else await frame.dispatchEvent(cancel, { pointerId: 1 })
+      await page.mouse.up()
+      await expect(group).toHaveAttribute('transform', transform!)
+      expect(await stored()).toEqual(original)
+    }
+
+    const paths = () => svg.locator('.aznet-edge-path').evaluateAll(paths => paths.map(path => path.getAttribute('d')))
+    const beforePaths = await paths()
+    const box = (await frame.boundingBox())!
+    const canvas = (await svg.boundingBox())!
+    const units = viewBox!.split(' ').map(Number)
+    const dx = Math.round(80 * units[2] / canvas.width)
+    const dy = Math.round(60 * units[3] / canvas.height)
+    await page.mouse.move(box.x + 30, box.y + 15)
+    await page.mouse.down()
+    await page.mouse.move(box.x + 110, box.y + 75, { steps: 5 })
+    await expect(group).not.toHaveAttribute('transform', transform!)
+    expect(await stored()).toEqual(original)
+    expect(await paths()).not.toEqual(beforePaths)
+    await page.mouse.up()
+    await expect(group).toHaveAttribute('data-member-count', '3')
+    await expect(svg).toHaveAttribute('viewBox', viewBox!)
+    const expected = structuredClone(original)
+    const movedNodes = provider === 'sites' ? expected.sites : expected.vnets
+    for (const node of movedNodes.slice(0, 3)) Object.assign(node, { x: node.x! + dx, y: node.y! + dy })
+    await expect.poll(stored).toEqual(expected)
+
+    // One undo restores every member, not only the collapsed representative.
+    await page.getByRole('button', { name: preview ? 'Undo' : '↶ Undo', exact: true }).click()
+    await expect.poll(stored).toEqual(original)
+    await page.getByRole('button', { name: preview ? 'Redo' : '↷ Redo', exact: true }).click()
+    await expect.poll(stored).toEqual(expected)
+    await page.reload()
+    await expect(group).toHaveAttribute('transform', `translate(${100 + dx},${180 + dy})`)
+    await group.focus()
+    await page.keyboard.press('Enter')
+    await expect(group).toHaveCount(0)
+    for (const node of movedNodes.slice(0, 3)) {
+      const member = page.getByTestId(`aznet-${provider === 'sites' ? 'site' : 'vnet'}-${node.id}`)
+      const memberFrame = member.locator('.network-node-frame')
+      await expect(memberFrame).toHaveAttribute('x', String(node.x))
+      await expect(memberFrame).toHaveAttribute('y', String(node.y))
+    }
+    await regroup.click()
+    await expect(group).toHaveAttribute('data-member-count', '3')
+    await group.click()
+    await expect(group).toHaveCount(0)
+    expect(await stored()).toEqual(expected)
+  })
+}
 
 for (const mode of ['full'] as const) {
   test(`${mode}: rejected files show a visible error outside collapsed menus and preserve the design`, async ({ page }) => {

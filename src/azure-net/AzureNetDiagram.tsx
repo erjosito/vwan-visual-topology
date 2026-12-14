@@ -84,6 +84,7 @@ interface AzureNetDiagramProps {
     nodeId: string,
     x: number,
     y: number,
+    members?: { id: string; x: number; y: number }[],
   ) => void
   onResetLayout?: () => void
   onTogglePeeringEnabled?: (peeringId: string, enabled: boolean) => void
@@ -343,6 +344,7 @@ export function AzureNetDiagram({
         startMouseY: number
         origX: number
         origY: number
+        members?: { id: string; x: number; y: number }[]
       }
     | {
         mode: 'pan'
@@ -359,6 +361,7 @@ export function AzureNetDiagram({
   const suppressBackgroundClick = useRef(false)
   const clearDrag = (event?: { pointerId: number }) => {
     if (event && event.pointerId !== dragPointerId.current) return
+    if (event && dragState?.mode === 'node' && dragState.members) suppressBackgroundClick.current = true
     dragPointerId.current = null
     setPreview(null)
     setDragState(null)
@@ -366,7 +369,10 @@ export function AzureNetDiagram({
   useEffect(() => {
     if (!dragState) return
     const cancel = (event: globalThis.KeyboardEvent) => {
-      if (event.key === 'Escape') { dragPointerId.current = null; setPreview(null); setDragState(null) }
+      if (event.key === 'Escape') {
+        suppressBackgroundClick.current = true
+        dragPointerId.current = null; setPreview(null); setDragState(null)
+      }
     }
     window.addEventListener('keydown', cancel)
     return () => window.removeEventListener('keydown', cancel)
@@ -438,8 +444,6 @@ export function AzureNetDiagram({
   const visualErLinks = topology.erLinks.filter(link => link.targetKind !== 'site' || !hiddenSites.has(link.targetId))
   const visualVpnConnections = topology.vpnConnections.filter(link => !hiddenSites.has(link.siteId))
   const positions = computePositions({ ...topology, vnets: visualVnets, sites: visualSites })
-  for (const group of spokeGroups) for (const member of group.members) positions.vnets[member.id] = positions.vnets[group.representative.id]
-  for (const group of siteGroups) for (const member of group.members) positions.sites[member.id] = positions.sites[group.representative.id]
   positions.connectedGroups = groupScene?.connectedGroupBoxes(topology) ?? {}
   const frameGuidance = useEffectEvent(() => {
     const box = frameRequest && positions.vnets[frameRequest.vnetId]
@@ -453,6 +457,20 @@ export function AzureNetDiagram({
   if (preview) {
     const collection = preview.kind === 'connected-group' ? positions.connectedGroups : preview.kind === 'wan' ? positions.wans : preview.kind === 'vnet' ? positions.vnets : preview.kind === 'vwan-hub' ? positions.vwanHubs : preview.kind === 'er-location' ? positions.erLocations : positions.sites
     if (collection[preview.id]) collection[preview.id] = { ...collection[preview.id], x: preview.x, y: preview.y }
+  }
+  for (const group of spokeGroups) for (const member of group.members) positions.vnets[member.id] = positions.vnets[group.representative.id]
+  for (const group of siteGroups) for (const member of group.members) positions.sites[member.id] = positions.sites[group.representative.id]
+  const startGroupDrag = (event: React.PointerEvent<SVGGElement>, nodeKind: 'vnet' | 'site',
+    nodeId: string, box: BoxPosition, members: { id: string }[]) => {
+    if (event.button !== 0 || readOnly) return
+    event.stopPropagation()
+    const expandedPositions = computePositions(topology)
+    const collection = nodeKind === 'vnet' ? expandedPositions.vnets : expandedPositions.sites
+    setDragState({
+      mode: 'node', nodeKind, nodeId, startMouseX: event.clientX, startMouseY: event.clientY,
+      origX: box.x, origY: box.y,
+      members: members.map(member => ({ id: member.id, x: collection[member.id].x, y: collection[member.id].y })),
+    })
   }
   const openKeyboardContext = (event: KeyboardEvent<SVGGElement>, entity: AzSelectedEntity, onActivate?: () => void) => {
     if (event.key === 'Escape' && dragState) {
@@ -551,6 +569,10 @@ export function AzureNetDiagram({
       )
       setPan({ x: dragState.origPanX - dx, y: dragState.origPanY - dy })
     } else {
+      if (dragState.members) {
+        if (!suppressBackgroundClick.current && Math.hypot(e.clientX - dragState.startMouseX, e.clientY - dragState.startMouseY) < 4) return
+        suppressBackgroundClick.current = true
+      }
       const { dx, dy } = clientToSvgDelta(
         e.clientX - dragState.startMouseX,
         e.clientY - dragState.startMouseY,
@@ -565,9 +587,14 @@ export function AzureNetDiagram({
     if (dragState?.mode === 'pan' && Math.hypot(event.clientX - dragState.startMouseX, event.clientY - dragState.startMouseY) >= 4) suppressBackgroundClick.current = true
     // Include the completion event, even when the browser coalesced the last pointermove.
     if (dragState?.mode === 'node') {
+      const moved = suppressBackgroundClick.current || Math.hypot(event.clientX - dragState.startMouseX, event.clientY - dragState.startMouseY) >= 4
+      if (dragState.members && !moved) { clearDrag(); return }
       const { dx, dy } = clientToSvgDelta(event.clientX - dragState.startMouseX, event.clientY - dragState.startMouseY)
       const x = Math.round(dragState.origX + dx), y = Math.round(dragState.origY + dy)
-      if (x !== dragState.origX || y !== dragState.origY) onMoveNode(dragState.nodeKind, dragState.nodeId, x, y)
+      if (dragState.members) suppressBackgroundClick.current = true
+      if (x !== dragState.origX || y !== dragState.origY) onMoveNode(dragState.nodeKind, dragState.nodeId, x, y,
+        dragState.members?.map(member => ({ id: member.id,
+          x: Math.round(member.x + dx), y: Math.round(member.y + dy) })))
     }
     clearDrag()
   }
@@ -1397,7 +1424,9 @@ export function AzureNetDiagram({
           if (!box) return null
           const group = groupedSpokes.get(vnet.id)
           if (group) return <PresentationNodeGroup key={vnet.id} members={group.members} kind="spoke" {...box}
-            onExpand={() => {
+            onPointerDown={event => startGroupDrag(event, 'vnet', vnet.id, box, group.members)}
+            onExpand={event => {
+              if (event.type === 'click' && suppressBackgroundClick.current) return
               setExpandedSpokes(previous => new Set([...previous, ...group.members.map(member => member.id)]))
               requestAnimationFrame(() => svgRef.current?.querySelector<SVGGElement>(`[data-testid="aznet-vnet-${CSS.escape(vnet.id)}"] [role="button"]`)?.focus())
             }} />
@@ -2015,7 +2044,9 @@ export function AzureNetDiagram({
           if (!box) return null
           const group = groupedSites.get(site.id)
           if (group) return <PresentationNodeGroup key={site.id} members={group.members} kind="site" {...box}
-            onExpand={() => {
+            onPointerDown={event => startGroupDrag(event, 'site', site.id, box, group.members)}
+            onExpand={event => {
+              if (event.type === 'click' && suppressBackgroundClick.current) return
               setExpandedSites(previous => new Set([...previous, ...group.members.map(member => member.id)]))
               requestAnimationFrame(() => svgRef.current?.querySelector<SVGGElement>(`[data-testid="aznet-site-${CSS.escape(site.id)}"]`)?.focus())
             }} />
@@ -2207,7 +2238,7 @@ export function AzureNetDiagram({
         {onResetLayout && <button type="button" onClick={onResetLayout}>{t('Reset layout')}</button>}
         {groupEquivalentSpokes && (eligibleSpokeGroups.length > 0 || eligibleSiteGroups.length > 0) &&
           <button type="button" disabled={!canGroup} onClick={() => regroup()}
-            title={t('Clear selection and connection focus, then restore equivalent groups. Traces, issues and failures remain expanded.')}>
+            title={t('Visually aggregate sites and VNets that have the same connectivity pattern. Clear selection and connection focus; traces, issues and failures remain expanded.')}>
             {t('Regroup spokes and sites')}
           </button>}
         {groupEquivalentSpokes && (hiddenSpokes.size > 0 || hiddenSites.size > 0) && <span role="status">{t('Visual group only. Original resources, prefixes and routing are unchanged.')}</span>}

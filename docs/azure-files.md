@@ -206,7 +206,9 @@ with two partially obscured rectangles behind it, without
 combining their address arrays or changing network semantics or saved positions.
 This supports both classic hub-VNet peerings and VWAN attachments. Hover for
 membership, click or press Enter or Space to expand, then use **Regroup spokes and sites**
-to regroup. Alternatively, right-click an expanded VNet or site (keyboard:
+to regroup. Drag a collapsed card to move all its members together, preserving
+their relative expanded positions. The new positions are saved with the design;
+Escape or a cancelled pointer gesture discards the drag. Alternatively, right-click an expanded VNet or site (keyboard:
 Shift+F10) and choose **Group with similar spokes/sites**. Regrouping clears
 selection and connection focus so they cannot strand expanded members.
 Turning grouping off resets manual expansion for the next time it is enabled.
