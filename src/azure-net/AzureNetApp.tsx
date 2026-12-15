@@ -2120,13 +2120,16 @@ export function AzureNetApp() {
             <h1>Azure Network Simulator</h1>
           </div>
 
-          <WorkspaceMenu view={limitsButton} />
+          <WorkspaceMenu />
           {!workspaceSession?.presentationPreview && <button type="button" className="aznet-btn" data-testid="workspace-azure-button" onClick={() => setActiveTab('azure')}>{t('Azure')}</button>}
         </div>
 
         <div className="aznet-topbar-controls">
           <WorkspaceCommandBar view={limitsButton} tools={<WorkspaceTools openRequest={toolsOpenRequest} dismissRequest={guidanceRevision + toolsDismissRequest}
             resourceActions={[
+            ...(!workspaceSession?.presentationPreview ? [{ label: language === 'ja' ? '制限' : 'Limits', testId: 'limits-open', run: () => setLimitsRequest({
+              returnFocus: document.activeElement,
+            }) }] : []),
             { label: t('DNS configuration'), testId: 'private-dns-open', run: openDns },
             ...(workspaceSession?.presentationPreview ? [{ label: t('ER Locations'), testId: 'aznet-open-er-locations-btn', run: openErLocations }] : []),
             ...(workspaceSession?.presentationPreview && canvasSelection && 'vnetId' in canvasSelection ? [{ label: t('VNet detail'), run: () => {

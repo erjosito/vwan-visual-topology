@@ -32,6 +32,10 @@ for (const language of ['en', 'ja'] as const) for (const preview of [true, false
       if (await actions.isVisible() && await actions.getAttribute('aria-expanded') === 'false') await actions.click()
       opener = page.locator('.presentation-group > summary').filter({ hasText: language === 'ja' ? /^表示$/ : /^View$/ })
       await opener.click()
+    } else {
+      const tools = page.getByRole('button', { name: language === 'ja' ? 'ワークスペースの操作' : 'Workspace controls', exact: true })
+      await tools.click()
+      if (language === 'ja') opener = tools
     }
 
     await launch.click()
@@ -76,7 +80,7 @@ for (const language of ['en', 'ja'] as const) for (const preview of [true, false
     await page.keyboard.press('Escape')
     await expect(dialog).toHaveCount(0)
     await expect(opener).toBeFocused()
-    if (preview) await opener.click()
+    if (preview || language === 'ja') await opener.click()
     await launch.click()
     await dialog.getByRole('button', { name: language === 'ja' ? '閉じる' : 'Close', exact: true }).click()
     await expect(dialog).toHaveCount(0)
@@ -92,6 +96,7 @@ for (const empty of [false, true]) test(`Limits distinguishes ${empty ? 'an empt
     localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
     localStorage.setItem('aznet-ui-preview:v1', 'false')
     localStorage.setItem('vwan-visual-topology:language:v1', 'en')
+    localStorage.setItem('aznet-workspace-tools:v1', 'open')
   }, topology)
   await page.goto('/?mode=full')
   await page.getByTestId('limits-open').click()

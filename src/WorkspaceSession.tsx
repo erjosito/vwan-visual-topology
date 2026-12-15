@@ -13,14 +13,14 @@ import { PlatformLinks } from './PlatformLinks'
 
 const FeedbackDialog = lazy(() => import('./FeedbackDialog').then(module => ({ default: module.FeedbackDialog })))
 
-export function WorkspaceMenu({ view }: { view?: ReactNode }) {
+export function WorkspaceMenu() {
   const session = useWorkspaceSession()
   return <>
     <WorkspaceActionsToggle />
     {!session?.presentationPreview && <WorkspaceLibraryButton />}
     {!session?.presentationPreview && <DocumentSaveStatus />}
     <DocumentArtifactStatus />
-    {!session?.presentationPreview && <><WorkspaceViewMenu>{view}</WorkspaceViewMenu><WorkspaceHelpMenu /><LearningStatus /><CloudMenu /></>}
+    {!session?.presentationPreview && <><WorkspaceViewMenu /><WorkspaceHelpMenu /><LearningStatus /><CloudMenu /></>}
   </>
 }
 

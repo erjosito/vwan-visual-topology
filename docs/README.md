@@ -56,7 +56,7 @@ layout controls stay beside the canvas; tabs and save status remain distinct.
 dimension, current count, documented maximum and utilization percentage, sorted
 highest first. Search by object name, ID or dimension. Each dimension links to
 its Microsoft reference (checked December 15, 2026). The legacy UI exposes the
-same **Limits** button beside its settings controls.
+same **Limits** action under **Workspace controls**.
 
 Coverage includes user-defined routes per UDR table (not system/BGP effective
 routes), explicit VNet peerings, subnets and gateway resources, Route Server
