@@ -93,6 +93,7 @@ const NetworkDetail = lazy(() => import('../NetworkDetail').then((module) => ({ 
 const FlowExplorer = lazy(() => import('../FlowExplorer'))
 const PrivateDnsDialog = lazy(() => import('../PrivateDnsDialog'))
 const VwanRoutingMatrix = lazy(() => import('../VwanRoutingMatrix'))
+const LimitsView = lazy(() => import('../LimitsView'))
 const PrivateEndpointDialog = lazy(() => import('../PrivateEndpointDialog'))
 const CanvasSelectionActions = lazy(() => import('../CanvasSelectionActions').then(module => ({ default: module.CanvasSelectionActions })))
 const AzurePanel = lazy(() => import('./AzurePanel').then((module) => ({ default: module.AzurePanel })))
@@ -196,6 +197,7 @@ export function AzureNetApp() {
   const [snatHubId, setSnatHubId] = useState<string>()
   const [dnsOpen, setDnsOpen] = useState(false)
   const [routingMatrixWanId, setRoutingMatrixWanId] = useState<string>()
+  const [limitsRequest, setLimitsRequest] = useState<{ returnFocus: Element | null }>()
   const [dnsReturnFocus, setDnsReturnFocus] = useState<Element | null>(null)
   const [dnsInitialZone, setDnsInitialZone] = useState<string>()
   const [dnsMode, setDnsMode] = useState<'configuration' | 'assessment'>('configuration')
@@ -2034,8 +2036,12 @@ export function AzureNetApp() {
     locationName: topology.erLocations[0]?.peeringLocation ?? topology.erLocations[0]?.name,
     sku: topology.erLocations[0]?.sku ?? 'Standard', targetLocationId: topology.erLocations[0]?.id,
   })
+  const limitsButton = <button type="button" data-testid="limits-open" onClick={() => setLimitsRequest({
+    returnFocus: document.activeElement?.closest('.presentation-group')?.querySelector('summary') ?? document.activeElement,
+  })}>{language === 'ja' ? '制限' : 'Limits'}</button>
   return (
     <div ref={guidanceRoot} className="aznet-app" data-testid="aznet-app" data-learning-scope="azure-net" data-inventory-selection={inventorySelection}>
+      {limitsRequest && <Suspense fallback={null}><LimitsView topology={topology} returnFocus={limitsRequest.returnFocus} onClose={() => setLimitsRequest(undefined)} /></Suspense>}
       {routingMatrixWanId && <Suspense fallback={null}><VwanRoutingMatrix topology={topology} wanId={routingMatrixWanId} onClose={() => setRoutingMatrixWanId(undefined)} /></Suspense>}
       {pendingWanHub && <Suspense fallback={null}><WanFabricEditor topology={topology}
         onChoose={(wanId) => { addVwanHub(pendingWanHub.x, pendingWanHub.y, wanId); setPendingWanHub(null) }}
@@ -2119,8 +2125,11 @@ export function AzureNetApp() {
         </div>
 
         <div className="aznet-topbar-controls">
-          <WorkspaceCommandBar tools={<WorkspaceTools openRequest={toolsOpenRequest} dismissRequest={guidanceRevision + toolsDismissRequest}
+          <WorkspaceCommandBar view={limitsButton} tools={<WorkspaceTools openRequest={toolsOpenRequest} dismissRequest={guidanceRevision + toolsDismissRequest}
             resourceActions={[
+            ...(!workspaceSession?.presentationPreview ? [{ label: language === 'ja' ? '制限' : 'Limits', testId: 'limits-open', run: () => setLimitsRequest({
+              returnFocus: document.activeElement,
+            }) }] : []),
             { label: t('DNS configuration'), testId: 'private-dns-open', run: openDns },
             ...(workspaceSession?.presentationPreview ? [{ label: t('ER Locations'), testId: 'aznet-open-er-locations-btn', run: openErLocations }] : []),
             ...(workspaceSession?.presentationPreview && canvasSelection && 'vnetId' in canvasSelection ? [{ label: t('VNet detail'), run: () => {
