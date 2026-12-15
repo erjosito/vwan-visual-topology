@@ -1,0 +1,112 @@
+{
+  "version": 2,
+  "kind": "azure-network-topology",
+  "name": "Unified VWAN qualification",
+  "vnets": [
+    {
+      "id": "north-red",
+      "name": "north-red",
+      "region": "swedencentral",
+      "role": "spoke",
+      "prefixes": [
+        "10.81.0.0/16"
+      ],
+      "subnets": [],
+      "gateways": [],
+      "appliances": [],
+      "vwanHubAttachment": {
+        "hubId": "north",
+        "enabled": true
+      }
+    },
+    {
+      "id": "north-blue",
+      "name": "north-blue",
+      "region": "swedencentral",
+      "role": "spoke",
+      "prefixes": [
+        "10.82.0.0/16"
+      ],
+      "subnets": [],
+      "gateways": [],
+      "appliances": [],
+      "vwanHubAttachment": {
+        "hubId": "north",
+        "enabled": true
+      }
+    },
+    {
+      "id": "west-red",
+      "name": "west-red",
+      "region": "northeurope",
+      "role": "spoke",
+      "prefixes": [
+        "10.83.0.0/16"
+      ],
+      "subnets": [],
+      "gateways": [],
+      "appliances": [],
+      "vwanHubAttachment": {
+        "hubId": "west",
+        "enabled": true
+      }
+    },
+    {
+      "id": "west-blue",
+      "name": "west-blue",
+      "region": "northeurope",
+      "role": "spoke",
+      "prefixes": [
+        "10.84.0.0/16"
+      ],
+      "subnets": [],
+      "gateways": [],
+      "appliances": [],
+      "vwanHubAttachment": {
+        "hubId": "west",
+        "enabled": true
+      }
+    }
+  ],
+  "vnetPeerings": [],
+  "udrTables": [],
+  "vwanHubs": [
+    {
+      "id": "north",
+      "name": "qualification-north",
+      "wanId": "wan",
+      "region": "swedencentral",
+      "prefix": "10.245.0.0/23",
+      "preference": "ExpressRoute",
+      "routingIntent": {
+        "private": false,
+        "internet": false
+      }
+    },
+    {
+      "id": "west",
+      "name": "qualification-west",
+      "wanId": "wan",
+      "region": "northeurope",
+      "prefix": "10.246.0.0/23",
+      "preference": "ASPath",
+      "routingIntent": {
+        "private": false,
+        "internet": false
+      }
+    }
+  ],
+  "erLocations": [],
+  "erLinks": [],
+  "erGlobalReachLinks": [],
+  "sites": [],
+  "vpnConnections": [],
+  "siteLinks": [],
+  "wans": [
+    {
+      "id": "wan",
+      "name": "qualification-wan",
+      "allowBranchToBranchTraffic": true
+    }
+  ]
+}
