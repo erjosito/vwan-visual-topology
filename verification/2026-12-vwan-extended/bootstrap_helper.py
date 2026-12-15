@@ -465,6 +465,24 @@ class Bootstrap:
         if group is not None:
             if not self.state.get("groupCreateAttempted") or not self.owned(group):
                 raise SafeFailure("Group ownership uncertain; automatic deletion blocked")
+            for item in self.state["resources"]:
+                if item["kind"] != "disk" or item["status"] != "anticipated-vm-child":
+                    continue
+                vm_id = self.rid("Microsoft.Compute/virtualMachines", "bootstrap-vm")
+                if not any(resource["id"].lower() == vm_id.lower()
+                           and resource["kind"] == "vm" for resource in self.state["resources"]):
+                    continue
+                vm = self.arm.get(vm_id, COMPUTE, missing_ok=True)
+                if vm is None or not self.owned(vm):
+                    continue
+                disk_id = vm.get("properties", {}).get("storageProfile", {}).get(
+                    "osDisk", {}).get("managedDisk", {}).get("id", "")
+                if disk_id.lower() != item["id"].lower():
+                    continue
+                disk = self.arm.get(item["id"], DISK, missing_ok=True)
+                if disk is not None and disk.get("managedBy", "").lower() == vm_id.lower():
+                    item["status"] = "vm-child-creation-verified"
+                    self.save()
             resources, _ = self.arm.request("GET", self.group + "/resources?api-version=" + RESOURCE)
             if resources.get("nextLink"):
                 raise SafeFailure("Unexpected resource pagination; automatic deletion blocked")

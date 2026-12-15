@@ -77,6 +77,50 @@ class HelperTests(unittest.TestCase):
                 self.lab.reconcile_connection()
         self.assertEqual(self.lab.state["vaultConnectionIds"], [])
 
+    def test_partial_vm_disk_requires_both_owned_vm_reference_and_managed_by(self):
+        vm_id = self.lab.rid("Microsoft.Compute/virtualMachines", "bootstrap-vm")
+        disk_id = self.lab.rid("Microsoft.Compute/disks", "bootstrap-osdisk")
+        for managed_by in (vm_id, vm_id + "-other"):
+            with self.subTest(managed_by=managed_by):
+                self.lab.state["resources"] = [
+                    {"id": disk_id, "version": helper.DISK, "kind": "disk",
+                     "status": "anticipated-vm-child"},
+                    {"id": vm_id, "version": helper.COMPUTE, "kind": "vm",
+                     "status": "attempted"},
+                ]
+                deleted = []
+                vm = {"id": vm_id, "tags": self.lab.tags, "properties": {
+                    "storageProfile": {"osDisk": {"managedDisk": {"id": disk_id}}}}}
+
+                def get(identity, version, missing_ok=False):
+                    if identity == self.lab.group:
+                        return None if deleted else {"tags": self.lab.tags}
+                    if identity == vm_id:
+                        return vm
+                    if identity == disk_id:
+                        return {"id": disk_id, "managedBy": managed_by}
+                    return None
+
+                def delete(method, identity, version, **kwargs):
+                    self.assertEqual((method, identity), ("DELETE", self.lab.group))
+                    deleted.append(identity)
+
+                with patch.object(self.lab, "reconcile_connection"), \
+                        patch.object(self.lab.arm, "get", side_effect=get), \
+                        patch.object(self.lab.arm, "request", return_value=(
+                            {"value": [vm, {"id": disk_id}]}, {})), \
+                        patch.object(self.lab.arm, "operation", side_effect=delete), \
+                        patch.object(self.lab.vault_arm, "get", return_value={}), \
+                        patch.object(helper, "vault_snapshot",
+                                     return_value=self.lab.state["baselineVault"]):
+                    if managed_by == vm_id:
+                        self.lab.cleanup()
+                        self.assertEqual(deleted, [self.lab.group])
+                    else:
+                        with self.assertRaises(helper.SafeFailure):
+                            self.lab.cleanup()
+                        self.assertEqual(deleted, [])
+
     def test_command_token_is_protected_and_cleared_even_on_failure(self):
         self.lab.state["privateIp"] = "10.246.2.4"
         calls = []

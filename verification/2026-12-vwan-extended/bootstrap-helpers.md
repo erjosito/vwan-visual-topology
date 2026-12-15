@@ -88,6 +88,11 @@ group/attachment absence, preserved baseline connections and unchanged selected
 shared-vault network/access configuration. It never restores a shared snapshot
 over another actor's changes.
 
+After partial VM provisioning, an initially absent anticipated OS disk can be
+reconciled only when the tagged owned VM references that exact disk and the
+disk's `managedBy` independently points back to the same VM. A matching name
+alone never establishes ownership.
+
 ## Protected quote path and limitations
 
 The existing Azure CLI user's vault-resource token is captured in local process
