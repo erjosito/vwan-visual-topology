@@ -215,3 +215,12 @@ configuration and all pre-existing resources. Do not promote a release.
 - [Megaport MCR pricing and contract terms](https://docs.megaport.com/finance/mcr-pricing/)
 - [Megaport route-advertisement scope](https://docs.megaport.com/mcr/route-advertisement)
 - [Megaport API reference](https://dev.megaport.com/)
+
+## Subsequent bootstrap execution handoff
+
+The [parent-executable bootstrap helpers](bootstrap-helpers.md) were prepared
+after the coordinator received direct approval for the bounded private-access
+bootstrap. This child retained read-only cloud scope; the parent owns any
+subsequent mutations, encrypted quote retrieval, private ledger and cleanup.
+The historical receipts above are unchanged and do not claim that execution
+has occurred. Provider purchases and the larger hybrid lab remain separate gates.
