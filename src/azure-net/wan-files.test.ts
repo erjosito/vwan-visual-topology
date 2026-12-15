@@ -175,13 +175,18 @@ describe('Full Hybrid WAN file workflows', () => {
   it('replays at the recorded comparison time while a fresh comparison still rejects aged evidence', async () => {
     const capture = contextObservationFixture()
     const { topology, observations, warnings } = importAzNetCapture(capture)
-    const recorded = Date.parse(capture.capturedAt)
+    const recorded = Date.parse(capture.capturedAt) + 86400000
     const comparison = compareAzNetWithObservations(topology, simulateAzNet(topology), observations!, recorded)
+    expect(comparison).toMatchObject({ totalMatchedRoutes: 2, totalUnknownRoutes: 1 })
     const bytes = createDiscrepancyBundle({ mode: 'azure-network', topology, observations: observations!, comparison,
-      comparisonCurrent: true, notices: warnings, capture },
+      comparisonCurrent: true, notices: warnings, capture, comparisonAt: new Date(recorded).toISOString() },
     { summary: 'Historical replay', expected: 'Stable recorded-time comparison', actual: 'Retain unknown empty table' },
-    { version: 'test', revision: 'source', engineRevision: 'source', host: 'web' }, new Date(recorded))
-    expect((await readDiscrepancyBundle(bytes)).source.comparison).toEqual(comparison)
+    { version: 'test', revision: 'source', engineRevision: 'source', host: 'web' }, new Date(recorded + 48 * 3600000))
+    const replay = await readDiscrepancyBundle(bytes)
+    expect(replay.manifest.comparisonAt).toBe(new Date(recorded).toISOString())
+    expect(replay.source.comparison).toEqual(comparison)
+    expect(compareAzNetWithObservations(topology, simulateAzNet(topology), observations!, recorded + 1))
+      .toMatchObject({ totalMatchedRoutes: 0, totalUnknownRoutes: 3 })
     expect(compareAzNetWithObservations(topology, simulateAzNet(topology), observations!, recorded + 48 * 3600000))
       .toMatchObject({ totalMatchedRoutes: 0, totalUnknownRoutes: 3 })
     const clock = vi.spyOn(Date, 'now').mockReturnValue(recorded + 48 * 3600000)

@@ -453,11 +453,12 @@ export function AzureNetApp() {
   const applyCapture = (raw: unknown, { importAzNetCapture, compareAzNetWithObservations }: typeof import('./azure-import')) => {
     const imported = importAzNetCapture(raw)
     const admitted = parseAzNetTopology(imported.topology)
+    const now = Date.now()
     const importedComparison = imported.observations
-      ? compareAzNetWithObservations(admitted, simulateAzNet(admitted), imported.observations) : null
+      ? compareAzNetWithObservations(admitted, simulateAzNet(admitted), imported.observations, now) : null
     applyLoadedTopology('', admitted)
     updateCapture({ topology: admitted, comparison: importedComparison, observations: imported.observations ?? null,
-      notices: imported.warnings, capture: raw, comparisonAt: importedComparison ? new Date().toISOString() : null })
+      notices: imported.warnings, capture: raw, comparisonAt: importedComparison ? new Date(now).toISOString() : null })
     setWorkspaceNotice('')
     setActiveTab('azure')
   }
@@ -2396,13 +2397,15 @@ export function AzureNetApp() {
                   const { importAzNetCapture, compareAzNetWithObservations } = await import('./azure-import')
                   const imported = importAzNetCapture(raw)
                   if (imported.observations) {
+                    const now = Date.now()
                     const report = compareAzNetWithObservations(
                       topology,
                       simulation,
                       imported.observations,
+                      now,
                     )
                     updateCapture({ topology, comparison: report, observations: imported.observations,
-                      notices: imported.warnings, capture: raw, comparisonAt: new Date().toISOString() })
+                      notices: imported.warnings, capture: raw, comparisonAt: new Date(now).toISOString() })
                     setActiveTab('azure')
                   } else {
                     updateCapture({ topology, comparison: null, observations: null, comparisonAt: null, capture: raw,
@@ -4476,12 +4479,11 @@ export function AzureNetApp() {
                 topology={topology} simulation={simulation} observations={captureObservations} comparison={captureComparison}
                 notices={captureNotices} stale={captureRevision !== baselineRevision} capture={originalCapture}
                 comparisonAt={captureComparedAt} evidenceReady={captureArchive.ready} evidenceSaving={captureArchive.saving} evidenceNotice={captureArchive.notice}
-                onCaptured={(observations, comparison, warnings, capture) => {
-                  updateCapture({ topology, observations, comparison, notices: warnings, capture,
-                    comparisonAt: comparison ? new Date().toISOString() : null })
-                }} onComparison={(report) => {
+                onCaptured={(observations, comparison, warnings, capture, comparisonAt) => {
+                  updateCapture({ topology, observations, comparison, notices: warnings, capture, comparisonAt })
+                }} onComparison={(report, comparisonAt) => {
                   updateCapture({ topology, comparison: report, observations: captureObservations,
-                    notices: captureNotices, capture: originalCapture, comparisonAt: new Date().toISOString() })
+                    notices: captureNotices, capture: originalCapture, comparisonAt })
                 }}
                 onBundleImport={({ source, manifest }) => {
                   if (source.mode !== 'azure-network') throw new Error('Expected an Azure networking issue bundle.')

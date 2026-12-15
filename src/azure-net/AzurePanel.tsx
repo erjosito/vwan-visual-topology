@@ -34,8 +34,8 @@ export function AzurePanel({ topology, simulation, observations, comparison, not
   topology: AzNetTopology; simulation: AzSimulationResult
   observations: AzCapturedObservations | null; comparison: AzNetComparisonReport | null
   notices: string[]; stale: boolean
-  onCaptured: (observations: AzCapturedObservations | null, comparison: AzNetComparisonReport | null, warnings: string[], capture: unknown) => void
-  onComparison: (comparison: AzNetComparisonReport) => void; onImportFile: () => void; onCompareFile: () => void
+  onCaptured: (observations: AzCapturedObservations | null, comparison: AzNetComparisonReport | null, warnings: string[], capture: unknown, comparisonAt: string | null) => void
+  onComparison: (comparison: AzNetComparisonReport, comparisonAt: string) => void; onImportFile: () => void; onCompareFile: () => void
   onBundleImport: (bundle: DiscrepancyBundle) => void
   capture?: unknown
   comparisonAt?: string | null
@@ -57,8 +57,9 @@ export function AzurePanel({ topology, simulation, observations, comparison, not
       if (!current()) return
       const raw = JSON.parse(file.content) as Record<string, unknown>
       const imported = importAzNetCapture(raw)
-      const report = imported.observations ? compareAzNetWithObservations(topology, simulation, imported.observations) : null
-      onCaptured(imported.observations ?? null, report, [...imported.warnings, ...(!imported.observations ? [t('No route observations were captured. Routing remains unassessed.')] : [])], raw)
+      const now = Date.now()
+      const report = imported.observations ? compareAzNetWithObservations(topology, simulation, imported.observations, now) : null
+      onCaptured(imported.observations ?? null, report, [...imported.warnings, ...(!imported.observations ? [t('No route observations were captured. Routing remains unassessed.')] : [])], raw, report ? new Date(now).toISOString() : null)
     }} />
     {observations && <p className="azure-resource-id">{t('Captured')}: {observations.capturedAt || t('Unknown')} · {observations.subscriptionId || t('Unknown')} · {observations.resourceGroup} · {t('collector')}: {observations.collectorVersion || t('Unknown')}</p>}
     {(observations?.vngBgpPeerStatus || observations?.vngLearnedRoutes || observations?.vngAdvertisedRoutes || observations?.vngBgpEndpoints) && <Suspense fallback={null}><GatewayBgpNeighborsPanel observations={observations} /></Suspense>}
@@ -86,7 +87,8 @@ export function AzurePanel({ topology, simulation, observations, comparison, not
       </div>
       {notices.length > 0 && <div className="notice"><strong>{t('Import Notices:')}</strong><ul>{notices.map((notice, index) => <li key={index}>{notice}</li>)}</ul></div>}
       {comparison && stale && <p className="notice" role="status">{t('The design changed. Compare again; previous results are stale.')} <button onClick={() => {
-        if (observations) onComparison(compareAzNetWithObservations(topology, simulation, observations))
+        const now = Date.now()
+        if (observations) onComparison(compareAzNetWithObservations(topology, simulation, observations, now), new Date(now).toISOString())
       }}>{t('Compare captured fields')}</button></p>}
       {comparison && !stale && <div data-testid="aznet-comparison-report">
         <strong>{comparison.hubComparisons
