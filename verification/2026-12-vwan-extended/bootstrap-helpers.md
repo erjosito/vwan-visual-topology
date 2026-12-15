@@ -1,10 +1,11 @@
 # Parent-executed private-access bootstrap helpers
 
-These are **unexecuted deployment helpers**, not a new successful live lab
-receipt. The child session performed only read-only rechecks and offline tests.
-The parent session holds direct concrete user approval and owns execution,
-resource mutations, its private ledger and cleanup. No provider purchase or
-larger hybrid lab is authorized by this handoff.
+These helpers completed a directly approved **quote-only bootstrap** on
+2026-12-15; see the [sanitized execution receipt](evidence/approved-bootstrap.json)
+and [outcome](README.md#subsequent-approved-quote-only-bootstrap). This is not
+live hybrid routing qualification. The executing session owns the private
+ledger and cleanup. A new execution still requires its own concrete approval;
+no provider purchase or larger hybrid lab is authorized by these helpers.
 
 ## Exact entry points
 
@@ -150,8 +151,11 @@ same bounded run.
 Offline tests cover endpoint/host rejection, expiring work budgets, pre-existing
 resource/attachment preservation, unledgered-resource deletion refusal, protected
 parameter replacement on failure, secret-free receipts, catalog selection and
-price/term response handling. Cloud execution, physical capacity, private secret
-access and account-effective prices remain **unverified by this child**.
+price/term response handling and partial VM-disk ownership reconciliation.
+The parent execution verified physical allocation, private secret access,
+account-effective quotes and actual cleanup, with **14 offline tests** passing.
+The MCR validation response did not confirm term/no-renewal enforcement;
+service-key-specific VXC orders and full hybrid behavior remain unverified.
 
 Current contracts were checked read-only on 2026-12-15:
 
