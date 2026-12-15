@@ -83,10 +83,12 @@
       "finalProjectPurgeOrInvoiceVerified": false
     },
     "azureBase": {
-      "deletionInProgress": true,
-      "groupAbsent": false
+      "completedAt": "2026-12-15T23:01:08.945048+00:00",
+      "groupAbsent": true,
+      "withinOriginalFourHours": true
     },
-    "finalAbsenceVerified": false
+    "ownedAzureGroupsAbsentAndProviderProductsTerminal": true,
+    "taskCleanupVerified": true
   },
   "followUpIssue": 650,
   "releasePublished": false,

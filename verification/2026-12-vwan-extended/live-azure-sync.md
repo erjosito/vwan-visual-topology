@@ -112,8 +112,11 @@ owned PE subnet; matching tags alone did not authorize deletion.
 All four provider products were independently terminal by 22:25:44Z.
 Google attachment absence and the fresh project's deletion request were
 verified at 21:51:27Z; recoverable project deletion is not final purge or invoice
-proof. Azure base-group deletion is still in progress; its absence is not yet
-claimed.
+proof. Azure base-group absence was independently verified at 23:01:08Z, within
+its original four-hour deadline. Both owned Azure groups are absent, all four
+provider products are terminal, and no active task-owned resource residual
+remains; Google's recoverable project deletion remains explicitly distinguished
+from final purge.
 
 Raw identities, account prices, pairing keys, original captures, screenshots and
 ZIP contents remain in the private evidence directory.
