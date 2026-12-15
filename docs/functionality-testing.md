@@ -171,6 +171,11 @@ It distinguishes capability-compatible routing slices, bounded enhancement
 investigations, larger unsupported experiments and articles without qualifying
 results. These are discovery dispositions, not additional reproduction passes.
 
+The [subnet-peering/ER attempt](../verification/blog-qualification/subnet-er.md)
+shows why composition must be checked: its whole-VNet baseline matches, but
+selected-subnet gateway transit is unassessed despite both features existing
+independently. A passing uncertainty-boundary test is not a whole-post pass.
+
 For each candidate, record:
 
 | Field | Required information |
