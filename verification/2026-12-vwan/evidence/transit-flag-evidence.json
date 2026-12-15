@@ -1,0 +1,12 @@
+{
+  "apiVersion": "2024-10-01",
+  "source": "Direct live ARM GETs after baseline collection; no flag edits.",
+  "requestedWanAllowBranchToBranchTraffic": true,
+  "requestedWanAllowVnetToVnetTraffic": true,
+  "returnedWanAllowBranchToBranchTraffic": true,
+  "returnedWanHasAllowVnetToVnetTraffic": false,
+  "returnedWanAllowVnetToVnetTraffic": null,
+  "returnedHubAllowBranchToBranchTraffic": false,
+  "privateWanResponseSha256": "11fd9f1e2959c3e3c402e5a56ff0a9645d398d4a6d04c0729fc9293f478a191e",
+  "privateHubResponseSha256": "d425b06f60fc7a35f2b338a834dcd5ffb5e2dc3750788c1d185279265a5cae5a"
+}

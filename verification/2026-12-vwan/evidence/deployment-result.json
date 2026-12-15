@@ -1,0 +1,66 @@
+{
+  "validation": "Succeeded",
+  "whatIf": "Succeeded",
+  "deployment": "Succeeded",
+  "duration": "PT29M17.1272165S",
+  "completedAt": "2026-12-15T08:34:27.235768+00:00",
+  "outputResources": [
+    {
+      "apiVersion": null,
+      "extension": null,
+      "id": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north",
+      "identifiers": null,
+      "resourceGroup": "lab-aznetsim-vwan-20261215-3ab721ad",
+      "resourceType": "Microsoft.Network/virtualHubs"
+    },
+    {
+      "apiVersion": null,
+      "extension": null,
+      "id": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north/hubVirtualNetworkConnections/north-blue",
+      "identifiers": null,
+      "resourceGroup": "lab-aznetsim-vwan-20261215-3ab721ad",
+      "resourceType": "Microsoft.Network/virtualHubs/hubVirtualNetworkConnections"
+    },
+    {
+      "apiVersion": null,
+      "extension": null,
+      "id": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north/hubVirtualNetworkConnections/north-red",
+      "identifiers": null,
+      "resourceGroup": "lab-aznetsim-vwan-20261215-3ab721ad",
+      "resourceType": "Microsoft.Network/virtualHubs/hubVirtualNetworkConnections"
+    },
+    {
+      "apiVersion": null,
+      "extension": null,
+      "id": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west",
+      "identifiers": null,
+      "resourceGroup": "lab-aznetsim-vwan-20261215-3ab721ad",
+      "resourceType": "Microsoft.Network/virtualHubs"
+    },
+    {
+      "apiVersion": null,
+      "extension": null,
+      "id": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west/hubVirtualNetworkConnections/west-blue",
+      "identifiers": null,
+      "resourceGroup": "lab-aznetsim-vwan-20261215-3ab721ad",
+      "resourceType": "Microsoft.Network/virtualHubs/hubVirtualNetworkConnections"
+    },
+    {
+      "apiVersion": null,
+      "extension": null,
+      "id": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west/hubVirtualNetworkConnections/west-red",
+      "identifiers": null,
+      "resourceGroup": "lab-aznetsim-vwan-20261215-3ab721ad",
+      "resourceType": "Microsoft.Network/virtualHubs/hubVirtualNetworkConnections"
+    },
+    {
+      "apiVersion": null,
+      "extension": null,
+      "id": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualWans/qualification-wan",
+      "identifiers": null,
+      "resourceGroup": "lab-aznetsim-vwan-20261215-3ab721ad",
+      "resourceType": "Microsoft.Network/virtualWans"
+    }
+  ],
+  "scope": "Exact seven-resource generated WAN/hub/attachment starter; four prerequisite VNets created separately."
+}

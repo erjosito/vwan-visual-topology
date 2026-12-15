@@ -2,7 +2,7 @@
 
 ## Full Hybrid WAN files
 
-Full Hybrid accepts `azure-vwan-capture` v1/v2 and the bounded two-WAN
+AzNetSim's unified Full Hybrid provider accepts `azure-vwan-capture` v1/v2 and the bounded two-WAN
 `azure-vwan-federation` envelope through **Load file** or **Azure & Bicep**.
 Import creates a native-v2 document with original WAN/hub/VNet identities,
 all known IPv4 VNet prefixes, captured hub-table contexts and optional P2S
@@ -19,6 +19,10 @@ Unmapped, stale, partial, denied, empty and unsupported observations remain
 unknown. This does not certify AS paths, firewall policy, route absence or live
 delivery. Retain a discrepancy ZIP to preserve separate observation evidence
 for replay; native JSON retains the structural capture metadata.
+Until [#638](https://github.com/erjosito/vwan-visual-topology/issues/638) is fixed,
+export that ZIP before a full page/app reload and keep the original collector
+JSON separately: after reload the topology survives, but a newly exported ZIP
+can lack its original capture and observations.
 
 Select **Bicep export scope: Virtual WAN Bicep starter** to deploy one new
 Standard WAN, selected hubs, optional `AZFW_Hub` firewalls using a supplied
@@ -32,9 +36,14 @@ spoke NVA/static attachment routing are blocked rather than silently flattened.
 Classic networking, devices and application/security resources are excluded.
 The separate classic network exporter remains available.
 
-This adds capture import and a bounded deployment starter, not arbitrary
-`.bicep` import or legacy VWAN JSON conversion. The standalone provider is not
-removed by this change. No Azure deployment is performed by either file workflow.
+This provides capture import and a bounded deployment starter, not arbitrary
+`.bicep` import or legacy VWAN JSON conversion. Full Hybrid is now the only
+provider: old native VWAN JSON and retired mode links are rejected, not
+automatically converted. A v1 Azure collector capture is not legacy native
+VWAN JSON. No Azure deployment is performed by either file workflow.
+
+See [functionality testing](functionality-testing.md) for evidence boundaries,
+import/export qualification and blog-reproduction gotchas.
 
 These are application modeling bounds, not Azure quotas. No Azure resource or
 live tunnel is created by importing a file.
