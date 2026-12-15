@@ -65,7 +65,7 @@ def build_order(spec):
             "productName": name(endpoint["name"]), "productType": "VXC",
             "rateLimit": 50, "term": 1, "autoRenewTerm": False, "shutdown": False,
             "aEnd": {"vlan": 0},
-            "bEnd": {"productUid": endpoint["productUid"], "vlan": 0, "partnerConfig": partner},
+            "bEnd": {"productUid": endpoint["productUid"], "partnerConfig": partner},
         })
     if len({item["productName"] for item in connections}) != expected_count:
         raise Failure("Duplicate new product name")

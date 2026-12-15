@@ -65,6 +65,7 @@ class ProviderTests(unittest.TestCase):
             self.assertNotIn("contractTerm", row)
             if "aEnd" in row:
                 self.assertNotIn("partnerConfig", row["aEnd"])
+                self.assertNotIn("vlan", row["bEnd"])
 
     def test_names_and_distinct_azure_paths_are_enforced(self):
         with self.assertRaises(actions.Failure):

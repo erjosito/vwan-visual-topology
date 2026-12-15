@@ -31,7 +31,9 @@ the original two-hour host deadline with one-hour work cutoff.
 Do not invoke the bootstrap CLI: its `finally` intentionally destroys the host
 immediately after the quote. Instead place all protected operations between
 provision and a parent `finally` that reconciles/cancels owned provider products
-**before** `host.cleanup()`. The control host is temporary, not the VPN speaker.
+**before** `host.cleanup()`. The control host is temporary. The parent may reuse
+that same owned VM as the VPN/BGP speaker with narrow protected IPsec selectors
+that preserve management egress; no second VM is required.
 Do not keep it alive across the deadline waiting for external approval.
 
 Parent library call (do not print the returned receipt):
@@ -78,7 +80,9 @@ Use Python dictionaries, not serialized files containing keys.
 - Google: `action:"google-vxc", mcrUid, mcrName, pairingKey,
   endpoints:[{productUid:<pairing-compatible GOOGLE port>,name:<unique jomore name>}]`.
   The selected port must also independently match the current GOOGLE catalog.
-  Exactly50Mbps; provider configures BGP; no fabricated interface IPs.
+  Exactly50Mbps; provider configures BGP; no fabricated interface IPs. Optional
+  cloud-end VLAN is omitted so documented provider autoprovisioning selects it,
+  rather than asserting zero is an observed Azure outer VLAN.
 - All three orders additionally require `mode:"validate",currency:<observed>,
   maximumMonthlyRate:<private reviewed ceiling for this exact order>`.
   Save private returned `payloadSha256`; then repeat the same operation with
