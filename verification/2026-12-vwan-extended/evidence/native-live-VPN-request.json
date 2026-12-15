@@ -1,0 +1,192 @@
+{
+  "contractVersion": 2,
+  "operation": "evaluate",
+  "document": {
+    "mode": "full",
+    "topology": {
+      "version": 2,
+      "kind": "azure-network-topology",
+      "name": "Explicitly declared from live BGP evidence; not imported branch inventory",
+      "vnets": [
+        {
+          "id": "a",
+          "name": "Spoke a",
+          "region": "swedencentral",
+          "role": "spoke",
+          "prefixes": [
+            "10.91.0.0/16"
+          ],
+          "subnets": [
+            {
+              "id": "a-subnet",
+              "name": "Workload",
+              "prefix": "10.91.1.0/24"
+            }
+          ],
+          "gateways": [],
+          "appliances": [],
+          "vwanHubAttachment": {
+            "hubId": "hub",
+            "enabled": true
+          }
+        },
+        {
+          "id": "b",
+          "name": "Spoke b",
+          "region": "swedencentral",
+          "role": "spoke",
+          "prefixes": [
+            "10.92.0.0/16"
+          ],
+          "subnets": [
+            {
+              "id": "b-subnet",
+              "name": "Workload",
+              "prefix": "10.92.1.0/24"
+            }
+          ],
+          "gateways": [],
+          "appliances": [],
+          "vwanHubAttachment": {
+            "hubId": "hub",
+            "enabled": true
+          }
+        }
+      ],
+      "vnetPeerings": [],
+      "udrTables": [],
+      "vwanHubs": [
+        {
+          "id": "hub",
+          "name": "Qualification hub",
+          "wanId": "wan",
+          "region": "swedencentral",
+          "prefix": "10.247.0.0/23",
+          "preference": "VPN",
+          "routingIntent": {
+            "private": false,
+            "internet": false
+          }
+        }
+      ],
+      "erLocations": [
+        {
+          "id": "msee",
+          "name": "Provider peering hypothesis",
+          "globalReachEnabled": false
+        }
+      ],
+      "erLinks": [
+        {
+          "id": "hub-er",
+          "name": "Hub ER",
+          "locationId": "msee",
+          "targetKind": "vwan-hub",
+          "targetId": "hub",
+          "enabled": true
+        },
+        {
+          "id": "site-er",
+          "name": "Site ER",
+          "locationId": "msee",
+          "targetKind": "site",
+          "targetId": "er-site",
+          "enabled": true,
+          "prepend": [
+            133937
+          ]
+        }
+      ],
+      "erGlobalReachLinks": [],
+      "sites": [
+        {
+          "id": "er-site",
+          "name": "ER advertiser hypothesis",
+          "asn": 16550,
+          "prefixes": [
+            "172.30.100.0/24",
+            "172.30.101.0/24"
+          ]
+        },
+        {
+          "id": "vpn-site",
+          "name": "VPN advertiser hypothesis",
+          "asn": 65020,
+          "prefixes": [
+            "172.30.100.0/24",
+            "172.30.102.0/24"
+          ]
+        }
+      ],
+      "vpnConnections": [
+        {
+          "id": "hub-vpn",
+          "name": "Hub VPN",
+          "siteId": "vpn-site",
+          "targetKind": "vwan-hub",
+          "targetId": "hub",
+          "enabled": true,
+          "bgpEnabled": true
+        }
+      ],
+      "siteLinks": [],
+      "wans": [
+        {
+          "id": "wan",
+          "name": "Qualification WAN",
+          "allowBranchToBranchTraffic": true
+        }
+      ]
+    }
+  },
+  "requirements": [
+    {
+      "id": "shared-present",
+      "kind": "route",
+      "table": "hub",
+      "hubTableId": "defaultRouteTable",
+      "prefix": "172.30.100.0/24",
+      "expectation": "present"
+    },
+    {
+      "id": "vpn-only-present",
+      "kind": "route",
+      "table": "hub",
+      "hubTableId": "defaultRouteTable",
+      "prefix": "172.30.102.0/24",
+      "expectation": "present"
+    },
+    {
+      "id": "er-only",
+      "kind": "route",
+      "table": "hub",
+      "hubTableId": "defaultRouteTable",
+      "prefix": "172.30.101.0/24",
+      "expectation": "present"
+    },
+    {
+      "id": "never-advertised-absent",
+      "kind": "route",
+      "table": "hub",
+      "hubTableId": "defaultRouteTable",
+      "prefix": "172.30.199.0/24",
+      "expectation": "absent"
+    },
+    {
+      "id": "spoke-a-present",
+      "kind": "route",
+      "table": "hub",
+      "hubTableId": "defaultRouteTable",
+      "prefix": "10.91.0.0/16",
+      "expectation": "present"
+    },
+    {
+      "id": "spoke-b-present",
+      "kind": "route",
+      "table": "hub",
+      "hubTableId": "defaultRouteTable",
+      "prefix": "10.92.0.0/16",
+      "expectation": "present"
+    }
+  ]
+}
