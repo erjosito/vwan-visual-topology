@@ -93,3 +93,24 @@ or measured traffic/security behavior is claimed reproduced. Two exporter
 diagnostic defects are tracked separately in the ledger; broad hybrid/custom
 routing reconstruction remains intentional missing scope rather than a
 successful lossless round trip.
+
+## Extended local qualification and blocked live scope
+
+The [extended qualification report](../2026-12-vwan-extended/README.md)
+retains five authored scenarios, full candidate tables, historical replay
+matrices, compiled starter evidence and a priced but unapproved bootstrap plan.
+All 31 authored route/inspection assertions are satisfied. Competing ER/VPN
+candidates are witnessed under ExpressRoute preference; competition under VPN
+and ASPath remains explicitly unassessed because the opposing hub candidate
+disappears during model convergence. The harness therefore exits 2.
+
+Exact routing-intent-edited export remains blocked for attachment context; a
+separate supported six-resource starter compiles without claiming a lossless
+hybrid export. Historical default and color observations each pass their
+independent required/forbidden matrices at the recorded capture time.
+
+No new live hybrid qualification ran. The concrete private-access bootstrap
+approval was unanswered, so no resources, permissions or provider products
+were created and no cleanup deletion was needed. Full ER purchase also
+requires a supported MCR-side advertiser and independently retained competing
+source advertisements, not merely an expected hub winner.
