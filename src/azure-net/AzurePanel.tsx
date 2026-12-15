@@ -13,7 +13,24 @@ const WanBicepExport = lazy(() => import('./WanBicepExport').then(module => ({ d
 const GatewayBgpNeighborsPanel = lazy(() => import('./GatewayBgpNeighborsPanel'))
 const CapturedArsRoutesPanel = lazy(() => import('./CapturedArsRoutesPanel'))
 
-export function AzurePanel({ topology, simulation, observations, comparison, notices, stale, onCaptured, onComparison, onImportFile, onCompareFile, onBundleImport, capture }: {
+function HubComparisonTable({ table }: { table: NonNullable<AzNetComparisonReport['hubComparisons']>[number] }) {
+  const [page, setPage] = useState(0)
+  const count = 100, start = Math.min(page * count, Math.max(0, Math.ceil(table.rows.length / count) - 1) * count)
+  return <section>
+    <h4>{table.hubName} · {table.tableId} · {table.status}</h4>
+    <p>{table.capturedAt}</p>
+    <div className="table-scroll"><table className="aznet-route-table"><thead><tr><th>{t('Prefix')}</th><th>{t('Status')}</th><th>{t('Observed')}</th><th>{t('Predicted')}</th><th>{t('Reason')}</th></tr></thead>
+      <tbody>{table.rows.slice(start, start + count).map((row, index) => <tr key={index}><td>{row.prefix}</td><td>{t(row.status)}</td><td>{row.observed}</td><td>{row.predicted}</td><td>{t(row.reason)}</td></tr>)}</tbody>
+    </table></div>
+    {table.rows.length > count && <nav aria-label={t('Observed route pages')}>
+      <p>{t('Showing observed routes {0}–{1} of {2}. The issue ZIP contains all rows.', start + 1, Math.min(start + count, table.rows.length), table.rows.length)}</p>
+      <button disabled={start === 0} onClick={() => setPage(page - 1)}>{t('Previous')}</button>
+      <button disabled={start + count >= table.rows.length} onClick={() => setPage(page + 1)}>{t('Next')}</button>
+    </nav>}
+  </section>
+}
+
+export function AzurePanel({ topology, simulation, observations, comparison, notices, stale, onCaptured, onComparison, onImportFile, onCompareFile, onBundleImport, capture, comparisonAt, evidenceReady, evidenceSaving, evidenceNotice }: {
   topology: AzNetTopology; simulation: AzSimulationResult
   observations: AzCapturedObservations | null; comparison: AzNetComparisonReport | null
   notices: string[]; stale: boolean
@@ -21,13 +38,18 @@ export function AzurePanel({ topology, simulation, observations, comparison, not
   onComparison: (comparison: AzNetComparisonReport) => void; onImportFile: () => void; onCompareFile: () => void
   onBundleImport: (bundle: DiscrepancyBundle) => void
   capture?: unknown
+  comparisonAt?: string | null
+  evidenceReady: boolean
+  evidenceSaving: boolean
+  evidenceNotice: string
 }) {
   const [scope, setScope] = useState<'full' | 'vwan'>('full')
   const [exportScope, setExportScope] = useState<'network' | 'wan'>(topology.wans?.length ? 'wan' : 'network')
   return <>
     <p>{t('Offline files work on web and Windows. Local Azure reads require the Windows desktop app. No deployment or deletion is performed.')}</p>
     <p className="notice">{t('Comparison assesses captured NIC routes or bounded hub-table next-hop identities, not end-to-end network health. Missing, partial and unsupported evidence is not a successful match. The current design is preserved.')}</p>
-    <DiscrepancyTools source={{ mode: 'azure-network', topology, observations, comparison, notices, comparisonCurrent: !stale, capture }} onImport={onBundleImport} />
+    <DiscrepancyTools source={{ mode: 'azure-network', topology, observations, comparison, notices, comparisonCurrent: !stale, capture, comparisonAt }}
+      evidenceReady={evidenceReady} evidenceSaving={evidenceSaving} evidenceNotice={evidenceNotice} onImport={onBundleImport} />
     <label>{t('Azure capture scope')}<select value={scope} onChange={e => setScope(e.target.value === 'vwan' ? 'vwan' : 'full')}>
       <option value="full">{t('Resource group')}</option><option value="vwan">Virtual WAN</option>
     </select></label>
@@ -70,13 +92,7 @@ export function AzurePanel({ topology, simulation, observations, comparison, not
         <strong>{comparison.hubComparisons
           ? `${t('Hub observed-route comparison')} (${t('{0} matched, {1} different, {2} unassessed', comparison.totalMatchedRoutes, comparison.totalMismatchedRoutes, comparison.totalUnknownRoutes)})`
           : `NIC Effective Route Comparison (${comparison.totalMatchedRoutes} matched, ${comparison.totalMismatchedRoutes} mismatched${comparison.totalUnknownRoutes > 0 ? `, ${comparison.totalUnknownRoutes} unassessed` : ''})`}</strong>
-        {comparison.hubComparisons?.map(table => <section key={table.resourceId}>
-          <h4>{table.hubName} · {table.tableId} · {table.status}</h4>
-          <p>{table.capturedAt}</p>
-          <div className="table-scroll"><table className="aznet-route-table"><thead><tr><th>{t('Prefix')}</th><th>{t('Status')}</th><th>{t('Observed')}</th><th>{t('Predicted')}</th><th>{t('Reason')}</th></tr></thead>
-            <tbody>{table.rows.map((row, index) => <tr key={index}><td>{row.prefix}</td><td>{t(row.status)}</td><td>{row.observed}</td><td>{row.predicted}</td><td>{t(row.reason)}</td></tr>)}</tbody>
-          </table></div>
-        </section>)}
+        {comparison.hubComparisons?.map(table => <HubComparisonTable key={`${table.resourceId}:${table.capturedAt}`} table={table} />)}
         {comparison.subnetComparisons.map((nic) => <div key={nic.nicName} className="notice" style={{ borderColor: nic.coverage === 'complete' && nic.mismatchCount === 0 ? 'var(--success)' : 'var(--border)' }}>
           <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
             <span><strong>{nic.nicName}</strong> · {nic.vnetName}/{nic.subnetName} {nic.proxyForGatewaySubnet && <span className="aznet-badge info">GatewaySubnet Proxy</span>}</span>

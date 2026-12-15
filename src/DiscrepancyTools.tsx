@@ -13,6 +13,14 @@ registerJapaneseMessages({
   'Actual result': '実際の結果',
   'Bundle contents': 'バンドルの内容',
   'Original comparison report': '元の比較レポート',
+  'Restoring locally archived Azure evidence…': 'ローカルに保存した Azure の証拠を復元しています…',
+  'Saving Azure evidence locally. Keep this window open until saving finishes, or download an issue ZIP before closing.': 'Azure の証拠をローカルに保存しています。保存が完了するまでこのウィンドウを開いたままにするか、閉じる前に Issue 用 ZIP をダウンロードしてください。',
+  'Observed route pages': '観測ルートのページ',
+  'Showing observed routes {0}–{1} of {2}. The issue ZIP contains all rows.': '観測ルート {2} 件のうち {0}～{1} 件を表示しています。Issue 用 ZIP にはすべての行が含まれます。',
+  'Original Azure evidence is unavailable. Reattach the collector JSON using Compare Capture Against Current Topology, or explicitly export a topology-only bundle. Native topology files are not capture archives.': '元の Azure の証拠を利用できません。現在のトポロジとキャプチャの比較からコレクター JSON を再添付するか、トポロジのみのバンドルを明示的にエクスポートしてください。ネイティブのトポロジファイルはキャプチャのアーカイブではありません。',
+  'Export a topology-only bundle without the missing Azure evidence.': '不足している Azure の証拠を含めず、トポロジのみのバンドルをエクスポートします。',
+  'Azure evidence is archived only in this browser or desktop profile, separately from native topology files. Nothing is uploaded. Keep an issue ZIP for portable evidence.': 'Azure の証拠は、ネイティブのトポロジファイルとは別に、このブラウザーまたはデスクトップのプロファイルにのみ保存されます。アップロードは行いません。持ち運び可能な証拠として Issue 用 ZIP を保管してください。',
+  'Comparison evaluated at {0}. A new comparison uses the current time.': '{0} 時点で比較しました。新しい比較では現在の時刻を使用します。',
   'Original collector JSON is included when available. It may contain additional resource metadata; inspect evidence.json before sharing.': '元のコレクター JSON が利用可能な場合は含まれます。追加のリソース メタデータが含まれる可能性があります。共有する前に evidence.json を確認してください。',
   'Cancel bundle import': 'バンドルのインポートをキャンセル',
   'Replace workspace and replay bundle': 'ワークスペースを置き換えてバンドルを再実行',
@@ -27,12 +35,15 @@ registerJapaneseMessages({
   'Use a bundle from the matching workspace mode: {0}. The current workspace is unchanged.': '現在のワークスペースと同じモード ({0}) のバンドルを使用してください。現在のワークスペースは変更されていません。',
 })
 
-export function DiscrepancyTools({ source, onImport }: { source: DiscrepancySource; onImport: (bundle: DiscrepancyBundle) => void }) {
+export function DiscrepancyTools({ source, onImport, evidenceReady = true, evidenceSaving = false, evidenceNotice = '' }: {
+  source: DiscrepancySource; onImport: (bundle: DiscrepancyBundle) => void; evidenceReady?: boolean; evidenceSaving?: boolean; evidenceNotice?: string
+}) {
   const [summary, setSummary] = useState(''), [expected, setExpected] = useState(''), [actual, setActual] = useState('')
   const [reviewedSource, setReviewedSource] = useState<DiscrepancySource>(), [replace, setReplace] = useState(false)
   const [downloadedSource, setDownloadedSource] = useState<DiscrepancySource>()
   const [failure, setFailure] = useState<{ source: DiscrepancySource; message: string }>()
   const [preview, setPreview] = useState<{ source: DiscrepancySource; bundle: DiscrepancyBundle }>()
+  const [topologyOnly, setTopologyOnly] = useState<DiscrepancySource>()
   const input = useRef<HTMLInputElement>(null), request = useRef(0), currentSource = useRef(source)
   useLayoutEffect(() => {
     const operation = request
@@ -45,11 +56,21 @@ export function DiscrepancyTools({ source, onImport }: { source: DiscrepancySour
   const error = failure?.source === source ? failure.message : ''
   const setError = (message: string) => setFailure({ source, message })
   const changed = () => { setReviewedSource(undefined); setDownloadedSource(undefined); setError('') }
-  return <details className="aznet-card">
+  const missingEvidence = (!!source.topology.azureImport || !!evidenceNotice) && source.capture === undefined && !source.observations
+  return <>
+    {!evidenceReady && <p role="status">{t('Restoring locally archived Azure evidence…')}</p>}
+    {evidenceSaving && <p role="status">{t('Saving Azure evidence locally. Keep this window open until saving finishes, or download an issue ZIP before closing.')}</p>}
+    {evidenceNotice && <p className="notice error" role="alert">{evidenceNotice}</p>}
+    <details className="aznet-card">
     <summary>{t('Report a discrepancy')}</summary>
     <p className="notice">{t('The ZIP contains the topology, available Azure evidence, mappings, current comparison results, description and app versions. No credentials or browser logs are collected. Nothing is uploaded automatically. Review the ZIP before attaching it to a public issue.')}</p>
     <p>{t('Original collector JSON is included when available. It may contain additional resource metadata; inspect evidence.json before sharing.')}</p>
+    <p>{t('Azure evidence is archived only in this browser or desktop profile, separately from native topology files. Nothing is uploaded. Keep an issue ZIP for portable evidence.')}</p>
+    {evidenceReady && missingEvidence && <p className="notice" role="alert">{t('Original Azure evidence is unavailable. Reattach the collector JSON using Compare Capture Against Current Topology, or explicitly export a topology-only bundle. Native topology files are not capture archives.')}</p>}
+    {evidenceReady && missingEvidence && <label className="checkbox-field"><input type="checkbox" checked={topologyOnly === source}
+      onChange={event => setTopologyOnly(event.target.checked ? source : undefined)} />{t('Export a topology-only bundle without the missing Azure evidence.')}</label>}
     <p>{t('Replay uses the current engine and recorded evidence, not a live Azure connection. Original results remain in report.json.')}</p>
+    {source.comparisonAt && <p>{t('Comparison evaluated at {0}. A new comparison uses the current time.', source.comparisonAt)}</p>}
     <details><summary>{t('Bundle contents')}</summary><ul>{discrepancyFiles.map(file => <li key={file}><code>{file}</code></li>)}</ul>
       <p>{source.topology.name} · {source.mode}</p>
       <p>{`${source.topology.vnets.length} VNets / ${source.observations?.nicEffectiveRoutes.length ?? 0} observed NICs`}</p>
@@ -58,7 +79,7 @@ export function DiscrepancyTools({ source, onImport }: { source: DiscrepancySour
     <label className="field"><span>{t('Expected result')}</span><textarea aria-label={t('Expected result')} rows={3} maxLength={4000} value={expected} onChange={event => { setExpected(event.target.value); changed() }} /></label>
     <label className="field"><span>{t('Actual result')}</span><textarea aria-label={t('Actual result')} rows={3} maxLength={4000} value={actual} onChange={event => { setActual(event.target.value); changed() }} /></label>
     <label className="checkbox-field"><input type="checkbox" checked={reviewed} onChange={event => setReviewedSource(event.target.checked ? source : undefined)} />{t('I reviewed the contents and understand that names, resource IDs and network addresses are not anonymized.')}</label>
-    <button disabled={!reviewed || summary.trim().length < 5 || !expected.trim() || !actual.trim()} onClick={() => {
+    <button disabled={!evidenceReady || missingEvidence && topologyOnly !== source || !reviewed || summary.trim().length < 5 || !expected.trim() || !actual.trim()} onClick={() => {
       try {
         const revision = import.meta.env.VITE_APP_REVISION || 'development'
         const bytes = createDiscrepancyBundle(source, { summary, expected, actual }, {
@@ -105,5 +126,5 @@ export function DiscrepancyTools({ source, onImport }: { source: DiscrepancySour
         } catch (error) { setError(error instanceof Error ? error.message : 'Discrepancy bundle import failed.') }
       }}>{t('Replace workspace and replay bundle')}</button>
     </section>}
-  </details>
+  </details></>
 }

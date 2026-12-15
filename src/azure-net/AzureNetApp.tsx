@@ -9,6 +9,8 @@ import './azure-net.css'
 import { AZNET_MAX_JSON_LENGTH, parseAzNetJson, parseAzNetTopology } from './admission'
 import { downloadAzText, workspaceError } from './workspace'
 import { useAzDocument } from './useAzDocument'
+import { useCaptureEvidence } from './useCaptureEvidence'
+import type { DiscrepancySource } from '../discrepancy-bundle'
 import { useAzTraceSession } from './useAzTraceSession'
 import { useAzDiagnosisSession } from './useAzDiagnosisSession'
 import { defaultSelected, useAzSelection } from './useAzSelection'
@@ -55,10 +57,6 @@ import {
   type AzContextMenuTarget,
   type AzSelectedEntity,
 } from './AzureNetDiagram'
-import type {
-  AzCapturedObservations,
-  AzNetComparisonReport,
-} from './azure-import'
 import { DEFAULT_HUB_TABLE, hubRouteTables } from '../hub-routing'
 import { pruneAzArsRouteMaps } from './ars-route-maps'
 import { confirmConfigurationSwitch } from '../configuration-selection'
@@ -253,11 +251,15 @@ export function AzureNetApp() {
   const [testIpQuery, setTestIpQuery] = useWorkspaceEditorState('aznet.testIp', '')
   const [hubTableInspection, setHubTableInspection] = useWorkspaceEditorState<{ hubId: string; tableId: string; prefix?: string; firewall?: boolean }>('aznet.hubTable')
   const [showDiagnosticBadges, setShowDiagnosticBadges] = useWorkspaceEditorState('aznet.diagnosticBadges', true)
-  const [captureComparison, setCaptureComparison] = useWorkspaceEditorState<AzNetComparisonReport | null>('aznet.captureComparison', null)
-  const [captureRevision, setCaptureRevision] = useWorkspaceEditorState<string>('aznet.captureRevision')
-  const [captureNotices, setCaptureNotices] = useWorkspaceEditorState<string[]>('aznet.captureNotices', [])
-  const [captureObservations, setCaptureObservations] = useWorkspaceEditorState<AzCapturedObservations | null>('aznet.captureObservations', null)
-  const [originalCapture, setOriginalCapture] = useWorkspaceEditorState<unknown>('aznet.originalCapture')
+  const captureArchive = useCaptureEvidence()
+  const captureComparison = captureArchive.evidence?.source.comparison ?? null
+  const captureRevision = captureArchive.evidence?.revision
+  const captureNotices = captureArchive.evidence?.source.notices ?? []
+  const captureObservations = captureArchive.evidence?.source.observations ?? null
+  const originalCapture = captureArchive.evidence?.source.capture
+  const captureComparedAt = captureArchive.evidence?.source.comparisonAt
+  const updateCapture = (source: Omit<DiscrepancySource, 'mode' | 'comparisonCurrent'>) =>
+    captureArchive.update({ ...source, mode: 'azure-network', comparisonCurrent: true })
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const compareFileInputRef = useRef<HTMLInputElement | null>(null)
 
@@ -425,8 +427,7 @@ export function AzureNetApp() {
 
   const applyLoadedTopology = (id: string, nextTopology: AzNetTopology) => {
     nextTopology = replaceTopology(id, nextTopology)
-    setCaptureObservations(null)
-    setOriginalCapture(undefined)
+    captureArchive.update(null)
     sampleRequest.current++
     setTraceActive(false)
     setTraceSourceKey(''); setTraceDestKey('')
@@ -455,11 +456,8 @@ export function AzureNetApp() {
     const importedComparison = imported.observations
       ? compareAzNetWithObservations(admitted, simulateAzNet(admitted), imported.observations) : null
     applyLoadedTopology('', admitted)
-    setCaptureNotices(imported.warnings)
-    setCaptureComparison(importedComparison)
-    setCaptureRevision(azRoutingInput(imported.topology).revision)
-    setCaptureObservations(imported.observations ?? null)
-    setOriginalCapture(raw)
+    updateCapture({ topology: admitted, comparison: importedComparison, observations: imported.observations ?? null,
+      notices: imported.warnings, capture: raw, comparisonAt: importedComparison ? new Date().toISOString() : null })
     setWorkspaceNotice('')
     setActiveTab('azure')
   }
@@ -2356,7 +2354,7 @@ export function AzureNetApp() {
               if (!file) return
               const request = ++sampleRequest.current
               try {
-                if (file.size > AZNET_MAX_JSON_LENGTH) throw new Error('JSON exceeds 4 MB limit.')
+                if (file.size > AZNET_MAX_JSON_LENGTH) throw new Error('JSON exceeds 8 MB limit.')
                 const workspaceRequest = workspaceSession?.getRequestVersion()
                 const text = await file.text()
                 if (!mounted.current || request !== sampleRequest.current || workspaceRequest !== workspaceSession?.getRequestVersion()) return
@@ -2392,26 +2390,24 @@ export function AzureNetApp() {
               e.target.value = ''
               if (!file) return
               try {
-                if (file.size > AZNET_MAX_JSON_LENGTH) throw new Error('JSON exceeds 4 MB limit.')
+                if (file.size > AZNET_MAX_JSON_LENGTH) throw new Error('JSON exceeds 8 MB limit.')
                 const raw = JSON.parse(await file.text()) as Record<string, unknown>
                 if (['azure-network-capture', 'azure-vwan-capture', 'azure-vwan-federation'].includes(String(raw.kind))) {
                   const { importAzNetCapture, compareAzNetWithObservations } = await import('./azure-import')
                   const imported = importAzNetCapture(raw)
-                  setCaptureNotices(imported.warnings)
-                  setCaptureObservations(imported.observations ?? null)
-                  setOriginalCapture(raw)
                   if (imported.observations) {
                     const report = compareAzNetWithObservations(
                       topology,
                       simulation,
                       imported.observations,
                     )
-                    setCaptureComparison(report)
-                    setCaptureRevision(baselineRevision)
+                    updateCapture({ topology, comparison: report, observations: imported.observations,
+                      notices: imported.warnings, capture: raw, comparisonAt: new Date().toISOString() })
                     setActiveTab('azure')
                   } else {
-                    setCaptureComparison(null); setCaptureRevision(baselineRevision); setActiveTab('azure')
-                    setCaptureNotices([...imported.warnings, t('No route observations were captured. Routing remains unassessed.')])
+                    updateCapture({ topology, comparison: null, observations: null, comparisonAt: null, capture: raw,
+                      notices: [...imported.warnings, t('No route observations were captured. Routing remains unassessed.')] })
+                    setActiveTab('azure')
                   }
                 } else throw new Error('Expected an Azure network or WAN capture. The current design is unchanged.')
               } catch (error) {
@@ -4479,17 +4475,20 @@ export function AzureNetApp() {
               <Suspense fallback={<p role="status">{t('Loading workspace…')}</p>}><AzurePanel
                 topology={topology} simulation={simulation} observations={captureObservations} comparison={captureComparison}
                 notices={captureNotices} stale={captureRevision !== baselineRevision} capture={originalCapture}
+                comparisonAt={captureComparedAt} evidenceReady={captureArchive.ready} evidenceSaving={captureArchive.saving} evidenceNotice={captureArchive.notice}
                 onCaptured={(observations, comparison, warnings, capture) => {
-                  setCaptureObservations(observations); setCaptureComparison(comparison); setCaptureNotices(warnings); setCaptureRevision(baselineRevision)
-                  setOriginalCapture(capture)
-                }} onComparison={(report) => { setCaptureComparison(report); setCaptureRevision(baselineRevision) }}
+                  updateCapture({ topology, observations, comparison, notices: warnings, capture,
+                    comparisonAt: comparison ? new Date().toISOString() : null })
+                }} onComparison={(report) => {
+                  updateCapture({ topology, comparison: report, observations: captureObservations,
+                    notices: captureNotices, capture: originalCapture, comparisonAt: new Date().toISOString() })
+                }}
                 onBundleImport={({ source, manifest }) => {
                   if (source.mode !== 'azure-network') throw new Error('Expected an Azure networking issue bundle.')
                   applyLoadedTopology('', source.topology)
-                  setCaptureObservations(source.observations); setCaptureComparison(source.comparison)
-                  setOriginalCapture(source.capture)
-                  setCaptureNotices([...source.notices, t('Imported historical evidence from app {0}, revision {1}. Current-engine replay is not live Azure validation.', manifest.app.version, manifest.app.revision)])
-                  setCaptureRevision(azRoutingInput(source.topology).revision); setActiveTab('azure')
+                  updateCapture({ ...source,
+                    notices: [...source.notices, t('Imported historical evidence from app {0}, revision {1}. Current-engine replay is not live Azure validation.', manifest.app.version, manifest.app.revision)] })
+                  setActiveTab('azure')
                 }}
                 onImportFile={() => fileInputRef.current?.click()} onCompareFile={() => compareFileInputRef.current?.click()} /></Suspense>
             )}

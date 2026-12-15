@@ -23,7 +23,7 @@ for (const language of ['en', 'ja']) test(`Full Hybrid ${language} imports WAN c
   expect(state.tabs.tabs.find((tab: { id: string }) => tab.id === state.tabs.activeId).provider).toBe('azure-net')
   expect(state.topology.version).toBe(2)
   expect(state.topology.vnets.every((vnet: { subnets: unknown[] }) => !vnet.subnets.length)).toBe(true)
-  expect(state.topology.azureImport.tables).toHaveLength(2)
+  expect(state.topology.azureImport.tables).toBeUndefined()
   if (language === 'ja') expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
   await page.getByRole('dialog').press('Escape')
   await page.reload()

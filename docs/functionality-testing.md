@@ -33,12 +33,13 @@ download, import, save/reload, and ZIP replay; do not infer preservation from a
 topology thumbnail or a success notification.
 
 The [December 2026 qualification](../verification/2026-12-vwan/README.md)
-found that a full reload retains the structural design but drops the separate
-original-capture/observation channel from subsequently exported issue ZIPs
-([#638](https://github.com/erjosito/vwan-visual-topology/issues/638)).
-Until fixed, export the evidence ZIP before reload, keep the collector JSON
-independently, and inspect the downloaded payload rather than just its ZIP
-signature. Even a successful native Save As/reload is not a capture archive.
+exposed separate evidence loss on reload (#638). The corrected workflow stores
+bounded evidence archives per workspace in the local browser/desktop profile.
+Wait for saving to finish, verify full restart as well as reload, and test
+missing/corrupt archives and quota denial. Failures must be visible, not presented
+as evidence-bearing exports; topology-only export requires explicit consent.
+Native Save As is still not a portable capture archive. Keep the collector JSON
+and issue ZIP independently, and inspect downloaded payloads, not just signatures.
 Record private-original and sanitized hashes separately. Normalize published
 text line endings before hashing and verify the committed blobs, since Git's
 CRLF/LF conversion can otherwise invalidate an apparently correct checksum.
@@ -91,10 +92,15 @@ CRLF/LF conversion can otherwise invalidate an apparently correct checksum.
 - Test time as a dimension. Import the same ZIP immediately and after the
   observation freshness window. Preserve `report.json` independently of a
   recomputed report. Historical replay and deliberately comparing evidence
-  against today's freshness policy must be distinguishable.
+  against today's freshness policy must be distinguishable: replay uses the
+  recorded comparison time; a new comparison uses the current clock.
 - Test format/size bounds independently at collector, picker, importer and ZIP
   boundaries. A collector's maximum size does not establish that every consumer
   accepts the same size.
+  Include 4,097-row tables, captures above 4 MB, the 10,000/table and 20,000-total
+  boundaries, UTF-8 byte size and bounded expanded tuples. Check that observation
+  rows are not duplicated into localStorage topology snapshots, and that the
+  paged UI does not truncate exported evidence.
 
 ## Selecting blog reproductions
 

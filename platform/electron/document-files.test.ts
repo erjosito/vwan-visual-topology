@@ -205,13 +205,13 @@ it('does not issue writable capabilities for captures or permission-denied sourc
 it('enforces UTF-8 byte and file-size bounds before granting a capability or selecting a save destination', async () => {
   await fixture(async directory => {
     const large = join(directory, 'large.json')
-    await writeFile(large, Buffer.alloc(4_000_001))
+    await writeFile(large, Buffer.alloc(8_000_001))
     const save = vi.fn(async () => join(directory, 'output.json'))
     const files = new DesktopDocumentFiles({ open: async () => large, save })
     try {
       await expect(files.open({ documentId })).rejects.toEqual(code('invalid'))
-      await expect(files.save({ documentId, content: topology('Invalid') + ' '.repeat(4_000_001) })).rejects.toEqual(code('invalid'))
-      await expect(files.save({ documentId, content: topology('\u3042'.repeat(1_400_000)) })).rejects.toEqual(code('invalid'))
+      await expect(files.save({ documentId, content: topology('Invalid') + ' '.repeat(8_000_001) })).rejects.toEqual(code('invalid'))
+      await expect(files.save({ documentId, content: topology('\u3042'.repeat(2_700_000)) })).rejects.toEqual(code('invalid'))
       await expect(files.save({ documentId, content: 'not JSON' })).rejects.toEqual(code('invalid'))
       await expect(files.save({ documentId, content: topology('Path name'), suggestedName: '..\\outside.json' })).rejects.toEqual(code('invalid'))
       await expect(files.save({ documentId, content: topology('Control name'), suggestedName: 'unsafe\u0000name.json' })).rejects.toEqual(code('invalid'))

@@ -4,6 +4,7 @@ import { importAzWanCapture } from './azure-net/wan-files'
 import type { AzCapturedObservations, AzNetComparisonReport } from './azure-net/azure-import'
 import { manifestSchema, networkObservationSchema } from './discrepancy-schema'
 import type { DiscrepancyManifest } from './discrepancy-schema'
+import { MAX_DOCUMENT_BYTES } from './json-limits'
 export { discrepancyIssueUrl } from './discrepancy-issue'
 
 export const DISCREPANCY_MAX_BYTES = 25_000_000
@@ -11,6 +12,7 @@ export const discrepancyFiles = ['manifest.json', 'topology.json', 'evidence.jso
 export type DiscrepancySource = {
   mode: 'azure-network'; topology: AzNetTopology; observations: AzCapturedObservations | null
   comparison: AzNetComparisonReport | null; notices: string[]; comparisonCurrent: boolean; capture?: unknown
+  comparisonAt?: string | null
 }
 export interface DiscrepancyBundle {
   manifest: DiscrepancyManifest
@@ -30,12 +32,12 @@ function notices(value: unknown): string[] {
   }
   return value as string[]
 }
-function json(value: unknown) { return strToU8(JSON.stringify(value, null, 2)) }
+function json(value: unknown) { return strToU8(JSON.stringify(value)) }
 function originalCapture(value: unknown): unknown {
   if (value === undefined) return undefined
   const capture = record(value)
   if (['azure-vwan-capture', 'azure-vwan-federation'].includes(String(capture.kind))) {
-    if (strToU8(JSON.stringify(capture)).length > 4_000_000) return invalid('Invalid original WAN capture in discrepancy bundle.')
+    if (strToU8(JSON.stringify(capture)).length > MAX_DOCUMENT_BYTES) return invalid('Invalid original WAN capture in discrepancy bundle.')
     importAzWanCapture(capture)
     return capture
   }
@@ -65,7 +67,7 @@ export function createDiscrepancyBundle(source: DiscrepancySource, description: 
   {
     evidence = { observations: source.observations ? networkObservationSchema.parse(source.observations) : null,
       notices: notices(source.notices), capture: originalCapture(source.capture) }
-    if (source.comparisonCurrent && source.comparison) { originalReport = source.comparison; comparisonAt = now.toISOString() }
+    if (source.comparisonCurrent && source.comparison) { originalReport = source.comparison; comparisonAt = source.comparisonAt ?? now.toISOString() }
   }
   const manifest = manifestSchema.parse({
     kind: 'aznetsim-discrepancy', version: 1, mode: source.mode, createdAt: now.toISOString(), comparisonAt, app, ...description,
@@ -113,10 +115,11 @@ export async function readDiscrepancyBundle(bytes: Uint8Array): Promise<Discrepa
     let comparison: AzNetComparisonReport | null = null
     if (observations && manifest.comparisonAt) {
       const [{ simulateAzNet }, { compareAzNetWithObservations }] = await Promise.all([import('./azure-net/engine'), import('./azure-net/azure-import')])
-      comparison = compareAzNetWithObservations(admitted, simulateAzNet(admitted), observations)
+      comparison = compareAzNetWithObservations(admitted, simulateAzNet(admitted), observations, Date.parse(manifest.comparisonAt))
     }
     source = { mode: 'azure-network', topology: admitted, observations, comparison, notices: notices(data.notices),
-      comparisonCurrent: true, capture: originalCapture(data.capture) }
+      comparisonCurrent: true, capture: originalCapture(data.capture),
+      ...(manifest.comparisonAt ? { comparisonAt: manifest.comparisonAt } : {}) }
   }
   return { manifest, source, originalReport }
 }

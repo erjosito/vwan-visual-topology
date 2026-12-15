@@ -1,17 +1,48 @@
-import { describe, expect, it } from 'vitest'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { describe, expect, it, vi } from 'vitest'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { contextObservationFixture, azureBase } from '../../tests/azure-observation-fixture'
 import { importAzNetCapture, compareAzNetWithObservations } from './azure-import'
-import { parseAzNetTopology } from './admission'
+import { AZNET_MAX_JSON_LENGTH, parseAzNetJson, parseAzNetTopology } from './admission'
 import { simulateAzNet, traceAzNetPair } from './engine'
 import { bicepDefaults } from '../bicep-export'
 import { generateAzNetBicep } from './bicep-export'
 import { wanFileProjection } from './wan-files'
 import { compareWanObservations } from './wan-observations'
 import { createDiscrepancyBundle, readDiscrepancyBundle } from '../discrepancy-bundle'
+import { importAzureCapture } from '../azure-import'
 
 describe('Full Hybrid WAN file workflows', () => {
+  it('qualifies the untouched ARM-shaped live captures without requiring a non-returned transit flag', () => {
+    for (const filename of ['baseline-v1', 'baseline-v2', 'isolated-v2']) {
+      const capture = JSON.parse(readFileSync(resolve('verification/2026-12-vwan/evidence', `${filename}.json`), 'utf8'))
+      const { topology, observations } = importAzNetCapture(capture)
+      expect(topology.azureImport!.hubs.every(hub => hub.routingScopeComplete)).toBe(true)
+      const simulation = simulateAzNet(topology)
+      for (const a of topology.vnets) for (const b of topology.vnets.filter(vnet => vnet.id !== a.id)) {
+        const pair = traceAzNetPair(topology, simulation, { kind: 'vnet', vnetId: a.id }, a.prefixes[0].replace('0.0/16', '0.4'),
+          { kind: 'vnet', vnetId: b.id }, b.prefixes[0].replace('0.0/16', '0.4'))
+        const expected = filename === 'isolated-v2' && a.name.split('-')[1] !== b.name.split('-')[1] ? 'dropped-blackhole' : 'delivered'
+        expect(pair.forward.status, `${filename}: ${a.name} -> ${b.name}: ${pair.forward.summaryReason}`).toBe(expected)
+        expect(pair.reverse.status).toBe(expected)
+      }
+      if (observations) {
+        const report = compareAzNetWithObservations(topology, simulation, observations, Date.parse(capture.capturedAt))
+        expect(report.totalMatchedRoutes).toBe(8)
+        expect(report.totalMismatchedRoutes).toBe(0)
+        expect(report.totalUnknownRoutes).toBe(filename === 'isolated-v2' ? 2 : 0)
+      }
+      if (filename !== 'isolated-v2') {
+        const settings = bicepDefaults(wanFileProjection(topology))
+        expect(generateAzNetBicep(topology, { vwan: settings }).text).toContain('Microsoft.Network/virtualWans@')
+      }
+    }
+    const capture = contextObservationFixture()
+    capture.wan.allowVnetToVnetTraffic = false
+    expect(importAzNetCapture(capture).topology.azureImport!.hubs[0].routingScopeComplete).toBe(false)
+    expect(() => importAzNetCapture({ ...capture, wan: { ...capture.wan, allowVnetToVnetTraffic: 'true' } })).toThrow('VNet-to-VNet')
+  })
+
   it('imports original WAN/hub/VNet identities and contexts without inferred subnet or device inventory', () => {
     const capture = contextObservationFixture()
     const before = structuredClone(capture)
@@ -22,7 +53,7 @@ describe('Full Hybrid WAN file workflows', () => {
     expect(topology.vnets.map(vnet => vnet.prefixes)).toEqual([['10.1.0.0/24'], ['10.2.0.0/24']])
     expect(topology.vnets.every(vnet => !vnet.subnets.length && !vnet.gateways.length && !vnet.appliances.length)).toBe(true)
     expect(topology.vnets[0].vwanHubAttachment?.hubRouting?.associatedTableId).toBe('business')
-    expect(topology.azureImport?.tables).toHaveLength(2)
+    expect(topology.azureImport?.tables).toBeUndefined()
     expect(observations?.wan?.[0].tables).toHaveLength(2)
     const simulation = simulateAzNet(topology)
     const pair = traceAzNetPair(topology, simulation, { kind: 'vnet', vnetId: topology.vnets[0].id }, '10.1.0.4',
@@ -140,4 +171,59 @@ describe('Full Hybrid WAN file workflows', () => {
       { summary: 'Invalid capture', expected: 'Reject', actual: 'Malformed source' },
       { version: '0.19.0', revision: 'source', engineRevision: 'source', host: 'web' })).toThrow('Unsupported Azure capture')
   })
+
+  it('replays at the recorded comparison time while a fresh comparison still rejects aged evidence', async () => {
+    const capture = contextObservationFixture()
+    const { topology, observations, warnings } = importAzNetCapture(capture)
+    const recorded = Date.parse(capture.capturedAt)
+    const comparison = compareAzNetWithObservations(topology, simulateAzNet(topology), observations!, recorded)
+    const bytes = createDiscrepancyBundle({ mode: 'azure-network', topology, observations: observations!, comparison,
+      comparisonCurrent: true, notices: warnings, capture },
+    { summary: 'Historical replay', expected: 'Stable recorded-time comparison', actual: 'Retain unknown empty table' },
+    { version: 'test', revision: 'source', engineRevision: 'source', host: 'web' }, new Date(recorded))
+    expect((await readDiscrepancyBundle(bytes)).source.comparison).toEqual(comparison)
+    expect(compareAzNetWithObservations(topology, simulateAzNet(topology), observations!, recorded + 48 * 3600000))
+      .toMatchObject({ totalMatchedRoutes: 0, totalUnknownRoutes: 3 })
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(recorded + 48 * 3600000)
+    try { expect((await readDiscrepancyBundle(bytes)).source.comparison).toEqual(comparison) }
+    finally { clock.mockRestore() }
+  })
+
+  it('round-trips collector-scale WAN observations through native JSON and stored issue ZIPs without truncating', async () => {
+    for (const [tableCount, rowCount] of [[1, 4097], [2, 6000], [2, 10000]]) {
+      const capture = contextObservationFixture()
+      capture.observations.tables = Array.from({ length: tableCount }, (_, index) => ({
+        ...capture.observations.tables[index], status: 'complete',
+        routes: Array.from({ length: rowCount }, (_, row) => ({ ...capture.observations.tables[1].routes[0],
+          addressPrefixes: [`10.${100 + index}.${Math.floor(row / 256)}.${row % 256}/32`],
+          ...(rowCount === 10000 ? { routeOrigin: '' } : {}) })),
+      }))
+      const raw = JSON.stringify(capture)
+      expect(new TextEncoder().encode(raw).length).toBeLessThanOrEqual(AZNET_MAX_JSON_LENGTH)
+      if (rowCount === 6000) expect(raw.length).toBeGreaterThan(4_000_000)
+      const { topology, observations, warnings } = importAzNetCapture(JSON.parse(raw))
+      const native = parseAzNetJson(JSON.stringify(topology))
+      expect(native.azureImport!.tables).toBeUndefined()
+      const legacy = { ...native, azureImport: { ...native.azureImport!, tables: importAzureCapture(capture).azureImport!.tables } }
+      const legacyJson = JSON.stringify(legacy)
+      if (new TextEncoder().encode(legacyJson).length <= AZNET_MAX_JSON_LENGTH) {
+        expect(parseAzNetJson(legacyJson).azureImport!.tables!.map(table => table.routes.length)).toEqual(Array(tableCount).fill(rowCount))
+      } else expect(() => parseAzNetJson(legacyJson)).toThrow('8 MB')
+      expect(observations!.wan![0].tables.map(table => table.routes.length)).toEqual(Array(tableCount).fill(rowCount))
+      const comparison = compareAzNetWithObservations(native, simulateAzNet(native), observations!)
+      const bytes = createDiscrepancyBundle({ mode: 'azure-network', topology: native, observations: observations!, comparison,
+        comparisonCurrent: true, notices: warnings, capture },
+      { summary: 'Collector-scale evidence', expected: 'Every row survives', actual: 'No silent truncation' },
+      { version: 'test', revision: 'source', engineRevision: 'source', host: 'web' })
+      const result = await readDiscrepancyBundle(bytes)
+      expect(result.source.capture).toEqual(capture)
+      expect(result.source.observations).toEqual(observations)
+      expect(result.source.topology).toEqual(native)
+      expect(result.source.comparison).toEqual(comparison)
+      capture.observations.tables[0].routes.push(capture.observations.tables[0].routes[0])
+      if (rowCount === 10000) expect(() => importAzNetCapture(capture)).toThrow()
+    }
+    expect(() => parseAzNetTopology({ ...importAzNetCapture(contextObservationFixture()).topology,
+      unexpected: Array(4097).fill(null) })).toThrow('4096')
+  }, 30000)
 })

@@ -15,8 +15,9 @@ import { connectedGroupErrors } from './connected-groups'
 import { interWanVpnErrors } from '../inter-wan-vpn'
 import { parseAzP2s } from './p2s'
 import { p2sAttachments } from '../hub-routing'
+import { MAX_DOCUMENT_BYTES } from '../json-limits'
 
-export const AZNET_MAX_JSON_LENGTH = 4_000_000
+export const AZNET_MAX_JSON_LENGTH = MAX_DOCUMENT_BYTES
 const MAX_ITEMS = 4096
 type Shape = (value: unknown, path: string) => void
 const fail = (path: string, reason: string): never => { throw new Error(`${path}: ${reason}`) }
@@ -215,13 +216,19 @@ function boundedJson(input: unknown): unknown {
 }
 
 export function parseAzNetJson(text: string): AzNetTopology {
-  if (text.length > AZNET_MAX_JSON_LENGTH) fail('Topology', 'JSON exceeds 4 MB limit')
+  if (text.length > AZNET_MAX_JSON_LENGTH || new TextEncoder().encode(text).length > MAX_DOCUMENT_BYTES) fail('Topology', 'JSON exceeds 8 MB limit')
   return parseAzNetTopology(JSON.parse(text))
 }
 
 /** Structural admission, not a requirement that an editable design already routes successfully. */
 export function parseAzNetTopology(input: unknown): AzNetTopology {
-  const clean = boundedJson(input)
+  // Observed tables have their own typed 10,000/table, 20,000/total row and tuple bounds.
+  // Keep the tighter generic extension limits for every other field.
+  const source = input && typeof input === 'object' && !Array.isArray(input) ? input as Record<string, unknown> : undefined
+  const info = source?.azureImport && typeof source.azureImport === 'object' && !Array.isArray(source.azureImport)
+    ? source.azureImport as Record<string, unknown> : undefined
+  const tables = info?.tables
+  const clean = boundedJson(tables === undefined ? input : { ...source, azureImport: { ...info, tables: [] } })
   schema(clean, 'Topology')
   const topology = clean as AzNetTopology
   if (topology.azureImport !== undefined) {
@@ -231,8 +238,10 @@ export function parseAzNetTopology(input: unknown): AzNetTopology {
       hubs: topology.vwanHubs.map(hub => ({ ...hub, routingIntent: { ...hub.routingIntent,
         privatePrefixes: hub.routingIntent.privatePrefixes ?? [] } })),
       spokes: topology.vnets.map(vnet => ({ id: vnet.id, name: vnet.name, prefixes: vnet.prefixes })),
-      sites: [], connections: [], siteLinks: [], azureImport: topology.azureImport,
+      sites: [], connections: [], siteLinks: [], azureImport: { ...topology.azureImport,
+        ...(tables === undefined ? {} : { tables }) },
     }).azureImport
+    if (new TextEncoder().encode(JSON.stringify(topology)).length > MAX_DOCUMENT_BYTES) fail('Topology', 'JSON exceeds 8 MB limit')
   }
   validateVpnNat(topology)
   const ids = new Set<string>()
