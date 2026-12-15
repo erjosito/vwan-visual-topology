@@ -1,0 +1,32 @@
+{
+  "startedAt": "2026-12-15T12:57:20.0497369Z",
+  "completedAt": "2026-12-15T12:58:06.2109946Z",
+  "source": "Live read-only Azure CLI; account/resource identifiers withheld",
+  "subscriptionSelection": "Explicit parameter; coordinator verified prior creation ledger target",
+  "region": "swedencentral",
+  "plannedSku": "Standard_B2ts_v2",
+  "catalogGate": "passed",
+  "liveCapacityGate": "not-run-no-approved-task-resource-group",
+  "vaultBefore": {
+    "publicNetworkAccess": "Disabled",
+    "networkConfigurationSha256": "394565011743e87c9d3bab9b935eb6f5045e3d7a9b71d284cbca87ffa61cf5df",
+    "privateEndpointConnections": 0
+  },
+  "vaultAfter": {
+    "publicNetworkAccess": "Disabled",
+    "networkConfigurationSha256": "394565011743e87c9d3bab9b935eb6f5045e3d7a9b71d284cbca87ffa61cf5df",
+    "privateEndpointConnections": 0
+  },
+  "metadataAccess": "ForbiddenByConnection",
+  "concreteBootstrapApproval": "not-granted-user-unavailable",
+  "proposedGroupAbsentBefore": true,
+  "proposedGroupAbsentAfter": true,
+  "createdAzureResources": [],
+  "createdMegaportProducts": [],
+  "createdGoogleResources": [],
+  "createdRoleAssignments": [],
+  "createdSharedVaultConnections": [],
+  "cleanupRequired": false,
+  "deletionCommandsExecuted": 0,
+  "cleanupBoundary": "No resources created; group absence and unchanged shared-vault configuration verified, not a deletion receipt"
+}

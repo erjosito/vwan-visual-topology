@@ -65,8 +65,8 @@ CRLF/LF conversion can otherwise invalidate an apparently correct checksum.
    Never invent a mapping to a modeled node just to turn unknown into match.
 7. An empty table, missing observation, stale capture, or unmapped next hop is not
    successful isolation. Current WAN comparison grades comparable observed
-   positive rows, not a complete expected/absent-route matrix. Evaluate route
-   absence separately from the captured table.
+   positive rows, not a complete expected/absent-route matrix. Evaluate explicit
+   required and forbidden prefixes independently with the route matrix below.
    In the December lab, unused default tables returned empty effective snapshots
    despite explicit propagation, while active color tables had the expected
    routes. Keep this observation separate from active-table isolation; do not
@@ -74,6 +74,57 @@ CRLF/LF conversion can otherwise invalidate an apparently correct checksum.
 8. A route or modeled delivered trace is not measured packet delivery. Tests of
    routing intent, firewall enforcement, NSGs, translation, VPN and applications
    need the appropriate independent data-plane evidence.
+
+### Explicit required and forbidden route matrix
+
+`assessWanObservedRoutes` in `src/azure-net/wan-route-assertions.ts` grades exact
+IPv4 prefix presence/absence in an explicitly owned Azure table. It is separate
+from positive-row next-hop comparison and from the current model's native
+`RouteRequirement` assessment. A leaked forbidden route fails even if the
+remaining positive rows match or its next hop is unmapped.
+
+Use the reusable CLI to evaluate **both** evidence channels from an admitted WAN
+capture. Supply a JSON array with unique IDs, full original hub/table ARM IDs,
+canonical prefixes and explicit expectations:
+
+```json
+[
+  {
+    "id": "red-must-not-learn-blue",
+    "hubResourceId": "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/lab/providers/Microsoft.Network/virtualHubs/north",
+    "tableResourceId": "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/lab/providers/Microsoft.Network/virtualHubs/north/hubRouteTables/red",
+    "prefix": "10.82.0.0/16",
+    "expectation": "absent"
+  }
+]
+```
+
+```powershell
+npx esbuild verification\wan-route-matrix.ts --bundle --platform=node --format=esm --outfile="$env:TEMP\wan-route-matrix.mjs"
+node "$env:TEMP\wan-route-matrix.mjs" capture.json requirements.json 2026-12-15T10:00:00Z > matrix-result.json
+```
+
+The evaluation clock is mandatory. For historical evidence, use the reviewed
+original comparison time, never silently today's clock. The report hashes both
+input files, records engine version and evaluation time, retains every assertion
+and its independent observed/modeled outcome, and points to matching original
+route row indices. Exit codes: `0` all assertions satisfied, `1` at least one
+violation, `2` no violation but some assertions unassessed. Invalid input fails
+explicitly. Keep reports private until original resource IDs are sanitized.
+
+Observation grading requires one unambiguous original table snapshot, captured
+hub/table ownership, a complete inventory, a complete nonempty table without
+table warnings, supported prefixes and age between zero and 24 hours inclusive.
+Missing, empty, denied, failed, truncated, unsupported, ambiguous and stale
+evidence never passes by absence. Model completeness is independently enforced
+by the existing platform evaluator. Exact-prefix absence does **not** exclude
+forwarding through covering/more-specific routes and does not prove security
+isolation. Add independent directional flow and data-plane checks as required.
+
+The untouched December color capture has 16 explicit route assertions across
+four active tables: eight required same-color prefixes and eight forbidden
+other-color prefixes. Both captured tables and the current model satisfy them.
+The empty unused default snapshots remain unassessed, not isolation passes.
 
 ## Export and replay gotchas
 
