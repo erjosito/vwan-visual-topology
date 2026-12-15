@@ -114,6 +114,12 @@ fixtures and checkout-backed assertions. It separates intentional Bicep exclusio
 misleading export diagnostics and unsupported/historical outcomes; it is not a
 full corpus review or a new Azure traffic qualification.
 
+The subsequent [full corpus inventory](../verification/blog-qualification/corpus.md)
+screens all 193 dated public sitemap posts and links a complete per-post ledger.
+It distinguishes capability-compatible routing slices, bounded enhancement
+investigations, larger unsupported experiments and articles without qualifying
+results. These are discovery dispositions, not additional reproduction passes.
+
 For each candidate, record:
 
 | Field | Required information |
