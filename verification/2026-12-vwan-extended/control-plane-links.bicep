@@ -8,7 +8,8 @@ param connectVpn bool = false
 param secureHub bool = false
 @description('Observed public IPv4 of the owned VPN/BGP speaker; not a traffic endpoint.')
 param vpnSpeakerPublicIp string = ''
-param vpnSpeakerBgpIp string = '169.254.21.2'
+@description('Explicitly configured speaker BGP address. APIPA additionally requires matching gateway custom APIPA configuration.')
+param vpnSpeakerBgpIp string = ''
 @secure()
 param vpnSharedKey string = ''
 

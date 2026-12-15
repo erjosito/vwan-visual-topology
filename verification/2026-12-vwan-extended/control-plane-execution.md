@@ -46,6 +46,9 @@ process memory for a protected provider request, never CLI output/logs/files.
   invent peering subnets, VLANs or ASNs.
 - `connectVpn=true` requires the observed owned speaker public IP and BGP IP
   (ASN65020), healthy IPsec/BGP packages and fresh protected `vpnSharedKey`.
+  Pass the actual configured speaker loopback/BGP address explicitly and use
+  observed gateway default BGP addresses. An APIPA speaker address would require
+  corresponding custom gateway APIPA configuration; none is silently assumed.
   The template declares this parameter secure, but the parent must still send
   it via an in-memory ARM request, not a CLI argument or parameters file.
 - `secureHub=true` is the final routing-intent phase, after baseline/HRP and
