@@ -2,6 +2,7 @@
 
 import argparse
 import datetime as dt
+import ipaddress
 import json
 from pathlib import Path
 import secrets
@@ -15,8 +16,35 @@ from control_plane_relay import load_lab
 from provider_transport import ensure_command_capacity
 
 
+def er_session_state(payload, *, peer_asn, peer_prefix, minimum_prefixes=1):
+    rows = payload.get("value") if isinstance(payload, dict) else payload
+    if not isinstance(rows, list) or not rows or any(not isinstance(row, dict) for row in rows):
+        raise bootstrap.SafeFailure("Final ExpressRoute peer summary is unavailable")
+    try:
+        network = ipaddress.IPv4Network(peer_prefix)
+        if (type(peer_asn) is not int or not 1 <= peer_asn <= 4294967294 or network.prefixlen != 30
+                or type(minimum_prefixes) is not int or minimum_prefixes < 1):
+            raise ValueError()
+        customer = [row for row in rows if str(row.get("as")) == str(peer_asn)
+                    and ipaddress.IPv4Address(row["neighbor"]) in network]
+    except (ValueError, KeyError, TypeError):
+        raise bootstrap.SafeFailure("ExpressRoute customer peer scope is invalid") from None
+    if len(customer) != 1:
+        raise bootstrap.SafeFailure("Exact ExpressRoute customer peer is missing or ambiguous")
+    values = [str(row.get("statePfxRcd", "")) for row in customer]
+    return {
+        "establishedWithPrefixes": all(value.isascii() and value.isdecimal()
+                                       and int(value) >= minimum_prefixes
+                                       for value in values),
+        "explicitlyDown": all(value.lower() in (
+            "idle", "active", "connect", "opensent", "openconfirm") for value in values),
+        "peerCount": len(customer),
+    }
+
+
 class Operations:
     def __init__(self, config, directory):
+        self.config_path = config
         self.directory = Path(directory)
         self.host = load_lab(config, self.directory / "relay-control-plane-ledger.json")
         self.base = azure.Lab(self.host.config, self.directory / "azure-control-plane-ledger.json")
@@ -29,7 +57,7 @@ class Operations:
     def routing_budget(self):
         self.base.budget()
         deadline = dt.datetime.fromisoformat(self.host.state["deadline"])
-        if bootstrap.now() + dt.timedelta(minutes=35) >= deadline:
+        if bootstrap.now() + dt.timedelta(minutes=60) >= deadline:
             raise bootstrap.SafeFailure("Reserve the remaining relay time for provider cancellation and cleanup")
 
     def guest(self, name, script, protected=None):
@@ -244,6 +272,95 @@ PY
             raise bootstrap.SafeFailure("Speaker observation failed; explicit receipts retained")
         return data
 
+    def restart_speaker_bgp(self, label):
+        self.routing_budget()
+        if not label.isascii() or not label.replace("-", "").isalnum():
+            raise bootstrap.SafeFailure("Nonsecret restart label required")
+        script = """python3 - <<'PY'
+import json,subprocess
+def bird(*args):
+    result=subprocess.run(['birdc',*args],capture_output=True,text=True,timeout=30)
+    if result.returncode:
+        raise RuntimeError('BIRD protocol operation failed')
+    return result.stdout
+
+try:
+    bird('disable','azure')
+    down=bird('show','protocols','all','azure')
+    if 'Established' in down:
+        raise RuntimeError('BGP session did not go down')
+finally:
+    bird('enable','azure')
+print(json.dumps({'status':'speaker-bgp-reenabled-recovery-required','downObservation':down}))
+PY
+"""
+        output = json.loads(self.guest("restart-bgp-" + label, script))
+        if output.get("status") != "speaker-bgp-reenabled-recovery-required":
+            raise bootstrap.SafeFailure("Speaker restart receipt invalid")
+        self.host.state.setdefault("bgpRestarts", {})[label] = {
+            "at": bootstrap.now().isoformat(), **output}
+        self.host.save()
+        return output
+
+    def er_peer_snapshot(self, label, *, minimum_prefixes=1):
+        self.routing_budget()
+        circuit = self.rid("expressRouteCircuits", "-er")
+        observed = self.base.arm.get(circuit, bootstrap.NETWORK)
+        if not self.base.owned(observed):
+            raise bootstrap.SafeFailure("ExpressRoute circuit ownership changed")
+        peering = self.base.arm.get(
+            circuit + "/peerings/AzurePrivatePeering", bootstrap.NETWORK)["properties"]
+        snapshots = {}
+        for path in ("primary", "secondary"):
+            result = bootstrap.az(
+                "network", "express-route", "list-route-tables-summary",
+                "--resource-group", self.base.state["groupId"].rsplit("/", 1)[-1],
+                "--name", self.base.state["prefix"] + "-er",
+                "--subscription", self.base.arm.subscription,
+                "--peering-name", "AzurePrivatePeering", "--path", path)
+            snapshots[path] = {"capturedAt": bootstrap.now().isoformat(),
+                               "state": er_session_state(
+                                   result, peer_asn=peering["peerASN"],
+                                   peer_prefix=peering[path + "PeerAddressPrefix"],
+                                   minimum_prefixes=minimum_prefixes),
+                               "raw": result}
+        self.base.state.setdefault("erPeerObservations", {})[label] = snapshots
+        self.base.save()
+        return snapshots
+
+    def restart_er_bgp(self, label):
+        from provider_control_plane import ProviderLab
+        self.routing_budget()
+        provider = ProviderLab(self.config_path, self.directory)
+        self.host = provider.host
+        names = {provider.state["names"][key] for key in ("primary", "secondary")}
+        products = [item for item in provider.state["ownedProducts"] if item["name"] in names]
+        if len(products) != 2 or {item["name"] for item in products} != names:
+            raise bootstrap.SafeFailure("Two exact creation-proven Azure VXCs required")
+        journal = {"at": bootstrap.now().isoformat(), "state": "admin-down-attempted",
+                   "products": products}
+        self.host.state.setdefault("erBgpRestarts", {})[label] = journal
+        self.host.save()
+        try:
+            provider.call({"action": "set-owned-vxcs-shutdown", "products": products, "shutdown": True})
+            for attempt in range(24):
+                snapshots = self.er_peer_snapshot(label + "-down-" + str(attempt))
+                if all(value["state"]["explicitlyDown"] for value in snapshots.values()):
+                    journal["downWitness"] = snapshots
+                    journal["state"] = "both-azure-peer-paths-observed-down"
+                    self.host.save()
+                    break
+                time.sleep(10)
+            else:
+                raise bootstrap.SafeFailure("Both Azure BGP paths did not reach witnessed down state")
+        finally:
+            journal["restoreAttemptedAt"] = bootstrap.now().isoformat()
+            self.host.save()
+            provider.call({"action": "set-owned-vxcs-shutdown", "products": products, "shutdown": False})
+            journal["restoreSubmittedAt"] = bootstrap.now().isoformat()
+            self.host.save()
+        return {"status": "both-er-paths-reenabled-recovery-required"}
+
     def disconnect(self):
         group = self.base.arm.get(self.base.state["groupId"], bootstrap.RESOURCE)
         if not self.base.owned(group):
@@ -292,7 +409,8 @@ PY
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("vpn", "er", "secure", "firewall", "snapshot",
-                                          "preference", "speaker", "disconnect"))
+                                          "preference", "speaker", "er-peers", "reset-er",
+                                          "reset-speaker", "disconnect"))
     parser.add_argument("--config", required=True)
     parser.add_argument("--private-directory", required=True)
     parser.add_argument("--label", default="baseline")
@@ -311,6 +429,12 @@ def main():
         ops.preference(args.preference)
     elif args.action == "speaker":
         ops.speaker_snapshot(args.label)
+    elif args.action == "er-peers":
+        ops.er_peer_snapshot(args.label)
+    elif args.action == "reset-er":
+        ops.restart_er_bgp(args.label)
+    elif args.action == "reset-speaker":
+        ops.restart_speaker_bgp(args.label)
     elif args.action == "disconnect":
         ops.disconnect()
     else:

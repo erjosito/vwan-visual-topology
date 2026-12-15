@@ -22,6 +22,9 @@ Use -BulkVnetReads for large inventories: this explicitly opts into listing VNet
 in each referenced resource group (Reader scope required). Only referenced VNet
 prefixes/communities are exported. Request, runtime and byte limits are unchanged.
 Use -IncludeP2s to read selected hubs' referenced P2S gateway configurations.
+Use -IncludeBranches to capture allowlisted ER/VPN connection structure, not
+shared keys, public tunnel IPs or learned routes. External advertisements must
+be supplied independently from external device configuration/runtime inventory.
 Only pools and hub routing are exported; server authentication and client sessions
 are not requested. Unsupported routing controls remain unknown.
 Effective-route actions are skipped unless account metadata confirms AzureCloud
@@ -38,6 +41,7 @@ param(
     [switch]$BulkVnetReads,
     [switch]$IncludeEffectiveRoutes,
     [switch]$IncludeP2s,
+    [switch]$IncludeBranches,
     [switch]$Force
 )
 $ErrorActionPreference = 'Stop'
@@ -301,6 +305,7 @@ $vnetCache = @{}
 $vnetCommunityCache = @{}
 $vnetGroupCache = @{}
 $connectionCount = 0
+$branchCount = 0
 foreach ($hub in $selectedHubs) {
     $limitations = [System.Collections.Generic.List[string]]::new()
     if ($hub.properties.provisioningState -ne 'Succeeded') { $limitations.Add('Hub provisioning is not Succeeded.') }
@@ -505,8 +510,77 @@ foreach ($hub in $selectedHubs) {
     }
     $priorLimitations = $limitations.Count
     $bgpConnections = @(Read-HubCollection "$($hub.id)/bgpConnections" 'Hub BGP connections' $limitations)
+    $branchConnections = $null
+    if ($IncludeBranches) {
+        $branchConnections = @{ status = 'captured'; connections = @() }
+        foreach ($protocol in @('ExpressRoute', 'VPN')) {
+            $gatewayId = if ($protocol -eq 'VPN') { $hub.properties.vpnGateway.id } else { $hub.properties.expressRouteGateway.id }
+            if (!$gatewayId) { continue }
+            try {
+                $gatewayType = if ($protocol -eq 'VPN') { 'vpnGateways' } else { 'expressRouteGateways' }
+                $childType = if ($protocol -eq 'VPN') { 'vpnConnections' } else { 'expressRouteConnections' }
+                if ($gatewayId -notmatch "^/subscriptions/$subscriptionId/resourceGroups/[^/?#\r\n]+/providers/Microsoft\.Network/$gatewayType/[^/?#\r\n]+$") { throw 'Invalid branch gateway reference.' }
+                $gatewayResource = Read-Resource $gatewayId
+                if ($gatewayResource.id -ine $gatewayId -or $gatewayResource.properties.virtualHub.id -ine $hub.id) { throw 'Branch gateway ownership mismatch.' }
+                $items = @(Read-Collection "$gatewayId/$childType")
+                if ($items.Count -gt 128) { throw 'Branch connection limit reached.' }
+                foreach ($item in $items) {
+                    if ($item.id -notmatch "^$([regex]::Escape($gatewayId))/$childType/[^/?#\r\n]+$") { throw 'Invalid branch connection identity.' }
+                    $properties = $item.properties
+                    $routing = $properties.routingConfiguration
+                    $unsupported = [Collections.Generic.List[string]]::new()
+                    if ($gatewayResource.properties.provisioningState -ne 'Succeeded') { $unsupported.Add('Gateway provisioning is incomplete.') }
+                    if ($gatewayResource.properties.natRules.Count -or $gatewayResource.properties.isRoutingPreferenceInternet -eq $true) { $unsupported.Add('Gateway NAT or Internet routing preference is unsupported.') }
+                    if ($routing.inboundRouteMap.id -or $routing.outboundRouteMap.id) { $unsupported.Add('Connection route maps are unsupported.') }
+                    if ($routing.vnetRoutes.staticRoutes.Count -or $properties.routingWeight -gt 0) { $unsupported.Add('Connection static routes or routing weight are unsupported.') }
+                    if ($protocol -eq 'VPN') {
+                        if ($properties.vpnLinkConnections.Count -ne 1) { $unsupported.Add('Only a single BGP VPN site link is supported.') }
+                        foreach ($link in @($properties.vpnLinkConnections)) {
+                            if ($link.properties.enableBgp -ne $true -or $link.properties.ingressNatRules.Count -or $link.properties.egressNatRules.Count -or $link.properties.usePolicyBasedTrafficSelectors -eq $true -or $link.properties.routingWeight -gt 0) {
+                                $unsupported.Add('VPN link BGP, NAT, selectors or weight are unsupported.')
+                            }
+                        }
+                    }
+                    $known = $null -ne $routing -and $routing.associatedRouteTable.id -is [string] -and
+                        $routing.propagatedRouteTables.ids -is [array] -and $routing.propagatedRouteTables.labels -is [array] -and
+                        $routing.propagatedRouteTables.ids.Count -le 64 -and $routing.propagatedRouteTables.labels.Count -le 64 -and
+                        $properties.provisioningState -eq 'Succeeded' -and $unsupported.Count -eq 0
+                    $entry = @{
+                        id = $item.id; protocol = $protocol; gatewayId = $gatewayId
+                        enableBgp = $(if ($protocol -eq 'VPN') {
+                            $properties.vpnLinkConnections.Count -eq 1 -and $properties.vpnLinkConnections[0].properties.enableBgp -eq $true
+                        } else { $true })
+                        routingConfiguration = @{
+                            status = $(if ($known) { 'captured' } else { 'unknown' })
+                            associatedTableId = $routing.associatedRouteTable.id
+                            propagatedTableIds = @($routing.propagatedRouteTables.ids | ForEach-Object { $_.id } | Select-Object -First 64)
+                            labels = @($routing.propagatedRouteTables.labels | Select-Object -First 64)
+                        }
+                        unsupportedControls = $unsupported.ToArray()
+                    }
+                    if ($protocol -eq 'VPN') { $entry.siteId = $properties.remoteVpnSite.id }
+                    else {
+                        $peeringId = $properties.expressRouteCircuitPeering.id
+                        if ($peeringId -notmatch '/peerings/AzurePrivatePeering$') { throw 'Only Azure private peering is supported.' }
+                        $entry.circuitId = $peeringId -replace '/peerings/AzurePrivatePeering$', ''
+                    }
+                    if ($branchCount -ge 128) { throw 'Aggregate branch connection limit reached.' }
+                    $branchCount++
+                    $branchConnections.connections += $entry
+                    if (!$known) { $branchConnections.status = 'unknown' }
+                }
+            } catch {
+                $branchConnections.status = 'unknown'
+                $script:complete = $false
+                $limitations.Add('Branch connection inventory could not be collected completely; branch routing remains unknown.')
+            }
+        }
+    }
     $branchScopeKnown = $priorLimitations -eq $limitations.Count -and
-        @($gateways | Where-Object { $_ -ne 'P2S' -or $null -eq $p2s -or $p2s.status -ne 'captured' }).Count -eq 0 -and $bgpConnections.Count -eq 0
+        @($gateways | Where-Object {
+            if ($_ -eq 'P2S') { $null -eq $p2s -or $p2s.status -ne 'captured' }
+            else { $null -eq $branchConnections -or $branchConnections.status -ne 'captured' }
+        }).Count -eq 0 -and $bgpConnections.Count -eq 0
     $capturedHubs.Add(@{
         id = $hub.id; name = $hub.name; location = $hub.location
         virtualWanId = $hub.properties.virtualWan.id; addressPrefix = $hub.properties.addressPrefix
@@ -517,6 +591,7 @@ foreach ($hub in $selectedHubs) {
         routeTablesStatus = $(if ($tablesKnown) { 'captured' } else { 'unknown' })
         routeTables = $projectedTables
         branchRoutingStatus = $(if ($branchScopeKnown) { 'captured' } else { 'unknown' })
+        branchConnections = $branchConnections
         connections = $connections.ToArray(); unsupportedFeatures = @($limitations | Select-Object -Unique)
     })
 }

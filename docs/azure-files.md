@@ -16,8 +16,9 @@ collector, or download the WAN collector for offline file collection. Comparing
 does not replace the design: native hub tables are compared only with fresh,
 complete exact-prefix observations and mapped original selected next-hop IDs.
 Unmapped, stale, partial, denied, empty and unsupported observations remain
-unknown. This does not certify AS paths, firewall policy, route absence or live
-delivery. Retain a discrepancy ZIP to preserve separate observation evidence
+unknown. Without the independently sourced branch supplement below, this does
+not compare external AS paths. Neither flow certifies firewall policy, route
+absence or live delivery. Retain a discrepancy ZIP to preserve separate observation evidence
 for replay; native JSON retains structural metadata, not observed route rows.
 Original capture JSON, observations and comparison time are archived separately
 in IndexedDB for the owning workspace tab in the current browser/desktop profile.
@@ -63,6 +64,138 @@ import/export qualification and blog-reproduction gotchas.
 
 These are application modeling bounds, not Azure quotas. No Azure resource or
 live tunnel is created by importing a file.
+
+### Bounded hybrid ER/VPN capture and independent advertisements
+
+For a single Standard WAN, collect connection structure as well as observations:
+
+```powershell
+pwsh .\collect-azure-vwan.ps1 -VirtualWanId <original-wan-arm-id> -IncludeBranches -IncludeEffectiveRoutes -IncludeP2s -OutputFile .\vwan-capture.json
+```
+
+`-IncludeBranches` opts into GETs of each referenced ER/VPN gateway and its
+connection collection. Only original IDs, BGP enablement, routing contexts and
+unsupported-control notices are exported. No shared keys, tunnel addresses,
+credentials or external learned/selected routes are exported. Existing request,
+runtime and byte limits apply, with at most 128 branch connections in total.
+Failed or unsupported reads retain unknown scope; capture-only import never
+invents external advertisers. The Windows desktop WAN collector includes this
+structural read; the web workflow remains local files, not browser Azure login.
+
+Windows can mark a web-downloaded `.ps1` as Internet-origin and reject it under
+`RemoteSigned`. Review the downloaded script and verify its provenance before
+approving that exact file with `Unblock-File -LiteralPath .\collect-azure-vwan.ps1`
+when your local policy permits. Do not disable or bypass an organization's
+execution policy; AzNetSim never changes it.
+
+The collector adds this allowlisted shape per hub (ER example):
+
+```json
+{
+  "branchConnections": {
+    "status": "captured",
+    "connections": [{
+      "id": "<original-er-gateway-arm-id>/expressRouteConnections/<name>",
+      "protocol": "ExpressRoute",
+      "gatewayId": "<original-er-gateway-arm-id>",
+      "circuitId": "<original-circuit-arm-id>",
+      "enableBgp": true,
+      "routingConfiguration": {
+        "status": "captured",
+        "associatedTableId": "<original-hub-arm-id>/hubRouteTables/defaultRouteTable",
+        "propagatedTableIds": ["<original-hub-arm-id>/hubRouteTables/defaultRouteTable"],
+        "labels": ["default"]
+      },
+      "unsupportedControls": []
+    }]
+  }
+}
+```
+
+VPN entries use `protocol: "VPN"`, an original `vpnGateways/.../vpnConnections/...`
+connection ID and `siteId` instead of `circuitId`. Unknown section/context status
+is `"unknown"`, never inferred default routing.
+
+Keep the original capture untouched. Add a reviewed `externalAdvertisements`
+property to a **copy** of that JSON:
+
+```json
+{
+  "externalAdvertisements": {
+    "version": 1,
+    "complete": true,
+    "provenance": {
+      "kind": "external-device-runtime",
+      "source": "reviewed-google-runtime-and-bird-export.json",
+      "capturedAt": "2026-12-15T20:00:00Z",
+      "independentOfAzureSelectedRoutes": true
+    },
+    "connections": [
+      {
+        "connectionId": "<original-er-connection-arm-id>",
+        "asn": 16550,
+        "prefixes": ["172.30.100.0/24", "172.30.101.0/24"],
+        "prepend": [133937]
+      },
+      {
+        "connectionId": "<original-vpn-connection-arm-id>",
+        "asn": 65020,
+        "prefixes": ["172.30.100.0/24", "172.30.102.0/24"],
+        "prepend": []
+      }
+    ]
+  }
+}
+```
+
+`kind` is `external-device-config` or `external-device-runtime`. `source` is a
+non-secret evidence reference, not a fetched URL or authenticated proof.
+Provenance is user-declared and retained in native JSON and issue ZIPs; the app
+does not authenticate its contents. Use external router configuration or actual
+outbound advertisement inventory, **not Azure hub/circuit selected routes**.
+Never derive prefixes, ASN or prepend from the routes being compared.
+
+`complete: true` asserts exhaustive advertised-prefix inventory for every
+captured branch connection. Missing connections, `complete: false`, source
+timestamps more than 24 hours from the capture, unknown branch controls and
+partial captures keep modeled selection unknown. Prefixes must be canonical
+IPv4 CIDRs, with at most 1,000 supplied prefixes in total. Unknown supplement
+fields are rejected rather than silently dropping unsupported attributes.
+The ASN is the originating site ASN; `prepend` is the independently
+known, ordered extra ingress path before it, excluding Azure's modeled `12076`.
+One uniform ASN/path applies to all listed prefixes on a connection. An empty
+prefix array explicitly represents a fully withdrawn advertiser. Duplicate or
+foreign connection IDs and malformed supplements are rejected, without replacing
+the current design.
+
+Import the augmented file with **Import Azure as a new design** (or **Load file**).
+Use **Compare Capture Against Current Topology** with the untouched original
+capture to compare independently predicted winners. A fresh complete observed
+table and complete model scope are required. ER/VPN comparison checks exact
+prefix, original connection identity (or a gateway with exactly one captured
+connection), selected protocol and a nonempty parseable AS path. A changed path
+or protocol is a difference, not a match. Missing/ambiguous next-hop identities,
+missing paths, unresolved model ties, stale or partial tables remain unknown.
+VNet comparisons retain their existing next-hop-only semantics. Observed rows
+never seed simulated routes; comparison does not infer route absence.
+
+Supported structural scope is private-peering ER plus single-link BGP S2S VPN
+with captured hub table association/propagation. VPN BGP enablement is read from
+the sole `vpnLinkConnections[].properties.enableBgp`; the deprecated parent
+connection property is not authoritative. Connection route maps, static
+overrides, nonzero routing weights, VPN NAT, multiple VPN links, incomplete
+provisioning and unsupported controls remain unknown. Shared-circuit
+multi-connection imports and supplemented federation remain unsupported.
+No provider-internal routers, peer redundancy, per-prefix path variation,
+client sessions, BGP convergence or packet forwarding are certified. Reset and
+convergence evidence must be collected independently in the lab. No route-engine
+behavior is changed by this import workflow.
+
+The [live Windows/web capture report](../verification/2026-12-vwan-extended/live-azure-sync.md)
+records five matching captured hybrid routes in each UI and a real issue-ZIP
+replay. Those captures overlapped BGP resets: they qualify the workflows and
+captured-table agreement, not post-recovery steady-state winner selection.
+Interactive Windows native confirmation also remains unverified.
 
 ## ExpressRoute Azure-origin route learning
 

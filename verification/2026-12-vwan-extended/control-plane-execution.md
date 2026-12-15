@@ -63,6 +63,11 @@ Only the VPN link explicitly enables BGP; the parent `enableBgp` property is
 deprecated and rejected by the current service. The custom Azure IKEv2
 policy matches the speaker: AES256/SHA256, DHGroup14, and no PFS. Narrow /32
 IPsec selectors carry the BGP session only; they are not a data-plane test.
+The plain relay image does not install routing packages. Before configuring
+its VPN, verify `birdc`, `swanctl` and the `strongswan` systemd service. On the
+owned Ubuntu 22.04 relay, install missing `bird2`, `charon-systemd` and
+`strongswan-swanctl` packages through a journaled guest command; retain the
+successful receipt. Do not assume the credential-relay bootstrap prepared BGP.
 
 Keep the same prefix/runId and owned resource group for both stages. `false`
 flags do not delete resources in incremental mode; remove resources explicitly
@@ -100,8 +105,9 @@ advertisers immediately before/after each hub snapshot. Require independent
 Google runtime advertisements and BIRD Adj-RIB-Out/common+VPN-only, MCR learned/
 advertised views if supported, both MSEE paths, selected hub gateway identity
 and exact complete nonempty owned table observations. Do not grade HRP if either
-source competitor is missing. Derive ASPath expectation from observed paths,
-never guessed ASN lengths. No convergence-time, delivery or Firewall enforcement
+source competitor is missing. Derive candidate AS paths from independent
+advertiser/router configuration and runtime, never Azure-selected winners or
+guessed ASN lengths. No convergence-time, delivery or Firewall enforcement
 claim follows from these route checks.
 
 The installed CLI supports `az network vhub get-effective-routes` with exact
@@ -184,10 +190,43 @@ Preference updates submit once with the CLI extension's boolean-valued
 `--no-wait true`, then independently require the requested preference,
 `provisioningState=Succeeded` and `routingState=Provisioned`. A submission
 timeout is uncertain, not permission to replay the mutation. Route changes
-stop with at least 35 minutes of relay lifetime reserved for teardown.
+stop with at least 60 minutes of relay lifetime reserved for teardown. Original
+resource deadlines are never extended to obtain more test results.
 Secret-bearing guest commands are replaced and read back with empty protected
 parameters; observation-only commands contain no secrets and remain ledgered
 for deletion with the owned VM.
+
+The follow-up Azure-sync qualification resets the exact owned BIRD `azure`
+protocol and, when needed, the owned Azure VXCs using the documented
+`PUT /v3/product/vxc/{productUid}` with only boolean `shutdown`. Each reset
+requires an independently witnessed down state before restoration; restore in
+`finally`, then observe recovered source sessions and advertisements. A
+submitted admin change does not establish a BGP down/recovery result. Google
+also documents peer-scoped `update-bgp-peer --no-enabled` / `--enabled`:
+disabling removes the active session and its routing information, not the
+attachment or billed service.
+
+For the installed CLI, address `list-route-tables-summary` with explicit
+`--resource-group`, `--name`, `--subscription`, `--peering-name` and `--path`.
+Passing the circuit through `--ids` fails path derivation even with `--path`
+provided. Summaries contain Azure-internal ASN65515 neighbors as well as the
+customer peer. Classify only the unique customer row within the independently
+read original private-peering ASN and corresponding primary/secondary /30.
+Missing or ambiguous scope fails closed; internal neighbors need not go down.
+Keep the original full summaries, including failed interpretations, privately.
+Runtime source callers pass `minimum_prefixes` from the phase's independent
+advertisement inventory: two ER prefixes normally, one after ER-only withdrawal.
+A positive one-prefix session is not disconnected merely because a control
+prefix was deliberately withdrawn. Source inventory and hub-table controls
+remain separate requirements.
+
+`route_stability.py` grades convergence independently of the desired winner.
+At least three unchanged complete hub-table snapshots must span 60 seconds,
+with completed hub state, both fresh runtime source witnesses, all positive
+controls, never-advertised absence and the phase's withdrawal expectation.
+Any source/control or route change resets the window. The caller must bracket
+each route observation with fresh source evidence; passing a configured
+advertisement list as a runtime witness is not permitted.
 
 Azure limits a VM to [25 Managed Run Commands](https://learn.microsoft.com/en-us/azure/virtual-machines/run-command-overview).
 At that ceiling, even a protected replacement PUT was rejected during this run.
@@ -212,6 +251,9 @@ python -m unittest discover -s .\verification\2026-12-vwan-extended -p '*_test.p
 - [MCR order](https://docs.megaport.com/api/api-mcr)
 - [MCR Azure private-peering payload](https://docs.megaport.com/api/api-mcr-vxc-azure)
 - [MCR Google VXC payload](https://docs.megaport.com/api/api-mcr-vxc-csp)
+- [VXC shutdown/no-shutdown](https://docs.megaport.com/api/api-vxc-shut-down)
+- [VXC v3 update reference](https://dev.megaport.com/#4293df4a-545d-45a2-bfa1-90f41df13160)
+- [Cloud Router peer enable/disable](https://docs.cloud.google.com/sdk/gcloud/reference/compute/routers/update-bgp-peer)
 
 Live read-only Azure service catalog confirms Megaport Stockholm and50Mbps.
 The parent bootstrap already qualified actual B2ts_v2 allocation, private

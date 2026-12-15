@@ -163,6 +163,10 @@ class Provider:
         ) or (
             method == "PUT" and re.fullmatch(r"/v2/product/mcr2/" + UUID, path)
             and body == {"autoRenewTerm": False}
+        ) or (
+            method == "PUT" and re.fullmatch(r"/v3/product/vxc/" + UUID, path)
+            and isinstance(body, dict) and set(body) == {"shutdown"}
+            and type(body["shutdown"]) is bool
         )
         if not allowed:
             raise Failure("Provider HTTP endpoint outside action allowlist")
@@ -202,6 +206,21 @@ class Provider:
     def execute(self, spec):
         action = spec["action"]
         owned = spec.get("ownedProducts", [])
+        if action == "set-owned-vxcs-shutdown":
+            products = spec.get("products")
+            shutdown = spec.get("shutdown")
+            if (not isinstance(products, list) or not 1 <= len(products) <= 3
+                    or len({item.get("uid") for item in products}) != len(products)
+                    or type(shutdown) is not bool):
+                raise Failure("One to three distinct owned VXCs and explicit shutdown boolean required")
+            for item in products:
+                product = self.owned(item["uid"], item["name"], owned)
+                if product.get("productType") != "VXC" or product.get("provisioningStatus") in TERMINAL:
+                    raise Failure("Only active creation-proven VXCs may be administratively toggled")
+            for item in products:
+                self.call("PUT", "/v3/product/vxc/" + item["uid"], {"shutdown": shutdown})
+            return {"status": "vxc-admin-change-submitted-runtime-readback-required",
+                    "shutdown": shutdown, "products": products}
         if action == "inspect-owned":
             if not isinstance(owned, list) or not 1 <= len(owned) <= 4:
                 raise Failure("One to four creation-proven products required")

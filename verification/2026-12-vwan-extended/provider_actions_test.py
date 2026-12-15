@@ -56,6 +56,33 @@ def google_spec(**extra):
 
 
 class ProviderTests(unittest.TestCase):
+    def test_vxc_admin_change_prevalidates_every_owned_child(self):
+        first = {"uid": FIRST, "name": NAME + "-first"}
+        second = {"uid": SECOND, "name": NAME + "-second"}
+        child = product(productUid=FIRST, productName=first["name"], productType="VXC")
+        provider = FakeProvider([child, product(productUid=SECOND, productName=second["name"])])
+        with self.assertRaises(actions.Failure):
+            provider.execute({"action": "set-owned-vxcs-shutdown", "products": [first, second],
+                              "ownedProducts": [first, second], "shutdown": True})
+        self.assertTrue(all(call[0] == "GET" for call in provider.calls))
+
+    def test_vxc_admin_change_is_not_cancellation_or_a_new_order(self):
+        child = {"uid": FIRST, "name": NAME + "-vxc"}
+        observed = product(productUid=FIRST, productName=child["name"], productType="VXC")
+        for shutdown in (True, False):
+            provider = FakeProvider([observed, None])
+            receipt = provider.execute({"action": "set-owned-vxcs-shutdown", "products": [child],
+                                        "ownedProducts": [child], "shutdown": shutdown})
+            self.assertEqual(provider.calls[-1],
+                             ("PUT", "/v3/product/vxc/" + FIRST, {"shutdown": shutdown}))
+            self.assertEqual(receipt["shutdown"], shutdown)
+            self.assertIn("runtime-readback-required", receipt["status"])
+        provider = FakeProvider([])
+        with self.assertRaises(actions.Failure):
+            provider.execute({"action": "set-owned-vxcs-shutdown", "products": [child],
+                              "ownedProducts": [child], "shutdown": "false"})
+        self.assertEqual(provider.calls, [])
+
     def test_batch_cancellation_rejects_parent_before_any_mutation(self):
         provider = FakeProvider([product()])
         with self.assertRaises(actions.Failure):
