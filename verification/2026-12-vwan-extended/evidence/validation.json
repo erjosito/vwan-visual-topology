@@ -1,0 +1,23 @@
+{
+  "qualificationExit": 2,
+  "regressionTests": {
+    "passed": 60,
+    "success": true,
+    "failed": 0
+  },
+  "platformBuild": "passed",
+  "armValidation": "not-run-no-approved-task-resource-group",
+  "whatIf": "not-run",
+  "defaultParameterResourceInstances": 6,
+  "unassessedCompetitionCases": 2,
+  "completedAt": "2026-12-15T13:08:48.3955314Z",
+  "compiledResourceDeclarations": 5,
+  "liveQualified": false,
+  "deployment": "not-run",
+  "historicalIndependentCliMatrices": [
+    "baseline-v2: exit 0",
+    "isolated-v2: exit 0"
+  ],
+  "harnessTypeCheck": "passed",
+  "localBicepCompilation": "passed"
+}

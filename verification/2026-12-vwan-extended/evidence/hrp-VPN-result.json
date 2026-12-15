@@ -1,0 +1,1309 @@
+{
+  "contractVersion": 2,
+  "engineVersion": "2026.12.13.3",
+  "revision": "v1-a38ec933",
+  "status": "complete",
+  "assessments": [
+    {
+      "id": "shared-present",
+      "outcome": "satisfied",
+      "evidence": [
+        {
+          "id": "vhub:hub:vpn:hub-vpn:172.30.100.0/24",
+          "prefix": "172.30.100.0/24",
+          "asPath": [
+            65020
+          ],
+          "nextHopName": "VPN advertiser hypothesis (Hub VPN)",
+          "nextHopKind": "site",
+          "nextHopId": "vpn-site",
+          "originProtocol": "VPN",
+          "preferred": true,
+          "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+          "connectionId": "hub-vpn",
+          "hubTransport": "VPN"
+        }
+      ],
+      "reasons": [],
+      "coverage": {
+        "provider": "azure-net",
+        "engineVersion": "2026.12.13.3",
+        "revision": "v1-a38ec933",
+        "requestRevision": "v1-a38ec933",
+        "scope": {
+          "kind": "hub-table",
+          "hubId": "hub",
+          "tableId": "defaultRouteTable"
+        },
+        "complete": true,
+        "limitationIds": []
+      }
+    },
+    {
+      "id": "vpn-only-present",
+      "outcome": "satisfied",
+      "evidence": [
+        {
+          "id": "vhub:hub:vpn:hub-vpn:172.30.102.0/24",
+          "prefix": "172.30.102.0/24",
+          "asPath": [
+            65020
+          ],
+          "nextHopName": "VPN advertiser hypothesis (Hub VPN)",
+          "nextHopKind": "site",
+          "nextHopId": "vpn-site",
+          "originProtocol": "VPN",
+          "preferred": true,
+          "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+          "connectionId": "hub-vpn",
+          "hubTransport": "VPN"
+        }
+      ],
+      "reasons": [],
+      "coverage": {
+        "provider": "azure-net",
+        "engineVersion": "2026.12.13.3",
+        "revision": "v1-a38ec933",
+        "requestRevision": "v1-a38ec933",
+        "scope": {
+          "kind": "hub-table",
+          "hubId": "hub",
+          "tableId": "defaultRouteTable"
+        },
+        "complete": true,
+        "limitationIds": []
+      }
+    },
+    {
+      "id": "er-only",
+      "outcome": "satisfied",
+      "evidence": [
+        {
+          "id": "vhub:hub:er:hub-er:172.30.101.0/24:er-site",
+          "prefix": "172.30.101.0/24",
+          "asPath": [
+            12076,
+            65010
+          ],
+          "nextHopName": "Provider peering hypothesis → ER advertiser hypothesis (Site ER)",
+          "nextHopKind": "site",
+          "nextHopId": "er-site",
+          "originProtocol": "ExpressRoute",
+          "preferred": true,
+          "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+          "connectionId": "hub-er",
+          "weight": 0
+        }
+      ],
+      "reasons": [],
+      "coverage": {
+        "provider": "azure-net",
+        "engineVersion": "2026.12.13.3",
+        "revision": "v1-a38ec933",
+        "requestRevision": "v1-a38ec933",
+        "scope": {
+          "kind": "hub-table",
+          "hubId": "hub",
+          "tableId": "defaultRouteTable"
+        },
+        "complete": true,
+        "limitationIds": []
+      }
+    },
+    {
+      "id": "never-advertised-absent",
+      "outcome": "satisfied",
+      "evidence": [],
+      "reasons": [],
+      "coverage": {
+        "provider": "azure-net",
+        "engineVersion": "2026.12.13.3",
+        "revision": "v1-a38ec933",
+        "requestRevision": "v1-a38ec933",
+        "scope": {
+          "kind": "hub-table",
+          "hubId": "hub",
+          "tableId": "defaultRouteTable"
+        },
+        "complete": true,
+        "limitationIds": []
+      }
+    },
+    {
+      "id": "spoke-a-present",
+      "outcome": "satisfied",
+      "evidence": [
+        {
+          "id": "vhub:hub:vnet:a:10.91.0.0/16",
+          "prefix": "10.91.0.0/16",
+          "asPath": [],
+          "nextHopName": "VNet connection: Spoke a",
+          "nextHopKind": "local",
+          "nextHopId": "a",
+          "originProtocol": "VNet",
+          "preferred": true,
+          "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+          "connectionId": "vhub-attach:a:hub"
+        }
+      ],
+      "reasons": [],
+      "coverage": {
+        "provider": "azure-net",
+        "engineVersion": "2026.12.13.3",
+        "revision": "v1-a38ec933",
+        "requestRevision": "v1-a38ec933",
+        "scope": {
+          "kind": "hub-table",
+          "hubId": "hub",
+          "tableId": "defaultRouteTable"
+        },
+        "complete": true,
+        "limitationIds": []
+      }
+    },
+    {
+      "id": "spoke-b-present",
+      "outcome": "satisfied",
+      "evidence": [
+        {
+          "id": "vhub:hub:vnet:b:10.92.0.0/16",
+          "prefix": "10.92.0.0/16",
+          "asPath": [],
+          "nextHopName": "VNet connection: Spoke b",
+          "nextHopKind": "local",
+          "nextHopId": "b",
+          "originProtocol": "VNet",
+          "preferred": true,
+          "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+          "connectionId": "vhub-attach:b:hub"
+        }
+      ],
+      "reasons": [],
+      "coverage": {
+        "provider": "azure-net",
+        "engineVersion": "2026.12.13.3",
+        "revision": "v1-a38ec933",
+        "requestRevision": "v1-a38ec933",
+        "scope": {
+          "kind": "hub-table",
+          "hubId": "hub",
+          "tableId": "defaultRouteTable"
+        },
+        "complete": true,
+        "limitationIds": []
+      }
+    }
+  ],
+  "errors": [],
+  "limitations": [],
+  "document": {
+    "mode": "full",
+    "topology": {
+      "version": 2,
+      "kind": "azure-network-topology",
+      "name": "Authored extended VWAN hypotheses - NOT a live capture",
+      "vnets": [
+        {
+          "id": "a",
+          "name": "Spoke a",
+          "region": "swedencentral",
+          "role": "spoke",
+          "prefixes": [
+            "10.91.0.0/16"
+          ],
+          "subnets": [
+            {
+              "id": "a-subnet",
+              "name": "Workload",
+              "prefix": "10.91.1.0/24"
+            }
+          ],
+          "gateways": [],
+          "appliances": [],
+          "vwanHubAttachment": {
+            "hubId": "hub",
+            "enabled": true
+          }
+        },
+        {
+          "id": "b",
+          "name": "Spoke b",
+          "region": "swedencentral",
+          "role": "spoke",
+          "prefixes": [
+            "10.92.0.0/16"
+          ],
+          "subnets": [
+            {
+              "id": "b-subnet",
+              "name": "Workload",
+              "prefix": "10.92.1.0/24"
+            }
+          ],
+          "gateways": [],
+          "appliances": [],
+          "vwanHubAttachment": {
+            "hubId": "hub",
+            "enabled": true
+          }
+        }
+      ],
+      "vnetPeerings": [],
+      "udrTables": [],
+      "vwanHubs": [
+        {
+          "id": "hub",
+          "name": "Qualification hub",
+          "wanId": "wan",
+          "region": "swedencentral",
+          "prefix": "10.247.0.0/23",
+          "preference": "VPN",
+          "routingIntent": {
+            "private": false,
+            "internet": false
+          }
+        }
+      ],
+      "erLocations": [
+        {
+          "id": "msee",
+          "name": "Provider peering hypothesis",
+          "globalReachEnabled": false
+        }
+      ],
+      "erLinks": [
+        {
+          "id": "hub-er",
+          "name": "Hub ER",
+          "locationId": "msee",
+          "targetKind": "vwan-hub",
+          "targetId": "hub",
+          "enabled": true
+        },
+        {
+          "id": "site-er",
+          "name": "Site ER",
+          "locationId": "msee",
+          "targetKind": "site",
+          "targetId": "er-site",
+          "enabled": true
+        }
+      ],
+      "erGlobalReachLinks": [],
+      "sites": [
+        {
+          "id": "er-site",
+          "name": "ER advertiser hypothesis",
+          "asn": 65010,
+          "prefixes": [
+            "172.30.100.0/24",
+            "172.30.101.0/24"
+          ]
+        },
+        {
+          "id": "vpn-site",
+          "name": "VPN advertiser hypothesis",
+          "asn": 65020,
+          "prefixes": [
+            "172.30.100.0/24",
+            "172.30.102.0/24"
+          ]
+        }
+      ],
+      "vpnConnections": [
+        {
+          "id": "hub-vpn",
+          "name": "Hub VPN",
+          "siteId": "vpn-site",
+          "targetKind": "vwan-hub",
+          "targetId": "hub",
+          "enabled": true,
+          "bgpEnabled": true
+        }
+      ],
+      "siteLinks": [],
+      "wans": [
+        {
+          "id": "wan",
+          "name": "Qualification WAN",
+          "allowBranchToBranchTraffic": true
+        }
+      ]
+    }
+  },
+  "simulation": {
+    "routingLimitations": [],
+    "controlPlaneComplete": true,
+    "subnetTables": {
+      "a-subnet": {
+        "vnetId": "a",
+        "vnetName": "Spoke a",
+        "bgpPropagationDisabled": false,
+        "peeringPropagationDisabled": false,
+        "routes": [
+          {
+            "id": "bgp:vhub:a-subnet:hub:vhub:hub:vpn:hub-vpn:172.30.100.0/24",
+            "prefix": "172.30.100.0/24",
+            "source": "VirtualNetworkGateway",
+            "nextHopType": "VirtualNetworkGateway",
+            "nextHopResourceId": "hub",
+            "nextHopName": "Qualification hub",
+            "originLabel": "BGP · Virtual WAN Hub Qualification hub",
+            "asPath": [
+              65515,
+              65020
+            ],
+            "active": true
+          },
+          {
+            "id": "bgp:vhub:a-subnet:hub:vhub:hub:er:hub-er:172.30.101.0/24:er-site",
+            "prefix": "172.30.101.0/24",
+            "source": "VirtualNetworkGateway",
+            "nextHopType": "VirtualNetworkGateway",
+            "nextHopResourceId": "hub",
+            "nextHopName": "Qualification hub",
+            "originLabel": "BGP · Virtual WAN Hub Qualification hub",
+            "asPath": [
+              65515,
+              12076,
+              65010
+            ],
+            "active": true
+          },
+          {
+            "id": "bgp:vhub:a-subnet:hub:vhub:hub:vpn:hub-vpn:172.30.102.0/24",
+            "prefix": "172.30.102.0/24",
+            "source": "VirtualNetworkGateway",
+            "nextHopType": "VirtualNetworkGateway",
+            "nextHopResourceId": "hub",
+            "nextHopName": "Qualification hub",
+            "originLabel": "BGP · Virtual WAN Hub Qualification hub",
+            "asPath": [
+              65515,
+              65020
+            ],
+            "active": true
+          },
+          {
+            "id": "sys:local:a-subnet:10.91.0.0/16",
+            "prefix": "10.91.0.0/16",
+            "source": "System",
+            "nextHopType": "VnetLocal",
+            "nextHopResourceId": "a",
+            "nextHopName": "Spoke a",
+            "originLabel": "System · Local VNet address space (Spoke a)",
+            "asPath": [],
+            "active": true
+          },
+          {
+            "id": "bgp:vhub:a-subnet:hub:vhub:hub:vnet:b:10.92.0.0/16",
+            "prefix": "10.92.0.0/16",
+            "source": "VirtualNetworkGateway",
+            "nextHopType": "VirtualNetworkGateway",
+            "nextHopResourceId": "hub",
+            "nextHopName": "Qualification hub",
+            "originLabel": "BGP · Virtual WAN Hub Qualification hub",
+            "asPath": [
+              65515
+            ],
+            "active": true
+          },
+          {
+            "id": "sys:reserved:a-subnet:192.168.0.0/16",
+            "prefix": "192.168.0.0/16",
+            "source": "System",
+            "nextHopType": "None",
+            "nextHopName": "Discard",
+            "originLabel": "System · Reserved address space",
+            "asPath": [],
+            "active": true
+          },
+          {
+            "id": "sys:reserved:a-subnet:198.18.0.0/15",
+            "prefix": "198.18.0.0/15",
+            "source": "System",
+            "nextHopType": "None",
+            "nextHopName": "Discard",
+            "originLabel": "System · Reserved address space",
+            "asPath": [],
+            "active": true
+          },
+          {
+            "id": "sys:reserved:a-subnet:172.16.0.0/12",
+            "prefix": "172.16.0.0/12",
+            "source": "System",
+            "nextHopType": "None",
+            "nextHopName": "Discard",
+            "originLabel": "System · Reserved address space",
+            "asPath": [],
+            "active": true
+          },
+          {
+            "id": "sys:reserved:a-subnet:100.64.0.0/10",
+            "prefix": "100.64.0.0/10",
+            "source": "System",
+            "nextHopType": "None",
+            "nextHopName": "Discard",
+            "originLabel": "System · Reserved address space",
+            "asPath": [],
+            "active": true
+          },
+          {
+            "id": "sys:reserved:a-subnet:10.0.0.0/8",
+            "prefix": "10.0.0.0/8",
+            "source": "System",
+            "nextHopType": "None",
+            "nextHopName": "Discard",
+            "originLabel": "System · Reserved address space",
+            "asPath": [],
+            "active": true
+          },
+          {
+            "id": "sys:reserved:a-subnet:127.0.0.0/8",
+            "prefix": "127.0.0.0/8",
+            "source": "System",
+            "nextHopType": "None",
+            "nextHopName": "Discard",
+            "originLabel": "System · Reserved address space",
+            "asPath": [],
+            "active": true
+          },
+          {
+            "id": "sys:internet:a-subnet:0.0.0.0/0",
+            "prefix": "0.0.0.0/0",
+            "source": "System",
+            "nextHopType": "Internet",
+            "nextHopName": "Internet",
+            "originLabel": "System · Default Internet egress",
+            "asPath": [],
+            "active": true
+          }
+        ],
+        "suppressedBgpRoutes": [],
+        "suppressedPeeringRoutes": [],
+        "subnetId": "a-subnet",
+        "subnetName": "Workload",
+        "subnetPrefix": "10.91.1.0/24"
+      },
+      "b-subnet": {
+        "vnetId": "b",
+        "vnetName": "Spoke b",
+        "bgpPropagationDisabled": false,
+        "peeringPropagationDisabled": false,
+        "routes": [
+          {
+            "id": "bgp:vhub:b-subnet:hub:vhub:hub:vpn:hub-vpn:172.30.100.0/24",
+            "prefix": "172.30.100.0/24",
+            "source": "VirtualNetworkGateway",
+            "nextHopType": "VirtualNetworkGateway",
+            "nextHopResourceId": "hub",
+            "nextHopName": "Qualification hub",
+            "originLabel": "BGP · Virtual WAN Hub Qualification hub",
+            "asPath": [
+              65515,
+              65020
+            ],
+            "active": true
+          },
+          {
+            "id": "bgp:vhub:b-subnet:hub:vhub:hub:er:hub-er:172.30.101.0/24:er-site",
+            "prefix": "172.30.101.0/24",
+            "source": "VirtualNetworkGateway",
+            "nextHopType": "VirtualNetworkGateway",
+            "nextHopResourceId": "hub",
+            "nextHopName": "Qualification hub",
+            "originLabel": "BGP · Virtual WAN Hub Qualification hub",
+            "asPath": [
+              65515,
+              12076,
+              65010
+            ],
+            "active": true
+          },
+          {
+            "id": "bgp:vhub:b-subnet:hub:vhub:hub:vpn:hub-vpn:172.30.102.0/24",
+            "prefix": "172.30.102.0/24",
+            "source": "VirtualNetworkGateway",
+            "nextHopType": "VirtualNetworkGateway",
+            "nextHopResourceId": "hub",
+            "nextHopName": "Qualification hub",
+            "originLabel": "BGP · Virtual WAN Hub Qualification hub",
+            "asPath": [
+              65515,
+              65020
+            ],
+            "active": true
+          },
+          {
+            "id": "bgp:vhub:b-subnet:hub:vhub:hub:vnet:a:10.91.0.0/16",
+            "prefix": "10.91.0.0/16",
+            "source": "VirtualNetworkGateway",
+            "nextHopType": "VirtualNetworkGateway",
+            "nextHopResourceId": "hub",
+            "nextHopName": "Qualification hub",
+            "originLabel": "BGP · Virtual WAN Hub Qualification hub",
+            "asPath": [
+              65515
+            ],
+            "active": true
+          },
+          {
+            "id": "sys:local:b-subnet:10.92.0.0/16",
+            "prefix": "10.92.0.0/16",
+            "source": "System",
+            "nextHopType": "VnetLocal",
+            "nextHopResourceId": "b",
+            "nextHopName": "Spoke b",
+            "originLabel": "System · Local VNet address space (Spoke b)",
+            "asPath": [],
+            "active": true
+          },
+          {
+            "id": "sys:reserved:b-subnet:192.168.0.0/16",
+            "prefix": "192.168.0.0/16",
+            "source": "System",
+            "nextHopType": "None",
+            "nextHopName": "Discard",
+            "originLabel": "System · Reserved address space",
+            "asPath": [],
+            "active": true
+          },
+          {
+            "id": "sys:reserved:b-subnet:198.18.0.0/15",
+            "prefix": "198.18.0.0/15",
+            "source": "System",
+            "nextHopType": "None",
+            "nextHopName": "Discard",
+            "originLabel": "System · Reserved address space",
+            "asPath": [],
+            "active": true
+          },
+          {
+            "id": "sys:reserved:b-subnet:172.16.0.0/12",
+            "prefix": "172.16.0.0/12",
+            "source": "System",
+            "nextHopType": "None",
+            "nextHopName": "Discard",
+            "originLabel": "System · Reserved address space",
+            "asPath": [],
+            "active": true
+          },
+          {
+            "id": "sys:reserved:b-subnet:100.64.0.0/10",
+            "prefix": "100.64.0.0/10",
+            "source": "System",
+            "nextHopType": "None",
+            "nextHopName": "Discard",
+            "originLabel": "System · Reserved address space",
+            "asPath": [],
+            "active": true
+          },
+          {
+            "id": "sys:reserved:b-subnet:10.0.0.0/8",
+            "prefix": "10.0.0.0/8",
+            "source": "System",
+            "nextHopType": "None",
+            "nextHopName": "Discard",
+            "originLabel": "System · Reserved address space",
+            "asPath": [],
+            "active": true
+          },
+          {
+            "id": "sys:reserved:b-subnet:127.0.0.0/8",
+            "prefix": "127.0.0.0/8",
+            "source": "System",
+            "nextHopType": "None",
+            "nextHopName": "Discard",
+            "originLabel": "System · Reserved address space",
+            "asPath": [],
+            "active": true
+          },
+          {
+            "id": "sys:internet:b-subnet:0.0.0.0/0",
+            "prefix": "0.0.0.0/0",
+            "source": "System",
+            "nextHopType": "Internet",
+            "nextHopName": "Internet",
+            "originLabel": "System · Default Internet egress",
+            "asPath": [],
+            "active": true
+          }
+        ],
+        "suppressedBgpRoutes": [],
+        "suppressedPeeringRoutes": [],
+        "subnetId": "b-subnet",
+        "subnetName": "Workload",
+        "subnetPrefix": "10.92.1.0/24"
+      }
+    },
+    "gatewayRibs": {},
+    "routeServerRibs": {},
+    "routeServerInbound": {},
+    "routeServerInboundPrePolicy": {},
+    "routeServerOutbound": {},
+    "nvaBgpPeers": {},
+    "vwanHubRibs": {
+      "hub": [
+        {
+          "id": "vhub:hub:vnet:a:10.91.0.0/16",
+          "prefix": "10.91.0.0/16",
+          "asPath": [],
+          "nextHopName": "VNet connection: Spoke a",
+          "nextHopKind": "local",
+          "nextHopId": "a",
+          "originProtocol": "VNet",
+          "preferred": true,
+          "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+          "connectionId": "vhub-attach:a:hub"
+        },
+        {
+          "id": "vhub:hub:vnet:b:10.92.0.0/16",
+          "prefix": "10.92.0.0/16",
+          "asPath": [],
+          "nextHopName": "VNet connection: Spoke b",
+          "nextHopKind": "local",
+          "nextHopId": "b",
+          "originProtocol": "VNet",
+          "preferred": true,
+          "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+          "connectionId": "vhub-attach:b:hub"
+        },
+        {
+          "id": "vhub:hub:er:hub-er:172.30.101.0/24:er-site",
+          "prefix": "172.30.101.0/24",
+          "asPath": [
+            12076,
+            65010
+          ],
+          "nextHopName": "Provider peering hypothesis → ER advertiser hypothesis (Site ER)",
+          "nextHopKind": "site",
+          "nextHopId": "er-site",
+          "originProtocol": "ExpressRoute",
+          "preferred": true,
+          "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+          "connectionId": "hub-er",
+          "weight": 0
+        },
+        {
+          "id": "vhub:hub:vpn:hub-vpn:172.30.100.0/24",
+          "prefix": "172.30.100.0/24",
+          "asPath": [
+            65020
+          ],
+          "nextHopName": "VPN advertiser hypothesis (Hub VPN)",
+          "nextHopKind": "site",
+          "nextHopId": "vpn-site",
+          "originProtocol": "VPN",
+          "preferred": true,
+          "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+          "connectionId": "hub-vpn",
+          "hubTransport": "VPN"
+        },
+        {
+          "id": "vhub:hub:vpn:hub-vpn:172.30.102.0/24",
+          "prefix": "172.30.102.0/24",
+          "asPath": [
+            65020
+          ],
+          "nextHopName": "VPN advertiser hypothesis (Hub VPN)",
+          "nextHopKind": "site",
+          "nextHopId": "vpn-site",
+          "originProtocol": "VPN",
+          "preferred": true,
+          "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+          "connectionId": "hub-vpn",
+          "hubTransport": "VPN"
+        }
+      ]
+    },
+    "vwanFirewallRibs": {
+      "hub": [
+        {
+          "id": "vhub:hub:vnet:a:10.91.0.0/16",
+          "prefix": "10.91.0.0/16",
+          "asPath": [],
+          "nextHopName": "VNet connection: Spoke a",
+          "nextHopKind": "local",
+          "nextHopId": "a",
+          "originProtocol": "VNet",
+          "preferred": true,
+          "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+          "connectionId": "vhub-attach:a:hub"
+        },
+        {
+          "id": "vhub:hub:vnet:b:10.92.0.0/16",
+          "prefix": "10.92.0.0/16",
+          "asPath": [],
+          "nextHopName": "VNet connection: Spoke b",
+          "nextHopKind": "local",
+          "nextHopId": "b",
+          "originProtocol": "VNet",
+          "preferred": true,
+          "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+          "connectionId": "vhub-attach:b:hub"
+        },
+        {
+          "id": "vhub:hub:er:hub-er:172.30.101.0/24:er-site",
+          "prefix": "172.30.101.0/24",
+          "asPath": [
+            12076,
+            65010
+          ],
+          "nextHopName": "Provider peering hypothesis → ER advertiser hypothesis (Site ER)",
+          "nextHopKind": "site",
+          "nextHopId": "er-site",
+          "originProtocol": "ExpressRoute",
+          "preferred": true,
+          "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+          "connectionId": "hub-er",
+          "weight": 0
+        },
+        {
+          "id": "vhub:hub:vpn:hub-vpn:172.30.100.0/24",
+          "prefix": "172.30.100.0/24",
+          "asPath": [
+            65020
+          ],
+          "nextHopName": "VPN advertiser hypothesis (Hub VPN)",
+          "nextHopKind": "site",
+          "nextHopId": "vpn-site",
+          "originProtocol": "VPN",
+          "preferred": true,
+          "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+          "connectionId": "hub-vpn",
+          "hubTransport": "VPN"
+        },
+        {
+          "id": "vhub:hub:vpn:hub-vpn:172.30.102.0/24",
+          "prefix": "172.30.102.0/24",
+          "asPath": [
+            65020
+          ],
+          "nextHopName": "VPN advertiser hypothesis (Hub VPN)",
+          "nextHopKind": "site",
+          "nextHopId": "vpn-site",
+          "originProtocol": "VPN",
+          "preferred": true,
+          "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+          "connectionId": "hub-vpn",
+          "hubTransport": "VPN"
+        }
+      ]
+    },
+    "vwanHubTables": {
+      "hub": {
+        "defaultRouteTable": [
+          {
+            "id": "vhub:hub:vnet:a:10.91.0.0/16",
+            "prefix": "10.91.0.0/16",
+            "asPath": [],
+            "nextHopName": "VNet connection: Spoke a",
+            "nextHopKind": "local",
+            "nextHopId": "a",
+            "originProtocol": "VNet",
+            "preferred": true,
+            "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+            "connectionId": "vhub-attach:a:hub"
+          },
+          {
+            "id": "vhub:hub:vnet:b:10.92.0.0/16",
+            "prefix": "10.92.0.0/16",
+            "asPath": [],
+            "nextHopName": "VNet connection: Spoke b",
+            "nextHopKind": "local",
+            "nextHopId": "b",
+            "originProtocol": "VNet",
+            "preferred": true,
+            "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+            "connectionId": "vhub-attach:b:hub"
+          },
+          {
+            "id": "vhub:hub:er:hub-er:172.30.101.0/24:er-site",
+            "prefix": "172.30.101.0/24",
+            "asPath": [
+              12076,
+              65010
+            ],
+            "nextHopName": "Provider peering hypothesis → ER advertiser hypothesis (Site ER)",
+            "nextHopKind": "site",
+            "nextHopId": "er-site",
+            "originProtocol": "ExpressRoute",
+            "preferred": true,
+            "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+            "connectionId": "hub-er",
+            "weight": 0
+          },
+          {
+            "id": "vhub:hub:vpn:hub-vpn:172.30.100.0/24",
+            "prefix": "172.30.100.0/24",
+            "asPath": [
+              65020
+            ],
+            "nextHopName": "VPN advertiser hypothesis (Hub VPN)",
+            "nextHopKind": "site",
+            "nextHopId": "vpn-site",
+            "originProtocol": "VPN",
+            "preferred": true,
+            "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+            "connectionId": "hub-vpn",
+            "hubTransport": "VPN"
+          },
+          {
+            "id": "vhub:hub:vpn:hub-vpn:172.30.102.0/24",
+            "prefix": "172.30.102.0/24",
+            "asPath": [
+              65020
+            ],
+            "nextHopName": "VPN advertiser hypothesis (Hub VPN)",
+            "nextHopKind": "site",
+            "nextHopId": "vpn-site",
+            "originProtocol": "VPN",
+            "preferred": true,
+            "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+            "connectionId": "hub-vpn",
+            "hubTransport": "VPN"
+          }
+        ],
+        "noneRouteTable": []
+      }
+    },
+    "vwanHubTableCoverage": {
+      "hub": {
+        "defaultRouteTable": {
+          "complete": true,
+          "limitations": []
+        },
+        "noneRouteTable": {
+          "complete": true,
+          "limitations": []
+        }
+      }
+    },
+    "erLocationRibs": {
+      "msee": [
+        {
+          "id": "erloc:msee:vhub:hub-er:a:10.91.0.0/16",
+          "prefix": "10.91.0.0/16",
+          "asPath": [
+            12076
+          ],
+          "nextHopName": "Qualification hub (Hub ER)",
+          "nextHopKind": "vwan-hub",
+          "nextHopId": "hub",
+          "originProtocol": "ExpressRoute",
+          "preferred": true,
+          "explanation": "Selected as best BGP route",
+          "connectionId": "hub-er",
+          "erVwanVnetOrigin": true,
+          "erOrigin": {
+            "kind": "vwan-vnet",
+            "hubId": "hub"
+          },
+          "hubPath": [
+            "hub"
+          ],
+          "weight": 0
+        },
+        {
+          "id": "erloc:msee:vhub:hub-er:b:10.92.0.0/16",
+          "prefix": "10.92.0.0/16",
+          "asPath": [
+            12076
+          ],
+          "nextHopName": "Qualification hub (Hub ER)",
+          "nextHopKind": "vwan-hub",
+          "nextHopId": "hub",
+          "originProtocol": "ExpressRoute",
+          "preferred": true,
+          "explanation": "Selected as best BGP route",
+          "connectionId": "hub-er",
+          "erVwanVnetOrigin": true,
+          "erOrigin": {
+            "kind": "vwan-vnet",
+            "hubId": "hub"
+          },
+          "hubPath": [
+            "hub"
+          ],
+          "weight": 0
+        },
+        {
+          "id": "erloc:msee:vhub:hub-er:vpn-site:172.30.100.0/24",
+          "prefix": "172.30.100.0/24",
+          "asPath": [
+            12076
+          ],
+          "nextHopName": "Qualification hub (Hub ER)",
+          "nextHopKind": "vwan-hub",
+          "nextHopId": "hub",
+          "originProtocol": "ExpressRoute",
+          "preferred": true,
+          "explanation": "Won via shortest AS path (1 hops)",
+          "connectionId": "hub-er",
+          "hubTransport": "VPN",
+          "erVwanVnetOrigin": false,
+          "erOrigin": {
+            "kind": "transit",
+            "hubId": "hub"
+          },
+          "hubPath": [
+            "hub"
+          ],
+          "weight": 0
+        },
+        {
+          "id": "erloc:msee:site:site-er:172.30.100.0/24",
+          "prefix": "172.30.100.0/24",
+          "asPath": [
+            12076,
+            65010
+          ],
+          "nextHopName": "ER advertiser hypothesis (Site ER)",
+          "nextHopKind": "site",
+          "nextHopId": "er-site",
+          "originProtocol": "ExpressRoute",
+          "preferred": false,
+          "explanation": "Longer AS path (2 > 1 hops)",
+          "connectionId": "site-er",
+          "weight": 0
+        },
+        {
+          "id": "erloc:msee:site:site-er:172.30.101.0/24",
+          "prefix": "172.30.101.0/24",
+          "asPath": [
+            12076,
+            65010
+          ],
+          "nextHopName": "ER advertiser hypothesis (Site ER)",
+          "nextHopKind": "site",
+          "nextHopId": "er-site",
+          "originProtocol": "ExpressRoute",
+          "preferred": true,
+          "explanation": "Selected as best BGP route",
+          "connectionId": "site-er",
+          "weight": 0
+        },
+        {
+          "id": "erloc:msee:vhub:hub-er:vpn-site:172.30.102.0/24",
+          "prefix": "172.30.102.0/24",
+          "asPath": [
+            12076
+          ],
+          "nextHopName": "Qualification hub (Hub ER)",
+          "nextHopKind": "vwan-hub",
+          "nextHopId": "hub",
+          "originProtocol": "ExpressRoute",
+          "preferred": true,
+          "explanation": "Selected as best BGP route",
+          "connectionId": "hub-er",
+          "hubTransport": "VPN",
+          "erVwanVnetOrigin": false,
+          "erOrigin": {
+            "kind": "transit",
+            "hubId": "hub"
+          },
+          "hubPath": [
+            "hub"
+          ],
+          "weight": 0
+        }
+      ]
+    },
+    "siteRibs": {
+      "er-site": [
+        {
+          "id": "site:er-site:er:site-er:erloc:msee:vhub:hub-er:a:10.91.0.0/16",
+          "prefix": "10.91.0.0/16",
+          "asPath": [
+            12076
+          ],
+          "nextHopName": "Provider peering hypothesis (Site ER)",
+          "nextHopKind": "er-location",
+          "nextHopId": "msee",
+          "originProtocol": "ExpressRoute",
+          "preferred": true,
+          "explanation": "Selected as best BGP route",
+          "connectionId": "site-er",
+          "erVwanVnetOrigin": true,
+          "erOrigin": {
+            "kind": "vwan-vnet",
+            "hubId": "hub"
+          },
+          "hubPath": [
+            "hub"
+          ]
+        },
+        {
+          "id": "site:er-site:er:site-er:erloc:msee:vhub:hub-er:b:10.92.0.0/16",
+          "prefix": "10.92.0.0/16",
+          "asPath": [
+            12076
+          ],
+          "nextHopName": "Provider peering hypothesis (Site ER)",
+          "nextHopKind": "er-location",
+          "nextHopId": "msee",
+          "originProtocol": "ExpressRoute",
+          "preferred": true,
+          "explanation": "Selected as best BGP route",
+          "connectionId": "site-er",
+          "erVwanVnetOrigin": true,
+          "erOrigin": {
+            "kind": "vwan-vnet",
+            "hubId": "hub"
+          },
+          "hubPath": [
+            "hub"
+          ]
+        },
+        {
+          "id": "site-seed:er-site:172.30.100.0/24",
+          "prefix": "172.30.100.0/24",
+          "asPath": [
+            65010
+          ],
+          "nextHopName": "ER advertiser hypothesis",
+          "nextHopKind": "local",
+          "nextHopId": "er-site",
+          "originProtocol": "Static",
+          "preferred": true,
+          "explanation": "Won via shortest AS path (1 hops)"
+        },
+        {
+          "id": "site:er-site:er:site-er:erloc:msee:vhub:hub-er:vpn-site:172.30.100.0/24",
+          "prefix": "172.30.100.0/24",
+          "asPath": [
+            12076
+          ],
+          "nextHopName": "Provider peering hypothesis (Site ER)",
+          "nextHopKind": "er-location",
+          "nextHopId": "msee",
+          "originProtocol": "ExpressRoute",
+          "preferred": false,
+          "explanation": "Not preferred under routing preference (ASPath)",
+          "connectionId": "site-er",
+          "hubTransport": "VPN",
+          "erVwanVnetOrigin": false,
+          "erOrigin": {
+            "kind": "transit",
+            "hubId": "hub"
+          },
+          "hubPath": [
+            "hub"
+          ]
+        },
+        {
+          "id": "site-seed:er-site:172.30.101.0/24",
+          "prefix": "172.30.101.0/24",
+          "asPath": [
+            65010
+          ],
+          "nextHopName": "ER advertiser hypothesis",
+          "nextHopKind": "local",
+          "nextHopId": "er-site",
+          "originProtocol": "Static",
+          "preferred": true,
+          "explanation": "Selected as best BGP route"
+        },
+        {
+          "id": "site:er-site:er:site-er:erloc:msee:vhub:hub-er:vpn-site:172.30.102.0/24",
+          "prefix": "172.30.102.0/24",
+          "asPath": [
+            12076
+          ],
+          "nextHopName": "Provider peering hypothesis (Site ER)",
+          "nextHopKind": "er-location",
+          "nextHopId": "msee",
+          "originProtocol": "ExpressRoute",
+          "preferred": true,
+          "explanation": "Selected as best BGP route",
+          "connectionId": "site-er",
+          "hubTransport": "VPN",
+          "erVwanVnetOrigin": false,
+          "erOrigin": {
+            "kind": "transit",
+            "hubId": "hub"
+          },
+          "hubPath": [
+            "hub"
+          ]
+        }
+      ],
+      "vpn-site": [
+        {
+          "id": "site:vpn-site:vhub:hub-vpn:10.91.0.0/16",
+          "prefix": "10.91.0.0/16",
+          "asPath": [
+            65515
+          ],
+          "nextHopName": "hub (Hub VPN)",
+          "nextHopKind": "vwan-hub",
+          "nextHopId": "hub",
+          "originProtocol": "VPN",
+          "preferred": true,
+          "explanation": "Selected as best BGP route",
+          "connectionId": "hub-vpn"
+        },
+        {
+          "id": "site:vpn-site:vhub:hub-vpn:10.92.0.0/16",
+          "prefix": "10.92.0.0/16",
+          "asPath": [
+            65515
+          ],
+          "nextHopName": "hub (Hub VPN)",
+          "nextHopKind": "vwan-hub",
+          "nextHopId": "hub",
+          "originProtocol": "VPN",
+          "preferred": true,
+          "explanation": "Selected as best BGP route",
+          "connectionId": "hub-vpn"
+        },
+        {
+          "id": "site-seed:vpn-site:172.30.100.0/24",
+          "prefix": "172.30.100.0/24",
+          "asPath": [
+            65020
+          ],
+          "nextHopName": "VPN advertiser hypothesis",
+          "nextHopKind": "local",
+          "nextHopId": "vpn-site",
+          "originProtocol": "Static",
+          "preferred": true,
+          "explanation": "Selected as best BGP route"
+        },
+        {
+          "id": "site:vpn-site:vhub:hub-vpn:172.30.101.0/24",
+          "prefix": "172.30.101.0/24",
+          "asPath": [
+            65515,
+            12076,
+            65010
+          ],
+          "nextHopName": "hub (Hub VPN)",
+          "nextHopKind": "vwan-hub",
+          "nextHopId": "hub",
+          "originProtocol": "VPN",
+          "preferred": true,
+          "explanation": "Selected as best BGP route",
+          "connectionId": "hub-vpn",
+          "weight": 0
+        },
+        {
+          "id": "site-seed:vpn-site:172.30.102.0/24",
+          "prefix": "172.30.102.0/24",
+          "asPath": [
+            65020
+          ],
+          "nextHopName": "VPN advertiser hypothesis",
+          "nextHopKind": "local",
+          "nextHopId": "vpn-site",
+          "originProtocol": "Static",
+          "preferred": true,
+          "explanation": "Selected as best BGP route"
+        }
+      ]
+    },
+    "warnings": []
+  },
+  "bgpNeighbors": {
+    "version": 1,
+    "provenance": "simulation",
+    "resources": [
+      {
+        "kind": "er-location",
+        "id": "msee",
+        "key": "[\"er-location\",\"msee\"]",
+        "name": "Provider peering hypothesis",
+        "asn": 12076,
+        "enabled": true,
+        "instances": [],
+        "limitations": [
+          "ExpressRoute has primary and secondary private-peering edge paths. This topology models a location aggregate, not circuit-specific MSEE instances; no primary/secondary session mapping is inferred.",
+          "Managed endpoint addresses, instance mapping and session multiplicity are not assessed. This relationship is not an established BGP session."
+        ]
+      },
+      {
+        "kind": "site",
+        "id": "er-site",
+        "key": "[\"site\",\"er-site\"]",
+        "name": "ER advertiser hypothesis",
+        "asn": 65010,
+        "enabled": true,
+        "instances": [
+          {
+            "id": "[\"site\",\"er-site\",\"router\"]",
+            "role": "router"
+          }
+        ],
+        "limitations": []
+      },
+      {
+        "kind": "site",
+        "id": "vpn-site",
+        "key": "[\"site\",\"vpn-site\"]",
+        "name": "VPN advertiser hypothesis",
+        "asn": 65020,
+        "enabled": true,
+        "instances": [
+          {
+            "id": "[\"site\",\"vpn-site\",\"router\"]",
+            "role": "router"
+          }
+        ],
+        "limitations": []
+      },
+      {
+        "kind": "vwan-hub",
+        "id": "hub",
+        "key": "[\"vwan-hub\",\"hub\"]",
+        "name": "Qualification hub",
+        "asn": 65515,
+        "enabled": true,
+        "instances": [],
+        "limitations": [
+          "VWAN hub routing and managed gateways are not a single BGP speaker. Standalone VPN active/standby controls do not apply.",
+          "Managed endpoint addresses, instance mapping and session multiplicity are not assessed. This relationship is not an established BGP session."
+        ]
+      }
+    ],
+    "neighbors": [],
+    "managedRelationships": [
+      {
+        "id": "[\"er\",\"hub-er\"]",
+        "connectionId": "hub-er",
+        "resourceKeys": [
+          "[\"er-location\",\"msee\"]",
+          "[\"vwan-hub\",\"hub\"]"
+        ],
+        "enabled": true,
+        "reason": "Managed endpoint addresses, instance mapping and session multiplicity are not assessed. This relationship is not an established BGP session.",
+        "name": "Hub ER",
+        "kind": "express-route"
+      },
+      {
+        "id": "[\"er\",\"site-er\"]",
+        "connectionId": "site-er",
+        "resourceKeys": [
+          "[\"er-location\",\"msee\"]",
+          "[\"site\",\"er-site\"]"
+        ],
+        "enabled": true,
+        "reason": "Managed endpoint addresses, instance mapping and session multiplicity are not assessed. This relationship is not an established BGP session.",
+        "name": "Site ER",
+        "kind": "express-route"
+      },
+      {
+        "id": "[\"vpn\",\"hub-vpn\"]",
+        "connectionId": "hub-vpn",
+        "resourceKeys": [
+          "[\"vwan-hub\",\"hub\"]",
+          "[\"site\",\"vpn-site\"]"
+        ],
+        "enabled": true,
+        "reason": "Managed endpoint addresses, instance mapping and session multiplicity are not assessed. This relationship is not an established BGP session.",
+        "name": "Hub VPN",
+        "kind": "vpn"
+      }
+    ]
+  },
+  "routingLimitations": []
+}

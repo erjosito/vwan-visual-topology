@@ -1,0 +1,68 @@
+{
+  "source": "synthetic marker added to historical capture in memory",
+  "newLiveEvidence": false,
+  "warnings": [
+    "Structural Azure import, not a production routing replica. Captured VNet table contexts are imported; ER/on-premises advertisements, route maps and firewall enforcement are not reconstructed.",
+    "Spoke NVA BGP peers, interface IPs and downstream routing are not reconstructed. Configure them manually after structural import.",
+    "qualification-north: Hub branch-to-branch transit is disabled. This branch-only setting does not disable VNet transit; branch connectivity is not reconstructed.",
+    "qualification-north: ExpressRoute route-learning controls were not captured.",
+    "qualification-north: ExpressRoute gateway connectivity is not reconstructed.",
+    "qualification-north: VPN gateway connectivity is not reconstructed.",
+    "qualification-west: Hub branch-to-branch transit is disabled. This branch-only setting does not disable VNet transit; branch connectivity is not reconstructed.",
+    "Attached observed hub effective-route snapshots are read-only Azure observations (see Hub BGP table -> Azure snapshot) and do not modify simulated routes.",
+    "Hub effective-route rows are retained separately in the original capture and local evidence archive, not embedded in native topology files. Export an issue ZIP to share them."
+  ],
+  "assessment": {
+    "id": "do-not-certify-uncaptured-branch-absence",
+    "outcome": "not assessed",
+    "reasons": [
+      "Missing or incomplete owned routing scope."
+    ],
+    "evidence": [
+      {
+        "code": "HUB_TABLE_INCOMPLETE",
+        "owner": {
+          "kind": "vwan-hub",
+          "id": "az-hub-29416509aabe8626"
+        },
+        "scope": {
+          "kind": "hub-table",
+          "hubId": "az-hub-29416509aabe8626",
+          "tableId": "defaultRouteTable"
+        },
+        "operations": [
+          "route",
+          "flow",
+          "packet",
+          "bgp"
+        ],
+        "completeness": "not-assessed",
+        "evidenceReferences": [
+          [
+            "vwanHubTableCoverage",
+            "az-hub-29416509aabe8626",
+            "defaultRouteTable"
+          ]
+        ],
+        "message": "Virtual hub az-hub-29416509aabe8626 table defaultRouteTable: Hub route-table configuration is unknown or unsupported; reachability is not established. See #22.",
+        "id": "[\"HUB_TABLE_INCOMPLETE\",{\"kind\":\"vwan-hub\",\"id\":\"az-hub-29416509aabe8626\"},{\"kind\":\"hub-table\",\"hubId\":\"az-hub-29416509aabe8626\",\"tableId\":\"defaultRouteTable\"},[[\"vwanHubTableCoverage\",\"az-hub-29416509aabe8626\",\"defaultRouteTable\"]]]"
+      }
+    ],
+    "coverage": {
+      "provider": "azure-net",
+      "engineVersion": "2026.12.13.3",
+      "revision": "v1-886fb9cc",
+      "requestRevision": "v1-886fb9cc",
+      "scope": {
+        "kind": "hub-table",
+        "hubId": "az-hub-29416509aabe8626",
+        "tableId": "defaultRouteTable"
+      },
+      "complete": false,
+      "limitationIds": [
+        "[\"HUB_TABLE_INCOMPLETE\",{\"kind\":\"vwan-hub\",\"id\":\"az-hub-29416509aabe8626\"},{\"kind\":\"hub-table\",\"hubId\":\"az-hub-29416509aabe8626\",\"tableId\":\"defaultRouteTable\"},[[\"vwanHubTableCoverage\",\"az-hub-29416509aabe8626\",\"defaultRouteTable\"]]]"
+      ]
+    }
+  },
+  "reconstructedBranches": 0
+}
