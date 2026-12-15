@@ -1,0 +1,1543 @@
+{
+  "baseRevision": "08cc394a49c894604d188f9db35fb7a839c79451",
+  "appVersion": "0.20.3",
+  "engineVersion": "2026.12.13.3",
+  "contractVersion": 1,
+  "host": "checkout executePlatform (Node/Vitest)",
+  "connectedMcpUsed": false,
+  "azureAccess": false,
+  "fixtures": [
+    {
+      "name": "hrp.native.json",
+      "normalizedLfSha256": "5e4ad18e8b08b866d67e046df48ee9b9f6846d5a81dcc45a0c546820fd6a66b0"
+    },
+    {
+      "name": "connection-statics.native.json",
+      "normalizedLfSha256": "c45c74f9cfc3460425a97d0e8637386950d92020ec29ec232e9f059de90b29e4"
+    },
+    {
+      "name": "vrf-local.native.json",
+      "normalizedLfSha256": "1998dd67167a2ceff739f1f39c156e1c4a3d9d214fb203f1ca6575836a978655"
+    }
+  ],
+  "results": [
+    {
+      "id": "hrp-ExpressRoute",
+      "status": "complete",
+      "revision": "v1-533b3ec6",
+      "requirements": [
+        {
+          "id": "advertisement-present",
+          "kind": "route",
+          "table": "hub1",
+          "hubTableId": "defaultRouteTable",
+          "prefix": "10.225.0.0/24",
+          "expectation": "present"
+        },
+        {
+          "id": "unadvertised-prefix-forbidden",
+          "kind": "route",
+          "table": "hub1",
+          "hubTableId": "defaultRouteTable",
+          "prefix": "10.226.0.0/24",
+          "expectation": "absent"
+        }
+      ],
+      "assessments": [
+        {
+          "id": "advertisement-present",
+          "outcome": "satisfied",
+          "evidence": [
+            {
+              "id": "vhub:hub1:er:er-hub:10.225.0.0/24:er-origin",
+              "prefix": "10.225.0.0/24",
+              "asPath": [
+                12076,
+                65001,
+                16550
+              ],
+              "nextHopName": "Frankfurt → ER origin (ER advertisement)",
+              "nextHopKind": "site",
+              "nextHopId": "er-origin",
+              "originProtocol": "ExpressRoute",
+              "preferred": true,
+              "explanation": "Selected: ExpressRoute wins the ExpressRoute versus S2S VPN comparison.",
+              "connectionId": "er-hub",
+              "weight": 0
+            }
+          ],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-533b3ec6",
+            "requestRevision": "v1-533b3ec6",
+            "scope": {
+              "kind": "hub-table",
+              "hubId": "hub1",
+              "tableId": "defaultRouteTable"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        },
+        {
+          "id": "unadvertised-prefix-forbidden",
+          "outcome": "satisfied",
+          "evidence": [],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-533b3ec6",
+            "requestRevision": "v1-533b3ec6",
+            "scope": {
+              "kind": "hub-table",
+              "hubId": "hub1",
+              "tableId": "defaultRouteTable"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        }
+      ],
+      "limitations": []
+    },
+    {
+      "id": "hrp-VPN",
+      "status": "complete",
+      "revision": "v1-82fce79",
+      "requirements": [
+        {
+          "id": "advertisement-present",
+          "kind": "route",
+          "table": "hub1",
+          "hubTableId": "defaultRouteTable",
+          "prefix": "10.225.0.0/24",
+          "expectation": "present"
+        },
+        {
+          "id": "unadvertised-prefix-forbidden",
+          "kind": "route",
+          "table": "hub1",
+          "hubTableId": "defaultRouteTable",
+          "prefix": "10.226.0.0/24",
+          "expectation": "absent"
+        }
+      ],
+      "assessments": [
+        {
+          "id": "advertisement-present",
+          "outcome": "satisfied",
+          "evidence": [
+            {
+              "id": "vhub:hub1:vpn:vpn:10.225.0.0/24",
+              "prefix": "10.225.0.0/24",
+              "asPath": [
+                65501
+              ],
+              "nextHopName": "VPN origin (VPN advertisement)",
+              "nextHopKind": "site",
+              "nextHopId": "vpn-origin",
+              "originProtocol": "VPN",
+              "preferred": true,
+              "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+              "connectionId": "vpn",
+              "hubTransport": "VPN"
+            }
+          ],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-82fce79",
+            "requestRevision": "v1-82fce79",
+            "scope": {
+              "kind": "hub-table",
+              "hubId": "hub1",
+              "tableId": "defaultRouteTable"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        },
+        {
+          "id": "unadvertised-prefix-forbidden",
+          "outcome": "satisfied",
+          "evidence": [],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-82fce79",
+            "requestRevision": "v1-82fce79",
+            "scope": {
+              "kind": "hub-table",
+              "hubId": "hub1",
+              "tableId": "defaultRouteTable"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        }
+      ],
+      "limitations": []
+    },
+    {
+      "id": "hrp-ASPath",
+      "status": "complete",
+      "revision": "v1-2c24d308",
+      "requirements": [
+        {
+          "id": "advertisement-present",
+          "kind": "route",
+          "table": "hub1",
+          "hubTableId": "defaultRouteTable",
+          "prefix": "10.225.0.0/24",
+          "expectation": "present"
+        },
+        {
+          "id": "unadvertised-prefix-forbidden",
+          "kind": "route",
+          "table": "hub1",
+          "hubTableId": "defaultRouteTable",
+          "prefix": "10.226.0.0/24",
+          "expectation": "absent"
+        }
+      ],
+      "assessments": [
+        {
+          "id": "advertisement-present",
+          "outcome": "satisfied",
+          "evidence": [
+            {
+              "id": "vhub:hub1:vpn:vpn:10.225.0.0/24",
+              "prefix": "10.225.0.0/24",
+              "asPath": [
+                65501
+              ],
+              "nextHopName": "VPN origin (VPN advertisement)",
+              "nextHopKind": "site",
+              "nextHopId": "vpn-origin",
+              "originProtocol": "VPN",
+              "preferred": true,
+              "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+              "connectionId": "vpn",
+              "hubTransport": "VPN"
+            }
+          ],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-2c24d308",
+            "requestRevision": "v1-2c24d308",
+            "scope": {
+              "kind": "hub-table",
+              "hubId": "hub1",
+              "tableId": "defaultRouteTable"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        },
+        {
+          "id": "unadvertised-prefix-forbidden",
+          "outcome": "satisfied",
+          "evidence": [],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-2c24d308",
+            "requestRevision": "v1-2c24d308",
+            "scope": {
+              "kind": "hub-table",
+              "hubId": "hub1",
+              "tableId": "defaultRouteTable"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        }
+      ],
+      "limitations": []
+    },
+    {
+      "id": "aspath-2023-initial",
+      "status": "complete",
+      "revision": "v1-37c05c7f",
+      "requirements": [
+        {
+          "id": "branch-present",
+          "kind": "route",
+          "table": "hub1",
+          "hubTableId": "defaultRouteTable",
+          "prefix": "172.16.0.0/24",
+          "expectation": "present"
+        },
+        {
+          "id": "unadvertised-prefix-forbidden",
+          "kind": "route",
+          "table": "hub1",
+          "hubTableId": "defaultRouteTable",
+          "prefix": "172.17.0.0/24",
+          "expectation": "absent"
+        }
+      ],
+      "assessments": [
+        {
+          "id": "branch-present",
+          "outcome": "satisfied",
+          "evidence": [
+            {
+              "id": "vhub:hub1:er:er-hub:172.16.0.0/24:er-origin",
+              "prefix": "172.16.0.0/24",
+              "asPath": [
+                12076,
+                133937,
+                16550
+              ],
+              "nextHopName": "Frankfurt → ER origin (ER advertisement)",
+              "nextHopKind": "site",
+              "nextHopId": "er-origin",
+              "originProtocol": "ExpressRoute",
+              "preferred": true,
+              "explanation": "Selected: ExpressRoute wins the ExpressRoute versus S2S VPN comparison.",
+              "connectionId": "er-hub",
+              "weight": 0
+            }
+          ],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-37c05c7f",
+            "requestRevision": "v1-37c05c7f",
+            "scope": {
+              "kind": "hub-table",
+              "hubId": "hub1",
+              "tableId": "defaultRouteTable"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        },
+        {
+          "id": "unadvertised-prefix-forbidden",
+          "outcome": "satisfied",
+          "evidence": [],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-37c05c7f",
+            "requestRevision": "v1-37c05c7f",
+            "scope": {
+              "kind": "hub-table",
+              "hubId": "hub1",
+              "tableId": "defaultRouteTable"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        }
+      ],
+      "limitations": []
+    },
+    {
+      "id": "aspath-2023-withdrawn",
+      "status": "complete",
+      "revision": "v1-6e2f4d2e",
+      "requirements": [
+        {
+          "id": "branch-present",
+          "kind": "route",
+          "table": "hub1",
+          "hubTableId": "defaultRouteTable",
+          "prefix": "172.16.0.0/24",
+          "expectation": "present"
+        },
+        {
+          "id": "unadvertised-prefix-forbidden",
+          "kind": "route",
+          "table": "hub1",
+          "hubTableId": "defaultRouteTable",
+          "prefix": "172.17.0.0/24",
+          "expectation": "absent"
+        }
+      ],
+      "assessments": [
+        {
+          "id": "branch-present",
+          "outcome": "satisfied",
+          "evidence": [
+            {
+              "id": "vhub:hub1:vpn:vpn:172.16.0.0/24",
+              "prefix": "172.16.0.0/24",
+              "asPath": [
+                65501,
+                65501,
+                65501
+              ],
+              "nextHopName": "VPN origin (VPN advertisement)",
+              "nextHopKind": "site",
+              "nextHopId": "vpn-origin",
+              "originProtocol": "VPN",
+              "preferred": true,
+              "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+              "connectionId": "vpn",
+              "hubTransport": "VPN"
+            }
+          ],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-6e2f4d2e",
+            "requestRevision": "v1-6e2f4d2e",
+            "scope": {
+              "kind": "hub-table",
+              "hubId": "hub1",
+              "tableId": "defaultRouteTable"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        },
+        {
+          "id": "unadvertised-prefix-forbidden",
+          "outcome": "satisfied",
+          "evidence": [],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-6e2f4d2e",
+            "requestRevision": "v1-6e2f4d2e",
+            "scope": {
+              "kind": "hub-table",
+              "hubId": "hub1",
+              "tableId": "defaultRouteTable"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        }
+      ],
+      "limitations": []
+    },
+    {
+      "id": "aspath-2023-restored",
+      "status": "complete",
+      "revision": "v1-37c05c7f",
+      "requirements": [
+        {
+          "id": "branch-present",
+          "kind": "route",
+          "table": "hub1",
+          "hubTableId": "defaultRouteTable",
+          "prefix": "172.16.0.0/24",
+          "expectation": "present"
+        },
+        {
+          "id": "unadvertised-prefix-forbidden",
+          "kind": "route",
+          "table": "hub1",
+          "hubTableId": "defaultRouteTable",
+          "prefix": "172.17.0.0/24",
+          "expectation": "absent"
+        }
+      ],
+      "assessments": [
+        {
+          "id": "branch-present",
+          "outcome": "satisfied",
+          "evidence": [
+            {
+              "id": "vhub:hub1:er:er-hub:172.16.0.0/24:er-origin",
+              "prefix": "172.16.0.0/24",
+              "asPath": [
+                12076,
+                133937,
+                16550
+              ],
+              "nextHopName": "Frankfurt → ER origin (ER advertisement)",
+              "nextHopKind": "site",
+              "nextHopId": "er-origin",
+              "originProtocol": "ExpressRoute",
+              "preferred": true,
+              "explanation": "Selected: ExpressRoute wins the ExpressRoute versus S2S VPN comparison.",
+              "connectionId": "er-hub",
+              "weight": 0
+            }
+          ],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-37c05c7f",
+            "requestRevision": "v1-37c05c7f",
+            "scope": {
+              "kind": "hub-table",
+              "hubId": "hub1",
+              "tableId": "defaultRouteTable"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        },
+        {
+          "id": "unadvertised-prefix-forbidden",
+          "outcome": "satisfied",
+          "evidence": [],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-37c05c7f",
+            "requestRevision": "v1-37c05c7f",
+            "scope": {
+              "kind": "hub-table",
+              "hubId": "hub1",
+              "tableId": "defaultRouteTable"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        }
+      ],
+      "limitations": []
+    },
+    {
+      "id": "statics-initial",
+      "status": "complete",
+      "revision": "v1-f06a9f53",
+      "requirements": [
+        {
+          "id": "hub1-direct-local",
+          "kind": "route",
+          "table": "hub1",
+          "hubTableId": "defaultRouteTable",
+          "prefix": "10.1.1.0/24",
+          "expectation": "present"
+        },
+        {
+          "id": "hub1-indirect-local-absent",
+          "kind": "route",
+          "table": "hub1",
+          "hubTableId": "defaultRouteTable",
+          "prefix": "10.1.8.0/21",
+          "expectation": "absent"
+        },
+        {
+          "id": "hub1-indirect-remote-absent",
+          "kind": "route",
+          "table": "hub1",
+          "hubTableId": "defaultRouteTable",
+          "prefix": "10.2.8.0/21",
+          "expectation": "absent"
+        },
+        {
+          "id": "hub2-direct-local",
+          "kind": "route",
+          "table": "hub2",
+          "hubTableId": "defaultRouteTable",
+          "prefix": "10.2.1.0/24",
+          "expectation": "present"
+        },
+        {
+          "id": "hub2-indirect-local-absent",
+          "kind": "route",
+          "table": "hub2",
+          "hubTableId": "defaultRouteTable",
+          "prefix": "10.2.8.0/21",
+          "expectation": "absent"
+        },
+        {
+          "id": "hub2-indirect-remote-absent",
+          "kind": "route",
+          "table": "hub2",
+          "hubTableId": "defaultRouteTable",
+          "prefix": "10.1.8.0/21",
+          "expectation": "absent"
+        }
+      ],
+      "assessments": [
+        {
+          "id": "hub1-direct-local",
+          "outcome": "satisfied",
+          "evidence": [
+            {
+              "id": "vhub:hub1:vnet:spoke11:10.1.1.0/24",
+              "prefix": "10.1.1.0/24",
+              "asPath": [],
+              "nextHopName": "VNet connection: spoke11",
+              "nextHopKind": "local",
+              "nextHopId": "spoke11",
+              "originProtocol": "VNet",
+              "preferred": true,
+              "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+              "connectionId": "vhub-attach:spoke11:hub1"
+            }
+          ],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-f06a9f53",
+            "requestRevision": "v1-f06a9f53",
+            "scope": {
+              "kind": "hub-table",
+              "hubId": "hub1",
+              "tableId": "defaultRouteTable"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        },
+        {
+          "id": "hub1-indirect-local-absent",
+          "outcome": "satisfied",
+          "evidence": [],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-f06a9f53",
+            "requestRevision": "v1-f06a9f53",
+            "scope": {
+              "kind": "hub-table",
+              "hubId": "hub1",
+              "tableId": "defaultRouteTable"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        },
+        {
+          "id": "hub1-indirect-remote-absent",
+          "outcome": "satisfied",
+          "evidence": [],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-f06a9f53",
+            "requestRevision": "v1-f06a9f53",
+            "scope": {
+              "kind": "hub-table",
+              "hubId": "hub1",
+              "tableId": "defaultRouteTable"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        },
+        {
+          "id": "hub2-direct-local",
+          "outcome": "satisfied",
+          "evidence": [
+            {
+              "id": "vhub:hub2:vnet:spoke21:10.2.1.0/24",
+              "prefix": "10.2.1.0/24",
+              "asPath": [],
+              "nextHopName": "VNet connection: spoke21",
+              "nextHopKind": "local",
+              "nextHopId": "spoke21",
+              "originProtocol": "VNet",
+              "preferred": true,
+              "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+              "connectionId": "vhub-attach:spoke21:hub2"
+            }
+          ],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-f06a9f53",
+            "requestRevision": "v1-f06a9f53",
+            "scope": {
+              "kind": "hub-table",
+              "hubId": "hub2",
+              "tableId": "defaultRouteTable"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        },
+        {
+          "id": "hub2-indirect-local-absent",
+          "outcome": "satisfied",
+          "evidence": [],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-f06a9f53",
+            "requestRevision": "v1-f06a9f53",
+            "scope": {
+              "kind": "hub-table",
+              "hubId": "hub2",
+              "tableId": "defaultRouteTable"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        },
+        {
+          "id": "hub2-indirect-remote-absent",
+          "outcome": "satisfied",
+          "evidence": [],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-f06a9f53",
+            "requestRevision": "v1-f06a9f53",
+            "scope": {
+              "kind": "hub-table",
+              "hubId": "hub2",
+              "tableId": "defaultRouteTable"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        }
+      ],
+      "limitations": []
+    },
+    {
+      "id": "statics-redistributed",
+      "status": "complete",
+      "revision": "v1-93455410",
+      "requirements": [
+        {
+          "id": "hub1-local-static",
+          "kind": "route",
+          "table": "hub1",
+          "hubTableId": "defaultRouteTable",
+          "prefix": "10.1.8.0/21",
+          "expectation": "present"
+        },
+        {
+          "id": "hub1-remote-static",
+          "kind": "route",
+          "table": "hub1",
+          "hubTableId": "defaultRouteTable",
+          "prefix": "10.2.8.0/21",
+          "expectation": "present"
+        },
+        {
+          "id": "hub1-unadvertised-forbidden",
+          "kind": "route",
+          "table": "hub1",
+          "hubTableId": "defaultRouteTable",
+          "prefix": "10.3.8.0/21",
+          "expectation": "absent"
+        },
+        {
+          "id": "hub2-local-static",
+          "kind": "route",
+          "table": "hub2",
+          "hubTableId": "defaultRouteTable",
+          "prefix": "10.2.8.0/21",
+          "expectation": "present"
+        },
+        {
+          "id": "hub2-remote-static",
+          "kind": "route",
+          "table": "hub2",
+          "hubTableId": "defaultRouteTable",
+          "prefix": "10.1.8.0/21",
+          "expectation": "present"
+        },
+        {
+          "id": "hub2-unadvertised-forbidden",
+          "kind": "route",
+          "table": "hub2",
+          "hubTableId": "defaultRouteTable",
+          "prefix": "10.3.8.0/21",
+          "expectation": "absent"
+        }
+      ],
+      "assessments": [
+        {
+          "id": "hub1-local-static",
+          "outcome": "satisfied",
+          "evidence": [
+            {
+              "id": "[\"connection-static\",\"hub1\",\"spoke11\",\"spokes11-cx-route\",\"10.1.8.0/21\"]",
+              "prefix": "10.1.8.0/21",
+              "asPath": [],
+              "nextHopName": "nva1",
+              "nextHopKind": "appliance",
+              "nextHopId": "nva1",
+              "nextHopIp": "10.1.1.4",
+              "originProtocol": "Static",
+              "hubTransport": "VNet",
+              "preferred": true,
+              "staticRouteName": "spokes11-cx-route",
+              "connectionId": "vhub-attach:spoke11:hub1",
+              "sourceVnetId": "spoke11",
+              "explanation": "Selected: Only available path, or all paths have equal modeled preference."
+            }
+          ],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-93455410",
+            "requestRevision": "v1-93455410",
+            "scope": {
+              "kind": "hub-table",
+              "hubId": "hub1",
+              "tableId": "defaultRouteTable"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        },
+        {
+          "id": "hub1-remote-static",
+          "outcome": "satisfied",
+          "evidence": [
+            {
+              "id": "[\"inter-hub\",\"hub1\",\"defaultRouteTable\",\"hub2\",\"defaultRouteTable\",\"[\\\"connection-static\\\",\\\"hub2\\\",\\\"spoke21\\\",\\\"spokes21-cx-route\\\",\\\"10.2.8.0/21\\\"]\"]",
+              "prefix": "10.2.8.0/21",
+              "asPath": [
+                65520,
+                65520
+              ],
+              "nextHopName": "hub2",
+              "nextHopKind": "vwan-hub",
+              "nextHopId": "hub2",
+              "nextHopIp": "10.2.1.4",
+              "originProtocol": "InterHub",
+              "hubTransport": "VNet",
+              "preferred": true,
+              "staticRouteName": "spokes21-cx-route",
+              "sourceVnetId": "spoke21",
+              "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+              "originHubTableId": "defaultRouteTable",
+              "originHubRouteId": "[\"connection-static\",\"hub2\",\"spoke21\",\"spokes21-cx-route\",\"10.2.8.0/21\"]",
+              "secureOrigin": false,
+              "hubPath": [
+                "hub2",
+                "hub1"
+              ]
+            }
+          ],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-93455410",
+            "requestRevision": "v1-93455410",
+            "scope": {
+              "kind": "hub-table",
+              "hubId": "hub1",
+              "tableId": "defaultRouteTable"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        },
+        {
+          "id": "hub1-unadvertised-forbidden",
+          "outcome": "satisfied",
+          "evidence": [],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-93455410",
+            "requestRevision": "v1-93455410",
+            "scope": {
+              "kind": "hub-table",
+              "hubId": "hub1",
+              "tableId": "defaultRouteTable"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        },
+        {
+          "id": "hub2-local-static",
+          "outcome": "satisfied",
+          "evidence": [
+            {
+              "id": "[\"connection-static\",\"hub2\",\"spoke21\",\"spokes21-cx-route\",\"10.2.8.0/21\"]",
+              "prefix": "10.2.8.0/21",
+              "asPath": [],
+              "nextHopName": "nva2",
+              "nextHopKind": "appliance",
+              "nextHopId": "nva2",
+              "nextHopIp": "10.2.1.4",
+              "originProtocol": "Static",
+              "hubTransport": "VNet",
+              "preferred": true,
+              "staticRouteName": "spokes21-cx-route",
+              "connectionId": "vhub-attach:spoke21:hub2",
+              "sourceVnetId": "spoke21",
+              "explanation": "Selected: Only available path, or all paths have equal modeled preference."
+            }
+          ],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-93455410",
+            "requestRevision": "v1-93455410",
+            "scope": {
+              "kind": "hub-table",
+              "hubId": "hub2",
+              "tableId": "defaultRouteTable"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        },
+        {
+          "id": "hub2-remote-static",
+          "outcome": "satisfied",
+          "evidence": [
+            {
+              "id": "[\"inter-hub\",\"hub2\",\"defaultRouteTable\",\"hub1\",\"defaultRouteTable\",\"[\\\"connection-static\\\",\\\"hub1\\\",\\\"spoke11\\\",\\\"spokes11-cx-route\\\",\\\"10.1.8.0/21\\\"]\"]",
+              "prefix": "10.1.8.0/21",
+              "asPath": [
+                65520,
+                65520
+              ],
+              "nextHopName": "hub1",
+              "nextHopKind": "vwan-hub",
+              "nextHopId": "hub1",
+              "nextHopIp": "10.1.1.4",
+              "originProtocol": "InterHub",
+              "hubTransport": "VNet",
+              "preferred": true,
+              "staticRouteName": "spokes11-cx-route",
+              "sourceVnetId": "spoke11",
+              "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+              "originHubTableId": "defaultRouteTable",
+              "originHubRouteId": "[\"connection-static\",\"hub1\",\"spoke11\",\"spokes11-cx-route\",\"10.1.8.0/21\"]",
+              "secureOrigin": false,
+              "hubPath": [
+                "hub1",
+                "hub2"
+              ]
+            }
+          ],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-93455410",
+            "requestRevision": "v1-93455410",
+            "scope": {
+              "kind": "hub-table",
+              "hubId": "hub2",
+              "tableId": "defaultRouteTable"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        },
+        {
+          "id": "hub2-unadvertised-forbidden",
+          "outcome": "satisfied",
+          "evidence": [],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-93455410",
+            "requestRevision": "v1-93455410",
+            "scope": {
+              "kind": "hub-table",
+              "hubId": "hub2",
+              "tableId": "defaultRouteTable"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        }
+      ],
+      "limitations": []
+    },
+    {
+      "id": "statics-not-propagated-is-unknown",
+      "status": "not assessed",
+      "revision": "v1-7da63bec",
+      "requirements": [
+        {
+          "id": "do-not-award-absence",
+          "kind": "route",
+          "table": "hub1",
+          "hubTableId": "defaultRouteTable",
+          "prefix": "10.2.8.0/21",
+          "expectation": "absent"
+        }
+      ],
+      "assessments": [
+        {
+          "id": "do-not-award-absence",
+          "outcome": "not assessed",
+          "reasons": [
+            "Missing or incomplete owned routing scope."
+          ],
+          "evidence": [
+            {
+              "code": "HUB_TABLE_INCOMPLETE",
+              "owner": {
+                "kind": "vwan-hub",
+                "id": "hub1"
+              },
+              "scope": {
+                "kind": "hub-table",
+                "hubId": "hub1",
+                "tableId": "defaultRouteTable"
+              },
+              "operations": [
+                "route",
+                "flow",
+                "packet",
+                "bgp"
+              ],
+              "completeness": "not-assessed",
+              "evidenceReferences": [
+                [
+                  "vwanHubTableCoverage",
+                  "hub1",
+                  "defaultRouteTable"
+                ]
+              ],
+              "message": "Virtual hub hub1 table defaultRouteTable: Connection static routes require explicit propagation into BGP; the non-propagating model is not assessed.",
+              "id": "[\"HUB_TABLE_INCOMPLETE\",{\"kind\":\"vwan-hub\",\"id\":\"hub1\"},{\"kind\":\"hub-table\",\"hubId\":\"hub1\",\"tableId\":\"defaultRouteTable\"},[[\"vwanHubTableCoverage\",\"hub1\",\"defaultRouteTable\"]]]"
+            }
+          ],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-7da63bec",
+            "requestRevision": "v1-7da63bec",
+            "scope": {
+              "kind": "hub-table",
+              "hubId": "hub1",
+              "tableId": "defaultRouteTable"
+            },
+            "complete": false,
+            "limitationIds": [
+              "[\"HUB_TABLE_INCOMPLETE\",{\"kind\":\"vwan-hub\",\"id\":\"hub1\"},{\"kind\":\"hub-table\",\"hubId\":\"hub1\",\"tableId\":\"defaultRouteTable\"},[[\"vwanHubTableCoverage\",\"hub1\",\"defaultRouteTable\"]]]"
+            ]
+          }
+        }
+      ],
+      "limitations": [
+        "Virtual hub hub1 table defaultRouteTable: Connection static routes require explicit propagation into BGP; the non-propagating model is not assessed.",
+        "Virtual hub hub1 table noneRouteTable: Connection static routes require explicit propagation into BGP; the non-propagating model is not assessed.",
+        "Virtual hub hub2 table defaultRouteTable: Connection static routes require explicit propagation into BGP; the non-propagating model is not assessed.",
+        "Virtual hub hub2 table noneRouteTable: Connection static routes require explicit propagation into BGP; the non-propagating model is not assessed."
+      ]
+    },
+    {
+      "id": "vrf-local-only",
+      "status": "complete",
+      "revision": "v1-3569c933",
+      "requirements": [
+        {
+          "id": "hub1-10.1.1.0/24",
+          "kind": "route",
+          "table": "hub1",
+          "hubTableId": "defaultRouteTable",
+          "prefix": "10.1.1.0/24",
+          "expectation": "present"
+        },
+        {
+          "id": "hub1-10.1.2.0/24",
+          "kind": "route",
+          "table": "hub1",
+          "hubTableId": "defaultRouteTable",
+          "prefix": "10.1.2.0/24",
+          "expectation": "present"
+        },
+        {
+          "id": "hub1-10.4.1.0/24",
+          "kind": "route",
+          "table": "hub1",
+          "hubTableId": "defaultRouteTable",
+          "prefix": "10.4.1.0/24",
+          "expectation": "present"
+        },
+        {
+          "id": "hub1-10.2.1.0/24",
+          "kind": "route",
+          "table": "hub1",
+          "hubTableId": "defaultRouteTable",
+          "prefix": "10.2.1.0/24",
+          "expectation": "absent"
+        },
+        {
+          "id": "hub1-10.2.2.0/24",
+          "kind": "route",
+          "table": "hub1",
+          "hubTableId": "defaultRouteTable",
+          "prefix": "10.2.2.0/24",
+          "expectation": "absent"
+        },
+        {
+          "id": "hub1-10.5.1.0/24",
+          "kind": "route",
+          "table": "hub1",
+          "hubTableId": "defaultRouteTable",
+          "prefix": "10.5.1.0/24",
+          "expectation": "absent"
+        },
+        {
+          "id": "hub2-10.1.1.0/24",
+          "kind": "route",
+          "table": "hub2",
+          "hubTableId": "defaultRouteTable",
+          "prefix": "10.1.1.0/24",
+          "expectation": "absent"
+        },
+        {
+          "id": "hub2-10.1.2.0/24",
+          "kind": "route",
+          "table": "hub2",
+          "hubTableId": "defaultRouteTable",
+          "prefix": "10.1.2.0/24",
+          "expectation": "absent"
+        },
+        {
+          "id": "hub2-10.4.1.0/24",
+          "kind": "route",
+          "table": "hub2",
+          "hubTableId": "defaultRouteTable",
+          "prefix": "10.4.1.0/24",
+          "expectation": "absent"
+        },
+        {
+          "id": "hub2-10.2.1.0/24",
+          "kind": "route",
+          "table": "hub2",
+          "hubTableId": "defaultRouteTable",
+          "prefix": "10.2.1.0/24",
+          "expectation": "present"
+        },
+        {
+          "id": "hub2-10.2.2.0/24",
+          "kind": "route",
+          "table": "hub2",
+          "hubTableId": "defaultRouteTable",
+          "prefix": "10.2.2.0/24",
+          "expectation": "present"
+        },
+        {
+          "id": "hub2-10.5.1.0/24",
+          "kind": "route",
+          "table": "hub2",
+          "hubTableId": "defaultRouteTable",
+          "prefix": "10.5.1.0/24",
+          "expectation": "present"
+        }
+      ],
+      "assessments": [
+        {
+          "id": "hub1-10.1.1.0/24",
+          "outcome": "satisfied",
+          "evidence": [
+            {
+              "id": "vhub:hub1:vnet:spoke11:10.1.1.0/24",
+              "prefix": "10.1.1.0/24",
+              "asPath": [],
+              "nextHopName": "VNet connection: spoke11",
+              "nextHopKind": "local",
+              "nextHopId": "spoke11",
+              "originProtocol": "VNet",
+              "preferred": true,
+              "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+              "connectionId": "vhub-attach:spoke11:hub1"
+            }
+          ],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-3569c933",
+            "requestRevision": "v1-3569c933",
+            "scope": {
+              "kind": "hub-table",
+              "hubId": "hub1",
+              "tableId": "defaultRouteTable"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        },
+        {
+          "id": "hub1-10.1.2.0/24",
+          "outcome": "satisfied",
+          "evidence": [
+            {
+              "id": "vhub:hub1:vnet:spoke12:10.1.2.0/24",
+              "prefix": "10.1.2.0/24",
+              "asPath": [],
+              "nextHopName": "VNet connection: spoke12",
+              "nextHopKind": "local",
+              "nextHopId": "spoke12",
+              "originProtocol": "VNet",
+              "preferred": true,
+              "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+              "connectionId": "vhub-attach:spoke12:hub1"
+            }
+          ],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-3569c933",
+            "requestRevision": "v1-3569c933",
+            "scope": {
+              "kind": "hub-table",
+              "hubId": "hub1",
+              "tableId": "defaultRouteTable"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        },
+        {
+          "id": "hub1-10.4.1.0/24",
+          "outcome": "satisfied",
+          "evidence": [
+            {
+              "id": "vhub:hub1:vpn:vpn1:10.4.1.0/24",
+              "prefix": "10.4.1.0/24",
+              "asPath": [
+                65501
+              ],
+              "nextHopName": "branch1 (vpn1)",
+              "nextHopKind": "site",
+              "nextHopId": "branch1",
+              "originProtocol": "VPN",
+              "preferred": true,
+              "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+              "connectionId": "vpn1",
+              "hubTransport": "VPN"
+            }
+          ],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-3569c933",
+            "requestRevision": "v1-3569c933",
+            "scope": {
+              "kind": "hub-table",
+              "hubId": "hub1",
+              "tableId": "defaultRouteTable"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        },
+        {
+          "id": "hub1-10.2.1.0/24",
+          "outcome": "satisfied",
+          "evidence": [],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-3569c933",
+            "requestRevision": "v1-3569c933",
+            "scope": {
+              "kind": "hub-table",
+              "hubId": "hub1",
+              "tableId": "defaultRouteTable"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        },
+        {
+          "id": "hub1-10.2.2.0/24",
+          "outcome": "satisfied",
+          "evidence": [],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-3569c933",
+            "requestRevision": "v1-3569c933",
+            "scope": {
+              "kind": "hub-table",
+              "hubId": "hub1",
+              "tableId": "defaultRouteTable"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        },
+        {
+          "id": "hub1-10.5.1.0/24",
+          "outcome": "satisfied",
+          "evidence": [],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-3569c933",
+            "requestRevision": "v1-3569c933",
+            "scope": {
+              "kind": "hub-table",
+              "hubId": "hub1",
+              "tableId": "defaultRouteTable"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        },
+        {
+          "id": "hub2-10.1.1.0/24",
+          "outcome": "satisfied",
+          "evidence": [],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-3569c933",
+            "requestRevision": "v1-3569c933",
+            "scope": {
+              "kind": "hub-table",
+              "hubId": "hub2",
+              "tableId": "defaultRouteTable"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        },
+        {
+          "id": "hub2-10.1.2.0/24",
+          "outcome": "satisfied",
+          "evidence": [],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-3569c933",
+            "requestRevision": "v1-3569c933",
+            "scope": {
+              "kind": "hub-table",
+              "hubId": "hub2",
+              "tableId": "defaultRouteTable"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        },
+        {
+          "id": "hub2-10.4.1.0/24",
+          "outcome": "satisfied",
+          "evidence": [],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-3569c933",
+            "requestRevision": "v1-3569c933",
+            "scope": {
+              "kind": "hub-table",
+              "hubId": "hub2",
+              "tableId": "defaultRouteTable"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        },
+        {
+          "id": "hub2-10.2.1.0/24",
+          "outcome": "satisfied",
+          "evidence": [
+            {
+              "id": "vhub:hub2:vnet:spoke21:10.2.1.0/24",
+              "prefix": "10.2.1.0/24",
+              "asPath": [],
+              "nextHopName": "VNet connection: spoke21",
+              "nextHopKind": "local",
+              "nextHopId": "spoke21",
+              "originProtocol": "VNet",
+              "preferred": true,
+              "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+              "connectionId": "vhub-attach:spoke21:hub2"
+            }
+          ],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-3569c933",
+            "requestRevision": "v1-3569c933",
+            "scope": {
+              "kind": "hub-table",
+              "hubId": "hub2",
+              "tableId": "defaultRouteTable"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        },
+        {
+          "id": "hub2-10.2.2.0/24",
+          "outcome": "satisfied",
+          "evidence": [
+            {
+              "id": "vhub:hub2:vnet:spoke22:10.2.2.0/24",
+              "prefix": "10.2.2.0/24",
+              "asPath": [],
+              "nextHopName": "VNet connection: spoke22",
+              "nextHopKind": "local",
+              "nextHopId": "spoke22",
+              "originProtocol": "VNet",
+              "preferred": true,
+              "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+              "connectionId": "vhub-attach:spoke22:hub2"
+            }
+          ],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-3569c933",
+            "requestRevision": "v1-3569c933",
+            "scope": {
+              "kind": "hub-table",
+              "hubId": "hub2",
+              "tableId": "defaultRouteTable"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        },
+        {
+          "id": "hub2-10.5.1.0/24",
+          "outcome": "satisfied",
+          "evidence": [
+            {
+              "id": "vhub:hub2:vpn:vpn2:10.5.1.0/24",
+              "prefix": "10.5.1.0/24",
+              "asPath": [
+                65502
+              ],
+              "nextHopName": "branch2 (vpn2)",
+              "nextHopKind": "site",
+              "nextHopId": "branch2",
+              "originProtocol": "VPN",
+              "preferred": true,
+              "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+              "connectionId": "vpn2",
+              "hubTransport": "VPN"
+            }
+          ],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-3569c933",
+            "requestRevision": "v1-3569c933",
+            "scope": {
+              "kind": "hub-table",
+              "hubId": "hub2",
+              "tableId": "defaultRouteTable"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        }
+      ],
+      "limitations": []
+    },
+    {
+      "id": "vrf-negative-control",
+      "assessments": [
+        {
+          "id": "forbidden-remote-prefix",
+          "outcome": "violated",
+          "evidence": [
+            {
+              "id": "[\"inter-hub\",\"hub1\",\"defaultRouteTable\",\"hub2\",\"defaultRouteTable\",\"vhub:hub2:vnet:spoke21:10.2.1.0/24\"]",
+              "prefix": "10.2.1.0/24",
+              "asPath": [
+                65520,
+                65520
+              ],
+              "nextHopName": "hub2",
+              "nextHopKind": "vwan-hub",
+              "nextHopId": "hub2",
+              "originProtocol": "InterHub",
+              "preferred": true,
+              "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+              "originHubTableId": "defaultRouteTable",
+              "originHubRouteId": "vhub:hub2:vnet:spoke21:10.2.1.0/24",
+              "hubTransport": "VNet",
+              "secureOrigin": false,
+              "hubPath": [
+                "hub2",
+                "hub1"
+              ]
+            }
+          ],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-d43a6a89",
+            "requestRevision": "v1-d43a6a89",
+            "scope": {
+              "kind": "hub-table",
+              "hubId": "hub1",
+              "tableId": "defaultRouteTable"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        }
+      ],
+      "meaning": "Intentional bad configuration must violate the forbidden assertion; not a product failure"
+    },
+    {
+      "id": "native-and-bicep-blockers",
+      "nativeRoundTrip": "pass",
+      "blockers": [
+        "connection statics",
+        "custom hub tables",
+        "assigned hub route maps"
+      ],
+      "routeMapExportError": "Route-map assignment references a connection not attached to this router.",
+      "routeMapCase": "synthetic export boundary probe, not a blog route-map reproduction"
+    },
+    {
+      "id": "wan-starter-not-lossless",
+      "resourceCount": 3,
+      "actualNativeInventory": {
+        "sites": 2,
+        "vpnConnections": 1,
+        "erLocations": 1,
+        "erLinks": 2
+      },
+      "warnings": [
+        "NEW-DEPLOYMENT STARTER ONLY: not an Azure clone or lossless topology export. Review target names and run Bicep build and Azure what-if externally before deployment.",
+        "Creates one Standard Virtual WAN, selected hubs, and explicitly configured AZFW_Hub firewalls / routingIntent / existing-VNet connections. No VNets, gateways, ER resources, VPN/on-premises sites, NVAs, route maps, firewall policies or observed routes are created.",
+        "Omitted simulator objects: 0 spokes, 2 sites, 0 hub/site connections, 0 site links, 0 ER locations, 0 ER attachments, 0 route maps.",
+        "Excluded hubs: none.",
+        "Excluded spoke attachments: none.",
+        "Hub router minimum capacity defaults to 2 routing infrastructure units. Deployed resources incur Azure charges; quotas, regions, target resources and address ownership are not verified offline.",
+        "Existing target ARM resource IDs (VNets and Firewall Policies) are referenced by ID only; target existence, RBAC permissions, peering state and address-space compatibility are not verified offline.",
+        "Full Hybrid exclusions: VNet definitions, subnet and device inventory, peerings, connected groups, UDR tables, classic ER/VPN connections, sites, site links and application/security inventory are not deployed by this selected WAN starter. Existing target VNets are attached by reviewed ARM ID only."
+      ],
+      "deployed": false,
+      "compiled": false
+    }
+  ]
+}

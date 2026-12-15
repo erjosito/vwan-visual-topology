@@ -1,0 +1,41 @@
+{
+  "version": 2,
+  "kind": "azure-network-topology",
+  "name": "Blog connection static redistribution: route-table slice",
+  "vnets": [
+    {
+      "id": "spoke11", "name": "spoke11", "region": "westeurope", "role": "transit-vnet",
+      "prefixes": ["10.1.1.0/24"],
+      "subnets": [{ "id": "nva1-subnet", "name": "nva1", "prefix": "10.1.1.0/26" }],
+      "gateways": [],
+      "appliances": [{
+        "id": "nva1", "name": "nva1", "kind": "nva-vm", "subnetId": "nva1-subnet",
+        "privateIp": "10.1.1.4", "enableIpForwarding": true, "staticRoutes": []
+      }],
+      "vwanHubAttachment": {
+        "hubId": "hub1", "enabled": true, "propagateStaticRoutes": true,
+        "staticRoutes": [{ "name": "spokes11-cx-route", "addressPrefixes": ["10.1.8.0/21"], "nextHopIpAddress": "10.1.1.4" }]
+      }
+    },
+    {
+      "id": "spoke21", "name": "spoke21", "region": "northeurope", "role": "transit-vnet",
+      "prefixes": ["10.2.1.0/24"],
+      "subnets": [{ "id": "nva2-subnet", "name": "nva2", "prefix": "10.2.1.0/26" }],
+      "gateways": [],
+      "appliances": [{
+        "id": "nva2", "name": "nva2", "kind": "nva-vm", "subnetId": "nva2-subnet",
+        "privateIp": "10.2.1.4", "enableIpForwarding": true, "staticRoutes": []
+      }],
+      "vwanHubAttachment": {
+        "hubId": "hub2", "enabled": true, "propagateStaticRoutes": true,
+        "staticRoutes": [{ "name": "spokes21-cx-route", "addressPrefixes": ["10.2.8.0/21"], "nextHopIpAddress": "10.2.1.4" }]
+      }
+    }
+  ],
+  "vnetPeerings": [], "udrTables": [],
+  "vwanHubs": [
+    { "id": "hub1", "name": "hub1", "region": "westeurope", "prefix": "192.168.0.0/23", "preference": "ASPath", "routingIntent": { "private": false, "internet": false } },
+    { "id": "hub2", "name": "hub2", "region": "northeurope", "prefix": "192.168.2.0/23", "preference": "ASPath", "routingIntent": { "private": false, "internet": false } }
+  ],
+  "erLocations": [], "erLinks": [], "sites": [], "vpnConnections": [], "siteLinks": []
+}
