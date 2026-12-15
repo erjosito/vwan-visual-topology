@@ -159,6 +159,12 @@ Only select posts with documented command output or readable screenshots of
 observable results. A diagram or conceptual discussion alone is not an oracle.
 The first qualification run does not itself constitute a review of the blog.
 
+The [bounded blog import/export sweep](../verification/blog-qualification/README.md)
+records six screened candidates, four representative routing slices, native v2
+fixtures and checkout-backed assertions. It separates intentional Bicep exclusions,
+misleading export diagnostics and unsupported/historical outcomes; it is not a
+full corpus review or a new Azure traffic qualification.
+
 For each candidate, record:
 
 | Field | Required information |
