@@ -8,9 +8,9 @@
   "fetchFailures": 0,
   "counts": {
     "self-reference": 1,
-    "candidate": 19,
+    "candidate": 20,
     "outside": 129,
-    "blocked": 22,
+    "blocked": 21,
     "no-result": 17,
     "enhancement": 5
   },
@@ -28,7 +28,7 @@
       "lastmod": "2026-12-02T11:58:53+00:00"
     }
   ],
-  "method": "All dated sitemap bodies retrieved and structurally screened; targeted reading of networking candidates. No exhaustive image/video/linked-repository or historical-deleted-post review. Candidate means capability-compatible bounded test plan, not an executed reproduction. Subsequent P014 execution found subnet-peering/gateway composition unassessed; P003 and P014 were moved from candidate to blocked. See subnet-er.md and subnet-er.results.json.",
+  "method": "All dated sitemap bodies retrieved and structurally screened; targeted reading of networking candidates. No exhaustive image/video/linked-repository or historical-deleted-post review. Candidate means capability-compatible bounded test plan, not necessarily an executed reproduction. P014 initially exposed unassessed subnet/gateway composition; user-requested bounded classical ER support in app 0.20.4 / engine 2026.12.15.1 now matches its NIC route and logical export matrix, returning P014 to candidate with executed evidence. P003 has not been separately requalified. See subnet-er.md and subnet-er.results.json. Original screening revision and retrieval hashes remain unchanged.",
   "posts": [
     {
       "id": "P001",
@@ -66,7 +66,7 @@
       "preBlockCount": 0,
       "uploadedImageReferenceCount": 3,
       "status": "blocked",
-      "decision": "Blocked: selected-subnet peering composed with a gateway is explicitly unassessed, even without gateway-transit flags. P014 execution exposed this shared boundary; AGP support alone does not establish composition support.",
+      "decision": "Not requalified: the AGP experiment needs a separate ownership/forwarding preflight. P014's new classical ER support requires a selected original GatewaySubnet and excludes appliance/ARS composition; it cannot certify this article by association.",
       "evidenceLocator": "What is the problem? and VNet's Advertised Gateway Prefixes: recorded Primary/Secondary HTML route tables for 10.40.0.0/16 and 10.60.0.0/16."
     },
     {
@@ -208,8 +208,8 @@
       "retrievedPageSha256": "1dc87e38db7c70b6dc9d5368d426ddabc69b8dafbe594c78da1637336f804fdd",
       "preBlockCount": 4,
       "uploadedImageReferenceCount": 5,
-      "status": "blocked",
-      "decision": "Executed: whole-VNet baseline matches, selected-subnet plus gateway transit and proposed propagation mitigation remain not assessed. Single-remote-gateway validation matches. Not a complete supported reproduction; see subnet-er.md.",
+      "status": "candidate",
+      "decision": "Executed after bounded ER implementation: whole-VNet and selected-subnet NIC route sets plus logical Megaport export-prefix sets match. Propagation mitigation and positive/forbidden forwarding controls pass as model-only checks; single-remote-gateway validation matches. Physical sessions and live traffic are not reproduced; see subnet-er.md.",
       "evidenceLocator": "The baseline: VNet peering / What changes with subnet peering?: both NIC tables retain BGP prefixes; remote hub /24 changes to /27. Megaport screenshots change spoke export from 10.1.2.0/24 to 10.1.2.0/28."
     },
     {
