@@ -10,10 +10,12 @@ public sitemap posts, output-backed test candidates, exclusions and prioritized
 enhancement investigations. It expands source discovery, not the executed
 reproduction results recorded below.
 
-A subsequent [subnet-peering/ExpressRoute test](subnet-er.md) matches the
-whole-VNet baseline but returns **not assessed** for gateway transit with
-selected-subnet peering. It corrects two overly optimistic inventory entries;
-it is not a fifth fully supported article reproduction.
+A subsequent [subnet-peering/ExpressRoute test](subnet-er.md) first exposed an
+unassessed composition in 0.20.3, correcting two optimistic inventory entries.
+The user-requested bounded implementation in 0.20.4 now matches both printed
+NIC route sets and logical Megaport export-prefix sets. This adds a fifth
+executed source-backed routing case, not physical-session or live-traffic
+reproduction; the original four results below retain their original identities.
 
 ## Selection and evidence ledger
 

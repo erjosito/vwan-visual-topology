@@ -4,6 +4,31 @@ import { resolve } from 'node:path'
 import { parseAzNetJson } from '../src/azure-net/admission'
 import { simulateAzNet, traceAzNetFlow } from '../src/azure-net/engine'
 
+test('shows ExpressRoute routes in unselected subnets without granting them gateway transit', async ({ page }) => {
+  const topology = parseAzNetJson(readFileSync(resolve('verification', 'blog-qualification', 'subnet-er.native.json'), 'utf8'))
+  await page.addInitScript(value => {
+    localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology: value }))
+  }, topology)
+  await page.goto('/?mode=full')
+  await page.getByTestId('aznet-subnet-subnetB').focus()
+  await page.keyboard.press('Shift+F10')
+  await page.getByRole('menuitem', { name: 'Inspect Subnet Effective Routes', exact: true }).click()
+  const table = page.getByTestId('aznet-effective-route-table')
+  await expect(table).toContainText('1.1.1.1/32')
+  await expect(table).toContainText('2.2.2.0/24')
+  await expect(table).toContainText('10.1.0.0/27')
+  await expect(table).not.toContainText('10.1.0.0/24')
+  await page.getByTestId('aznet-subnet-subnetB').focus()
+  await page.keyboard.press('Shift+F10')
+  await page.getByRole('menuitem', { name: 'Open path explorer', exact: true }).click()
+  await page.getByTestId('aznet-trace-source-select').selectOption('subnet:spoke2:subnetB')
+  await page.getByTestId('aznet-trace-dest-select').selectOption('site:megaport:1.1.1.1/32')
+  await expect(page.getByTestId('aznet-forward-hops')).toContainText('both source and destination subnets participate')
+  await page.getByTestId('aznet-trace-source-select').selectOption('subnet:spoke2:subnetA')
+  await expect(page.getByTestId('aznet-forward-hops')).toContainText('Uses Remote Gateway Transit')
+  await expect(page.getByTestId('aznet-forward-hops')).toContainText('Delivered to on-premises site')
+})
+
 for (const mode of ['full']) {
   test(`${mode} authors selected subnet scope, keeps stable IDs and original flags, and restores scope through history and reload`, async ({ page }) => {
     const topology = parseAzNetJson(readFileSync(resolve('public', 'docs', 'samples', 'azure-net', 'subnet-peering.json'), 'utf8'))

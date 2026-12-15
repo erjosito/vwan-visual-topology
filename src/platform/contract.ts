@@ -19,7 +19,7 @@ export const latestContractVersion = 2 as const
 export const supportedContractVersions = [contractVersion, latestContractVersion] as const
 export const platformModes = ['full'] as const
 export const platformOperations = ['validate', 'simulate', 'evaluate', 'application'] as const
-export const engineVersion = '2026.12.13.3'
+export const engineVersion = '2026.12.15.1'
 export type PlatformMode = typeof platformModes[number]
 export type PlatformDocument = { mode: 'full'; topology: AzNetTopology }
 export type Endpoint = AzEndpointRef
@@ -216,10 +216,10 @@ export const capabilities = {
   subnetPeering: {
     modes: ['full'], topologyVersion: 2,
     field: 'vnetPeerings[].scope: {type:whole-vnet} or {type:subnets,subnetAIds:originalIds[],subnetBIds:originalIds[]}; omitted scope preserves legacy whole-VNet peering.',
-    scope: 'Direct IPv4 owned-subnet forwarding. Current documented preview exposes remote participating-subnet routes even in unselected local subnets; forwarding still requires participation on both ends. Not NSG enforcement or peering-route suppression.',
+    scope: 'Direct IPv4 owned-subnet forwarding and classical ExpressRoute gateway transit with the original GatewaySubnet selected. Preview peering and remote-gateway BGP routes are visible even in unselected local subnets; forwarding requires participation on both ends. Gateway transit requires the ordinary transit/remote-gateway flags. ER exports the original gateway VNet address spaces and only participating spoke prefixes. Not NSG enforcement or peering-route suppression.',
     constraints: 'One link per VNet pair; 1-200 unique owned subnet IDs per side; at most 1,000 remote participating subnets per VNet; participating address spaces must be unique across peerings.',
     export: 'Mirrored peerCompleteVnets=false/localSubnetNames/remoteSubnetNames on API 2024-05-01. Type changes require Azure deletion/recreation; membership edits require update/sync. Capture requires matching explicit scopes on both directions.',
-    excluded: ['IPv6', 'gateway/ARS/VWAN/appliance transit composition', 'private endpoints', 'delegated-subnet over-advertisement',
+    excluded: ['IPv6', 'VPN gateway/ARS/VWAN/appliance transit composition', 'gateway composition without a uniquely owned selected GatewaySubnet', 'private endpoints', 'delegated-subnet over-advertisement',
       'verified subscription allowlisting or VM SKU readiness', 'AVNM connected-group orchestration', 'live Azure enablement'],
   },
   nvaBgp: {
