@@ -5,8 +5,9 @@ import { createHash, randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { admitJson } from '../../src/platform/service'
 import type { DesktopFileDestination, DesktopDocumentRequest, DesktopSaveRequest, DesktopFileFailure, LocalFile } from '../../src/platform/desktop'
+import { MAX_DOCUMENT_BYTES } from '../../src/json-limits'
 
-const maxBytes = 4_000_000
+const maxBytes = MAX_DOCUMENT_BYTES
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export class DocumentFileError extends Error {
   constructor(public readonly code: DesktopFileFailure, cause?: unknown) {

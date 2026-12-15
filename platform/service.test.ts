@@ -607,7 +607,7 @@ describe('browser-free platform contract', () => {
       { ...request(), budget: { maxMillis: 15001 } },
       JSON.parse('{"__proto__":{}}'),
       { ...request(), document: { mode: 'vwan', topology: { version: 2 } } },
-      { ...request(), padding: 'x'.repeat(4_000_001) },
+      { ...request(), padding: 'x'.repeat(8_000_001) },
     ]) expect(executePlatform(input).status).toBe('invalid')
   })
   it('keeps named workload packet evidence identical in source, compiled Node and isolated workers', async () => {

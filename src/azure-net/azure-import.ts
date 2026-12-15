@@ -1118,9 +1118,10 @@ export function compareAzNetWithObservations(
   topology: AzNetTopology,
   simulation: AzSimulationResult,
   observations: AzCapturedObservations,
+  now = Date.now(),
 ): AzNetComparisonReport {
   if (observations.wan) {
-    const hubComparisons = compareWanObservations(topology, simulation, observations.wan)
+    const hubComparisons = compareWanObservations(topology, simulation, observations.wan, now)
     const rows = hubComparisons.flatMap(table => table.rows)
     return { resourceGroup: observations.resourceGroup, capturedAt: observations.capturedAt,
       subnetComparisons: [], hubComparisons,

@@ -304,7 +304,7 @@ $connectionCount = 0
 foreach ($hub in $selectedHubs) {
     $limitations = [System.Collections.Generic.List[string]]::new()
     if ($hub.properties.provisioningState -ne 'Succeeded') { $limitations.Add('Hub provisioning is not Succeeded.') }
-    if ($hub.properties.allowBranchToBranchTraffic -eq $false) { $limitations.Add('Hub branch-to-branch transit is disabled.') }
+    if ($hub.properties.allowBranchToBranchTraffic -eq $false) { $warnings.Add('Hub branch-to-branch transit is disabled; this branch-only setting does not establish VNet transit state.') }
     $priorLimitations = $limitations.Count
     $tables = @(Read-HubCollection "$($hub.id)/hubRouteTables" 'Route tables' $limitations)
     $tablesKnown = $priorLimitations -eq $limitations.Count

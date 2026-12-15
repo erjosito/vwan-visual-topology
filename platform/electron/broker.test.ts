@@ -97,7 +97,7 @@ it('rejects oversized captures and serializes collection, while still cleaning t
   let file = ''
   const oversized = new AzureBroker('internal', 'collectors', async (args) => {
     file = args[args.indexOf('-OutputFile') + 1]
-    await writeFile(file, Buffer.alloc(4_000_001))
+    await writeFile(file, Buffer.alloc(8_000_001))
     return '{}'
   })
   const input = { subscriptionId, tenantId, mode: 'vwan' as const, target }

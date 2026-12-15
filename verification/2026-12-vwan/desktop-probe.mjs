@@ -1,18 +1,23 @@
 import { _electron as electron, expect } from '@playwright/test'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
+import { unzipSync, strFromU8 } from 'fflate'
 
 const directory = process.env.VWAN_EVIDENCE_DIR
 const filename = process.env.VWAN_BROWSER_CAPTURE
 if (!directory || !filename) throw new Error('Set VWAN_EVIDENCE_DIR and VWAN_BROWSER_CAPTURE')
-const app = await electron.launch({
+const launch = () => electron.launch({
   args: [resolve('platform-dist', 'electron', 'main.cjs'), `--user-data-dir=${join(directory, 'desktop-profile')}`],
 })
+let app = await launch()
 const outbound = [], errors = []
 try {
-  const page = await app.firstWindow()
-  page.on('request', request => { if (/^https?:/.test(request.url())) outbound.push(request.url()) })
-  page.on('pageerror', error => errors.push(error.message))
+  const observe = page => {
+    page.on('request', request => { if (/^https?:/.test(request.url())) outbound.push(request.url()) })
+    page.on('pageerror', error => errors.push(error.message))
+  }
+  let page = await app.firstWindow()
+  observe(page)
   await page.goto('app://simulator/?mode=full')
   await page.getByTestId('aznet-app').waitFor()
   await page.evaluate(() => localStorage.setItem('aznet-ui-preview:v1', 'false'))
@@ -28,6 +33,8 @@ try {
   const topology = await saved()
   expect(topology.vwanHubs).toHaveLength(2)
   expect(topology.vnets).toHaveLength(4)
+  await page.getByText('Report a discrepancy', { exact: true }).click()
+  await expect(page.getByText('Saving Azure evidence locally.', { exact: false })).toHaveCount(0)
   await page.getByRole('dialog').press('Escape')
   const nativeFile = join(directory, 'desktop-native.json')
   const prepareDownload = destination => app.evaluate(({ session }, file) => {
@@ -47,6 +54,13 @@ try {
   expect(JSON.parse(await readFile(nativeFile, 'utf8'))).toEqual(topology)
   await page.reload()
   expect(await saved()).toEqual(topology)
+  await app.close()
+  app = await launch()
+  page = await app.firstWindow()
+  observe(page)
+  await page.goto('app://simulator/?mode=full')
+  await expect(page.getByTestId('aznet-app')).toBeVisible()
+  expect(await saved()).toEqual(topology)
   await page.getByTestId('workspace-azure-button').click()
   await page.getByText('Report a discrepancy', { exact: true }).click()
   await page.getByLabel('Summary', { exact: true }).fill('Live VWAN qualification')
@@ -57,6 +71,14 @@ try {
   await prepareDownload(bundleFile)
   await page.getByRole('button', { name: 'Download issue bundle', exact: true }).click()
   expect(await app.evaluate(() => globalThis.qualificationDownload)).toBe('completed')
+  const entries = unzipSync(await readFile(bundleFile))
+  const evidence = JSON.parse(strFromU8(entries['evidence.json']))
+  const report = JSON.parse(strFromU8(entries['report.json']))
+  const manifest = JSON.parse(strFromU8(entries['manifest.json']))
+  expect(evidence.capture).toEqual(JSON.parse(await readFile(join(directory, filename), 'utf8')))
+  expect(evidence.observations.wan).toHaveLength(1)
+  expect(report).not.toBeNull()
+  expect(manifest.comparisonAt).not.toBeNull()
   await page.getByLabel('Issue bundle ZIP file', { exact: true }).setInputFiles(bundleFile)
   expect(await saved()).toEqual(topology)
   await page.getByRole('checkbox', { name: /I understand this replaces the current workspace/ }).check()
@@ -65,11 +87,11 @@ try {
   expect(errors).toEqual([])
   expect(outbound).toEqual([])
   await writeFile(join(directory, 'desktop-result.json'), JSON.stringify({
-    capture: filename, nativeOpen: true, nativeSave: true, reload: true,
-    bundleContainerDownloadAndReplay: true, evidenceContentValidation: 'Run qualify.ts verify-desktop separately.',
+    capture: filename, nativeOpen: true, nativeSave: true, reload: true, processRestart: true,
+    bundleContainerDownloadAndReplay: true, evidenceContentValidation: 'Exact original capture, WAN observations, comparison and comparison time verified after process restart.',
     hubs: 2, vnets: 4, outboundRequests: outbound, pageErrors: errors,
   }, null, 2) + '\n')
-  console.log('Live capture: Electron native paths and ZIP container/UI replay completed offline; verify-desktop checks evidence contents separately.')
+  console.log('Electron native open/save, reload, process restart and exact issue-ZIP evidence preservation passed offline.')
 } finally {
   await app.close()
 }

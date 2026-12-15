@@ -10,6 +10,22 @@ captures from this simple live lab make the routing matrix unassessed and block
 re-export. Evidence is also lost from newly exported issue ZIPs after a full
 reload. Local tests alone had not exposed these real-file workflow gaps.
 
+## Correction follow-up
+
+The findings and hashed `evidence/` below are the immutable **0.20.2 baseline**,
+not expected behavior for the corrected runtime. The fixes for #635-#638 align
+WAN/native inputs to 8 MB, retain bounded observations outside native topology
+JSON, replay at recorded comparison time, correct Standard WAN VNet-transit
+scope, and archive evidence per local workspace across reload/restart.
+Current regressions use the untouched captures in
+`src/azure-net/wan-files.test.ts`, `e2e/discrepancy-bundle.spec.ts` and
+`e2e/full-hybrid-wan-files.spec.ts`; see [current contracts](../../docs/azure-files.md).
+The original `qualify.ts` defect probes and `browser-probes.spec.ts` intentionally
+assert the old failures and are historical diagnostics, not current acceptance
+tests. The updated desktop probe asserts exact evidence preservation after a
+full process restart; do not use the historical `verify-desktop` defect verdict.
+No new Azure deployment is needed to exercise these fixes.
+
 ## Scope and evidence standard
 
 Evaluate the remaining `full` / `azure-net` provider after retirement of the

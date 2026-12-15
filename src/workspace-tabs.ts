@@ -5,6 +5,7 @@ import { workspaceStorageKeys, type WorkspaceProvider, type WorkspaceStorage } f
 export const workspaceTabsKey = 'network-simulator:workspace-tabs:v1'
 export const workspaceTabsLimit = 16
 const diagnosticsKey = 'vwan-visual-topology:diagnostics:v1'
+const captureArchiveKey = 'aznetsim:capture-evidence:v1'
 const idPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 export interface WorkspaceTab {
@@ -69,7 +70,7 @@ export function writeWorkspaceTabs(storage: Pick<Storage, 'getItem' | 'setItem'>
   storage.setItem(workspaceTabsKey, JSON.stringify(next))
 }
 
-export function workspaceTabKey(tab: WorkspaceTab, field: 'topology' | 'diagnostics' | 'cloud' | 'closed' | 'artifact') {
+export function workspaceTabKey(tab: WorkspaceTab, field: 'topology' | 'diagnostics' | 'cloud' | 'closed' | 'artifact' | 'capture') {
   if (!idPattern.test(tab.id) || !Object.hasOwn(workspaceStorageKeys, tab.provider)) throw new Error('Invalid workspace tab.')
   return `network-simulator:workspace-tab:v1:${tab.id}:${field}`
 }
@@ -80,6 +81,7 @@ export function workspaceTabStorage(storage: WorkspaceStorage, tab: WorkspaceTab
     [diagnosticsKey, workspaceTabKey(tab, 'diagnostics')],
     [cloudDocumentKey, workspaceTabKey(tab, 'cloud')],
     [documentArtifactKey, workspaceTabKey(tab, 'artifact')],
+    [captureArchiveKey, workspaceTabKey(tab, 'capture')],
   ])
   const target = (key: string) => keys.get(key) ?? key
   const check = () => { if (!writable()) throw new Error('This workspace tab is no longer writable.') }

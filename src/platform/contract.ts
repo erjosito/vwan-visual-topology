@@ -1,4 +1,5 @@
 import type { HubFirewallPolicy } from '../model'
+import { MAX_DOCUMENT_BYTES } from '../json-limits'
 import type { AzNetTopology } from '../azure-net/model'
 import type { AzEndpointRef, AzSimulationResult } from '../azure-net/engine'
 import type { PacketRequest, PacketResult } from '../packet-flow'
@@ -101,7 +102,7 @@ export type PlatformResult = {
 }
 
 export const platformLimits = {
-  maxInputBytes: 4_000_000,
+  maxInputBytes: MAX_DOCUMENT_BYTES,
   maxOutputBytes: 8_000_000,
   maxMillis: 15_000,
   maxRequirements: 64,

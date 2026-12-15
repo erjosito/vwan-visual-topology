@@ -26,7 +26,11 @@ export function wanFileProjection(topology: AzNetTopology): Topology {
 
 export function importAzWanCapture(input: unknown): AzNetTopology {
   const captured = importAzureCapture(input)
-  const info = captured.azureImport!
+  const info = { ...captured.azureImport! }
+  // Effective routes are observations, not editable routing configuration.
+  delete info.tables
+  if (captured.azureImport!.tables?.length) info.warnings = [...info.warnings,
+    'Hub effective-route rows are retained separately in the original capture and local evidence archive, not embedded in native topology files. Export an issue ZIP to share them.']
   info.hubs.forEach(hub => { if (hub.routingScopeComplete === undefined) hub.routingScopeComplete = false })
   if (info.hubs.some(hub => hub.limitations.some(message => /spoke is omitted/.test(message)))) {
     throw new Error('WAN capture contains unread or IPv6-only VNet address spaces. Supply the missing IPv4 inventory; no referenced VNet was removed and the current design is unchanged.')

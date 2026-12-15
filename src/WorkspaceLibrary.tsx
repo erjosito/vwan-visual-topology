@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { t, useLanguage } from './i18n'
 import { workspaceOriginals, workspaceStorageKeys, type WorkspaceProvider } from './workspace-session'
 import { readWorkspaceTabs, workspaceTabsKey, workspaceTabKey, type WorkspaceTab } from './workspace-tabs'
+import { MAX_DOCUMENT_BYTES } from './json-limits'
 
 function download(raw: string, name: string) {
   const url = URL.createObjectURL(new Blob([raw], { type: 'application/json' }))
@@ -44,7 +45,7 @@ export function WorkspaceLibrary({ required, notice, onOpen, onNew, onClose, onR
       const id = key?.match(/^network-simulator:workspace-tab:v1:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):topology$/)?.[1]
       if (!key || !id || open.has(id)) continue
       const raw = localStorage.getItem(key)
-      if (raw === null || raw.length > 4_000_000) continue
+      if (raw === null || raw.length > MAX_DOCUMENT_BYTES + 4096) continue
       let tab: WorkspaceTab | undefined
       let name = text('Unreadable recovery copy', '読み取れない復元用コピー')
       try {

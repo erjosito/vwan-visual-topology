@@ -18,11 +18,27 @@ complete exact-prefix observations and mapped original selected next-hop IDs.
 Unmapped, stale, partial, denied, empty and unsupported observations remain
 unknown. This does not certify AS paths, firewall policy, route absence or live
 delivery. Retain a discrepancy ZIP to preserve separate observation evidence
-for replay; native JSON retains the structural capture metadata.
-Until [#638](https://github.com/erjosito/vwan-visual-topology/issues/638) is fixed,
-export that ZIP before a full page/app reload and keep the original collector
-JSON separately: after reload the topology survives, but a newly exported ZIP
-can lack its original capture and observations.
+for replay; native JSON retains structural metadata, not observed route rows.
+Original capture JSON, observations and comparison time are archived separately
+in IndexedDB for the owning workspace tab in the current browser/desktop profile.
+Wait for the local-saving notice to disappear before closing. Archives are
+bounded to 25 MB per document, 64 MB and 64 documents per profile, without silent
+eviction. Storage failures are explicit; export a ZIP before closing if saving
+fails. Clearing site/profile storage also clears archives. Moving native JSON to
+another profile does not move evidence: reattach the collector JSON or deliberately
+choose topology-only export when prompted. Keep collector JSON and issue ZIPs
+independently for portable evidence.
+
+WAN collector JSON and native JSON inputs have an 8,000,000-byte UTF-8 limit.
+WAN observations retain the collector's 10,000 rows per table and 20,000 total
+rows, with bounded expanded prefix/next-hop tuples. These are not limits on
+arbitrary extension arrays. Issue ZIPs remain bounded to 25 MB and use compact
+JSON; all observations are included even when the comparison UI pages its rows.
+Historical ZIP replay uses the recorded comparison time and the current engine.
+An explicit new comparison uses today's clock and still rejects stale evidence.
+An omitted legacy `allowVnetToVnetTraffic` field or disabled hub branch transit
+does not disable Standard WAN VNet transit; an explicit false VNet-transit
+setting remains unsupported.
 
 Select **Bicep export scope: Virtual WAN Bicep starter** to deploy one new
 Standard WAN, selected hubs, optional `AZFW_Hub` firewalls using a supplied
