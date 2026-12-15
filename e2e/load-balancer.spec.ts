@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { openPacketTrace, closePacketTrace } from './packet-trace-helpers'
+import { openPacketTrace, closePacketTrace, openNetworkConfiguration, closeNetworkConfiguration } from './packet-trace-helpers'
 import { createEmptyAzNetTopology } from '../src/azure-net/model'
 import { executePlatform } from '../src/platform/service'
 import type { PlatformRequest } from '../src/platform/contract'
@@ -19,6 +19,33 @@ function design(internal: boolean) {
     nsgAssociations: [{ owner, target: { kind: 'nic', id: 'nic' }, nsgId: 'nsg' }] }
   return topology
 }
+
+test('LB rule shortcut uses its configured UDP port without submitting a representative packet', async ({ page }) => {
+  const topology = design(true)
+  topology.inventory!.loadBalancers = [{ id: 'service', name: 'Original LB', owner: { kind: 'vnet', id: 'network' }, sku: 'Standard',
+    frontends: [{ id: 'frontend', name: 'Internal', kind: 'private', subnetId: 'front', privateIp: '10.1.2.10' }],
+    pools: [{ id: 'pool', name: 'Servers', members: [{ workloadId: 'server', nicId: 'nic', ipConfigurationId: 'ip' }] }],
+    probes: [{ id: 'probe', name: 'TCP health', protocol: 'tcp', port: 8080, health: [] }],
+    rules: [{ id: 'udp-rule', name: 'UDP 9443', frontendId: 'frontend', poolId: 'pool', probeId: 'probe', protocol: 'udp', frontendPort: 9443, backendPort: 8443 }],
+    inboundNatRules: [], outboundRules: [] }]
+  await page.addInitScript((topology) => localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology })), topology)
+  await page.goto('/?mode=full')
+  await page.getByTestId('aznet-vnet-network').click()
+  await page.getByRole('button', { name: 'VNet detail', exact: true }).click()
+  const configuration = await openNetworkConfiguration(page)
+  const editor = configuration.getByTestId('load-balancer-editor')
+  await editor.locator('summary').first().click()
+  await editor.getByLabel('Select original LB', { exact: true }).selectOption('service')
+  await editor.locator('summary').filter({ hasText: 'Ordinary LB rules' }).click()
+  await editor.getByRole('button', { name: 'Trace this LB rule', exact: true }).click()
+  const explorer = page.getByTestId('flow-explorer')
+  await expect(explorer).toHaveAttribute('data-intent', 'packet')
+  await expect(explorer.getByLabel('Protocol', { exact: true })).toHaveValue('udp')
+  await expect(explorer.getByLabel('Destination port', { exact: true })).toHaveValue('9443')
+  await expect(explorer.getByLabel('Packet destination', { exact: true })).toHaveValue('["lb","service","frontend"]')
+  await expect(explorer.getByTestId('packet-flow-result')).toHaveCount(0)
+  await expect(explorer.getByLabel('Traffic summary')).toContainText('Context-configured traffic')
+})
 
 test('original connectivity capture persists provenance and unknown health; denied rules never certify packet isolation', async ({ page }) => {
   const subscription = '11111111-1111-1111-1111-111111111111'
@@ -87,6 +114,7 @@ for (const internal of [false, true]) {
     await page.getByTestId('aznet-vnet-network').click()
     await page.getByRole('button', { name: 'VNet detail', exact: true }).click()
     const dialog = page.getByTestId('network-detail-dialog'), editor = dialog.getByTestId('load-balancer-editor')
+    await openNetworkConfiguration(page)
     await editor.locator('summary').first().click()
     const create = editor.getByTestId('create-lb-form')
     await create.getByLabel('LB name', { exact: true }).fill('Application LB')
@@ -177,6 +205,7 @@ for (const internal of [false, true]) {
     }, input)).toEqual(executePlatform(input))
     if (await page.getByTestId('packet-trace-dialog').isVisible()) await closePacketTrace(page)
     expect(await dialog.evaluate((dialog) => dialog.scrollWidth <= dialog.clientWidth + 1)).toBe(true)
+    await closeNetworkConfiguration(page)
     await page.keyboard.press('Escape')
     await expect(dialog).not.toBeVisible()
     await expect(page.getByTestId('aznet-subnet-lb-pill').first()).toBeVisible()
@@ -186,6 +215,7 @@ for (const internal of [false, true]) {
     await page.reload()
     await page.getByTestId('aznet-vnet-network').click()
     await page.getByRole('button', { name: 'VNet の詳細', exact: true }).click()
+    await openNetworkConfiguration(page, 'ja')
     await editor.locator('summary').first().click()
     await editor.getByLabel('元の LB を選択', { exact: true }).selectOption(lb.id)
     await editor.locator('summary').filter({ hasText: '通常の LB ルール' }).click()
@@ -212,6 +242,7 @@ test('dense LB search retains original selection and reaches backends beyond the
   await page.getByTestId('aznet-vnet-network').click()
   await page.getByRole('button', { name: 'VNet detail', exact: true }).click()
   const dialog = page.getByTestId('network-detail-dialog'), editor = dialog.getByTestId('load-balancer-editor')
+  await openNetworkConfiguration(page)
   await editor.locator('summary').first().click()
   const search = editor.getByLabel('Search original LBs', { exact: true }), selection = editor.getByLabel('Select original LB', { exact: true })
   await search.fill('Service124')

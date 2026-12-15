@@ -29,7 +29,7 @@ function resourceIcon(entity: DetailEntity) {
   }
 }
 
-export function NetworkDetailAttachments({ entities, workloads, selectedId, selectedTargetId, subnetId, focusRequest, onRevealOriginal, onRevealSubnet, subnetNames, onSelect, onActions }: {
+export function NetworkDetailAttachments({ entities, workloads, selectedId, selectedTargetId, subnetId, focusRequest, onRevealOriginal, onRevealSubnet, subnetNames, compactLoadBalancers, onSelect, onActions }: {
   entities: DetailEntity[]
   workloads: Workload[]
   selectedId?: string
@@ -39,6 +39,7 @@ export function NetworkDetailAttachments({ entities, workloads, selectedId, sele
   onRevealOriginal?: (entity: DetailEntity) => void
   onRevealSubnet?: (id: string) => void
   subnetNames?: Map<string, string>
+  compactLoadBalancers?: boolean
   onSelect: (id: string) => void
   onActions: (entity: DetailEntity, invoker: HTMLElement, x: number, y: number) => void
 }) {
@@ -122,15 +123,23 @@ export function NetworkDetailAttachments({ entities, workloads, selectedId, sele
         const reference = !!subnetId && (entity.subnetIds.length > 1 || (entity.nicIds?.length ?? 0) > 1)
         const child = nestedDevice(entity)
         const backing = backingDevices.get(entity.backingDeviceId ?? '')
+        const health = entity.backendHealth ?? []
+        const declaredHealth = health.some(entry => entry.status === 'unhealthy')
+          ? health.every(entry => entry.status === 'unhealthy') ? 'unhealthy' : 'mixed' : undefined
+        const healthDescription = declaredHealth ? health.map(entry =>
+          `${entry.loadBalancerName} / ${entry.probeName}: ${t(entry.status === 'unhealthy' ? 'Declared unhealthy'
+            : entry.status === 'healthy' ? 'Declared healthy' : 'Unknown')}`).join('; ') : undefined
         return <div key={`${entity.kind}:${entity.id}`}
         className="detail-device" data-entity-id={entity.id} data-entity-kind={entity.kind}
-        data-original-entity={!reference ? `${entity.kind}:${entity.id}` : undefined}
+        data-declared-health={declaredHealth}
+        data-original-entity={!reference && (!entity.loadBalancer || compactLoadBalancers) ? `${entity.kind}:${entity.id}` : undefined}
         data-attachment-reference={reference ? `${entity.kind}:${entity.id}` : undefined}
         onContextMenu={(event) => menu(event, entity)}
         onKeyDown={(event) => { if (event.key === 'ContextMenu' || event.key === 'F10' && event.shiftKey) menu(event, entity) }}
         data-selected={entity.workloadIds.includes(selectedId ?? '') || !!entity.target && entity.target.id === selectedTargetId} data-testid="detail-device">
         <button type="button" className="detail-device-target" aria-label={`${t(entity.label)}: ${entity.name}`} title={`${entity.name} · ${entity.id}`}
-          aria-description={[entity.id, ...(entity.subnetIds.length > 1 ? [t('Original entity; {0} declared subnet associations', entity.subnetIds.length)] : [])].join(' · ')}
+          aria-description={[entity.id, ...(entity.subnetIds.length > 1 ? [t('Original entity; {0} declared subnet associations', entity.subnetIds.length)] : []),
+            ...(healthDescription ? [healthDescription] : [])].join(' · ')}
           aria-pressed={entity.target ? entity.target.id === selectedTargetId : undefined}
           onClick={(event) => {
             if (entity.kind === 'nic' && entity.workloadIds[0]) onSelect(entity.workloadIds[0])
@@ -141,9 +150,17 @@ export function NetworkDetailAttachments({ entities, workloads, selectedId, sele
           <img className="detail-resource-icon" src={resourceIcon(entity)} alt="" />
           <span><small>{t(entity.label)}:</small><strong>{entity.name}</strong></span>
         </button>
+        {declaredHealth && <span className="detail-backend-health" title={healthDescription}>
+          <span aria-hidden="true">&times; </span>{t(declaredHealth === 'unhealthy' ? 'LB probes declared unhealthy' : 'Some LB probes declared unhealthy')}
+        </span>}
         {(subnetId && entity.subnetAddresses ? entity.subnetAddresses.filter((entry) => entry.subnetId === subnetId).map((entry) => entry.address) : entity.addresses)
           .map((address, index) => <code className="detail-device-address" key={index}>{address}</code>)}
-        {entity.loadBalancer && <div className="detail-lb-relationships">
+        {entity.loadBalancer && compactLoadBalancers && <div className="detail-lb-summary">
+          {entity.loadBalancer.frontends.map(frontend => <code key={frontend.id}>{frontend.address ?? t('IP address unknown')}</code>)}
+          <small>{t('Backend membership')}: {[...new Set(entity.loadBalancer.pools.flatMap(pool => pool.members.map(member => member.nicId)))].length}</small>
+          {entity.loadBalancer.pools.some(pool => pool.unknown) && <small>{t('Backend membership unknown')}</small>}
+        </div>}
+        {entity.loadBalancer && !compactLoadBalancers && <div className="detail-lb-relationships">
           <strong>{t('Frontend placement')}</strong>
           {!entity.loadBalancer.frontends.length && <p>{t('Frontend scope unknown')}</p>}
           {entity.loadBalancer.frontends.map((frontend) => <div key={frontend.id} className="detail-lb-endpoint">

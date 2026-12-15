@@ -1,4 +1,5 @@
 import { fingerprint } from './cloud/document-state'
+import { MAX_DOCUMENT_BYTES } from './json-limits'
 
 export type ArtifactDestination =
   | { kind: 'file'; platform: 'desktop' | 'browser'; name: string; location: string; revision: string; bindingId?: string; authority: unknown }
@@ -110,7 +111,7 @@ export function createDocumentCommands({
     let content: string, topology: unknown
     try {
       content = JSON.stringify(getTopology(), null, 2)
-      if (!content || new TextEncoder().encode(content).length > 4_000_000) throw new Error('The topology exceeds the supported document size.')
+      if (!content || new TextEncoder().encode(content).length > MAX_DOCUMENT_BYTES) throw new Error('The topology exceeds the supported document size.')
       topology = JSON.parse(content)
     } catch (error) {
       publish({ operation: 'failed', error: error instanceof Error ? error.message : 'The topology could not be serialized.' })

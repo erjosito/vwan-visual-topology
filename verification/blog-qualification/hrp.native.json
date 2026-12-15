@@ -1,0 +1,33 @@
+{
+  "version": 2,
+  "kind": "azure-network-topology",
+  "name": "Blog HRP: bounded ER versus VPN routing slice",
+  "vnets": [{
+    "id": "spoke11", "name": "spoke11", "region": "germanywestcentral", "role": "spoke",
+    "prefixes": ["10.1.1.0/24"],
+    "subnets": [], "gateways": [], "appliances": [],
+    "vwanHubAttachment": { "hubId": "hub1", "enabled": true }
+  }],
+  "vnetPeerings": [],
+  "udrTables": [],
+  "vwanHubs": [{
+    "id": "hub1", "name": "hub1", "region": "germanywestcentral",
+    "prefix": "192.168.0.0/23", "preference": "ExpressRoute",
+    "routingIntent": { "private": false, "internet": false }
+  }],
+  "erLocations": [{ "id": "circuit", "name": "Frankfurt", "sku": "Premium" }],
+  "erLinks": [
+    { "id": "er-site", "name": "ER advertisement", "locationId": "circuit", "targetKind": "site", "targetId": "er-origin", "enabled": true, "prepend": [65001] },
+    { "id": "er-hub", "name": "ER to hub", "locationId": "circuit", "targetKind": "vwan-hub", "targetId": "hub1", "enabled": true, "learnSiteRoutes": true }
+  ],
+  "sites": [
+    { "id": "er-origin", "name": "ER origin", "asn": 16550, "prefixes": ["10.225.0.0/24"] },
+    { "id": "vpn-origin", "name": "VPN origin", "asn": 65501, "prefixes": ["10.225.0.0/24"] }
+  ],
+  "vpnConnections": [{
+    "id": "vpn", "name": "VPN advertisement", "siteId": "vpn-origin",
+    "targetKind": "vwan-hub", "targetId": "hub1",
+    "bgpEnabled": true, "enabled": true, "learnSiteRoutes": true
+  }],
+  "siteLinks": []
+}

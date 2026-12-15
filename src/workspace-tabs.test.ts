@@ -4,8 +4,8 @@ import { workspaceStorageKeys, type WorkspaceStorage } from './workspace-session
 import { addWorkspaceTab, closeWorkspaceTabs, reopenWorkspaceTab, readWorkspaceTabs, workspaceTabKey, workspaceTabStorage, workspaceTabsKey,
   workspaceTabsLimit, writeWorkspaceTabs, type WorkspaceTab, type WorkspaceTabs } from './workspace-tabs'
 
-const first: WorkspaceTab = { id: '11111111-1111-4111-8111-111111111111', provider: 'vwan', name: 'First design' }
-const second: WorkspaceTab = { id: '22222222-2222-4222-8222-222222222222', provider: 'vwan', name: 'Second design' }
+const first: WorkspaceTab = { id: '11111111-1111-4111-8111-111111111111', provider: 'azure-net', name: 'First design' }
+const second: WorkspaceTab = { id: '22222222-2222-4222-8222-222222222222', provider: 'azure-net', name: 'Second design' }
 const empty: WorkspaceTabs = { version: 1, tabs: [] }
 const diagnosticsKey = 'vwan-visual-topology:diagnostics:v1'
 
@@ -94,22 +94,22 @@ describe('workspace tab persistence', () => {
 
   it('restores every open design and the active tab without changing either native record or legacy originals', () => {
     const { storage } = memory()
-    storage.setItem(workspaceStorageKeys.vwan, 'legacy original bytes')
+    storage.setItem(workspaceStorageKeys['azure-net'], 'legacy original bytes')
     const firstRaw = '{"version":1, "name":"Native bytes", "future":{"kept":true}}'
     let session = addWorkspaceTab(storage, empty, first, firstRaw)
     const native = { ...second, provider: 'azure-net' as const }
     const secondRaw = '{"sampleId":"","topology":{"kind":"azure-network-topology","version":2}}'
     session = addWorkspaceTab(storage, session, native, secondRaw)
     expect(readWorkspaceTabs(storage)).toEqual({ session })
-    expect(workspaceTabStorage(storage, first).getItem(workspaceStorageKeys.vwan)).toBe(firstRaw)
+    expect(workspaceTabStorage(storage, first).getItem(workspaceStorageKeys['azure-net'])).toBe(firstRaw)
     expect(workspaceTabStorage(storage, native).getItem(workspaceStorageKeys['azure-net'])).toBe(secondRaw)
-    expect(storage.getItem(workspaceStorageKeys.vwan)).toBe('legacy original bytes')
+    expect(storage.getItem(workspaceStorageKeys['azure-net'])).toBe('legacy original bytes')
   })
 
   it('isolates topology, diagnostics and cloud associations even for two designs using the same provider', () => {
     const { storage } = memory()
     const one = workspaceTabStorage(storage, first), two = workspaceTabStorage(storage, second)
-    for (const key of [workspaceStorageKeys.vwan, diagnosticsKey, cloudDocumentKey]) {
+    for (const key of [workspaceStorageKeys['azure-net'], diagnosticsKey, cloudDocumentKey]) {
       one.setItem(key, 'first')
       two.setItem(key, 'second')
       one.removeItem(key)
@@ -126,13 +126,13 @@ describe('workspace tab persistence', () => {
     let writable = true
     const one = workspaceTabStorage(storage, first, () => writable)
     const two = workspaceTabStorage(storage, second)
-    one.setItem(workspaceStorageKeys.vwan, 'first')
-    two.setItem(workspaceStorageKeys.vwan, 'second')
+    one.setItem(workspaceStorageKeys['azure-net'], 'first')
+    two.setItem(workspaceStorageKeys['azure-net'], 'second')
     writable = false
-    expect(() => one.setItem(workspaceStorageKeys.vwan, 'delayed result')).toThrow('no longer writable')
+    expect(() => one.setItem(workspaceStorageKeys['azure-net'], 'delayed result')).toThrow('no longer writable')
     expect(() => one.removeItem(cloudDocumentKey)).toThrow('no longer writable')
-    expect(two.getItem(workspaceStorageKeys.vwan)).toBe('second')
-    expect(one.getItem(workspaceStorageKeys.vwan)).toBe('first')
+    expect(two.getItem(workspaceStorageKeys['azure-net'])).toBe('second')
+    expect(one.getItem(workspaceStorageKeys['azure-net'])).toBe('first')
   })
 
   it('leaves malformed or unsupported manifests untouched and distinguishes unavailable storage', () => {

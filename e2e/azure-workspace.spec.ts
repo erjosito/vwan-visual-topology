@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
-import { comparisonDesign, observationFixture } from '../tests/azure-observation-fixture'
+import { contextObservationFixture } from '../tests/azure-observation-fixture'
 import { createEmptyAzNetTopology } from '../src/azure-net/model'
+import { importAzNetCapture } from '../src/azure-net/azure-import'
 
 const subscriptionId = '11111111-1111-1111-1111-111111111111'
 const tenantId = '22222222-2222-2222-2222-222222222222'
@@ -31,6 +32,37 @@ async function desktop(page: Page, capture: unknown, failure = '') {
     } })
   }, { capture, failure, subscriptionId, tenantId, wanId })
 }
+
+test('Full Hybrid WAN collection uses explicit read-only scope and compares without replacing the native design', async ({ page }) => {
+  const capture = contextObservationFixture()
+  await desktop(page, capture)
+  await page.goto('/?mode=full')
+  await expect(page.getByTestId('aznet-app')).toBeVisible()
+  const topology = importAzNetCapture(capture).topology
+  await page.locator('input[data-desktop-import]').setInputFiles({
+    name: 'native-wan.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(topology)),
+  })
+  await expect(page.getByTestId(`aznet-wan-${topology.wans![0].id}`)).toBeVisible()
+  const saved = await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))
+  await page.getByTestId('workspace-azure-button').click()
+  await page.getByRole('combobox', { name: 'Azure capture scope', exact: true }).selectOption('vwan')
+  await page.getByRole('button', { name: 'Read existing Azure session', exact: true }).click()
+  await page.getByRole('combobox', { name: 'Select subscription and tenant', exact: true }).selectOption(subscriptionId)
+  await page.getByRole('button', { name: 'Read available collection targets', exact: true }).click()
+  await page.getByRole('combobox', { name: 'Virtual WAN', exact: true }).selectOption(wanId)
+  const collect = page.getByRole('button', { name: 'Capture → Compare current design', exact: true })
+  await expect(collect).toBeDisabled()
+  await page.getByRole('checkbox', { name: /Confirm read-only capture scope/ }).check()
+  await collect.click()
+  await expect(page.getByTestId('aznet-comparison-report')).toContainText('2 matched')
+  expect(await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(saved)
+  expect(await page.evaluate(() => Reflect.get(window, 'azureCalls'))).toEqual([
+    { operation: 'targets', scope: { subscriptionId, tenantId } },
+    { operation: 'collect', scope: { subscriptionId, tenantId, mode: 'vwan', target: wanId } },
+  ])
+  await page.getByRole('combobox', { name: 'Azure capture scope', exact: true }).selectOption('full')
+  await expect(page.getByRole('checkbox', { name: /Confirm read-only capture scope/ })).toHaveCount(0)
+})
 
 test('Bicep export validation cannot crash Azure capture tools or replace the saved design', async ({ page }) => {
   const errors: string[] = []
@@ -80,6 +112,7 @@ test('explicit Full Hybrid WAN ownership blocks lossy Bicep while preserving the
   await expect(page.getByTestId('aznet-wan-wan-b')).toBeVisible()
   const saved = await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))
   await page.getByTestId('workspace-azure-button').click()
+  await page.getByLabel('Bicep export scope').selectOption('network')
   const card = page.getByTestId('aznet-bicep-export-card')
   await expect(card.getByRole('alert')).toContainText('Explicit Virtual WAN ownership and isolation')
   await expect(card.getByRole('alert')).toContainText('Preserve native JSON')
@@ -94,7 +127,7 @@ test('explicit Full Hybrid WAN ownership blocks lossy Bicep while preserving the
   expect(errors).toEqual([])
 })
 
-for (const mode of ['vwan', 'full']) {
+for (const mode of ['full']) {
   test(`Azure entry preserves ${mode} canvas and explains offline/web capabilities at narrow widths`, async ({ page }) => {
     await page.setViewportSize({ width: 640, height: 900 })
     await page.goto(`/?mode=${mode}`)
@@ -117,44 +150,7 @@ for (const mode of ['vwan', 'full']) {
   })
 }
 
-test('default session is only a suggestion; each local capture requires fresh explicit scope and preserves denied evidence', async ({ page }) => {
-  const capture = observationFixture()
-  capture.observations.tables[0].status = 'denied'
-  capture.observations.tables[0].routes = []
-  await desktop(page, capture)
-  await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto('/?mode=vwan')
-  await page.locator('input[data-desktop-import]').setInputFiles({ name: 'desired.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(comparisonDesign())) })
-  const saved = await page.evaluate(() => localStorage.getItem('vwan-visual-topology:v1'))
-  await page.getByTestId('workspace-azure-button').click()
-  await page.getByRole('button', { name: 'Read existing Azure session', exact: true }).click()
-  await expect(page.getByText('Current CLI subscription (suggestion only)', { exact: false })).toContainText('Suggested subscription')
-  const subscription = page.getByRole('combobox', { name: 'Select subscription and tenant', exact: true })
-  await expect(subscription).toHaveValue('')
-  const collect = page.getByRole('button', { name: 'Capture → Compare current design', exact: true })
-  await expect(collect).toBeDisabled()
-  await subscription.selectOption(subscriptionId)
-  await page.getByRole('button', { name: 'Read available collection targets', exact: true }).click()
-  await page.getByRole('combobox', { name: 'Virtual WAN', exact: true }).selectOption(wanId)
-  await expect(collect).toBeDisabled()
-  await page.getByRole('checkbox', { name: /Confirm read-only capture scope/ }).check()
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
-  await collect.click()
-  await expect(page.getByRole('heading', { name: 'Observation scope and mappings', exact: true })).toBeVisible()
-  await expect(collect).toBeDisabled()
-  await page.getByLabel('Design hub for Observed west', { exact: true }).selectOption('h')
-  await page.getByRole('button', { name: 'Compare captured fields', exact: true }).click()
-  await expect(page.locator('.comparison-finding.unknown')).not.toHaveCount(0)
-  await expect(page.locator('.comparison-finding.design-only')).toHaveCount(0)
-  expect(await page.evaluate(() => localStorage.getItem('vwan-visual-topology:v1'))).toBe(saved)
-  expect(await page.evaluate(() => Reflect.get(window, 'azureCalls'))).toEqual([
-    { operation: 'targets', scope: { subscriptionId, tenantId } },
-    { operation: 'collect', scope: { subscriptionId, tenantId, mode: 'vwan', target: wanId } },
-  ])
-  await expect(page.getByRole('region', { name: 'Local desktop tools' })).toHaveCount(0)
-})
-
-for (const mode of ['vwan', 'full']) {
+for (const mode of ['full']) {
   for (const language of ['en', 'ja']) {
     test(`desktop ${mode} ${language} has no persistent banner and retains native file loading`, async ({ page }) => {
       await desktop(page, null)

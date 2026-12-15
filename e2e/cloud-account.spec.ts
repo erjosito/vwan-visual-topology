@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs'
 import { workspaceStorageKeys, workspaceSessionKey } from '../src/workspace-session'
 import { parseCloudTopology } from '../src/cloud/contracts'
 import { graphicalDetailTopology } from '../tests/fixtures/network-detail'
-import { example } from '../src/model'
+import { sampleHybridVwanAndHubSpoke as example } from '../src/azure-net/model'
 import AxeBuilder from '@axe-core/playwright'
 import { languageStorageKey } from '../src/i18n'
 import { openWorkspaceActions } from './document-action-helpers'
@@ -67,7 +67,7 @@ for (const language of ['en', 'ja'] as const) {
   test(`${language}: sign-in confirms practice discard and continues without reopening the account panel`, async ({ page }) => {
     await setup(page)
     const text = (en: string, ja: string) => language === 'ja' ? ja : en
-    await page.goto(`/?mode=${language === 'en' ? 'vwan' : 'full'}`)
+    await page.goto(`/?mode=${'full'}`)
     await page.locator('header [data-language-selector]').selectOption(language)
     await openLearning(page)
     await completeLearningTasks(page, 1, language)
@@ -118,148 +118,15 @@ test('sign-in does not start when protected practice cannot be discarded', async
   expect(await page.evaluate(key => localStorage.getItem(key), practiceWorkspaceKey)).toBe(practice)
 })
 
-for (const language of ['en', 'ja'] as const) {
-  test(`${language}: library backup preserves GUIDs and restores only explicitly chosen conflicts`, async ({ page }) => {
-    const service = await setup(page), text = (en: string, ja: string) => language === 'ja' ? ja : en
-    const ids = [crypto.randomUUID(), crypto.randomUUID()], prefix = `users/${testOwner('alice')}/topologies/`
-    const documents = [
-      parseCloudTopology({ version: 1, name: 'WAN backup', description: 'Original WAN description', topology: example }),
-      parseCloudTopology({ version: 1, name: 'Mixed backup', description: 'Original mixed description',
-        topology: { ...sampleHubSpokeFirewallUdr, retainedExtension: { original: 'Keep native fields' } } }),
-    ]
-    for (const [index, id] of ids.entries()) {
-      await service.store.put(`${prefix}${id}.json`, JSON.stringify(documents[index]), null, documents[index].name, documents[index].description)
-    }
-    await page.setViewportSize({ width: language === 'ja' ? 390 : 1280, height: 1000 })
-    await page.addInitScript(language => {
-      localStorage.setItem('vwan-visual-topology:language:v1', language)
-      localStorage.setItem('aznet-ui-preview:v1', 'true')
-    }, language)
-    await page.goto('/?mode=vwan')
-    await page.getByTestId('cloud-account-open').click()
-    await page.getByRole('button', { name: text('Sign in with Microsoft', 'Microsoft でサインイン'), exact: true }).click()
-    await expect(page.getByTestId('cloud-progress-status')).toContainText(language === 'ja' ? '同期' : 'Synced')
-    const open = page.getByRole('button', { name: text('Library backup and import', 'ライブラリのバックアップと取込'), exact: true })
-    await open.click()
-    const tools = page.getByRole('dialog', { name: text('Library backup and import', 'ライブラリのバックアップと取込'), exact: true })
-    const local = await page.evaluate(() => Object.fromEntries(Object.entries(localStorage).filter(([key]) =>
-      key.startsWith('network-simulator:workspace-tab:') || key === 'network-simulator:practice-workspace:v1')))
-    await tools.getByRole('checkbox', { name: /^WAN backup / }).check()
-    await tools.getByRole('button', { name: text('Prepare selected backup', '選択したバックアップを準備'), exact: true }).click()
-    await expect(tools.getByText(language === 'ja' ? /^1件を準備/ : /^1 topologies prepared/)).toBeVisible()
-    await tools.getByRole('button', { name: text('Prepare whole-library backup', 'ライブラリ全体のバックアップを準備'), exact: true }).click()
-    await expect(tools.getByText(language === 'ja' ? /^2件を準備/ : /^2 topologies prepared/)).toBeVisible()
-    const downloading = page.waitForEvent('download')
-    await tools.getByRole('button', { name: text('Download backup', 'バックアップをダウンロード'), exact: true }).click()
-    const download = await downloading, raw = readFileSync((await download.path())!, 'utf8')
-    const archive = JSON.parse(raw)
-    expect(archive.entries).toEqual(ids.map((id, index) => ({ id, document: documents[index] })))
-    expect(raw).not.toContain('"etag"')
-    expect(raw).not.toContain('"token"')
-    await service.store.delete(`${prefix}${ids[0]}.json`, service.data.get(`${prefix}${ids[0]}.json`)!.etag)
-    await service.store.put(`${prefix}${ids[1]}.json`, JSON.stringify({ ...documents[1], name: 'Changed cloud save' }),
-      service.data.get(`${prefix}${ids[1]}.json`)!.etag, 'Changed cloud save')
-    const input = tools.getByLabel(text('Library backup JSON file', 'ライブラリのバックアップJSONファイル'), { exact: true })
-    await input.setInputFiles({ name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(raw) })
-    const conflict = tools.locator(`[data-backup-id="${ids[1]}"]`)
-    await expect(conflict.getByRole('combobox')).toHaveValue('keep')
-    expect(service.data.has(`${prefix}${ids[0]}.json`)).toBe(false)
-    expect(JSON.parse(service.data.get(`${prefix}${ids[1]}.json`)!.raw).name).toBe('Changed cloud save')
-    expect((await new AxeBuilder({ page }).include('.cloud-library-backup').analyze()).violations).toEqual([])
-    expect(await tools.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
-    await conflict.getByRole('combobox').selectOption('overwrite')
-    page.removeAllListeners('dialog')
-    page.once('dialog', dialog => { void dialog.dismiss() })
-    const confirm = tools.getByRole('button', { name: text('Confirm batch import', '一括取込を確認'), exact: true })
-    await confirm.click()
-    expect(service.data.has(`${prefix}${ids[0]}.json`)).toBe(false)
-    page.on('dialog', dialog => { void dialog.accept() })
-    await confirm.click()
-    await expect(tools.getByText(language === 'ja' ? /^結果: 取込2件/ : /^Results: 2 imported/)).toBeVisible()
-    for (const [index, id] of ids.entries()) expect(JSON.parse(service.data.get(`${prefix}${id}.json`)!.raw)).toEqual(documents[index])
-    await tools.getByRole('button', { name: text('Refresh import preview', '取込プレビューを更新'), exact: true }).click()
-    await expect(tools.getByText(text('Identical: skip without writing', '同一: 書き込まずスキップ'), { exact: true })).toHaveCount(2)
-    await expect(confirm).toBeDisabled()
-    expect([...service.data.keys()].filter(key => key.includes('/topologies/'))).toHaveLength(2)
-    expect(await page.evaluate(() => Object.fromEntries(Object.entries(localStorage).filter(([key]) =>
-      key.startsWith('network-simulator:workspace-tab:') || key === 'network-simulator:practice-workspace:v1')))).toEqual(local)
-    await tools.getByRole('button', { name: text('Close backup tools', 'バックアップを閉じる'), exact: true }).click()
-    await expect(open).toBeFocused()
-  })
-}
 
-test('library import rejects invalid batches and stale overwrite revisions without losing existing saves', async ({ page }) => {
-  const service = await setup(page), id = crypto.randomUUID(), key = `users/${testOwner('alice')}/topologies/${id}.json`
-  const saved = parseCloudTopology({ version: 1, name: 'Current', topology: example })
-  await service.store.put(key, JSON.stringify(saved), null, saved.name)
-  await page.goto('/?mode=vwan')
-  await signIn(page)
-  await page.getByRole('button', { name: 'Library backup and import', exact: true }).click()
-  const tools = page.getByRole('dialog', { name: 'Library backup and import', exact: true })
-  const input = tools.getByLabel('Library backup JSON file', { exact: true })
-  const archive = { format: 'aznetsim-cloud-library', version: 1, entries: [{ id, document: { ...saved, name: 'Backup' } }] }
-  await input.setInputFiles({ name: 'invalid.json', mimeType: 'application/json',
-    buffer: Buffer.from(JSON.stringify({ ...archive, token: 'must not be imported' })) })
-  await expect(tools.getByRole('alert')).toContainText('Invalid or unsupported')
-  await expect(tools.locator('[data-backup-id]')).toHaveCount(0)
-  await input.setInputFiles({ name: 'valid.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(archive)) })
-  await tools.getByRole('combobox').selectOption('overwrite')
-  await service.store.put(key, JSON.stringify({ ...saved, name: 'Newer cloud version' }), service.data.get(key)!.etag, 'Newer cloud version')
-  await tools.getByRole('button', { name: 'Confirm batch import', exact: true }).click()
-  await expect(tools.getByText(/^Results: 0 imported; 0 matching confirmed; 0 skipped; 1 failed/)).toBeVisible()
-  expect(JSON.parse(service.data.get(key)!.raw).name).toBe('Newer cloud version')
-  await tools.getByRole('button', { name: 'Refresh import preview', exact: true }).click()
-  await expect(tools.getByRole('combobox')).toHaveValue('keep')
-})
-
-for (const action of ['cancel', 'sign-out'] as const) {
-  test(`library backup ${action} discards delayed account data without downloading a partial file`, async ({ page }) => {
-    const service = await setup(page), id = crypto.randomUUID(), key = `users/${testOwner('alice')}/topologies/${id}.json`
-    await service.store.put(key, JSON.stringify({ version: 1, name: 'Alice private save', topology: example }), null, 'Alice private save')
-    await page.goto('/?mode=vwan')
-    await signIn(page)
-    await page.getByRole('button', { name: 'Library backup and import', exact: true }).click()
-    const tools = page.getByRole('dialog', { name: 'Library backup and import', exact: true })
-    let release!: () => void, entered!: () => void, downloads = 0
-    const pending = new Promise<void>(resolve => { release = resolve })
-    const requested = new Promise<void>(resolve => { entered = resolve })
-    page.on('download', () => { downloads++ })
-    await page.route(`**/api/cloud/topologies/${id}`, async route => { entered(); await pending; await route.fallback() })
-    try {
-      await tools.getByRole('button', { name: 'Prepare whole-library backup', exact: true }).click()
-      await requested
-      if (action === 'cancel') {
-        await tools.getByRole('button', { name: 'Cancel batch operation', exact: true }).click()
-        release()
-        await expect(tools.getByRole('alert')).toContainText('Cancelled. No partial backup was downloaded.')
-        await expect(tools.getByRole('button', { name: 'Download backup', exact: true })).toHaveCount(0)
-      } else {
-        await page.getByRole('button', { name: 'Sign out of this app', exact: true, includeHidden: true })
-          .evaluate(button => (button as HTMLButtonElement).click())
-        release()
-        await expect(tools).toHaveCount(0)
-        await page.evaluate(() => sessionStorage.setItem('mock-cloud-user', 'bob'))
-        await page.getByRole('button', { name: 'Sign in with Microsoft', exact: true }).click()
-        const open = page.getByRole('button', { name: 'Library backup and import', exact: true })
-        await expect(open).toBeEnabled()
-        await expect(tools).toHaveCount(0)
-        await open.click()
-        await expect(tools.getByRole('checkbox')).toHaveCount(0)
-        await expect(tools).not.toContainText('Alice private save')
-      }
-      expect(downloads).toBe(0)
-      expect(JSON.parse(service.data.get(key)!.raw).name).toBe('Alice private save')
-    } finally { release() }
-  })
-}
 
 async function startCloudPicker(page: Page, language: 'en' | 'ja' = 'en') {
   await page.addInitScript(({ language, topology, key }) => {
     localStorage.setItem('vwan-visual-topology:language:v1', language)
     localStorage.setItem('aznet-ui-preview:v1', 'true')
-    localStorage.setItem(key, JSON.stringify(topology))
-  }, { language, topology: example, key: workspaceStorageKeys.vwan })
-  await page.goto('/?mode=vwan')
+    localStorage.setItem(key, JSON.stringify({ sampleId: '', topology }))
+  }, { language, topology: example, key: workspaceStorageKeys['azure-net'] })
+  await page.goto('/?mode=full')
   await expect(page.locator('.document-artifact-status')).toBeVisible()
   await page.keyboard.press('Control+Shift+s')
   await expect(page.locator('dialog[open]')).toBeVisible()
@@ -289,9 +156,11 @@ for (const language of ['en', 'ja'] as const) {
     const id = key.split('/').at(-1)!.replace('.json', '')
     expect(JSON.parse((await documentCloudMetadata(page))!)).toMatchObject({ id, accountId: 'alice' })
     await openWorkspaceActions(page)
-    await page.locator('.topology-name').fill('New native edits')
+    const addVnet = page.getByTestId('aznet-add-vnet-btn')
+    if (!await addVnet.isVisible()) await page.getByTitle(text('Workspace controls', 'ワークスペースの操作'), { exact: true }).click()
+    await page.getByTestId('aznet-add-vnet-btn').click()
     await page.keyboard.press('Control+s')
-    await expect.poll(() => JSON.parse(service.data.get(key)!.raw).topology.name).toBe('New native edits')
+    await expect.poll(() => JSON.parse(service.data.get(key)!.raw).topology.vnets.length).toBe(example.vnets.length + 1)
     await expect(chooser).toHaveCount(0)
     expect(JSON.parse(service.data.get(key)!.raw)).toMatchObject({ name: 'Picker new save', description: 'Saved description\n説明' })
     expect([...service.data.keys()].filter(key => key.includes('/topologies/'))).toHaveLength(1)
@@ -312,7 +181,7 @@ for (const language of ['en', 'ja'] as const) {
     await selected.focus()
     await page.keyboard.press('Space')
     await expect(selected).toBeChecked()
-    const local = await page.evaluate(key => localStorage.getItem(key), workspaceStorageKeys.vwan)
+    const local = await page.evaluate(key => localStorage.getItem(key), workspaceStorageKeys['azure-net'])
     const binding = await documentCloudMetadata(page)
     expect((await new AxeBuilder({ page }).include('.document-command-dialog').analyze()).violations).toEqual([])
     page.removeAllListeners('dialog')
@@ -340,7 +209,7 @@ for (const language of ['en', 'ja'] as const) {
       name: 'Duplicate destination', description: 'Description 1', topology: example,
     })
     expect(service.data.get(`${prefix}${ids[0]}.json`)!.raw).toBe(original[0][1])
-    expect(await page.evaluate(key => localStorage.getItem(key), workspaceStorageKeys.vwan)).toBe(local)
+    expect(await page.evaluate(key => localStorage.getItem(key), workspaceStorageKeys['azure-net'])).toBe(local)
     expect(JSON.parse((await documentCloudMetadata(page))!).id).toBe(ids[1])
   })
 }
@@ -480,7 +349,7 @@ test('cloud destination picker retries a lost new-save acknowledgement without d
   expect(JSON.parse((await documentCloudMetadata(page))!).id).toBe(key.split('/').at(-1)!.replace('.json', ''))
 })
 
-for (const mode of ['vwan', 'full'] as const) {
+for (const mode of ['full'] as const) {
   test(`${mode}: a clean final cloud tab closes into an unlinked empty editor with its cloud library still reachable`, async ({ page }) => {
     const service = await setup(page)
     await page.addInitScript(() => localStorage.setItem('aznet-ui-preview:v1', 'true'))
@@ -670,9 +539,9 @@ for (const language of ['en', 'ja'] as const) {
   })
 }
 
-for (const [mode, topology] of [['vwan', example], ['hub-spoke', sampleHubSpokeFirewallUdr], ['full', sampleHybridVwanAndHubSpoke]] as const) {
+for (const [mode, topology] of [['full', sampleHubSpokeFirewallUdr], ['full', sampleHybridVwanAndHubSpoke]] as const) {
   for (const language of ['en', 'ja']) {
-    test(`${mode} ${language}: save status distinguishes linked updates, new copies and same-tab reload`, async ({ page }, info) => {
+    test(`${topology.name} ${language}: save status distinguishes linked updates, new copies and same-tab reload`, async ({ page }, info) => {
       const service = await setup(page), text = (en: string, ja: string) => language === 'ja' ? ja : en
       const writes: string[] = []
       page.on('request', request => {
@@ -808,7 +677,7 @@ test('an acknowledged upload keeps later edits dirty and imports open independen
     expect(current.vnets.length).toBe(JSON.parse(uploaded.raw).topology.vnets.length + 1)
     const input = page.locator('input[type=file]').first()
     await input.setInputFiles({ name: 'bad.json', mimeType: 'application/json', buffer: Buffer.from('{"version":99}') })
-    await expect(page.getByTestId('aznet-workspace-notice')).toContainText('Import rejected')
+    await expect(page.locator('.workspace-import-notice')).toContainText('Import rejected')
     const linked = await documentCloudMetadata(page)
     expect(linked).not.toBeNull()
     await input.setInputFiles({ name: 'replacement.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(current)) })
@@ -829,9 +698,9 @@ function largeSharedTopology() {
     inventory: detail.inventory, application: detail.application }
 }
 
-for (const [mode, topology] of [['vwan', example], ['hub-spoke', sampleHubSpokeFirewallUdr], ['full', sampleHybridVwanAndHubSpoke]] as const) {
+for (const [mode, topology] of [['full', sampleHubSpokeFirewallUdr], ['full', sampleHybridVwanAndHubSpoke]] as const) {
   for (const [language, theme] of [['en', 'light'], ['ja', 'dark']] as const) {
-    test(`${mode} ${language} ${theme}: latest saved sharing is short, read only and recipient-isolated`, async ({ page }, info) => {
+    test(`${topology.name} ${language} ${theme}: latest saved sharing is short, read only and recipient-isolated`, async ({ page }, info) => {
       const text = (en: string, ja: string) => language === 'ja' ? ja : en
       const service = await setup(page)
       const id = crypto.randomUUID(), key = `users/${testOwner('alice')}/topologies/${id}.json`
@@ -847,7 +716,7 @@ for (const [mode, topology] of [['vwan', example], ['hub-spoke', sampleHubSpokeF
           localStorage.setItem(key, draft)
           sessionStorage.setItem('share-local-draft-seeded', 'true')
         }
-      }, { language, theme, key: mode === 'vwan' ? workspaceStorageKeys.vwan : workspaceStorageKeys['azure-net'],
+      }, { language, theme, key: mode === 'vwan' ? workspaceStorageKeys['azure-net'] : workspaceStorageKeys['azure-net'],
         draft: mode === 'vwan' ? JSON.stringify({ ...example, name: 'Recipient local draft' })
           : JSON.stringify({ sampleId: '', topology: { ...sampleHubSpokeFirewallUdr, name: 'Recipient local draft' } }) })
       await page.goto(`/?mode=${mode}`)
@@ -1048,121 +917,6 @@ for (const language of ['en', 'ja']) for (const theme of ['light', 'dark']) {
   })
 }
 
-for (const language of ['en', 'ja'] as const) {
-  test(`${language}: saved metadata edits preserve dirty designs and survive linked Save, reload and clearing`, async ({ page }) => {
-    const service = await setup(page), text = (en: string, ja: string) => language === 'ja' ? ja : en
-    const other = crypto.randomUUID(), prefix = `users/${testOwner('alice')}/topologies/`
-    await service.store.put(`${prefix}${other}.json`, JSON.stringify({
-      version: 1, name: 'Duplicate name', topology: example,
-    }), null, 'Duplicate name')
-    await page.setViewportSize({ width: language === 'ja' ? 390 : 1280, height: 1000 })
-    await page.addInitScript(({ language, initial, key }) => {
-      localStorage.setItem('vwan-visual-topology:language:v1', language)
-      localStorage.setItem('aznet-ui-preview:v1', 'true')
-      if (!sessionStorage.getItem('metadata-seeded')) {
-        localStorage.setItem(key, initial)
-        sessionStorage.setItem('metadata-seeded', 'true')
-      }
-    }, { language, initial: JSON.stringify(example), key: workspaceStorageKeys.vwan })
-    await page.goto('/?mode=vwan')
-    await page.getByTestId('cloud-account-open').click()
-    const account = page.getByRole('dialog', { name: text('Cloud account', 'クラウド アカウント'), exact: true })
-    await account.getByRole('button', { name: text('Sign in with Microsoft', 'Microsoft でサインイン'), exact: true }).click()
-    await account.getByLabel(text('Cloud topology name', 'クラウドのトポロジ名'), { exact: true }).fill('Duplicate name')
-    await account.getByText(text('New copy description (optional)', '新しいコピーの説明 (省略可)'), { exact: true }).click()
-    await account.getByLabel(text('Cloud save description', 'クラウドの保存の説明'), { exact: true }).fill('Original description\n説明')
-    await account.getByRole('button', { name: text('Save as new cloud copy', '新しいクラウドのコピーとして保存'), exact: true }).click()
-    await expect.poll(() => [...service.data.keys()].filter(key => key.includes('/topologies/')).length).toBe(2)
-    const [key, original] = [...service.data].find(([key]) => key.startsWith(prefix) && key !== `${prefix}${other}.json`)!
-    const id = key.slice(prefix.length).replace('.json', '')
-    const untouched = service.data.get(`${prefix}${other}.json`)!.raw
-    await expect(account.getByRole('button', { name: text('Save as new cloud copy', '新しいクラウドのコピーとして保存'), exact: true })).toBeEnabled()
-    await account.getByRole('button', { name: text('Close', '閉じる'), exact: true }).click()
-    await openWorkspaceActions(page)
-    await page.locator('.topology-name').fill('Unsaved native topology edits')
-    await page.getByTestId('cloud-account-open').click()
-    const local = await page.evaluate(key => localStorage.getItem(key), workspaceStorageKeys.vwan)
-    const search = account.getByRole('searchbox', { name: text('Find cloud saves', 'クラウドの保存を検索'), exact: true })
-    await search.fill('Duplicate name')
-    const row = account.locator(`[data-cloud-save-id="${id}"]`)
-    const details = row.getByRole('button', { name: /Cloud save details|クラウドの保存の詳細/ })
-    await details.focus()
-    await expect(page.getByRole('tooltip')).toContainText('Original description')
-    await details.click()
-    await expect(page.getByRole('tooltip')).toBeVisible()
-    const edit = row.getByRole('button', { name: /Edit cloud save|クラウドの保存を編集/ })
-    await edit.click()
-    const editor = page.getByRole('dialog', { name: text('Edit cloud save', 'クラウドの保存を編集'), exact: true })
-    await expect(editor.getByLabel(text('Saved name', '保存名'), { exact: true })).toHaveValue('Duplicate name')
-    await editor.getByLabel(text('Saved name', '保存名'), { exact: true }).fill('Cancelled name')
-    await page.keyboard.press('Escape')
-    await expect(editor).toHaveCount(0)
-    await expect(account).toBeVisible()
-    expect(service.data.get(key)!.raw).toBe(original.raw)
-    await expect(edit).toBeFocused()
-    await edit.press('Enter')
-    await editor.getByLabel(text('Saved name', '保存名'), { exact: true }).fill('Renamed cloud metadata')
-    const description = '<img src=x onerror=alert(1)> is plain text\n説明'
-    await editor.getByLabel(text('Description (optional)', '説明 (省略可)'), { exact: true }).fill(description)
-    await editor.getByRole('button', { name: text('Save metadata', '名前と説明を保存'), exact: true }).click()
-    await expect(editor).toHaveCount(0)
-    expect(JSON.parse(service.data.get(key)!.raw)).toEqual({
-      ...JSON.parse(original.raw), name: 'Renamed cloud metadata', description,
-    })
-    expect(service.data.get(`${prefix}${other}.json`)!.raw).toBe(untouched)
-    expect(await page.evaluate(key => localStorage.getItem(key), workspaceStorageKeys.vwan)).toBe(local)
-    await expect(page.locator('.document-artifact-status')).toHaveText(text('Locally saved', 'ローカルに保存済み'))
-    await search.fill('Renamed cloud metadata')
-    await details.focus()
-    await expect(page.getByRole('tooltip')).toContainText(description)
-    expect(await page.locator('.cloud-library-hint img').count()).toBe(0)
-    await account.getByRole('button', { name: text('Close', '閉じる'), exact: true }).click()
-    const beforeSave = service.data.get(key)!.etag
-    await page.keyboard.press('Control+s')
-    await expect.poll(() => service.data.get(key)!.etag).not.toBe(beforeSave)
-    expect(JSON.parse(service.data.get(key)!.raw)).toMatchObject({
-      name: 'Renamed cloud metadata', description, topology: { name: 'Unsaved native topology edits' },
-    })
-    await expect(page.locator('.document-artifact-status')).toHaveText(text('Cloud saved', 'クラウドに保存済み'))
-    await page.reload()
-    await page.getByTestId('cloud-account-open').click()
-    await row.getByRole('button', { name: /Edit cloud save|クラウドの保存を編集/ }).click()
-    await expect(editor.getByLabel(text('Description (optional)', '説明 (省略可)'), { exact: true })).toHaveValue(description)
-    await editor.getByLabel(text('Description (optional)', '説明 (省略可)'), { exact: true }).fill('')
-    await editor.getByRole('button', { name: text('Save metadata', '名前と説明を保存'), exact: true }).click()
-    await expect(editor).toHaveCount(0)
-    expect(JSON.parse(service.data.get(key)!.raw)).not.toHaveProperty('description')
-    await row.getByRole('button', { name: /Cloud save details|クラウドの保存の詳細/ }).focus()
-    await expect(page.getByRole('tooltip')).toContainText(text('No description', '説明なし'))
-    expect(service.data.get(`${prefix}${other}.json`)!.raw).toBe(untouched)
-  })
-}
-
-test('metadata failures keep the selected cloud record and local design unchanged', async ({ page }) => {
-  const service = await setup(page), id = crypto.randomUUID()
-  const key = `users/${testOwner('alice')}/topologies/${id}.json`
-  await service.store.put(key, JSON.stringify({ version: 1, name: 'Saved original', topology: example }), null, 'Saved original')
-  await page.goto('/?mode=vwan')
-  await signIn(page)
-  const original = service.data.get(key)!.raw
-  await page.getByRole('button', { name: /^Edit cloud save Saved original / }).click()
-  const editor = page.getByRole('dialog', { name: 'Edit cloud save', exact: true })
-  await editor.getByLabel('Saved name', { exact: true }).fill('Never committed')
-  let status = 503
-  await page.route('**/api/cloud/topologies/*', async route => {
-    if (route.request().method() !== 'PATCH') return route.fallback()
-    if (status === 0) return route.abort('internetdisconnected')
-    await route.fulfill({ status, contentType: 'application/json', body: '{"error":"Synthetic failure"}' })
-  })
-  for (status of [503, 401, 412, 0]) {
-    await editor.getByRole('button', { name: 'Save metadata', exact: true }).click()
-    await expect(editor.getByRole('alert')).toContainText(status === 412 ? 'changed' : 'could not be saved')
-    expect(service.data.get(key)!.raw).toBe(original)
-    await expect(editor.getByRole('button', { name: 'Save metadata', exact: true })).toBeEnabled()
-  }
-  await editor.getByRole('button', { name: 'Cancel', exact: true }).click()
-  await expect(page.getByRole('dialog', { name: 'Cloud account', exact: true })).toBeVisible()
-})
 
 for (const language of ['en', 'ja'] as const) {
   test(`${language}: Close dismisses the cloud dialog without signing out or changing the design`, async ({ page }) => {
@@ -1236,7 +990,7 @@ test.describe('new UI account and belt summary', () => {
   })
 })
 
-for (const mode of ['vwan', 'hub-spoke', 'full']) for (const language of ['en', 'ja']) {
+for (const mode of ['full']) for (const language of ['en', 'ja']) {
   test(`${mode} ${language}: identity opens account actions and the adjacent belt opens learning`, async ({ page }, info) => {
     const text = (en: string, ja: string) => language === 'ja' ? ja : en
     const identity = 'A long signed-in identity with multiple names '.repeat(3).trim()

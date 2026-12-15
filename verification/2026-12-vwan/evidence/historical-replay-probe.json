@@ -1,0 +1,58 @@
+{
+  "syntheticClockOnly": true,
+  "azureAccess": false,
+  "originalMatches": 2,
+  "immediateMatches": 2,
+  "after48HoursMatches": 0,
+  "after48HoursUnknown": 3,
+  "originalReportPreserved": {
+    "resourceGroup": "Virtual WAN",
+    "capturedAt": "2026-12-15T08:58:08.788Z",
+    "subnetComparisons": [],
+    "hubComparisons": [
+      {
+        "resourceId": "/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/network/providers/Microsoft.Network/virtualHubs/west/hubRouteTables/defaultRouteTable",
+        "hubName": "Observed west",
+        "tableId": "defaultRouteTable",
+        "capturedAt": "2026-12-15T08:58:08.788Z",
+        "status": "empty",
+        "rows": [
+          {
+            "prefix": "(no observed routes)",
+            "status": "unknown",
+            "observed": "empty",
+            "predicted": "",
+            "reason": "An empty or unavailable observed table does not establish complete expected routing or isolation."
+          }
+        ]
+      },
+      {
+        "resourceId": "/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/network/providers/Microsoft.Network/virtualHubs/west/hubRouteTables/business",
+        "hubName": "Observed west",
+        "tableId": "business",
+        "capturedAt": "2026-12-15T08:58:08.788Z",
+        "status": "complete",
+        "rows": [
+          {
+            "prefix": "10.1.0.0/24",
+            "status": "match",
+            "observed": "/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/network/providers/Microsoft.Network/virtualHubs/west/hubVirtualNetworkConnections/a",
+            "predicted": "VNet connection: Observed a",
+            "reason": "Compared exact-prefix selected original next-hop identities only; AS paths, firewall policy and live delivery are not certified."
+          },
+          {
+            "prefix": "10.2.0.0/24",
+            "status": "match",
+            "observed": "/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/network/providers/Microsoft.Network/virtualHubs/west/hubVirtualNetworkConnections/b",
+            "predicted": "VNet connection: Observed b",
+            "reason": "Compared exact-prefix selected original next-hop identities only; AS paths, firewall policy and live delivery are not certified."
+          }
+        ]
+      }
+    ],
+    "totalMatchedRoutes": 2,
+    "totalMismatchedRoutes": 0,
+    "totalUnknownRoutes": 1
+  },
+  "manifestComparisonAt": "2026-12-15T08:58:08.839Z"
+}

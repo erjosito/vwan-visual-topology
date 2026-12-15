@@ -145,8 +145,14 @@ original packet and VIP steering in both declared health snapshots, not live
 health probes, measured failover or stateful session continuity. All exercises
 assess modeled routing, not firewall policy enforcement or application delivery.
 
-The revised HA starter uses `nva-subnet` / NVA transit `10.80.1.0/24` for the
-original Preferred NVA `.4`, Standby NVA `.5` and internal Transit VIP `.10`.
+The C10 HA starter uses `nva-subnet` / NVA transit `10.80.1.0/24` for
+NVA 1 `.4`, NVA 2 `.5` and internal Transit VIP `.10`. Both backends start healthy
+in an active/active pool. The second snapshot marks only NVA 1 unhealthy, leaving
+the already healthy NVA 2 eligible: it is degraded active/active, not a standby
+promotion. Stable-ID selection is illustrative, not Azure per-flow hashing or a
+load-distribution test. Active/standby remains an alternative needing
+role-aware health coordination. The legacy scenario retains its single-eligible
+starter and Preferred/Standby labels.
 C10 keeps GatewaySubnet separate. This is a chosen teaching layout, not a
 universal Azure subnet requirement. A separate public outbound-only Standard LB
 shares the original two NIC/IP tuples and prepares NVA-originated TCP/UDP SNAT
@@ -154,9 +160,9 @@ with illustrative static IP `203.0.113.80`; implicit subnet outbound is disabled
 That ungraded path is independent of private probe health, provides no public
 inbound rule and does not qualify workload-transit Internet HA or vendor sessions.
 
-Course `azure-routing-v2` content version 6 and C10 lesson version 2 retain all
+Course `azure-routing-v2` content version 7 and C10 lesson version 3 retain all
 task/award IDs and prices. C10 `inspect-packet`, `predict-reply`, `repair-return`,
-`standby-snapshot` and `inspect-standby` use assessment version 2 for changed
+`standby-snapshot` and `inspect-standby` use assessment version 3 for changed
 starter/binding evidence. Unchanged conceptual `responsibilities`, `diagnose`
 and `checkpoint` remain version 1. Scenario course content version 10 and
 `ha-return-path` lesson version 2 intentionally adopt the same helper:

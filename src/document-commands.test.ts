@@ -223,10 +223,17 @@ describe('document artifact commands', () => {
 
   it('rejects oversized UTF-8 payloads before any file or cloud write', async () => {
     const { commands, write, edit } = setup()
-    edit('\u00e9'.repeat(2_000_000))
+    edit('\u00e9'.repeat(4_000_000))
     expect(await commands.saveAs(file)).toBe('failed')
     expect(write).not.toHaveBeenCalled()
     expect(commands.canClose()).toBe(false)
+  })
+
+  it('saves supported UTF-8 documents above the former 4 MB limit', async () => {
+    const { commands, write, edit } = setup()
+    edit('\u00e9'.repeat(2_000_000))
+    expect(await commands.saveAs(file)).toBe('saved')
+    expect(write).toHaveBeenCalledOnce()
   })
 
   it('creates a cloud default only from an acknowledged first-save choice and subsequently updates that identity', async () => {

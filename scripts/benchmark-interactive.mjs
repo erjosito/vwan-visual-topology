@@ -13,7 +13,7 @@ import { filesIn } from './release-candidate.mjs'
 
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
-const modes = ['vwan', 'hub-spoke', 'full']
+const modes = ['full']
 const tiers = ['small', 'dense', 'near-limit']
 
 export function summarize(values) {

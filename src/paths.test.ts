@@ -14,7 +14,8 @@ describe('contextual node paths', () => {
     expect(new Set(paths.map((path) => path.destinationPrefix))).toEqual(new Set(['10.2.0.0/16', '10.20.0.0/16', '203.0.113.0/24', '10.40.0.0/16']))
     expect(paths.filter((path) => path.destinationPrefix === '10.20.0.0/16').every((path) => path.status === 'delivered')).toBe(true)
     expect(new Set(paths.filter((path) => path.destinationPrefix === '10.20.0.0/16').map((path) => path.connectionId))).toEqual(new Set(['er-eu', 'parallel-er']))
-    expect(paths.find((path) => path.destinationPrefix === '203.0.113.0/24')).toMatchObject({ destinationName: 'New York office', status: 'unreachable' })
+    expect(paths.find((path) => path.destinationPrefix === '203.0.113.0/24')).toMatchObject({ destinationName: 'New York office', status: 'unreachable',
+      sourceNode: { kind: 'spoke', id: 'eu-apps' }, targetNode: { kind: 'site', id: 'ny' } })
     const sitePaths = traceGroupedPaths(t, simulate(t), { kind: 'site', id: 'dc' }, 'to', 'everywhere')
     expect(sitePaths.some((path) => path.destinationPrefix === '10.20.0.0/16')).toBe(false)
     expect(sitePaths.find((path) => path.destinationPrefix === '10.2.0.0/16')).toMatchObject({ status: 'delivered', sourceSiteHops: ['dc'] })
@@ -26,6 +27,7 @@ describe('contextual node paths', () => {
     t.sites[0].prefixes = ['10.2.0.0/16']
     const paths = traceGroupedPaths(t, simulate(t), { kind: 'site', id: 'ny' }, 'to', 'everywhere')
     expect(paths.filter((path) => path.destinationPrefix === '10.2.0.0/16').every((path) => path.destinationName === 'Americas applications, London datacenter')).toBe(true)
+    expect(paths.filter((path) => path.destinationPrefix === '10.2.0.0/16').every((path) => path.targetNode === undefined)).toBe(true)
     expect(traceGroupedPaths(t, { ...simulate(t), converged: false }, { kind: 'site', id: 'ny' }, 'to', 'everywhere')).toEqual([])
     expect(traceGroupedPaths(t, { ...simulate(t), converged: false }, { kind: 'site', id: 'ny' }, 'from', 'everywhere')).toEqual([])
     t.spokes = []; t.sites = [t.sites[1]]; t.connections = []; t.siteLinks = []
@@ -59,7 +61,8 @@ describe('contextual node paths', () => {
     expect(sites.find((path) => path.sourceName === 'Offline site')).toMatchObject({ status: 'unreachable', hubs: [] })
     const vnets = traceGroupedPaths(t, simulation, target, 'from', 'vnets')
     expect(vnets).toHaveLength(1)
-    expect(vnets[0]).toMatchObject({ sourceName: 'Americas applications', sourceSpokeId: 'us-apps', destinationPrefix: '10.1.0.0/16', status: 'delivered', hubs: ['us', 'eu'] })
+    expect(vnets[0]).toMatchObject({ sourceName: 'Americas applications', sourceSpokeId: 'us-apps', destinationPrefix: '10.1.0.0/16', status: 'delivered', hubs: ['us', 'eu'],
+      sourceNode: { kind: 'spoke', id: 'us-apps' }, targetNode: target })
     const everywhere = traceGroupedPaths(t, simulation, target, 'from', 'everywhere')
     expect(everywhere).toEqual([...vnets, ...sites])
     t.spokes[0].prefixes = []

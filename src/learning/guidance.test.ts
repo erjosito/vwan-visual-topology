@@ -40,7 +40,6 @@ describe('semantic guidance admission', () => {
       const lesson = bundle.lessons.find((lesson) => lesson.tasks.some((task) => task.id === taskId))!
       const task = lesson.tasks.find((task) => task.id === taskId)!
       const document = bundle.scenarios.find((scenario) => scenario.id === lesson.scenarioId)!.document
-      if (document.mode === 'vwan') throw new Error('Subnet route table required')
       const vnet = document.topology.vnets.find((vnet) => vnet.id === vnetId)!
       const subnet = vnet.subnets.find((subnet) => subnet.id === subnetId)!
       const table = document.topology.udrTables.find((table) => table.id === subnet.routeTableId)!
@@ -62,7 +61,6 @@ describe('semantic guidance admission', () => {
       const lesson = bundle.lessons.find((lesson) => lesson.tasks.some((task) => task.id === taskId))!
       const task = lesson.tasks.find((task) => task.id === taskId)!
       const document = bundle.scenarios.find((scenario) => scenario.id === lesson.scenarioId)!.document
-      if (document.mode === 'vwan') throw new Error('Mixed topology required')
       const vnet = document.topology.vnets.find((vnet) => vnet.id === vnetId)!
       const hub = document.topology.vwanHubs.find((hub) => hub.id === vnet.vwanHubAttachment!.hubId)!
       for (const language of ['en', 'ja'] as const) {
@@ -73,7 +71,6 @@ describe('semantic guidance admission', () => {
   })
   it.each(['summary', 'forward', 'return'])('prioritizes missing direct C02 peering before %s route-table navigation', (step) => {
     const input = structuredClone(curriculumV2Bundle.scenarios.find((scenario) => scenario.id === 'v2-firewall')!.document)
-    if (input.mode === 'vwan') throw new Error('Mixed topology required')
     const task = curriculumV2Bundle.lessons.find((lesson) => lesson.id === 'v2-firewall')!.tasks.find((task) => task.id === `v2-firewall.${step}`)!
     const check = curriculumV2Bundle.checks.find((check) => check.id === task.checkId)!
     const cues = task.guidanceIds.map((id) => curriculumV2Bundle.guidance.find((cue) => cue.id === id)!)
@@ -134,7 +131,6 @@ describe('semantic guidance admission', () => {
   })
   it('moves staged peering guidance to the next unfinished pair without editing or granting evidence', () => {
     const input = structuredClone(scenarioBundle.scenarios.find((scenario) => scenario.id === 'inspection-bypass')!.document)
-    if (input.mode === 'vwan') throw new Error('Mixed topology required')
     const check = scenarioBundle.checks.find((entry) => entry.id === 'inspection-bypass.connect-check')!
     const cues = ['a', 'b'].map((side) => scenarioBundle.guidance.find((cue) => cue.id === `inspection-bypass.peer-${side}`)!)
     expect(selectPrimaryGuidance(input, check, cues)).toBe(cues[0])
@@ -167,7 +163,6 @@ describe('semantic guidance admission', () => {
   })
   it('moves staged UDR guidance only for an enabled matching rule on the actual subnet table', () => {
     const input = structuredClone(scenarioBundle.scenarios.find((scenario) => scenario.id === 'inspection-bypass')!.document)
-    if (input.mode === 'vwan') throw new Error('Mixed topology required')
     const check = scenarioBundle.checks.find((entry) => entry.id === 'inspection-bypass.summary-check')!
     const cues = ['a', 'b'].map((side) => scenarioBundle.guidance.find((cue) => cue.id === `inspection-bypass.table-${side}-work`)!)
     const rule = { id: 'learner', name: 'Learner', enabled: false, prefix: '10.0.0.0/8', nextHopType: 'VirtualAppliance' as const, nextHopIp: '10.20.1.4' }
@@ -189,7 +184,6 @@ describe('semantic guidance admission', () => {
   })
   it('scopes every hub prefix candidate before its exact table, and rejects missing or uncaptured tables', () => {
     const input = structuredClone(exampleCourse.scenarios.find((scenario) => scenario.id === 'secured-wan')!.document)
-    if (input.mode === 'vwan') throw new Error('Mixed topology required')
     const cue: CourseGuidance = { id: 'exact-hub', action: 'hub-routes.open',
       params: { hubId: 'wan', tableId: 'defaultRouteTable', prefix: '10.2.0.0/16' },
       instruction: { en: 'Inspect', ja: '確認' } }
@@ -211,7 +205,6 @@ describe('semantic guidance admission', () => {
     const cues = scenarioBundle.guidance.filter((cue) => cue.id.startsWith('hybrid-preference.'))
     for (const cue of cues) expect(resolveGuidance(input, cue).anchors?.length, cue.id).toBeGreaterThan(0)
     expect(input).toEqual(before)
-    if (input.mode === 'vwan') throw new Error('Mixed topology required')
     input.topology.vpnConnections = []
     expect(resolveGuidance(input, cues.find((cue) => cue.id.endsWith('.vpn-guide'))!)).toEqual({ reason: 'entity' })
     input.topology.sites = []
@@ -223,7 +216,6 @@ describe('semantic guidance admission', () => {
     const cue = scenarioBundle.guidance.find((cue) => cue.id === 'ha-return-path.packet')!
     expect(resolveGuidance(input, cue)).toEqual({ anchors: [guidanceAnchor('packet-probe', 'hub')] })
     expect(input).toEqual(before)
-    if (input.mode === 'vwan') throw new Error('Mixed topology required')
     input.topology.vnets = input.topology.vnets.filter((vnet) => vnet.id !== 'hub')
     expect(resolveGuidance(input, cue)).toEqual({ reason: 'entity' })
   })
@@ -238,7 +230,7 @@ describe('semantic guidance admission', () => {
       }
       expect(input).toEqual(before)
       const hubCue = scenarioBundle.guidance.find((cue) => cue.id === 'wan-isolation.hub')!
-      if (id === 'wan-isolation' && input.mode !== 'vwan') {
+      if (id === 'wan-isolation') {
         input.topology.vwanHubs[0].id = 'another-hub'
         expect(resolveGuidance(input, hubCue)).toEqual({ reason: 'entity' })
       }
@@ -257,7 +249,6 @@ describe('semantic guidance admission', () => {
   })
   it('requires the named subnet association and route, not a similarly named table', () => {
     const topology = document()
-    if (topology.mode === 'vwan') throw new Error('Wrong fixture')
     expect(resolveGuidance(topology, cue('repair-drop'))).toEqual({ anchors: [guidanceAnchor('udr-route', 'a', 'work-a', 'blocking', 'drop-b')] })
     topology.topology.vnets[0].subnets[0].routeTableId = 'other'
     expect(resolveGuidance(topology, cue('repair-drop'))).toEqual({ reason: 'association' })
@@ -268,11 +259,8 @@ describe('semantic guidance admission', () => {
   it('reports absent objects, foreign providers and disabled create commands without claiming success', () => {
     const topology = document()
     expect(resolveGuidance(topology, cue('peer-command'))).toEqual({ reason: 'peered' })
-    if (topology.mode === 'vwan') throw new Error('Wrong fixture')
     topology.topology.vnets[0].subnets = []
     expect(resolveGuidance(topology, cue('routes-a'))).toEqual({ reason: 'entity' })
-    const foreign = { mode: 'vwan', topology: {} } as unknown as Parameters<typeof resolveGuidance>[0]
-    expect(resolveGuidance(foreign, cue('routes-a'))).toEqual({ reason: 'provider' })
     const wrongEntity: CourseGuidance = { ...cue('routes-a'), action: 'routes.open', params: { vnetId: 'b', subnetId: 'work-a', prefix: '10.2.0.0/16' } }
     expect(resolveGuidance(topology, wrongEntity)).toEqual({ reason: 'entity' })
   })

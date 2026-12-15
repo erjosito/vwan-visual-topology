@@ -13,7 +13,7 @@ import { projectAzFailures, projectVwanFailures } from '../src/failures'
 import { openWorkspaceActions } from './document-action-helpers'
 import '../src/ErRouteLearningSettings'
 
-for (const mode of ['vwan', 'full'] as const) for (const language of ['en', 'ja'] as const) {
+for (const mode of ['full'] as const) for (const language of ['en', 'ja'] as const) {
   test(`${mode} ${language}: retains gateway-scoped ER controls and advanced source upgrade evidence without changing attachments`, async ({ page }) => {
     await loadLanguage(language)
     const text = (value: string) => translate(language, value)
@@ -60,7 +60,7 @@ async function openRegionEditor(page: Page, mode: string, text: (value: string) 
   return mode === 'vwan' ? page.locator('.object-editor') : page.getByTestId('aznet-vwanhub-config-hub-local')
 }
 
-for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
+for (const mode of ['full'] as const) {
   test(`${mode}: Metro ER locations can be selected, reopened and applied from the catalog`, async ({ page }) => {
     const native = hubFirewallTopology()
     native.erLocations = [{ id: 'er-metro', name: 'Metro circuit' }]
@@ -107,7 +107,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
   })
 }
 
-for (const mode of ['vwan', 'full'] as const) for (const language of ['en', 'ja'] as const) {
+for (const mode of ['full'] as const) for (const language of ['en', 'ja'] as const) {
   test(`${mode} ${language}: hub region selection preserves aliases and updates saved regional failure domains`, async ({ page }) => {
     await loadLanguage(language)
     const text = (value: string) => translate(language, value)
@@ -179,7 +179,7 @@ for (const mode of ['vwan', 'full'] as const) for (const language of ['en', 'ja'
   })
 }
 
-for (const mode of ['vwan', 'full'] as const) {
+for (const mode of ['full'] as const) {
   test(`${mode}: unknown and missing hub regions stay current until explicitly replaced`, async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem('aznet-ui-preview:v1', 'true'))
     await page.goto(`/?mode=${mode}`)
@@ -367,7 +367,7 @@ async function saved(page: Page, mode: string) {
   }, mode)
 }
 
-for (const mode of ['vwan', 'full'] as const) for (const language of ['en', 'ja'] as const) {
+for (const mode of ['full'] as const) for (const language of ['en', 'ja'] as const) {
   test(`${mode} ${language}: routing intent owns connection tables but not default or static propagation`, async ({ page }) => {
     await loadLanguage(language)
     const text = (value: string) => translate(language, value)
@@ -462,7 +462,7 @@ test('full: hub VPN NAT explains missing IPsec connections instead of offering S
   expect(result.vpnConnections).toEqual(topology.vpnConnections)
 })
 
-for (const mode of ['vwan', 'full'] as const) for (const language of ['en', 'ja'] as const) {
+for (const mode of ['full'] as const) for (const language of ['en', 'ja'] as const) {
   test(`${mode} ${language}: discover Firewall without intent and inspect honest derived gateway capabilities`, async ({ page }, testInfo) => {
     await loadLanguage(language)
     const text = (value: string) => translate(language, value)
@@ -534,7 +534,7 @@ for (const mode of ['vwan', 'full'] as const) for (const language of ['en', 'ja'
   })
 }
 
-for (const mode of ['vwan', 'full'] as const) for (const language of ['en', 'ja'] as const) {
+for (const mode of ['full'] as const) for (const language of ['en', 'ja'] as const) {
   test(`${mode} ${language}: reciprocal hub connections preserve originals and reject silent reattachment`, async ({ page }) => {
     await loadLanguage(language)
     const text = (value: string) => translate(language, value)
@@ -618,7 +618,7 @@ for (const mode of ['vwan', 'full'] as const) for (const language of ['en', 'ja'
   })
 }
 
-for (const mode of ['vwan', 'full'] as const) for (const language of ['en', 'ja'] as const) {
+for (const mode of ['full'] as const) for (const language of ['en', 'ja'] as const) {
   test(`${mode} ${language}: selectable VNet connections edit original routing without authoring ordinary peerings`, async ({ page }) => {
     await loadLanguage(language)
     const text = (value: string) => translate(language, value)
@@ -732,7 +732,7 @@ for (const mode of ['vwan', 'full'] as const) for (const language of ['en', 'ja'
   })
 }
 
-for (const mode of ['vwan', 'full'] as const) {
+for (const mode of ['full'] as const) {
   test(`${mode}: opening imported VNet connections preserves unknown scopes and omitted legacy defaults`, async ({ page }) => {
     const native = hubFirewallTopology()
     const mixed = azHubFirewallTopology()
@@ -768,7 +768,7 @@ for (const mode of ['vwan', 'full'] as const) {
   })
 }
 
-for (const mode of ['vwan', 'hub-spoke', 'full']) for (const language of ['en', 'ja'] as const) {
+for (const mode of ['full']) for (const language of ['en', 'ja'] as const) {
   test(`${mode} ${language}: clear is explicit, safely focused and preserves unrelated local data`, async ({ page }) => {
     await loadLanguage(language)
     const text = (value: string) => translate(language, value)

@@ -1,0 +1,231 @@
+{
+  "version": 2,
+  "kind": "azure-network-topology",
+  "name": "qualification-wan",
+  "wans": [
+    {
+      "id": "az-wan-3c1c2c22ffdeb9e0",
+      "name": "qualification-wan",
+      "allowBranchToBranchTraffic": true
+    }
+  ],
+  "vwanHubs": [
+    {
+      "id": "az-hub-29416509aabe8626",
+      "name": "qualification-north",
+      "region": "swedencentral",
+      "preference": "ExpressRoute",
+      "routingIntent": {
+        "private": false,
+        "internet": false,
+        "privatePrefixes": []
+      },
+      "routeTablesStatus": "captured",
+      "routeTables": [
+        {
+          "id": "defaultRouteTable",
+          "name": "defaultRouteTable",
+          "labels": [
+            "default"
+          ],
+          "staticRoutes": []
+        },
+        {
+          "id": "noneRouteTable",
+          "name": "noneRouteTable",
+          "labels": [
+            "none"
+          ],
+          "staticRoutes": []
+        }
+      ],
+      "wanId": "az-wan-3c1c2c22ffdeb9e0",
+      "prefix": "10.245.0.0/23"
+    },
+    {
+      "id": "az-hub-47f965f4a1ddd8c0",
+      "name": "qualification-west",
+      "region": "northeurope",
+      "preference": "ASPath",
+      "routingIntent": {
+        "private": false,
+        "internet": false,
+        "privatePrefixes": []
+      },
+      "routeTablesStatus": "captured",
+      "routeTables": [
+        {
+          "id": "defaultRouteTable",
+          "name": "defaultRouteTable",
+          "labels": [
+            "default"
+          ],
+          "staticRoutes": []
+        },
+        {
+          "id": "noneRouteTable",
+          "name": "noneRouteTable",
+          "labels": [
+            "none"
+          ],
+          "staticRoutes": []
+        }
+      ],
+      "wanId": "az-wan-3c1c2c22ffdeb9e0",
+      "prefix": "10.246.0.0/23"
+    }
+  ],
+  "vnets": [
+    {
+      "id": "az-spoke-2ceca6d639a13f98",
+      "name": "north-blue",
+      "region": "swedencentral",
+      "role": "spoke",
+      "prefixes": [
+        "10.82.0.0/16"
+      ],
+      "subnets": [],
+      "gateways": [],
+      "appliances": [],
+      "vwanHubAttachment": {
+        "hubId": "az-hub-29416509aabe8626",
+        "enabled": true,
+        "hubRouting": {
+          "status": "captured",
+          "associatedTableId": "defaultRouteTable",
+          "propagatedTableIds": [
+            "defaultRouteTable"
+          ],
+          "labels": [
+            "default"
+          ],
+          "limitations": []
+        }
+      }
+    },
+    {
+      "id": "az-spoke-19cefd8c416a4fa3",
+      "name": "north-red",
+      "region": "swedencentral",
+      "role": "spoke",
+      "prefixes": [
+        "10.81.0.0/16"
+      ],
+      "subnets": [],
+      "gateways": [],
+      "appliances": [],
+      "vwanHubAttachment": {
+        "hubId": "az-hub-29416509aabe8626",
+        "enabled": true,
+        "hubRouting": {
+          "status": "captured",
+          "associatedTableId": "defaultRouteTable",
+          "propagatedTableIds": [
+            "defaultRouteTable"
+          ],
+          "labels": [
+            "default"
+          ],
+          "limitations": []
+        }
+      }
+    },
+    {
+      "id": "az-spoke-c6b6b51ea4e99cdf",
+      "name": "west-red",
+      "region": "northeurope",
+      "role": "spoke",
+      "prefixes": [
+        "10.83.0.0/16"
+      ],
+      "subnets": [],
+      "gateways": [],
+      "appliances": [],
+      "vwanHubAttachment": {
+        "hubId": "az-hub-47f965f4a1ddd8c0",
+        "enabled": true,
+        "hubRouting": {
+          "status": "captured",
+          "associatedTableId": "defaultRouteTable",
+          "propagatedTableIds": [
+            "defaultRouteTable"
+          ],
+          "labels": [
+            "default"
+          ],
+          "limitations": []
+        }
+      }
+    },
+    {
+      "id": "az-spoke-9a56c899e5b3ac64",
+      "name": "west-blue",
+      "region": "northeurope",
+      "role": "spoke",
+      "prefixes": [
+        "10.84.0.0/16"
+      ],
+      "subnets": [],
+      "gateways": [],
+      "appliances": [],
+      "vwanHubAttachment": {
+        "hubId": "az-hub-47f965f4a1ddd8c0",
+        "enabled": true,
+        "hubRouting": {
+          "status": "captured",
+          "associatedTableId": "defaultRouteTable",
+          "propagatedTableIds": [
+            "defaultRouteTable"
+          ],
+          "labels": [
+            "default"
+          ],
+          "limitations": []
+        }
+      }
+    }
+  ],
+  "sites": [],
+  "siteLinks": [],
+  "vpnConnections": [],
+  "erLocations": [],
+  "erLinks": [],
+  "vnetPeerings": [],
+  "udrTables": [],
+  "azureImport": {
+    "capturedAt": "2026-12-15T08:39:09.5847053Z",
+    "collectorVersion": "1",
+    "wanId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualWans/qualification-wan",
+    "warnings": [
+      "Structural Azure import, not a production routing replica. Captured VNet table contexts are imported; ER/on-premises advertisements, route maps and firewall enforcement are not reconstructed.",
+      "Spoke NVA BGP peers, interface IPs and downstream routing are not reconstructed. Configure them manually after structural import.",
+      "WAN transit flags differ from, or cannot confirm, the simulator full-mesh defaults.",
+      "qualification-north: WAN transit flags differ from, or cannot confirm, the simulator full-mesh defaults.",
+      "qualification-north: Hub branch-to-branch transit is disabled.",
+      "qualification-west: WAN transit flags differ from, or cannot confirm, the simulator full-mesh defaults.",
+      "qualification-west: Hub branch-to-branch transit is disabled."
+    ],
+    "hubs": [
+      {
+        "hubId": "az-hub-29416509aabe8626",
+        "resourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north",
+        "addressPrefix": "10.245.0.0/23",
+        "limitations": [
+          "WAN transit flags differ from, or cannot confirm, the simulator full-mesh defaults.",
+          "Hub branch-to-branch transit is disabled."
+        ],
+        "routingScopeComplete": false
+      },
+      {
+        "hubId": "az-hub-47f965f4a1ddd8c0",
+        "resourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west",
+        "addressPrefix": "10.246.0.0/23",
+        "limitations": [
+          "WAN transit flags differ from, or cannot confirm, the simulator full-mesh defaults.",
+          "Hub branch-to-branch transit is disabled."
+        ],
+        "routingScopeComplete": false
+      }
+    ]
+  }
+}

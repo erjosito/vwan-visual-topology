@@ -6,6 +6,35 @@ import type { ApplicationReference, ApplicationService } from './application'
 import { haLessonTopology } from './learning/ha-scenario'
 
 describe('network detail identity projection', () => {
+  it('projects declared probe health only through original NVA backend identities without mutating them', () => {
+    const topology = haLessonTopology(true), lb = topology.inventory!.loadBalancers![0]
+    lb.probes[0].health[0].status = 'unhealthy'
+    lb.pools.push({ id: 'another-pool', name: 'Same original backend', members: [structuredClone(lb.pools[0].members[0])] })
+    topology.vnets[0].appliances[1].name = topology.vnets[0].appliances[0].name
+    const before = structuredClone(topology)
+    const entities = networkDetailProjection(topology, { kind: 'vnet', id: 'hub' })
+    expect(entities.find(entity => entity.kind === 'appliance' && entity.id === 'primary')!.backendHealth).toEqual([{
+      loadBalancerId: 'transit-lb', loadBalancerName: 'Transit LB',
+      probeId: 'transit-probe', probeName: 'Declared transit health', status: 'unhealthy',
+    }])
+    expect(entities.find(entity => entity.kind === 'appliance' && entity.id === 'standby')!.backendHealth).toMatchObject([{ status: 'healthy' }])
+    expect(entities.find(entity => entity.kind === 'nic' && entity.id === 'primary-nic')!.backendHealth).toBeUndefined()
+    expect(topology).toEqual(before)
+  })
+
+  it('keeps missing probe health unknown and ignores declarations for a different IP configuration or owner', () => {
+    const topology = haLessonTopology(true), lb = topology.inventory!.loadBalancers![0]
+    const original = structuredClone(lb.probes[0].health[0])
+    lb.probes[0].health[0] = { target: { ...original.target, ipConfigurationId: 'other-ip' }, status: 'unhealthy' }
+    const project = () => networkDetailProjection(topology, { kind: 'vnet', id: 'hub' })
+      .find(entity => entity.kind === 'appliance' && entity.id === 'primary')!.backendHealth
+    expect(project()).toMatchObject([{ status: 'unknown' }])
+    lb.probes[0].health[0] = original
+    expect(project()).toMatchObject([{ status: 'healthy' }])
+    lb.owner = { kind: 'vnet', id: 'remote' }
+    expect(project()).toEqual([])
+  })
+
   it('uses explicit backing identity for multiple NICs in one subnet, without merging lookalike devices', () => {
     const topology = haLessonTopology()
     const hub = topology.vnets.find(vnet => vnet.id === 'hub')!

@@ -7,7 +7,7 @@ export const curriculumV2Assessments = lessons.map((id) => ({
 }))
 const thresholds = [80, 225, 300, 390, 505, 625, 735, 845, 930, 1080, 1190, 1345]
 export const curriculumV2Course: CourseBundle['course'] = {
-  id: 'azure-routing-v2', contentVersion: 6, publication: 'complete', preparation: 'ungraded',
+  id: 'azure-routing-v2', contentVersion: 7, publication: 'complete', preparation: 'ungraded',
   title: { en: 'Azure routing: foundations to handover', ja: 'Azure ルーティング：基礎から引き継ぎまで' },
   lessonOrder: lessons,
   belts: [{ ...beltColors[0], pointsRequired: 0, checkpointTaskIds: [] }, ...thresholds.map((pointsRequired, index) => {

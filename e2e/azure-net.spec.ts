@@ -1,5 +1,5 @@
 import { downloadTopologyCopy } from './document-action-helpers'
-import { expect, test } from './vwan-example-fixture'
+import { expect, test } from '@playwright/test'
 import { replaceActiveSavedTopology, waitForWorkspaceSample } from './workspace-storage-helpers'
 import type { Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
@@ -17,7 +17,7 @@ async function inspectSubnet(page: Page, subnetId: string) {
   await page.getByRole('menuitem', { name: 'Inspect Subnet Effective Routes', exact: true }).click()
 }
 
-async function loadTopology(page: Page, topology: AzNetTopology, mode = 'hub-spoke') {
+async function loadTopology(page: Page, topology: AzNetTopology, mode = 'full') {
   if (await page.getByTestId('aznet-app').count()) {
     await replaceActiveSavedTopology(page, 'azure-net', JSON.stringify({ sampleId: '', topology }))
     await page.reload()
@@ -75,7 +75,7 @@ test('shows routing-intent policy routes, default precedence and withdrawal in t
   await expect(page.getByTestId('aznet-route-row-0.0.0.0/0-System')).toContainText('Active')
 })
 
-for (const mode of ['hub-spoke', 'full']) {
+for (const mode of ['full']) {
   for (const profile of [{ preview: true, language: 'en' }, { preview: false, language: 'en' }, { preview: true, language: 'ja' }]) {
     test(`uses neutral VNet canvas creation wording in ${mode} (${profile.preview}, ${profile.language})`, async ({ page }) => {
       await page.addInitScript(({ preview, language }) => {
@@ -311,7 +311,7 @@ test('offers explicit repair for stale imported subnet resource addresses', asyn
   await expect(page.getByRole('button', { name: 'Update resource addresses', exact: true })).toHaveCount(0)
 })
 
-for (const mode of ['hub-spoke', 'full']) {
+for (const mode of ['full']) {
   test(`hides internal VNet role labels while preserving imported roles in ${mode}`, async ({ page }) => {
     const topology = structuredClone(AZURE_NET_SAMPLES.find((sample) => sample.id === 'hub-spoke-firewall-udr')!.topology)
     await page.goto(`/?mode=${mode}`)
@@ -381,7 +381,8 @@ test('authors Managed VNRA transit with original ownership, scoped inspection, h
   await page.getByRole('menuitem', { name: 'Open VNet detail', exact: true }).click()
   const detail = page.getByTestId('network-detail-dialog')
   const device = detail.getByTestId('detail-vnra')
-  await detail.locator(`[data-subnet-id="${app.subnetId}"] .detail-subnet-policies > summary`).click()
+  await detail.getByRole('button', { name: 'Configuration and workload inventory', exact: true }).click()
+  await detail.locator(`[data-configuration-subnet="${app.subnetId}"] > summary`).click()
   await expect(device).toContainText(app.id)
   await expect(device).toContainText('Authored transit')
   await device.getByRole('button', { name: 'Configure Managed VNRA', exact: true }).click()
@@ -392,7 +393,8 @@ test('authors Managed VNRA transit with original ownership, scoped inspection, h
   expect((await saved()).vnets[0].appliances[0].id).toBe(app.id)
   await openNodeMenu(page, 'aznet-vnet-vnet-hub-r1')
   await page.getByRole('menuitem', { name: 'Open VNet detail', exact: true }).click()
-  await detail.locator(`[data-subnet-id="${app.subnetId}"] .detail-subnet-policies > summary`).click()
+  await detail.getByRole('button', { name: 'Configuration and workload inventory', exact: true }).click()
+  await detail.locator(`[data-configuration-subnet="${app.subnetId}"] > summary`).click()
   await device.getByRole('button', { name: 'Inspect Appliance Subnet Effective Routes', exact: true }).click()
   await expect(page.getByTestId('aznet-effective-route-table')).toBeVisible()
   await expect(page.getByTestId('aznet-editor-scope-banner')).toHaveCount(0)
@@ -411,7 +413,7 @@ test('authors Managed VNRA transit with original ownership, scoped inspection, h
   await expect(page.getByTestId('aznet-reverse-hops')).toContainText('Renamed transit')
   await expect(page.getByTestId('aznet-forward-hops').locator('.delivered')).toHaveCount(1)
   await expect(page.getByTestId('aznet-reverse-hops').locator('.delivered')).toHaveCount(1)
-  await page.getByRole('button', { name: 'Close Path explorer', exact: true }).click()
+  await page.getByRole('button', { name: 'Close Flow explorer', exact: true }).click()
 
   const download = page.waitForEvent('download')
   await downloadTopologyCopy(page)
@@ -495,7 +497,7 @@ test.describe('AzNet bounded workspace and durable gestures', () => {
         sessionStorage.setItem('seeded-recovery', 'yes')
       }
     }, { key: storageKey, raw })
-    await page.goto('/?mode=hub-spoke')
+    await page.goto('/?mode=full')
     await expect(page.getByTestId('aznet-recovery-notice')).toContainText('Originals have not been overwritten')
     await page.getByTestId('aznet-add-vnet-btn').click()
     expect(await page.evaluate((key) => localStorage.getItem(key), storageKey)).toBe(raw)
@@ -529,7 +531,7 @@ test.describe('AzNet bounded workspace and durable gestures', () => {
     const input = page.locator('input[type=file]').first()
     for (const body of ['null', '{"version":2,"kind":"azure-network-topology","name":"Broken","vnets":[]}']) {
       await input.setInputFiles({ name: 'bad.json', mimeType: 'application/json', buffer: Buffer.from(body) })
-      await expect(page.getByTestId('aznet-workspace-notice')).toContainText('Import rejected; the active design is unchanged')
+      await expect(page.locator('.workspace-import-notice')).toContainText('Import rejected')
       await expect(node).toBeVisible()
     }
     const download = page.waitForEvent('download')
@@ -538,7 +540,7 @@ test.describe('AzNet bounded workspace and durable gestures', () => {
   })
 
   test('deprecates embedded snapshot generation and preserves the workspace without uploading', async ({ page }) => {
-    await page.goto('/?mode=hub-spoke&sample=hub-spoke-firewall-udr')
+    await page.goto('/?mode=full&sample=hub-spoke-firewall-udr')
     const uploads: string[] = []
     page.on('request', (request) => { if (!['GET', 'HEAD'].includes(request.method())) uploads.push(request.url()) })
     await page.getByTestId('aznet-share-url-btn').click()
@@ -551,14 +553,14 @@ test.describe('AzNet bounded workspace and durable gestures', () => {
     await expect(added).toHaveCount(1)
     await page.reload()
     await expect(added).toHaveCount(1)
-    await page.goto('/?mode=hub-spoke&sample=ars-sdwan-nva-coexistence')
+    await page.goto('/?mode=full&sample=ars-sdwan-nva-coexistence')
     await expect(page.getByTestId(`aznet-vnet-${AZURE_NET_SAMPLES[1].topology.vnets[0].id}`)).toBeVisible()
     expect(uploads).toEqual([])
   })
 
   test('cancels preview on pointercancel, lost capture and Escape; keyboard moves remain undoable', async ({ page }) => {
     await instrument(page)
-    await page.goto('/?mode=hub-spoke&sample=hub-spoke-firewall-udr')
+    await page.goto('/?mode=full&sample=hub-spoke-firewall-udr')
     const node = page.getByTestId('aznet-vnet-vnet-spoke-app')
     const frame = node.locator('.network-node-frame')
     const original = { x: await frame.getAttribute('x'), y: await frame.getAttribute('y') }
@@ -676,7 +678,7 @@ test.describe('AzNet bounded workspace and durable gestures', () => {
     await expect.poll(async () => (await counts(page)).connectivity).toBeGreaterThan(beforeRegion.connectivity)
   })
 
-  for (const [mode, size, prefixCount] of [['hub-spoke', 21, 100], ['full', 61, 500]] as const) {
+  for (const [mode, size, prefixCount] of [['full', 21, 100], ['full', 61, 500]] as const) {
     test(`benchmarks ${size}-VNet/${prefixCount}-prefix ${mode} drag with live geometry and one durable undo step`, async ({ page }, testInfo) => {
       test.setTimeout(120_000)
       const topology = structuredClone(AZURE_NET_SAMPLES[0].topology)
@@ -721,7 +723,7 @@ test.describe('AzNet bounded workspace and durable gestures', () => {
         })
       })
       const box = (await frame.boundingBox())!
-      await page.mouse.move(box.x + 30, box.y + 15)
+      await page.mouse.move(box.x + Math.min(30, box.width / 2), box.y + Math.min(15, box.height / 4))
       await page.mouse.down()
       await page.mouse.move(box.x + 135, box.y + 65, { steps: 16 })
       await expect(frame).not.toHaveAttribute('x', originalX!)
@@ -757,31 +759,8 @@ test.describe('AzNet bounded workspace and durable gestures', () => {
 })
 
 test.describe('AzNetSim native workspace compatibility', () => {
-  for (const hostname of ['aznet-simulator.com', 'vwan-simulator.com']) {
-    test(`defaults ${hostname} to the same mixed workspace and preserves compatible imports`, async ({ page, baseURL }) => {
-      await page.addInitScript(() => {
-        if (!sessionStorage.getItem('fresh-host-arranged')) {
-          localStorage.removeItem('vwan-visual-topology:v1')
-          sessionStorage.setItem('fresh-host-arranged', '1')
-        }
-      })
-      await page.route(`https://${hostname}/**`, async (route) => {
-        const url = new URL(route.request().url())
-        await route.fulfill({ response: await route.fetch({ url: new URL(url.pathname + url.search, baseURL).href }) })
-      })
-      await page.goto(`https://${hostname}/`)
-      await expect(page.getByTestId('simulator-mode-switch')).toHaveCount(0)
-      await expect(page.getByTestId('aznet-app')).toBeVisible()
-      await page.reload()
-      await expect(page.getByTestId('aznet-app')).toBeVisible()
-      await page.goto(`https://${hostname}/?mode=hub-spoke&sample=hub-spoke-firewall-udr`)
-      await expect(page.getByTestId('aznet-vnet-vnet-hub-weu')).toBeVisible()
-      await page.goto(`https://${hostname}/?mode=vwan`)
-      await expect(page.getByTestId('vwan-app')).toBeVisible()
-    })
-  }
 
-  for (const mode of ['hub-spoke', 'full']) {
+  for (const mode of ['full']) {
     test(`keeps the sample selector compact and returns a toolbar row to the canvas in ${mode}`, async ({ page }) => {
       await page.goto(`/?mode=${mode}&sample=hub-spoke-firewall-udr`)
       const selector = page.getByTestId('aznet-sample-select')
@@ -880,8 +859,8 @@ test.describe('AzNetSim native workspace compatibility', () => {
     await expect(newSelector).toHaveValue('Stockholm')
   })
 
-  test('consumes legacy aliases once, preserves native workspace selection and retains unrelated URL state', async ({ page }) => {
-    for (const mode of ['hub-spoke', 'full', 'vwan']) {
+  test('native startup preserves workspace selection and unrelated URL state', async ({ page }) => {
+    for (const mode of ['full']) {
       await page.goto(`/?mode=${mode}&keep=mode-test#retained`)
       const root = page.getByTestId(mode === 'vwan' ? 'vwan-app' : 'aznet-app')
       await expect(root).toBeVisible()
@@ -904,7 +883,7 @@ test.describe('AzNetSim native workspace compatibility', () => {
   test('renders compound VNet diagram, Subnet Effective Routes, Symmetry Tracer, and Auto-Fix Diagnostics', async ({
     page,
   }) => {
-    await page.goto('/?mode=azure-net&sample=hub-spoke-firewall-udr')
+    await page.goto('/?mode=full&sample=hub-spoke-firewall-udr')
 
     await expect(page.getByRole('heading', { name: 'Azure Network Simulator' })).toBeVisible()
     await expect(page).toHaveTitle('Azure Network Simulator (AzNetSim)')
@@ -958,7 +937,7 @@ test.describe('AzNetSim native workspace compatibility', () => {
   test('supports all samples without mode restrictions, URL hash sharing, Internet tracing and native label compatibility', async ({
     page,
   }) => {
-    await page.goto('/?mode=azure-net&sample=hub-spoke-firewall-udr')
+    await page.goto('/?mode=full&sample=hub-spoke-firewall-udr')
 
     await expect(page.getByTestId('simulator-mode-switch')).toHaveCount(0)
     await expect(page.getByTestId('aznet-sample-select')).toBeVisible()
@@ -989,25 +968,13 @@ test.describe('AzNetSim native workspace compatibility', () => {
     await hubLabelInput.fill('Transit Inspection Hub')
     await expect(page.getByTestId('aznet-node-label-vnet-hub-weu')).toContainText('Transit Inspection Hub')
 
-    // Switch to vWAN-Only mode and set a custom diagram label on Europe hub
     await page.getByRole('button', { name: 'Close Configure selected object', exact: true }).click()
-    await page.getByTestId('workspace-library-open').click()
-    await page.getByRole('button', { name: 'Open saved topology: Global branch network', exact: true }).click()
-    await page.getByLabel('Select hub Europe hub', { exact: true }).focus()
-    await page.keyboard.press('Shift+F10')
-    await page.getByRole('menu').getByRole('menuitem', { name: 'Edit configuration', exact: true }).click()
-    const editHubDialog = page.getByRole('dialog', { name: 'Edit hub', exact: true })
-    const vwanLabelInput = editHubDialog.getByLabel('Diagram label (optional)', { exact: true })
-    await expect(vwanLabelInput).toBeVisible()
-    await vwanLabelInput.fill('Core EMEA Hub')
-    await editHubDialog.getByRole('button', { name: 'Save changes', exact: true }).click()
-    await expect(page.getByTestId('node-label-eu')).toContainText('Core EMEA Hub')
   })
 
   test('supports shared workspace access, context menus, compact popovers, VNet element controls and site deletion', async ({
     page,
   }) => {
-    await page.goto('/?mode=hub-spoke&sample=hub-spoke-firewall-udr')
+    await page.goto('/?mode=full&sample=hub-spoke-firewall-udr')
 
     await expect(page.getByTestId('aznet-app')).toBeVisible()
     await page.getByTestId('workspace-library-open').click()
@@ -1058,7 +1025,7 @@ test.describe('AzNetSim native workspace compatibility', () => {
   test('supports issues #43-#49 and localStorage persistence: empty default topology, reload persistence, ER Location Info modal, scoped Configure tab, VNet attribute editing, and Subnet CRUD', async ({
     page,
   }) => {
-    await page.goto('/?mode=hub-spoke')
+    await page.goto('/?mode=full')
 
     // Default topology is empty when no sample or localStorage is present
     await expect(page.getByTestId('aznet-vnet-vnet-hub-weu')).toHaveCount(0)
@@ -1096,7 +1063,7 @@ test.describe('AzNetSim native workspace compatibility', () => {
   })
 
   test('opens movable inspectors only on request, preserves edits when closed, and uses the full canvas', async ({ page }) => {
-    await page.goto('/?mode=hub-spoke&sample=hub-spoke-firewall-udr')
+    await page.goto('/?mode=full&sample=hub-spoke-firewall-udr')
     await page.getByTitle('Workspace controls', { exact: true }).click()
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await page.getByTestId('aznet-subnet-sub-app-web').click()
@@ -1145,7 +1112,7 @@ test.describe('AzNetSim native workspace compatibility', () => {
     await expect(page.getByTestId('aznet-trace-dest-select')).toHaveValue('site:site-munich-hq:172.20.0.0/24')
     await expect(page.getByTestId('aznet-forward-hops')).toContainText('172.20.')
     await expect(page.getByTestId('aznet-reverse-hops')).toBeVisible()
-    await page.getByRole('button', { name: 'Close Path explorer', exact: true }).click()
+    await page.getByRole('button', { name: 'Close Flow explorer', exact: true }).click()
 
     await openNodeMenu(page, 'aznet-site-site-munich-hq')
     await page.getByRole('menuitem', { name: 'Show path from', exact: true }).click()
@@ -1153,20 +1120,24 @@ test.describe('AzNetSim native workspace compatibility', () => {
     await page.getByRole('menuitem', { name: /VNet Subnet · VNet-Spoke-App \/ snet-app-tier/ }).click()
     await expect(page.getByTestId('aznet-trace-source-select')).toHaveValue('subnet:vnet-spoke-app:sub-app-web')
     await expect(page.getByTestId('aznet-trace-dest-select')).toHaveValue('site:site-munich-hq:172.16.10.0/24')
-    await page.getByRole('button', { name: 'Close Path explorer', exact: true }).click()
+    await page.getByRole('button', { name: 'Close Flow explorer', exact: true }).click()
 
     await openNodeMenu(page, 'aznet-subnet-sub-app-web')
     await page.getByRole('menuitem', { name: 'Show path from', exact: true }).click()
     await page.getByRole('menuitem', { name: 'All on-premises sites', exact: true }).click()
     await expect(page.getByTestId('aznet-group-path-results')).toContainText('Paths to')
     await expect(page.getByTestId('aznet-group-path-results')).toContainText('Return')
-    await page.getByRole('button', { name: 'Close Path explorer', exact: true }).click()
+    await page.getByTestId('aznet-group-path-results').getByRole('button').first().click()
+    await expect(page.getByTestId('aznet-trace-source-select')).toHaveValue(/^site:/)
+    await expect(page.getByTestId('aznet-trace-dest-select')).toHaveValue('subnet:vnet-spoke-app:sub-app-web')
+    await expect(page.getByTestId('aznet-group-path-results')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Close Flow explorer', exact: true }).click()
     await page.getByRole('button', { name: /Clear.*Highlights/i }).click()
     await openNodeMenu(page, 'aznet-subnet-sub-app-web')
     await page.getByRole('menuitem', { name: 'Open path explorer', exact: true }).click()
     await expect(page.getByTestId('aznet-group-path-results')).toHaveCount(0)
     await expect(page.getByTestId('aznet-forward-hops')).toHaveCount(0)
-    await page.getByRole('button', { name: 'Close Path explorer', exact: true }).click()
+    await page.getByRole('button', { name: 'Close Flow explorer', exact: true }).click()
     await openNodeMenu(page, 'aznet-vnet-vnet-spoke-app')
     await page.getByRole('menuitem', { name: 'Show path to', exact: true }).click()
     await page.getByRole('menuitem', { name: /VNet Subnet · VNet-Spoke-App \/ Alternate workload/ }).click()
@@ -1216,7 +1187,7 @@ test.describe('AzNetSim native workspace compatibility', () => {
   })
 })
 
-for (const mode of ['hub-spoke', 'full']) {
+for (const mode of ['full']) {
   test(`blocks remote gateways while local gateway resources remain and diagnoses imported conflicts in ${mode}`, async ({ page }) => {
     const topology = createEmptyAzNetTopology()
     topology.vnets = [

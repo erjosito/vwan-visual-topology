@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { example } from '../model'
-import { sampleHubSpokeFirewallUdr } from '../azure-net/model'
+import { createEmptyAzNetTopology, sampleHubSpokeFirewallUdr } from '../azure-net/model'
 import { CloudHttpError } from './client'
 import { parseCloudTopology, type CloudValue, type CloudTopology } from './contracts'
 import {
@@ -11,7 +10,7 @@ import {
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const document = (name = 'Saved design', mixed = false) => parseCloudTopology({
   version: 1, name, description: 'Portable description',
-  topology: mixed ? { ...sampleHubSpokeFirewallUdr, retainedExtension: { note: 'Retain me' } } : example,
+  topology: mixed ? { ...sampleHubSpokeFirewallUdr, retainedExtension: { note: 'Retain me' } } : createEmptyAzNetTopology(),
 })
 const backup = (entries: LibraryBackupEntry[]): LibraryBackup => ({ format: 'aznetsim-cloud-library', version: 1, entries })
 const signal = () => new AbortController().signal

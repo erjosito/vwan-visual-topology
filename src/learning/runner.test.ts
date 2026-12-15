@@ -46,7 +46,6 @@ function harness(overrides: Partial<RunnerOptions> = {}, course = exampleCourse)
   const toObservation = async () => { load(); await pass(); await pass('no-connection') }
   const toPeering = async () => { await toObservation(); await inspect() }
   const peer = () => edit((document) => {
-    if (document.mode === 'vwan') throw new Error('Mixed fixture required')
     document.topology.vnetPeerings.push({
       id: 'learner', name: 'Learner', vnetAId: 'b', vnetBId: 'a', enabled: true,
       aToB: { allowVirtualNetworkAccess: true, allowForwardedTraffic: true, allowGatewayTransit: false, useRemoteGateways: false },
@@ -86,7 +85,6 @@ describe('evidence-gated course runner', () => {
     const h = harness({ completions: beforeTask(curriculumV2Bundle, taskId) }, curriculumV2Bundle)
     const scenario = h.bundle.scenarios.findIndex((entry) => entry.id === 'v2-secured-wan')
     const document = h.bundle.scenarios[scenario].document
-    if (document.mode === 'vwan') throw new Error('Mixed topology required')
     document.topology.udrTables.push({ id: 'unused-table', name: 'Unused saved table', disableBgpRoutePropagation: false, routes: [] })
     h.load(scenario)
     await h.runner.assess()
@@ -122,7 +120,6 @@ describe('evidence-gated course runner', () => {
     await h.runner.assess()
     expect(h.state().feedback).toBe('passed')
     h.edit((document) => {
-      if (document.mode === 'vwan') throw new Error('Mixed topology required')
       const before = structuredClone(document.topology)
       document.topology.vwanHubs[0].routingIntent.private = true
       applyAzRoutingIntentEdit(before, document.topology)
@@ -141,7 +138,6 @@ describe('evidence-gated course runner', () => {
     const h = harness({ completions: beforeTask(curriculumV2Bundle, taskId) }, curriculumV2Bundle)
     h.load(h.bundle.scenarios.findIndex((scenario) => scenario.id === 'v2-wan'))
     h.edit((document) => {
-      if (document.mode === 'vwan') throw new Error('Mixed topology required')
       const topology = document.topology
       const commit = (mutate: (draft: typeof topology) => void) => { mutate(topology); return true }
       applyAzWanAction({ kind: 'add-hub', wanId: 'retail-wan' }, topology, commit, () => {}, () => {})
@@ -154,14 +150,12 @@ describe('evidence-gated course runner', () => {
     await h.runner.assess()
     expect(h.state().feedback).toBe('requirements')
     h.edit((document) => {
-      if (document.mode === 'vwan') throw new Error('Mixed topology required')
       document.topology.vnets.find((vnet) => vnet.id === 'regional-app')!.vwanHubAttachment!.hubId = 'learner-selected-regional-identity'
       document.topology.vwanHubs.find((hub) => hub.name === 'Western regional hub')!.wanId = 'different-wan'
     })
     await h.runner.assess()
     expect(h.state().feedback).toBe('requirements')
     h.edit((document) => {
-      if (document.mode === 'vwan') throw new Error('Mixed topology required')
       document.topology.vwanHubs.find((hub) => hub.name === 'Western regional hub')!.wanId = 'retail-wan'
     })
     await h.pass()
@@ -173,7 +167,6 @@ describe('evidence-gated course runner', () => {
     const h = harness({ completions: beforeTask(curriculumV2Bundle, taskId) }, curriculumV2Bundle)
     h.load(h.bundle.scenarios.findIndex((scenario) => scenario.id === 'v2-secured-wan'))
     h.edit((document) => {
-      if (document.mode === 'vwan') throw new Error('Mixed topology required')
       const before = structuredClone(document.topology)
       document.topology.vwanHubs[0].routingIntent.private = true
       applyAzRoutingIntentEdit(before, document.topology)
@@ -182,7 +175,6 @@ describe('evidence-gated course runner', () => {
     expect(h.state().feedback).toBe('inspect')
     const stale = h.state().observation!
     h.edit((document) => {
-      if (document.mode === 'vwan') throw new Error('Mixed topology required')
       document.topology.vnets.find((vnet) => vnet.id === 'app')!.vwanHubAttachment!.hubRouting!.propagatedTableIds = ['defaultRouteTable']
     })
     h.runner.observe(stale)
@@ -193,7 +185,6 @@ describe('evidence-gated course runner', () => {
     await h.runner.assess()
     expect(h.state().feedback).toBe('requirements')
     h.edit((document) => {
-      if (document.mode === 'vwan') throw new Error('Mixed topology required')
       document.topology.vnets.find((vnet) => vnet.id === 'app')!.vwanHubAttachment!.hubRouting!.propagatedTableIds = ['noneRouteTable']
     })
     await h.runner.assess()
@@ -221,7 +212,6 @@ describe('evidence-gated course runner', () => {
     await h.runner.assess()
     expect(h.state().canContinue).toBe(false)
     h.edit((document) => {
-      if (document.mode === 'vwan') throw new Error('Mixed topology required')
       const topology = document.topology, before = structuredClone(topology)
       if (scenarioId === 'v2-secured-wan') topology.vwanHubs[0].routingIntent.private = true
       applyAzWanAction({ kind: 'attach-vnet', vnetId, hubId: 'wan-hub' }, topology, (mutate) => {
@@ -253,13 +243,13 @@ describe('evidence-gated course runner', () => {
     await h.runner.assess()
     expect(h.state().canContinue).toBe(false)
     h.edit((document) => {
-      if (document.mode === 'vwan') throw new Error('Mixed topology required')
       document.topology.udrTables.find((table) => table.id === 'remote-steering')!.routes[0].nextHopIp = '10.80.1.10'
     })
     await h.pass()
     expect(h.state().taskId).toBeUndefined()
     expect(h.state().celebration?.points).toBe(0)
-    expect(h.completed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ taskId, assessmentVersion: 2 }))
+    expect(h.completed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ taskId,
+      assessmentVersion: orderedTasks(course).find(entry => entry.task.id === taskId)!.task.assessmentVersion }))
     expect(beltProgress({ version: 1, policyVersion: 1, completions: [...h.state().completions] }, course.course, assessments)).toEqual(before)
   })
 
@@ -277,7 +267,6 @@ describe('evidence-gated course runner', () => {
     await h.runner.assess()
     expect(h.state()).toMatchObject({ taskId: steps[0], feedback: 'peering', canContinue: false })
     h.edit((document) => {
-      if (document.mode === 'vwan') throw new Error('Mixed topology required')
       const original = document.topology.vnetPeerings.find((peering) => peering.vnetBId === 'hub')!
       document.topology.vnetPeerings.push({ ...structuredClone(original), id: 'learner-hub', vnetAId: 'app' })
       for (const table of document.topology.udrTables) for (const route of table.routes) route.enabled = true
@@ -299,7 +288,6 @@ describe('evidence-gated course runner', () => {
     const h = harness({ completions: beforeTask(curriculumV2Bundle, `v2-firewall.${step}`) }, curriculumV2Bundle)
     h.load(h.bundle.scenarios.findIndex((scenario) => scenario.id === 'v2-firewall'))
     h.edit((document) => {
-      if (document.mode === 'vwan') throw new Error('Mixed topology required')
       for (const table of document.topology.udrTables) for (const route of table.routes) route.enabled = true
     })
     await h.runner.assess()
@@ -307,14 +295,12 @@ describe('evidence-gated course runner', () => {
     expect(h.evaluate).not.toHaveBeenCalled()
     expect(h.completed).not.toHaveBeenCalled()
     h.edit((document) => {
-      if (document.mode === 'vwan') throw new Error('Mixed topology required')
       const original = document.topology.vnetPeerings.find((peering) => peering.vnetBId === 'hub')!
       document.topology.vnetPeerings.push({ ...structuredClone(original), id: 'learner-hub', vnetAId: 'hub', vnetBId: 'app' })
     })
     await h.runner.assess()
     expect(h.state().feedback).toBe('passed')
     h.edit((document) => {
-      if (document.mode === 'vwan') throw new Error('Mixed topology required')
       document.topology.vnetPeerings.find((peering) => peering.id === 'learner-hub')!.bToA.allowVirtualNetworkAccess = false
     })
     await h.runner.assess()
@@ -326,7 +312,6 @@ describe('evidence-gated course runner', () => {
     const h = harness({ completions: beforeTask(curriculumV2Bundle, 'v2-firewall.summary') }, curriculumV2Bundle)
     h.load(h.bundle.scenarios.findIndex((scenario) => scenario.id === 'v2-firewall'))
     h.edit((document) => {
-      if (document.mode === 'vwan') throw new Error('Mixed topology required')
       const original = document.topology.vnetPeerings.find((peering) => peering.vnetBId === 'hub')!
       document.topology.vnetPeerings.push({ ...structuredClone(original), id: 'learner-hub', vnetAId: 'app' })
     })
@@ -334,7 +319,6 @@ describe('evidence-gated course runner', () => {
     expect(h.state()).toMatchObject({ feedback: 'requirements', unmet: [], canContinue: false })
     expect(h.completed).not.toHaveBeenCalled()
     h.edit((document) => {
-      if (document.mode === 'vwan') throw new Error('Mixed topology required')
       const partner = document.topology.udrTables.find((table) => table.id === 'partner-policy')!
       const app = document.topology.udrTables.find((table) => table.id === 'app-policy')!
       partner.routes.push({ ...structuredClone(app.routes.find((route) => route.id === 'private-summary')!), enabled: true })
@@ -345,7 +329,6 @@ describe('evidence-gated course runner', () => {
     expect(h.runner.advance()).toBe(false)
     expect(h.completed).not.toHaveBeenCalled()
     h.edit((document) => {
-      if (document.mode === 'vwan') throw new Error('Mixed topology required')
       document.topology.udrTables.find((table) => table.id === 'app-policy')!
         .routes.find((route) => route.id === 'private-summary')!.enabled = true
     })
@@ -420,7 +403,6 @@ describe('evidence-gated course runner', () => {
     expect(h.state().taskId).toBe('v2-peering.connect')
     const flags = { allowVirtualNetworkAccess: true, allowForwardedTraffic: true, allowGatewayTransit: false, useRemoteGateways: false }
     const peer = (a: string, b: string) => h.edit((document) => {
-      if (document.mode === 'vwan') throw new Error('Mixed topology required')
       document.topology.vnetPeerings.push({ id: `${a}-${b}`, name: 'Learner', vnetAId: a, vnetBId: b,
         enabled: true, aToB: { ...flags }, bToA: { ...flags } })
     })
@@ -461,7 +443,6 @@ describe('evidence-gated course runner', () => {
     expect(h.state().feedback).toBe('requirements')
     expect(h.completed).not.toHaveBeenCalled()
     h.edit((document) => {
-      if (document.mode === 'vwan') throw new Error('Native topology required')
       document.topology.vpnConnections[0].enabled = true
     })
     await h.runner.assess()
@@ -500,14 +481,12 @@ describe('evidence-gated course runner', () => {
     expect(h.state().feedback).toBe('requirements')
     expect(h.evaluate).not.toHaveBeenCalled()
     h.edit((document) => {
-      if (document.mode === 'vwan') throw new Error('Native topology required')
       document.topology.vpnConnections[0].enabled = true
       document.topology.vpnConnections[0].id = 'replacement'
     })
     await h.runner.assess()
     expect(h.state().feedback).toBe('requirements')
     h.edit((document) => {
-      if (document.mode === 'vwan') throw new Error('Native topology required')
       document.topology.vpnConnections[0].id = 'branch-vpn'
     })
     await h.pass()
@@ -528,7 +507,6 @@ describe('evidence-gated course runner', () => {
     expect(h.state().feedback).toBe('requirements')
     expect(h.completed).not.toHaveBeenCalled()
     h.edit((document) => {
-      if (document.mode === 'vwan') throw new Error('Native topology required')
       document.topology.vpnConnections[0].advertisedPrefixes = ['172.28.0.0/16']
     })
     await h.pass()
@@ -666,7 +644,6 @@ describe('evidence-gated course runner', () => {
     const h = harness({ completions: beforeTask(scenarioBundle, 'inspection-bypass.connect') }, scenarioBundle)
     h.load(1)
     const connect = (vnetAId: string) => h.edit((document) => {
-      if (document.mode === 'vwan') throw new Error('Mixed fixture required')
       document.topology.vnetPeerings.push({ ...structuredClone(document.topology.vnetPeerings[0]), id: `learner-${vnetAId}`, vnetAId, vnetBId: 'hub' })
     })
     connect('a')
@@ -676,7 +653,6 @@ describe('evidence-gated course runner', () => {
     await h.runner.assess()
     expect(h.state().feedback).toBe('passed')
     h.edit((document) => {
-      if (document.mode === 'vwan') throw new Error('Mixed fixture required')
       document.topology.vnetPeerings[2].bToA.allowVirtualNetworkAccess = false
     })
     await h.runner.assess()
@@ -690,7 +666,6 @@ describe('evidence-gated course runner', () => {
     await h.runner.assess()
     expect(h.state().feedback).toBe('requirements')
     h.edit((document) => {
-      if (document.mode === 'vwan') throw new Error('Mixed fixture required')
       for (const table of document.topology.udrTables) table.routes.push({
         id: 'learner-summary', name: 'Private inspection', prefix: '10.0.0.0/8', nextHopType: 'VirtualAppliance', nextHopIp: '10.20.1.4', enabled: true,
       })
@@ -698,7 +673,6 @@ describe('evidence-gated course runner', () => {
     await h.runner.assess()
     expect(h.state().feedback).toBe('passed')
     h.edit((document) => {
-      if (document.mode === 'vwan') throw new Error('Mixed fixture required')
       delete document.topology.vnets[1].subnets[0].routeTableId
     })
     await h.runner.assess()
@@ -806,7 +780,7 @@ describe('evidence-gated course runner', () => {
       await vi.advanceTimersByTimeAsync(200)
       expect(h.state().canContinue).toBe(true)
       const awards = h.completed.mock.calls.length
-      h.edit((document) => { if (document.mode !== 'vwan') document.topology.vnetPeerings = [] })
+      h.edit((document) => { document.topology.vnetPeerings = [] })
       await vi.advanceTimersByTimeAsync(3000)
       expect(h.completed).toHaveBeenCalledTimes(awards)
       h.peer()
@@ -871,13 +845,12 @@ describe('evidence-gated course runner', () => {
     await h.runner.assess()
     expect(h.state().canContinue).toBe(false)
     h.edit((document) => {
-      if (document.mode !== 'vwan') document.topology.vwanHubs[0].routeTables![0].labels = ['shared']
+      document.topology.vwanHubs[0].routeTables![0].labels = ['shared']
     })
     await h.runner.assess()
     expect(h.state().canContinue).toBe(true)
     h.evaluate.mockClear()
     h.edit((document) => {
-      if (document.mode === 'vwan') throw new Error('Mixed fixture required')
       const tenant = document.topology.vnets[2]
       if (change === 'disabled') tenant.vwanHubAttachment!.enabled = false
       if (change === 'different-hub') tenant.vwanHubAttachment!.hubId = 'west-hub'
@@ -921,7 +894,7 @@ describe('evidence-gated course runner', () => {
     await h.runner.assess()
     expect(h.state().canContinue).toBe(false)
     h.edit((document) => {
-      if (document.mode !== 'vwan') document.topology.vpnConnections[0].enabled = true
+      document.topology.vpnConnections[0].enabled = true
     })
     h.evaluate.mockImplementation(async (request) => {
       const result = executePlatform(request)
@@ -935,17 +908,17 @@ describe('evidence-gated course runner', () => {
     expect(h.state().canContinue).toBe(false)
     expect(h.state().feedback).toBe('requirements')
     h.evaluate.mockImplementation(async (request) => executePlatform(request))
-    h.edit((document) => { if (document.mode !== 'vwan') document.topology.vpnConnections[0].bgpEnabled = false })
+    h.edit((document) => { document.topology.vpnConnections[0].bgpEnabled = false })
     await h.runner.assess()
     expect(h.state().canContinue).toBe(false)
-    h.edit((document) => { if (document.mode !== 'vwan') document.topology.vpnConnections[0].bgpEnabled = true })
+    h.edit((document) => { document.topology.vpnConnections[0].bgpEnabled = true })
     await h.runner.assess()
     expect(h.state().canContinue).toBe(true)
-    h.edit((document) => { if (document.mode !== 'vwan') document.topology.erLinks[1].enabled = false })
+    h.edit((document) => { document.topology.erLinks[1].enabled = false })
     expect(h.runner.advance()).toBe(false)
     await h.runner.assess()
     expect(h.state().canContinue).toBe(false)
-    h.edit((document) => { if (document.mode !== 'vwan') document.topology.erLinks[1].enabled = true })
+    h.edit((document) => { document.topology.erLinks[1].enabled = true })
     await h.pass()
   })
 
@@ -1049,11 +1022,10 @@ describe('evidence-gated course runner', () => {
     await h.runner.assess()
     expect(h.state().feedback).toBe('peering')
     h.peer()
-    h.edit((document) => { if (document.mode !== 'vwan') document.topology.vnetPeerings[0].bToA.allowVirtualNetworkAccess = false })
+    h.edit((document) => { document.topology.vnetPeerings[0].bToA.allowVirtualNetworkAccess = false })
     await h.runner.assess()
     expect(h.state().feedback).toBe('peering')
     h.edit((document) => {
-      if (document.mode === 'vwan') return
       document.topology.vnetPeerings[0].bToA.allowVirtualNetworkAccess = true
       document.topology.udrTables.push({ id: 'block', name: 'Block', disableBgpRoutePropagation: false, routes: [
         { id: 'drop', name: 'Drop', prefix: '10.2.0.0/16', nextHopType: 'None', enabled: true },
@@ -1063,7 +1035,7 @@ describe('evidence-gated course runner', () => {
     await h.runner.assess()
     expect(h.state().feedback).toBe('requirements')
     expect(h.state().unmet).toContain('direct-flow')
-    h.edit((document) => { if (document.mode !== 'vwan') document.topology.udrTables[0].routes[0].enabled = false })
+    h.edit((document) => { document.topology.udrTables[0].routes[0].enabled = false })
     await h.pass()
   })
 
@@ -1076,7 +1048,6 @@ describe('evidence-gated course runner', () => {
     await h.runner.assess()
     expect(h.state().feedback).toBe('requirements')
     h.edit((document) => {
-      if (document.mode === 'vwan') return
       if (repair === 'disable-route') document.topology.udrTables[0].routes[0].enabled = false
       else delete document.topology.vnets[0].subnets[0].routeTableId
     })
@@ -1148,7 +1119,7 @@ describe('evidence-gated course runner', () => {
     const history = h.state().completions
     h.runner.review('peering.connect')
     expect(h.state().reviewId).toBe('peering.connect')
-    h.edit((document) => { if (document.mode !== 'vwan') document.topology.vnetPeerings = [] })
+    h.edit((document) => { document.topology.vnetPeerings = [] })
     await h.runner.assess()
     expect(h.state().canContinue).toBe(false)
     expect(h.state().completions).toEqual(history)

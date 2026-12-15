@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 
-export const scorecardVersion = 16
+export const scorecardVersion = 17
 // Keep document-derived contract fixtures distinct from regression and live Azure evidence.
 export const modelContractPlan = {
   unit: [{ id: 'static-firewall-model-contracts', label: 'Document-derived static Firewall model-contract conformance',
@@ -34,9 +34,10 @@ export const browserPlan = [
   { id: 'ui-workflow-regressions', label: 'Scripted UI workflow regression conformance', files: [
     'e2e/canvas-presentation.spec.ts', 'e2e/network-detail.spec.ts', 'e2e/single-workspace.spec.ts', 'e2e/vpn-nat.spec.ts', 'e2e/ha-ports.spec.ts',
     'e2e/accessibility-labels.spec.ts',
+    'e2e/provider-retirement.spec.ts',
   ] },
   { id: 'training-workflow-regressions', label: 'Scripted training workflow regression conformance', files: ['e2e/learning.spec.ts', 'e2e/practice-workspace.spec.ts', 'e2e/learning-progress.spec.ts', 'e2e/learning-editions.spec.ts', 'e2e/learning-curriculum-v2.spec.ts'] },
-  { id: 'localization-workflow-regressions', label: 'Scripted localization workflow regression conformance', files: ['e2e/localization.spec.ts'] },
+  { id: 'localization-workflow-regressions', label: 'Scripted localization workflow regression conformance', files: ['e2e/azure-net.spec.ts', 'e2e/sample-gallery.spec.ts'] },
 ]
 export const digest = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 const normalized = (file) => file.replaceAll('\\', '/')

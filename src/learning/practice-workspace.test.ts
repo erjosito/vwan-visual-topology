@@ -148,18 +148,14 @@ describe('isolated practice persistence', () => {
 
   it.each([0, 1, 2])('round trips a native starter, identity, layout and resume flag (%i)', async (index) => {
     const saved = record(index)
-    if (saved.document.mode === 'vwan') {
-      saved.document.topology.layout = { mode: 'layered', positions: { layered: { a: { x: 120, y: 240 } } } }
-    } else {
-      saved.document.topology.vnets[0].x = 120
-      saved.document.topology.vnets[0].y = 240
-    }
+    saved.document.topology.vnets[0].x = 120
+    saved.document.topology.vnets[0].y = 240
     saved.document = await admitPracticeDocument(saved.document)
     const store = storage()
     const originals = [...store.entries]
     const raw = writePracticeWorkspace(store, saved, null)
     expect(await readPracticeWorkspace(raw)).toEqual(saved)
-    expect(practiceProvider(saved.document)).toBe(saved.document.mode === 'vwan' ? 'vwan' : 'azure-net')
+    expect(practiceProvider(saved.document)).toBe('azure-net')
     const paused = { ...saved, active: false }
     const next = writePracticeWorkspace(store, paused, raw)
     expect((await readPracticeWorkspace(next))?.active).toBe(false)
@@ -215,13 +211,13 @@ describe('isolated practice persistence', () => {
     const session = createPracticeSession({ storage: () => store, changed: () => {}, notice: () => {}, replaced: () => {},
       ownership: { owned: true, acquire: async () => true, release: () => {} } })
     const input = record()
-    await expect(session.open(input, 'vwan', () => false)).rejects.toThrow('cancelled')
+    await expect(session.open(input, 'azure-net', () => false)).rejects.toThrow('cancelled')
     expect(store.getItem(practiceWorkspaceKey)).toBeNull()
-    await session.open(input, 'vwan', () => true)
+    await session.open(input, 'azure-net', () => true)
     const prior = store.getItem(practiceWorkspaceKey)
     expect(() => session.save(record(1).document, 0)).toThrow('Practice could not be saved')
     expect(store.getItem(practiceWorkspaceKey)).toBe(prior)
-    await session.open(record(1), 'vwan', () => true)
+    await session.open(record(1), 'azure-net', () => true)
     const next = store.getItem(practiceWorkspaceKey)
     expect(() => session.save(input.document, 1)).toThrow('Practice could not be saved')
     expect(store.getItem(practiceWorkspaceKey)).toBe(next)

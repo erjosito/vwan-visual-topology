@@ -14,7 +14,7 @@ export function FirewallProxyEditor({ topology, owner, change }: {
   if (!appliances.length) return null
   const services = (topology.application?.services ?? []).filter((entry) => entry.kind === 'azure-firewall' && entry.owner && sameInventoryOwner(entry.owner, owner))
   const selected = services.find((entry) => entry.id === selectedId), config = selected?.firewallProxy
-  const complete = config?.configuration === 'complete' && config.parentPolicy === 'none' && config.dnat === 'none'
+  const complete = config?.configuration === 'complete' && config.parentPolicy === 'none'
     && config.threatIntelligence === 'off' && config.idps === 'off' && config.tlsInspection === 'off'
   return <details data-testid="firewall-proxy-editor">
     <summary>{t('Original Firewall proxy policy')}</summary>
@@ -38,7 +38,7 @@ export function FirewallProxyEditor({ topology, owner, change }: {
           const applianceId = String(data.get('appliance')), previousId = service.firewallProxy?.applianceId
           const candidate = { ...service, firewallProxy: {
             applianceId, policyId: String(data.get('policyId')), sku: data.get('sku'),
-            configuration: known ? 'complete' : 'unknown', parentPolicy: known ? 'none' : 'unknown', dnat: known ? 'none' : 'unknown',
+            configuration: known ? 'complete' : 'unknown', parentPolicy: known ? 'none' : 'unknown', dnat: data.get('dnat'),
             threatIntelligence: known ? 'off' : 'unknown', idps: known ? 'off' : 'unknown', tlsInspection: known ? 'off' : 'unknown',
             provisioningState: data.get('provisioned') === 'on' ? 'succeeded' : 'unknown',
             explicitProxy: { enabled: data.get('enabled') === 'on', httpPort: Number(data.get('proxyPort')) }, collections, dnsBindings,
@@ -61,7 +61,12 @@ export function FirewallProxyEditor({ topology, owner, change }: {
       <label>{t('Firewall SKU')}<select aria-label={t('Firewall SKU')} name="sku" defaultValue={config?.sku ?? 'Standard'}><option>Standard</option><option>Premium</option></select></label>
       <label><input name="enabled" type="checkbox" defaultChecked={config?.explicitProxy.enabled} />{t('Enable explicit proxy in the declared policy')}</label>
       <label>{t('Firewall proxy port')}<input name="proxyPort" type="number" min={1} max={65535} required defaultValue={config?.explicitProxy.httpPort ?? 3128} /></label>
-      <label><input name="complete" type="checkbox" defaultChecked={complete} />{t('Declare complete policy without inheritance, DNAT, threat intelligence, IDPS or TLS inspection (unverified)')}</label>
+      <label><input name="complete" type="checkbox" defaultChecked={complete} />{t('Declare complete policy without inheritance, threat intelligence, IDPS or TLS inspection (unverified)')}</label>
+      <label>{t('Firewall DNAT configuration')}<select name="dnat" aria-label={t('Firewall DNAT configuration')} defaultValue={config?.dnat ?? 'unknown'}>
+        <option value="unknown">{t('unknown')}</option>
+        <option value="none">{t('No DNAT declared')}</option>
+        <option value="declared">{t('Declared DNAT (composition only)')}</option>
+      </select></label>
       <label><input name="provisioned" type="checkbox" defaultChecked={config?.provisioningState === 'succeeded'} />{t('Declare successful service provisioning (unverified)')}</label>
       <label>{t('Original policy collections (JSON)')}<textarea aria-label={t('Original policy collections (JSON)')} name="collections" rows={10} required maxLength={200000} defaultValue={JSON.stringify(config?.collections ?? [], null, 2)} /></label>
       <label>{t('Original DNS bindings (JSON)')}<textarea aria-label={t('Original DNS bindings (JSON)')} name="dnsBindings" rows={8} required maxLength={100000} defaultValue={JSON.stringify(config?.dnsBindings ?? [], null, 2)} /></label>

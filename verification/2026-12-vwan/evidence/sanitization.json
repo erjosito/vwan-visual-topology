@@ -1,0 +1,87 @@
+{
+  "generatedAt": "2026-12-15T09:18:24.998Z",
+  "method": "Consistently replaced UUID-shaped subscription, tenant and fixture identifiers; normalized text line endings to LF before hashing. Original-to-synthetic map withheld. No raw account inventory or credentials published.",
+  "regeneratedNativeAndBundles": "Import sanitized captures to regenerate derived IDs and comparison packages.",
+  "records": [
+    {
+      "name": "baseline-v1.json",
+      "originalSha256": "364deb9df0f1fe4dbd93fb64ac2d8d4f1720d99ae7db536545d9dcd9a815c833",
+      "sanitizedSha256": "d1d9da337a6bc33da8b56b57558481725aa620a0e0f038af0e45977d3f66a606"
+    },
+    {
+      "name": "baseline-v2.json",
+      "originalSha256": "dcf19a3251431bf7f18f851fc67c5d806dfa2261ae518be77372079c8ee620ba",
+      "sanitizedSha256": "f1f7d1360fa4a422f78fc603827999e611572aee7c201be2498caceece9815bb"
+    },
+    {
+      "name": "isolated-v2.json",
+      "originalSha256": "bdc3edbdddd7e5f52d69e50319383b81cb5bae61c1f5a91eebd8d18d2ecc46ea",
+      "sanitizedSha256": "a144a5db4b7c353189f2b9f81bfae9d908d03491b2482add2cdc7577c7fd8cd2"
+    },
+    {
+      "name": "Baseline-route-checks.json",
+      "originalSha256": "7cd5b098fa7a7ae5e3dbefef9d28e8e499b634617c8c5f06c17b7a61342fda4b",
+      "sanitizedSha256": "bab9d643ee876f1888f3beb7b6176908e3a2511271fb78c76efe9b27b3b21fcf"
+    },
+    {
+      "name": "Isolation-route-checks.json",
+      "originalSha256": "b14347a3271f78f25cbbd997d845380b73568bc57578ab6e552a55b9bb78358c",
+      "sanitizedSha256": "c4e80f2cd098db1b440462cbc1115c63478c8fb1bf53dea9c2906eef5fd42434"
+    },
+    {
+      "name": "historical-replay-probe.json",
+      "originalSha256": "8e8d32e764acc7d9f996491f04066a4dba7cd45ec31481a0e1c86a577925d8bd",
+      "sanitizedSha256": "ecb0aaa527139f398e975b0ba21c065c349ec58c1901471f992b4c1e072b23e7"
+    },
+    {
+      "name": "size-probe.json",
+      "originalSha256": "e1efc7c489f7ce10af6feb58e9c6066a2e504e95d18b1e788ea2944beab84e40",
+      "sanitizedSha256": "e1efc7c489f7ce10af6feb58e9c6066a2e504e95d18b1e788ea2944beab84e40"
+    },
+    {
+      "name": "main.bicep",
+      "originalSha256": "35ddadc4226e1620cd9206ff8fd5fac01c6cb57be505c9a7af115973b56c9c08",
+      "sanitizedSha256": "5f076de472cb2bcc0fab835262bff6b687c382eec9a12c18e9332d6837895dc3"
+    },
+    {
+      "name": "authored.json",
+      "originalSha256": "5f32bbad8a44d5356495d7a8ae268df2793ba0f201373e9c78d93397e6e6a7c6",
+      "sanitizedSha256": "5f32bbad8a44d5356495d7a8ae268df2793ba0f201373e9c78d93397e6e6a7c6"
+    },
+    {
+      "name": "export-review.json",
+      "originalSha256": "8268c438acc44d84bfe95e9f415f213e8682c743db7a44996f797757db3bb2ec",
+      "sanitizedSha256": "8268c438acc44d84bfe95e9f415f213e8682c743db7a44996f797757db3bb2ec"
+    },
+    {
+      "name": "desktop-result.json",
+      "originalSha256": "6e185e5a603c11115c68c3aef8ac95665e4f2cb4b261a7594b009826e1142c0e",
+      "sanitizedSha256": "6e185e5a603c11115c68c3aef8ac95665e4f2cb4b261a7594b009826e1142c0e"
+    },
+    {
+      "name": "desktop-bundle-validation.json",
+      "originalSha256": "8f76a5735ec109046efede41feb1103b76ff29cd45bdb360a2a6c641044c422d",
+      "sanitizedSha256": "8f76a5735ec109046efede41feb1103b76ff29cd45bdb360a2a6c641044c422d"
+    },
+    {
+      "name": "browser-evidence-retention.json",
+      "originalSha256": "f7be8e9ec75fafeef604cd887bc19d249fbfc476589504fca26af3f58ab70b5b",
+      "sanitizedSha256": "f7be8e9ec75fafeef604cd887bc19d249fbfc476589504fca26af3f58ab70b5b"
+    },
+    {
+      "name": "deployment-result.json",
+      "originalSha256": "790985f2b07647bafcb84b5b6ba975f01a11432c49a3312e2ebe469583b9dc57",
+      "sanitizedSha256": "0d69b80504b02e087587d7efba9d33f373fd8c8271990f58c7b4d1b7ba87cfcf"
+    },
+    {
+      "name": "transit-flag-evidence.json",
+      "originalSha256": "dcd5a88e6185304208903bae473c4d1654211aefe780ce6a9a3183834db31bd1",
+      "sanitizedSha256": "dcd5a88e6185304208903bae473c4d1654211aefe780ce6a9a3183834db31bd1"
+    },
+    {
+      "name": "isolation-initial-assumptions.json",
+      "originalSha256": "cae6576daea6099dda907e7cf0b33fe795f046b7835e171725dd4e1b87d97193",
+      "sanitizedSha256": "cae6576daea6099dda907e7cf0b33fe795f046b7835e171725dd4e1b87d97193"
+    }
+  ]
+}

@@ -6,7 +6,7 @@ import { lazy, Suspense, useState } from 'react'
 import { LearningStatus } from './learning/LearningStatus'
 import { CloudMenu } from './cloud/CloudMenu'
 import { PresentationGroup, PresentationToggle } from './WorkspacePresentation'
-import { CanvasStyleSettings, WorkspaceActionsToggle } from './CanvasPresentation'
+import { CanvasStyleSettings, SpokeGroupingSetting, WorkspaceActionsToggle } from './CanvasPresentation'
 import { DocumentSaveStatus } from './cloud/DocumentSaveStatus'
 import { DocumentArtifactStatus } from './DocumentActions'
 import { PlatformLinks } from './PlatformLinks'
@@ -39,18 +39,18 @@ export function WorkspaceViewMenu() {
     <ThemeSelector />
     <LanguageSelector />
     {session?.presentationPreview && <CanvasStyleSettings />}
+    {!session?.presentationPreview && <SpokeGroupingSetting />}
     {session?.presentationPreview && <PresentationToggle />}
   </PresentationGroup>
 }
 
 export function WorkspaceHelpMenu() {
-  const session = useWorkspaceSession()
   const language = useLanguage()
   const [feedbackOpen, setFeedbackOpen] = useState(() =>
     !window.desktopSimulator && new URLSearchParams(location.search).get('feedback') === '1')
   return <>
     <PresentationGroup label={t('Help')} title={t('Help & feedback')}>
-      {session?.presentationPreview && <button onClick={() => window.open(language === 'ja' ? '/docs/index.html?lang=ja' : '/docs/index.html', '_blank', 'noopener,noreferrer')}>{t('Docs')}</button>}
+      <button onClick={() => window.open(language === 'ja' ? '/docs/index.html?lang=ja' : '/docs/index.html', '_blank', 'noopener,noreferrer')}>{t('Docs')}</button>
       <button disabled={!!window.desktopSimulator} onClick={() => setFeedbackOpen(true)}>{t('Feedback')}</button>
       <PlatformLinks />
       <small className="muted" data-testid="app-version">AzNetSim {import.meta.env.VITE_APP_VERSION}</small>

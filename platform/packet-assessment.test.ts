@@ -35,7 +35,6 @@ function input(): PlatformRequest {
   }] }
 }
 const topology = (request: PlatformRequest) => {
-  if (request.document.mode === 'vwan') throw new Error('Wrong fixture')
   return request.document.topology
 }
 const goal = (request: PlatformRequest) => request.requirements![0] as PacketRequirement

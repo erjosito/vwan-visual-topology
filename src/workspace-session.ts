@@ -1,8 +1,7 @@
-export type WorkspaceProvider = 'vwan' | 'azure-net'
+export type WorkspaceProvider = 'azure-net'
 export const workspaceSessionKey = 'network-simulator:workspace:v1'
 export const workspaceArchiveKey = 'network-simulator:originals:v1'
 export const workspaceStorageKeys = {
-  vwan: 'vwan-visual-topology:v1',
   'azure-net': 'aznet-visual-topology:v1',
 } as const
 export type WorkspaceStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
@@ -21,12 +20,10 @@ export function workspaceStartup(storage: Pick<Storage, 'getItem'>, search: stri
     if (/(?:#|&)s=/.test(hash)) return { provider: 'azure-net' }
     const params = new URLSearchParams(search)
     const alias = params.get('mode')?.toLowerCase()
-    if (['vwan', 'vwan-only'].includes(alias ?? '')) return { provider: 'vwan' }
-    if (['hub-spoke', 'hub-and-spoke', 'vnet', 'full', 'aznet', 'azure-net'].includes(alias ?? '')) return { provider: 'azure-net' }
+    if (alias && alias !== 'full') return { provider: 'azure-net', recovery: 'Only Full Hybrid is supported. The requested legacy mode was retired; saved designs have not been converted.' }
+    if (alias === 'full') return { provider: 'azure-net' }
     const sample = params.get('sample')
-    if (sample) return { provider: sample.startsWith('azure-vnet-') || sample.startsWith('uc')
-      || ['hub-spoke-firewall-udr', 'ars-sdwan-nva-coexistence', 'dual-hub-vnra-global-peering',
-        'hybrid-vwan-and-hub-spoke', 'enterprise-vnet-all-features-showcase'].includes(sample) ? 'azure-net' : 'vwan' }
+    if (sample) return { provider: 'azure-net' }
     const raw = storage.getItem(workspaceSessionKey)
     if (raw !== null) {
       let session: unknown
@@ -36,10 +33,7 @@ export function workspaceStartup(storage: Pick<Storage, 'getItem'>, search: stri
       }
       return { provider: session.provider }
     }
-    const candidates = (Object.keys(workspaceStorageKeys) as WorkspaceProvider[])
-      .filter((provider) => storage.getItem(workspaceStorageKeys[provider]) !== null)
-    if (candidates.length > 1) return {}
-    return { provider: candidates[0] ?? 'azure-net' }
+    return { provider: 'azure-net' }
   } catch {
     return { provider: 'azure-net', recovery: 'Workspace storage is unavailable or damaged. Saved originals have not been replaced.' }
   }

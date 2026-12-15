@@ -26,7 +26,7 @@ test('artifact hints use separate document-scoped storage and cannot redirect an
   const values = new Map<string, string>()
   const storage = { getItem: (key: string) => values.get(key) ?? null,
     setItem: (key: string, value: string) => { values.set(key, value) }, removeItem: (key: string) => { values.delete(key) } }
-  const tab = { id: '11111111-1111-4111-8111-111111111111', provider: 'vwan' as const, name: 'Lab' }
+  const tab = { id: '11111111-1111-4111-8111-111111111111', provider: 'azure-net' as const, name: 'Lab' }
   const other = { ...tab, id: '22222222-2222-4222-8222-222222222222' }
   workspaceTabStorage(storage, tab).setItem(documentArtifactKey, JSON.stringify(metadata))
   expect(parseArtifactMetadata(storage.getItem(workspaceTabKey(tab, 'artifact')))).toEqual(metadata)

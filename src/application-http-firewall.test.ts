@@ -1,0 +1,202 @@
+import { describe, expect, it } from 'vitest'
+import { evaluateApplication } from './application'
+import { parseAzNetTopology } from './azure-net/admission'
+import { applicationHttpRequest } from '../tests/fixtures/application-http'
+import { applicationHttpFirewallRequest, applicationHttpFirewallTopology } from '../tests/fixtures/application-http-firewall'
+
+describe('bounded AppGW / Firewall compositions', () => {
+  it('keeps parallel backend default-route egress out of the more-specific inbound HTTP connection', () => {
+    const topology = applicationHttpFirewallTopology('parallel'), request = applicationHttpRequest()
+    const result = evaluateApplication(topology, request)
+    expect(result.configuration).toBe('satisfied')
+    expect(result.connections).toHaveLength(2)
+    expect(result.connections!.every((connection) => !connection.forward.steps.some((step) => step.entity.id === 'firewall'))).toBe(true)
+    expect(result.connections![1].forward.tuple?.sourceAddress).toBe('10.92.1.4')
+    expect(result.http?.appendedXForwardedFor).toBe('100.64.1.4')
+    topology.inventory!.publicIps.push({ id: 'gateway-public', name: 'Gateway ingress', address: '203.0.113.10', sku: 'Standard', allocation: 'Static' })
+    const config = topology.application!.services[0].httpProxy!
+    config.frontends.push({ id: 'public', kind: 'public', publicIpId: 'gateway-public' }); config.listener.frontendId = 'public'
+    const external = evaluateApplication(topology, { ...request, frontendId: 'public', client: { kind: 'external', address: '198.51.100.10' } })
+    expect(external.configuration).toBe('satisfied')
+    expect(external.connections).toHaveLength(2)
+    expect(external.connections!.every((connection) => !connection.forward.steps.some((step) => step.entity.id === 'firewall'))).toBe(true)
+  })
+
+  it('qualifies network-rule forwarding only with explicit policy, SNAT configuration and independent symmetric returns', () => {
+    const topology = applicationHttpFirewallTopology(), request = applicationHttpRequest(), original = structuredClone(topology)
+    const result = evaluateApplication(topology, request)
+    expect(result.configuration).toBe('satisfied')
+    expect(result.availability).toBe('not-assessed')
+    expect(result.decisions).toContainEqual(expect.objectContaining({ kind: 'firewall-stage', outcome: 'satisfied',
+      evidence: expect.objectContaining({ ruleId: 'network-rule', ruleType: 'network', sourceTranslation: 'preserve' }) }))
+    const connection = result.connections![1]
+    expect(connection.forward.steps.some((step) => step.entity.id === 'firewall')).toBe(true)
+    expect(connection.reply.steps.some((step) => step.entity.id === 'firewall')).toBe(true)
+    expect(connection.forward.tuple?.sourceAddress).toBe('10.92.1.4')
+    expect(connection.forward.steps.at(-1)!.after?.sourceAddress).toBe('10.92.1.4')
+    expect(connection.reply.tuple?.destinationAddress).toBe('10.92.1.4')
+    expect(topology).toEqual(original)
+    expect(parseAzNetTopology(JSON.parse(JSON.stringify(topology))).application).toEqual(topology.application)
+    topology.udrTables.find((entry) => entry.id === 'backend-return')!.routes = topology.udrTables.find((entry) => entry.id === 'backend-return')!.routes.slice(0, 1)
+    expect(evaluateApplication(topology, request).configuration).toBe('violated')
+  })
+
+  it('does not turn a routed Firewall or unknown policy into an allow and preserves explicit network deny', () => {
+    const topology = applicationHttpFirewallTopology(), request = applicationHttpRequest(), policy = topology.application!.services[1].firewallProxy!
+    policy.collections[0].action = 'deny'
+    expect(evaluateApplication(topology, request).configuration).toBe('violated')
+    policy.collections[0].action = 'allow'; policy.idps = 'unknown'
+    expect(evaluateApplication(topology, request).configuration).toBe('not-assessed')
+    policy.idps = 'off'; delete topology.inventory!.routerSnatPolicies
+    expect(evaluateApplication(topology, request).configuration).toBe('not-assessed')
+  })
+
+  it('does not insert Firewall when only a less-specific default route remains on the AppGW forward leg', () => {
+    const topology = applicationHttpFirewallTopology(), request = applicationHttpRequest()
+    topology.udrTables.find((entry) => entry.id === 'gateway-forward')!.routes[0].prefix = '0.0.0.0/0'
+    // The backend return still uses Firewall, so this is not a qualified symmetric network-rule stage.
+    const asymmetric = evaluateApplication(topology, request)
+    expect(asymmetric.configuration).toBe('not-assessed')
+    expect(asymmetric.decisions.some((entry) => entry.kind === 'firewall-stage')).toBe(false)
+    expect(asymmetric.connections![1].forward.steps.some((step) => step.entity.id === 'firewall')).toBe(false)
+    delete topology.vnets.find((entry) => entry.id === 'backend')!.subnets[0].routeTableId
+    expect(evaluateApplication(topology, request).configuration).toBe('satisfied')
+  })
+
+  it('uses nondefault private SNAT ranges and independently checks every possible Firewall instance return', () => {
+    const topology = applicationHttpFirewallTopology(), request = applicationHttpRequest()
+    const snat = topology.inventory!.routerSnatPolicies![0]
+    if (snat.kind !== 'firewall-network-rules') throw new Error('Expected Firewall SNAT configuration')
+    snat.privateRanges = ['192.168.0.0/16']
+    topology.inventory!.networkSecurityGroups![0].rules[0].sources = ['10.92.2.0/26']
+    const result = evaluateApplication(topology, request)
+    expect(result.configuration).toBe('satisfied')
+    expect(result.connections![1].forward.tuple?.sourceAddress).toBe('10.92.1.4')
+    expect(result.connections![1].forward.steps.at(-1)!.after?.sourceAddress).toBe('10.92.2.4')
+    expect(result.connections![1].returnVariants).toHaveLength(59)
+    expect(result.connections![1].reply.steps.some((step) => step.after?.destinationAddress === '10.92.1.4')).toBe(true)
+    topology.udrTables.find((entry) => entry.id === 'backend-return')!.routes.push({ id: 'one-instance-drop', name: 'One return split',
+      prefix: '10.92.2.8/32', nextHopType: 'None', enabled: true })
+    expect(evaluateApplication(topology, request).configuration).toBe('not-assessed')
+  })
+
+  it('retains a third, Firewall-sourced connection for application-rule interception, not network-rule SNAT', () => {
+    const topology = applicationHttpFirewallTopology('application'), request = applicationHttpRequest()
+    const result = evaluateApplication(topology, request)
+    expect(result.configuration).toBe('satisfied')
+    expect(result.connections!.map((connection) => connection.id)).toEqual(['client-to-proxy', 'proxy-to-backend', 'firewall-to-backend'])
+    expect(result.connections![1].forward.native).toMatchObject({ status: 'proxy-intercepted' })
+    expect(result.connections![1].forward.tuple?.sourceAddress).toBe('10.92.1.4')
+    expect(result.connections![2].forward.tuple?.sourceAddress).toBe('10.92.2.4')
+    expect(result.connections![2].returnVariants).toHaveLength(59)
+    expect(result.http?.appendedXForwardedFor).toBe('100.64.1.4')
+    topology.application!.services[1].firewallProxy!.dnsBindings = []
+    expect(evaluateApplication(topology, request).configuration).toBe('not-assessed')
+  })
+
+  it('keeps network-rule precedence and HTTP(S) backend protocol distinct for the intercepted connection', () => {
+    const topology = applicationHttpFirewallTopology('application'), request = applicationHttpRequest(), config = topology.application!.services[1].firewallProxy!
+    topology.application!.services[0].httpProxy!.backendScheme = 'https'
+    expect(evaluateApplication(topology, request).configuration).toBe('not-assessed')
+    const collection = config.collections[0]
+    if (collection.type !== 'application') throw new Error('Expected application rule')
+    collection.rules[0].protocol = 'https'
+    expect(evaluateApplication(topology, request).configuration).toBe('satisfied')
+    config.collections.push({ id: 'later-network', groupId: 'later-group', groupPriority: 60000, priority: 60000, action: 'deny', type: 'network',
+      rules: [{ id: 'deny-before-application', sourcePrefixes: ['10.92.1.0/24'], destinationPrefixes: ['10.93.1.0/24'], destinationPorts: [15433], protocol: 'tcp' }] })
+    expect(evaluateApplication(topology, request).configuration).toBe('violated')
+  })
+
+  it.each(['enhanced', 'traditional'] as const)('uses public Firewall DNAT to the explicit %s private frontend and the frontend-owned reply mapping', (deployment) => {
+    const topology = applicationHttpFirewallTopology('dnat'), request = applicationHttpFirewallRequest(), config = topology.application!.services[0].httpProxy!
+    config.deployment = deployment
+    if (deployment === 'traditional') {
+      topology.inventory!.publicIps.push({ id: 'gateway-public', name: 'Gateway public', address: '203.0.113.10', sku: 'Standard', allocation: 'Static' })
+      config.frontends.push({ id: 'public', kind: 'public', publicIpId: 'gateway-public' })
+    }
+    const result = evaluateApplication(topology, request)
+    expect(result.configuration).toBe('satisfied')
+    expect(result.connections).toHaveLength(2)
+    const client = result.connections![0], backend = result.connections![1]
+    expect(client.forward.tuple).toMatchObject({ sourceAddress: '198.51.100.10', destinationAddress: '203.0.113.20', destinationPort: 8443 })
+    expect(client.forward.steps.at(-1)!.after).toMatchObject({ sourceAddress: '10.92.2.4', destinationAddress: '10.92.1.10', destinationPort: 443 })
+    expect(client.reply.tuple).toMatchObject({ sourceAddress: '10.92.1.10', destinationAddress: '10.92.2.4', sourcePort: 443 })
+    expect(client.reply.steps.some((step) => step.after?.sourceAddress === '203.0.113.20' && step.after.destinationAddress === '198.51.100.10')).toBe(true)
+    expect(backend.forward.tuple?.sourceAddress).toBe('10.92.1.4')
+    expect(result.http?.appendedXForwardedFor).toBe('10.92.2.4')
+    expect(result.http?.transportPeerUncertainty).toEqual(['10.92.2.0/26'])
+    expect(parseAzNetTopology(JSON.parse(JSON.stringify(topology))).inventory?.routerDnatPolicies).toEqual(topology.inventory!.routerDnatPolicies)
+  })
+
+  it('keeps incorrect DNAT frontend/port, instance-return ambiguity and failed backend response explicit', () => {
+    const topology = applicationHttpFirewallTopology('dnat'), request = applicationHttpFirewallRequest()
+    expect(evaluateApplication(topology, { ...request, port: 8444 }).configuration).not.toBe('satisfied')
+    expect(evaluateApplication(topology, { ...request, frontendId: 'invented' }).configuration).toBe('not-assessed')
+    topology.inventory!.routerDnatPolicies![0].rules[0].translatedPort = 444
+    expect(evaluateApplication(topology, request).configuration).toBe('violated')
+    topology.inventory!.routerDnatPolicies![0].rules[0].translatedPort = 443
+    topology.udrTables.push({ id: 'ambiguous-ingress-return', name: 'Split Firewall instance return', disableBgpRoutePropagation: false,
+      routes: [{ id: 'instance-drop', name: 'Instance drop', prefix: '10.92.2.8/32', nextHopType: 'None', enabled: true }] })
+    topology.vnets.find((entry) => entry.id === 'proxy')!.subnets[0].routeTableId = 'ambiguous-ingress-return'
+    expect(evaluateApplication(topology, request).configuration).toBe('not-assessed')
+    topology.udrTables.find((entry) => entry.id === 'backend-return')!.routes.push({ id: 'backend-response-drop', name: 'Backend return drop',
+      prefix: '10.92.1.0/24', nextHopType: 'None', enabled: true })
+    delete topology.vnets.find((entry) => entry.id === 'proxy')!.subnets[0].routeTableId
+    expect(evaluateApplication(topology, request).configuration).toBe('violated')
+  })
+
+  it('filters Firewall peer identity on the frontend and AppGW identity on the backend, never X-Forwarded-For', () => {
+    const topology = applicationHttpFirewallTopology('dnat'), request = applicationHttpFirewallRequest()
+    topology.inventory!.networkSecurityGroups!.push({ id: 'frontend-nsg', name: 'Frontend source filter', rules: [
+      { id: 'allow-firewall', name: 'Allow Firewall instances', priority: 100, direction: 'inbound', action: 'allow', protocol: 'tcp',
+        sources: ['10.92.2.0/26'], destinations: ['10.92.1.10'], sourcePorts: ['*'], destinationPorts: ['443'] },
+      { id: 'deny-other', name: 'Deny others', priority: 200, direction: 'inbound', action: 'deny', protocol: 'any',
+        sources: ['*'], destinations: ['*'], sourcePorts: ['*'], destinationPorts: ['*'] },
+    ] })
+    topology.inventory!.nsgAssociations!.push({ owner: { kind: 'vnet', id: 'proxy' }, target: { kind: 'subnet', id: 'proxy-subnet' }, nsgId: 'frontend-nsg' })
+    expect(evaluateApplication(topology, request).configuration).toBe('satisfied')
+    const rule = topology.inventory!.networkSecurityGroups!.at(-1)!.rules[0]
+    rule.sources = ['10.92.2.4']
+    expect(evaluateApplication(topology, request).configuration).toBe('not-assessed')
+    rule.sources = ['198.51.100.10']
+    expect(evaluateApplication(topology, request).configuration).toBe('violated')
+    rule.sources = ['10.92.2.0/26']
+    topology.inventory!.networkSecurityGroups![0].rules[0].sources = ['10.92.2.0/26']
+    expect(evaluateApplication(topology, request).configuration).toBe('violated')
+  })
+
+  it('requires the original DNAT policy and inverse return and refuses Firewall stages on both proxy legs', () => {
+    const topology = applicationHttpFirewallTopology('dnat'), request = applicationHttpFirewallRequest()
+    topology.application!.services[1].firewallProxy!.dnat = 'unknown'
+    expect(evaluateApplication(topology, request).configuration).toBe('not-assessed')
+    topology.application!.services[1].firewallProxy!.dnat = 'declared'
+    topology.udrTables.push({ id: 'firewall-response', name: 'Broken inverse return', disableBgpRoutePropagation: false,
+      routes: [{ id: 'external-drop', name: 'No external response', prefix: '198.51.100.10/32', nextHopType: 'None', enabled: true }] })
+    topology.vnets.find((entry) => entry.id === 'proxy')!.subnets.find((entry) => entry.id === 'firewall-subnet')!.routeTableId = 'firewall-response'
+    const broken = evaluateApplication(topology, request)
+    expect(broken.configuration).toBe('violated')
+    expect(broken.connections![0].reply.session).toBeUndefined()
+    delete topology.vnets.find((entry) => entry.id === 'proxy')!.subnets.find((entry) => entry.id === 'firewall-subnet')!.routeTableId
+    topology.udrTables.push({ id: 'second-stage', name: 'Unsupported second stage', disableBgpRoutePropagation: false,
+      routes: [{ id: 'backend-stage', name: 'Backend via Firewall', prefix: '10.93.1.0/24', nextHopType: 'VirtualAppliance', nextHopIp: '10.92.2.4', enabled: true }] })
+    topology.vnets.find((entry) => entry.id === 'proxy')!.subnets[0].routeTableId = 'second-stage'
+    expect(evaluateApplication(topology, request).configuration).toBe('not-assessed')
+    const target = topology.inventory!.routerDnatPolicies![0].rules[0].target
+    if (!('kind' in target)) throw new Error('Expected original service frontend')
+    target.serviceId = 'invented'
+    expect(() => parseAzNetTopology(topology)).toThrow()
+  })
+
+  it('does not substitute an ordinary DNAT workload target for the selected original gateway frontend', () => {
+    const topology = applicationHttpFirewallTopology('dnat')
+    topology.inventory!.routerDnatPolicies![0].rules[0].target = {
+      workloadId: 'backend-vm', nicId: 'backend-nic', ipConfigurationId: 'backend-ip',
+    }
+    topology.inventory!.networkSecurityGroups![0].rules[0].sources = ['10.92.0.0/16']
+    topology.inventory!.networkSecurityGroups![0].rules[0].destinationPorts = ['*']
+    expect(() => parseAzNetTopology(topology)).not.toThrow()
+    const result = evaluateApplication(topology, applicationHttpFirewallRequest())
+    expect(result.configuration).toBe('not-assessed')
+    expect(result.connections!.some((connection) => connection.id === 'proxy-to-backend')).toBe(false)
+  })
+})

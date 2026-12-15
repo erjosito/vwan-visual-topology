@@ -7,6 +7,9 @@ import type { FiveTuple, PacketLeg, PacketRequest, PacketResult, PacketStep } fr
 import { applyPrivateNvaSnatChain } from './packet-nat-chain'
 
 const privateRanges = ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '100.64.0.0/10']
+export function firewallNetworkSnatExcluded(ranges: string[] | undefined, destination: string) {
+  return matches((ranges ?? ['IANAPrivateRanges']).flatMap((range) => range === 'IANAPrivateRanges' ? privateRanges : [range]), destination)
+}
 const reverse = (tuple: FiveTuple): FiveTuple => ({ ...tuple, sourceAddress: tuple.destinationAddress, destinationAddress: tuple.sourceAddress,
   sourcePort: tuple.destinationPort, destinationPort: tuple.sourcePort })
 const port = (tuple: FiveTuple) => 1024 + (tuple.sourcePort * 31 + tuple.destinationPort) % 64512
@@ -16,7 +19,7 @@ function responseSteps(topology: InventoryTopology, trace: AzFlowTrace, tuple: F
     || hop.nodeKind === 'vwan-hub' && (owner.kind !== 'hub' || hop.nodeId !== owner.id) && topology.version === 2
       && topology.vwanHubs.find((hub) => hub.id === hop.nodeId)?.routingIntent.private)
   return { unknown: unknown >= 0, steps: (unknown >= 0 ? trace.hops.slice(0, unknown + 1) : trace.hops).map((hop, index): PacketStep => ({
-    entity: { kind: hop.nodeKind, id: hop.nodeId }, before: tuple, after: index === unknown ? null : tuple, evidence: hop.detail,
+    entity: { kind: hop.nodeKind, id: hop.nodeId, vnetId: hop.vnetId }, before: tuple, after: index === unknown ? null : tuple, evidence: hop.detail,
     ...(hop.matchedRoute ? { routeId: hop.matchedRoute.id } : {}), ...(hop.edgeId ? { edgeId: hop.edgeId } : {}),
   })) }
 }
@@ -60,7 +63,7 @@ export function applyRouterSnat(topology: InventoryTopology, request: PacketRequ
     return unknown('Standard NAT Gateway integration requires an explicitly declared non-zone-redundant Firewall. Unknown or StandardV2/zone-redundant configurations are not assessed.')
   }
   const excluded = policy.kind === 'firewall-network-rules'
-    ? matches((policy.privateRanges ?? ['IANAPrivateRanges']).flatMap((range) => range === 'IANAPrivateRanges' ? privateRanges : [range]), original.destinationAddress)
+    ? firewallNetworkSnatExcluded(policy.privateRanges, original.destinationAddress)
     : !matches(policy.sourcePrefixes, original.sourceAddress) || !matches(policy.destinationPrefixes, original.destinationAddress)
       || policy.protocol !== 'any' && policy.protocol !== original.protocol
   if (excluded) {

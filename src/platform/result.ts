@@ -42,8 +42,8 @@ export function validatePlatformResult(input: unknown, request: PlatformRequest)
     }
     if (input.status === 'complete' && (request.operation === 'simulate' || request.operation === 'evaluate')
       && input.simulation === undefined) throw new Error('Complete worker result lacks simulation evidence.')
-    if (input.document !== undefined && (!object(input.document) || input.document.mode !== request.document.mode
-      || !object(input.document.topology) || input.document.topology.version !== (request.document.mode === 'vwan' ? 1 : 2))) {
+    if (input.document !== undefined && (!object(input.document) || input.document.mode !== 'full' || input.document.mode !== request.document.mode
+      || !object(input.document.topology) || input.document.topology.version !== 2)) {
       throw new Error('Worker result provider mismatch.')
     }
     if (input.document !== undefined && input.revision !== revisionOf(input.document)) {
@@ -51,9 +51,7 @@ export function validatePlatformResult(input: unknown, request: PlatformRequest)
     }
     if (input.simulation !== undefined) {
       if (!object(input.document) || !object(input.simulation) || !strings(input.simulation.warnings)
-        || (request.document.mode === 'vwan'
-          ? typeof input.simulation.converged !== 'boolean' || !object(input.simulation.siteTables) || !object(input.simulation.hubTables)
-          : !object(input.simulation.subnetTables) || !object(input.simulation.siteRibs) || !object(input.simulation.vwanHubTables))) {
+        || !object(input.simulation.subnetTables) || !object(input.simulation.siteRibs) || !object(input.simulation.vwanHubTables)) {
         throw new Error('Worker simulation provider mismatch.')
       }
     }
@@ -65,7 +63,6 @@ export function validatePlatformResult(input: unknown, request: PlatformRequest)
       if (!object(coverage) || coverage.provider !== 'azure-net' || coverage.engineVersion !== engineVersion
         || coverage.revision !== input.revision || coverage.requestRevision !== requestRevision || typeof coverage.complete !== 'boolean'
         || !strings(coverage.limitationIds) || !object(coverage.scope) || requirement?.kind !== 'route'
-        || request.document.mode === 'vwan'
         || (requirement.hubTableId !== undefined
           ? coverage.scope.kind !== 'hub-table' || coverage.scope.hubId !== requirement.table || coverage.scope.tableId !== requirement.hubTableId
           : coverage.scope.kind !== 'subnet-table' || coverage.scope.subnetId !== requirement.table)

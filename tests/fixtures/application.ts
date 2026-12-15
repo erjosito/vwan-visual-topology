@@ -1,10 +1,10 @@
-import { createEmptyAzNetTopology } from '../../src/azure-net/model'
+import { createEmptyAzNetTopology, type AzNetTopology } from '../../src/azure-net/model'
 import type { ApplicationInventory, ApplicationRequest } from '../../src/application'
-import type { InventoryTopology } from '../../src/inventory'
 import type { PlatformMode, PlatformRequest } from '../../src/platform/contract'
 
-export function applicationFixture(mode: PlatformMode = 'full'): InventoryTopology {
-  const owner = { kind: mode === 'vwan' ? 'spoke' as const : 'vnet' as const, id: 'original-network' }
+export function applicationFixture(mode: PlatformMode = 'full'): AzNetTopology {
+  if (mode !== 'full') throw new Error('Only full mode is supported.')
+  const owner = { kind: 'vnet' as const, id: 'original-network' }
   const subnets = [{ id: 'original-subnet', name: 'Application subnet', prefix: '10.1.1.0/24' }]
   const application: ApplicationInventory = {
     version: 1,
@@ -19,10 +19,6 @@ export function applicationFixture(mode: PlatformMode = 'full'): InventoryTopolo
     workloads: [{ id: 'original-vm', name: 'Original workload', nicIds: ['original-nic'] }],
     nics: [{ id: 'original-nic', name: 'Original NIC', owner, ipConfigurations: [{ id: 'original-ip', name: 'Primary', subnetId: 'original-subnet', privateIp: '10.1.1.4' }] }],
     publicIps: [],
-  }
-  if (mode === 'vwan') return {
-    version: 1, name: 'Application contracts', hubs: [], sites: [], connections: [], siteLinks: [],
-    spokes: [{ id: owner.id, name: 'Original network', prefixes: ['10.1.0.0/16'], subnets }], inventory, application,
   }
   const topology = createEmptyAzNetTopology()
   topology.name = 'Application contracts'
@@ -42,6 +38,6 @@ export function dnsRequest(): Extract<ApplicationRequest, { kind: 'dns' }> {
     name: 'APP.Example.test.', evaluatedAt: '2026-11-16T00:00:00.000Z', cache: 'fresh' }
 }
 export function applicationPlatformRequest(mode: PlatformMode = 'full', kind: 'http' | 'dns' = 'http'): PlatformRequest {
-  return { contractVersion: 2, operation: 'application', document: { mode, topology: applicationFixture(mode) } as PlatformRequest['document'],
+  return { contractVersion: 2, operation: 'application', document: { mode, topology: applicationFixture(mode) },
     application: kind === 'http' ? httpRequest() : dnsRequest() }
 }

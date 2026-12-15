@@ -2,13 +2,13 @@ import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { dirname, extname, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { AZURE_NET_SAMPLE_GALLERY, VWAN_SAMPLE_GALLERY } from './sample-catalog'
+import { AZURE_NET_SAMPLE_GALLERY } from './sample-catalog'
 import { AZURE_NET_SAMPLES } from './azure-net/model'
 import { parseAzNetTopology } from './azure-net/admission'
 
 const read = (file: string) => readFileSync(resolve(file), 'utf8')
 const guide = read('public/docs/index.html')
-const catalog = [...AZURE_NET_SAMPLE_GALLERY, ...VWAN_SAMPLE_GALLERY]
+const catalog = AZURE_NET_SAMPLE_GALLERY
 const markdown = [
   'README.md', 'docs/README.md', 'docs/README.ja.md', 'docs/routing-reference.md',
   'docs/capability-documentation-map.md', 'docs/documentation-maintenance.md',
@@ -49,7 +49,7 @@ describe('user documentation contracts', () => {
       const id = url.searchParams.get('sample')
       expect(catalog.some(entry => entry.id === id), match[1]).toBe(true)
       if (AZURE_NET_SAMPLE_GALLERY.some(entry => entry.id === id)) {
-        expect(['full', 'hub-spoke']).toContain(url.searchParams.get('mode'))
+        expect(['full']).toContain(url.searchParams.get('mode'))
       }
     }
   })
@@ -77,7 +77,8 @@ describe('user documentation contracts', () => {
     for (const image of declared) {
       const capture = manifest.images.find(entry => entry.file === image.file)!
       expect(capture.language).toBe(image.language)
-      expect(catalog.some(entry => entry.id === capture.sample)).toBe(true)
+      expect(catalog.some(entry => entry.id === capture.sample)
+        || existsSync(resolve('public', 'docs', 'samples', `${capture.sample}.json`))).toBe(true)
       const bytes = readFileSync(resolve('docs', 'images', image.file))
       expect(bytes.equals(readFileSync(resolve('public', 'docs', 'images', image.file))), image.file).toBe(true)
       expect(createHash('sha256').update(bytes).digest('hex')).toBe(capture.sha256)

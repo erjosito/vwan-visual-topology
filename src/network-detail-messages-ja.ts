@@ -1,8 +1,21 @@
 import { registerJapaneseMessages } from './messages'
 
 registerJapaneseMessages({
+  'Flow explorer': 'フロー エクスプローラー',
+  'Explore flows from this subnet': 'このサブネットからのフローを調査',
+  'Explore flows to this subnet': 'このサブネットへのフローを調査',
+  'Trace this LB rule': 'この LB 規則を追跡',
+  'Trace packets to this workload': 'このワークロードへのパケットを追跡',
+  'Trace from this IP configuration': 'この IP 構成から追跡',
+  'Trace to this IP configuration': 'この IP 構成へ追跡',
+  'Public Internet': 'パブリック インターネット',
+  'Close configuration': '構成を閉じる',
+  'Solid lines: frontend placement. Dashed lines: NIC backend membership. The Internet bar is a public frontend boundary, not a subnet or a forwarding path.': '実線はフロントエンドの配置、破線は NIC のバックエンド所属を示します。インターネットのバーはパブリック フロントエンドの境界であり、サブネットや転送経路ではありません。',
   'Trace packets from this workload': 'このワークロードからパケットを追跡',
   'Load Balancer relationships': 'ロード バランサーの関連付け',
+  'Declare LB backend health': 'LB バックエンドの正常性を宣言',
+  'LB probes declared unhealthy': 'LB プローブで異常と宣言済み',
+  'Some LB probes declared unhealthy': '一部の LB プローブで異常と宣言済み',
   'One resource per Load Balancer. Frontend placement and backend membership are separate declared relationships, not forwarding paths.': 'ロード バランサーはそれぞれ 1 つのリソースです。フロントエンドの配置とバックエンドの所属は別々の定義済みの関連付けであり、転送経路ではありません。',
   'Internal Standard Load Balancer': '内部 Standard Load Balancer',
   'Public Standard Load Balancer': 'パブリック Standard Load Balancer',

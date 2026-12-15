@@ -64,6 +64,7 @@ test('entry graph retains the measured local gzip budget without eagerly referen
   assert.ok(!graph.files.some(({ path }) => /\/(?:App|AzureNetApp)-/.test(path)))
   assert.ok(!graph.files.some(({ path }) => /\/flow-gif-codec-/.test(path)))
   assert.ok(!graph.files.some(({ path }) => /\/japanese-catalog-/.test(path)))
+  assert.ok(!graph.files.some(({ path }) => /\/(?:FlowExplorer|packet-flow|ha-packet-preset)-/.test(path)))
 })
 
 test('Japanese localization does not eagerly load optional gallery evidence', async () => {
@@ -73,4 +74,10 @@ test('Japanese localization does not eagerly load optional gallery evidence', as
   const graph = await assetGraph([`/assets/${catalog}`])
   assert.ok(!graph.files.some(({ path }) => /\/(?:sample-catalog|gallery-(?:aznet|vwan)-evidence)-/.test(path)),
     'Localized startup must not pull in the English gallery catalog or evidence')
+})
+
+test('the production artifact contains no standalone VWAN editor bundle', async () => {
+  const files = await readdir('dist/assets')
+  assert.ok(files.some(file => /^AzureNetApp-.*\.js$/.test(file)))
+  assert.ok(!files.some(file => /^(?:App|TopologyDiagram|AzureFilesPanel|AzureComparisonPanel)-.*\.js$/.test(file)))
 })

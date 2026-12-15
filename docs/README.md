@@ -7,7 +7,9 @@
 
 **Azure Network Simulator (AzNetSim)** is a local-first topology designer and explainable planning simulator for classic Azure VNets, hub-and-spoke, Virtual WAN, and hybrid/on-premises networks. Browser and Windows desktop clients share the simulation platform; no Azure credentials are needed for simulation. Explore effective routes, BGP/UDRs, Route Server, Firewall/NVA paths, and supported packet-flow declarations. It is not a live Azure control plane or a guarantee of packet delivery.
 
-The examples cover **Virtual WAN, classic VNets and mixed networks**. Start with the [controlled experiments](#worked-experiments), then explore the [sample catalog](./sample-catalog.md) and [current routing reference](./routing-reference.md). `vwan-simulator.com` and legacy files/links remain supported; browser saves remain separate per website origin.
+The examples cover **Virtual WAN, classic VNets and mixed networks** in the sole **Full Hybrid** provider. Start with the [controlled experiments](#worked-experiments), then explore the [sample catalog](./sample-catalog.md) and [current routing reference](./routing-reference.md). `vwan-simulator.com` remains supported; browser saves remain separate per website origin.
+
+**Provider retirement:** use native v2 designs and `?mode=full`. Standalone VWAN and separate hub-and-spoke entry points are no longer supported. Legacy v1 VWAN JSON is rejected without conversion or modification of saved originals. The historical v1 examples below document routing mechanisms, not importable designs; use the native Sample topologies gallery for runnable examples. WAN captures and the reviewed selected-WAN Bicep starter remain available through Azure & Bicep.
 
 The [capability/documentation map](./capability-documentation-map.md) links current
 provider support, UI/headless assessment, capture/export limits and focused evidence.
@@ -207,6 +209,14 @@ Right-click any node and select **Open path explorer** to trace specific source-
 
 ## 8. Azure Bicep Export & Observed Snapshot Comparison
 
+Full Hybrid **Load file** accepts original WAN captures and explicit two-WAN
+capture envelopes as native-v2 documents, retaining VNet prefixes, hub contexts
+and optional P2S pools without fabricating subnets or clients. **Azure & Bicep**
+also offers Virtual WAN collection scope, bounded native hub-next-hop comparison
+and a selected single-WAN Bicep starter for reviewed hubs, secured-hub Routing
+Intent and existing-VNet attachments. Preview and cost acknowledgment are
+required. See [supported resources and evidence limits](azure-files.md#full-hybrid-wan-files).
+
 Open **Azure**, then the applicable **Azure files** or **Azure & Bicep** panel to:
 - **Download a scoped Azure Bicep starter (`.bicep`)**. Review prerequisites, supported resources and omissions before deployment; it is not a complete production design. The VWAN attachment starter does not modify existing VNets.
 - **Download the read-only PowerShell Azure CLI collector script ([`scripts/collect-azure-vwan.ps1`](https://github.com/erjosito/vwan-visual-topology-feedback/blob/main/scripts/collect-azure-vwan.ps1))** to collect a live Virtual WAN topology and effective route tables from Azure:
@@ -402,6 +412,14 @@ Private Application Gateway TCP and Standard/Premium Firewall explicit or
 intercepted application proxies model separate client/upstream connections using
 original declarations. HTTP Host and non-inspected HTTPS SNI have different
 destination semantics. These contracts do not promise UI editors for every field.
+Basic v2 HTTP(S) additionally supports an explicitly selected public/private AppGW
+frontend, one original private backend and independently routed responses.
+Provisioned traditional/enhanced deployment capability and unknown WAF policy are
+separate gates. At most one original Firewall stage on one chosen leg is qualified:
+network-rule forwarding with declared private SNAT ranges, application-rule
+interception with a third connection, or public Firewall DNAT to the selected
+private frontend. X-Forwarded-For remains metadata, never an NSG source identity.
+See [the exact HTTP/Firewall contract](l7-dns-design.md#basic-https-and-firewall-composition-157-610).
 Generic HTTP delivery, Front Door, live DNS, TLS inspection, arbitrary extra-router
 composition, capacity and application availability remain unavailable/unassessed.
 Use the [current application contract](../src/application-capabilities.ts) and
@@ -433,35 +451,70 @@ compatible editor. The simulator supports at most two WAN scopes, not an Azure q
 
 This is a simulator edit, not an Azure resource move or negotiated gateway
 session. Unknown provenance stays unassessed; Full Hybrid does not author or infer
-this inter-WAN VPN. Native JSON and Undo/Redo retain fabric edits. Native VWAN
-multi-WAN and Full Hybrid explicit-WAN Bicep export are blocked rather than
+this inter-WAN VPN automatically. Full Hybrid supports explicit authoring from a
+hub's **Create inter-WAN VPN** context action. Native JSON and Undo/Redo retain fabric edits. Native VWAN
+multi-WAN and Full Hybrid inter-WAN Bicep export are blocked rather than
 flattening ownership. See [the full contract](./azure-files.md#authoring-vwan-fabrics).
+
+<a id="vnet-address-space-endpoints"></a>
+
+### Trace a VNet without subnet inventory
+
+In Full Hybrid, a VNet with declared IPv4 prefixes and an empty `subnets` array
+offers one routing endpoint per address-space prefix. Right-click the original
+VNet, choose **Open path explorer**, then select the source and destination
+prefixes in **Routing**. Review forward and return separately. Known subnet
+inventory keeps its existing subnet endpoints; no aggregate endpoint replaces it.
+
+The result reaches declared address space, not a fabricated subnet, NIC or
+workload. The bounded slice supports local address space, attached virtual hubs
+(including explicit inter-WAN and P2S routing) and ordinary whole-VNet peering.
+Subnet-scoped peering, connected-group, classic-gateway, appliance and Internet
+handoffs from an address-space cursor remain explicitly not assessed. Hub
+Routing Intent can still traverse its original Firewall. No packet/application
+endpoint or new address-space route-table query is inferred. Unknown evidence
+cannot certify delivery or isolation.
+
+Native-v2 headless flows use `{kind:"vnet",vnetId:"original ID"}` with explicit
+source/destination addresses. Require `capabilities.vnetAddressSpaceEndpoints`;
+older builds cannot assess this endpoint. Native JSON keeps its original VNet
+and empty subnet inventory. This is not a legacy converter or saved-design
+migration.
 
 <a id="p2s-remote-access"></a>
 
 ### Configure bounded P2S remote access
 
-**Prerequisite:** native VWAN, not Classic or Full Hybrid. Open a native VWAN
-file/sample explicitly if your current design uses the mixed native-v2 provider.
+**Prerequisite:** an explicit virtual hub. Full Hybrid native v2 and legacy
+native VWAN both support declared P2S remote access. No classic VNet P2S gateway
+or automatic provider conversion is implied.
 
-1. Right-click a hub, choose **Configure P2S gateway**, then **Add P2S gateway**.
+1. In Full Hybrid, choose **Configure virtual hub**, expand **P2S remote access**
+   and choose **Add P2S gateway**. In legacy VWAN, use **Configure P2S gateway**.
    Review gateway provenance, connection configurations and non-overlapping IPv4
-   **Client address pools**. Save the hub first.
-2. Choose **Add P2S client** from the hub menu. Select its gateway/configuration,
-   one exact pool address and **Declared connected client**.
+   **Client address pools**. Choose **Save P2S gateway** in Full Hybrid, or save the
+   legacy hub.
+2. In Full Hybrid, complete **Add representative P2S client** below the saved
+   gateway, then **Save P2S client**. Legacy VWAN uses **Add P2S client** in the hub
+   menu. Select one configuration, one exact pool address and
+   **Declared connected client**. Addresses are explicit, not automatically assigned.
 3. Set **Client route evidence**: **predicted** derives non-default routes from
    the hub's Default domain as an assumption; **configured** declares installed
    routes; **observed** also requires a capture timestamp; **unknown** cannot
-   certify forwarding. Use **Client routes** to inspect the resulting prefixes.
+   certify forwarding. The client editor shows the resulting prefixes.
 4. Trace client-to-destination and destination-to-client independently. Across
    an explicit inter-WAN VPN, destination exports and reply exports for the P2S
    pool are both required. A delivered forward trace alone is insufficient.
 
-Native JSON retains clients and evidence modes. Opt-in collector
+Native JSON retains clients and evidence modes. The legacy VWAN opt-in collector
 `-IncludeP2s` reads allowlisted gateway/configuration/pool facts, not authentication,
-sessions, representative clients or installed client routes. Bicep export is
-blocked. Automatic landscape diagnostics still enumerate spokes/sites; headless
-clients should request explicit `p2sClient` flow requirements. Split-tunnel IPv4
+sessions, representative clients or installed client routes. Full Hybrid WAN
+capture import retains P2S configurations and pools without inventing clients. Bicep export is
+blocked. Full Hybrid landscape diagnostics include representative clients;
+legacy landscape diagnostics still enumerate spokes/sites. Native-v2 headless
+endpoints use `{kind:"p2sClient",clientId:"original ID"}`; v1 uses `id`.
+Older native-v2 readers may retain these fields without modeling them, so require
+advertised P2S capability. Split-tunnel IPv4
 only: no profile download, authentication, automatic geographic hub selection,
 client-to-client, forced tunneling, OS metrics, live sessions or packet-delivery
 certification. See [P2S boundaries](./azure-files.md#bounded-p2s-remote-access).
@@ -541,10 +594,13 @@ explicit TCP/UDP outbound rules, without probes or inbound rules. This supplies
 each NVA's own directly routed Internet SNAT independently of private probe
 health, not workload-transit Internet HA or session resilience.
 
-The VNet detail diagram shows each LB once under **Load Balancer relationships**.
-Internal/public frontend type, known IPs and frontend subnet placement are separate
-from backend workload/NIC membership. Subnet relationship buttons locate that one
-resource; they are not extra LBs or forwarding links. Missing addresses stay unknown.
+The VNet detail diagram places each LB once beside its backend NICs. Solid lines
+connect internal frontends to their declared subnet and public frontends to the
+right-hand **Public Internet** boundary; dashed lines connect declared NIC backends.
+The public LB is aligned with its backend group, not assigned to a subnet. The
+Internet bar is not a subnet, a global routing link or evidence of Internet access.
+Missing addresses stay unknown. Right-click (or Shift+F10) the LB for **Standard
+Load Balancers** or **Load Balancer relationships** in a focused configuration dialog.
 
 NICs use network-interface icons. A declared single-NIC NVA is connected beneath
 its NIC rather than shown as a second sibling VM. Devices backed by multiple NICs
@@ -552,7 +608,7 @@ have one shared original, including when those NICs occupy the same subnet;
 NIC references reveal that original without copying it. NIC NSG and NVA actions
 remain separate. These are inventory relationships, not forwarding paths.
 
-1. Open the owning **VNet detail > Standard Load Balancers**, choose **Select
+1. Open the owning **VNet detail > Configuration and workload inventory > Standard Load Balancers**, choose **Select
    original LB**, then expand **Ordinary LB rules** and name the rule. Enable **Internal HA ports
    with Floating IP** and **Declare tuple-preserving NVA forwarding (unverified)**,
    bind the original frontend/pool/probe and choose **Save LB rule**.
@@ -562,12 +618,42 @@ remain separate. These are inventory relationships, not forwarding paths.
 3. Associate a source-subnet UDR with next-hop type `VirtualAppliance` and the
    internal frontend's private IP. Configure the selected NVA's onward route and
    forwarding and an independent return path through the same required backend.
-4. Open **Checks > Packet tracing** (also available from the route/path tracer).
-   VNet detail contains only a shortcut, not an embedded tracer; the selected
-   workload also offers **Trace packets from this workload** to preselect its
-   original NIC/IP identity. Choose original source/destination workloads and
-   **Trace packet routing**. Inspect both legs, selected backend, probe evidence
+4. Open **Checks > Flow explorer > Packet** (old packet/path shortcuts open the
+   same workspace). Choose **Exact curriculum probe** for the HA exercise, or
+   select original source/destination workloads, then **Trace packet routing**.
+   Presets never run automatically. Protocol and destination port stay visible;
+   **Traffic details** exposes source port. Each field identifies explicit,
+   context-configured or representative values. One probe does not establish
+   behavior for every port or client. Inspect both legs, selected backend, probe evidence
    and symmetry; **Highlight original backend** locates the actual workload.
+   Packet path cards show resource names, with original IDs available on hover
+   and in routing evidence. Unresolved resources retain their IDs.
+   **Topology**, **Hop diagram** and **Evidence** share the same submitted result;
+   switching presentation does not rerun it. Editing traffic or topology
+   invalidates evidence and its canvas projection. Existing export is
+   **Route-only export**, not a packet export.
+5. To declare an NVA backend healthy or unhealthy, right-click its representation
+   in **VNet detail** and choose **Declare LB backend health**. If it belongs to
+   multiple load balancers with probes, select the intended LB. This opens its
+   existing **Independent LB health probes** controls; declarations are per probe,
+   not a global NVA failure or a live health observation.
+   The NVA shows a crossed, red warning and dimmed icon when all its declared LB
+   probes are unhealthy. Mixed probe declarations use an amber warning instead.
+   Restoring health removes the warning; unknown health is not treated as failure.
+
+VNet detail is diagram-first: subnet configuration, workload/NIC edits and
+application contracts open in separate dialogs through resource context menus.
+**Configuration and workload inventory** in its header retains the complete
+authoring entry point. **Trace packets from this workload** is also available
+directly from a NIC/NVA context menu. Escape closes the focused popup first and
+returns focus to its invoker without closing the diagram.
+Subnet **Trace from here** / **Trace to here** opens live **Routing** without
+ports or workload inventory. Workload/NIC actions retain original identities;
+multiple IP configurations require a choice, and inventory configuration offers
+exact from/to actions beside each IP configuration. Group routing retains
+direction, shown/total coverage and individual-pair drill-down. Packet refinement
+requires concrete identities, never a fabricated workload. Desktop investigations
+can resize or expand beside the canvas; narrow screens provide **Back to topology**.
    The route next hop stays the VIP and the packet tuple is preserved, not DNATed.
    The diagram separates forward/reply hop chains, tuple changes, NSG outcomes
    and conditional/unknown boundaries. Detailed evidence remains available.

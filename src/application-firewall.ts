@@ -1,4 +1,4 @@
-import type { ApplicationDecision, ApplicationReference, ApplicationRequest, ApplicationResult, ApplicationService } from './application'
+import type { ApplicationDecision, ApplicationReference, ApplicationRequest, ApplicationResult, ApplicationService, FirewallProxyConfiguration } from './application'
 import { namedEndpoints, ownsInventoryAddress, type InventoryOwner, type InventoryTopology } from './inventory'
 import { simulateAzNet, type AzSimulationResult } from './azure-net/engine'
 import { traceInventoryPacketLeg } from './packet-ingress'
@@ -16,11 +16,11 @@ const otherRouter = (leg: PacketLeg, firewallId: string) => Array.isArray(leg.na
   hop.nodeKind === 'appliance' && hop.nodeId !== firewallId || ['vnet-gateway', 'vwan-hub', 'site', 'er-location'].includes(hop.nodeKind))
 const filtering = (checks: NsgCheck[]): NsgAssessment => ({ checks, outcome: checks.some((check) => check.outcome === 'denied') ? 'denied'
   : checks.some((check) => check.outcome === 'not-assessed') ? 'not-assessed' : 'allowed' })
-type Point = { owner: InventoryOwner; subnetId: string; endpoint?: WorkloadEndpoint; appliance?: { id: string; privateIp: string } }
+export type ProxyConnectionPoint = { owner: InventoryOwner; subnetId: string; endpoint?: WorkloadEndpoint; appliance?: { id: string; privateIp: string } }
 type Connection = NonNullable<ApplicationResult['connections']>[number]
 
-function connection(topology: InventoryTopology, simulation: AzSimulationResult, id: Connection['id'], tuple: FiveTuple,
-  from: Point, to: Point, firewallId: string, uncertainty?: TupleUncertainty, applicationProxyId?: string): Connection {
+export function traceProxyConnection(topology: InventoryTopology, simulation: AzSimulationResult, id: Connection['id'], tuple: FiveTuple,
+  from: ProxyConnectionPoint, to: ProxyConnectionPoint, firewallId: string, uncertainty?: TupleUncertainty, applicationProxyId?: string): Connection {
   const forward = traceInventoryPacketLeg(topology, simulation, from.owner, from.subnetId, tuple, 'forward', to,
     from.appliance?.id, from.appliance?.privateIp, false, applicationProxyId)
   const reply = traceInventoryPacketLeg(topology, simulation, to.owner, to.subnetId, reverse(tuple), 'reply', from, to.appliance?.id, to.appliance?.privateIp)
@@ -41,13 +41,14 @@ function connection(topology: InventoryTopology, simulation: AzSimulationResult,
       : returnVariants.every((leg) => leg.routing === 'unreachable') ? 'unreachable' : 'not-assessed'
     reply.reasons.push('Return routes are checked for every usable address in the declared Firewall subnet; the private VIP is not asserted to be the serving-instance SNAT address.')
   }
-  const checks = from.endpoint ? endpointNsg(topology, from.endpoint, 'outbound', tuple, simulation).checks
+  const checks = from.endpoint ? endpointNsg(topology, from.endpoint, 'outbound', tuple, simulation, uncertainty).checks
     : [assessNsgPoint(topology, from.owner, { kind: 'subnet', id: from.subnetId }, 'outbound', tuple,
       { ...nsgScope(topology, from.owner, from.subnetId, simulation), uncertainty })]
   if (forward.routing === 'reachable' && !checks.some((check) => check.outcome === 'denied')) checks.push(...(to.endpoint
     ? assessEndpointNsg(topology, to.owner, to.endpoint.nicId, to.subnetId, 'inbound', tuple,
       { ...nsgScope(topology, to.owner, to.subnetId, simulation), uncertainty }).checks
-    : [assessNsgPoint(topology, to.owner, { kind: 'subnet', id: to.subnetId }, 'inbound', tuple, nsgScope(topology, to.owner, to.subnetId, simulation))]))
+    : [assessNsgPoint(topology, to.owner, { kind: 'subnet', id: to.subnetId }, 'inbound', tuple,
+      { ...nsgScope(topology, to.owner, to.subnetId, simulation), uncertainty })]))
   const permission = filtering(checks)
   const established = forward.routing === 'reachable' && reply.routing === 'reachable' && permission.outcome === 'allowed'
   const response: NsgAssessment = established ? { outcome: 'allowed', conditionalResponse: true, checks: checks.toReversed().map((check) => ({
@@ -67,6 +68,21 @@ function connection(topology: InventoryTopology, simulation: AzSimulationResult,
     reply.steps = []
   }
   return { id, forward, reply, nsg: { forward: permission, reply: response }, ...(returnVariants.length ? { returnVariants } : {}) }
+}
+
+export function selectFirewallRule(config: FirewallProxyConfiguration, tuple: FiveTuple, scheme: 'http' | 'https', host: string) {
+  const ordered = [...config.collections].sort((a, b) => Number(a.type === 'application') - Number(b.type === 'application')
+    || a.groupPriority - b.groupPriority || a.priority - b.priority)
+  for (const collection of ordered) {
+    const rule = collection.type === 'network' ? collection.rules.find((rule) => rule.protocol !== 'udp'
+      && rule.sourcePrefixes.some((prefix) => contains(prefix, ipv4(tuple.sourceAddress)!))
+      && rule.destinationPrefixes.some((prefix) => contains(prefix, ipv4(tuple.destinationAddress)!))
+      && rule.destinationPorts.some((port) => port === '*' || port === tuple.destinationPort))
+      : collection.rules.find((rule) => rule.protocol === scheme && rule.port === tuple.destinationPort
+        && rule.sourcePrefixes.some((prefix) => contains(prefix, ipv4(tuple.sourceAddress)!))
+        && rule.targetFqdns.some((target) => target === '*' || target === host))
+    if (rule) return { collection, rule }
+  }
 }
 
 export function evaluateFirewallProxy(topology: InventoryTopology, request: Extract<ApplicationRequest, { kind: 'firewall-proxy' }>, service: ApplicationService): ApplicationResult {
@@ -123,24 +139,16 @@ export function evaluateFirewallProxy(topology: InventoryTopology, request: Extr
   references.push(appliance, { kind: 'subnet', owner, id: subnet.id }, target)
   policy.evidence.dnsBindingId = binding.id; policy.evidence.backend = target
   const clientIp = client.config.privateIp!, backendIp = backend.config.privateIp!
-  const ordered = [...config.collections].sort((a, b) => Number(a.type === 'application') - Number(b.type === 'application')
-    || a.groupPriority - b.groupPriority || a.priority - b.priority)
-  for (const collection of ordered) {
-    const rule = collection.type === 'network' ? collection.rules.find((rule) => rule.protocol !== 'udp'
-      && rule.sourcePrefixes.some((prefix) => contains(prefix, ipv4(clientIp)!))
-      && rule.destinationPrefixes.some((prefix) => contains(prefix, ipv4(request.mode === 'transparent' ? request.destinationAddress : backendIp)!))
-      && rule.destinationPorts.some((port) => port === '*' || port === request.port))
-      : collection.rules.find((rule) => rule.protocol === request.scheme && rule.port === request.port
-        && rule.sourcePrefixes.some((prefix) => contains(prefix, ipv4(clientIp)!))
-        && rule.targetFqdns.some((host) => host === '*' || host === request.host))
-    if (!rule) continue
+  const match = selectFirewallRule(config, { protocol: 'tcp', sourceAddress: clientIp,
+    destinationAddress: request.mode === 'transparent' ? request.destinationAddress : backendIp, sourcePort: request.sourcePort, destinationPort: request.port }, request.scheme, request.host)
+  if (match) {
+    const { collection, rule } = match
     Object.assign(policy.evidence, { groupId: collection.groupId, collectionId: collection.id, ruleId: rule.id, ruleType: collection.type, action: collection.action })
     if (collection.type === 'network') {
       if (request.mode === 'transparent' && collection.action === 'deny') policy.outcome = 'violated'
       return finish('A network rule takes precedence. It cannot be relabeled as an application-rule proxy or granted application-rule SNAT by this provider.')
     }
     policy.outcome = collection.action === 'allow' ? 'satisfied' : 'violated'
-    break
   }
   if (policy.outcome !== 'satisfied') return finish(policy.outcome === 'violated' ? 'The first matching original application collection denies this request.'
     : 'No declared application rule selected this request. Built-in infrastructure rules are not inventoried, so unmatched requests remain not assessed.')
@@ -150,16 +158,16 @@ export function evaluateFirewallProxy(topology: InventoryTopology, request: Extr
   }
   policy.reasons = ['Declared original policy selection only: network rules precede application rules, then group priority, collection priority and original rule order. DNS is declared, not queried.']
   const simulation = simulateAzNet(topology)
-  const gateway: Point = { owner, subnetId: subnet.id, appliance: firewall }
-  const clientPoint: Point = { owner: client.nic.owner, subnetId: client.config.subnetId, endpoint: source }
-  const backendPoint: Point = { owner: backend.nic.owner, subnetId: backend.config.subnetId, endpoint: { kind: 'workload', ...binding.backend } }
+  const gateway: ProxyConnectionPoint = { owner, subnetId: subnet.id, appliance: firewall }
+  const clientPoint: ProxyConnectionPoint = { owner: client.nic.owner, subnetId: client.config.subnetId, endpoint: source }
+  const backendPoint: ProxyConnectionPoint = { owner: backend.nic.owner, subnetId: backend.config.subnetId, endpoint: { kind: 'workload', ...binding.backend } }
   for (const id of ['client-to-proxy', 'proxy-to-backend'] as const) {
     const first = id === 'client-to-proxy'
     const tuple: FiveTuple & { protocol: 'tcp' } = { protocol: 'tcp', sourceAddress: first ? clientIp : firewall.privateIp,
       destinationAddress: first ? request.mode === 'transparent' ? request.destinationAddress : firewall.privateIp : backendIp,
       sourcePort: first ? request.sourcePort : 49152,
       destinationPort: first && request.mode === 'explicit' ? request.proxyPort : request.port }
-    const value = connection(topology, simulation, id, tuple, first ? clientPoint : gateway, first ? gateway : backendPoint,
+    const value = traceProxyConnection(topology, simulation, id, tuple, first ? clientPoint : gateway, first ? gateway : backendPoint,
       firewall.id, first ? undefined : { sourceAddressPrefixes: [subnet.prefix], sourcePorts: [1024, 65535] },
       first && request.mode === 'transparent' ? firewall.id : undefined)
     result.connections!.push(value)

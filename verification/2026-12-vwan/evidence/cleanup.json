@@ -1,0 +1,12 @@
+{
+  "megaportProductsCreated": 0,
+  "existingResourcesChanged": false,
+  "deletionRequestedAt": "2026-12-15T09:09:23.3140442Z",
+  "azureComputeCreated": 0,
+  "ownershipVerified": true,
+  "googleResourcesCreated": 0,
+  "resourceGroup": "lab-aznetsim-vwan-20261215-3ab721ad",
+  "listedTaskResourcesBeforeDeletion": 7,
+  "groupExistsAfter": false,
+  "verifiedAt": "2026-12-15T09:29:57.3284338Z"
+}

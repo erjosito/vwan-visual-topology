@@ -1,0 +1,31 @@
+{
+  "capture": "baseline-v1.json",
+  "complete": true,
+  "hubs": 2,
+  "vnets": 4,
+  "warnings": [
+    "Structural Azure import, not a production routing replica. Captured VNet table contexts are imported; ER/on-premises advertisements, route maps and firewall enforcement are not reconstructed.",
+    "Spoke NVA BGP peers, interface IPs and downstream routing are not reconstructed. Configure them manually after structural import.",
+    "WAN transit flags differ from, or cannot confirm, the simulator full-mesh defaults.",
+    "qualification-north: WAN transit flags differ from, or cannot confirm, the simulator full-mesh defaults.",
+    "qualification-north: Hub branch-to-branch transit is disabled.",
+    "qualification-west: WAN transit flags differ from, or cannot confirm, the simulator full-mesh defaults.",
+    "qualification-west: Hub branch-to-branch transit is disabled."
+  ],
+  "bicepReview": {
+    "blocked": "This imported hub has unsupported or incompletely captured configuration; exclude it."
+  },
+  "structuralFidelity": {
+    "prefixes": true,
+    "originalHubOwnership": true,
+    "regions": true,
+    "hubRoutingPreference": true,
+    "tableAssociations": true,
+    "propagationIdsAndLabels": true
+  },
+  "flowMatrix": {
+    "orderedPairs": 12,
+    "passed": 0,
+    "notAssessed": 12
+  }
+}

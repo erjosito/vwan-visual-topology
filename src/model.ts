@@ -159,6 +159,7 @@ export interface Spoke {
   label?: string
   hubId?: string
   prefixes: string[]
+  addressSpaceStatus?: 'unknown'
   nvaSpokeIds?: string[]
   propagateDefaultRoute?: boolean
   hubRouting?: HubRoutingConfiguration

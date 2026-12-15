@@ -28,7 +28,7 @@ function inspectionTopology() {
   return topology
 }
 
-async function load(page: Page, topology: AzNetTopology, mode = 'hub-spoke') {
+async function load(page: Page, topology: AzNetTopology, mode = 'full') {
   await page.addInitScript((value) => {
     localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology: value }))
   }, topology)
@@ -40,7 +40,7 @@ async function subnetMenu(page: Page, id: string) {
   await page.keyboard.press('Shift+F10')
 }
 
-for (const mode of ['hub-spoke', 'full']) {
+for (const mode of ['full']) {
   test(`${mode} aggregates shared return-routing causes, drills into every flow and updates partial repairs`, async ({ page }) => {
     const topology = inspectionTopology()
     topology.vnets[1].subnets.push({ id: 'work2', name: 'Workload 2', prefix: '10.1.2.0/24', routeTableId: 'outbound' })
@@ -56,7 +56,7 @@ for (const mode of ['hub-spoke', 'full']) {
     await page.keyboard.press('Enter')
     const root = page.getByTestId('aznet-finding-asymmetric-firewall-bypass')
     await expect(root).toHaveCount(1)
-    await expect(root.getByTestId('aznet-root-impact')).toContainText('4 affected flow pairs, 2 workload subnets, 1 sites, 4 prefixes')
+    await expect(root.getByTestId('aznet-root-impact')).toContainText('4 affected flow pairs, 2 workload endpoints, 1 sites, 4 prefixes')
     const representative = root.getByTestId('aznet-inspection-evidence')
     await expect(representative.getByTestId('aznet-inspection-forward')).toContainText('Inspection firewall')
     await expect(representative.getByTestId('aznet-inspection-reverse')).toContainText('Bypasses Inspection firewall')
@@ -68,7 +68,7 @@ for (const mode of ['hub-spoke', 'full']) {
     await root.getByRole('button', { name: 'Trace affected flow', exact: true }).last().click()
     await expect(page.getByTestId('aznet-forward-hops')).toBeVisible()
     await expect(page.getByTestId('aznet-reverse-hops')).toContainText('VNetPeering')
-    await page.getByRole('button', { name: 'Close Path explorer', exact: true }).click()
+    await page.getByRole('button', { name: 'Close Flow explorer', exact: true }).click()
     await subnetMenu(page, 'gateway')
     await page.getByRole('menuitem', { name: 'Configure Subnet (Name, Prefix, Route Table, PE Policies)...', exact: true }).click()
     const table = page.getByTestId('aznet-rt-card-return')
@@ -76,7 +76,7 @@ for (const mode of ['hub-spoke', 'full']) {
     await table.locator('tbody tr').getByRole('textbox').nth(1).fill('10.1.1.0/24')
     await expect(status).toContainText('1 root-cause issue affecting 2 sampled flow pairs')
     await page.getByTestId('aznet-tab-diagnostics').click()
-    await expect(root.getByTestId('aznet-root-impact')).toContainText('2 affected flow pairs, 1 workload subnets')
+    await expect(root.getByTestId('aznet-root-impact')).toContainText('2 affected flow pairs, 1 workload endpoints')
     await expect(page.getByTestId('aznet-finding-badge-hub')).toHaveAttribute('data-root-count', '1')
     await page.getByTestId('aznet-tab-editor').click()
     await table.locator('tbody tr').getByRole('textbox').nth(1).fill('10.1.0.0/16')
@@ -122,7 +122,7 @@ for (const mode of ['hub-spoke', 'full']) {
     await finding.getByRole('button', { name: /Trace Flow/ }).click()
     await expect(page.getByTestId('aznet-symmetry-verdict')).toContainText('Asymmetric')
     await expect(page.getByTestId('aznet-reverse-hops')).toContainText('VNetPeering')
-    await page.getByRole('button', { name: 'Close Path explorer', exact: true }).click()
+    await page.getByRole('button', { name: 'Close Flow explorer', exact: true }).click()
     await subnetMenu(page, 'gateway')
     await page.getByRole('menuitem', { name: 'Configure Subnet (Name, Prefix, Route Table, PE Policies)...', exact: true }).click()
     const table = page.getByTestId('aznet-rt-card-return')
