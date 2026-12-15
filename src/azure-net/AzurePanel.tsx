@@ -78,7 +78,8 @@ export function AzurePanel({ topology, simulation, observations, comparison, not
       <p>{t('Capture a resource group using the reviewable, read-only PowerShell collector. Effective routes can require additional permissions. Importing as a new design is separate from comparison.')}</p>
       <pre className="azure-code">{'pwsh ./scripts/collect-azure-network.ps1 -ResourceGroupName <rg> -IncludeEffectiveRoutes -OutputFile azure-network-capture.json'}</pre>
       <p>{t('Virtual WAN captures preserve original hubs, VNet address spaces, table contexts and optional P2S configuration. They do not reconstruct client sessions, external advertisements or NVA peers. Missing IPv4 inventory is rejected, not invented.')}</p>
-      <pre className="azure-code">{'pwsh ./collect-azure-vwan.ps1 -VirtualWanId <wan-arm-id> -IncludeEffectiveRoutes -IncludeP2s -OutputFile vwan-capture.json'}</pre>
+      <p>{t('For bounded hybrid comparison, use -IncludeBranches and attach a reviewed externalAdvertisements inventory from external device configuration/runtime, never Azure-selected routes. Capture-only branch selection remains unknown. See the hybrid capture contract in the documentation.')}</p>
+      <pre className="azure-code">{'pwsh ./collect-azure-vwan.ps1 -VirtualWanId <wan-arm-id> -IncludeEffectiveRoutes -IncludeP2s -IncludeBranches -OutputFile vwan-capture.json'}</pre>
       <a className="aznet-btn" href="/scripts/collect-azure-vwan.ps1" download="collect-azure-vwan.ps1">{t('Download WAN collector')}</a>
       <div className="row" style={{ flexWrap: 'wrap' }}>
         <a className="aznet-btn" href="/scripts/collect-azure-network.ps1" download="collect-azure-network.ps1">⬇ Download Collector Script (.ps1)</a>

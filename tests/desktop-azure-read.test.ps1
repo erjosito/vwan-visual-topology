@@ -51,7 +51,7 @@ if (($global:desktopWrapperCalls[1] -join ' ') -notmatch 'isDefault:isDefault') 
 $directory = Join-Path $repo 'test-artifacts' 'desktop-read-425'
 $null = New-Item -ItemType Directory -Force $directory
 try {
-    $script = 'param($VirtualWanId,$ResourceGroupName,$SubscriptionId,[switch]$IncludeEffectiveRoutes,$OutputFile); if (!$IncludeEffectiveRoutes) { throw "Comparison requires effective-route evidence" }; Set-Content -LiteralPath $OutputFile -Value "{}"'
+    $script = 'param($VirtualWanId,$ResourceGroupName,$SubscriptionId,[switch]$IncludeEffectiveRoutes,[switch]$IncludeBranches,$OutputFile); if (!$IncludeEffectiveRoutes) { throw "Comparison requires effective-route evidence" }; if ($VirtualWanId -and !$IncludeBranches) { throw "WAN collection requires branch structure" }; Set-Content -LiteralPath $OutputFile -Value "{}"'
     Set-Content -LiteralPath (Join-Path $directory 'collect-azure-vwan.ps1') -Value $script
     Set-Content -LiteralPath (Join-Path $directory 'collect-azure-network.ps1') -Value $script
     foreach ($mode in @('vwan', 'full')) {

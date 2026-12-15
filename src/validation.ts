@@ -673,6 +673,24 @@ export function validateTopology(input: unknown): Topology {
       }).filter((entry) => hubs.some((hub) => hub.id === entry.hubId)),
       ...(sourceSpokes === undefined ? {} : { spokes: sourceSpokes }),
       ...(sourceTables === undefined ? {} : { tables: sourceTables }),
+      ...(source.branches === undefined ? {} : { branches: array(source.branches, 128, 'Azure source branches').map(value => {
+        const branch = record(value)
+        if (!['ExpressRoute', 'VPN'].includes(branch.protocol as string)) fail('Invalid Azure branch protocol.')
+        return { resourceId: resourceId(branch.resourceId), gatewayResourceId: resourceId(branch.gatewayResourceId),
+          externalResourceId: resourceId(branch.externalResourceId), importedId: sourceText(branch.importedId, 'Azure branch ID', 120),
+          hubId: sourceText(branch.hubId, 'Azure branch hub ID', 120), protocol: branch.protocol as 'ExpressRoute' | 'VPN' }
+      }) }),
+    }
+    if (source.externalAdvertisementProvenance !== undefined) {
+      const provenance = record(source.externalAdvertisementProvenance)
+      if (!['external-device-config', 'external-device-runtime'].includes(provenance.kind as string)
+        || provenance.independentOfAzureSelectedRoutes !== true || typeof provenance.complete !== 'boolean') fail('Invalid external advertisement provenance.')
+      azureImport.externalAdvertisementProvenance = {
+        kind: provenance.kind as 'external-device-config' | 'external-device-runtime',
+        source: sourceText(provenance.source, 'External advertisement source', 2048),
+        capturedAt: timestamp(provenance.capturedAt, 'External advertisement timestamp'),
+        independentOfAzureSelectedRoutes: true, complete: provenance.complete as boolean,
+      }
     }
     for (const source of azureImport.hubs.filter((source) => source.limitations.length)) {
       const hub = hubs.find((hub) => hub.id === source.hubId)!

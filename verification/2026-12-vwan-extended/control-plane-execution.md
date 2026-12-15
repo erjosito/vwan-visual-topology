@@ -184,10 +184,29 @@ Preference updates submit once with the CLI extension's boolean-valued
 `--no-wait true`, then independently require the requested preference,
 `provisioningState=Succeeded` and `routingState=Provisioned`. A submission
 timeout is uncertain, not permission to replay the mutation. Route changes
-stop with at least 35 minutes of relay lifetime reserved for teardown.
+stop with at least 60 minutes of relay lifetime reserved for teardown. Original
+resource deadlines are never extended to obtain more test results.
 Secret-bearing guest commands are replaced and read back with empty protected
 parameters; observation-only commands contain no secrets and remain ledgered
 for deletion with the owned VM.
+
+The follow-up Azure-sync qualification resets the exact owned BIRD `azure`
+protocol and, when needed, the owned Azure VXCs using the documented
+`PUT /v3/product/vxc/{productUid}` with only boolean `shutdown`. Each reset
+requires an independently witnessed down state before restoration; restore in
+`finally`, then observe recovered source sessions and advertisements. A
+submitted admin change does not establish a BGP down/recovery result. Google
+also documents peer-scoped `update-bgp-peer --no-enabled` / `--enabled`:
+disabling removes the active session and its routing information, not the
+attachment or billed service.
+
+`route_stability.py` grades convergence independently of the desired winner.
+At least three unchanged complete hub-table snapshots must span 60 seconds,
+with completed hub state, both fresh runtime source witnesses, all positive
+controls, never-advertised absence and the phase's withdrawal expectation.
+Any source/control or route change resets the window. The caller must bracket
+each route observation with fresh source evidence; passing a configured
+advertisement list as a runtime witness is not permitted.
 
 Azure limits a VM to [25 Managed Run Commands](https://learn.microsoft.com/en-us/azure/virtual-machines/run-command-overview).
 At that ceiling, even a protected replacement PUT was rejected during this run.
@@ -212,6 +231,9 @@ python -m unittest discover -s .\verification\2026-12-vwan-extended -p '*_test.p
 - [MCR order](https://docs.megaport.com/api/api-mcr)
 - [MCR Azure private-peering payload](https://docs.megaport.com/api/api-mcr-vxc-azure)
 - [MCR Google VXC payload](https://docs.megaport.com/api/api-mcr-vxc-csp)
+- [VXC shutdown/no-shutdown](https://docs.megaport.com/api/api-vxc-shut-down)
+- [VXC v3 update reference](https://dev.megaport.com/#4293df4a-545d-45a2-bfa1-90f41df13160)
+- [Cloud Router peer enable/disable](https://docs.cloud.google.com/sdk/gcloud/reference/compute/routers/update-bgp-peer)
 
 Live read-only Azure service catalog confirms Megaport Stockholm and50Mbps.
 The parent bootstrap already qualified actual B2ts_v2 allocation, private
