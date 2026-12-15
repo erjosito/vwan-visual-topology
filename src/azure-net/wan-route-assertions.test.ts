@@ -51,6 +51,7 @@ describe('explicit observed WAN route requirements', () => {
   it('fails closed for incomplete inventory, warnings, missing rows and unsupported prefixes', () => {
     for (const mutate of [
       ({ wan }: ReturnType<typeof fixture>) => { wan[0].inventoryComplete = false },
+      ({ table }: ReturnType<typeof fixture>) => { table.resourceType = 'VirtualNetworkConnection' },
       ({ table }: ReturnType<typeof fixture>) => { table.warnings = ['Incomplete page'] },
       ({ table }: ReturnType<typeof fixture>) => { table.routes = [] },
       ({ table }: ReturnType<typeof fixture>) => { table.routes[0].addressPrefixes = ['2001:db8::/32'] },
@@ -119,7 +120,7 @@ describe('explicit observed WAN route requirements', () => {
     expect(modeled.status).toBe('complete')
     expect(modeled.assessments.every(item => item.outcome === 'satisfied')).toBe(true)
     const table = wan[0].tables.find(table => table.resourceId.endsWith('/red'))!
-    table.routes.push({ ...table.routes[0], addressPrefixes: ['10.82.0.0/16'] })
+    table.routes.push({ ...table.routes[0], addressPrefixes: ['10.82.0.0/16'], nextHops: ['unmapped-hop'] })
     expect(assessWanObservedRoutes(wan, requirements, Date.parse(capture.capturedAt)).filter(item => item.outcome === 'violated')).toHaveLength(1)
   })
 })

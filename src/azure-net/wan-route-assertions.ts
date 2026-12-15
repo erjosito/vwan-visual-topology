@@ -51,7 +51,8 @@ export function assessWanObservedRoutes(
     const { observation, table } = candidates[0]
     const hubs = observation.hubs.filter(hub => armKey(hub.resourceId) === armKey(requirement.hubResourceId))
     const tableId = requirement.tableResourceId.slice(requirement.tableResourceId.lastIndexOf('/') + 1)
-    if (armKey(table.hubResourceId) !== armKey(requirement.hubResourceId) || hubs.length !== 1
+    if (table.resourceType.toLowerCase() !== 'routetable'
+      || armKey(table.hubResourceId) !== armKey(requirement.hubResourceId) || hubs.length !== 1
       || hubs[0].routeTablesStatus !== 'captured'
       || !hubs[0].routeTables?.some(candidate => candidate.id.toLowerCase() === tableId.toLowerCase())) {
       return unknown('The exact hub and configured table ownership must be captured, not inferred from a table name.', table.capturedAt)
