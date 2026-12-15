@@ -8,9 +8,9 @@
   "fetchFailures": 0,
   "counts": {
     "self-reference": 1,
-    "candidate": 21,
+    "candidate": 19,
     "outside": 129,
-    "blocked": 20,
+    "blocked": 22,
     "no-result": 17,
     "enhancement": 5
   },
@@ -28,7 +28,7 @@
       "lastmod": "2026-12-02T11:58:53+00:00"
     }
   ],
-  "method": "All dated sitemap bodies retrieved and structurally screened; targeted reading of networking candidates. No exhaustive image/video/linked-repository or historical-deleted-post review. Candidate means capability-compatible bounded test plan, not an executed reproduction.",
+  "method": "All dated sitemap bodies retrieved and structurally screened; targeted reading of networking candidates. No exhaustive image/video/linked-repository or historical-deleted-post review. Candidate means capability-compatible bounded test plan, not an executed reproduction. Subsequent P014 execution found subnet-peering/gateway composition unassessed; P003 and P014 were moved from candidate to blocked. See subnet-er.md and subnet-er.results.json.",
   "posts": [
     {
       "id": "P001",
@@ -65,8 +65,8 @@
       "retrievedPageSha256": "764e881ff4a6cf36029a56799480a6f8e933291a9f06187f25a5e8ea9b2b4323",
       "preBlockCount": 0,
       "uploadedImageReferenceCount": 3,
-      "status": "candidate",
-      "decision": "Selected-subnet peering plus advertised gateway prefixes; test the AGP alternative, not the BGP-sidekick implementation.",
+      "status": "blocked",
+      "decision": "Blocked: selected-subnet peering composed with a gateway is explicitly unassessed, even without gateway-transit flags. P014 execution exposed this shared boundary; AGP support alone does not establish composition support.",
       "evidenceLocator": "What is the problem? and VNet's Advertised Gateway Prefixes: recorded Primary/Secondary HTML route tables for 10.40.0.0/16 and 10.60.0.0/16."
     },
     {
@@ -208,9 +208,9 @@
       "retrievedPageSha256": "1dc87e38db7c70b6dc9d5368d426ddabc69b8dafbe594c78da1637336f804fdd",
       "preBlockCount": 4,
       "uploadedImageReferenceCount": 5,
-      "status": "candidate",
-      "decision": "Whole-VNet versus selected-subnet peering with ER gateway transit.",
-      "evidenceLocator": "The baseline: VNet peering / What changes with subnet peering?: NIC CLI 10.1.0.0/24 versus 10.1.0.0/27."
+      "status": "blocked",
+      "decision": "Executed: whole-VNet baseline matches, selected-subnet plus gateway transit and proposed propagation mitigation remain not assessed. Single-remote-gateway validation matches. Not a complete supported reproduction; see subnet-er.md.",
+      "evidenceLocator": "The baseline: VNet peering / What changes with subnet peering?: both NIC tables retain BGP prefixes; remote hub /24 changes to /27. Megaport screenshots change spoke export from 10.1.2.0/24 to 10.1.2.0/28."
     },
     {
       "id": "P015",

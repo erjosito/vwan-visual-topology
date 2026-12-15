@@ -10,6 +10,11 @@ public sitemap posts, output-backed test candidates, exclusions and prioritized
 enhancement investigations. It expands source discovery, not the executed
 reproduction results recorded below.
 
+A subsequent [subnet-peering/ExpressRoute test](subnet-er.md) matches the
+whole-VNet baseline but returns **not assessed** for gateway transit with
+selected-subnet peering. It corrects two overly optimistic inventory entries;
+it is not a fifth fully supported article reproduction.
+
 ## Selection and evidence ledger
 
 Six candidates were inspected, chosen for Virtual WAN, hybrid route selection,

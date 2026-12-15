@@ -1,0 +1,1641 @@
+{
+  "source": "https://blog.cloudtrooper.net/2025/12/05/subnet-peering-and-expressroute/",
+  "sourceRevision": "a0af286e21713518fabb5bfc44e678c4877fe7d3",
+  "engineVersion": "2026.12.13.3",
+  "contractVersion": 1,
+  "nativeVersion": 2,
+  "fixtureSha256": "6f08ea4bfd56357227f3955ea04005a6f550fb54ee4336767d3cc25d149e567d",
+  "observations": [
+    {
+      "id": "whole-vnet",
+      "revision": "v1-b9e5c5e7",
+      "status": "complete",
+      "requirements": [
+        {
+          "id": "subnetA-local",
+          "kind": "route",
+          "table": "subnetA",
+          "prefix": "10.1.2.0/24",
+          "expectation": "present"
+        },
+        {
+          "id": "subnetA-onprem-one",
+          "kind": "route",
+          "table": "subnetA",
+          "prefix": "1.1.1.1/32",
+          "expectation": "present"
+        },
+        {
+          "id": "subnetA-onprem-two",
+          "kind": "route",
+          "table": "subnetA",
+          "prefix": "2.2.2.0/24",
+          "expectation": "present"
+        },
+        {
+          "id": "subnetA-hub",
+          "kind": "route",
+          "table": "subnetA",
+          "prefix": "10.1.0.0/24",
+          "expectation": "present"
+        },
+        {
+          "id": "subnetA-internet",
+          "kind": "route",
+          "table": "subnetA",
+          "prefix": "0.0.0.0/0",
+          "expectation": "present"
+        },
+        {
+          "id": "subnetA-unadvertised-control",
+          "kind": "route",
+          "table": "subnetA",
+          "prefix": "3.3.3.0/24",
+          "expectation": "absent"
+        },
+        {
+          "id": "subnetB-local",
+          "kind": "route",
+          "table": "subnetB",
+          "prefix": "10.1.2.0/24",
+          "expectation": "present"
+        },
+        {
+          "id": "subnetB-onprem-one",
+          "kind": "route",
+          "table": "subnetB",
+          "prefix": "1.1.1.1/32",
+          "expectation": "present"
+        },
+        {
+          "id": "subnetB-onprem-two",
+          "kind": "route",
+          "table": "subnetB",
+          "prefix": "2.2.2.0/24",
+          "expectation": "present"
+        },
+        {
+          "id": "subnetB-hub",
+          "kind": "route",
+          "table": "subnetB",
+          "prefix": "10.1.0.0/24",
+          "expectation": "present"
+        },
+        {
+          "id": "subnetB-internet",
+          "kind": "route",
+          "table": "subnetB",
+          "prefix": "0.0.0.0/0",
+          "expectation": "present"
+        },
+        {
+          "id": "subnetB-unadvertised-control",
+          "kind": "route",
+          "table": "subnetB",
+          "prefix": "3.3.3.0/24",
+          "expectation": "absent"
+        }
+      ],
+      "assessments": [
+        {
+          "id": "subnetA-local",
+          "outcome": "satisfied",
+          "evidence": [
+            {
+              "id": "sys:local:subnetA:10.1.2.0/24",
+              "prefix": "10.1.2.0/24",
+              "source": "System",
+              "nextHopType": "VnetLocal",
+              "nextHopResourceId": "spoke2",
+              "nextHopName": "spoke2",
+              "originLabel": "System · Local VNet address space (spoke2)",
+              "asPath": [],
+              "active": true
+            }
+          ],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-b9e5c5e7",
+            "requestRevision": "v1-b9e5c5e7",
+            "scope": {
+              "kind": "subnet-table",
+              "subnetId": "subnetA"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        },
+        {
+          "id": "subnetA-onprem-one",
+          "outcome": "satisfied",
+          "evidence": [
+            {
+              "id": "bgp:gw:subnetA:ergw:gw:ergw:er:er-gateway:1.1.1.1/32:megaport",
+              "prefix": "1.1.1.1/32",
+              "source": "VirtualNetworkGateway",
+              "nextHopType": "VirtualNetworkGateway",
+              "nextHopResourceId": "ergw",
+              "nextHopName": "ExpressRoute gateway (hub)",
+              "originLabel": "BGP · Remote Hub hub ExpressRoute Gateway (ExpressRoute gateway) via Circuit to gateway",
+              "asPath": [
+                12076,
+                65001
+              ],
+              "weight": 0,
+              "connectionId": "er-gateway",
+              "active": true
+            }
+          ],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-b9e5c5e7",
+            "requestRevision": "v1-b9e5c5e7",
+            "scope": {
+              "kind": "subnet-table",
+              "subnetId": "subnetA"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        },
+        {
+          "id": "subnetA-onprem-two",
+          "outcome": "satisfied",
+          "evidence": [
+            {
+              "id": "bgp:gw:subnetA:ergw:gw:ergw:er:er-gateway:2.2.2.0/24:megaport",
+              "prefix": "2.2.2.0/24",
+              "source": "VirtualNetworkGateway",
+              "nextHopType": "VirtualNetworkGateway",
+              "nextHopResourceId": "ergw",
+              "nextHopName": "ExpressRoute gateway (hub)",
+              "originLabel": "BGP · Remote Hub hub ExpressRoute Gateway (ExpressRoute gateway) via Circuit to gateway",
+              "asPath": [
+                12076,
+                65001
+              ],
+              "weight": 0,
+              "connectionId": "er-gateway",
+              "active": true
+            }
+          ],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-b9e5c5e7",
+            "requestRevision": "v1-b9e5c5e7",
+            "scope": {
+              "kind": "subnet-table",
+              "subnetId": "subnetA"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        },
+        {
+          "id": "subnetA-hub",
+          "outcome": "satisfied",
+          "evidence": [
+            {
+              "id": "sys:peering:subnetA:hub-spoke2:10.1.0.0/24",
+              "prefix": "10.1.0.0/24",
+              "source": "System",
+              "nextHopType": "VNetPeering",
+              "nextHopResourceId": "hub",
+              "nextHopName": "hub",
+              "originLabel": "System · VNet Peering (hub-spoke2)",
+              "asPath": [],
+              "active": true
+            }
+          ],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-b9e5c5e7",
+            "requestRevision": "v1-b9e5c5e7",
+            "scope": {
+              "kind": "subnet-table",
+              "subnetId": "subnetA"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        },
+        {
+          "id": "subnetA-internet",
+          "outcome": "satisfied",
+          "evidence": [
+            {
+              "id": "sys:internet:subnetA:0.0.0.0/0",
+              "prefix": "0.0.0.0/0",
+              "source": "System",
+              "nextHopType": "Internet",
+              "nextHopName": "Internet",
+              "originLabel": "System · Default Internet egress",
+              "asPath": [],
+              "active": true
+            }
+          ],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-b9e5c5e7",
+            "requestRevision": "v1-b9e5c5e7",
+            "scope": {
+              "kind": "subnet-table",
+              "subnetId": "subnetA"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        },
+        {
+          "id": "subnetA-unadvertised-control",
+          "outcome": "satisfied",
+          "evidence": [],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-b9e5c5e7",
+            "requestRevision": "v1-b9e5c5e7",
+            "scope": {
+              "kind": "subnet-table",
+              "subnetId": "subnetA"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        },
+        {
+          "id": "subnetB-local",
+          "outcome": "satisfied",
+          "evidence": [
+            {
+              "id": "sys:local:subnetB:10.1.2.0/24",
+              "prefix": "10.1.2.0/24",
+              "source": "System",
+              "nextHopType": "VnetLocal",
+              "nextHopResourceId": "spoke2",
+              "nextHopName": "spoke2",
+              "originLabel": "System · Local VNet address space (spoke2)",
+              "asPath": [],
+              "active": true
+            }
+          ],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-b9e5c5e7",
+            "requestRevision": "v1-b9e5c5e7",
+            "scope": {
+              "kind": "subnet-table",
+              "subnetId": "subnetB"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        },
+        {
+          "id": "subnetB-onprem-one",
+          "outcome": "satisfied",
+          "evidence": [
+            {
+              "id": "bgp:gw:subnetB:ergw:gw:ergw:er:er-gateway:1.1.1.1/32:megaport",
+              "prefix": "1.1.1.1/32",
+              "source": "VirtualNetworkGateway",
+              "nextHopType": "VirtualNetworkGateway",
+              "nextHopResourceId": "ergw",
+              "nextHopName": "ExpressRoute gateway (hub)",
+              "originLabel": "BGP · Remote Hub hub ExpressRoute Gateway (ExpressRoute gateway) via Circuit to gateway",
+              "asPath": [
+                12076,
+                65001
+              ],
+              "weight": 0,
+              "connectionId": "er-gateway",
+              "active": true
+            }
+          ],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-b9e5c5e7",
+            "requestRevision": "v1-b9e5c5e7",
+            "scope": {
+              "kind": "subnet-table",
+              "subnetId": "subnetB"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        },
+        {
+          "id": "subnetB-onprem-two",
+          "outcome": "satisfied",
+          "evidence": [
+            {
+              "id": "bgp:gw:subnetB:ergw:gw:ergw:er:er-gateway:2.2.2.0/24:megaport",
+              "prefix": "2.2.2.0/24",
+              "source": "VirtualNetworkGateway",
+              "nextHopType": "VirtualNetworkGateway",
+              "nextHopResourceId": "ergw",
+              "nextHopName": "ExpressRoute gateway (hub)",
+              "originLabel": "BGP · Remote Hub hub ExpressRoute Gateway (ExpressRoute gateway) via Circuit to gateway",
+              "asPath": [
+                12076,
+                65001
+              ],
+              "weight": 0,
+              "connectionId": "er-gateway",
+              "active": true
+            }
+          ],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-b9e5c5e7",
+            "requestRevision": "v1-b9e5c5e7",
+            "scope": {
+              "kind": "subnet-table",
+              "subnetId": "subnetB"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        },
+        {
+          "id": "subnetB-hub",
+          "outcome": "satisfied",
+          "evidence": [
+            {
+              "id": "sys:peering:subnetB:hub-spoke2:10.1.0.0/24",
+              "prefix": "10.1.0.0/24",
+              "source": "System",
+              "nextHopType": "VNetPeering",
+              "nextHopResourceId": "hub",
+              "nextHopName": "hub",
+              "originLabel": "System · VNet Peering (hub-spoke2)",
+              "asPath": [],
+              "active": true
+            }
+          ],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-b9e5c5e7",
+            "requestRevision": "v1-b9e5c5e7",
+            "scope": {
+              "kind": "subnet-table",
+              "subnetId": "subnetB"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        },
+        {
+          "id": "subnetB-internet",
+          "outcome": "satisfied",
+          "evidence": [
+            {
+              "id": "sys:internet:subnetB:0.0.0.0/0",
+              "prefix": "0.0.0.0/0",
+              "source": "System",
+              "nextHopType": "Internet",
+              "nextHopName": "Internet",
+              "originLabel": "System · Default Internet egress",
+              "asPath": [],
+              "active": true
+            }
+          ],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-b9e5c5e7",
+            "requestRevision": "v1-b9e5c5e7",
+            "scope": {
+              "kind": "subnet-table",
+              "subnetId": "subnetB"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        },
+        {
+          "id": "subnetB-unadvertised-control",
+          "outcome": "satisfied",
+          "evidence": [],
+          "reasons": [],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-b9e5c5e7",
+            "requestRevision": "v1-b9e5c5e7",
+            "scope": {
+              "kind": "subnet-table",
+              "subnetId": "subnetB"
+            },
+            "complete": true,
+            "limitationIds": []
+          }
+        }
+      ],
+      "limitations": [],
+      "routingLimitations": [],
+      "controlPlaneComplete": true,
+      "siteRib": [
+        {
+          "id": "site-seed:megaport:1.1.1.1/32",
+          "prefix": "1.1.1.1/32",
+          "asPath": [
+            65001
+          ],
+          "nextHopName": "Declared Megaport test-prefix boundary",
+          "nextHopKind": "local",
+          "nextHopId": "megaport",
+          "originProtocol": "Static",
+          "preferred": true,
+          "explanation": "Selected as best BGP route"
+        },
+        {
+          "id": "site-seed:megaport:2.2.2.0/24",
+          "prefix": "2.2.2.0/24",
+          "asPath": [
+            65001
+          ],
+          "nextHopName": "Declared Megaport test-prefix boundary",
+          "nextHopKind": "local",
+          "nextHopId": "megaport",
+          "originProtocol": "Static",
+          "preferred": true,
+          "explanation": "Selected as best BGP route"
+        },
+        {
+          "id": "site:megaport:er:er-origin:erloc:circuit:vng:er-gateway:10.1.0.0/24",
+          "prefix": "10.1.0.0/24",
+          "asPath": [
+            12076
+          ],
+          "nextHopName": "Frankfurt (Megaport boundary)",
+          "nextHopKind": "er-location",
+          "nextHopId": "circuit",
+          "originProtocol": "ExpressRoute",
+          "preferred": true,
+          "explanation": "Selected as best BGP route",
+          "sourceVnetId": "hub",
+          "erOrigin": {
+            "kind": "standalone-vnet"
+          },
+          "connectionId": "er-origin"
+        },
+        {
+          "id": "site:megaport:er:er-origin:erloc:circuit:vng:er-gateway:10.1.2.0/24",
+          "prefix": "10.1.2.0/24",
+          "asPath": [
+            12076
+          ],
+          "nextHopName": "Frankfurt (Megaport boundary)",
+          "nextHopKind": "er-location",
+          "nextHopId": "circuit",
+          "originProtocol": "ExpressRoute",
+          "preferred": true,
+          "explanation": "Selected as best BGP route",
+          "sourceVnetId": "spoke2",
+          "erOrigin": {
+            "kind": "standalone-vnet"
+          },
+          "connectionId": "er-origin"
+        }
+      ]
+    },
+    {
+      "id": "selected-subnet",
+      "revision": "v1-d52b8211",
+      "status": "not assessed",
+      "requirements": [
+        {
+          "id": "subnetA-local",
+          "kind": "route",
+          "table": "subnetA",
+          "prefix": "10.1.2.0/24",
+          "expectation": "present"
+        },
+        {
+          "id": "subnetA-onprem-one",
+          "kind": "route",
+          "table": "subnetA",
+          "prefix": "1.1.1.1/32",
+          "expectation": "present"
+        },
+        {
+          "id": "subnetA-onprem-two",
+          "kind": "route",
+          "table": "subnetA",
+          "prefix": "2.2.2.0/24",
+          "expectation": "present"
+        },
+        {
+          "id": "subnetA-internet",
+          "kind": "route",
+          "table": "subnetA",
+          "prefix": "0.0.0.0/0",
+          "expectation": "present"
+        },
+        {
+          "id": "subnetA-unadvertised-control",
+          "kind": "route",
+          "table": "subnetA",
+          "prefix": "3.3.3.0/24",
+          "expectation": "absent"
+        },
+        {
+          "id": "subnetB-local",
+          "kind": "route",
+          "table": "subnetB",
+          "prefix": "10.1.2.0/24",
+          "expectation": "present"
+        },
+        {
+          "id": "subnetB-onprem-one",
+          "kind": "route",
+          "table": "subnetB",
+          "prefix": "1.1.1.1/32",
+          "expectation": "present"
+        },
+        {
+          "id": "subnetB-onprem-two",
+          "kind": "route",
+          "table": "subnetB",
+          "prefix": "2.2.2.0/24",
+          "expectation": "present"
+        },
+        {
+          "id": "subnetB-internet",
+          "kind": "route",
+          "table": "subnetB",
+          "prefix": "0.0.0.0/0",
+          "expectation": "present"
+        },
+        {
+          "id": "subnetB-unadvertised-control",
+          "kind": "route",
+          "table": "subnetB",
+          "prefix": "3.3.3.0/24",
+          "expectation": "absent"
+        },
+        {
+          "id": "subnetA-selected-hub",
+          "kind": "route",
+          "table": "subnetA",
+          "prefix": "10.1.0.0/27",
+          "expectation": "present"
+        },
+        {
+          "id": "subnetA-whole-hub-withdrawn",
+          "kind": "route",
+          "table": "subnetA",
+          "prefix": "10.1.0.0/24",
+          "expectation": "absent"
+        },
+        {
+          "id": "subnetB-selected-hub",
+          "kind": "route",
+          "table": "subnetB",
+          "prefix": "10.1.0.0/27",
+          "expectation": "present"
+        },
+        {
+          "id": "subnetB-whole-hub-withdrawn",
+          "kind": "route",
+          "table": "subnetB",
+          "prefix": "10.1.0.0/24",
+          "expectation": "absent"
+        }
+      ],
+      "assessments": [
+        {
+          "id": "subnetA-local",
+          "outcome": "not assessed",
+          "reasons": [
+            "Missing or incomplete owned routing scope."
+          ],
+          "evidence": [
+            {
+              "code": "UNSCOPED_ROUTING_WARNING",
+              "owner": {
+                "kind": "document",
+                "id": "0"
+              },
+              "scope": {
+                "kind": "document"
+              },
+              "operations": [
+                "route",
+                "flow",
+                "packet",
+                "bgp"
+              ],
+              "completeness": "not-assessed",
+              "evidenceReferences": [
+                [
+                  "warnings",
+                  "0"
+                ]
+              ],
+              "message": "Subnet peering \"hub-spoke2\": gateway/ARS/VWAN/appliance transit, private endpoints and delegated-subnet over-advertisement are not assessed. Only direct IPv4 subnet routing is supported.",
+              "id": "[\"UNSCOPED_ROUTING_WARNING\",{\"kind\":\"document\",\"id\":\"0\"},{\"kind\":\"document\"},[[\"warnings\",\"0\"]]]"
+            }
+          ],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-d52b8211",
+            "requestRevision": "v1-d52b8211",
+            "scope": {
+              "kind": "subnet-table",
+              "subnetId": "subnetA"
+            },
+            "complete": false,
+            "limitationIds": [
+              "[\"UNSCOPED_ROUTING_WARNING\",{\"kind\":\"document\",\"id\":\"0\"},{\"kind\":\"document\"},[[\"warnings\",\"0\"]]]"
+            ]
+          }
+        },
+        {
+          "id": "subnetA-onprem-one",
+          "outcome": "not assessed",
+          "reasons": [
+            "Missing or incomplete owned routing scope."
+          ],
+          "evidence": [
+            {
+              "code": "UNSCOPED_ROUTING_WARNING",
+              "owner": {
+                "kind": "document",
+                "id": "0"
+              },
+              "scope": {
+                "kind": "document"
+              },
+              "operations": [
+                "route",
+                "flow",
+                "packet",
+                "bgp"
+              ],
+              "completeness": "not-assessed",
+              "evidenceReferences": [
+                [
+                  "warnings",
+                  "0"
+                ]
+              ],
+              "message": "Subnet peering \"hub-spoke2\": gateway/ARS/VWAN/appliance transit, private endpoints and delegated-subnet over-advertisement are not assessed. Only direct IPv4 subnet routing is supported.",
+              "id": "[\"UNSCOPED_ROUTING_WARNING\",{\"kind\":\"document\",\"id\":\"0\"},{\"kind\":\"document\"},[[\"warnings\",\"0\"]]]"
+            }
+          ],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-d52b8211",
+            "requestRevision": "v1-d52b8211",
+            "scope": {
+              "kind": "subnet-table",
+              "subnetId": "subnetA"
+            },
+            "complete": false,
+            "limitationIds": [
+              "[\"UNSCOPED_ROUTING_WARNING\",{\"kind\":\"document\",\"id\":\"0\"},{\"kind\":\"document\"},[[\"warnings\",\"0\"]]]"
+            ]
+          }
+        },
+        {
+          "id": "subnetA-onprem-two",
+          "outcome": "not assessed",
+          "reasons": [
+            "Missing or incomplete owned routing scope."
+          ],
+          "evidence": [
+            {
+              "code": "UNSCOPED_ROUTING_WARNING",
+              "owner": {
+                "kind": "document",
+                "id": "0"
+              },
+              "scope": {
+                "kind": "document"
+              },
+              "operations": [
+                "route",
+                "flow",
+                "packet",
+                "bgp"
+              ],
+              "completeness": "not-assessed",
+              "evidenceReferences": [
+                [
+                  "warnings",
+                  "0"
+                ]
+              ],
+              "message": "Subnet peering \"hub-spoke2\": gateway/ARS/VWAN/appliance transit, private endpoints and delegated-subnet over-advertisement are not assessed. Only direct IPv4 subnet routing is supported.",
+              "id": "[\"UNSCOPED_ROUTING_WARNING\",{\"kind\":\"document\",\"id\":\"0\"},{\"kind\":\"document\"},[[\"warnings\",\"0\"]]]"
+            }
+          ],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-d52b8211",
+            "requestRevision": "v1-d52b8211",
+            "scope": {
+              "kind": "subnet-table",
+              "subnetId": "subnetA"
+            },
+            "complete": false,
+            "limitationIds": [
+              "[\"UNSCOPED_ROUTING_WARNING\",{\"kind\":\"document\",\"id\":\"0\"},{\"kind\":\"document\"},[[\"warnings\",\"0\"]]]"
+            ]
+          }
+        },
+        {
+          "id": "subnetA-internet",
+          "outcome": "not assessed",
+          "reasons": [
+            "Missing or incomplete owned routing scope."
+          ],
+          "evidence": [
+            {
+              "code": "UNSCOPED_ROUTING_WARNING",
+              "owner": {
+                "kind": "document",
+                "id": "0"
+              },
+              "scope": {
+                "kind": "document"
+              },
+              "operations": [
+                "route",
+                "flow",
+                "packet",
+                "bgp"
+              ],
+              "completeness": "not-assessed",
+              "evidenceReferences": [
+                [
+                  "warnings",
+                  "0"
+                ]
+              ],
+              "message": "Subnet peering \"hub-spoke2\": gateway/ARS/VWAN/appliance transit, private endpoints and delegated-subnet over-advertisement are not assessed. Only direct IPv4 subnet routing is supported.",
+              "id": "[\"UNSCOPED_ROUTING_WARNING\",{\"kind\":\"document\",\"id\":\"0\"},{\"kind\":\"document\"},[[\"warnings\",\"0\"]]]"
+            }
+          ],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-d52b8211",
+            "requestRevision": "v1-d52b8211",
+            "scope": {
+              "kind": "subnet-table",
+              "subnetId": "subnetA"
+            },
+            "complete": false,
+            "limitationIds": [
+              "[\"UNSCOPED_ROUTING_WARNING\",{\"kind\":\"document\",\"id\":\"0\"},{\"kind\":\"document\"},[[\"warnings\",\"0\"]]]"
+            ]
+          }
+        },
+        {
+          "id": "subnetA-unadvertised-control",
+          "outcome": "not assessed",
+          "reasons": [
+            "Missing or incomplete owned routing scope."
+          ],
+          "evidence": [
+            {
+              "code": "UNSCOPED_ROUTING_WARNING",
+              "owner": {
+                "kind": "document",
+                "id": "0"
+              },
+              "scope": {
+                "kind": "document"
+              },
+              "operations": [
+                "route",
+                "flow",
+                "packet",
+                "bgp"
+              ],
+              "completeness": "not-assessed",
+              "evidenceReferences": [
+                [
+                  "warnings",
+                  "0"
+                ]
+              ],
+              "message": "Subnet peering \"hub-spoke2\": gateway/ARS/VWAN/appliance transit, private endpoints and delegated-subnet over-advertisement are not assessed. Only direct IPv4 subnet routing is supported.",
+              "id": "[\"UNSCOPED_ROUTING_WARNING\",{\"kind\":\"document\",\"id\":\"0\"},{\"kind\":\"document\"},[[\"warnings\",\"0\"]]]"
+            }
+          ],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-d52b8211",
+            "requestRevision": "v1-d52b8211",
+            "scope": {
+              "kind": "subnet-table",
+              "subnetId": "subnetA"
+            },
+            "complete": false,
+            "limitationIds": [
+              "[\"UNSCOPED_ROUTING_WARNING\",{\"kind\":\"document\",\"id\":\"0\"},{\"kind\":\"document\"},[[\"warnings\",\"0\"]]]"
+            ]
+          }
+        },
+        {
+          "id": "subnetB-local",
+          "outcome": "not assessed",
+          "reasons": [
+            "Missing or incomplete owned routing scope."
+          ],
+          "evidence": [
+            {
+              "code": "UNSCOPED_ROUTING_WARNING",
+              "owner": {
+                "kind": "document",
+                "id": "0"
+              },
+              "scope": {
+                "kind": "document"
+              },
+              "operations": [
+                "route",
+                "flow",
+                "packet",
+                "bgp"
+              ],
+              "completeness": "not-assessed",
+              "evidenceReferences": [
+                [
+                  "warnings",
+                  "0"
+                ]
+              ],
+              "message": "Subnet peering \"hub-spoke2\": gateway/ARS/VWAN/appliance transit, private endpoints and delegated-subnet over-advertisement are not assessed. Only direct IPv4 subnet routing is supported.",
+              "id": "[\"UNSCOPED_ROUTING_WARNING\",{\"kind\":\"document\",\"id\":\"0\"},{\"kind\":\"document\"},[[\"warnings\",\"0\"]]]"
+            }
+          ],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-d52b8211",
+            "requestRevision": "v1-d52b8211",
+            "scope": {
+              "kind": "subnet-table",
+              "subnetId": "subnetB"
+            },
+            "complete": false,
+            "limitationIds": [
+              "[\"UNSCOPED_ROUTING_WARNING\",{\"kind\":\"document\",\"id\":\"0\"},{\"kind\":\"document\"},[[\"warnings\",\"0\"]]]"
+            ]
+          }
+        },
+        {
+          "id": "subnetB-onprem-one",
+          "outcome": "not assessed",
+          "reasons": [
+            "Missing or incomplete owned routing scope."
+          ],
+          "evidence": [
+            {
+              "code": "UNSCOPED_ROUTING_WARNING",
+              "owner": {
+                "kind": "document",
+                "id": "0"
+              },
+              "scope": {
+                "kind": "document"
+              },
+              "operations": [
+                "route",
+                "flow",
+                "packet",
+                "bgp"
+              ],
+              "completeness": "not-assessed",
+              "evidenceReferences": [
+                [
+                  "warnings",
+                  "0"
+                ]
+              ],
+              "message": "Subnet peering \"hub-spoke2\": gateway/ARS/VWAN/appliance transit, private endpoints and delegated-subnet over-advertisement are not assessed. Only direct IPv4 subnet routing is supported.",
+              "id": "[\"UNSCOPED_ROUTING_WARNING\",{\"kind\":\"document\",\"id\":\"0\"},{\"kind\":\"document\"},[[\"warnings\",\"0\"]]]"
+            }
+          ],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-d52b8211",
+            "requestRevision": "v1-d52b8211",
+            "scope": {
+              "kind": "subnet-table",
+              "subnetId": "subnetB"
+            },
+            "complete": false,
+            "limitationIds": [
+              "[\"UNSCOPED_ROUTING_WARNING\",{\"kind\":\"document\",\"id\":\"0\"},{\"kind\":\"document\"},[[\"warnings\",\"0\"]]]"
+            ]
+          }
+        },
+        {
+          "id": "subnetB-onprem-two",
+          "outcome": "not assessed",
+          "reasons": [
+            "Missing or incomplete owned routing scope."
+          ],
+          "evidence": [
+            {
+              "code": "UNSCOPED_ROUTING_WARNING",
+              "owner": {
+                "kind": "document",
+                "id": "0"
+              },
+              "scope": {
+                "kind": "document"
+              },
+              "operations": [
+                "route",
+                "flow",
+                "packet",
+                "bgp"
+              ],
+              "completeness": "not-assessed",
+              "evidenceReferences": [
+                [
+                  "warnings",
+                  "0"
+                ]
+              ],
+              "message": "Subnet peering \"hub-spoke2\": gateway/ARS/VWAN/appliance transit, private endpoints and delegated-subnet over-advertisement are not assessed. Only direct IPv4 subnet routing is supported.",
+              "id": "[\"UNSCOPED_ROUTING_WARNING\",{\"kind\":\"document\",\"id\":\"0\"},{\"kind\":\"document\"},[[\"warnings\",\"0\"]]]"
+            }
+          ],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-d52b8211",
+            "requestRevision": "v1-d52b8211",
+            "scope": {
+              "kind": "subnet-table",
+              "subnetId": "subnetB"
+            },
+            "complete": false,
+            "limitationIds": [
+              "[\"UNSCOPED_ROUTING_WARNING\",{\"kind\":\"document\",\"id\":\"0\"},{\"kind\":\"document\"},[[\"warnings\",\"0\"]]]"
+            ]
+          }
+        },
+        {
+          "id": "subnetB-internet",
+          "outcome": "not assessed",
+          "reasons": [
+            "Missing or incomplete owned routing scope."
+          ],
+          "evidence": [
+            {
+              "code": "UNSCOPED_ROUTING_WARNING",
+              "owner": {
+                "kind": "document",
+                "id": "0"
+              },
+              "scope": {
+                "kind": "document"
+              },
+              "operations": [
+                "route",
+                "flow",
+                "packet",
+                "bgp"
+              ],
+              "completeness": "not-assessed",
+              "evidenceReferences": [
+                [
+                  "warnings",
+                  "0"
+                ]
+              ],
+              "message": "Subnet peering \"hub-spoke2\": gateway/ARS/VWAN/appliance transit, private endpoints and delegated-subnet over-advertisement are not assessed. Only direct IPv4 subnet routing is supported.",
+              "id": "[\"UNSCOPED_ROUTING_WARNING\",{\"kind\":\"document\",\"id\":\"0\"},{\"kind\":\"document\"},[[\"warnings\",\"0\"]]]"
+            }
+          ],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-d52b8211",
+            "requestRevision": "v1-d52b8211",
+            "scope": {
+              "kind": "subnet-table",
+              "subnetId": "subnetB"
+            },
+            "complete": false,
+            "limitationIds": [
+              "[\"UNSCOPED_ROUTING_WARNING\",{\"kind\":\"document\",\"id\":\"0\"},{\"kind\":\"document\"},[[\"warnings\",\"0\"]]]"
+            ]
+          }
+        },
+        {
+          "id": "subnetB-unadvertised-control",
+          "outcome": "not assessed",
+          "reasons": [
+            "Missing or incomplete owned routing scope."
+          ],
+          "evidence": [
+            {
+              "code": "UNSCOPED_ROUTING_WARNING",
+              "owner": {
+                "kind": "document",
+                "id": "0"
+              },
+              "scope": {
+                "kind": "document"
+              },
+              "operations": [
+                "route",
+                "flow",
+                "packet",
+                "bgp"
+              ],
+              "completeness": "not-assessed",
+              "evidenceReferences": [
+                [
+                  "warnings",
+                  "0"
+                ]
+              ],
+              "message": "Subnet peering \"hub-spoke2\": gateway/ARS/VWAN/appliance transit, private endpoints and delegated-subnet over-advertisement are not assessed. Only direct IPv4 subnet routing is supported.",
+              "id": "[\"UNSCOPED_ROUTING_WARNING\",{\"kind\":\"document\",\"id\":\"0\"},{\"kind\":\"document\"},[[\"warnings\",\"0\"]]]"
+            }
+          ],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-d52b8211",
+            "requestRevision": "v1-d52b8211",
+            "scope": {
+              "kind": "subnet-table",
+              "subnetId": "subnetB"
+            },
+            "complete": false,
+            "limitationIds": [
+              "[\"UNSCOPED_ROUTING_WARNING\",{\"kind\":\"document\",\"id\":\"0\"},{\"kind\":\"document\"},[[\"warnings\",\"0\"]]]"
+            ]
+          }
+        },
+        {
+          "id": "subnetA-selected-hub",
+          "outcome": "not assessed",
+          "reasons": [
+            "Missing or incomplete owned routing scope."
+          ],
+          "evidence": [
+            {
+              "code": "UNSCOPED_ROUTING_WARNING",
+              "owner": {
+                "kind": "document",
+                "id": "0"
+              },
+              "scope": {
+                "kind": "document"
+              },
+              "operations": [
+                "route",
+                "flow",
+                "packet",
+                "bgp"
+              ],
+              "completeness": "not-assessed",
+              "evidenceReferences": [
+                [
+                  "warnings",
+                  "0"
+                ]
+              ],
+              "message": "Subnet peering \"hub-spoke2\": gateway/ARS/VWAN/appliance transit, private endpoints and delegated-subnet over-advertisement are not assessed. Only direct IPv4 subnet routing is supported.",
+              "id": "[\"UNSCOPED_ROUTING_WARNING\",{\"kind\":\"document\",\"id\":\"0\"},{\"kind\":\"document\"},[[\"warnings\",\"0\"]]]"
+            }
+          ],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-d52b8211",
+            "requestRevision": "v1-d52b8211",
+            "scope": {
+              "kind": "subnet-table",
+              "subnetId": "subnetA"
+            },
+            "complete": false,
+            "limitationIds": [
+              "[\"UNSCOPED_ROUTING_WARNING\",{\"kind\":\"document\",\"id\":\"0\"},{\"kind\":\"document\"},[[\"warnings\",\"0\"]]]"
+            ]
+          }
+        },
+        {
+          "id": "subnetA-whole-hub-withdrawn",
+          "outcome": "not assessed",
+          "reasons": [
+            "Missing or incomplete owned routing scope."
+          ],
+          "evidence": [
+            {
+              "code": "UNSCOPED_ROUTING_WARNING",
+              "owner": {
+                "kind": "document",
+                "id": "0"
+              },
+              "scope": {
+                "kind": "document"
+              },
+              "operations": [
+                "route",
+                "flow",
+                "packet",
+                "bgp"
+              ],
+              "completeness": "not-assessed",
+              "evidenceReferences": [
+                [
+                  "warnings",
+                  "0"
+                ]
+              ],
+              "message": "Subnet peering \"hub-spoke2\": gateway/ARS/VWAN/appliance transit, private endpoints and delegated-subnet over-advertisement are not assessed. Only direct IPv4 subnet routing is supported.",
+              "id": "[\"UNSCOPED_ROUTING_WARNING\",{\"kind\":\"document\",\"id\":\"0\"},{\"kind\":\"document\"},[[\"warnings\",\"0\"]]]"
+            }
+          ],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-d52b8211",
+            "requestRevision": "v1-d52b8211",
+            "scope": {
+              "kind": "subnet-table",
+              "subnetId": "subnetA"
+            },
+            "complete": false,
+            "limitationIds": [
+              "[\"UNSCOPED_ROUTING_WARNING\",{\"kind\":\"document\",\"id\":\"0\"},{\"kind\":\"document\"},[[\"warnings\",\"0\"]]]"
+            ]
+          }
+        },
+        {
+          "id": "subnetB-selected-hub",
+          "outcome": "not assessed",
+          "reasons": [
+            "Missing or incomplete owned routing scope."
+          ],
+          "evidence": [
+            {
+              "code": "UNSCOPED_ROUTING_WARNING",
+              "owner": {
+                "kind": "document",
+                "id": "0"
+              },
+              "scope": {
+                "kind": "document"
+              },
+              "operations": [
+                "route",
+                "flow",
+                "packet",
+                "bgp"
+              ],
+              "completeness": "not-assessed",
+              "evidenceReferences": [
+                [
+                  "warnings",
+                  "0"
+                ]
+              ],
+              "message": "Subnet peering \"hub-spoke2\": gateway/ARS/VWAN/appliance transit, private endpoints and delegated-subnet over-advertisement are not assessed. Only direct IPv4 subnet routing is supported.",
+              "id": "[\"UNSCOPED_ROUTING_WARNING\",{\"kind\":\"document\",\"id\":\"0\"},{\"kind\":\"document\"},[[\"warnings\",\"0\"]]]"
+            }
+          ],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-d52b8211",
+            "requestRevision": "v1-d52b8211",
+            "scope": {
+              "kind": "subnet-table",
+              "subnetId": "subnetB"
+            },
+            "complete": false,
+            "limitationIds": [
+              "[\"UNSCOPED_ROUTING_WARNING\",{\"kind\":\"document\",\"id\":\"0\"},{\"kind\":\"document\"},[[\"warnings\",\"0\"]]]"
+            ]
+          }
+        },
+        {
+          "id": "subnetB-whole-hub-withdrawn",
+          "outcome": "not assessed",
+          "reasons": [
+            "Missing or incomplete owned routing scope."
+          ],
+          "evidence": [
+            {
+              "code": "UNSCOPED_ROUTING_WARNING",
+              "owner": {
+                "kind": "document",
+                "id": "0"
+              },
+              "scope": {
+                "kind": "document"
+              },
+              "operations": [
+                "route",
+                "flow",
+                "packet",
+                "bgp"
+              ],
+              "completeness": "not-assessed",
+              "evidenceReferences": [
+                [
+                  "warnings",
+                  "0"
+                ]
+              ],
+              "message": "Subnet peering \"hub-spoke2\": gateway/ARS/VWAN/appliance transit, private endpoints and delegated-subnet over-advertisement are not assessed. Only direct IPv4 subnet routing is supported.",
+              "id": "[\"UNSCOPED_ROUTING_WARNING\",{\"kind\":\"document\",\"id\":\"0\"},{\"kind\":\"document\"},[[\"warnings\",\"0\"]]]"
+            }
+          ],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-d52b8211",
+            "requestRevision": "v1-d52b8211",
+            "scope": {
+              "kind": "subnet-table",
+              "subnetId": "subnetB"
+            },
+            "complete": false,
+            "limitationIds": [
+              "[\"UNSCOPED_ROUTING_WARNING\",{\"kind\":\"document\",\"id\":\"0\"},{\"kind\":\"document\"},[[\"warnings\",\"0\"]]]"
+            ]
+          }
+        }
+      ],
+      "limitations": [
+        "Subnet peering \"hub-spoke2\": gateway/ARS/VWAN/appliance transit, private endpoints and delegated-subnet over-advertisement are not assessed. Only direct IPv4 subnet routing is supported."
+      ],
+      "routingLimitations": [
+        {
+          "code": "UNSCOPED_ROUTING_WARNING",
+          "owner": {
+            "kind": "document",
+            "id": "0"
+          },
+          "scope": {
+            "kind": "document"
+          },
+          "operations": [
+            "route",
+            "flow",
+            "packet",
+            "bgp"
+          ],
+          "completeness": "not-assessed",
+          "evidenceReferences": [
+            [
+              "warnings",
+              "0"
+            ]
+          ],
+          "message": "Subnet peering \"hub-spoke2\": gateway/ARS/VWAN/appliance transit, private endpoints and delegated-subnet over-advertisement are not assessed. Only direct IPv4 subnet routing is supported.",
+          "id": "[\"UNSCOPED_ROUTING_WARNING\",{\"kind\":\"document\",\"id\":\"0\"},{\"kind\":\"document\"},[[\"warnings\",\"0\"]]]"
+        }
+      ],
+      "controlPlaneComplete": false,
+      "siteRib": [
+        {
+          "id": "site-seed:megaport:1.1.1.1/32",
+          "prefix": "1.1.1.1/32",
+          "asPath": [
+            65001
+          ],
+          "nextHopName": "Declared Megaport test-prefix boundary",
+          "nextHopKind": "local",
+          "nextHopId": "megaport",
+          "originProtocol": "Static",
+          "preferred": true,
+          "explanation": "Selected as best BGP route"
+        },
+        {
+          "id": "site-seed:megaport:2.2.2.0/24",
+          "prefix": "2.2.2.0/24",
+          "asPath": [
+            65001
+          ],
+          "nextHopName": "Declared Megaport test-prefix boundary",
+          "nextHopKind": "local",
+          "nextHopId": "megaport",
+          "originProtocol": "Static",
+          "preferred": true,
+          "explanation": "Selected as best BGP route"
+        },
+        {
+          "id": "site:megaport:er:er-origin:erloc:circuit:vng:er-gateway:10.1.0.0/24",
+          "prefix": "10.1.0.0/24",
+          "asPath": [
+            12076
+          ],
+          "nextHopName": "Frankfurt (Megaport boundary)",
+          "nextHopKind": "er-location",
+          "nextHopId": "circuit",
+          "originProtocol": "ExpressRoute",
+          "preferred": true,
+          "explanation": "Selected as best BGP route",
+          "sourceVnetId": "hub",
+          "erOrigin": {
+            "kind": "standalone-vnet"
+          },
+          "connectionId": "er-origin"
+        }
+      ]
+    },
+    {
+      "id": "nonpeered-no-bgp",
+      "revision": "v1-a0e955d",
+      "status": "not assessed",
+      "requirements": [
+        {
+          "id": "nonpeered-first-withdrawn",
+          "kind": "route",
+          "table": "subnetB",
+          "prefix": "1.1.1.1/32",
+          "expectation": "absent"
+        },
+        {
+          "id": "nonpeered-second-withdrawn",
+          "kind": "route",
+          "table": "subnetB",
+          "prefix": "2.2.2.0/24",
+          "expectation": "absent"
+        },
+        {
+          "id": "peered-still-learns",
+          "kind": "route",
+          "table": "subnetA",
+          "prefix": "1.1.1.1/32",
+          "expectation": "present"
+        }
+      ],
+      "assessments": [
+        {
+          "id": "nonpeered-first-withdrawn",
+          "outcome": "not assessed",
+          "reasons": [
+            "Missing or incomplete owned routing scope."
+          ],
+          "evidence": [
+            {
+              "code": "UNSCOPED_ROUTING_WARNING",
+              "owner": {
+                "kind": "document",
+                "id": "0"
+              },
+              "scope": {
+                "kind": "document"
+              },
+              "operations": [
+                "route",
+                "flow",
+                "packet",
+                "bgp"
+              ],
+              "completeness": "not-assessed",
+              "evidenceReferences": [
+                [
+                  "warnings",
+                  "0"
+                ]
+              ],
+              "message": "Subnet peering \"hub-spoke2\": gateway/ARS/VWAN/appliance transit, private endpoints and delegated-subnet over-advertisement are not assessed. Only direct IPv4 subnet routing is supported.",
+              "id": "[\"UNSCOPED_ROUTING_WARNING\",{\"kind\":\"document\",\"id\":\"0\"},{\"kind\":\"document\"},[[\"warnings\",\"0\"]]]"
+            }
+          ],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-a0e955d",
+            "requestRevision": "v1-a0e955d",
+            "scope": {
+              "kind": "subnet-table",
+              "subnetId": "subnetB"
+            },
+            "complete": false,
+            "limitationIds": [
+              "[\"UNSCOPED_ROUTING_WARNING\",{\"kind\":\"document\",\"id\":\"0\"},{\"kind\":\"document\"},[[\"warnings\",\"0\"]]]"
+            ]
+          }
+        },
+        {
+          "id": "nonpeered-second-withdrawn",
+          "outcome": "not assessed",
+          "reasons": [
+            "Missing or incomplete owned routing scope."
+          ],
+          "evidence": [
+            {
+              "code": "UNSCOPED_ROUTING_WARNING",
+              "owner": {
+                "kind": "document",
+                "id": "0"
+              },
+              "scope": {
+                "kind": "document"
+              },
+              "operations": [
+                "route",
+                "flow",
+                "packet",
+                "bgp"
+              ],
+              "completeness": "not-assessed",
+              "evidenceReferences": [
+                [
+                  "warnings",
+                  "0"
+                ]
+              ],
+              "message": "Subnet peering \"hub-spoke2\": gateway/ARS/VWAN/appliance transit, private endpoints and delegated-subnet over-advertisement are not assessed. Only direct IPv4 subnet routing is supported.",
+              "id": "[\"UNSCOPED_ROUTING_WARNING\",{\"kind\":\"document\",\"id\":\"0\"},{\"kind\":\"document\"},[[\"warnings\",\"0\"]]]"
+            }
+          ],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-a0e955d",
+            "requestRevision": "v1-a0e955d",
+            "scope": {
+              "kind": "subnet-table",
+              "subnetId": "subnetB"
+            },
+            "complete": false,
+            "limitationIds": [
+              "[\"UNSCOPED_ROUTING_WARNING\",{\"kind\":\"document\",\"id\":\"0\"},{\"kind\":\"document\"},[[\"warnings\",\"0\"]]]"
+            ]
+          }
+        },
+        {
+          "id": "peered-still-learns",
+          "outcome": "not assessed",
+          "reasons": [
+            "Missing or incomplete owned routing scope."
+          ],
+          "evidence": [
+            {
+              "code": "UNSCOPED_ROUTING_WARNING",
+              "owner": {
+                "kind": "document",
+                "id": "0"
+              },
+              "scope": {
+                "kind": "document"
+              },
+              "operations": [
+                "route",
+                "flow",
+                "packet",
+                "bgp"
+              ],
+              "completeness": "not-assessed",
+              "evidenceReferences": [
+                [
+                  "warnings",
+                  "0"
+                ]
+              ],
+              "message": "Subnet peering \"hub-spoke2\": gateway/ARS/VWAN/appliance transit, private endpoints and delegated-subnet over-advertisement are not assessed. Only direct IPv4 subnet routing is supported.",
+              "id": "[\"UNSCOPED_ROUTING_WARNING\",{\"kind\":\"document\",\"id\":\"0\"},{\"kind\":\"document\"},[[\"warnings\",\"0\"]]]"
+            }
+          ],
+          "coverage": {
+            "provider": "azure-net",
+            "engineVersion": "2026.12.13.3",
+            "revision": "v1-a0e955d",
+            "requestRevision": "v1-a0e955d",
+            "scope": {
+              "kind": "subnet-table",
+              "subnetId": "subnetA"
+            },
+            "complete": false,
+            "limitationIds": [
+              "[\"UNSCOPED_ROUTING_WARNING\",{\"kind\":\"document\",\"id\":\"0\"},{\"kind\":\"document\"},[[\"warnings\",\"0\"]]]"
+            ]
+          }
+        }
+      ],
+      "limitations": [
+        "Subnet peering \"hub-spoke2\": gateway/ARS/VWAN/appliance transit, private endpoints and delegated-subnet over-advertisement are not assessed. Only direct IPv4 subnet routing is supported."
+      ],
+      "routingLimitations": [
+        {
+          "code": "UNSCOPED_ROUTING_WARNING",
+          "owner": {
+            "kind": "document",
+            "id": "0"
+          },
+          "scope": {
+            "kind": "document"
+          },
+          "operations": [
+            "route",
+            "flow",
+            "packet",
+            "bgp"
+          ],
+          "completeness": "not-assessed",
+          "evidenceReferences": [
+            [
+              "warnings",
+              "0"
+            ]
+          ],
+          "message": "Subnet peering \"hub-spoke2\": gateway/ARS/VWAN/appliance transit, private endpoints and delegated-subnet over-advertisement are not assessed. Only direct IPv4 subnet routing is supported.",
+          "id": "[\"UNSCOPED_ROUTING_WARNING\",{\"kind\":\"document\",\"id\":\"0\"},{\"kind\":\"document\"},[[\"warnings\",\"0\"]]]"
+        }
+      ],
+      "controlPlaneComplete": false,
+      "siteRib": [
+        {
+          "id": "site-seed:megaport:1.1.1.1/32",
+          "prefix": "1.1.1.1/32",
+          "asPath": [
+            65001
+          ],
+          "nextHopName": "Declared Megaport test-prefix boundary",
+          "nextHopKind": "local",
+          "nextHopId": "megaport",
+          "originProtocol": "Static",
+          "preferred": true,
+          "explanation": "Selected as best BGP route"
+        },
+        {
+          "id": "site-seed:megaport:2.2.2.0/24",
+          "prefix": "2.2.2.0/24",
+          "asPath": [
+            65001
+          ],
+          "nextHopName": "Declared Megaport test-prefix boundary",
+          "nextHopKind": "local",
+          "nextHopId": "megaport",
+          "originProtocol": "Static",
+          "preferred": true,
+          "explanation": "Selected as best BGP route"
+        },
+        {
+          "id": "site:megaport:er:er-origin:erloc:circuit:vng:er-gateway:10.1.0.0/24",
+          "prefix": "10.1.0.0/24",
+          "asPath": [
+            12076
+          ],
+          "nextHopName": "Frankfurt (Megaport boundary)",
+          "nextHopKind": "er-location",
+          "nextHopId": "circuit",
+          "originProtocol": "ExpressRoute",
+          "preferred": true,
+          "explanation": "Selected as best BGP route",
+          "sourceVnetId": "hub",
+          "erOrigin": {
+            "kind": "standalone-vnet"
+          },
+          "connectionId": "er-origin"
+        }
+      ]
+    },
+    {
+      "id": "second-remote-gateway",
+      "status": "invalid",
+      "errors": [
+        {
+          "code": "INVALID_REQUEST_OR_TOPOLOGY",
+          "message": "VNet \"spoke2\" enables Use Remote Gateways on multiple peerings (hub-spoke2, hub2-spoke2). Only one peering per VNet may use remote gateways."
+        }
+      ]
+    }
+  ]
+}
