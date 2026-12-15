@@ -10,6 +10,45 @@ import re
 from bootstrap_helper import COMPUTE, SafeFailure, az
 
 
+def ensure_command_capacity(*, arm, vm_id, ledger, tags, save):
+    observed = arm.get(vm_id + "/runCommands", COMPUTE)
+    if observed.get("nextLink") or not isinstance(observed.get("value"), list):
+        raise SafeFailure("Managed command inventory incomplete; preserve existing commands")
+    current = {item["id"].lower() for item in observed["value"]}
+    known = {item["id"].lower() for item in ledger["resources"]
+             if item.get("kind") == "managed-command"}
+    # Leave a spare slot: protected replacement PUT failed at the 25-command ceiling.
+    for previous in ledger.get("providerOperations", []):
+        if len(current) < 24:
+            return
+        identity = previous["commandId"]
+        if (identity.lower() not in current or identity.lower() not in known
+                or previous.get("protectedReplacementPut") != "succeeded"
+                or "privateReceipt" not in previous):
+            continue
+        command = arm.get(identity, COMPUTE, missing_ok=True)
+        if command is not None:
+            properties = command["properties"]
+            if (not all(command.get("tags", {}).get(key) == value for key, value in tags.items())
+                    or properties.get("source", {}).get("script") != "true"
+                    or properties.get("protectedParameters") or properties.get("parameters")):
+                raise SafeFailure("Previously cleared command changed; refusing reclamation")
+            previous["commandResourceDeletion"] = "attempted-after-protected-clear"
+            save()
+            arm.operation("DELETE", identity, COMPUTE, seconds=180)
+        if arm.get(identity, COMPUTE, missing_ok=True) is not None:
+            raise SafeFailure("Cleared command absence not verified")
+        previous["commandResourceDeletion"] = "verified-absent"
+        previous["commandResourceDeletedAt"] = dt.datetime.now(dt.timezone.utc).isoformat()
+        for item in ledger["resources"]:
+            if item["id"].lower() == identity.lower():
+                item["status"] = "deleted-after-protected-clear"
+        save()
+        current.remove(identity.lower())
+    if len(current) >= 24:
+        raise SafeFailure("Managed command capacity exhausted; preserve unknown or uncleared commands")
+
+
 def fresh_host(config, ledger_path, group_name, run_id):
     """Return isolated reviewed Bootstrap instance; parent explicitly provisions it."""
     for value in (group_name, run_id):
@@ -66,6 +105,7 @@ def run_protected(*, arm, vm_id, vault_id, private_ip, operation, ledger, tags, 
     command = vm_id + "/runCommands/provider-action-" + str(sequence)
     if arm.get(command, COMPUTE, missing_ok=True) is not None:
         raise SafeFailure("Provider managed command unexpectedly exists")
+    ensure_command_capacity(arm=arm, vm_id=vm_id, ledger=ledger, tags=tags, save=save)
     private_key = rsa.generate_private_key(public_exponent=65537, key_size=4096)
     public_key = private_key.public_key().public_bytes(
         serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo).decode()

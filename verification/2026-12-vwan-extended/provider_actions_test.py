@@ -56,6 +56,60 @@ def google_spec(**extra):
 
 
 class ProviderTests(unittest.TestCase):
+    def test_batch_cancellation_rejects_parent_before_any_mutation(self):
+        provider = FakeProvider([product()])
+        with self.assertRaises(actions.Failure):
+            provider.execute({"action": "cancel-owned-vxcs", "products": OWNED,
+                              "ownedProducts": OWNED, "externalAttachmentsReleased": True})
+        self.assertTrue(all(call[0] == "GET" for call in provider.calls))
+
+    def test_batch_cancellation_uses_only_exact_creation_proven_children(self):
+        child = {"uid": FIRST, "name": NAME + "-vxc"}
+        observed = product(productUid=FIRST, productName=child["name"], productType="VXC")
+        provider = FakeProvider([observed, observed, None])
+        receipt = provider.execute({"action": "cancel-owned-vxcs", "products": [child],
+                                    "ownedProducts": OWNED + [child],
+                                    "externalAttachmentsReleased": True})
+        self.assertEqual(receipt["products"][0]["uid"], FIRST)
+        self.assertEqual(provider.calls[-1][1], "/v3/product/" + FIRST + "/action/CANCEL_NOW")
+
+    def test_batch_readback_verifies_every_owned_product_and_reports_bad_contract(self):
+        provider = FakeProvider([product(), product(contractTermMonths=12)])
+        receipt = provider.execute({"action": "inspect-owned", "ownedProducts": OWNED * 2})
+        self.assertEqual([item["status"] for item in receipt["products"]],
+                         ["observed-no-minimum-term", "contract-unconfirmed-stop-orders"])
+        self.assertTrue(all(call[0] == "GET" for call in provider.calls))
+
+    def test_mcr_diagnostics_preserve_empty_and_flag_oversized_evidence(self):
+        for routes, complete in (([], True), (None, False), (["x" * 2000], False)):
+            provider = FakeProvider([product(), routes])
+            receipt = provider.execute({"action": "mcr-routes", "uid": MCR,
+                                        "name": NAME, "ownedProducts": OWNED})
+            self.assertEqual(receipt["complete"], complete)
+            if complete:
+                self.assertEqual(receipt["routes"], [])
+            else:
+                self.assertNotIn("routes", receipt)
+
+    def test_preferred_endpoint_is_returned_even_when_catalog_exceeds_receipt_limit(self):
+        ports = [{"locationId": i, "productUid": FIRST} for i in range(10)]
+        provider = FakeProvider([{"megaports": ports}])
+        receipt = provider.execute({"action": "lookup-google",
+                                    "pairingKey": KEY + "/europe-north1/any",
+                                    "preferredLocationId": 9})
+        self.assertEqual(receipt["endpoints"][0]["locationId"], 9)
+        self.assertTrue(receipt["truncated"])
+
+    def test_google_any_domain_key_is_preserved_in_order_and_lookup(self):
+        key = KEY + "/europe-north1/any"
+        spec = google_spec(pairingKey=key)
+        payload = actions.build_order(spec)[0]["associatedVxcs"][0]
+        self.assertEqual(payload["bEnd"]["partnerConfig"]["pairingKey"], key)
+        provider = FakeProvider([{"megaports": []}])
+        self.assertEqual(provider.execute({"action": "lookup-google", "pairingKey": key})["status"],
+                         "lookup-only")
+        self.assertIn("%2Fany", provider.calls[0][1])
+
     def test_orders_force_no_minimum_term_and_no_renewal(self):
         for spec in (mcr_spec(), google_spec()):
             order = actions.build_order(spec)[0]
@@ -231,6 +285,8 @@ class ProviderTests(unittest.TestCase):
             def get(self, identity, version, missing_ok=False):
                 if identity == vm_id:
                     return {"location": "swedencentral", "tags": tags}
+                if identity == vm_id + "/runCommands":
+                    return {"value": []}
                 return self.current
 
             def operation(self, method, identity, version, body, seconds=None):

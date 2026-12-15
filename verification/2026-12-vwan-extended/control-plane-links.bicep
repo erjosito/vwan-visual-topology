@@ -6,6 +6,8 @@ param location string = 'swedencentral'
 param connectEr bool = false
 param connectVpn bool = false
 param secureHub bool = false
+@description('Provision the empty Firewall ahead of the routing-intent transition, without changing route policy.')
+param provisionFirewall bool = false
 @description('Observed public IPv4 of the owned VPN/BGP speaker; not a traffic endpoint.')
 param vpnSpeakerPublicIp string = ''
 @description('Explicitly configured speaker BGP address. APIPA additionally requires matching gateway custom APIPA configuration.')
@@ -92,6 +94,18 @@ resource vpnConnection 'Microsoft.Network/vpnGateways/vpnConnections@2024-05-01'
           enableBgp: true
           sharedKey: vpnSharedKey
           vpnConnectionProtocolType: 'IKEv2'
+          ipsecPolicies: [
+            {
+              saLifeTimeSeconds: 3600
+              saDataSizeKilobytes: 102400000
+              ipsecEncryption: 'AES256'
+              ipsecIntegrity: 'SHA256'
+              ikeEncryption: 'AES256'
+              ikeIntegrity: 'SHA256'
+              dhGroup: 'DHGroup14'
+              pfsGroup: 'None'
+            }
+          ]
           usePolicyBasedTrafficSelectors: false
           vpnLinkConnectionMode: 'Default'
           connectionBandwidth: 50
@@ -101,7 +115,7 @@ resource vpnConnection 'Microsoft.Network/vpnGateways/vpnConnections@2024-05-01'
   }
 }
 
-resource policy 'Microsoft.Network/firewallPolicies@2024-05-01' = if (secureHub) {
+resource policy 'Microsoft.Network/firewallPolicies@2024-05-01' = if (secureHub || provisionFirewall) {
   name: '${prefix}-policy'
   location: location
   tags: labTags
@@ -112,7 +126,7 @@ resource policy 'Microsoft.Network/firewallPolicies@2024-05-01' = if (secureHub)
   }
 }
 
-resource firewall 'Microsoft.Network/azureFirewalls@2024-05-01' = if (secureHub) {
+resource firewall 'Microsoft.Network/azureFirewalls@2024-05-01' = if (secureHub || provisionFirewall) {
   name: '${prefix}-fw'
   location: location
   tags: labTags

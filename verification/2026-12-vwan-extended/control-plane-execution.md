@@ -55,6 +55,14 @@ process memory for a protected provider request, never CLI output/logs/files.
   withdrawal evidence. It adds Standard `AZFW_Hub`, an empty owned Standard
   policy and PrivateTraffic routing intent only. No Internet policy or policy
   enforcement checks. An otherwise empty Firewall policy is deliberate.
+- `provisionFirewall=true` can create the same empty policy/Firewall while
+  gateways provision, without enabling routing intent or changing baseline
+  route policy. The later `secureHub=true` transition reuses these owned IDs.
+
+Only the VPN link explicitly enables BGP; the parent `enableBgp` property is
+deprecated and rejected by the current service. The custom Azure IKEv2
+policy matches the speaker: AES256/SHA256, DHGroup14, and no PFS. Narrow /32
+IPsec selectors carry the BGP session only; they are not a data-plane test.
 
 Keep the same prefix/runId and owned resource group for both stages. `false`
 flags do not delete resources in incremental mode; remove resources explicitly
@@ -113,6 +121,87 @@ baseline permissions and unrelated provider products. Remove only newly created
 PE/connection attachments. Record exact IDs before creates and buys, reconcile
 uncertain provider outcomes without blindly retrying purchases, and reserve
 gateway deletion time in the parent's runtime/spend boundary.
+
+## Parent lifecycle entry points
+
+The following Python helpers require installed Azure/Google CLIs and an existing
+private directory **outside the repository**. They never print keys, tokens,
+PSKs or account-effective commercial amounts. The config has exactly
+`subscriptionId`, `vaultResourceId`, `sshPublicKeyPath`; no private SSH key.
+Preparation requires `--approved-lab`, representing approval already obtained
+by the caller, not permission granted by the helper.
+
+| Helper | Actions | Private state |
+|---|---|---|
+| `gcp_control_plane.py` | `prepare`, `capture --label NAME`, `activate`, `withdraw`, `restore`, `cleanup` | Explicit fresh project, attachment key, original router and runtime observations |
+| `azure_control_plane.py` | `prepare`, `capture`, `cleanup` | Absent-group baseline, ARM validation, expected resource IDs, provisioning and owned cleanup |
+| `control_plane_relay.py` | `prepare`, `cleanup` | Fresh capacity-validated relay/speaker and exact private-vault attachment |
+| `provider_control_plane.py` | `discover`, `mcr`, `azure`, `google`, `inspect`, `routes`, `cancel` | Exact attempted names, validated payload digests, creation-returned products, encrypted receipts and terminal readbacks |
+| `control_plane_operations.py` | `er`, `vpn`, `firewall`, `preference --preference TYPE`, `snapshot --label NAME`, `speaker --label NAME`, `secure`, `disconnect` | Exact connection ownership, protected speaker configuration and separately labeled observations |
+
+Use `--ledger PATH` for the first three helpers, and `--private-directory PATH`
+for the last two. Azure/relay/provider/operations also require `--config PATH`.
+The shared directory contains `azure-control-plane-ledger.json`,
+`gcp-control-plane-ledger.json`, `relay-control-plane-ledger.json` and the
+earlier private quote `ledger.json`. Serialize operations that write the same
+ledger; independent cloud provisioning may proceed in parallel.
+
+Google pairing keys can end in `/1`, `/2` or the observed `/any`. Preserve the
+actual key. Endpoint discovery prioritizes a pairing-compatible port co-located
+with the quoted MCR; the guest independently rechecks compatibility and the
+current GOOGLE catalog before validating an order. Truncated discovery is not
+proof that unreturned endpoints do not exist.
+
+The Google link uses minimum 50-Mbps bandwidth and a private agent-selected
+monthly ceiling. The [provider's documented 28-day allocation cycle](https://docs.megaport.com/finance/billing-details/)
+supports an indicative hourly equivalent, **not** a guaranteed invoice or a
+provider-enforced billing cap. Retain the actual validated rate privately.
+The [MCR billing reference](https://docs.megaport.com/finance/mcr-billing/)
+separately describes hourly service consumption. Do not silently use a
+730-hour billing month or publish account prices.
+
+Hub snapshots use the installed CLI's **final asynchronous route result** in
+the exact table context. An initial effective-routes POST acceptance response
+is not route evidence. Speaker commands retain explicit exit codes and fail
+the phase if an observation command fails. Empty or oversized MCR diagnostics
+remain explicit limitations, never successful route witnesses.
+
+`disconnect` removes only ledgered routing intent/connections and generated
+private peering on the exact owned circuit. An already-deleting ER connection
+is observed to absence without replaying its DELETE. The unrelated VPN
+connection is removed with the owned base group, not serialized ahead of
+provider cancellation. Delete and verify the Google
+attachment before provider cancellation. `cancel` requests child cancellation
+first; rerun it to inspect terminal/404 states before allowing parent MCR
+cancellation. Submission alone is not cleanup. Uncertain buys block a cleanup
+success claim until reconciled. The Azure base and relay both independently
+refuse deletion while the provider ledger lacks verified cleanup.
+Successful buy receipts must also be fully represented in the owned-product
+inventory; a crash between recording the returned IDs and registering them
+must not let a partial terminal inventory masquerade as complete cleanup.
+
+Preference updates submit once with the CLI extension's boolean-valued
+`--no-wait true`, then independently require the requested preference,
+`provisioningState=Succeeded` and `routingState=Provisioned`. A submission
+timeout is uncertain, not permission to replay the mutation. Route changes
+stop with at least 35 minutes of relay lifetime reserved for teardown.
+Secret-bearing guest commands are replaced and read back with empty protected
+parameters; observation-only commands contain no secrets and remain ledgered
+for deletion with the owned VM.
+
+Azure limits a VM to [25 Managed Run Commands](https://learn.microsoft.com/en-us/azure/virtual-machines/run-command-overview).
+At that ceiling, even a protected replacement PUT was rejected during this run.
+Before adding another command, the helpers reserve a spare slot by reclaiming
+only ledgered provider commands whose completed receipts are retained privately
+and whose source/parameters independently read back as cleared. Unknown,
+changed or uncleared commands are preserved. Reclamation never discards the
+purchase/cancellation journal or grants permission to repeat either operation.
+
+Offline checks:
+
+```powershell
+python -m unittest discover -s .\verification\2026-12-vwan-extended -p '*_test.py' -q
+```
 
 ## Contracts checked 2026-12-15
 

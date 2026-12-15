@@ -15,6 +15,7 @@ import bootstrap_guest as vault
 
 Failure = vault.SafeFailure
 UUID = r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+PAIRING_KEY = UUID + r"/[a-z0-9-]+/(?:1|2|any)"
 TERMINAL = {"DECOMMISSIONED", "CANCELLED", "CANCELED", "TERMINATED"}
 
 
@@ -58,7 +59,7 @@ def build_order(spec):
                        "peers": [{"type": "private"}]}
         else:
             key = spec["pairingKey"]
-            if not isinstance(key, str) or not re.fullmatch(UUID + r"/[a-z0-9-]+/[12]", key):
+            if not isinstance(key, str) or not re.fullmatch(PAIRING_KEY, key):
                 raise Failure("Observed Google pairing key required")
             partner = {"connectType": "GOOGLE", "pairingKey": key}
         connections.append({
@@ -150,6 +151,7 @@ class Provider:
                 or re.fullmatch(r"/v2/product/" + UUID, path)
                 or re.fullmatch(r"/v2/secure/azure/" + UUID, path)
                 or re.fullmatch(r"/v2/secure/google/[A-Za-z0-9%_-]+", path)
+                or re.fullmatch(r"/v2/product/mcr2/" + UUID + r"/diagnostics/routes/bgp", path)
                 or path in ("/v2/dropdowns/partner/megaports?vxcPermitted=true&connectType=GOOGLE",
                             "/v2/dropdowns/partner/megaports?vxcPermitted=true&connectType=AZURE")
             )
@@ -200,10 +202,30 @@ class Provider:
     def execute(self, spec):
         action = spec["action"]
         owned = spec.get("ownedProducts", [])
+        if action == "inspect-owned":
+            if not isinstance(owned, list) or not 1 <= len(owned) <= 4:
+                raise Failure("One to four creation-proven products required")
+            return {"status": "owned-observations-not-graded", "products": [
+                self.execute({"action": "inspect", **item, "ownedProducts": owned})
+                for item in owned]}
+        if action == "cancel-owned-vxcs":
+            products = spec.get("products")
+            if (not isinstance(products, list) or not 1 <= len(products) <= 3
+                    or len({item.get("uid") for item in products}) != len(products)
+                    or spec.get("externalAttachmentsReleased") is not True):
+                raise Failure("One to three distinct owned VXCs and released dependencies required")
+            # Validate the entire target set before the first cancellation.
+            for item in products:
+                product = self.owned(item["uid"], item["name"], owned)
+                if product.get("productType") != "VXC":
+                    raise Failure("Batch cancellation cannot include a parent MCR")
+            return {"status": "vxc-cancellations-submitted-not-yet-verified", "products": [
+                self.execute({"action": "cancel", **item, "ownedProducts": owned,
+                              "externalAttachmentsReleased": True}) for item in products]}
         if action in ("lookup-azure", "lookup-google"):
             is_azure = action == "lookup-azure"
             key = uid(spec["serviceKey"]) if is_azure else spec["pairingKey"]
-            if not is_azure and not re.fullmatch(UUID + r"/[a-z0-9-]+/[12]", key):
+            if not is_azure and not re.fullmatch(PAIRING_KEY, key):
                 raise Failure("Invalid pairing key")
             lookup = self.call("GET", "/v2/secure/" + ("azure/" if is_azure else "google/")
                                + urlquote(key, safe=""))
@@ -212,12 +234,19 @@ class Provider:
             ports = lookup.get("megaports")
             if not isinstance(ports, list):
                 raise Failure("Endpoint lookup lacks compatible partner ports")
+            preferred = spec.get("preferredLocationId")
+            if preferred is not None:
+                if type(preferred) is not int or preferred <= 0:
+                    raise Failure("Preferred location must be an observed positive ID")
+                ports = sorted(ports, key=lambda p: (
+                    p.get("locationId") != preferred, str(p.get("productUid", ""))))
             return {"status": "lookup-only", "bandwidth": lookup.get("bandwidth"),
                     "bandwidths": lookup.get("bandwidths"),
                     "endpoints": [{field: item[field] for field in
                                    ("productUid", "locationId", "type", "name") if field in item}
                                   for item in ports[:8]],
-                    "truncated": len(ports) > 8}
+                    "truncated": len(ports) > 8,
+                    "selection": "preferred-location-first" if preferred else "provider-order"}
         if action in ("reconcile", "baseline"):
             names = spec["names"]
             if not isinstance(names, list) or not 1 <= len(names) <= 3:
@@ -299,6 +328,20 @@ class Provider:
             return {"status": "observed-no-minimum-term", "product": result,
                     "renewal": "disabled" if product.get("autoRenewTerm") is False
                     else "not-returned; not applicable to committed renewal for term1"}
+        if action == "mcr-routes":
+            product = self.owned(spec["uid"], spec["name"], owned)
+            if product.get("productType") != "MCR2":
+                raise Failure("Route diagnostics require the creation-proven MCR")
+            routes = self.call("GET", "/v2/product/mcr2/" + spec["uid"] + "/diagnostics/routes/bgp")
+            if routes is None:
+                return {"status": "route-diagnostics-unavailable",
+                        "uid": spec["uid"], "complete": False}
+            encoded = json.dumps(routes, separators=(",", ":"))
+            if len(encoded.encode()) > 1800:
+                return {"status": "route-evidence-exceeds-protected-receipt-budget",
+                        "uid": spec["uid"], "complete": False}
+            return {"status": "route-diagnostics-observed-not-graded", "uid": spec["uid"],
+                    "routes": routes, "complete": True}
         if action == "disable-mcr-renewal":
             product = self.owned(spec["uid"], spec["name"], owned)
             if product.get("productType") != "MCR2" or product.get("contractTermMonths") != 1:
