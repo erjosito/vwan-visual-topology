@@ -1,0 +1,94 @@
+{
+  "schemaVersion": 1,
+  "qualification": "actual-workflow-and-captured-table-agreement-not-steady-state",
+  "appVersion": "0.20.5",
+  "engineVersion": "2026.12.15.1",
+  "testedBuildCommit": "49268045296782d0f4305eb68b33d260d0369ed4",
+  "artifacts": {
+    "desktopMainSha256": "9118fcc7306f3566a9af97db6d5f5f84c4ab2b1f00e4b38c787d5d2dca14c588",
+    "serviceSha256": "dc599d28179d788ffcfcfcadaecbd5cd854a0706e66b893186d62661c9270d40",
+    "browserEntrySha256": "ac5c3ca318a3bd9a276e215f9bd42526b49b86a80a7e9d80f45c69cd434e185c",
+    "downloadedWanCollectorSha256": "cbb62d0ddf46f5c514279af5eaa806b09b543f47a289e9df431e3fda49b0f58c"
+  },
+  "independentInputs": {
+    "kind": "external-device-config",
+    "selectedAzureRoutesUsedAsInputs": false,
+    "runtimeSourceRecoveryQualified": false,
+    "externalConnectionCount": 2
+  },
+  "windows": {
+    "completedAt": "2026-12-15T21:46:36.988Z",
+    "actualRendererPreloadBrokerCollectorAndAzure": true,
+    "modelPreserved": true,
+    "consentReset": true,
+    "pageErrors": 0,
+    "matched": 5,
+    "different": 0,
+    "unassessed": 0,
+    "nativeInteractiveConfirmationVerified": false,
+    "nativeDialogAdapter": "private-exact-authorized-read-only-confirmation-only",
+    "issueBundleDownloadedAndExplicitlyReplayed": true,
+    "privateIssueBundleSha256": "ed23fc8e25c9986770b5d9cb9a2c971cc7b324c45ac26205829d305487c8235e",
+    "privateComparisonTextSha256": "317b60e8f1b28de9fcc88c6573e527f8a33fd221b35ed6c25a720ab7a4172025"
+  },
+  "web": {
+    "completedAt": "2026-12-15T21:46:12.755Z",
+    "actualDownloadedCollectorAndAzure": true,
+    "browserDirectCollectionDisabled": true,
+    "modelPreserved": true,
+    "pageErrors": 0,
+    "matched": 5,
+    "different": 0,
+    "unassessed": 0,
+    "privateCaptureSha256": "ffd1ee30e4bb136a245943ba802fc6632e761bd14f0b813448c3a92f79683519",
+    "privateComparisonTextSha256": "114da496bf59de22787a6f290e76aaf23e0d32daa2dd7c97368f4ad3c95daac5"
+  },
+  "resetEvidence": {
+    "cliIdsPathIncompatibilityFixed": true,
+    "customerPeerScopeFix": "exact-original-private-peering-asn-and-corresponding-subnet",
+    "correctedRetainedBothPathDownObservations": 4,
+    "correctedDownInterpretationIsOffline": true,
+    "firstCorrectedBothPathDownAt": "2026-12-15T21:46:35.810704+00:00",
+    "lastCorrectedBothPathDownAt": "2026-12-15T21:50:13.140785+00:00",
+    "birdAdjacencyReenabledAt": "2026-12-15T21:39:26.127846+00:00",
+    "erRestoreSubmittedAt": "2026-12-15T21:53:12.897609+00:00",
+    "postRecoveryStableWindowQualified": false,
+    "capturesOverlapResetCampaign": true
+  },
+  "cleanup": {
+    "teardownMarkerAt": "2026-12-15T21:49:25.6588618Z",
+    "originalRelayDeadline": "2026-12-15T22:50:10.015850+00:00",
+    "originalBaseDeadline": "2026-12-16T00:19:06.828894+00:00",
+    "relay": {
+      "paidVmAbsentAt": "2026-12-15T22:30:10.740906+00:00",
+      "completedAt": "2026-12-15T22:35:02.911752+00:00",
+      "groupAbsent": true,
+      "ownedVaultConnectionsAbsent": true,
+      "sharedVaultConfigurationUnchanged": true,
+      "preexistingConnectionsPreserved": true,
+      "newRoleAssignmentsCreated": 0,
+      "withinOriginalTwoHours": true,
+      "unledgeredResidualResources": 0,
+      "generatedSubnetNsgProvenance": "earlier-absence-new-http201-app-creation-exclusive-owned-pe-subnet-and-independent-backlink"
+    },
+    "provider": {
+      "terminalProductCount": 4,
+      "terminalStatesIndependentlyVerifiedAt": "2026-12-15T22:25:44.711281+00:00"
+    },
+    "google": {
+      "attachmentAbsent": true,
+      "projectDeletionRequested": true,
+      "verifiedAt": "2026-12-15T21:51:27.274849+00:00",
+      "withinOriginalFourHours": true,
+      "finalProjectPurgeOrInvoiceVerified": false
+    },
+    "azureBase": {
+      "deletionInProgress": true,
+      "groupAbsent": false
+    },
+    "finalAbsenceVerified": false
+  },
+  "followUpIssue": 650,
+  "releasePublished": false,
+  "privateContentsPublished": false
+}

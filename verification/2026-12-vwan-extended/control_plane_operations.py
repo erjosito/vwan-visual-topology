@@ -2,6 +2,7 @@
 
 import argparse
 import datetime as dt
+import ipaddress
 import json
 from pathlib import Path
 import secrets
@@ -15,17 +16,29 @@ from control_plane_relay import load_lab
 from provider_transport import ensure_command_capacity
 
 
-def er_session_state(payload):
+def er_session_state(payload, *, peer_asn, peer_prefix, minimum_prefixes=1):
     rows = payload.get("value") if isinstance(payload, dict) else payload
     if not isinstance(rows, list) or not rows or any(not isinstance(row, dict) for row in rows):
         raise bootstrap.SafeFailure("Final ExpressRoute peer summary is unavailable")
-    values = [str(row.get("statePfxRcd", "")) for row in rows]
+    try:
+        network = ipaddress.IPv4Network(peer_prefix)
+        if (type(peer_asn) is not int or not 1 <= peer_asn <= 4294967294 or network.prefixlen != 30
+                or type(minimum_prefixes) is not int or minimum_prefixes < 1):
+            raise ValueError()
+        customer = [row for row in rows if str(row.get("as")) == str(peer_asn)
+                    and ipaddress.IPv4Address(row["neighbor"]) in network]
+    except (ValueError, KeyError, TypeError):
+        raise bootstrap.SafeFailure("ExpressRoute customer peer scope is invalid") from None
+    if len(customer) != 1:
+        raise bootstrap.SafeFailure("Exact ExpressRoute customer peer is missing or ambiguous")
+    values = [str(row.get("statePfxRcd", "")) for row in customer]
     return {
-        "establishedWithPrefixes": all(value.isascii() and value.isdecimal() and int(value) >= 2
+        "establishedWithPrefixes": all(value.isascii() and value.isdecimal()
+                                       and int(value) >= minimum_prefixes
                                        for value in values),
         "explicitlyDown": all(value.lower() in (
             "idle", "active", "connect", "opensent", "openconfirm") for value in values),
-        "peerCount": len(rows),
+        "peerCount": len(customer),
     }
 
 
@@ -289,20 +302,28 @@ PY
         self.host.save()
         return output
 
-    def er_peer_snapshot(self, label):
+    def er_peer_snapshot(self, label, *, minimum_prefixes=1):
         self.routing_budget()
         circuit = self.rid("expressRouteCircuits", "-er")
         observed = self.base.arm.get(circuit, bootstrap.NETWORK)
         if not self.base.owned(observed):
             raise bootstrap.SafeFailure("ExpressRoute circuit ownership changed")
+        peering = self.base.arm.get(
+            circuit + "/peerings/AzurePrivatePeering", bootstrap.NETWORK)["properties"]
         snapshots = {}
         for path in ("primary", "secondary"):
             result = bootstrap.az(
                 "network", "express-route", "list-route-tables-summary",
-                "--ids", circuit, "--subscription", self.base.arm.subscription,
+                "--resource-group", self.base.state["groupId"].rsplit("/", 1)[-1],
+                "--name", self.base.state["prefix"] + "-er",
+                "--subscription", self.base.arm.subscription,
                 "--peering-name", "AzurePrivatePeering", "--path", path)
             snapshots[path] = {"capturedAt": bootstrap.now().isoformat(),
-                               "state": er_session_state(result), "raw": result}
+                               "state": er_session_state(
+                                   result, peer_asn=peering["peerASN"],
+                                   peer_prefix=peering[path + "PeerAddressPrefix"],
+                                   minimum_prefixes=minimum_prefixes),
+                               "raw": result}
         self.base.state.setdefault("erPeerObservations", {})[label] = snapshots
         self.base.save()
         return snapshots

@@ -155,15 +155,58 @@ class ObservationTests(unittest.TestCase):
         self.assertIn("recovery-required", result["status"])
         self.assertIn("aspath", ops.host.state["bgpRestarts"])
 
-    def test_er_summary_distinguishes_down_empty_and_established_with_competitors(self):
-        self.assertTrue(er_session_state({"value": [{"statePfxRcd": "2"}]})["establishedWithPrefixes"])
-        self.assertTrue(er_session_state([{"statePfxRcd": "Idle"}])["explicitlyDown"])
-        for value in ("0", "1", "", "Unknown", "Established"):
-            result = er_session_state([{"statePfxRcd": value}])
+    def test_er_summary_distinguishes_down_empty_and_phase_specific_prefix_counts(self):
+        def state(value, minimum=1):
+            return er_session_state([
+                {"as": 65515, "neighbor": "192.0.2.9", "statePfxRcd": "4"},
+                {"as": 65515, "neighbor": "192.0.2.10", "statePfxRcd": "4"},
+                {"as": 133937, "neighbor": "192.0.2.1", "statePfxRcd": value},
+            ], peer_asn=133937, peer_prefix="192.0.2.0/30", minimum_prefixes=minimum)
+        self.assertTrue(state("2")["establishedWithPrefixes"])
+        self.assertTrue(state("1")["establishedWithPrefixes"])
+        self.assertFalse(state("1", 2)["establishedWithPrefixes"])
+        self.assertTrue(state("2", 2)["establishedWithPrefixes"])
+        self.assertTrue(state("Connect")["explicitlyDown"])
+        self.assertTrue(state("Idle")["explicitlyDown"])
+        self.assertEqual(state("Idle")["peerCount"], 1)
+        for value in ("0", "", "Unknown", "Established"):
+            result = state(value)
             self.assertFalse(result["establishedWithPrefixes"])
             self.assertFalse(result["explicitlyDown"])
         with self.assertRaises(bootstrap.SafeFailure):
-            er_session_state({"value": []})
+            er_session_state({"value": []}, peer_asn=133937, peer_prefix="192.0.2.0/30")
+        for minimum in (0, -1, True):
+            with self.subTest(minimum=minimum), self.assertRaises(bootstrap.SafeFailure):
+                state("2", minimum)
+
+    def test_er_summary_rejects_missing_or_ambiguous_customer_peers(self):
+        customer = {"as": 133937, "neighbor": "192.0.2.1", "statePfxRcd": "2"}
+        for rows in (
+            [{"as": 65515, "neighbor": "192.0.2.1", "statePfxRcd": "4"}],
+            [{**customer, "neighbor": "198.51.100.1"}],
+            [customer, {**customer, "neighbor": "192.0.2.2"}],
+            [{**customer, "neighbor": "invalid"}],
+        ):
+            with self.subTest(rows=rows), self.assertRaises(bootstrap.SafeFailure):
+                er_session_state({"value": rows}, peer_asn=133937, peer_prefix="192.0.2.0/30")
+
+    def test_er_snapshot_uses_explicit_cli_scope_and_each_customer_peering_subnet(self):
+        ops = self.operations()
+        ops.base.state = {"groupId": "/subscriptions/explicit/resourceGroups/owned-group", "prefix": "owned"}
+        ops.base.owned.return_value = True
+        ops.base.arm.get.side_effect = [
+            {}, {"properties": {"peerASN": 133937, "primaryPeerAddressPrefix": "192.0.2.0/30",
+                                "secondaryPeerAddressPrefix": "198.51.100.0/30"}}]
+        payloads = [[{"as": 133937, "neighbor": address, "statePfxRcd": "2"}]
+                    for address in ("192.0.2.1", "198.51.100.1")]
+        with patch("control_plane_operations.bootstrap.az", side_effect=payloads) as az:
+            result = ops.er_peer_snapshot("recovery")
+        self.assertTrue(all(value["state"]["establishedWithPrefixes"] for value in result.values()))
+        for call, path in zip(az.call_args_list, ("primary", "secondary"), strict=True):
+            self.assertNotIn("--ids", call.args)
+            self.assertEqual(call.args[call.args.index("--resource-group") + 1], "owned-group")
+            self.assertEqual(call.args[call.args.index("--name") + 1], "owned-er")
+            self.assertEqual(call.args[call.args.index("--path") + 1], path)
 
     def er_reset(self, failure=None):
         ops = self.operations()

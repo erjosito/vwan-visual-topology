@@ -191,6 +191,12 @@ client sessions, BGP convergence or packet forwarding are certified. Reset and
 convergence evidence must be collected independently in the lab. No route-engine
 behavior is changed by this import workflow.
 
+The [live Windows/web capture report](../verification/2026-12-vwan-extended/live-azure-sync.md)
+records five matching captured hybrid routes in each UI and a real issue-ZIP
+replay. Those captures overlapped BGP resets: they qualify the workflows and
+captured-table agreement, not post-recovery steady-state winner selection.
+Interactive Windows native confirmation also remains unverified.
+
 ## ExpressRoute Azure-origin route learning
 
 Standalone ER gateways in H&S/Full Hybrid expose **Allow traffic from remote
