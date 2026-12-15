@@ -1,4 +1,4 @@
-# Extended VWAN qualification: blocked live gate, reproducible local evidence
+# Extended VWAN qualification: local evidence and bounded quote bootstrap
 
 Date: 2026-12-15. Application: **0.20.3**, native platform engine
 **2026.12.13.3**, contract **2**, `full` / native topology v2.
@@ -6,11 +6,12 @@ The [summary](evidence/summary.json) pins the tested source revision and hashes
 the actual locally built service bundle and build-input inventory.
 
 **No new live ER, VPN, routing-intent, firewall or competing-route HRP
-qualification was performed.** The concrete private-access bootstrap approval
-was presented by the coordinator, but the user was unavailable and no approval
-was supplied. No Azure resource, permission, shared-vault attachment, Megaport
-product or Google resource was created. This is a deliberately incomplete live
-qualification, not a passing cloud test.
+qualification was performed.** The initial qualification stopped at an
+unapproved bootstrap gate without creating resources. After direct approval,
+a subsequent quote-only bootstrap verified VM allocation, private credential
+access, account-effective Megaport quotes and owned cleanup. Its
+[separate receipt](evidence/approved-bootstrap.json) does not turn the initial
+historical captures or local routing assertions into a passing hybrid cloud test.
 
 ## What actually ran
 
@@ -64,7 +65,7 @@ vault content and raw account inventory are not published.
 
 The coordinator verified the target subscription against the original lab's
 retained creation ledger, rather than inferring it from an active CLI account.
-The [read-only receipt](evidence/read-only-preflight.json) establishes:
+The initial [read-only receipt](evidence/read-only-preflight.json) establishes:
 
 - The proposed new task group was absent before and after the probes.
 - The shared vault has public access disabled, no private endpoint connections,
@@ -84,7 +85,7 @@ estimate is **$0.058175**, assuming 730-hour disk proration, before traffic,
 operations, Key Vault requests, tax and deletion timing. This is not an
 account-effective quote.
 
-The **unapproved** bootstrap proposal was a two-hour / **US$5** agent-enforced
+The **initially unapproved** bootstrap proposal was a two-hour / **US$5** agent-enforced
 spend boundary: one tagged task group, VNet with VM/PE subnets, Ubuntu 22.04
 B2ts_v2 branch VM with a 30-GB non-shared Standard SSD OS disk, NIC, Standard
 PIP, NSG without public SSH ingress, and one vault PE/generated NIC plus its
@@ -103,8 +104,9 @@ waiting indefinitely for another approval.
 ## Frozen live execution requirements, pending approval
 
 This is a test contract and candidate scope, **not approved deployment IaC**.
-After bootstrap approval, validate the VM capacity and obtain credential-safe
-account-effective Megaport quotes before submitting the full priced plan.
+The subsequent bootstrap completed the VM capacity, private-access and
+account-effective quote prerequisites. The full priced plan and independently
+observable ER advertiser remain separate gates.
 
 Candidate full scope: one Standard WAN/Sweden Central hub, two spoke VNets and
 connections, minimum-scale vWAN ER and S2S VPN gateways, one 50-Mbps Standard
@@ -120,7 +122,8 @@ the final endpoint-specific payload must explicitly select documented PAYG /
 No Minimum Term (`1`) and `autoRenewTerm: false`. Verify effective charges and
 returned product settings. Do not use the historical helper payload as proof
 that current `term` / legacy `contractTerm` schemas are interchangeable.
-No Google or additional cloud is planned.
+The frozen candidate excludes Google or another cloud. Adding one to solve the
+advertiser requirement would need its own concrete pricing and approval.
 
 **Unresolved before purchase:** prove a supported, independently observable
 MCR-side route-origination method for the common and ER-only prefixes, and show
@@ -193,10 +196,11 @@ provider credentials, private commercial quotes and service keys.
 
 ## Ownership and cleanup
 
-The new creation ledger is empty. The read-only receipt verifies proposed-group
-absence and unchanged selected shared-vault network configuration. **No
-deletion was necessary or executed**; this is a no-creation receipt, not a
-fabricated successful cleanup of deployed gateways.
+At the initial qualification snapshot the creation ledger was empty. Its
+read-only receipt verifies proposed-group absence and unchanged selected
+shared-vault network configuration; no deletion was then necessary. The
+subsequent approved bootstrap has a separate creation ledger and actual
+cleanup receipt, described below. Neither receipt claims deployed gateways.
 
 If resumed after approval, ledger every create result and exact ID, correlation
 tag, grant and shared connection before depending on it. Preview task-owned
@@ -215,3 +219,41 @@ configuration and all pre-existing resources. Do not promote a release.
 - [Megaport MCR pricing and contract terms](https://docs.megaport.com/finance/mcr-pricing/)
 - [Megaport route-advertisement scope](https://docs.megaport.com/mcr/route-advertisement)
 - [Megaport API reference](https://dev.megaport.com/)
+
+## Subsequent approved quote-only bootstrap
+
+The [bootstrap helpers](bootstrap-helpers.md) were executed after direct approval
+for the bounded private-access scope. The
+[sanitized receipt](evidence/approved-bootstrap.json) pins the executed source
+and records **2026-12-15 15:27:10Z through 15:36:19Z**, approximately **9 minutes
+8 seconds**, including deletion.
+
+Provider-level template validation and actual B2ts_v2 allocation passed in
+Sweden Central. The existing CLI identity successfully accessed the private-only
+vault through the task PE, with TLS hostname validation and no new grants,
+identity, DNS zone, public SSH rule or shared network-policy weakening.
+Megaport authentication, active-market catalog selection and two prospective
+pricebook requests succeeded. The non-purchasing MCR validation request returned
+the expected product type; this alone does not establish order readiness.
+Account-effective **EUR** amounts are retained only in the private external
+ledger; no credentials or commercial amounts are published.
+
+The requested MCR order selected `term: 1` (No Minimum Term) and
+`autoRenewTerm: false`, but the response **did not confirm either setting**.
+The 50-Mbps Azure VXC price is location-based with prospective multiplicity two,
+not service-key-specific two-path order validation. No MCR, VXC, circuit or
+Google resource was purchased or created. Contract enforcement, a supported
+independently witnessed ER advertiser, the full effective cost and separate
+full-plan approval remain required before any broader deployment.
+
+The managed command was replaced with `true` and empty protected parameters
+before deletion; this is an API replacement receipt, not proof of secure
+erasure. The task group and exact created vault attachment were verified absent,
+all baseline connections were preserved and the selected shared-vault
+configuration hash was unchanged. An independent post-run read rechecked those
+conditions. Cleanup finished within the approved two-hour deadline. Actual
+billing is not yet verified; the public two-hour estimate above is not an invoice.
+
+The original historical captures and their hash inventory remain unchanged.
+Offline helper safety checks pass **14 tests**, including partial VM-disk
+ownership reconciliation and refusal to delete an unproven disk.
