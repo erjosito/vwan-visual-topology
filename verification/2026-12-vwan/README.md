@@ -231,6 +231,7 @@ app and its own evidence-directory profile, never the user's app profile.
 | Real-ARM flag evidence | [Returned/requested flags and private-original hashes](evidence/transit-flag-evidence.json) |
 | Host retention and synthetic defects | [Browser before/after ZIP](evidence/browser-evidence-retention.json), [Windows UI/container receipt](evidence/desktop-result.json), [Windows missing-payload check](evidence/desktop-bundle-validation.json), [clock probe](evidence/historical-replay-probe.json), [size probe](evidence/size-probe.json) |
 | Sanitization and integrity | [Method and original/sanitized SHA-256 values](evidence/sanitization.json) |
+| Verified task-only cleanup | [Generated deletion and resource-group absence receipt](evidence/cleanup.json) |
 
 Real subscription and tenant UUIDs were consistently replaced before
 regenerating native IDs, comparisons and complete ZIPs. The original-to-synthetic
@@ -239,6 +240,16 @@ desktop downloads remain private; the public ZIPs are explicitly regenerated
 offline witnesses, not falsely labeled byte-identical Windows downloads.
 The deployment receipt describes the real execution; public target IDs are
 non-deployable examples until replaced with newly reviewed resources.
+
+## Cleanup
+
+The creation ledger, group correlation tags and exact resource allowlist were
+verified before deleting the task group and its seven listed top-level
+resources. Deletion was requested at **2026-12-15 09:09:23 UTC**; the bounded
+wait completed and an independent `az group exists` check returned false at
+**2026-12-15 09:29:57 UTC**. The generated [receipt](evidence/cleanup.json)
+records verified absence. No pre-existing resources were changed, and no Azure
+compute, Megaport products or Google resources were created.
 
 ## Later blog exercise and unqualified areas
 
