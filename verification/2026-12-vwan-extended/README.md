@@ -1,12 +1,26 @@
 # Extended VWAN qualification: local evidence and bounded quote bootstrap
 
+## Subsequent live control-plane qualification
+
+A later, explicitly authorized run on **2026-12-15** deployed independent
+Azure VPN and Google-to-Megaport ExpressRoute advertisers. The
+[live control-plane report](live-control-plane.md) separates freshly observed
+routes from imported-model unknowns and explicitly declared model assertions.
+It covers route preference and ER-only withdrawal/restoration, not packet
+delivery or Firewall enforcement. Google used **no compute instances**.
+
+The original checkpoint below and its frozen evidence remain historical;
+the live report does not retrospectively upgrade their scope or results.
+
+## Original local/quote-only checkpoint
+
 Date: 2026-12-15. Application: **0.20.3**, native platform engine
 **2026.12.13.3**, contract **2**, `full` / native topology v2.
 The [summary](evidence/summary.json) pins the tested source revision and hashes
 the actual locally built service bundle and build-input inventory.
 
-**No new live ER, VPN, routing-intent, firewall or competing-route HRP
-qualification was performed.** The initial qualification stopped at an
+**At this original checkpoint, no new live ER, VPN, routing-intent, firewall
+or competing-route HRP qualification was performed.** The initial qualification stopped at an
 unapproved bootstrap gate without creating resources. After direct approval,
 a subsequent quote-only bootstrap verified VM allocation, private credential
 access, account-effective Megaport quotes and owned cleanup. Its
