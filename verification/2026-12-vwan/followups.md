@@ -77,3 +77,19 @@ forwarding through covering or more-specific routes, nor establish firewall
 policy enforcement. The [testing protocol](../../docs/functionality-testing.md)
 documents the independent directional-flow and data-plane evidence needed for
 stronger claims.
+
+## Output-backed blog sweep
+
+The [blog qualification ledger](../blog-qualification/README.md) records six
+screened candidates and four reproduced slices: ER/VPN HRP, independent ASPath
+withdrawal/restoration snapshots, connection-static redistribution, and local
+VRF propagation. It distinguishes direct printed/screenshot witnesses,
+configuration-derived checks and synthetic negative controls.
+
+The current model satisfies 36 declared route assertions. One
+non-propagated-static requirement remains unassessed; one deliberate label-leak
+control is violated as intended. No entire article, full corpus, timed failback
+or measured traffic/security behavior is claimed reproduced. Two exporter
+diagnostic defects are tracked separately in the ledger; broad hybrid/custom
+routing reconstruction remains intentional missing scope rather than a
+successful lossless round trip.

@@ -129,7 +129,8 @@ implementation was changed.
    `src\bicep-export.ts:98-111` checks attachment routing. Expand only with explicit
    dependency review, API properties and generated-template tests. Do not remove
    the blockers as a shortcut. This is intentional missing export scope.
-2. **P1: hybrid omission inventory must reflect the actual native document.**
+2. **P1: hybrid omission inventory must reflect the actual native document**
+   ([tracked defect #641](https://github.com/erjosito/vwan-visual-topology/issues/641)).
    Reproduce with `hrp.native.json` and the test's synthetic reviewed target ID.
    Expected warning inventory: **1 ER location, 2 ER attachments, 1 VPN
    connection, 2 sites** (or a clearly worded equivalent, not a legacy zero).
@@ -139,7 +140,8 @@ implementation was changed.
    omits ER collections; `src\bicep-export.ts:212` counts that projection.
    The test also records the real native inventory beside the exact warnings.
    No gateway/site/circuit reconstruction is promised by fixing these counts.
-3. **P2: report unsupported ER-bound route maps, not invalid source ownership.**
+3. **P2: report unsupported ER-bound route maps, not invalid source ownership**
+   ([tracked defect #642](https://github.com/erjosito/vwan-visual-topology/issues/642)).
    The test attaches native map `filter` to `er-hub` on `hub1`, verifies native
    platform validation succeeds, and round-trips the map. Expected: clear
    unsupported-WAN-route-map export diagnostic preserving the valid source.
