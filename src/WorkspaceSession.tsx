@@ -2,7 +2,7 @@ import { ThemeSelector } from './ThemeSelector'
 import { LanguageSelector } from './LanguageSelector'
 import { useWorkspaceSession } from './workspace-context'
 import { t, useLanguage } from './i18n'
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useState, type ReactNode } from 'react'
 import { LearningStatus } from './learning/LearningStatus'
 import { CloudMenu } from './cloud/CloudMenu'
 import { PresentationGroup, PresentationToggle } from './WorkspacePresentation'
@@ -13,14 +13,14 @@ import { PlatformLinks } from './PlatformLinks'
 
 const FeedbackDialog = lazy(() => import('./FeedbackDialog').then(module => ({ default: module.FeedbackDialog })))
 
-export function WorkspaceMenu() {
+export function WorkspaceMenu({ view }: { view?: ReactNode }) {
   const session = useWorkspaceSession()
   return <>
     <WorkspaceActionsToggle />
     {!session?.presentationPreview && <WorkspaceLibraryButton />}
     {!session?.presentationPreview && <DocumentSaveStatus />}
     <DocumentArtifactStatus />
-    {!session?.presentationPreview && <><WorkspaceViewMenu /><WorkspaceHelpMenu /><LearningStatus /><CloudMenu /></>}
+    {!session?.presentationPreview && <><WorkspaceViewMenu>{view}</WorkspaceViewMenu><WorkspaceHelpMenu /><LearningStatus /><CloudMenu /></>}
   </>
 }
 
@@ -33,9 +33,10 @@ export function WorkspaceLibraryButton() {
   </>
 }
 
-export function WorkspaceViewMenu() {
+export function WorkspaceViewMenu({ children }: { children?: ReactNode }) {
   const session = useWorkspaceSession()
   return <PresentationGroup label={t(session?.presentationPreview ? 'View' : 'Settings & help')}>
+    {children}
     <ThemeSelector />
     <LanguageSelector />
     {session?.presentationPreview && <CanvasStyleSettings />}

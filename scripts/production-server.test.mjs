@@ -76,6 +76,15 @@ test('Japanese localization does not eagerly load optional gallery evidence', as
     'Localized startup must not pull in the English gallery catalog or evidence')
 })
 
+test('Limits remains outside the full workspace startup dependency graph', async () => {
+  const files = await readdir('dist/assets')
+  const workspace = files.find(file => /^AzureNetApp-.*\.js$/.test(file))
+  assert.ok(workspace)
+  assert.ok(files.some(file => /^LimitsView-.*\.js$/.test(file)), 'Limits must have a lazy bundle')
+  const graph = await assetGraph([`/assets/${workspace}`])
+  assert.ok(!graph.files.some(({ path }) => /\/LimitsView-/.test(path)), 'Limits must load only when opened')
+})
+
 test('the production artifact contains no standalone VWAN editor bundle', async () => {
   const files = await readdir('dist/assets')
   assert.ok(files.some(file => /^AzureNetApp-.*\.js$/.test(file)))

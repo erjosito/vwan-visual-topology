@@ -47,10 +47,38 @@ Workspace, Load, Save, Save As and Azure files (plus sharing where available).
 **Tools** contains resource creation, search, specialized actions and ER locations.
 **Learn** groups sample topologies and learning/practice. Account
 and belt controls have separate targets. **View** holds theme, language,
-canvas styles and **Use legacy UI**. **Help** opens **Docs** and **Feedback**;
+canvas styles, **Limits** and **Use legacy UI**. **Help** opens **Docs** and **Feedback**;
 desktop Docs opens the bundled offline guide and feedback stays disabled.
 **Checks** groups **Check routing** and **Advanced checks**. Zoom, view and
 layout controls stay beside the canvas; tabs and save status remain distinct.
+
+**View > Limits** lists selected topology-measurable Azure limits with the object,
+dimension, current count, documented maximum and utilization percentage, sorted
+highest first. Search by object name, ID or dimension. Each dimension links to
+its Microsoft reference (checked December 15, 2026). The legacy UI exposes the
+same **Limits** button beside its settings controls.
+
+Coverage includes user-defined routes per UDR table (not system/BGP effective
+routes), explicit VNet peerings, subnets and gateway resources, Route Server
+peers and per-peer IPv4 advertisements, both directions of ExpressRoute IPv4
+advertisement, and selected Virtual WAN connection/address-space limits.
+Azure-to-ExpressRoute advertisements have a **1,000 IPv4-prefix limit per
+connection**, including Premium circuits; this is separate from the higher
+on-premises-to-ExpressRoute prefix limit.
+Configured counts include disabled entries; route counts use the baseline engine
+result, not temporary failure scenarios. ExpressRoute counts reflect outbound
+filtering and summarization and use the modeled circuit tier; Route Server
+per-peer counts are before its inbound policy. Duplicate route paths count once.
+Missing or incomplete route evidence is **Not assessed**, sorted last. Counts
+above the maximum retain percentages above 100%.
+
+This view is **not comprehensive**, does not query live quotas and covers only
+objects represented in the current design; captured inventories can be partial.
+It does not assess bandwidth, throughput, SNAT port usage, concurrent flows or
+other traffic-load/data-plane capacity limits. Being below the listed maxima
+does not establish deployment eligibility or packet delivery. Subscription-wide
+quotas, unmodeled SKUs/features and per-location ExpressRoute connection limits
+are outside this view.
 
 On compact windows, **Workspace actions** shows or hides the tools row.
 Secondary commands adapt to the available width. Empty-canvas **Add a resource**,
