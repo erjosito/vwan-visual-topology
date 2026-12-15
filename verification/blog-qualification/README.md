@@ -5,6 +5,11 @@ Qualified 2026-12-15 against base commit
 **2026.12.13.3**, platform contract **1**, native topology **v2**.
 This is a bounded first sweep, not an exhaustive blog review or live Azure test.
 
+The subsequent [193-post corpus inventory](corpus.md) now records all dated
+public sitemap posts, output-backed test candidates, exclusions and prioritized
+enhancement investigations. It expands source discovery, not the executed
+reproduction results recorded below.
+
 ## Selection and evidence ledger
 
 Six candidates were inspected, chosen for Virtual WAN, hybrid route selection,
