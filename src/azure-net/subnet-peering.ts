@@ -11,6 +11,22 @@ export function peeringPrefixes(peering: AzVnetPeering, vnet: AzVNet): string[] 
   return ids === undefined ? vnet.prefixes : vnet.subnets.filter((subnet) => ids.includes(subnet.id)).map((subnet) => subnet.prefix)
 }
 
+export function supportsSubnetPeeringExpressRoute(topology: AzNetTopology, peering: AzVnetPeering): boolean {
+  if (peering.scope?.type !== 'subnets') return false
+  const owners = topology.vnets.filter((vnet) => vnet.id === peering.vnetAId || vnet.id === peering.vnetBId)
+  return owners.length === 2 && owners.some((vnet) => vnet.gateways.length > 0) && owners.every((vnet) => {
+    if (vnet.routeServer || vnet.appliances.length || vnet.vwanHubAttachment ||
+      vnet.subnets.some((subnet) => subnet.delegations?.length || subnet.privateEndpoints?.length) ||
+      vnet.gateways.some((gateway) => gateway.kind !== 'ExpressRoute')) return false
+    const flags = vnet.id === peering.vnetAId ? peering.aToB : peering.bToA
+    const remote = owners.find((owner) => owner.id !== vnet.id)!
+    if (flags.allowGatewayTransit && !vnet.gateways.length || flags.useRemoteGateways && !remote.gateways.length) return false
+    if (!vnet.gateways.length) return true
+    const gatewaySubnets = vnet.subnets.filter((subnet) => subnet.name === 'GatewaySubnet')
+    return gatewaySubnets.length === 1 && peeringSubnetIds(peering, vnet.id)!.includes(gatewaySubnets[0].id)
+  })
+}
+
 const overlaps = (a: string, b: string) => {
   const left = cidr(a), right = cidr(b)
   return Boolean(left && right && (contains(a, right.network) || contains(b, left.network)))
@@ -84,9 +100,9 @@ export function validateSubnetPeeringScopes(topology: AzNetTopology): string[] {
 export function subnetPeeringLimitations(topology: AzNetTopology): string[] {
   return topology.vnetPeerings.filter((peering) => peering.enabled && peering.scope?.type === 'subnets').flatMap((peering) => {
     const owners = topology.vnets.filter((vnet) => vnet.id === peering.vnetAId || vnet.id === peering.vnetBId)
-    return owners.some((vnet) => vnet.routeServer || vnet.gateways.length || vnet.appliances.length || vnet.vwanHubAttachment ||
+    return !supportsSubnetPeeringExpressRoute(topology, peering) && (owners.some((vnet) => vnet.routeServer || vnet.gateways.length || vnet.appliances.length || vnet.vwanHubAttachment ||
       vnet.subnets.some((subnet) => subnet.delegations?.length || subnet.privateEndpoints?.length)) ||
-      [peering.aToB, peering.bToA].some((flags) => flags.allowGatewayTransit || flags.useRemoteGateways)
-      ? [`Subnet peering "${peering.name}": gateway/ARS/VWAN/appliance transit, private endpoints and delegated-subnet over-advertisement are not assessed. Only direct IPv4 subnet routing is supported.`] : []
+      [peering.aToB, peering.bToA].some((flags) => flags.allowGatewayTransit || flags.useRemoteGateways))
+      ? [`Subnet peering "${peering.name}": unsupported gateway/ARS/VWAN/appliance transit, private endpoints and delegated-subnet over-advertisement are not assessed. Only direct IPv4 subnet routing and classical ExpressRoute gateway transit with a selected GatewaySubnet are supported.`] : []
   })
 }

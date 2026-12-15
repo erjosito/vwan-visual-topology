@@ -8,15 +8,17 @@ every post a disposition; [corpus.json](corpus.json) retains source dates,
 retrieved-page hashes, evidence locators and machine-readable decisions.
 
 This expands discovery beyond the [original six-post sweep](README.md), **not
-the number of executed reproductions**. Four posts still have the previously
-executed representative fixtures. No additional topology, live deployment,
-application behavior or whole article was qualified by this inventory.
+the number of executed reproductions**. Four posts had representative fixtures
+when screened; the inventory itself qualified no additional topology.
 
-**Subsequent execution correction:** [P014's reproduction](subnet-er.md)
-matches its whole-VNet baseline but exposes an explicit unassessed
-selected-subnet/gateway composition. P014 and P003 are therefore **blocked**,
-not ready candidates. This supersedes their original screening decisions;
-the original screening revision and source retrieval hashes remain unchanged.
+**Subsequent implementation and execution:** [P014's reproduction](subnet-er.md)
+first exposed an unassessed subnet/gateway composition in 0.20.3. The
+user-requested bounded classical ER implementation in app **0.20.4**, engine
+**2026.12.15.1**, now matches its NIC route and logical export matrix. P014
+returns to `candidate` with executed evidence, bringing representative fixtures
+to five; this is not physical-session or live-traffic qualification. P003 stays
+`blocked` pending its own preflight. Original screening revision and source
+retrieval hashes remain unchanged.
 
 ## What was reviewed
 
@@ -44,9 +46,9 @@ The connected MCP was not substituted for this checkout.
 
 | Disposition | Posts | Meaning |
 | --- | ---: | --- |
-| `candidate` | 19 | A named output-backed routing slice fits documented app capabilities. Four have existing representative fixtures; the other 15 need native authoring/validation before any match claim. Not 19 complete topology reproductions. |
+| `candidate` | 20 | A named output-backed routing slice fits documented app capabilities. Five have representative fixtures after P014's implementation; the other 15 need native authoring/validation before any match claim. Not 20 complete topology reproductions. |
 | `enhancement` | 5 | Output-backed cases worth a bounded gap investigation; proposed scope below, not implementation approval or a delivery estimate. |
-| `blocked` | 22 | Useful recorded results, but the complete relevant experiment has substantial or unqualified model/composition requirements. Includes the subsequently executed P014 support boundary and related P003. |
+| `blocked` | 21 | Useful recorded results, but the complete relevant experiment has substantial or unqualified model/composition requirements. Includes P003, which has not been separately requalified after the P014 enhancement. |
 | `no-result` | 17 | No independent recorded result selected from the article: configurations, diagrams, narrative claims and script links do not qualify. |
 | `outside` | 129 | Topic/provider outside the app's current experiment scope. This is not a claim that the post lacks output. |
 | `self-reference` | 1 | Simulator screenshots cannot independently qualify that simulator. |
@@ -67,7 +69,7 @@ These specific implementation boundaries determine the shortlist:
 
 | Key | Current app support and evidence | Important exclusion |
 | --- | --- | --- |
-| C1 | [Subnet peering](../../docs/subnet-peering.md), [`subnet-peering.test.ts`](../../src/azure-net/subnet-peering.test.ts) | Direct IPv4 subnet routing only. Gateway, ARS, WAN or appliance composition remains unassessed even without transit flags. Seeing a selected remote subnet route does not authorize an unselected source subnet to forward. |
+| C1 | [Subnet peering](../../docs/subnet-peering.md), [`subnet-peering.test.ts`](../../src/azure-net/subnet-peering.test.ts), [ER qualification](subnet-er.md) | Direct IPv4 routing and classical ER with the original GatewaySubnet selected. Other gateway/ARS/WAN/appliance composition remains unassessed. Seeing a selected remote subnet or BGP route does not authorize an unselected source subnet to forward. |
 | C2 | [UDRs](../../docs/udr-route-tables.md), [`engine.test.ts`](../../src/azure-net/engine.test.ts): `disablePeeringRoutePropagation`, PE policies and VNRA archive cases | Covering active UDR is required for peering-route suppression; PE route-policy behavior is not a Storage/SQL backend model. |
 | C3 | [Gateway summaries](../../docs/ars-gateway-prefix-qualification.md), `engine.test.ts`: advertised-prefix replacement/retention and aggregate-hole controls | Gateway export is not forwarding ownership, and ARS-to-NVA receipt of gateway summaries remains unassessed. |
 | C4 | [ARS/gateway coexistence](../../docs/gateway-coexistence.md), [`nva-bgp.test.ts`](../../src/azure-net/nva-bgp.test.ts), [`engine.ts`](../../src/azure-net/engine.ts) | Declared NVA origination/ARS exchange is not arbitrary guest-router re-export. Source-route provenance is not received wire next-hop evidence. |
@@ -102,6 +104,7 @@ where a flow is assessed; omitted inputs are not licensed to become defaults.
 | 3 / [P093: CLI analysis of ER private peering][P093] | **Looking at the ER Gateways**: learned `169.254.85.40/30` and `.44/30` have `12076-65001`. Compare logical gateway prefix/path evidence at the same observation layer. | C4/C6: site-circuit-gateway structure and supplied peering networks. Physical primary/secondary router IDs, duplicate sessions, uptime/counters and gateway weight are not a logical location-table equality oracle. |
 | 3 / [P066: Filtering AKS egress with VWAN][P066] | The actual **testvm** NIC snapshots show learned default via `192.168.0.132`, then invalid learned default under an active User default to that address. Compare that exact subnet route choice. | C2/C5: WAN hub/Firewall, test VM subnet and UDR. Not the AKS cluster, node networking, Kubernetes egress, or ARM's AKS-specific route-table validation errors. |
 | Existing / [P022: VWAN static redistribution][P022] | Per-hub default tables gain `10.1.8.0/21` and `10.2.8.0/21`; reuse the existing positive/forbidden assertions and explicitly unknown non-propagated state. | C5; [connection-statics.native.json](connection-statics.native.json). Downstream complete forwarding topology is not established by the table-only fixture. |
+| Executed / [P014: subnet peering + ER][P014] | Both printed NIC route sets retain BGP/local/default rows; selected scope replaces remote hub `/24` with `/27`. Megaport exports retain hub `/24` and replace spoke `/24` with selected `/28`. | C1; [native fixture and complete matrix](subnet-er.md). Selected GatewaySubnet + classical ER, independent model-only forwarding and mitigation controls. Not physical-session/IP/uptime fidelity or live traffic. |
 | Existing / [P047: VRFs and Virtual WAN][P047] | **Isolating hubs**: visually checked [image-5.png](https://blog.cloudtrooper.net/wp-content/uploads/2022/12/image-5.png) has local VPN/VNet positives. Reuse local-only propagation and deliberate label-leak negative control. | C5; [vrf-local.native.json](vrf-local.native.json). Screenshot positives and prose-derived forbidden checks have different oracle strength. Three-hub services/SDWAN are separate work. |
 | Existing / [P061: Use AS-path as HRP][P061] | `172.16.0.0/24` via VPN during ER withdrawal, then restored ER, with printed paths. | C5; [existing test mutations](../../src/azure-net/blog-qualification.test.ts). Separate steady states, not historical sticky failback, measured loss or convergence. |
 | Existing / [P062: VWAN HRP][P062] | **VPN vs ExpressRoute** prints `10.225.0.0/24` via ER `12076-65001-16550`, then VPN `65501`. | C5; [hrp.native.json](hrp.native.json). Only the already named one-hub slice is executed; earlier two-circuit/inter-hub sections remain future tests. |
@@ -136,12 +139,12 @@ Do not erase that uncertainty to make these posts pass.
 
 ## Output-backed experiments not yet small enhancements
 
-These 22 are retained for planning, not placed in the ready queue. The full
+These 21 are retained for planning, not placed in the ready queue. The full
 ledger/JSON has a separate source/evidence locator for each post.
 
 | Posts | Actual recorded results | Why not mark reproducible / enhancement size |
 | --- | --- | --- |
-| [P003: subnet peering + AGP][P003], [P014: subnet peering + ER][P014] | P003 prints ER-facing `10.40.0.0/16` plus `10.60.0.0/16` after AGP. P014 prints both NIC tables and Megaport before/after selected-subnet peering: hub `/24` becomes `/27` in the NICs; spoke export `/24` becomes `/28`. | [Executed P014 fixture](subnet-er.md) verifies the whole-VNet baseline, but subnet/gateway composition returns incomplete coverage and `not assessed`, including absence checks. P003 shares the gate even without gateway-transit flags. Feasibility needs export and ingress semantics, not just removing the guard; size is not yet established. |
+| [P003: subnet peering + AGP][P003] | ER-facing `10.40.0.0/16` plus `10.60.0.0/16` after AGP. | Not separately requalified after P014's bounded enhancement. Check original GatewaySubnet selection, appliances/ARS and full forwarding ownership before proposing a fixture or further implementation. Gateway-summary support and P014's success alone do not certify this article. |
 | [P006: square H&S][P006], [P007: ARS route maps][P007], [P008: many regions][P008] | NIC/VNG tables, BIRD outputs and mtr before/after changes or failure; P007 prints `10.11.0.0/24` via remote `10.10.1.4`. | NVA-to-NVA re-export, ASN 65515 deletion, third-party next-hop handling and loop prevention need explicit contracts. P023's proposed field alone is insufficient. Study the common fabric rather than manually injecting final routes or promising timing. |
 | [P010: private anycast][P010] | ER route/prepend tables; timestamped DNS answers switch `1.1.1.1` to `2.2.2.2`. | Duplicate-address anycast VNets, cross-hub routing, service selection and session failover are not established by existing isolated-overlap/one-regional-LB support. |
 | [P024: Firewall + service endpoints][P024], [P029: endpoints vs Private Link][P029] | curl/AuthorizationFailure and Storage/Firewall caller-IP logs. | Storage access rules, authentication and service-endpoint identity are service behavior, not a generic route check. Larger service-aware provider, not a route-selector fix. |
@@ -171,10 +174,10 @@ criterion (1) while criterion (2) is still missing.
 Recommended order:
 
 1. Author the remaining priority-1 peering/PE fixtures before expanding model
-   scope. Keep P002's scale claims out of route qualification. P003/P014 need a
-   separately scoped subnet/gateway composition investigation, not a pass from
-   the independent peering and gateway-summary capabilities.
-2. Reuse the four executed WAN cases as regression anchors; add per-original
+   scope. Keep P002's scale claims out of route qualification. P003 needs its
+   own preflight against the bounded ER support; do not infer a pass from P014
+   or the independent gateway-summary capability.
+2. Reuse the five executed cases as regression anchors; add per-original
    table positive/forbidden matrices and label any lack of observed completeness.
 3. Investigate P037 first for a bounded capability addition, then P033's DNS
    boundary and the shared P023/P079 third-party-next-hop contract. Keep P042

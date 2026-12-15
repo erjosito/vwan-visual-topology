@@ -171,10 +171,14 @@ It distinguishes capability-compatible routing slices, bounded enhancement
 investigations, larger unsupported experiments and articles without qualifying
 results. These are discovery dispositions, not additional reproduction passes.
 
-The [subnet-peering/ER attempt](../verification/blog-qualification/subnet-er.md)
-shows why composition must be checked: its whole-VNet baseline matches, but
-selected-subnet gateway transit is unassessed despite both features existing
-independently. A passing uncertainty-boundary test is not a whole-post pass.
+The [subnet-peering/ER qualification](../verification/blog-qualification/subnet-er.md)
+first exposed an unsupported composition despite both features existing
+independently. App 0.20.4 implements its bounded classical ER case: both NIC
+route sets and logical ER exports now match before/after selected-subnet scope.
+Separate model-only forwarding controls preserve unselected-subnet denial;
+VPN and unselected-GatewaySubnet compositions still return not assessed.
+Neither passing uncertainty controls nor route matches establish live traffic
+or physical BGP-session fidelity.
 
 For each candidate, record:
 

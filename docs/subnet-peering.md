@@ -1,6 +1,7 @@
 # Subnet peering
 
-H&S and Full Hybrid support direct IPv4 subnet peering. Open a peering's
+H&S and Full Hybrid support direct IPv4 subnet peering and bounded classical
+ExpressRoute gateway transit. Open a peering's
 **Configure Peering State & Flags** action, choose **Selected subnets**, select
 participating subnets on both ends, and explicitly apply the scope.
 Selections remain draft until applied. Original subnet IDs, not display names,
@@ -25,6 +26,33 @@ preview, not a prediction of future GA behavior:
 This is neither an NSG nor `disablePeeringRoutePropagation`. Existing whole-VNet
 peerings retain full remote address-space routes and their prior access behavior.
 Local VNet routes, subnet ownership and manually saved coordinates are unchanged.
+
+## ExpressRoute gateway transit
+
+Select the original **GatewaySubnet** on the classical ExpressRoute gateway
+VNet and the participating original spoke subnets. Keep ordinary directional
+VNet-access, gateway-transit and remote-gateway flags explicit. No new native
+fields or alternate gateway identities are needed.
+
+Both participating and nonparticipating spoke subnets learn eligible remote
+ExpressRoute BGP routes. Their peering routes contain only the selected remote
+subnet prefixes. Route visibility does not grant transit: forwarding requires
+the original source/destination subnet membership, including the selected
+GatewaySubnet, and an eligible gateway handoff. Return routes are independent.
+Disabling gateway route propagation through a subnet's route table suppresses
+that subnet's BGP routes without suppressing another subnet's routes.
+
+The ER boundary exports the gateway VNet's own address spaces and only the
+participating spoke prefixes, subject to ordinary gateway/export controls.
+Gateway summaries remain export policy, not permission to deliver to an
+unselected subnet. Changing membership recalculates both exports and forwarding;
+disabling the gateway or either required transit flag withdraws the corresponding
+remote learning/exports.
+
+The [blog qualification](../verification/blog-qualification/subnet-er.md)
+compares both NIC tables and the logical Megaport export prefix sets before/after
+selected-subnet scope. Its additional forwarding and mitigation tests are
+model-only controls, not measured Azure traffic or physical BGP-session fidelity.
 
 ## Native contract and validation
 
@@ -259,11 +287,13 @@ identities and unsupported controls described above apply.
 
 ## Supported boundaries
 
-Gateway/ARS/VWAN/appliance composition, private endpoints, delegated-subnet
-over-advertisement, IPv6 and AVNM orchestration are not qualified by this feature.
-When an enabled subnet peering involves a declared gateway, ARS, appliance,
-VWAN attachment, private endpoint or delegated subnet, control-plane coverage
-is explicitly incomplete and flow/route requirements are **not assessed**.
+Except for the bounded ExpressRoute case above, gateway/ARS/VWAN/appliance
+composition, private endpoints, delegated-subnet over-advertisement, IPv6 and
+AVNM orchestration are not qualified by this feature. ER composition requires
+a uniquely owned original GatewaySubnet selected on each gateway-owning endpoint
+and no VPN gateway, ARS, appliance, VWAN attachment, private endpoint or delegated
+subnet on either endpoint. Outside that scope, control-plane coverage is
+explicitly incomplete and flow/route requirements are **not assessed**.
 Partial route displays are not complete effective-table evidence.
 Remote ARS peers over subnet peering are explicitly unassessed, and ARS VNet
 route-map connections are not offered for these links.
@@ -304,3 +334,8 @@ Reviewed 2026-11-18:
   exact exported property names and types.
 - [Route Server FAQ](https://learn.microsoft.com/en-us/azure/route-server/route-server-faq#can-i-apply-a-route-map-to-a-spoke-thats-connected-by-subnet-peering):
   ARS VNet connections/route maps are unsupported for subnet-peered spokes.
+
+Additional recorded-output source reviewed 2026-12-15:
+[Subnet peering and ExpressRoute](https://blog.cloudtrooper.net/2025/12/05/subnet-peering-and-expressroute/).
+The qualification report preserves its publication/update dates and the exact
+CLI/screenshot observation boundaries; this is not a new live Azure observation.

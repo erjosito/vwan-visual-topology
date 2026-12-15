@@ -27,6 +27,28 @@ import type { JsonSchemaType } from '@modelcontextprotocol/sdk/validation'
 
 const require = createRequire(import.meta.url)
 const compiled = require('../platform-dist/service.cjs') as { executePlatform: typeof executePlatform }
+it('preserves selected-subnet ExpressRoute routes, independent forwarding and unsupported guards through compiled workers', async () => {
+  const topology = parseAzNetTopology(JSON.parse(readFileSync(new URL('../verification/blog-qualification/subnet-er.native.json', import.meta.url), 'utf8')))
+  const input: PlatformRequest = { contractVersion: 1, operation: 'evaluate', document: { mode: 'full', topology },
+    requirements: [
+      { id: 'unselected-visible-route', kind: 'route', table: 'subnetB', prefix: '1.1.1.1/32', expectation: 'present' },
+      { id: 'selected-branch-flow', kind: 'flow', source: { kind: 'subnet', vnetId: 'spoke2', subnetId: 'subnetA' },
+        target: { kind: 'site', siteId: 'megaport' }, sourceAddress: '10.1.2.4', destinationAddress: '1.1.1.1', expectation: 'allow' },
+      { id: 'unselected-no-transit', kind: 'flow', source: { kind: 'subnet', vnetId: 'spoke2', subnetId: 'subnetB' },
+        target: { kind: 'site', siteId: 'megaport' }, sourceAddress: '10.1.2.20', destinationAddress: '1.1.1.1', expectation: 'deny' },
+    ] }
+  const jobs = new PlatformJobs(resolve('platform-dist', 'worker.cjs'))
+  try {
+    for (const kind of ['ExpressRoute', 'Vpn'] as const) {
+      topology.vnets[0].gateways[0].kind = kind
+      const expected = executePlatform(input)
+      expect(expected.errors).toEqual([])
+      expect(expected.assessments.map(item => item.outcome)).toEqual(Array(3).fill(kind === 'ExpressRoute' ? 'satisfied' : 'not assessed'))
+      expect(compiled.executePlatform(input)).toEqual(expected)
+      expect(await jobs.run(input)).toEqual(expected)
+    }
+  } finally { jobs.close() }
+})
 it('preserves subnet-free address-space endpoints and uncertainty through compiled workers', async () => {
   const { native } = addressSpaceParity()
   const input: PlatformRequest = { contractVersion: 1, operation: 'evaluate', document: { mode: 'full', topology: native },
