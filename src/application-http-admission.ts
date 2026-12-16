@@ -1,13 +1,14 @@
 import { fail, list, normalizeApplicationHost, object, text } from './application-admission'
 import { namedEndpoints, ownsInventoryAddress, sameInventoryOwner, type InventoryTopology } from './inventory'
 import { cidr, ipv4 } from './ipv4'
+import { httpPathLimits, supportedHttpPathPattern } from './application-http-path'
 
 export function validateHttpProxyInventory(topology: InventoryTopology, service: Record<string, unknown>, allocations: Set<string>, publicIps: Set<string>) {
   const scope = object(service.owner, ['kind', 'id'])
   if (topology.version !== 2 || service.kind !== 'application-gateway' || scope.kind !== 'vnet') return fail('HTTP proxy requires an original native-v2 Application Gateway owner')
   const owner = { kind: 'vnet' as const, id: text(scope.id) }
   const config = object(service.httpProxy, ['sku', 'deployment', 'subnetId', 'instanceAddress', 'frontends', 'listener', 'ruleId', 'rulePriority',
-    'poolId', 'backend', 'backendScheme', 'backendPort', 'declaredHealth', 'provisioningState', 'waf'])
+    'poolId', 'backend', 'backendScheme', 'backendPort', 'declaredHealth', 'provisioningState', 'waf', 'pathMap'])
   const vnet = topology.vnets.find((entry) => entry.id === owner.id)
   const subnet = vnet?.subnets.find((entry) => entry.id === config.subnetId)
   if (!subnet || ['GatewaySubnet', 'RouteServerSubnet', 'AzureFirewallSubnet'].includes(subnet.name)) return fail('original dedicated HTTP gateway subnet required')
@@ -74,11 +75,44 @@ export function validateHttpProxyInventory(topology: InventoryTopology, service:
   if (!ids.has(text(listener.frontendId))) fail('HTTP listener requires its original frontend binding')
   oneOf(listener.scheme, ['http', 'https']); port(listener.port)
   if (listener.host !== undefined && normalizeApplicationHost(listener.host) !== listener.host) fail('canonical exact HTTP listener hostname required')
-  const backend = object(config.backend, ['workloadId', 'nicId', 'ipConfigurationId'])
-  const target = { kind: 'workload' as const, workloadId: text(backend.workloadId), nicId: text(backend.nicId), ipConfigurationId: text(backend.ipConfigurationId) }
-  const endpoint = namedEndpoints(topology).find(({ workload, nic, config }) => workload.id === target.workloadId
-    && nic.id === target.nicId && config.id === target.ipConfigurationId)
-  if (!endpoint || endpoint.workload.backingDeviceId) {
-    fail('original non-router HTTP workload/NIC/IP backend required')
+  const validateBackend = (value: unknown) => {
+    const backend = object(value, ['workloadId', 'nicId', 'ipConfigurationId'])
+    const target = { kind: 'workload' as const, workloadId: text(backend.workloadId), nicId: text(backend.nicId), ipConfigurationId: text(backend.ipConfigurationId) }
+    const endpoint = namedEndpoints(topology).find(({ workload, nic, config }) => workload.id === target.workloadId
+      && nic.id === target.nicId && config.id === target.ipConfigurationId)
+    if (!endpoint || endpoint.workload.backingDeviceId) {
+      fail('original non-router HTTP workload/NIC/IP backend required')
+    }
+  }
+  validateBackend(config.backend)
+  if (config.pathMap !== undefined) {
+    const map = object(config.pathMap, ['id', 'backends', 'rules'])
+    const usedIds = new Set(configurationIds)
+    const uniqueId = (value: unknown) => {
+      const id = text(value)
+      if (usedIds.has(id)) fail('distinct original HTTP map, rule and pool IDs required')
+      usedIds.add(id)
+      return id
+    }
+    uniqueId(map.id)
+    const pools = new Set([text(config.poolId)])
+    for (const value of list(map.backends, httpPathLimits.maxBackends)) {
+      const backend = object(value, ['poolId', 'backend', 'backendScheme', 'backendPort', 'declaredHealth'])
+      pools.add(uniqueId(backend.poolId)); validateBackend(backend.backend)
+      oneOf(backend.backendScheme, ['http', 'https']); port(backend.backendPort)
+      oneOf(backend.declaredHealth, ['healthy', 'unhealthy', 'unknown'])
+    }
+    const rules = list(map.rules, httpPathLimits.maxRules)
+    if (!rules.length) fail('at least one ordered HTTP path rule required')
+    for (const value of rules) {
+      const rule = object(value, ['id', 'paths', 'poolId'])
+      uniqueId(rule.id)
+      if (!pools.has(text(rule.poolId))) fail('HTTP path rule requires an original default or additional pool')
+      const paths = list(rule.paths, httpPathLimits.maxPatterns).map((value) => text(value, httpPathLimits.maxPathLength))
+      if (!paths.length || paths.some((path) => !supportedHttpPathPattern(path))
+        || new Set(paths.map((path) => path.toLowerCase())).size !== paths.length) {
+        fail('HTTP paths require unique absolute literal ASCII patterns with an optional terminal wildcard; encoded or normalized paths are not supported')
+      }
+    }
   }
 }

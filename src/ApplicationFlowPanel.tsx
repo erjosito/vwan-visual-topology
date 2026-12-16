@@ -154,6 +154,14 @@ export function ApplicationFlowPanel({ topology, owner, result, onResult }: {
         <strong>{t(applicationDecisionLabels[decision.kind])}</strong>: <span tabIndex={0} title={t(assessmentStatusDescriptions[decision.outcome])}
           aria-description={t(assessmentStatusDescriptions[decision.outcome])}>{t(decision.outcome)}</span>
         {decision.reasons.map((reason) => <p key={reason}>{t(reason)}</p>)}
+        {decision.kind === 'request-route' && decision.evidence.pathMapId && <section data-testid="application-path-selection" aria-label={t('Ordered URL-path selection')}>
+          <h4>{t('Ordered URL-path selection')}</h4>
+          <p>{t('Original path map ID')}: <code>{decision.evidence.pathMapId}</code></p>
+          <p>{t('Selected original path rule')}: <code>{decision.evidence.pathRuleId ?? t(decision.evidence.selection === 'default' ? 'Default backend pool' : 'Not selected')}</code></p>
+          <p>{t('Selected original pool ID')}: <code>{decision.evidence.poolId ?? t('Not selected')}</code></p>
+          <p>{t('Matched path pattern')}: <code>{decision.evidence.matchedPattern ?? t('Not selected')}</code></p>
+          <p>{t('Path used for matching')}: <code>{decision.evidence.matchPath ?? t('Not selected')}</code></p>
+        </section>}
         <ul>{decision.references.map((ref, index) => <li key={index}><code>{originalId(ref)}</code></li>)}</ul>
       </li>)}</ol>
       {result.connections?.map((connection) => <section key={connection.id} aria-label={t(connection.id)} data-testid={`application-connection-${connection.id}`}>
