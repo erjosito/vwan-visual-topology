@@ -18,6 +18,7 @@ await build({ entryPoints: [resolve('src', 'learning', 'curriculum-v2.ts')], bun
 const executablePath = process.env.DESKTOP_EXECUTABLE
 let brandedWindowsResources = false
 if (executablePath) {
+  await import('./test-desktop-package.mjs')
   const { NtExecutable, NtExecutableResource } = await import('resedit')
   const icon = await readFile(resolve('public', 'desktop-icon.png'))
   for (const file of [executablePath, resolve('release', `Azure-Network-Simulator-${version}-x64.exe`)]) {
