@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { waitForWorkspaceSample } from './workspace-storage-helpers'
 import { example } from '../src/model'
-import { sampleHybridVwanAndHubSpoke, sampleArsSdwanNvaCoexistence } from '../src/azure-net/model'
+import { sampleHybridVwanAndHubSpoke, sampleArsSdwanNvaCoexistence } from '../src/azure-net/samples'
 import AxeBuilder from '@axe-core/playwright'
 import { denseVisualizationTopology } from '../tests/fixtures/dense-visualization'
 import { loadLanguage, translate } from '../src/messages'

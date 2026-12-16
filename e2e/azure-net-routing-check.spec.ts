@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { replaceActiveSavedTopology } from './workspace-storage-helpers'
-import { AZURE_NET_SAMPLES, createEmptyAzNetTopology, type AzNetTopology } from '../src/azure-net/model'
+import { createEmptyAzNetTopology, type AzNetTopology } from '../src/azure-net/model'
+import { AZURE_NET_SAMPLES } from '../src/azure-net/samples'
 
 function missingTransitTopology() {
   const topology = createEmptyAzNetTopology()

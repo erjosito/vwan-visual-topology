@@ -77,7 +77,6 @@ import {
   type AzBgpRibEntry,
 } from './engine'
 import {
-  AZURE_NET_SAMPLES,
   cloneAzNetTopology,
   createEmptyAzNetTopology,
   defaultPeeringFlags,
@@ -85,6 +84,7 @@ import {
   validateAzNetTopology,
   type AzErCircuitSku,
   type AzNetTopology,
+  type AzSampleMetadata,
   type AzPeeringDirectionFlags,
 } from './model'
 
@@ -150,7 +150,7 @@ function useSubnetAddressEditing(commit: (updater: (draft: AzNetTopology) => voi
   }
 }
 
-export function AzureNetApp() {
+export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSampleMetadata[] }) {
   useMeasuredRender()
   const language = useLanguage()
   const workspaceSession = useWorkspaceSession()
@@ -162,7 +162,7 @@ export function AzureNetApp() {
   const {
     topology, sampleId, history, future, recoveryEntries, recoveryAcknowledged, setRecoveryAcknowledged,
     saveError, pendingUrlSample, setPendingUrlSample, commitTopology, handleUndo, handleRedo, replaceTopology,
-  } = useAzDocument(setWorkspaceNotice, onTopologyChange)
+  } = useAzDocument(setWorkspaceNotice, onTopologyChange, initialSamples)
   const [vnraCreationVnetId, setVnraCreationVnetId] = useState<string>()
   const [nvaCreationVnetId, setNvaCreationVnetId] = useState<string>()
   const [guidanceNavigation, setGuidanceNavigation] = useState(false)
@@ -487,7 +487,7 @@ export function AzureNetApp() {
     const scope = workspaceSession?.getRequestVersion()
     try {
       if (id && !/^[a-z0-9-]+$/.test(id)) return false
-      const found = AZURE_NET_SAMPLES.find((s) => s.id === id)
+      const found = id ? (await import('./samples')).AZURE_NET_SAMPLES.find((s) => s.id === id) : undefined
       const next = !id ? createEmptyAzNetTopology()
         : found ? cloneAzNetTopology(found.topology)
         : await fetch(`/docs/samples/azure-net/${id}.json`, { signal }).then(async (res) => {
@@ -530,7 +530,7 @@ export function AzureNetApp() {
     const requested = pendingUrlSample
     if (!/^[a-z0-9-]+$/.test(requested)) return
     urlSampleLoaded.current = true
-    if (AZURE_NET_SAMPLES.some((s) => s.id === requested)) {
+    if (initialSamples.some((s) => s.id === requested)) {
       return
     }
     const controller = new AbortController()
@@ -547,7 +547,7 @@ export function AzureNetApp() {
       })
       .finally(() => { if (!controller.signal.aborted) setPendingUrlSample('') })
     return () => { controller.abort(); urlSampleLoaded.current = false }
-  }, [pendingUrlSample, setPendingUrlSample])
+  }, [pendingUrlSample, setPendingUrlSample, initialSamples])
 
   // One-click Auto-Remediation for diagnostic findings
   const applyAutoFix = (finding: AzDiagnosticFinding) => {

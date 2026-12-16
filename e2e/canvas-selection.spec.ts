@@ -1,6 +1,6 @@
 import { expect, test, type Locator } from '@playwright/test'
 import { example } from '../src/model'
-import { sampleArsSdwanNvaCoexistence, sampleHybridVwanAndHubSpoke } from '../src/azure-net/model'
+import { sampleArsSdwanNvaCoexistence, sampleHybridVwanAndHubSpoke } from '../src/azure-net/samples'
 
 async function blankPoint(svg: Locator) {
   return svg.evaluate((element) => {

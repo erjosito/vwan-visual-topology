@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { cloneAzNetTopology, sampleHubSpokeFirewallUdr, validateAzNetTopology } from './model'
+import { cloneAzNetTopology, validateAzNetTopology } from './model'
+import { sampleHubSpokeFirewallUdr } from './samples'
 import { parseAzNetTopology } from './admission'
 import { validateInventory } from '../inventory'
 import {
