@@ -151,14 +151,14 @@ export const routingChecks: CourseBundle['checks'] = [
   },
   {
     id: 'predict-gateway', kind: 'quiz.answered', params: {
-      question: { en: 'Does the branch route in the Workload subnet of VNet Workload A prove a successful conversation?', ja: 'VNet Workload A の Workload サブネットに拠点ルートがあれば、通信の成功が証明されますか。' },
+      question: { en: 'The Workload subnet of VNet Workload A has the branch route. Which next step tests whether the existing shared-gateway design supports a successful conversation?', ja: 'VNet Workload A の Workload サブネットには拠点ルートがあります。既存の共有ゲートウェイ設計で通信が成功するか確認するには、次に何を調べますか。' },
       correctChoiceId: 'check-return',
       choices: [
-        { id: 'bgp-guarantees', text: { en: 'Yes: the learned branch prefix also establishes the gateway return decision.', ja: 'はい。学習済みの拠点プレフィックスが、ゲートウェイの復路の判断も確立します。' },
+        { id: 'bgp-guarantees', text: { en: 'Use the learned branch prefix as evidence for both forward and return routing.', ja: '学習済みの拠点プレフィックスを、往路と復路の両方のルーティングの根拠にします。' },
           feedback: { en: 'BGP route learning does not prove that the branch and gateway return lookups can reach the source.', ja: 'BGP のルート学習だけでは、拠点やゲートウェイの復路が送信元に到達することは証明できません。' } },
-        { id: 'check-return', text: { en: 'No: inspect the gateway return decision and assess both directions.', ja: 'いいえ。ゲートウェイの復路の判断を調べ、双方向を評価します。' },
+        { id: 'check-return', text: { en: 'Inspect the gateway return decision and assess both directions through the shared gateway.', ja: 'ゲートウェイの復路の判断を調べ、共有ゲートウェイ経由の双方向を評価します。' },
           feedback: { en: 'Correct. The source route and independent return routing are separate evidence.', ja: '正解です。送信元のルートと独立した復路は別々の根拠です。' } },
-        { id: 'new-gateway', text: { en: 'No: move the branch connection to a dedicated gateway in this spoke.', ja: 'いいえ。拠点接続を、このスポーク専用のゲートウェイに移動します。' },
+        { id: 'new-gateway', text: { en: 'Move the branch connection to a dedicated spoke gateway before assessing both directions.', ja: '双方向を評価する前に、拠点接続をスポーク専用のゲートウェイへ移動します。' },
           feedback: { en: 'Gateway transit allows sharing a remote gateway. The starter already has that configuration.', ja: 'ゲートウェイ転送ではリモート ゲートウェイを共有できます。初期構成には既にその設定があります。' } },
       ],
     },
