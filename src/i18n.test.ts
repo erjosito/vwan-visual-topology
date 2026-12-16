@@ -63,6 +63,11 @@ describe('localization boundaries', () => {
     expect(localizeDiagnostic('Hubs must be an array with at most 20 entries.', 'ja')).toContain('ハブ は最大 20 件')
   })
 
+  it('localizes native WAN omission counts with their ER-link and VPN/SD-WAN meanings', () => {
+    expect(localizeDiagnostic('Omitted simulator objects: 0 VNets not attached by this starter, 2 sites, 1 VPN/SD-WAN connections, 0 site links, 1 ER locations, 2 ER links, 3 route maps.', 'ja'))
+      .toBe('省略するシミュレーター オブジェクト: このスターターで接続しない VNet 0、サイト 2、VPN/SD-WAN 接続 1、サイト リンク 0、ER ピアリングの場所 1、ER リンク 2、ルート マップ 3。')
+  })
+
   it('localizes nested path explanations but preserves router names verbatim', () => {
     const source = 'Reachable. BGP table {2}'
     const message = `${source}: longest prefix 10.20.0.0/16. Local connections are preferred over remote-hub connections. Shortest learned AS path (2 ASNs).`
