@@ -169,14 +169,14 @@ export function createPracticeSession(options: {
         if (!backup) throw new Error(practiceReadFailure)
         document = backup.document
       } else if (input && typeof input === 'object' && 'kind' in input && input.kind === 'azure-vwan-capture') {
-        const { importAzureCapture } = await import('../azure-import')
-        document = { mode: 'vwan', topology: importAzureCapture(input) }
+        const { importAzWanCapture } = await import('../azure-net/wan-files')
+        document = { mode: 'full', topology: importAzWanCapture(input) }
       } else if (input && typeof input === 'object' && 'kind' in input && input.kind === 'azure-network-capture') {
         const { importAzNetCapture } = await import('../azure-net/azure-import')
         document = { mode: 'full', topology: importAzNetCapture(input).topology }
       } else {
         document = await admitPracticeDocument({
-          mode: input && typeof input === 'object' && 'version' in input && input.version === 1 ? 'vwan' : 'full',
+          mode: 'full',
           topology: input,
         } as PlatformDocument)
       }

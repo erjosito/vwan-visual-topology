@@ -1,0 +1,72 @@
+[
+  {
+    "id": "az-hub-29416509aabe8626-defaultRouteTable-10.81.0.0/16",
+    "hubResourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north",
+    "tableResourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north/hubRouteTables/defaultRouteTable",
+    "prefix": "10.81.0.0/16",
+    "expectation": "present"
+  },
+  {
+    "id": "az-hub-29416509aabe8626-defaultRouteTable-10.82.0.0/16",
+    "hubResourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north",
+    "tableResourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north/hubRouteTables/defaultRouteTable",
+    "prefix": "10.82.0.0/16",
+    "expectation": "present"
+  },
+  {
+    "id": "az-hub-29416509aabe8626-defaultRouteTable-10.83.0.0/16",
+    "hubResourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north",
+    "tableResourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north/hubRouteTables/defaultRouteTable",
+    "prefix": "10.83.0.0/16",
+    "expectation": "present"
+  },
+  {
+    "id": "az-hub-29416509aabe8626-defaultRouteTable-10.84.0.0/16",
+    "hubResourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north",
+    "tableResourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north/hubRouteTables/defaultRouteTable",
+    "prefix": "10.84.0.0/16",
+    "expectation": "present"
+  },
+  {
+    "id": "az-hub-29416509aabe8626-defaultRouteTable-172.30.199.0/24",
+    "hubResourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north",
+    "tableResourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north/hubRouteTables/defaultRouteTable",
+    "prefix": "172.30.199.0/24",
+    "expectation": "absent"
+  },
+  {
+    "id": "az-hub-47f965f4a1ddd8c0-defaultRouteTable-10.81.0.0/16",
+    "hubResourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west",
+    "tableResourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west/hubRouteTables/defaultRouteTable",
+    "prefix": "10.81.0.0/16",
+    "expectation": "present"
+  },
+  {
+    "id": "az-hub-47f965f4a1ddd8c0-defaultRouteTable-10.82.0.0/16",
+    "hubResourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west",
+    "tableResourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west/hubRouteTables/defaultRouteTable",
+    "prefix": "10.82.0.0/16",
+    "expectation": "present"
+  },
+  {
+    "id": "az-hub-47f965f4a1ddd8c0-defaultRouteTable-10.83.0.0/16",
+    "hubResourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west",
+    "tableResourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west/hubRouteTables/defaultRouteTable",
+    "prefix": "10.83.0.0/16",
+    "expectation": "present"
+  },
+  {
+    "id": "az-hub-47f965f4a1ddd8c0-defaultRouteTable-10.84.0.0/16",
+    "hubResourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west",
+    "tableResourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west/hubRouteTables/defaultRouteTable",
+    "prefix": "10.84.0.0/16",
+    "expectation": "present"
+  },
+  {
+    "id": "az-hub-47f965f4a1ddd8c0-defaultRouteTable-172.30.199.0/24",
+    "hubResourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west",
+    "tableResourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west/hubRouteTables/defaultRouteTable",
+    "prefix": "172.30.199.0/24",
+    "expectation": "absent"
+  }
+]

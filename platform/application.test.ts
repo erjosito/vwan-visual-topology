@@ -79,7 +79,7 @@ describe('shared application headless contracts', () => {
       }
     } finally { jobs.close() }
   })
-  it.each(['vwan', 'hub-spoke', 'full'] as const)('has source/compiled/worker parity for separate %s HTTP and DNS operations', async (mode) => {
+  it.each(['full'] as const)('has source/compiled/worker parity for separate %s HTTP and DNS operations', async (mode) => {
     const jobs = new PlatformJobs(resolve('platform-dist', 'worker.cjs'))
     try {
       for (const kind of ['http', 'dns'] as const) {

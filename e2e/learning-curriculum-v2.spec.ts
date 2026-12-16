@@ -12,6 +12,7 @@ import { orderedTasks } from '../src/learning/runner'
 import { loadLanguage, translate } from '../src/messages'
 import '../src/packet-messages-ja'
 import '../src/network-detail-messages-ja'
+import '../src/flow-explorer-messages-ja'
 import '../src/azure-net/vpn-er-messages-ja'
 import { advanceLearningTask, completeLearningTasks, createLessonPeering, learningAnchor, learningOptions, learningSidebar, loadLearningNetwork, openLearning, seedCurrentTask } from './learning-helpers'
 
@@ -163,6 +164,9 @@ async function traceLearningPacket(page: Page, check: Extract<CourseCheck, { kin
       .selectOption(JSON.stringify(['workload', endpoint.workloadId, endpoint.nicId, endpoint.ipConfigurationId]))
   }
   await panel.getByLabel(translate(language, 'Protocol'), { exact: true }).selectOption(check.params.packet.protocol)
+  if (!await panel.getByLabel(translate(language, 'Source port'), { exact: true }).isVisible()) {
+    await panel.getByText(translate(language, 'Traffic details'), { exact: true }).click()
+  }
   await panel.getByLabel(translate(language, 'Source port'), { exact: true }).fill(String(check.params.packet.sourcePort))
   await panel.getByLabel(translate(language, 'Destination port'), { exact: true }).fill(String(check.params.packet.destinationPort))
   await panel.getByRole('button', { name: translate(language, 'Trace packet routing'), exact: true }).click()

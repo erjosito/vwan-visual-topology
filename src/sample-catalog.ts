@@ -1,5 +1,4 @@
 import { FOUNDATION_SAMPLE_GALLERY } from './gallery-foundations'
-import { vwanGalleryUpdates } from './gallery-vwan-evidence'
 import { aznetGalleryUpdates } from './gallery-aznet-evidence'
 
 export type SampleTrackId = 'foundations-selection' | 'security-inspection' | 'hybrid-bgp'
@@ -46,7 +45,6 @@ export interface SampleGalleryEntry {
   suggestedExperiment: string
   curriculum?: { lessonId: string; title: string }
   file?: string
-  fullHybridOnly?: boolean
 }
 
 export const SAMPLE_TRACKS: readonly { id: SampleTrackId; label: string; description: string }[] = [
@@ -60,8 +58,6 @@ export const SAMPLE_TRACKS: readonly { id: SampleTrackId; label: string; descrip
 export const DIFFICULTY_LABELS: Record<SampleDifficulty, string> = {
   foundational: 'Foundational', intermediate: 'Intermediate', advanced: 'Advanced',
 }
-
-const vwanCapabilities = ['Hub effective routes', 'Forward and return paths', 'Route maps']
 const azCapabilities = ['Subnet effective routes', 'BGP tables', 'Path and symmetry tracing']
 const routingLimits = 'Routing model only: no live Azure deployment, latency measurement or firewall rule evaluation.'
 const peeringPrerequisites = 'VNet peering and user-defined routes (UDRs).'
@@ -69,7 +65,6 @@ const bgpPrerequisites = 'BGP AS paths, gateways and route propagation.'
 const wanPrerequisites = 'Virtual WAN hubs, spoke connections and BGP.'
 const gatewayLesson = { lessonId: 'gateway-return', title: 'Incident: the branch cannot reply' }
 const prefixLesson = { lessonId: 'prefix-outage', title: 'Incident: only one workload is down' }
-const wanLesson = { lessonId: 'secured-wan', title: 'Incident: the secured WAN path' }
 const overrideLesson = { lessonId: 'route-override', title: 'Checkpoint: a route overrides peering' }
 const hybridLesson = { lessonId: 'hybrid-incident', title: 'Capstone: two faults, one hybrid network' }
 const inspectionSources = [
@@ -79,69 +74,6 @@ const inspectionSources = [
 const inspectionAdaptation = 'Mechanism references, not a reproduced architecture. Independently authored two-spoke VPN/NVA control and fault pair; explicit UDRs steer both directions. Route Server, the private endpoint and the gateway proxy subnet are outside this experiment. No live Azure or book-figure validation.'
 const inspectionEndpoints = 'Owned endpoints: Spoke1 10.101.1.4 in snet-spoke1-work and Branch-Site-1 10.250.0.100. Trace each direction independently; the intended appliance is nva-hub-router (10.100.2.4).'
 const inspectionControl = 'Control: Spoke2 10.102.1.4 to the same branch remains delivered through nva-hub-router in both directions before and after the edit. The NVA subnet retains its gateway route to 10.250.0.0/16 and direct peering routes to both spokes.'
-
-const vwanSampleGallery: readonly SampleGalleryEntry[] = [
-  {
-    id: 'hub-routing-preferences', aliases: ['hrp', 'vwan-hrp', 'routing-preferences'],
-    title: 'Hub Routing Preferences (ExpressRoute vs VPN vs AS Path)',
-    summary: 'Two hubs compare ExpressRoute and AS-path preferences for one branch connected by ExpressRoute and VPN.',
-    category: 'flagship', track: 'hybrid-bgp', difficulty: 'foundational', disposition: 'kept',
-    role: 'reference', qualification: { status: 'pending', note: 'Transport selection is tested; source mapping and owned-endpoint before/after paths remain unqualified.' },
-    purpose: 'Start here to explain why identical prefixes can select different transports.',
-    prerequisites: bgpPrerequisites, concepts: ['Hub routing preference', 'AS-path length'],
-    capabilities: vwanCapabilities, limitations: [routingLimits, 'Preference compares equal prefixes; longest-prefix match still comes first.'],
-    suggestedExperiment: 'Inspect 10.50.0.0/16 in both hub BGP tables, then change West Europe from ExpressRoute to ASPath and observe VPN win.',
-    file: '/docs/samples/hub-routing-preferences.json',
-  },
-  {
-    id: 'secured-hub-routing-intent', aliases: ['routing-intent', 'secured-vwan-hub'],
-    title: 'Secured Virtual Hub with Private & Internet Routing Intent',
-    summary: 'One secured East US hub applies private and Internet routing intent to two spokes and two VPN sites.',
-    category: 'flagship', track: 'security-inspection', difficulty: 'intermediate', disposition: 'kept',
-    role: 'reference', qualification: { status: 'pending', note: 'Routing-intent source mapping and an isolated policy-change experiment remain unqualified.' },
-    purpose: 'Explain how private and Internet routing intent change inspection waypoints.',
-    prerequisites: wanPrerequisites, concepts: ['Routing intent', 'Firewall onward routes'],
-    capabilities: vwanCapabilities, limitations: [routingLimits],
-    suggestedExperiment: 'Compare East US hub and firewall routes, trace Customer Portal Spoke to Ashburn Core Data Center in both directions, then inspect the route to 8.8.8.8.',
-    curriculum: wanLesson, file: '/docs/samples/secured-hub-routing-intent.json',
-  },
-  {
-    id: 'spoke-bgp-nva-transit', aliases: ['bgp-nva-spoke', 'spoke-nva'],
-    title: 'Spoke BGP NVA Transit & Indirect Spoke/Branch Reachability',
-    summary: 'A spoke NVA advertises downstream VNet and SD-WAN branch prefixes to the virtual hub.',
-    category: 'flagship', track: 'hybrid-bgp', difficulty: 'advanced', disposition: 'kept',
-    role: 'reference', qualification: { status: 'pending', note: 'Downstream endpoint ownership, advertisement withdrawal and independent return routing need qualification.' },
-    purpose: 'Distinguish appliance-provided transit from native peering reachability.',
-    prerequisites: wanPrerequisites, concepts: ['Spoke BGP NVA', 'Non-transitive peering'],
-    capabilities: vwanCapabilities, limitations: [routingLimits, 'Downstream reachability depends on NVA forwarding; VNet peering is not transitive.'],
-    suggestedExperiment: 'Inspect NVA advertisements and trace a regular spoke to a downstream prefix.',
-    file: '/docs/samples/spoke-bgp-nva-transit.json',
-  },
-  {
-    id: 'default-example', aliases: ['default', 'dual-hub-vwan', 'enterprise-vwan'],
-    title: 'Dual-hub Virtual WAN transport reference',
-    summary: 'Two regional hubs combine ExpressRoute, VPN, SD-WAN, route maps and spokes.',
-    category: 'flagship', track: 'multi-region-coexistence', difficulty: 'intermediate', disposition: 'reframed',
-    role: 'reference', qualification: { status: 'pending', note: 'Select one inter-hub question and exact route-map edit before qualifying this broad reference.' },
-    purpose: 'Explore a broad transport reference after the focused routing-preference example.',
-    prerequisites: wanPrerequisites, concepts: ['Inter-hub transit', 'Route maps'],
-    capabilities: vwanCapabilities, limitations: [routingLimits, 'A broad reference, not a minimal first exercise or the startup workspace.'],
-    suggestedExperiment: 'Inspect a remote branch route and compare its path before and after a route-map edit.',
-    curriculum: wanLesson,
-  },
-  {
-    id: 'three-hub-all-features-asymmetric', aliases: ['three-hub-showcase', 'vwan-asymmetric'],
-    title: 'Three-hub diagnostic stress case',
-    summary: 'Three regional hubs intentionally combine asymmetric inspection and route-map findings.',
-    category: 'validation', track: 'routing-traps-diagnostics', difficulty: 'advanced', disposition: 'reframed',
-    role: 'specialist', qualification: { status: 'pending', note: 'Diagnostic stress fixture only; a bounded fault manifest and per-fault witnesses remain unqualified.' },
-    purpose: 'Investigate interacting routing faults instead of treating an all-features showcase as a clean template.',
-    prerequisites: wanPrerequisites, concepts: ['Asymmetric inspection', 'Route maps'],
-    capabilities: vwanCapabilities, limitations: [routingLimits, 'Intentional faults; diagnostic coverage can be bounded or unassessed.'],
-    suggestedExperiment: 'Run Check routing, inspect a finding and compare its forward and return paths.',
-    curriculum: hybridLesson, file: '/docs/samples/three-hub-all-features-asymmetric.json',
-  },
-]
 
 const azureNetSampleGallery: readonly SampleGalleryEntry[] = [
   ...FOUNDATION_SAMPLE_GALLERY,
@@ -155,7 +87,6 @@ const azureNetSampleGallery: readonly SampleGalleryEntry[] = [
     prerequisites: peeringPrerequisites, concepts: ['Connection static routes', 'Indirect spokes'],
     capabilities: azCapabilities, limitations: [routingLimits, 'Full Hybrid mode only. Propagated non-default connection routes; routing intent and hosting-VNet overlap are unassessed.'],
     suggestedExperiment: 'Trace both directions, remove the indirect spoke return UDR, then disable static route propagation.',
-    fullHybridOnly: true,
   },
   {
     id: 'subnet-peering', title: 'Selected subnet peering',
@@ -223,7 +154,7 @@ const azureNetSampleGallery: readonly SampleGalleryEntry[] = [
     prerequisites: wanPrerequisites, concepts: ['Virtual WAN coexistence', 'Shared ExpressRoute location'],
     capabilities: azCapabilities, limitations: [routingLimits, 'Full Hybrid mode only; location-level routing is not a physical circuit or Global Reach simulation.'],
     suggestedExperiment: 'Trace between a classic spoke and a Virtual WAN spoke, then inspect location and hub routes.',
-    curriculum: hybridLesson, fullHybridOnly: true,
+    curriculum: hybridLesson,
   },
   {
     id: 'enterprise-vnet-all-features-showcase', aliases: ['enterprise-showcase', 'all-features-vnet'],
@@ -357,10 +288,6 @@ const azureNetSampleGallery: readonly SampleGalleryEntry[] = [
     suggestedExperiment: 'Trace between the two VNets and inspect the shared ExpressRoute location BGP table.',
   },
 ]
-
-export const VWAN_SAMPLE_GALLERY: readonly SampleGalleryEntry[] = vwanSampleGallery.map(
-  (entry) => ({ ...entry, ...vwanGalleryUpdates[entry.id] }),
-)
 export const AZURE_NET_SAMPLE_GALLERY: readonly SampleGalleryEntry[] = azureNetSampleGallery.map(
   (entry) => ({ ...entry, ...aznetGalleryUpdates[entry.id] }),
 )

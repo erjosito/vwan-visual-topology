@@ -76,7 +76,7 @@ test('a failed optional resilience module reports failure and supports explicit 
   await expect(page.getByTestId('resilience-results')).toBeVisible()
 })
 
-for (const mode of ['vwan', 'hub-spoke', 'full']) {
+for (const mode of ['full']) {
   test(`${mode} supports offline domain failures, fault-only menus including regional children, and exact baseline restoration`, async ({ page }) => {
     const topology = mode === 'vwan' ? vwanFixture() : azFixture(mode === 'full')
     const key = mode === 'vwan' ? 'vwan-visual-topology:v1' : 'aznet-visual-topology:v1'

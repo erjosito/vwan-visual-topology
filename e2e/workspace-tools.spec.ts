@@ -4,7 +4,7 @@ import { vpnGatewayModeTopology } from '../tests/fixtures/vpn-gateway-mode'
 import type { Topology } from '../src/model'
 import { openWorkspaceActions } from './document-action-helpers'
 
-for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
+for (const mode of ['full'] as const) {
   const key = mode === 'vwan' ? 'vwan-visual-topology:v1' : 'aznet-visual-topology:v1'
   const sample = mode === 'vwan' ? 'hub-routing-preferences' : 'hub-spoke-firewall-udr'
   const rootId = mode === 'vwan' ? 'vwan-app' : 'aznet-app'
@@ -132,7 +132,7 @@ test('legacy classic aliases expose both network families without removing exist
   await expect(page.getByTestId('aznet-app')).toBeVisible()
   await page.getByTestId('aznet-add-vwan-hub-btn').click()
   await expect.poll(async () => JSON.parse((await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1')))!).topology.vwanHubs.length).toBe(1)
-  await page.goto('/?mode=hub-spoke')
+  await page.goto('/?mode=full')
   await expect(page.getByTestId('aznet-app')).toBeVisible()
   await expect(page.getByTestId('aznet-add-vwan-hub-btn')).toBeEnabled()
   expect(JSON.parse((await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1')))!).topology.vwanHubs).toHaveLength(1)
@@ -140,7 +140,7 @@ test('legacy classic aliases expose both network families without removing exist
 })
 
 test('contextual deletion requires confirmation and cancellation preserves the selected VNet', async ({ page }) => {
-  await page.goto('/?mode=hub-spoke')
+  await page.goto('/?mode=full')
   await expect(page.getByTestId('aznet-app')).toBeVisible()
   await page.getByTestId('aznet-add-vnet-btn').click()
   await expect.poll(async () => JSON.parse((await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1')))!).topology.vnets.length).toBe(1)
@@ -173,7 +173,7 @@ test('the wide palette leaves native desktop file and read-only collection contr
 })
 
 test('nested capability controls mount on demand and dispatch to the selected VNet', async ({ page }) => {
-  await page.goto('/?mode=hub-spoke')
+  await page.goto('/?mode=full')
   await expect(page.getByTestId('aznet-app')).toBeVisible()
   await page.getByTestId('aznet-add-vnet-btn').click()
   const tools = page.getByRole('complementary', { name: 'Workspace controls', exact: true })
@@ -185,7 +185,7 @@ test('nested capability controls mount on demand and dispatch to the selected VN
 
 test.describe('VNet structure cloning', () => {
   test.use({ storageState: { cookies: [], origins: [] } })
-  for (const mode of ['vwan', 'hub-spoke', 'full']) for (const profile of [
+  for (const mode of ['full']) for (const profile of [
     { ui: 'new', language: 'en', width: 1440 },
     { ui: 'legacy', language: 'en', width: 1440 },
     { ui: 'new', language: 'ja', width: 390 },

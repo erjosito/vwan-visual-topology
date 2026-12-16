@@ -4,8 +4,6 @@ import { resolve } from 'node:path'
 import AxeBuilder from '@axe-core/playwright'
 
 const modes = [
-  { mode: 'vwan', prefix: 'vwan', sample: 'hub-routing-preferences', other: 'default-example', key: 'vwan-visual-topology:v1', file: '/docs/samples/hub-routing-preferences.json' },
-  { mode: 'hub-spoke', prefix: 'aznet', sample: 'uc1-hub-spoke-nva-ars-baseline', other: 'hub-spoke-firewall-udr', key: 'aznet-visual-topology:v1', file: '/docs/samples/azure-net/uc1-hub-spoke-nva-ars-baseline.json' },
   { mode: 'full', prefix: 'aznet', sample: 'uc1-hub-spoke-nva-ars-baseline', other: 'hybrid-vwan-and-hub-spoke', key: 'aznet-visual-topology:v1', file: '/docs/samples/azure-net/uc1-hub-spoke-nva-ars-baseline.json' },
 ] as const
 
@@ -118,7 +116,7 @@ for (const entry of modes) {
   })
 }
 
-for (const mode of ['vwan', 'hub-spoke', 'full']) {
+for (const mode of ['full']) {
   test(`${mode}: curated collections, combined filters, study guide and unassessed curriculum navigation`, async ({ page }) => {
     const prefix = mode === 'vwan' ? 'vwan' : 'aznet'
     await page.goto(`/?mode=${mode}`)
@@ -155,24 +153,6 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
   })
 }
 
-for (const [mode, alias, canonical] of [
-  ['vwan', 'hrp', 'hub-routing-preferences'],
-  ['vwan', 'default', 'default-example'],
-  ['hub-spoke', 'hub-spoke-firewall', 'hub-spoke-firewall-udr'],
-  ['full', 'uc1', 'uc1-hub-spoke-nva-ars-baseline'],
-]) {
-  test(`${mode}: sample URL alias ${alias} loads its canonical design`, async ({ page }) => {
-    await page.goto(`/?mode=${mode}&sample=${alias}`)
-    if (mode === 'vwan') {
-      await expect(page.getByTestId('vwan-app')).toBeVisible()
-      await expect(page.locator('.hub-node').first()).toBeVisible()
-      await expect.poll(() => page.evaluate(() => new URL(location.href).searchParams.has('sample'))).toBe(false)
-    } else {
-      await expect(page.getByTestId('aznet-sample-select')).toHaveValue(canonical)
-      await expect(page.locator('[data-testid^="aznet-vnet-"]').first()).toBeVisible()
-    }
-  })
-}
 
 test('Japanese gallery localizes filters, metadata and expanded limitations', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('vwan-visual-topology:language:v1', 'ja'))
@@ -264,8 +244,8 @@ for (const language of ['en', 'ja']) {
   })
 }
 
-for (const profile of [{ mode: 'hub-spoke', language: 'en', preview: false }, { mode: 'full', language: 'ja', preview: true }]) {
-  test(`${profile.mode}: connected VNet groups gallery localizes its non-transitive study guide and loads the native example`, async ({ page }) => {
+for (const profile of [{ mode: 'full', language: 'en', preview: false }, { mode: 'full', language: 'ja', preview: true }]) {
+  test(`${profile.language}: connected VNet groups gallery localizes its non-transitive study guide and loads the native example`, async ({ page }) => {
     await page.addInitScript(({ language, preview }) => {
       localStorage.setItem('vwan-visual-topology:language:v1', language)
       localStorage.setItem('aznet-ui-preview:v1', String(preview))

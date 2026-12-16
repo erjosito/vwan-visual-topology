@@ -1,0 +1,14 @@
+{
+  "capture": "baseline-v2.json",
+  "beforeReload": {
+    "originalCapture": true,
+    "observations": true
+  },
+  "afterReload": {
+    "originalCapture": false,
+    "observations": false,
+    "comparison": false,
+    "nativeTopology": true
+  },
+  "expectedDefectReproduced": true
+}

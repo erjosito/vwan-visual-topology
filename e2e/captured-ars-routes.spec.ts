@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { arsRouteCapture } from '../tests/fixtures/ars-route-capture'
 
-for (const mode of ['hub-spoke', 'full']) {
+for (const mode of ['full']) {
   test(`${mode} scopes historical ARS routes by peering, direction and original local role`, async ({ page }) => {
     await page.goto(`/?mode=${mode}`)
     await page.locator('input[data-desktop-import]').setInputFiles({

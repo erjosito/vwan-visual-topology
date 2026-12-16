@@ -13,7 +13,8 @@ afterEach(() => { vi.mocked(access).mockReset(); vi.mocked(link).mockReset() })
 const documentId = '11111111-1111-4111-8111-111111111111'
 const otherId = '22222222-2222-4222-8222-222222222222'
 const topology = (name: string) => JSON.stringify({
-  version: 1, name, hubs: [], sites: [], spokes: [], connections: [], siteLinks: [], routeMaps: [],
+  version: 2, kind: 'azure-network-topology', name, vnets: [], vwanHubs: [], sites: [], vpnConnections: [], siteLinks: [],
+  udrTables: [], vnetPeerings: [], erLocations: [], erLinks: [], erGlobalReachLinks: [],
 })
 const code = (value: string) => expect.objectContaining({ code: value })
 
@@ -51,6 +52,25 @@ it('loads a writable native file and updates it without a picker; Save As change
     } finally { await files.close() }
   })
 }, 35_000)
+
+it('preserves native v1 source bytes as read-only and rejects saving them without conversion', async () => {
+  await fixture(async directory => {
+    const original = join(directory, 'retired.json')
+    const content = JSON.stringify({ version: 1, name: 'Retired', hubs: [], spokes: [], sites: [], connections: [], siteLinks: [] })
+    await writeFile(original, content)
+    const save = vi.fn(async () => join(directory, 'copy.json'))
+    const files = new DesktopDocumentFiles({ open: async () => original, save })
+    try {
+      const loaded = (await files.open({ documentId }))!
+      expect(loaded.content).toBe(content)
+      expect(loaded.readOnly).toBe(true)
+      expect(loaded.destination).toBeUndefined()
+      await expect(files.save({ documentId, content })).rejects.toMatchObject(code('invalid'))
+      expect(save).not.toHaveBeenCalled()
+      expect(await readFile(original, 'utf8')).toBe(content)
+    } finally { await files.close() }
+  })
+})
 
 it('keeps the prior file capability on Save As cancellation and a failed write, and removes temporary output', async () => {
   await fixture(async directory => {
@@ -185,13 +205,13 @@ it('does not issue writable capabilities for captures or permission-denied sourc
 it('enforces UTF-8 byte and file-size bounds before granting a capability or selecting a save destination', async () => {
   await fixture(async directory => {
     const large = join(directory, 'large.json')
-    await writeFile(large, Buffer.alloc(4_000_001))
+    await writeFile(large, Buffer.alloc(8_000_001))
     const save = vi.fn(async () => join(directory, 'output.json'))
     const files = new DesktopDocumentFiles({ open: async () => large, save })
     try {
       await expect(files.open({ documentId })).rejects.toEqual(code('invalid'))
-      await expect(files.save({ documentId, content: topology('Invalid') + ' '.repeat(4_000_001) })).rejects.toEqual(code('invalid'))
-      await expect(files.save({ documentId, content: topology('\u3042'.repeat(1_400_000)) })).rejects.toEqual(code('invalid'))
+      await expect(files.save({ documentId, content: topology('Invalid') + ' '.repeat(8_000_001) })).rejects.toEqual(code('invalid'))
+      await expect(files.save({ documentId, content: topology('\u3042'.repeat(2_700_000)) })).rejects.toEqual(code('invalid'))
       await expect(files.save({ documentId, content: 'not JSON' })).rejects.toEqual(code('invalid'))
       await expect(files.save({ documentId, content: topology('Path name'), suggestedName: '..\\outside.json' })).rejects.toEqual(code('invalid'))
       await expect(files.save({ documentId, content: topology('Control name'), suggestedName: 'unsafe\u0000name.json' })).rejects.toEqual(code('invalid'))

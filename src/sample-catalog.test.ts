@@ -1,8 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { AZURE_NET_SAMPLE_GALLERY, QUALIFICATION_LABELS, SAMPLE_ROLE_LABELS, SAMPLE_TRACKS, VWAN_SAMPLE_GALLERY, resolveSampleIdAlias } from './sample-catalog'
-import { example } from './model'
+import { AZURE_NET_SAMPLE_GALLERY, QUALIFICATION_LABELS, SAMPLE_ROLE_LABELS, SAMPLE_TRACKS, resolveSampleIdAlias } from './sample-catalog'
 import { contains, ipv4, validateTopology } from './validation'
 import { simulate, traceFlow } from './routing'
 import { AZURE_NET_SAMPLES } from './azure-net/model'
@@ -12,18 +11,16 @@ import { exampleCourse } from './learning/course-examples'
 import { ja } from './i18n-ja'
 import { AZURE_NET_SAMPLE_OPTIONS } from './sample-aliases'
 
-const entries = [...VWAN_SAMPLE_GALLERY, ...AZURE_NET_SAMPLE_GALLERY]
+const entries = AZURE_NET_SAMPLE_GALLERY
 const json = (path: string) => JSON.parse(readFileSync(path, 'utf8'))
 
 describe('curated sample catalog integration', () => {
   it('covers the runnable sample inventory without dropping a stable ID', () => {
     const files = (directory: string) => readdirSync(directory).filter((file) => file.endsWith('.json')).map((file) => file.slice(0, -5))
-    expect(VWAN_SAMPLE_GALLERY.map((entry) => entry.id).sort())
-      .toEqual(['default-example', ...files(resolve('public', 'docs', 'samples'))].sort())
     expect(AZURE_NET_SAMPLE_GALLERY.map((entry) => entry.id).sort())
       .toEqual(files(resolve('public', 'docs', 'samples', 'azure-net')).sort())
-    expect(AZURE_NET_SAMPLE_OPTIONS).toEqual(AZURE_NET_SAMPLE_GALLERY.map(({ id, title, category, fullHybridOnly }) => ({
-      id, title, category, ...(fullHybridOnly ? { fullHybridOnly } : {}),
+    expect(AZURE_NET_SAMPLE_OPTIONS).toEqual(AZURE_NET_SAMPLE_GALLERY.map(({ id, title, category }) => ({
+      id, title, category,
     })))
     const identifiers = entries.flatMap((entry) => [entry.id, ...entry.aliases ?? []])
     expect(new Set(identifiers).size).toBe(identifiers.length)
@@ -35,14 +32,9 @@ describe('curated sample catalog integration', () => {
           .toBe(entry.curriculum.title)
       }
     }
-    expect(resolveSampleIdAlias('  HRP  ')).toBe('hub-routing-preferences')
     expect(resolveSampleIdAlias('  future-sample  ')).toBe('future-sample')
   })
 
-  it.each(VWAN_SAMPLE_GALLERY)('admits and computes hub routes for $id', (entry) => {
-    const topology = validateTopology(entry.file ? json(resolve('public', ...entry.file.split('/'))) : structuredClone(example))
-    expect(Object.keys(simulate(topology).tables).sort()).toEqual(topology.hubs.map((hub) => hub.id).sort())
-  })
 
   it('only leaves explicit specialist fixtures outside model-qualified learner experiments', () => {
     for (const entry of entries) {

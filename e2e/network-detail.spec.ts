@@ -10,8 +10,142 @@ import { composedNat } from '../tests/fixtures/composed-nat'
 import { privateLinkTopology } from '../tests/fixtures/private-link'
 import { openPacketTrace, closePacketTrace, openNetworkConfiguration, closeNetworkConfiguration } from './packet-trace-helpers'
 import { loadLanguage, translate } from '../src/messages'
+import { haLessonTopology } from '../src/learning/ha-scenario'
 
-for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
+for (const language of ['en', 'ja'] as const) {
+  test(`${language}: NVA detail context menu opens original declared backend health`, async ({ page }) => {
+    const topology = haLessonTopology(true)
+    if (language === 'ja') topology.inventory!.loadBalancers!.push({
+      ...structuredClone(topology.inventory!.loadBalancers![0]), id: 'second-transit-lb', name: 'Second transit LB',
+      frontends: [{ id: 'second-vip', name: 'Second VIP', kind: 'private', subnetId: 'nva-subnet', privateIp: '10.80.1.11' }],
+      pools: [{ ...structuredClone(topology.inventory!.loadBalancers![0].pools[0]), id: 'second-pool' }],
+      probes: [{ ...structuredClone(topology.inventory!.loadBalancers![0].probes[0]), id: 'second-probe' }],
+      rules: [],
+    })
+    const before = structuredClone(topology)
+    await page.addInitScript((topology) => {
+      if (!localStorage.getItem('aznet-visual-topology:v1')) localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
+    }, topology)
+    await loadLanguage(language)
+    const t = (message: string) => translate(language, message)
+    await page.setViewportSize({ width: language === 'ja' ? 390 : 1440, height: 1000 })
+    await page.goto('/?mode=full')
+    await page.evaluate(async (language) => { const { setLanguage } = await import('/src/i18n.ts'); await setLanguage(language) }, language)
+    await page.getByLabel('Theme', { exact: true }).selectOption(language === 'ja' ? 'dark' : 'light')
+    await page.getByTestId('aznet-vnet-hub').click()
+    await page.getByRole('button', { name: t('VNet detail'), exact: true }).click()
+    const dialog = page.getByTestId('network-detail-dialog')
+    const nva = dialog.getByRole('button', { name: 'NVA: NVA 1', exact: true })
+    const openHealth = async (id: string, keyboard = false) => {
+      if (keyboard) { await nva.focus(); await page.keyboard.press('Shift+F10') }
+      else await nva.click({ button: 'right' })
+      await dialog.getByRole('menuitem', { name: t('Declare LB backend health'), exact: true }).click()
+      if (language === 'ja') {
+        await expect(dialog.getByRole('menuitem', { name: 'NVA-originated outbound LB', exact: true })).toHaveCount(0)
+        await dialog.getByRole('menuitem', { name: id === 'transit-lb' ? 'Transit LB' : 'Second transit LB', exact: true }).click()
+      }
+      const configuration = page.getByTestId('network-configuration-dialog')
+      await expect(configuration.getByLabel(t('Select original LB'), { exact: true })).toHaveValue(id)
+      const health = configuration.getByTestId('selected-lb').getByRole('group', { name: 'Declared transit health · TCP:8080', exact: true })
+      await expect(health).toBeVisible()
+      await expect(configuration.getByText(t('Independent LB health probes'), { exact: false }).first()).toBeFocused()
+      return health
+    }
+    const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology)
+    let health = await openHealth('transit-lb', true)
+    expect(await read()).toEqual(before)
+    await health.getByRole('combobox').first().selectOption('unhealthy')
+    const expected = structuredClone(before)
+    const declarations = expected.inventory!.loadBalancers![0].probes[0].health
+    const primaryHealth = declarations.shift()!
+    primaryHealth.status = 'unhealthy'
+    declarations.push(primaryHealth)
+    await expect.poll(read).toEqual(expected)
+    await expect(health.getByRole('combobox').nth(1)).toHaveValue('healthy')
+    await closeNetworkConfiguration(page, language)
+    await expect(nva).toBeFocused()
+    const primary = dialog.locator('[data-original-entity="appliance:primary"]')
+    await expect(primary).toHaveAttribute('data-declared-health', language === 'ja' ? 'mixed' : 'unhealthy')
+    await expect(primary.locator('.detail-backend-health')).toContainText(t(language === 'ja' ? 'Some LB probes declared unhealthy' : 'LB probes declared unhealthy'))
+    await expect(nva).toHaveAccessibleDescription(/Transit LB \/ Declared transit health/)
+    await expect(nva).toHaveCSS('border-top-style', 'dashed')
+    await expect(nva.locator('.detail-resource-icon')).toHaveCSS('filter', language === 'ja' ? 'none' : 'grayscale(1)')
+    await expect(dialog.locator('[data-original-entity="appliance:standby"]')).not.toHaveAttribute('data-declared-health')
+    if (language === 'ja') {
+      health = await openHealth('second-transit-lb')
+      await expect(health.getByRole('combobox').first()).toHaveValue('healthy')
+      await closeNetworkConfiguration(page, language)
+    }
+    health = await openHealth('transit-lb')
+    await expect(health.getByRole('combobox').first()).toHaveValue('unhealthy')
+    await closeNetworkConfiguration(page, language)
+    await dialog.getByRole('button', { name: t('Close VNet detail'), exact: true }).click()
+    await page.reload()
+    await expect.poll(read).toEqual(expected)
+    await page.getByTestId('aznet-vnet-hub').click()
+    await page.getByRole('button', { name: t('VNet detail'), exact: true }).click()
+    await expect(primary).toHaveAttribute('data-declared-health', language === 'ja' ? 'mixed' : 'unhealthy')
+    health = await openHealth('transit-lb')
+    await health.getByRole('combobox').first().selectOption('healthy')
+    await closeNetworkConfiguration(page, language)
+    await expect(primary).not.toHaveAttribute('data-declared-health')
+    await expect(primary.locator('.detail-backend-health')).toHaveCount(0)
+  })
+}
+
+for (const mode of ['full'] as const) {
+  test(`${mode}: subnet routing stays inventory-free and packet refinement never invents an endpoint`, async ({ page }) => {
+    const topology = design(mode), key = mode === 'vwan' ? 'vwan-visual-topology:v1' : 'aznet-visual-topology:v1'
+    delete topology.inventory
+    await page.addInitScript(({ topology, key }) => {
+      localStorage.setItem(key, JSON.stringify(topology.version === 1 ? topology : { sampleId: '', topology }))
+    }, { topology, key })
+    await page.goto(`/?mode=${mode}`)
+    await (mode === 'vwan' ? page.locator('.spoke-node[data-node-id="network"]') : page.getByTestId('aznet-vnet-network')).click()
+    await page.getByRole('button', { name: 'VNet detail', exact: true }).click()
+    const detail = page.getByTestId('network-detail-dialog'), subnet = detail.getByRole('button', { name: 'Subnet: App subnet 10.1.1.0/24', exact: true })
+    for (const role of ['from', 'to']) {
+      await subnet.focus()
+      await page.keyboard.press('Shift+F10')
+      await detail.getByRole('menuitem', { name: `Explore flows ${role} this subnet`, exact: true }).click()
+      const explorer = page.getByTestId('flow-explorer')
+      await expect(explorer).toHaveAttribute('data-intent', 'routing')
+      if (mode === 'vwan') await expect(explorer.getByLabel(role === 'from' ? 'Source node' : 'Destination node', { exact: true })).toHaveValue('spoke:network')
+      else await expect(page.getByTestId(role === 'from' ? 'aznet-trace-source-select' : 'aznet-trace-dest-select')).toHaveValue('subnet:network:app')
+      await expect(explorer.getByLabel('Destination port', { exact: true })).not.toBeVisible()
+      await explorer.getByRole('button', { name: 'Packet', exact: true }).click()
+      await expect(explorer.getByLabel(role === 'from' ? 'Packet source' : 'Packet destination', { exact: true })).toHaveValue('')
+      await expect(explorer.getByTestId('packet-flow-result')).toHaveCount(0)
+      await expect(explorer).toContainText('Subnets, sites and groups are not workload inventory.')
+      await closePacketTrace(page)
+      await expect(subnet).toBeFocused()
+    }
+    const saved = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), key)
+    expect(saved.topology ?? saved).toEqual(topology)
+  })
+
+  test(`${mode}: ambiguous workload launches require an IP choice and exact destination actions retain it`, async ({ page }) => {
+    const topology = design(mode), key = mode === 'vwan' ? 'vwan-visual-topology:v1' : 'aznet-visual-topology:v1'
+    topology.inventory!.nics[1].ipConfigurations.push({ id: 'ip-secondary', name: 'Secondary', subnetId: 'app', privateIp: '10.1.1.6' })
+    await page.addInitScript(({ topology, key }) => {
+      localStorage.setItem(key, JSON.stringify(topology.version === 1 ? topology : { sampleId: '', topology }))
+    }, { topology, key })
+    await page.goto(`/?mode=${mode}`)
+    await (mode === 'vwan' ? page.locator('.spoke-node[data-node-id="network"]') : page.getByTestId('aznet-vnet-network')).click()
+    await page.getByRole('button', { name: 'VNet detail', exact: true }).click()
+    const configuration = await openNetworkConfiguration(page)
+    await configuration.getByRole('button', { name: 'Database', exact: true }).click()
+    await configuration.getByRole('button', { name: 'Trace packets from this workload', exact: true }).click()
+    const explorer = page.getByTestId('flow-explorer')
+    await expect(explorer.getByLabel('Packet source', { exact: true })).toHaveValue('')
+    await expect(explorer).toContainText('Multiple NIC/IP configurations match.')
+    await closePacketTrace(page)
+    await configuration.getByRole('button', { name: 'Trace to this IP configuration', exact: true }).nth(1).click()
+    await expect(explorer.getByLabel('Packet destination', { exact: true })).toHaveValue('["workload","vm-b","nic-b","ip-secondary"]')
+    await expect(explorer.getByLabel('Packet source', { exact: true })).toHaveValue('')
+    await expect(explorer.getByTestId('packet-flow-result')).toHaveCount(0)
+  })
+
   test(`${mode}: workload shortcuts restore the original packet source in the shared troubleshooting dialog`, async ({ page }) => {
     const topology = design(mode), key = mode === 'vwan' ? 'vwan-visual-topology:v1' : 'aznet-visual-topology:v1'
     await page.addInitScript(({ topology, key, mode }) => {
@@ -53,13 +187,13 @@ for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
       const tracer = page.getByTestId('packet-trace-dialog')
       await expect(tracer.getByRole('button', { name: t('Close packet tracing'), exact: true })).toBeFocused()
       await page.keyboard.press('Shift+Tab')
-      await expect(tracer.locator(':focus')).toHaveCount(1)
+      await expect(page.getByTestId('flow-explorer').locator(':focus')).toHaveCount(1)
       await panel.getByLabel(t('Packet source'), { exact: true }).selectOption(JSON.stringify(['workload', 'vm:a', 'nic-a', 'ip-a']))
       await panel.getByLabel(t('Packet destination'), { exact: true }).selectOption(JSON.stringify(['workload', 'vm-b', 'nic-b', 'ip-b']))
       await panel.getByRole('button', { name: t('Trace packet routing'), exact: true }).click()
       await expect(panel.getByTestId('packet-diagram-forward').locator('.packet-hop')).not.toHaveCount(0)
       await expect(panel.getByTestId('packet-diagram-reply')).toContainText('10.1.1.5')
-      await expect(panel.getByTestId('packet-flow-diagram')).toContainText(t('Application delivery'))
+      await expect(panel.getByTestId('packet-assessment-summary')).toContainText(t('Application delivery'))
       expect(await tracer.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true)
       await panel.getByLabel(t('Destination port'), { exact: true }).fill('444')
       await expect(panel.getByTestId('packet-flow-diagram')).toHaveCount(0)
@@ -215,7 +349,7 @@ test('isolated overlapping VNets retain distinct endpoint choices, local routing
   await expect(packet.getByRole('heading', { name: 'Forward routing: reachable', exact: true })).toBeVisible()
 })
 
-for (const mode of ['hub-spoke', 'full']) {
+for (const mode of ['full']) {
   test(`${mode}: VNet details attach coexisting gateways to the original GatewaySubnet`, async ({ page }) => {
     const topology = createEmptyAzNetTopology()
     topology.vnets = [{ id: 'network', name: 'Network', role: 'hub', region: 'westeurope', prefixes: ['10.0.0.0/16'],
@@ -308,7 +442,7 @@ function graphicalDesign(mode: string) {
   return topology.version === 1 ? validateTopology(topology) : topology
 }
 
-for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
+for (const mode of ['full'] as const) {
   test(`graphical detail ${mode}: original attachment references, keyboard actions, edits and history`, async ({ page }) => {
     const topology = graphicalDesign(mode), key = mode === 'vwan' ? 'vwan-visual-topology:v1' : 'aznet-visual-topology:v1'
     await page.addInitScript(({ key, value }) => {
@@ -431,39 +565,7 @@ test('graphical detail native shared actions release the modal for original subn
   await expect.poll(async () => (await read()).vnets[0].subnets[0].prefix).toBe('10.1.1.0/24')
 })
 
-test('graphical detail VWAN NVA invokes the original shared editor and retains history without subnet inference', async ({ page }) => {
-  const topology = graphicalDesign('vwan')
-  await page.addInitScript((topology) => {
-    if (!localStorage.getItem('vwan-visual-topology:v1')) localStorage.setItem('vwan-visual-topology:v1', JSON.stringify(topology))
-  }, topology)
-  await page.goto('/?mode=vwan')
-  const node = page.locator('.spoke-node[data-node-id="network"]')
-  await node.click()
-  await page.getByRole('button', { name: 'VNet detail', exact: true }).click()
-  const dialog = page.getByTestId('network-detail-dialog')
-  await expect(dialog.locator('[data-subnet-id] [data-entity-id="nva-original"]')).toHaveCount(0)
-  const nva = dialog.getByRole('button', { name: 'NVA: Original NVA', exact: true })
-  await nva.focus()
-  await page.keyboard.press('Shift+F10')
-  await expect(dialog.getByRole('menuitem', { name: 'BGP table', exact: true })).toBeVisible()
-  await dialog.getByRole('menuitem', { name: 'Edit configuration', exact: true }).click()
-  await expect(dialog).toHaveCount(0)
-  const editor = page.locator('.object-editor')
-  await expect(editor.getByLabel('Name', { exact: true })).toHaveValue('Original NVA')
-  await editor.getByLabel('Name', { exact: true }).fill('Renamed original NVA')
-  await editor.getByRole('button', { name: 'Save changes', exact: true }).click()
-  const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('vwan-visual-topology:v1')!))
-  await expect.poll(async () => (await read()).sites[0].name).toBe('Renamed original NVA')
-  expect((await read()).sites[0].id).toBe('nva-original')
-  await page.getByRole('button', { name: 'Undo', exact: true }).click()
-  await expect.poll(async () => (await read()).sites[0].name).toBe('Original NVA')
-  await node.click()
-  await page.getByRole('button', { name: 'VNet detail', exact: true }).click()
-  await expect(nva).toBeVisible()
-  await page.keyboard.press('Escape')
-})
-
-for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
+for (const mode of ['full'] as const) {
   test(`graphical detail ${mode}: bounded attachment pages, search, collapsing and narrow keyboard return`, async ({ page }) => {
     const topology = design(mode), key = mode === 'vwan' ? 'vwan-visual-topology:v1' : 'aznet-visual-topology:v1'
     for (let index = 0; index < 140; index++) {
@@ -524,7 +626,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
   })
 }
 
-for (const mode of ['vwan', 'full'] as const) {
+for (const mode of ['full'] as const) {
   test(`scoped NSG ${mode}: original edits, intersection, stateful response and Japanese narrow evidence`, async ({ page }) => {
     const topology = design(mode), key = mode === 'vwan' ? 'vwan-visual-topology:v1' : 'aznet-visual-topology:v1'
     await page.addInitScript(({ key, value }) => {
@@ -621,7 +723,7 @@ for (const mode of ['vwan', 'full'] as const) {
   })
 }
 
-for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
+for (const mode of ['full'] as const) {
   for (const narrow of [false, true]) {
     test(`${mode}: ${narrow ? 'narrow dark' : 'wide light'} detail edits original entities and preserves canvas state`, async ({ page }) => {
       const topology = design(mode)
@@ -1028,7 +1130,7 @@ test('large inventory remains searchable and rejected edits preserve the origina
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.vnets[0].subnets[0].prefix)).toBe('10.1.0.0/23')
 })
 
-for (const mode of ['vwan', 'hub-spoke', 'full']) {
+for (const mode of ['full']) {
   test(`${mode}: opening legacy detail does not invent workloads, NICs, public IPs or subnets`, async ({ page }) => {
     const topology = design(mode)
     delete topology.inventory

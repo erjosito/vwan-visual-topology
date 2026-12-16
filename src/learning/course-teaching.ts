@@ -404,7 +404,7 @@ export function teachCourse(bundle: CourseBundle) {
     }
     lesson.context ??= teaching.context
     const document = bundle.scenarios.find((scenario) => scenario.id === lesson.scenarioId)!.document
-    const topology = document.mode === 'vwan' ? undefined : document.topology
+    const topology = document.topology
     let inspected: { vnetId: string; subnetId: string } | undefined
     for (const id of lesson.taskOrder) {
       const task = lesson.tasks.find((entry) => entry.id === id)!

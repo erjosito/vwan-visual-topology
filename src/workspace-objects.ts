@@ -38,10 +38,12 @@ export function azWorkspaceIdentity(selection: AzSelectedEntity): WorkspaceIdent
     case 'subnet': id = selection.subnetId; break
     case 'vnet': id = selection.vnetId; break
     case 'gateway': id = selection.gatewayId; break
+    case 'p2s-gateway': id = selection.gatewayId; break
+    case 'p2s-client': id = selection.clientId; break
     case 'route-server': id = selection.routeServerId; break
     case 'appliance': id = selection.applianceId; break
     case 'peering': id = selection.peeringId; break
-    case 'er-link': case 'er-global-reach-link': id = selection.linkId; break
+    case 'er-link': case 'er-global-reach-link': case 'inter-wan-vpn': id = selection.linkId; break
     case 'vpn-connection': id = selection.connectionId; break
     case 'site-link': id = selection.siteLinkId; break
     case 'vwan-hub': id = selection.hubId; break
@@ -110,6 +112,15 @@ export function azWorkspaceObjects(topology: AzNetTopology): readonly WorkspaceO
     }
   }
   for (const hub of topology.vwanHubs) add(hub, { kind: 'vwan-hub', hubId: hub.id }, 'Virtual WAN hub')
+  for (const gateway of topology.p2sGateways ?? []) {
+    add(gateway, { kind: 'p2s-gateway', gatewayId: gateway.id }, 'P2S gateway', names(gateway.hubId), [], gateway.enabled)
+    for (const client of (topology.p2sClients ?? []).filter(client => client.gatewayId === gateway.id)) {
+      add(client, { kind: 'p2s-client', clientId: client.id }, 'P2S client', [gateway.name, ...names(gateway.hubId)],
+        [client.address, client.routes.status], client.connected)
+    }
+  }
+  for (const link of topology.interWanVpns ?? []) add(link, { kind: 'inter-wan-vpn', linkId: link.id }, 'Inter-WAN VPN',
+    names(link.aHubId, link.bHubId), [], link.enabled)
   for (const site of topology.sites) add(site, { kind: 'site', siteId: site.id }, 'site')
   for (const location of topology.erLocations) add(location, { kind: 'er-location', locationId: location.id }, 'ER location')
   for (const peering of topology.vnetPeerings) add(peering, { kind: 'peering', peeringId: peering.id }, 'VNet peering',

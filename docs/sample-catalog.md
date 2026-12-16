@@ -40,7 +40,7 @@ historical filename:
 
 Use the track and complexity filters together with search. Search accepts stable
 IDs, short aliases, localized titles, purpose and concept text. For an introductory
-Virtual WAN comparison, start with **Hub Routing Preferences**. For direct
+Virtual WAN comparison, use **Virtual WAN indirect spoke through Azure Firewall**. For direct
 VNet connectivity, begin with **Can two peered VNets communicate directly?**
 and its **Why does one address fail across healthy peering?** validation
 companion. **Why does BGP bypass a broader inspection route?** and
@@ -55,15 +55,15 @@ English and Japanese are supported.
 
 ## Inventory and disposition
 
-The current catalog contains 26 samples: 5 Virtual WAN and 21 Azure-network
-entries. All existing sample IDs are retained. The source of gallery ordering
+The current catalog contains native v2 Full Hybrid samples only. The five
+standalone VWAN samples are historical fixtures, not selectable or importable
+designs. The source of gallery ordering
 and metadata is `src/sample-catalog.ts`. UC1 and UC2 now inspect their actual
 branch prefix, `10.250.0.0/16`; these gallery corrections are distinct from the
 unchanged historical Azure captures.
 
-There are **21 bounded model-qualified experiments** and **5 explicitly
-unqualified specialist fixtures**. The qualified specialist VWAN stress
-experiment covers only its F1 transport question, not the whole stress design.
+Each native card declares its current qualification and bounded experiment.
+Historical VWAN fixture qualification does not make a retired provider runnable.
 
 Roles and dispositions were reviewed on **2026-12-02**, including the connected
 VNet groups entry added after #509's 21-entry baseline audit. **Pending** means
@@ -71,32 +71,27 @@ not yet qualified, even where individual engine tests already exist.
 
 | Stable ID | Workspace | Collection / track | Level | Role / experiment qualification | Disposition and overlap decision |
 | --- | --- | --- | --- | --- | --- |
-| `minimal-vnet-peering` | Hub-and-Spoke / Full | Reference / foundations | Foundational | Reference / model-qualified | Two VNets and one whole-VNet peering; healthy direct-routing baseline |
-| `minimal-peering-route-override` | Hub-and-Spoke / Full | Validation / foundations | Foundational | Intentional fault lab / model-qualified | Same two-VNet principle with only one destination-specific blackhole UDR |
-| `minimal-bgp-lpm` | Hub-and-Spoke / Full | Reference / foundations | Foundational | Reference / model-qualified | One VNet isolates prefix length from route-source priority; smaller companion to UC7 |
-| `minimal-udr-next-hops` | Hub-and-Spoke / Full | Reference / foundations | Foundational | Reference / model-qualified | One VNet demonstrates four configured next-hop types without UC8's gateway-transit trap |
-| `hub-routing-preferences` | VWAN | Reference / hybrid BGP | Foundational | Reference / model-qualified | Focused ExpressRoute-to-VPN preference change |
-| `secured-hub-routing-intent` | VWAN | Reference / inspection | Intermediate | Reference / model-qualified | Disable only private intent; retain Internet inspection as control |
-| `spoke-bgp-nva-transit` | VWAN | Reference / hybrid BGP | Advanced | Reference / model-qualified | Withdraw the downstream NVA connection, not native hosting-VNet reachability |
-| `default-example` | VWAN | Reference / multi-region | Intermediate | Reference / model-qualified | Apply the named New York inbound prefix filter |
-| `three-hub-all-features-asymmetric` | VWAN | Validation / diagnostics | Advanced | Specialist / bounded model-qualified | F1 transport asymmetry only; not a clean template or complete fault audit |
-| `azure-vnet-indirect-firewall` | Full only | Reference / inspection | Intermediate | Reference / model-qualified | Qualify only the documented indirect-spoke experiment and its separate controls |
-| `subnet-peering` | Hub-and-Spoke / Full | Validation / foundations | Intermediate | Specialist / pending | Review feature restrictions; not a whole-VNet peering baseline |
-| `connected-vnet-groups` | Hub-and-Spoke / Full | Reference / multi-region | Intermediate | Reference / model-qualified | Withdraw one membership; preserve the overlapping-group non-transitivity boundary |
-| `hub-spoke-firewall-udr` | Hub-and-Spoke / Full | Reference / inspection | Intermediate | Reference / model-qualified | One spoke/branch guided path; not interchangeable with UC2 |
-| `ars-sdwan-nva-coexistence` | Hub-and-Spoke / Full | Reference / hybrid BGP | Intermediate | Reference / model-qualified | One route-exchange question with exact receiving RIBs |
-| `dual-hub-vnra-global-peering` | Hub-and-Spoke / Full | Reference / multi-region | Advanced | Reference / model-qualified | Bounded chained-transit experiment, not a complete vendor architecture |
-| `hybrid-vwan-and-hub-spoke` | Full only | Reference / multi-region | Advanced | Specialist / pending | Preserve discovery, but do not promote location abstractions as a qualified circuit architecture |
-| `enterprise-vnet-all-features-showcase` | Hub-and-Spoke / Full | Validation / diagnostics | Advanced | Specialist / pending | Bounded bypass/blackhole/endpoint manifest; no complete architecture or fault audit |
-| `uc1-hub-spoke-nva-ars-baseline` | Hub-and-Spoke / Full | Validation / inspection | Intermediate | Healthy control / model-qualified | Qualify only the branch inspection experiment below |
-| `uc2-gateway-subnet-missing-udr-asymmetry` | Hub-and-Spoke / Full | Validation / inspection | Foundational | Intentional fault lab / model-qualified | Qualify only the single missing-return-route experiment below |
-| `uc3-bgp-propagation-and-peering-gates` | Hub-and-Spoke / Full | Validation / hybrid BGP | Foundational | Intentional fault lab / model-qualified | Stage propagation and forwarding gates separately |
-| `uc4-private-endpoint-udr-override` | Hub-and-Spoke / Full | Validation / foundations | Intermediate | Reference / model-qualified | Endpoint-policy toggle, distinct from DNS/service authorization |
-| `uc5-ars-branch-to-branch-and-bgp-selection` | Hub-and-Spoke / Full | Validation / hybrid BGP | Intermediate | Intentional fault lab / model-qualified | Exact-table exchange only, with owned controls; advertised downstream prefix is unowned |
-| `uc6-ars-default-route-self-blackhole` | Hub-and-Spoke / Full | Validation / diagnostics | Intermediate | Intentional fault lab / model-qualified | Advertised propagation-disable repair, not an alternative Internet UDR |
-| `uc7-bgp-lpm-bypasses-summary-udr` | Hub-and-Spoke / Full | Validation / foundations | Foundational | Intentional fault lab / model-qualified | Retain dense regression fixture separately from minimal LPM reference |
-| `uc8-udr-next-hop-types-and-vng-transit-trap` | Hub-and-Spoke / Full | Validation / foundations | Foundational | Specialist / pending | Split introductory lookups from the invalid gateway-transit trap |
-| `uc9-expressroute-hairpin-two-vnets` | Hub-and-Spoke / Full | Validation / multi-region | Advanced | Specialist / pending | Exact ExpressRoute circuit/topology mapping remains unresolved |
+| `minimal-vnet-peering` | Full Hybrid | Reference / foundations | Foundational | Reference / model-qualified | Two VNets and one whole-VNet peering; healthy direct-routing baseline |
+| `minimal-peering-route-override` | Full Hybrid | Validation / foundations | Foundational | Intentional fault lab / model-qualified | Same two-VNet principle with only one destination-specific blackhole UDR |
+| `minimal-bgp-lpm` | Full Hybrid | Reference / foundations | Foundational | Reference / model-qualified | One VNet isolates prefix length from route-source priority; smaller companion to UC7 |
+| `minimal-udr-next-hops` | Full Hybrid | Reference / foundations | Foundational | Reference / model-qualified | One VNet demonstrates four configured next-hop types without UC8's gateway-transit trap |
+| `azure-vnet-indirect-firewall` | Full Hybrid | Reference / inspection | Intermediate | Reference / model-qualified | Qualify only the documented indirect-spoke experiment and its separate controls |
+| `subnet-peering` | Full Hybrid | Validation / foundations | Intermediate | Specialist / pending | Review feature restrictions; not a whole-VNet peering baseline |
+| `connected-vnet-groups` | Full Hybrid | Reference / multi-region | Intermediate | Reference / model-qualified | Withdraw one membership; preserve the overlapping-group non-transitivity boundary |
+| `hub-spoke-firewall-udr` | Full Hybrid | Reference / inspection | Intermediate | Reference / model-qualified | One spoke/branch guided path; not interchangeable with UC2 |
+| `ars-sdwan-nva-coexistence` | Full Hybrid | Reference / hybrid BGP | Intermediate | Reference / model-qualified | One route-exchange question with exact receiving RIBs |
+| `dual-hub-vnra-global-peering` | Full Hybrid | Reference / multi-region | Advanced | Reference / model-qualified | Bounded chained-transit experiment, not a complete vendor architecture |
+| `hybrid-vwan-and-hub-spoke` | Full Hybrid | Reference / multi-region | Advanced | Specialist / pending | Preserve discovery, but do not promote location abstractions as a qualified circuit architecture |
+| `enterprise-vnet-all-features-showcase` | Full Hybrid | Validation / diagnostics | Advanced | Specialist / pending | Bounded bypass/blackhole/endpoint manifest; no complete architecture or fault audit |
+| `uc1-hub-spoke-nva-ars-baseline` | Full Hybrid | Validation / inspection | Intermediate | Healthy control / model-qualified | Qualify only the branch inspection experiment below |
+| `uc2-gateway-subnet-missing-udr-asymmetry` | Full Hybrid | Validation / inspection | Foundational | Intentional fault lab / model-qualified | Qualify only the single missing-return-route experiment below |
+| `uc3-bgp-propagation-and-peering-gates` | Full Hybrid | Validation / hybrid BGP | Foundational | Intentional fault lab / model-qualified | Stage propagation and forwarding gates separately |
+| `uc4-private-endpoint-udr-override` | Full Hybrid | Validation / foundations | Intermediate | Reference / model-qualified | Endpoint-policy toggle, distinct from DNS/service authorization |
+| `uc5-ars-branch-to-branch-and-bgp-selection` | Full Hybrid | Validation / hybrid BGP | Intermediate | Intentional fault lab / model-qualified | Exact-table exchange only, with owned controls; advertised downstream prefix is unowned |
+| `uc6-ars-default-route-self-blackhole` | Full Hybrid | Validation / diagnostics | Intermediate | Intentional fault lab / model-qualified | Advertised propagation-disable repair, not an alternative Internet UDR |
+| `uc7-bgp-lpm-bypasses-summary-udr` | Full Hybrid | Validation / foundations | Foundational | Intentional fault lab / model-qualified | Retain dense regression fixture separately from minimal LPM reference |
+| `uc8-udr-next-hop-types-and-vng-transit-trap` | Full Hybrid | Validation / foundations | Foundational | Specialist / pending | Split introductory lookups from the invalid gateway-transit trap |
+| `uc9-expressroute-hairpin-two-vnets` | Full Hybrid | Validation / multi-region | Advanced | Specialist / pending | Exact ExpressRoute circuit/topology mapping remains unresolved |
 
 No topology is deleted or consolidated: overlapping fixtures test different
 control-plane or forwarding conditions, while the larger references provide
@@ -137,11 +132,6 @@ adaptations and the review date; they do not claim architecture-wide equivalence
 
 | Stable ID | Owned pair and exact observation | Isolated edit and controls |
 | --- | --- | --- |
-| `hub-routing-preferences` | WEU `10.10.1.4` and Dublin `10.50.1.4`; `hub-weu/defaultRouteTable` and BGP select `10.50.0.0/16` via ExpressRoute `er-hub-weu`. | Change WEU preference to ASPath: VPN `conn-vpn-dublin-weu` wins. Both directions deliver without inspection; independent return retains three ECMP choices. NEU stays VPN; `192.0.2.4` remains unreachable. |
-| `secured-hub-routing-intent` | Customer Portal `10.10.1.4` and Ashburn `172.16.10.4`; `hub-eus-sec/defaultRouteTable` selects policy/Firewall summaries in both directions. | Disable only private intent: direct VPN `/24` and VNet `/16` replace the firewall summaries and both directions bypass inspection. Internet `8.8.8.8` retains firewall inspection; same-spoke traffic stays direct. |
-| `spoke-bgp-nva-transit` | Production `10.1.1.4` and downstream AI `10.99.1.4`; `hub-cus/defaultRouteTable` selects `10.99.0.0/16` via SpokeNVA `conn-nva-cus`. | Disable that connection: the route disappears and both downstream directions fail. Hosting VNet `10.10.1.4` remains directly reachable both ways; the unowned negative remains unreachable. |
-| `default-example` | Europe `10.1.1.4` and New York `10.30.1.4`; both hubs learn `10.30.0.0/16` via VPN `vpn-us`. | Assign the prepared New York prefix filter inbound on `vpn-us`: Equals `10.30.0.0/16`, Drop, Terminate. The route disappears from both BGP/default tables; forward fails while independent return survives. London stays reachable both ways. |
-| `three-hub-all-features-asymmetric` | F1: EMEA ERP `10.10.1.4` and Amsterdam `10.110.1.4`; WEU firewall onward route remains ExpressRoute `er-hub-weu`. | Clear the synthetic `[64496,64496]` prepend in `rm-weu-er-out-prepend`: return changes from VPN-only to VPN plus equal-cost ER. Both directions retain WEU inspection, Tokyo is unchanged and the APAC negative remains unreachable. |
 
 The specialist F1 demonstrates **transport**, not inspection, asymmetry.
 Removing the prepend restores an ECMP option, not guaranteed symmetry. Other
@@ -258,16 +248,12 @@ standard rather than a weaker admission-only check.
 
 ## Compatibility and safety
 
-The legacy `mode=hub-spoke` URL currently opens the Full Hybrid editor; the
-internal Hub-and-Spoke-only view continues to exclude the coexistence design.
-Canonical `?sample=<stable-id>` URLs remain supported in the corresponding
-workspace. For unambiguous links, include `mode=vwan`, `mode=hub-spoke` or
-`mode=full`, for example `/?mode=vwan&sample=hub-routing-preferences`.
-The built-in `default-example` remains available without creating a JSON file.
-Downloaded JSON filenames and JSON schemas do not change.
+Use `/?mode=full&sample=<native-stable-id>`, for example
+`/?mode=full&sample=hub-spoke-firewall-udr`. The standalone VWAN catalog and
+separate hub-and-spoke entry point are retired. No coexistence filter remains.
+Old mode values and legacy v1 JSON are rejected, not converted.
 
-Additional convenience aliases resolve to the same canonical IDs: `hrp`,
-`routing-intent`, `bgp-nva-spoke`, `default`, `three-hub-showcase`,
+Additional native convenience aliases resolve to the same canonical IDs:
 `hub-spoke-firewall`, `ars-sdwan`, `dual-hub-vnra`, `hybrid-coexistence`,
 `enterprise-showcase`, and `uc1` through `uc9`. These are additions, not
 replacements for the stable IDs.
@@ -275,7 +261,7 @@ replacements for the stable IDs.
 Workspace replacement still requires confirmation and offers JSON export.
 Cancellation, failed loads and closing an in-flight load preserve the existing
 workspace. The shared modal retains keyboard focus handling, narrow layouts and
-light/dark themes. Optional gallery code remains lazy in the VWAN workspace.
+light/dark themes. Optional gallery code remains lazy in Full Hybrid.
 
 ## Capability and curriculum boundaries
 

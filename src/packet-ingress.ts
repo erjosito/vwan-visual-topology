@@ -45,7 +45,7 @@ function route(topology: InventoryTopology, simulation: Simulation | AzSimulatio
   return { direction, tuple, native, routing: native.status === 'not-assessed' ? 'not-assessed'
     : native.status === 'delivered' && owned || mappedResponse || intercepted ? 'reachable' : 'unreachable',
   reasons: [mappedResponse ? 'The selected Internet route uses only this established response mapping; unsolicited outbound permission is not inferred.' : native.summaryReason],
-  steps: native.hops.map((hop) => ({ entity: { kind: hop.nodeKind, id: hop.nodeId }, before: tuple, after: tuple, evidence: hop.detail,
+  steps: native.hops.map((hop) => ({ entity: { kind: hop.nodeKind, id: hop.nodeId, vnetId: hop.vnetId }, before: tuple, after: tuple, evidence: hop.detail,
     ...(hop.edgeId ? { edgeId: hop.edgeId } : {}), ...(hop.matchedRoute ? { routeId: hop.matchedRoute.id } : {}),
     ...(hop.hubTableId ? { tableId: hop.hubTableId } : {}) })) }
 }

@@ -15,7 +15,7 @@ export type Exercise = {
   starter: PlatformDocument
 }
 
-function network(mode: 'hub-spoke' | 'full'): PlatformDocument {
+function network(virtualHub: boolean): PlatformDocument {
   const topology = createEmptyAzNetTopology()
   topology.name = 'Two owned workload networks'
   topology.vnets = ['a', 'b'].map((id, index) => ({
@@ -24,14 +24,14 @@ function network(mode: 'hub-spoke' | 'full'): PlatformDocument {
     subnets: [{ id: `work-${id}`, name: 'Workload', prefix: `10.${index + 1}.1.0/24` }],
     gateways: [], appliances: [],
   }))
-  if (mode === 'full') {
+  if (virtualHub) {
     topology.vwanHubs = [{
       id: 'hub', name: 'Virtual hub', region: 'swedencentral', preference: 'ExpressRoute',
       routingIntent: { private: false, internet: false },
     }]
     topology.vnets[0].vwanHubAttachment = { hubId: 'hub', enabled: true }
   }
-  return { mode, topology }
+  return { mode: 'full', topology }
 }
 
 const networkRequirement: Requirement = {
@@ -43,12 +43,12 @@ const networkRequirement: Requirement = {
 
 export const exercises: Exercise[] = [
   {
-    id: 'vwan-connect', version: 1,
+    id: 'vwan-connect', version: 2,
     title: { en: 'Connect two Virtual WAN spokes', ja: 'Virtual WAN の 2 つのスポークを接続' },
     objective: { en: 'Deliver traffic in both directions between 10.1.0.4 in spoke a and 10.2.0.4 in spoke b. Keep these endpoint IDs and address ownership; choose your own valid hub arrangement. The starter deliberately has an unassessable propagation scope. Repair it or simplify the hub arrangement; not assessed must never be treated as a pass or verified isolation.', ja: 'スポーク a の 10.1.0.4 とスポーク b の 10.2.0.4 を双方向で接続してください。エンドポイント ID とアドレスの所有関係を保ち、ハブの配置は自由に設計できます。初期構成の伝達スコープは評価不能です。修正するかハブ配置を簡素化してください。評価不能は達成や検証済みの分離を意味しません。' },
     requirements: [{
       id: 'spoke-connectivity', kind: 'flow',
-      source: { kind: 'spoke', id: 'a' }, target: { kind: 'spoke', id: 'b' },
+      source: { kind: 'vnet', vnetId: 'a' }, target: { kind: 'vnet', vnetId: 'b' },
       sourceAddress: '10.1.0.4', destinationAddress: '10.2.0.4', expectation: 'allow',
     }],
     hints: [
@@ -57,20 +57,21 @@ export const exercises: Exercise[] = [
     ],
     concepts: ['contexts', 'selection', 'coverage'], prerequisites: [],
     starter: {
-      mode: 'vwan',
+      mode: 'full',
       topology: {
-        version: 1, name: 'Two spoke practice',
-        hubs: ['one', 'two'].map((id) => ({
+        ...createEmptyAzNetTopology(), name: 'Two spoke practice',
+        vwanHubs: ['one', 'two'].map((id) => ({
           id, name: `Hub ${id}`, region: 'swedencentral', preference: 'ExpressRoute',
           routingIntent: { private: false, internet: false, privatePrefixes: [] },
           ...(id === 'two' ? { routeTables: [{ id: 'defaultRouteTable', name: 'Default', labels: [] }] } : {}),
         })),
-        spokes: [
-          { id: 'a', name: 'Workload A', hubId: 'one', prefixes: ['10.1.0.0/16'] },
-          { id: 'b', name: 'Workload B', hubId: 'two', prefixes: ['10.2.0.0/16'],
-            hubRouting: { status: 'configured', associatedTableId: 'defaultRouteTable', propagatedTableIds: [], labels: [] } },
+        vnets: [
+          { id: 'a', name: 'Workload A', role: 'spoke', region: 'swedencentral', subnets: [], appliances: [], gateways: [],
+            vwanHubAttachment: { hubId: 'one', enabled: true }, prefixes: ['10.1.0.0/16'] },
+          { id: 'b', name: 'Workload B', role: 'spoke', region: 'swedencentral', subnets: [], appliances: [], gateways: [],
+            vwanHubAttachment: { hubId: 'two', enabled: true,
+              hubRouting: { status: 'configured', associatedTableId: 'defaultRouteTable', propagatedTableIds: [], labels: [] } }, prefixes: ['10.2.0.0/16'] },
         ],
-        sites: [], connections: [], siteLinks: [],
       },
     },
   },
@@ -84,7 +85,7 @@ export const exercises: Exercise[] = [
       { en: 'A direct peering with virtual-network access enabled in both directions is one solution. A supported transit design can also satisfy the same flow.', ja: '両方向の仮想ネットワーク アクセスを許可する直接ピアリングが一つの解です。サポートされる転送設計でも同じフローを満たせます。' },
     ],
     concepts: ['peering', 'selection', 'coverage'], prerequisites: [],
-    starter: network('hub-spoke'),
+    starter: network(false),
   },
   {
     id: 'hybrid-connect', version: 1,
@@ -96,7 +97,7 @@ export const exercises: Exercise[] = [
       { en: 'Attaching VNet b to the existing hub is one solution. Direct peering is another for this connectivity-only requirement.', ja: 'VNet b を既存のハブに接続する方法が一つの解です。接続だけが要件のため、直接ピアリングも解になります。' },
     ],
     concepts: ['peering', 'contexts', 'coverage'], prerequisites: ['peering-connect'],
-    starter: network('full'),
+    starter: network(true),
   },
   ...connectivityExercises,
 ]

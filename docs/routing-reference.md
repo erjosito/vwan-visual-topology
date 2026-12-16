@@ -7,17 +7,18 @@ specification or a deployed-version guarantee. Start with the
 The [capability map](capability-documentation-map.md) separates UI, headless,
 capture and export support.
 
-## Choose the native provider
+## Full Hybrid routing contexts
 
 | Document | Routing owner | Inspect |
 | --- | --- | --- |
-| Native v1 Virtual WAN | Hub, attachment and explicit hub route-table context | Hub BGP candidates, effective routes, Firewall onward routes and independent site/spoke paths |
+| Native v2 Virtual WAN | Hub, attachment and explicit hub route-table context | Hub BGP candidates, effective routes, Firewall onward routes and independent site/VNet paths |
 | Native v2 classic VNet | Original subnet, peering, gateway, Route Server and appliance | Subnet effective routes and suppression reasons, original gateway/ARS/NVA RIBs and both forwarding directions |
-| Native v2 mixed network | Original VNet resources plus explicit virtual hubs and WAN ownership | Both subnet and hub evidence, including the actual ER/VPN/connection-static boundary |
+| Native v2 combined design | Original VNet resources plus explicit virtual hubs and WAN ownership | Both subnet and hub evidence, including the actual ER/VPN/connection-static boundary |
 
-A unified canvas does not convert providers. Saving or retaining a field does not
+Full Hybrid is the only provider. Retired modes and legacy v1 JSON are rejected
+without conversion. Saving or retaining a field does not
 implement its semantics. Discover the installed MCP shapes with
-`get_capabilities` and `get_schema`; do not infer v1 behavior from a v2 example.
+`get_capabilities` and `get_schema` with `mode: full`.
 
 ## Virtual WAN selection and forwarding
 
@@ -43,6 +44,23 @@ before comparing preferences. [Custom table contexts](hub-route-table-contexts.m
 [Firewall static routes](hub-firewall-static-routing.md) and
 [explicit WAN fabrics](azure-files.md#authoring-vwan-fabrics) have separate bounds.
 Neither peering nor shared group membership establishes arbitrary transit.
+
+### Declared P2S clients
+
+Full Hybrid native v2 and legacy VWAN share the bounded P2S contracts and
+client-route evidence rules. Gateway configuration IDs identify pool-route
+attachments; the gateway and representative client remain distinct original
+forwarding nodes. P2S uses the Default ingress domain, configured propagation and
+WAN branch controls. Cross-WAN forwarding requires explicit destination exports
+and independent return exports for the client pool.
+
+Predicted client routes are assumptions derived before intent redirection;
+configured/observed installed-route declarations gate client egress. Observed
+routes require a timestamp, and unknown evidence cannot certify reachability or
+isolation. Disabled gateways withdraw pools. An undeclared address in a known
+pool is not a delivered client. Authentication, forced tunneling, client-to-client,
+OS routing and live packet delivery remain outside the model.
+See [authoring, compatibility and capture boundaries](azure-files.md#bounded-p2s-remote-access).
 
 ### Equal-ranked BGP candidates are not installed ECMP proof
 

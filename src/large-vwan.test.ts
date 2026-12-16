@@ -32,10 +32,10 @@ describe('bounded large Virtual WAN import (synthetic captures)', () => {
       expect(validateTopology(JSON.parse(JSON.stringify(topology)))).toEqual(topology)
     }
     const result = executePlatform({ contractVersion: 1, operation: 'validate', document: { mode: 'vwan', topology } })
-    expect(result.errors).toEqual([])
-    expect(result.status).toBe('complete')
+    expect(result.status).toBe('invalid')
+    expect(result.errors[0].message).toContain('Only full mode')
     const simulation = simulate(topology)
-    expect(result.document).toEqual({ mode: 'vwan', topology })
+    expect(result.document).toBeUndefined()
     for (const hub of topology.hubs) {
       expect(simulation.tables[hub.id].some((row) => row.prefix === '10.200.3.0/24' && row.selected.length > 0)).toBe(true)
     }

@@ -173,11 +173,10 @@ export function createCourseRunner(bundle: CourseBundle, options: RunnerOptions)
         if ('expected' in check.params && check.params.expected) {
           const mismatch = configurationMismatch(document.topology, check.params.expected)
           configured = !mismatch
-          if (mismatch?.reason === 'expected-empty' && mismatch.path.length === 1 && mismatch.path[0] === 'udrTables'
-            && document.mode !== 'vwan') detail = unexpectedUdrTables(document.topology.udrTables)
+          if (mismatch?.reason === 'expected-empty' && mismatch.path.length === 1 && mismatch.path[0] === 'udrTables') detail = unexpectedUdrTables(document.topology.udrTables)
         }
         if ('hubConnections' in check.params && check.params.hubConnections) {
-          configured &&= document.mode !== 'vwan' && check.params.hubConnections.every((scope) => {
+          configured &&= check.params.hubConnections.every((scope) => {
             const hubs = document.topology.vwanHubs.filter((hub) => hub.name === scope.hubName && hub.wanId === scope.wanId)
             return hubs.length === 1 && scope.vnetIds.every((id) => {
               const attachment = document.topology.vnets.find((vnet) => vnet.id === id)?.vwanHubAttachment
@@ -186,7 +185,7 @@ export function createCourseRunner(bundle: CourseBundle, options: RunnerOptions)
           })
         }
         if (check.kind === 'udrs.configured') {
-          configured = document.mode !== 'vwan' && check.params.routes.every((scope) => {
+          configured = check.params.routes.every((scope) => {
             const subnet = document.topology.vnets.find((vnet) => vnet.id === scope.vnetId)?.subnets.find((entry) => entry.id === scope.subnetId)
             return document.topology.udrTables.find((table) => table.id === subnet?.routeTableId)?.routes.some((route) =>
               route.enabled && route.prefix === scope.prefix && route.nextHopType === 'VirtualAppliance' && route.nextHopIp === scope.nextHopIp)
@@ -195,14 +194,14 @@ export function createCourseRunner(bundle: CourseBundle, options: RunnerOptions)
         if (check.kind === 'vnet.peered' || check.kind === 'peerings.configured'
           || check.kind === 'topology.configured' && check.params.peerings) {
           const pairs = check.kind === 'vnet.peered' ? [check.params] : check.params.peerings
-          missingPeering = document.mode === 'vwan' || !pairs!.every((pair) => document.topology.vnetPeerings.some((peering) =>
+          missingPeering = !pairs!.every((pair) => document.topology.vnetPeerings.some((peering) =>
             peering.enabled && peering.aToB.allowVirtualNetworkAccess && peering.bToA.allowVirtualNetworkAccess
             && ((peering.vnetAId === pair.vnetAId && peering.vnetBId === pair.vnetBId)
               || (peering.vnetBId === pair.vnetAId && peering.vnetAId === pair.vnetBId))))
           configured &&= !missingPeering
         }
         if (check.kind === 'hub-associations.configured') {
-          configured = document.mode !== 'vwan' && check.params.associations.every((scope) => {
+          configured = check.params.associations.every((scope) => {
             const attachment = document.topology.vnets.find((vnet) => vnet.id === scope.vnetId)?.vwanHubAttachment
             return attachment?.enabled && attachment.hubId === scope.hubId
               && attachment.hubRouting?.status === 'configured' && attachment.hubRouting.associatedTableId === scope.tableId
@@ -210,7 +209,7 @@ export function createCourseRunner(bundle: CourseBundle, options: RunnerOptions)
         }
         if (check.kind === 'connections.configured') {
           const starter = bundle.scenarios.find((scenario) => scenario.id === item.lesson.scenarioId)!.document
-          configured = document.mode !== 'vwan' && starter.mode !== 'vwan' && check.params.connections.every((state) => {
+          configured = check.params.connections.every((state) => {
             const actual = (state.kind === 'er-link' ? document.topology.erLinks : document.topology.vpnConnections)
               .find((connection) => connection.id === state.connectionId)
             const original = (state.kind === 'er-link' ? starter.topology.erLinks : starter.topology.vpnConnections)
@@ -239,7 +238,7 @@ export function createCourseRunner(bundle: CourseBundle, options: RunnerOptions)
                 result = failures.length ? 'requirements' : 'passed'
               }
               if (result === 'passed' && 'selectedRoutes' in check.params && check.params.selectedRoutes) {
-                const simulation = evaluated.document.mode !== 'vwan' && evaluated.simulation
+                const simulation = evaluated.simulation
                   && 'subnetTables' in evaluated.simulation ? evaluated.simulation : undefined
                 const selected = check.params.selectedRoutes!.every((scope) => {
                   const table = simulation?.subnetTables?.[scope.subnetId]

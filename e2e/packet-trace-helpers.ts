@@ -2,6 +2,7 @@ import { expect, type Page } from '@playwright/test'
 import { loadLanguage, translate, type Language } from '../src/messages'
 import '../src/packet-messages-ja'
 import '../src/network-detail-messages-ja'
+import '../src/flow-explorer-messages-ja'
 import { openWorkspaceActions } from './document-action-helpers'
 
 export async function openNetworkConfiguration(page: Page, language: Language = 'en') {

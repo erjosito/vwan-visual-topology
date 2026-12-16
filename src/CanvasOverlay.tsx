@@ -4,6 +4,9 @@ import type { ReactNode } from 'react'
 import { hasPendingConfiguration } from './configuration-selection'
 import { useWorkspaceSession } from './workspace-context'
 
+const overlayBounds = (element: HTMLElement) => element.offsetParent instanceof HTMLElement
+  ? element.offsetParent : element.ownerDocument.documentElement
+
 export function CanvasOverlay({ title, children, onClose, className = '', focusOnOpen = true, restoreFocus = false }: {
   title: string; children: ReactNode; onClose: () => void; className?: string; focusOnOpen?: boolean
   restoreFocus?: boolean
@@ -33,24 +36,33 @@ export function CanvasOverlay({ title, children, onClose, className = '', focusO
   useLayoutEffect(() => {
     if (!restoreFocus) return
     const opener = document.activeElement
-    return () => { if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true }) }
+    return () => { if ((opener instanceof HTMLElement || opener instanceof SVGElement) && opener.isConnected) opener.focus({ preventScroll: true }) }
   }, [restoreFocus])
   useEffect(() => {
     const element = panel.current!
     if (focusOnOpen && !element.contains(document.activeElement)) element.focus({ preventScroll: true })
     const observer = new ResizeObserver(() => setPosition((current) => {
       if (!current) return current
-      const parent = element.offsetParent as HTMLElement
+      const parent = overlayBounds(element)
       const x = Math.max(0, Math.min(parent.clientWidth - element.offsetWidth, current.x))
       const y = Math.max(0, Math.min(parent.clientHeight - 48, current.y))
       return x === current.x && y === current.y ? current : { x, y }
     }))
     observer.observe(element)
-    observer.observe(element.offsetParent!)
+    observer.observe(overlayBounds(element))
     return () => observer.disconnect()
   }, [focusOnOpen])
   return <div ref={panel} role="dialog" tabIndex={-1} aria-label={title} className={`canvas-overlay ${className}`} style={position ? { left: position.x, top: position.y, right: 'auto' } : undefined} onKeyDown={(event) => {
-    if (event.key === 'Escape') { event.stopPropagation(); onClose() }
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose() }
+    if (event.key === 'Tab' && window.matchMedia('(max-width: 700px)').matches && panel.current?.querySelector('.flow-explorer')) {
+      const controls = [...panel.current.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), summary, a[href]')]
+        .filter((element) => element.checkVisibility({ checkVisibilityCSS: true }))
+      if (event.shiftKey && (document.activeElement === controls[0] || document.activeElement === panel.current)) {
+        event.preventDefault(); controls.at(-1)?.focus()
+      } else if (!event.shiftKey && document.activeElement === controls.at(-1)) {
+        event.preventDefault(); controls[0]?.focus()
+      }
+    }
   }}>
     <div className="overlay-heading" onPointerDown={(event) => {
       if ((event.target as Element).closest('button')) return
@@ -60,7 +72,7 @@ export function CanvasOverlay({ title, children, onClose, className = '', focusO
     }} onPointerMove={(event) => {
       if (!drag.current) return
       const element = panel.current!
-      const parent = element.offsetParent as HTMLElement
+      const parent = overlayBounds(element)
       setPosition({
         x: Math.max(0, Math.min(parent.clientWidth - element.offsetWidth, drag.current.left + event.clientX - drag.current.x)),
         y: Math.max(0, Math.min(parent.clientHeight - 48, drag.current.top + event.clientY - drag.current.y)),

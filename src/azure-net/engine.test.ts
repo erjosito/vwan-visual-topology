@@ -653,7 +653,7 @@ describe('AzNetSim VNet Engine & Diagnostics', () => {
       expect(() => validateAzNetTopology(candidate)).not.toThrow()
       expect(validateAzNetTopology(candidate).length).toBeGreaterThan(0)
     }
-    expect(() => parseAzNetJson(' '.repeat(AZNET_MAX_JSON_LENGTH + 1))).toThrow('4 MB')
+    expect(() => parseAzNetJson(' '.repeat(AZNET_MAX_JSON_LENGTH + 1))).toThrow('8 MB')
     const incomplete = structuredClone(valid)
     incomplete.vnets[1].subnets[0].prefix = ''
     expect(parseAzNetTopology(incomplete)).toEqual(incomplete)

@@ -1,4 +1,4 @@
-import { sameInventoryOwner, type InventoryOwner, type InventoryTopology } from './inventory'
+import { sameInventoryOwner, workloadEndpointKey, type InventoryOwner, type InventoryTopology } from './inventory'
 import type { ApplicationReference } from './application'
 
 export type DetailTarget =
@@ -17,6 +17,13 @@ export interface DetailEntity {
   nicIds?: string[]
   target?: DetailTarget
   original: object
+  backendHealth?: {
+    loadBalancerId: string
+    loadBalancerName: string
+    probeId: string
+    probeName: string
+    status: 'healthy' | 'unhealthy' | 'unknown'
+  }[]
   loadBalancer?: {
     frontends: { id: string; name: string; kind: 'private' | 'public'; address?: string; subnetId?: string; publicIpId?: string }[]
     pools: { id: string; name: string; unknown: boolean; members: { key: string; workloadId: string; name: string; nicId: string; ipConfigurationId: string; subnetId?: string; address?: string }[] }[]
@@ -137,6 +144,15 @@ export function networkDetailProjection(topology: InventoryTopology, owner: Inve
     const backingNics = nics.filter(nic => backingWorkloads.some(workload => workload.nicIds.includes(nic.id)))
     entity.nicIds = backingNics.map(nic => nic.id)
     entity.subnetIds = [...new Set([...entity.subnetIds, ...backingNics.flatMap(nic => nic.ipConfigurations.map(config => config.subnetId))])]
+    entity.backendHealth = (inventory?.loadBalancers ?? []).filter(lb => sameInventoryOwner(lb.owner, owner)).flatMap(lb => {
+      const members = new Map(lb.pools.flatMap(pool => pool.members)
+        .filter(member => entity.workloadIds.includes(member.workloadId) && memberSubnets(member).length)
+        .map(member => [workloadEndpointKey({ kind: 'workload', ...member }), member]))
+      return lb.probes.flatMap(probe => [...members.keys()].map(key => ({
+        loadBalancerId: lb.id, loadBalancerName: lb.name, probeId: probe.id, probeName: probe.name,
+        status: probe.health.find(entry => workloadEndpointKey({ kind: 'workload', ...entry.target }) === key)?.status ?? 'unknown',
+      })))
+    })
   }
   for (const entity of entities.filter(entity => entity.kind === 'nic')) {
     const backingIds = entities.filter(candidate => candidate.kind === 'appliance'

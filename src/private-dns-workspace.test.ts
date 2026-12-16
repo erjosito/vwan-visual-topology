@@ -7,9 +7,8 @@ import { executePlatform } from './platform/service'
 import { assessPrivateDnsTarget, blobPrivateZone, emptyPrivateDnsWorkspace, materializePrivateDns, privateDnsTargets,
   pruneDeletedPrivateDns, resolvePrivateDnsTarget, validatePrivateDnsWorkspace } from './private-dns-workspace'
 import type { PrivateDnsWorkspace } from './private-dns-workspace'
-import { deleteTopologyObject } from './topology-mutations'
 
-function fixture(mode: 'full' | 'hub-spoke' | 'vwan' = 'full') {
+function fixture(mode: 'full' = 'full') {
   const topology = applicationFixture(mode), workspace = emptyPrivateDnsWorkspace()
   topology.application = { version: 1, services: [], dnsProfiles: [], privateDns: workspace }
   const { kind, id } = inventoryOwners(topology)[0], owner = { kind, id }
@@ -101,7 +100,7 @@ describe('persisted resource-first DNS', () => {
     expect(workspace).toEqual(before)
   })
 
-  it.each(['vwan', 'hub-spoke', 'full'] as const)('round-trips %s and derives VM names and current primary addresses without mutating saved DNS', (mode) => {
+  it.each(['full'] as const)('round-trips %s and derives VM names and current primary addresses without mutating saved DNS', (mode) => {
     const { topology, workspace, owner } = fixture(mode), before = JSON.stringify(topology)
     validateApplicationInventory(topology)
     const result = executePlatform({ contractVersion: 2, operation: 'simulate', document: { mode, topology } })
@@ -193,18 +192,16 @@ describe('persisted resource-first DNS', () => {
     rejects((next) => Object.assign(next, { futureResolver: true }))
     rejects((next) => Object.assign(next.resources[0], { futureHostname: 'ignored.example' }))
     expect(() => resolvePrivateDnsTarget(topology, workspace, 'web.example.internal', inventoryOwners(topology)[0])).toThrow('select an existing')
-    const empty = applicationFixture('vwan')
-    if (empty.version !== 1) throw new Error('v1 required')
-    empty.spokes = []
+    const empty = applicationFixture('full')
+    empty.vnets = []
     expect(validatePrivateDnsWorkspace(empty, emptyPrivateDnsWorkspace())).toEqual(emptyPrivateDnsWorkspace())
   })
 
-  it.each(['vwan', 'full'] as const)('cleans only deleted original owners and resources in %s, retaining zones and unrelated entries', (mode) => {
+  it.each(['full'] as const)('cleans only deleted original owners and resources in %s, retaining zones and unrelated entries', (mode) => {
     const { topology, workspace } = fixture(mode)
     if (topology.version === 2) addBlob(topology, workspace)
     const next = structuredClone(topology)
-    if (next.version === 1) next.spokes = []
-    else next.vnets = []
+    next.vnets = []
     pruneDeletedInventory(next, topology); pruneDeletedPrivateDns(next, topology)
     expect(next.application!.privateDns).toMatchObject({ clients: [], resources: [], registrationLinkIds: [], configuration: { links: [] } })
     expect(next.application!.privateDns!.configuration.zones).toEqual(workspace.configuration.zones)
@@ -213,11 +210,6 @@ describe('persisted resource-first DNS', () => {
     invalid.application!.privateDns!.clients[0].owner.id = 'never-existed'
     pruneDeletedPrivateDns(invalid, topology)
     expect(() => validateApplicationInventory(invalid)).toThrow('missing original')
-    if (topology.version === 1) {
-      const deleted = deleteTopologyObject(topology, { kind: 'spoke', id: 'original-network' })
-      expect(deleted.application!.privateDns!.resources).toEqual([])
-      validateApplicationInventory(deleted)
-    }
   })
 
   it('cleans DNS links without packet inventory and removes deleted PE bindings without deleting zones', () => {

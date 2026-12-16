@@ -318,21 +318,3 @@ test('reset refuses a record changed after confirmation instead of deleting the 
     expect(await saved(page, guidedProgressKey)).toBe('unexpected external record')
   } finally { await other.close() }
 })
-
-test('Japanese dark narrow status is keyboard accessible and identifies the belt without relying on color', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 })
-  await page.addInitScript(() => localStorage.setItem('aznet-theme', 'dark'))
-  await page.goto('/?mode=vwan')
-  await page.locator('header [data-language-selector]').selectOption('ja')
-  await expect(status(page)).toContainText('未サインイン')
-  await expect(status(page)).toContainText('白帯')
-  await status(page).click()
-  const bounds = (await details(page).boundingBox())!
-  expect(bounds.x).toBeGreaterThanOrEqual(0)
-  expect(bounds.x + bounds.width).toBeLessThanOrEqual(390)
-  expect((await new AxeBuilder({ page }).include('.learning-status-panel').analyze()).violations).toEqual([])
-  await details(page).getByRole('button', { name: '学習状態を閉じる', exact: true }).focus()
-  await page.keyboard.press('Escape')
-  await expect(details(page)).toHaveCount(0)
-  await expect(status(page)).toBeFocused()
-})

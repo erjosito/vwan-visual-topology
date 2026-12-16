@@ -10,7 +10,6 @@ function evaluate(index: number, document: PlatformDocument) {
 }
 function solution(index: number) {
   const document = structuredClone(connectivityExercises[index].starter)
-  if (document.mode === 'vwan') throw new Error('Wrong fixture')
   const topology = document.topology, inventory = topology.inventory!
   if (index === 0) {
     inventory.publicIps.push({ id: 'instance', name: 'Instance public', sku: 'Standard', allocation: 'Static', address: '20.40.50.60' })
@@ -58,7 +57,6 @@ describe('reviewed connectivity configuration lessons', () => {
 
   it('does not pass private-egress practice by enabling legacy defaults or public-ingress practice by allowing every client', () => {
     const egress = structuredClone(connectivityExercises[0].starter)
-    if (egress.mode === 'vwan') throw new Error('Wrong fixture')
     egress.topology.vnets[0].subnets[0].defaultOutboundAccess = true
     expect(outcomeFor(connectivityExercises[0], evaluate(0, egress))).not.toBe('satisfied')
     const ingress = solution(3)

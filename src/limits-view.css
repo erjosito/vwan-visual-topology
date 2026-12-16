@@ -1,0 +1,67 @@
+.limits-view {
+  width: min(1120px, calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+}
+
+.limits-view .limits-disclaimer {
+  padding: 10px;
+  border-left: 3px solid var(--warning);
+  background: var(--surface-muted);
+}
+
+.limits-search {
+  display: grid;
+  gap: 4px;
+  max-width: 420px;
+}
+
+.limits-scroll {
+  overflow: auto;
+}
+
+.limits-view table {
+  min-width: 700px;
+}
+
+.limits-view caption {
+  text-align: left;
+  padding-block: 8px;
+}
+
+.limits-view th,
+.limits-view td {
+  padding: 8px;
+  vertical-align: top;
+}
+
+.limits-view tbody th {
+  max-width: 240px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.limits-view small,
+.limits-view tbody th code {
+  display: block;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: normal;
+}
+
+.limits-view td:nth-child(2) {
+  min-width: 260px;
+  max-width: 430px;
+}
+
+.limits-view th:nth-child(n+3),
+.limits-view td:nth-child(n+3) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.limits-view .limits-exceeded td:last-child {
+  font-weight: bold;
+  color: var(--error);
+}

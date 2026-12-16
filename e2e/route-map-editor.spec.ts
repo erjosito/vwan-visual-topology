@@ -48,7 +48,7 @@ async function open(page: Page, mode: string, ja: boolean, hub = false) {
   return page.locator('.route-map-panel')
 }
 
-for (const mode of ['vwan', 'hub-spoke', 'full']) for (const ja of [false, true]) {
+for (const mode of ['full']) for (const ja of [false, true]) {
   test(`${mode}: ${ja ? 'JA narrow dark' : 'EN wide light'} rule summaries preserve drafts, ordering and assignment boundaries`, async ({ page }) => {
     await prepare(page, mode, ja)
     const policy = await open(page, mode, ja)
@@ -123,25 +123,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) for (const ja of [false, true]
   })
 }
 
-test('vwan: saving reveals a collapsed rule with an invalid required field', async ({ page }) => {
-  await prepare(page, 'vwan', false)
-  const policy = await open(page, 'vwan', false, true)
-  await policy.getByRole('button', { name: 'Create route map', exact: true }).click()
-  await policy.getByRole('button', { name: 'Add rule', exact: true }).click()
-  await policy.getByRole('combobox', { name: 'Rule 1 action', exact: true }).selectOption('prepend')
-  const rule = policy.locator('[data-rule-id]')
-  await rule.locator(':scope > summary').click()
-  await expect(rule).not.toHaveAttribute('open')
-  await policy.getByRole('button', { name: 'Save route map', exact: true }).click()
-  await expect(rule).toHaveAttribute('open')
-  await expect(policy.getByRole('alert')).toContainText('Check the highlighted rule fields before saving.')
-  await expect(policy.getByRole('textbox', { name: 'Rule 1 prepend ASNs', exact: true })).toBeFocused()
-  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('vwan-visual-topology:v1')!))
-  expect((await saved()).routeMaps).toHaveLength(1)
-  await policy.getByRole('textbox', { name: 'Rule 1 prepend ASNs', exact: true }).fill('64496')
-  await policy.getByRole('button', { name: 'Save route map', exact: true }).click()
-  expect((await saved()).routeMaps).toHaveLength(2)
-})
+
 
 test('full: configured ARS attributes stay discoverable and survive nested disclosure and save', async ({ page }) => {
   const topology = design('full')

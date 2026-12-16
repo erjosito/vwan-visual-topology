@@ -312,7 +312,9 @@ export function completePacketNsg(topology: InventoryTopology, target: PacketEnd
     }
     forward.steps = sourceDenied || denied.waypointId && index < 0 ? forward.steps.slice(0, 1)
       : index >= 0 ? forward.steps.slice(0, index + 1) : forward.steps.slice(0, -1)
-    forward.steps.push({ entity: { kind: denied.target.kind, id: denied.target.id }, before: denied.tuple, after: null, evidence: denied.reason })
+    forward.steps.push({ entity: { kind: denied.target.kind, id: denied.target.id,
+      ...(denied.owner.kind === 'vnet' ? { vnetId: denied.owner.id } : {}) },
+    before: denied.tuple, after: null, evidence: denied.reason })
     delete reply.session
     reply.steps = []
     reply.reasons.push('The new flow is NSG-denied; no established response permission is inferred.')

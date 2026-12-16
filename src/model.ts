@@ -159,6 +159,7 @@ export interface Spoke {
   label?: string
   hubId?: string
   prefixes: string[]
+  addressSpaceStatus?: 'unknown'
   nvaSpokeIds?: string[]
   propagateDefaultRoute?: boolean
   hubRouting?: HubRoutingConfiguration
@@ -206,6 +207,8 @@ export interface AzureObservedTable {
 }
 
 export interface AzureImportInfo {
+  branches?: { resourceId: string; gatewayResourceId: string; externalResourceId: string; importedId: string; hubId: string; protocol: 'ExpressRoute' | 'VPN' }[]
+  externalAdvertisementProvenance?: { kind: 'external-device-config' | 'external-device-runtime'; source: string; capturedAt: string; independentOfAzureSelectedRoutes: true; complete: boolean }
   capturedAt: string
   collectorVersion: string
   wanId: string

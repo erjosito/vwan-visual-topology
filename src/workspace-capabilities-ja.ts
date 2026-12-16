@@ -1,4 +1,5 @@
 export const workspaceCapabilitiesJa: Record<string, string> = {
+  'WAN capture import and selected single-WAN Bicep starter': 'WAN キャプチャの読み込みと選択した単一 WAN の Bicep スターター',
   'Applied connected VNet groups and direct mesh routes': '適用済み接続 VNet グループと直接メッシュ ルート',
   'Connected groups use whole-VNet IPv4 membership, regional by default or explicit global scope, with at most two groups per VNet. Private Endpoint paths, appliance/gateway transit and same-pair peering priority remain unassessed. AVNM capture/deployment is not included.': '接続グループは VNet 全体の IPv4 メンバーシップを使用します。既定はリージョン内、明示設定でグローバルとなり、各 VNet は最大 2 グループに参加できます。Private Endpoint 経路、アプライアンスやゲートウェイ経由の中継、同一 VNet ペアのピアリング優先順位は未評価です。AVNM の収集とデプロイは含みません。',
   'Declared IPv4 P2S clients and independent remote-access reply paths': '指定済み IPv4 P2S クライアントと独立したリモート アクセス応答パス',
@@ -27,5 +28,5 @@ export const workspaceCapabilitiesJa: Record<string, string> = {
   'Hub route maps are unsupported on integrated SD-WAN. Spoke NVA policies use the hosting VNet connection. Static VPN bypasses BGP policies.': '統合 SD-WAN ではハブ ルート マップは非対応です。スポーク NVA ポリシーはホスト VNet 接続を使用します。静的 VPN は BGP ポリシーを適用しません。',
   'Incomplete or non-converged routing cannot certify reachability or isolation. Aggregate advertisements do not fill holes.': '不完全または未収束のルーティングでは、到達性や分離を保証できません。集約広告は未到達範囲を補完しません。',
   'Internet ingress, translator/session behavior, load balancers and NSGs require their separate bounded packet assessment; application delivery is not certified.': 'インターネット受信、変換とセッション動作、ロード バランサー、NSG には専用の限定的パケット評価が必要です。アプリケーション配信は保証しません。',
-  'Legacy designs retain their native provider and exact IDs. Automatic conversion, unified defaults and selector retirement are separate work.': '既存の設計は元のプロバイダーと正確な ID を保持します。自動変換、既定値の統一とモード選択の廃止は別の作業です。',
+  'Full Hybrid is the only simulator provider. Legacy VWAN JSON and retired mode entry points are rejected, not converted. Native v2 supports Virtual WAN and hub-and-spoke resources.': 'Full Hybrid が唯一のシミュレーター プロバイダーです。旧 VWAN JSON と廃止したモードの入口は拒否し、自動変換しません。native v2 は Virtual WAN とハブ＆スポークをサポートします。',
 }

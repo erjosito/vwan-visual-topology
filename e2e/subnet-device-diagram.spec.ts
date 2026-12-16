@@ -44,15 +44,21 @@ for (const language of ['en', 'ja'] as const) {
     await expect(dialog.locator('[data-lb-relationship="frontend"]')).toHaveCount(1)
     await expect(dialog.locator('[data-lb-relationship="public"]')).toHaveCount(1)
     await expect(dialog.getByLabel(t('Public Internet'), { exact: true })).toBeVisible()
+    await expect(dialog.getByLabel(t('Public Internet'), { exact: true })).toHaveText(t('Public Internet'))
     const geometry = await dialog.evaluate(element => {
       const rect = (selector: string) => element.querySelector(selector)!.getBoundingClientRect().toJSON()
       return { internal: rect('.detail-internal-lbs'), nics: rect('.detail-lb-cluster > .detail-attachments'),
-        public: rect('.detail-public-lbs'), internet: rect('.detail-internet-boundary'), subnets: rect('.detail-subnet-list') }
+        public: rect('.detail-public-lbs'), internet: rect('.detail-internet-boundary'), subnets: rect('.detail-subnet-list'),
+        subnetBars: [...element.querySelectorAll('.detail-subnet-target')].map(bar => bar.getBoundingClientRect().toJSON()) }
     })
     expect(geometry.internal.right).toBeLessThanOrEqual(geometry.nics.left)
     expect(geometry.nics.right).toBeLessThanOrEqual(geometry.public.left)
     expect(geometry.public.right).toBeLessThan(geometry.internet.left)
     expect(geometry.internet.bottom).toBeGreaterThanOrEqual(geometry.subnets.bottom - 24)
+    for (const bar of geometry.subnetBars) {
+      expect(bar.width).toBeCloseTo(geometry.subnetBars[0].width, 1)
+      expect(geometry.internet.width).toBeCloseTo(bar.height, 1)
+    }
     await expect(dialog.locator('[data-original-entity^="appliance:"]')).toHaveCount(2)
     await expect(dialog.locator('[data-original-entity^="nic:"]')).toHaveCount(2)
     const [vmIcon, nicIcon] = await Promise.all([detailIcon(page, 'virtual-machine'), detailIcon(page, 'network-interface')])
@@ -264,7 +270,7 @@ test('preview Japanese narrow detail retains translated graph relationships', as
     localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
   }, topology)
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto('/?mode=hub-spoke')
+  await page.goto('/?mode=full')
   await page.getByTestId('aznet-vnet-detail-network').click()
   await openDetail(page, true, true)
   const dialog = page.getByTestId('network-detail-dialog')
@@ -347,7 +353,7 @@ for (const preview of [true, false]) {
   })
 }
 
-for (const mode of ['vwan', 'hub-spoke', 'full']) {
+for (const mode of ['full']) {
   test(`preview ${mode}: graphical branches, one original, keyboard actions and undo`, async ({ page }, info) => {
     const { dialog, opener, read } = await openDiagram(page, mode)
     const before = await read()

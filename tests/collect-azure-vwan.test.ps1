@@ -1,5 +1,5 @@
 #requires -Version 7.0
-param([ValidateSet('All', 'Metadata', 'Contexts', 'Bounds', 'Scale', 'P2S', 'ExpressRoute')][string]$Suite = 'All')
+param([ValidateSet('All', 'Metadata', 'Contexts', 'Bounds', 'Scale', 'P2S', 'ExpressRoute', 'Branches')][string]$Suite = 'All')
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot
 $output = Join-Path $repo 'test-artifacts' 'azure-files' 'collector'
@@ -100,6 +100,35 @@ if ($env:MOCK_VNET_COUNT -and $env:MOCK_BULK) {
 }
 $uri = $args[[Array]::IndexOf($args, '--url') + 1]
 $path = [uri]::UnescapeDataString(([uri]$uri).AbsolutePath)
+if ($env:MOCK_BRANCH_MODE -and $path -match '/(vpnGateways/vpn|expressRouteGateways/er)(/(vpnConnections|expressRouteConnections))?$') {
+    Add-Content -LiteralPath $env:MOCK_AZ_LOG -Value $uri
+    if ($env:MOCK_BRANCH_MODE -eq 'denied') { [Console]::Error.WriteLine('AuthorizationFailed token=must-not-be-exported'); exit 1 }
+    $base = '/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/network/providers/Microsoft.Network'
+    $hub = "$base/virtualHubs/west"
+    if ($path -match '/(vpnConnections|expressRouteConnections)$') {
+        $routing = @{ associatedRouteTable = @{ id = "$hub/hubRouteTables/defaultRouteTable" }
+            propagatedRouteTables = @{ ids = @(@{ id = "$hub/hubRouteTables/defaultRouteTable" }); labels = @('default') } }
+        if ($env:MOCK_BRANCH_MODE -eq 'route-map') { $routing.inboundRouteMap = @{ id = "$hub/routeMaps/not-supported" } }
+        $link = @{ properties = @{ enableBgp = $true; sharedKey = 'must-not-be-exported' } }
+        if ($env:MOCK_BRANCH_MODE -eq 'link-disabled') { $link.properties.enableBgp = $false }
+        if ($env:MOCK_BRANCH_MODE -eq 'nat') { $link.properties.ingressNatRules = @(@{ id = '/do-not-read-nat' }) }
+        $properties = @{
+            provisioningState = 'Succeeded'; routingConfiguration = $routing; enableBgp = $true
+            remoteVpnSite = @{ id = "$base/vpnSites/branch" }
+            expressRouteCircuitPeering = @{ id = "$base/expressRouteCircuits/circuit/peerings/AzurePrivatePeering" }
+            vpnLinkConnections = @($link); sharedKey = 'must-not-be-exported'
+        }
+        if ($env:MOCK_BRANCH_MODE -eq 'multi-link') { $properties.vpnLinkConnections = @($link, $link) }
+        if ($env:MOCK_BRANCH_MODE -eq 'weight') { $properties.routingWeight = 100 }
+        if ($env:MOCK_BRANCH_MODE -eq 'parent-absent') { $properties.Remove('enableBgp') }
+        if ($env:MOCK_BRANCH_MODE -eq 'parent-disabled') { $properties.enableBgp = $false }
+        @{ value = @(@{ id = "$path/branch"; properties = $properties }) } | ConvertTo-Json -Compress -Depth 20
+    } else {
+        @{ id = $path; properties = @{ virtualHub = @{ id = $hub }; provisioningState = 'Succeeded'
+            allowNonVirtualWanTraffic = $false; sharedKey = 'must-not-be-exported' } } | ConvertTo-Json -Compress -Depth 10
+    }
+    exit 0
+}
 if ($env:MOCK_ER_MODE -and $path -like '*/expressRouteGateways/er') {
     Add-Content -LiteralPath $env:MOCK_AZ_LOG -Value $uri
     if ($env:MOCK_ER_MODE -eq 'denied') { [Console]::Error.WriteLine('AuthorizationFailed token=must-not-be-exported'); exit 1 }
@@ -175,7 +204,7 @@ if ($path -like '*/providers/Microsoft.Network/virtualHubs' -and $uri -notlike '
     if ($env:MOCK_P2S_MODE) {
         $data.value[0].properties.p2SVpnGateway = @{ id = $data.value[0].id.Replace('/virtualHubs/west', '/p2sVpnGateways/users') }
     }
-    if ($env:MOCK_ER_MODE) {
+    if ($env:MOCK_ER_MODE -or $env:MOCK_BRANCH_MODE) {
         $id = $data.value[0].id.Replace('/virtualHubs/west', '/expressRouteGateways/er')
         if ($env:MOCK_ER_MODE -eq 'cross-subscription') { $id = $id.Replace('11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222') }
         $data.value[0].properties.expressRouteGateway = @{ id = $id }
@@ -223,6 +252,32 @@ try {
     Set-Content -LiteralPath $env:MOCK_METADATA_LOG -Value ''
     Set-Content -LiteralPath $env:MOCK_EFFECTIVE_LOG -Value ''
     Set-Content -LiteralPath $env:MOCK_AZ_LOG -Value ''
+    if ($Suite -in @('All', 'Branches')) {
+        $env:MOCK_AZ_MODE = 'normal'
+        foreach ($mode in @('normal', 'parent-absent', 'parent-disabled', 'link-disabled', 'denied', 'nat', 'multi-link', 'weight', 'route-map')) {
+            $env:MOCK_BRANCH_MODE = $mode
+            $file = Join-Path $output "branches-$mode.json"
+            $result = & $pwshPath -NoLogo -NoProfile -NonInteractive -File $collector -VirtualWanId $wanId -OutputFile $file -Force -IncludeBranches 2>&1 | Out-String
+            Assert ($LASTEXITCODE -eq 0) "Branch $mode capture failed: $result"
+            $json = Get-Content -LiteralPath $file -Raw
+            $capture = $json | ConvertFrom-Json
+            $branches = $capture.hubs[0].branchConnections
+            $known = $mode -in @('normal', 'parent-absent', 'parent-disabled')
+            Assert ($branches.status -eq $(if ($known) { 'captured' } else { 'unknown' })) "$mode must retain honest branch inventory status."
+            Assert ($json -notmatch 'must-not-be-exported|do-not-read-nat') 'Branch collection must export only allowlisted structural fields, no secrets or raw errors.'
+            if ($known) {
+                Assert ($branches.connections.Count -eq 2) 'Capture both ER and VPN connections.'
+                Assert ($capture.hubs[0].branchRoutingStatus -eq 'captured') 'Captured structure is distinct from independently supplied advertisements.'
+                Assert ($branches.connections[0].circuitId -like '*/expressRouteCircuits/circuit') 'Retain the original ER circuit identity.'
+                Assert ($branches.connections[1].siteId -like '*/vpnSites/branch') 'Retain the original VPN site identity.'
+                Assert ($branches.connections[1].enableBgp -eq $true) 'The sole VPN link enableBgp is authoritative even when the deprecated parent property is absent or false.'
+            }
+            if ($mode -eq 'link-disabled') { Assert ($branches.connections[1].enableBgp -eq $false) 'A disabled link cannot be made known by a true deprecated parent enableBgp.' }
+            Write-Host "Verified branch $mode capture."
+        }
+        Remove-Item Env:MOCK_BRANCH_MODE
+        if ($Suite -eq 'Branches') { return }
+    }
     if ($Suite -in @('All', 'P2S')) {
         $env:MOCK_AZ_MODE = 'vnet-only'
         $env:MOCK_P2S_MODE = 'normal'
@@ -541,5 +596,5 @@ try {
     Write-Host "Collector $Suite integration checks passed, including metadata scope/privacy, 429, missing extension and bounded subprocess timeout."
 } finally {
     $env:PATH = $originalPath
-    Remove-Item Env:MOCK_AZ_MODE, Env:MOCK_AZ_LOG, Env:MOCK_BASE_FIXTURE, Env:MOCK_EFFECTIVE_MODE, Env:MOCK_EFFECTIVE_LOG, Env:MOCK_METADATA_MODE, Env:MOCK_METADATA_LOG, Env:MOCK_VNET_COUNT, Env:MOCK_ER_MODE -ErrorAction SilentlyContinue
+    Remove-Item Env:MOCK_AZ_MODE, Env:MOCK_AZ_LOG, Env:MOCK_BASE_FIXTURE, Env:MOCK_EFFECTIVE_MODE, Env:MOCK_EFFECTIVE_LOG, Env:MOCK_METADATA_MODE, Env:MOCK_METADATA_LOG, Env:MOCK_VNET_COUNT, Env:MOCK_ER_MODE, Env:MOCK_BRANCH_MODE -ErrorAction SilentlyContinue
 }

@@ -18,6 +18,7 @@ await build({ entryPoints: [resolve('src', 'learning', 'curriculum-v2.ts')], bun
 const executablePath = process.env.DESKTOP_EXECUTABLE
 let brandedWindowsResources = false
 if (executablePath) {
+  await import('./test-desktop-package.mjs')
   const { NtExecutable, NtExecutableResource } = await import('resedit')
   const icon = await readFile(resolve('public', 'desktop-icon.png'))
   for (const file of [executablePath, resolve('release', `Azure-Network-Simulator-${version}-x64.exe`)]) {
@@ -32,7 +33,7 @@ const application = await electron.launch({
 })
 const require = createRequire(import.meta.url)
 const { executePlatform } = require('../platform-dist/service.cjs')
-const { hubFirewallTopology, azHubFirewallTopology } = require(join(artifacts, 'hub-firewall-fixture.cjs'))
+const { azHubFirewallTopology } = require(join(artifacts, 'hub-firewall-fixture.cjs'))
 const { nvaBgpTopology } = require(join(artifacts, 'nva-bgp-fixture.cjs'))
 const { vpnGatewayModeTopology } = require(join(artifacts, 'vpn-gateway-mode-fixture.cjs'))
 const { curriculumV2Bundle } = require(join(artifacts, 'curriculum-v2-fixture.cjs'))
@@ -46,7 +47,7 @@ try {
   }
   page.on('request', (request) => { if (/^https?:/.test(request.url())) outbound.push(request.url()) })
   page.on('pageerror', (error) => failures.push(error.message))
-  await page.locator('[data-testid="vwan-app"], [data-testid="aznet-app"], dialog[aria-labelledby="workspace-library-title"]').waitFor()
+  await page.locator('[data-testid="aznet-app"], dialog[aria-labelledby="workspace-library-title"]').waitFor()
   await expect(page.locator('.desktop-tools')).toHaveCount(0)
   await page.evaluate(() => {
     for (const key of ['aznet-ui-preview:v1', 'network-simulator:workspace:v1', 'network-simulator:workspace-tabs:v1', 'network-simulator:originals:v1', 'network-simulator:practice-workspace:v1', 'network-simulator:learning-progress:v1', 'vwan-visual-topology:v1', 'aznet-visual-topology:v1']) localStorage.removeItem(key)
@@ -81,39 +82,6 @@ try {
   await page.getByTestId('ui-preview-toggle').click()
   await expect(page.getByTestId('ui-preview-toggle')).toHaveAttribute('aria-pressed', 'false')
   expect(await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(beforePreview)
-  await openScenario('app://simulator/?mode=vwan')
-  await page.getByTestId('vwan-app').waitFor()
-  await expect(page.getByRole('button', { name: 'Feedback', exact: true })).toBeDisabled()
-  await expect(page.locator('.diagram [data-node-id]')).toHaveCount(0)
-  const initialToolsOpener = page.getByTitle('Workspace controls', { exact: true })
-  if (await initialToolsOpener.getAttribute('aria-expanded') !== 'true') await initialToolsOpener.click()
-  await expect(page.getByRole('button', { name: '+ Hub', exact: true })).toBeEnabled()
-  await page.getByRole('button', { name: 'Sample topologies', exact: true }).click()
-  await page.getByRole('dialog', { name: 'Sample topologies', exact: true }).getByRole('button', { name: 'Load sample topology', exact: true }).first().click()
-  await expect(page.getByRole('dialog', { name: 'Sample topologies', exact: true })).toHaveCount(0)
-  await expect.poll(() => page.evaluate(() => localStorage.getItem('vwan-visual-topology:v1'))).not.toBeNull()
-  const savedVwan = await page.evaluate(() => localStorage.getItem('vwan-visual-topology:v1'))
-  const hubCount = JSON.parse(savedVwan).hubs.length
-  expect(hubCount).toBeGreaterThan(0)
-  await page.reload()
-  await expect(page.locator('.hub-node')).toHaveCount(hubCount)
-  expect(await page.evaluate(() => localStorage.getItem('vwan-visual-topology:v1'))).toBe(savedVwan)
-  await page.evaluate(() => {
-    const id = JSON.parse(localStorage.getItem('network-simulator:workspace-tabs:v1')).activeId
-    localStorage.setItem(`network-simulator:workspace-tab:v1:${id}:topology`, 'damaged saved workspace')
-    localStorage.setItem('vwan-visual-topology:v1', 'damaged saved workspace')
-  })
-  await page.reload()
-  await expect(page.getByRole('button', { name: 'Download original saved topology', exact: true })).toBeVisible()
-  await expect(page.locator('.diagram [data-node-id]')).toHaveCount(0)
-  expect(await page.evaluate(() => localStorage.getItem('vwan-visual-topology:v1'))).toBe('damaged saved workspace')
-  await page.evaluate(() => {
-    const id = JSON.parse(localStorage.getItem('network-simulator:workspace-tabs:v1')).activeId
-    localStorage.removeItem(`network-simulator:workspace-tab:v1:${id}:topology`)
-    localStorage.removeItem('network-simulator:workspace-tabs:v1')
-    localStorage.removeItem('vwan-visual-topology:v1')
-  })
-  await page.reload()
   await page.evaluate(() => localStorage.removeItem('aznet-simulator:practice:v1'))
   expect(await page.evaluate(() => ({ node: typeof window.require, ipc: Object.keys(window.desktopSimulator) }))).toEqual({
     node: 'undefined', ipc: ['openTopology', 'accounts', 'targets', 'collect', 'simulate', 'openDocument', 'saveDocument', 'releaseDocument',
@@ -141,16 +109,13 @@ try {
   })
   expect(protectedCredentials).toBe(true)
   for (const [mode, file] of [
-    ['vwan', 'hub-routing-preferences.json'],
-    ['hub-spoke', 'azure-net/hub-spoke-firewall-udr.json'],
     ['full', 'azure-net/hybrid-vwan-and-hub-spoke.json'],
   ]) {
     await page.evaluate(() => localStorage.removeItem('network-simulator:learning-progress:v1'))
     await openScenario(`app://simulator/?mode=${mode}`)
-    await page.getByTestId(mode === 'vwan' ? 'vwan-app' : 'aznet-app').waitFor()
+    await page.getByTestId('aznet-app').waitFor()
     const topology = JSON.parse(await readFile(resolve('public', 'docs', 'samples', ...file.split('/')), 'utf8'))
-    const inventoryOwner = mode === 'vwan' ? topology.spokes[0] : topology.vnets.find((vnet) => vnet.role === 'spoke-vnet')
-    if (mode === 'vwan') inventoryOwner.subnets = [{ id: 'desktop-subnet', name: 'Desktop subnet', prefix: inventoryOwner.prefixes[0] }]
+    const inventoryOwner = topology.vnets.find((vnet) => vnet.role === 'spoke-vnet')
     const subnet = inventoryOwner.subnets[0]
     if (mode === 'full') {
       const hub = topology.vwanHubs[0]
@@ -165,7 +130,7 @@ try {
     }
     topology.inventory = {
       workloads: [{ id: 'desktop-vm', name: 'Desktop workload', nicIds: ['desktop-nic'] }],
-      nics: [{ id: 'desktop-nic', name: 'Desktop NIC', owner: { kind: mode === 'vwan' ? 'spoke' : 'vnet', id: inventoryOwner.id },
+      nics: [{ id: 'desktop-nic', name: 'Desktop NIC', owner: { kind: 'vnet', id: inventoryOwner.id },
         ipConfigurations: [{ id: 'desktop-ip', name: 'Primary', subnetId: subnet.id, privateIp: `${subnet.prefix.split('/')[0].split('.').slice(0, 3).join('.')}.4` }] }],
       publicIps: [],
     }
@@ -200,7 +165,7 @@ try {
       expect(assessed.value.assessments.map((goal) => goal.outcome)).toEqual(['satisfied', 'not assessed', 'not assessed'])
       expect(assessed.value).toEqual(executePlatform(scoped))
     }
-    if (mode !== 'vwan') await expect(page.getByTestId('aznet-share-url-btn')).toBeDisabled()
+    await expect(page.getByTestId('aznet-share-url-btn')).toBeDisabled()
     const localFile = join(artifacts, `roundtrip-${mode}.json`)
     await writeFile(localFile, JSON.stringify(topology))
     await application.evaluate(({ dialog }, filePath) => {
@@ -210,17 +175,14 @@ try {
     await page.getByRole('dialog', { name: 'Load topology', exact: true }).getByRole('button', { name: 'Load file', exact: true }).click()
     await expect(page.locator('.document-artifact-status')).toHaveText('Locally saved')
     await expect(page.locator('.document-artifact-details summary')).toHaveAttribute('title', new RegExp(`^Saved .*roundtrip-${mode}\\.json(?: · No cloud save linked in this tab)?$`))
-    const readSaved = () => page.evaluate((mode) => {
-      const value = JSON.parse(localStorage.getItem(mode === 'vwan' ? 'vwan-visual-topology:v1' : 'aznet-visual-topology:v1'))
-      return mode === 'vwan' ? value : value.topology
-    }, mode)
+    const readSaved = () => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')).topology)
     await expect.poll(readSaved).toEqual(executePlatform({ ...request, operation: 'validate' }).document.topology)
-    const canvas = page.locator(mode === 'vwan' ? 'svg.diagram' : '[data-testid="aznet-diagram-svg"]')
+    const canvas = page.getByTestId('aznet-diagram-svg')
     const zoomControl = page.getByLabel('Canvas zoom', { exact: true })
     const beforeZoom = await readSaved()
     await canvas.focus()
     await page.keyboard.press('Control+=')
-    await expect(zoomControl).toHaveValue(mode === 'vwan' ? '1.25' : '1.15')
+    await expect(zoomControl).toHaveValue('1.15')
     await page.keyboard.press('Control+-')
     await expect(zoomControl).toHaveValue('1')
     const canvasBounds = await canvas.boundingBox()
@@ -230,7 +192,7 @@ try {
     await page.getByRole('button', { name: 'Reset view', exact: true }).click()
     await expect(zoomControl).toHaveValue('1')
     expect(await readSaved()).toEqual(beforeZoom)
-    const detailNode = mode === 'vwan' ? page.locator(`.spoke-node[data-node-id="${inventoryOwner.id}"]`) : page.getByTestId(`aznet-select-vnet-${inventoryOwner.id}`)
+    const detailNode = page.getByTestId(`aznet-select-vnet-${inventoryOwner.id}`)
     await detailNode.focus()
     await page.keyboard.press('Shift+F10')
     await page.getByRole('menuitem', { name: 'Open VNet detail', exact: true }).click()
@@ -282,7 +244,7 @@ try {
     const tools = page.getByRole('complementary', { name: 'Workspace controls', exact: true })
     if (await toolsOpener.getAttribute('aria-expanded') !== 'true') await toolsOpener.click()
     const beforeDiscovery = await readSaved()
-    const hub = mode === 'vwan' ? beforeDiscovery.hubs[0] : mode === 'full' ? beforeDiscovery.vwanHubs[0] : undefined
+    const hub = beforeDiscovery.vwanHubs[0]
     const node = hub ?? beforeDiscovery.vnets[0]
     await tools.getByRole('searchbox').fill(node.id)
     await tools.getByRole('button', {
@@ -350,7 +312,7 @@ try {
     await page.getByRole('checkbox', { name: /I understand this replaces the current workspace/ }).check()
     await page.getByRole('button', { name: 'Replace workspace and replay bundle', exact: true }).click()
     expect(await readSaved()).toEqual(beforeBundle)
-    await page.getByRole('button', { name: mode === 'vwan' ? 'Close Azure files' : 'Close Azure & Bicep', exact: true }).click()
+    await page.getByRole('button', { name: 'Close Azure & Bicep', exact: true }).click()
     if (mode === 'full') {
       await detailNode.focus()
       await page.keyboard.press('Shift+F10')
@@ -368,24 +330,6 @@ try {
       expect(vnra.bgpEnabled).toBeUndefined()
       await page.reload()
       expect((await readSaved()).vnets.find((vnet) => vnet.id === inventoryOwner.id).appliances.find((app) => app.id === vnra.id)).toEqual(vnra)
-    }
-    if (mode === 'vwan') {
-      await page.getByLabel(`Select hub ${topology.hubs[0].name}`, { exact: true }).focus()
-      await page.keyboard.press('Shift+F10')
-      await page.getByRole('menuitem', { name: 'BGP table', exact: true }).click()
-      const routes = page.getByRole('dialog', { name: `BGP table · ${topology.hubs[0].name}`, exact: true })
-      const preferred = routes.locator('tr[data-prefix="10.50.0.0/16"][data-preferred="true"] .as-path').first()
-      const before = await preferred.innerText()
-      await routes.getByLabel('Hub routing preference', { exact: true }).selectOption('VPN')
-      await expect(preferred).not.toHaveText(before)
-      await expect.poll(async () => (await readSaved()).hubs[0].preference).toBe('VPN')
-      await page.keyboard.press('Escape')
-      await page.getByRole('button', { name: 'Check routing', exact: true }).click()
-      await page.getByRole('button', { name: 'Advanced checks', exact: true }).click()
-      const diagnostics = page.getByRole('dialog', { name: 'Routing diagnostics', exact: true })
-      await diagnostics.getByRole('button', { name: 'Add flow requirement', exact: true }).click()
-      await diagnostics.getByRole('button', { name: 'Run diagnostics', exact: true }).click()
-      await expect(diagnostics.getByRole('region', { name: 'Diagnostic results' })).toBeVisible({ timeout: 15000 })
     }
     await page.getByTestId('learning-open').click()
     await page.getByTestId('learning-start').click()
@@ -442,10 +386,10 @@ try {
     await expect(learning.getByTestId('learning-task')).toHaveAttribute('data-task-id', nextTask.id)
     await learning.getByRole('button', { name: 'Pause learning', exact: true }).click()
     await page.getByRole('button', { name: 'Return to my design', exact: true }).click()
-    await expect(page.getByTestId(mode === 'vwan' ? 'vwan-app' : 'aznet-app')).toBeVisible()
+    await expect(page.getByTestId('aznet-app')).toBeVisible()
     expect(await readSaved()).toEqual(retainedWorkspace)
   }
-  for (const mode of ['hub-spoke', 'full']) {
+  for (const mode of ['full']) {
     const topology = JSON.parse(await readFile(resolve('public', 'docs', 'samples', 'azure-net', 'subnet-peering.json'), 'utf8'))
     await openScenario(`app://simulator/?mode=${mode}`)
     await page.getByTestId('aznet-app').waitFor()
@@ -468,7 +412,7 @@ try {
     await editor.getByRole('button', { name: 'Apply peering scope', exact: true }).click()
     await expect.poll(async () => (await saved()).vnetPeerings[0].scope.subnetAIds).toEqual(['a1', 'a2'])
   }
-  for (const mode of ['hub-spoke', 'full']) {
+  for (const mode of ['full']) {
     const topology = nvaBgpTopology()
     await openScenario(`app://simulator/?mode=${mode}`)
     await page.getByTestId('aznet-app').waitFor()
@@ -571,23 +515,20 @@ try {
     await expect(copy).not.toHaveValue(/east-ars/)
     expect(await saved()).toEqual(expected.document.topology)
   }
-  for (const mode of ['vwan', 'full']) {
-    const topology = mode === 'vwan' ? hubFirewallTopology('published-branch') : azHubFirewallTopology('published-branch')
+  for (const mode of ['full']) {
+    const topology = azHubFirewallTopology('published-branch')
     await openScenario(`app://simulator/?mode=${mode}`)
-    await page.getByTestId(mode === 'vwan' ? 'vwan-app' : 'aznet-app').waitFor()
+    await page.getByTestId('aznet-app').waitFor()
     await page.locator('input[type="file"]').first().setInputFiles({
       name: 'static-firewall-native.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(topology)),
     })
-    const saved = () => page.evaluate((mode) => {
-      const value = JSON.parse(localStorage.getItem(mode === 'vwan' ? 'vwan-visual-topology:v1' : 'aznet-visual-topology:v1'))
-      return mode === 'vwan' ? value : value.topology
-    }, mode)
+    const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')).topology)
     const canonical = executePlatform({ contractVersion: 1, operation: 'validate', document: { mode, topology } }).document.topology
     await expect.poll(saved).toEqual(canonical)
     const request = { contractVersion: 1, operation: 'evaluate', document: { mode, topology }, requirements: [{
       id: 'original-firewall', kind: 'flow',
-      source: mode === 'vwan' ? { kind: 'spoke', id: 'untrusted-a' } : { kind: 'subnet', vnetId: 'untrusted-a', subnetId: 'sub-untrusted-a' },
-      target: mode === 'vwan' ? { kind: 'spoke', id: 'trusted-a' } : { kind: 'subnet', vnetId: 'trusted-a', subnetId: 'sub-trusted-a' },
+      source: { kind: 'subnet', vnetId: 'untrusted-a', subnetId: 'sub-untrusted-a' },
+      target: { kind: 'subnet', vnetId: 'trusted-a', subnetId: 'sub-trusted-a' },
       sourceAddress: '10.30.0.4', destinationAddress: '10.10.0.4', expectation: 'allow',
       firewallPolicy: { hubId: 'hub-local', forward: 'bypassed', reverse: 'required' },
     }] }
@@ -611,29 +552,30 @@ try {
   expect(blocked).toBe(true)
   const rejected = await page.evaluate(() => window.desktopSimulator.targets({ subscriptionId: '& whoami', tenantId: 'invalid' }))
   expect(rejected.ok).toBe(false)
-  for (const kind of ['direct', 'azure-firewall', 'nva-vm', 'vwan-hub']) {
-    const native = kind === 'vwan-hub', mode = native ? 'vwan' : 'full'
+  for (const mode of ['vwan', 'hub-spoke']) {
+    const rejected = await page.evaluate((mode) => window.desktopSimulator.simulate({
+      contractVersion: 1, operation: 'simulate', document: { mode, topology: {} },
+    }), mode)
+    expect(rejected.ok).toBe(false)
+  }
+  for (const kind of ['direct', 'azure-firewall', 'nva-vm']) {
+    const mode = 'full'
     const inventory = {
       workloads: [{ id: 'client', name: 'Client', nicIds: ['client-nic'] }],
-      nics: [{ id: 'client-nic', name: 'Client NIC', owner: { kind: native ? 'spoke' : 'vnet', id: 'network' },
+      nics: [{ id: 'client-nic', name: 'Client NIC', owner: { kind: 'vnet', id: 'network' },
         ipConfigurations: [{ id: 'client-ip', name: 'Primary', subnetId: 'app', privateIp: '10.1.1.4' }] }],
       publicIps: [{ id: 'nat-ip', name: 'NAT IP', address: '20.40.50.60', sku: 'Standard', allocation: 'Static' },
         { id: 'router-ip', name: 'Router IP', address: '20.40.50.70', sku: 'Standard', allocation: 'Static' }],
-      natGateways: [{ id: 'nat', name: 'NAT Gateway', sku: 'Standard', owner: { kind: native ? 'spoke' : 'vnet', id: 'network' },
-        subnetIds: [kind === 'direct' || native ? 'app' : 'router-subnet'], publicIpIds: ['nat-ip'] }],
+      natGateways: [{ id: 'nat', name: 'NAT Gateway', sku: 'Standard', owner: { kind: 'vnet', id: 'network' },
+        subnetIds: [kind === 'direct' ? 'app' : 'router-subnet'], publicIpIds: ['nat-ip'] }],
       ...(kind !== 'direct' ? { routerSnatPolicies: [kind === 'nva-vm'
         ? { owner: { kind: 'appliance', id: 'router' }, kind: 'nva-snat', publicIpIds: ['router-ip'],
           sourcePrefixes: ['10.1.1.0/24'], destinationPrefixes: ['0.0.0.0/0'], protocol: 'any' }
-        : { owner: { kind: native ? 'hub' : 'appliance', id: 'router' }, kind: 'firewall-network-rules',
+        : { owner: { kind: 'appliance', id: 'router' }, kind: 'firewall-network-rules',
           publicIpIds: ['router-ip'], zoneRedundant: false }] } : {}),
     }
     const appSubnet = { id: 'app', name: 'App', prefix: '10.1.1.0/24', defaultOutboundAccess: false }
-    const topology = native
-      ? { version: 1, name: 'Desktop hub SNAT', hubs: [{ id: 'router', name: 'Router', region: 'westeurope', preference: 'ExpressRoute',
-        routingIntent: { internet: true, private: false, privatePrefixes: [] } }],
-        spokes: [{ id: 'network', name: 'Network', hubId: 'router', prefixes: ['10.1.0.0/16'], subnets: [appSubnet] }],
-        sites: [], connections: [], siteLinks: [], inventory }
-      : { version: 2, kind: 'azure-network-topology', name: `Desktop ${kind} SNAT`,
+    const topology = { version: 2, kind: 'azure-network-topology', name: `Desktop ${kind} SNAT`,
         vnets: [{ id: 'network', name: 'Network', role: 'standalone', region: 'westeurope', prefixes: ['10.1.0.0/16'],
           subnets: [{ ...appSubnet, ...(kind !== 'direct' ? { routeTableId: 'steering' } : {}) },
             { id: 'router-subnet', name: kind === 'azure-firewall' ? 'AzureFirewallSubnet' : 'Router', prefix: '10.1.2.0/24' }],
@@ -643,7 +585,7 @@ try {
           routes: [{ id: 'default', name: 'Default', prefix: '0.0.0.0/0', nextHopType: 'VirtualAppliance', nextHopIp: '10.1.2.4', enabled: true }] }],
         vnetPeerings: [], vwanHubs: [], erLocations: [], erLinks: [], erGlobalReachLinks: [], sites: [], vpnConnections: [], siteLinks: [], inventory }
     await openScenario(`app://simulator/?mode=${mode}`)
-    await page.getByTestId(native ? 'vwan-app' : 'aznet-app').waitFor()
+    await page.getByTestId('aznet-app').waitFor()
     const input = { contractVersion: 1, operation: 'simulate', document: { mode, topology }, packet: {
       source: { kind: 'workload', workloadId: 'client', nicId: 'client-nic', ipConfigurationId: 'client-ip' },
       target: { kind: 'external', address: '8.8.8.8' }, protocol: 'tcp', sourcePort: 49152, destinationPort: 443,
@@ -653,7 +595,7 @@ try {
     expect(result.value).toEqual(executePlatform(input))
     expect(result.value.packet).toMatchObject({ translation: 'snat', egress: 'configured', reply: { session: 'conditional-response', routing: 'reachable' } })
     const translations = result.value.packet.forward.steps.filter((step) => step.after && step.before.sourceAddress !== step.after.sourceAddress)
-    expect(translations.at(-1).after.sourceAddress).toBe(native ? '20.40.50.70' : '20.40.50.60')
+    expect(translations.at(-1).after.sourceAddress).toBe('20.40.50.60')
     if (kind === 'azure-firewall' || kind === 'nva-vm') expect(translations[0].after.sourceAddress).toBe('10.1.2.4')
     inventory.networkSecurityGroups = [{ id: 'source-nsg', name: 'Source NSG', rules: [{ id: 'deny-web', name: 'DenyWeb',
       priority: 100, direction: 'outbound', action: 'deny', protocol: 'tcp', sources: ['*'], destinations: ['*'],
@@ -672,7 +614,7 @@ try {
     expect(unknown.ok).toBe(true)
     expect(unknown.value).toEqual(executePlatform(input))
     expect(unknown.value.packet.nsg.forward.outcome).toBe('not-assessed')
-    if (!native) {
+    {
       const ingressTopology = structuredClone(topology), ingressInventory = ingressTopology.inventory
       ingressInventory.networkSecurityGroups[0] = { id: 'source-nsg', name: 'Backend NSG', rules: [{
         id: 'allow-ingress', name: 'AllowIngress', priority: 100, direction: 'inbound', action: 'allow', protocol: 'tcp',
@@ -713,8 +655,8 @@ try {
       expect(ingress.value.packet.reply.steps.at(-1).after.sourceAddress).toBe(kind === 'direct' ? '20.40.50.80' : '20.40.50.70')
     }
   }
-  for (const [native, internal] of [[false, false], [false, true], [true, true]]) {
-    const owner = { kind: native ? 'spoke' : 'vnet', id: 'network' }
+  for (const internal of [false, true]) {
+    const owner = { kind: 'vnet', id: 'network' }
     const backend = { workloadId: 'server', nicId: 'nic', ipConfigurationId: 'ip' }
     const subnets = [{ id: 'app', name: 'App', prefix: '10.1.1.0/24', defaultOutboundAccess: false },
       { id: 'front', name: 'Frontend', prefix: '10.1.2.0/24', defaultOutboundAccess: false }]
@@ -734,14 +676,10 @@ try {
         rules: [{ id: 'rule', name: 'Web', frontendId: 'lb-front', poolId: 'pool', probeId: 'probe', protocol: 'tcp',
           frontendPort: 443, backendPort: 8443, disableOutboundSnat: true }], inboundNatRules: [], outboundRules: [] }],
     }
-    const topology = native ? { version: 1, name: 'Native private LB',
-      hubs: [{ id: 'hub', name: 'Hub', region: 'westeurope', preference: 'ExpressRoute', routingIntent: { internet: false, private: false, privatePrefixes: [] } }],
-      spokes: [{ id: 'network', name: 'Network', hubId: 'hub', prefixes: ['10.1.0.0/16'], subnets }],
-      sites: [], connections: [], siteLinks: [], inventory }
-      : { version: 2, kind: 'azure-network-topology', name: 'Mixed LB',
+    const topology = { version: 2, kind: 'azure-network-topology', name: 'Mixed LB',
         vnets: [{ id: 'network', name: 'Network', role: 'standalone', region: 'westeurope', prefixes: ['10.1.0.0/16'], subnets, gateways: [], appliances: [] }],
         udrTables: [], vnetPeerings: [], vwanHubs: [], erLocations: [], erLinks: [], erGlobalReachLinks: [], sites: [], vpnConnections: [], siteLinks: [], inventory }
-    const input = { contractVersion: 1, operation: 'simulate', document: { mode: native ? 'vwan' : 'full', topology }, packet: {
+    const input = { contractVersion: 1, operation: 'simulate', document: { mode: 'full', topology }, packet: {
       source: internal ? { kind: 'workload', workloadId: 'client', nicId: 'client-nic', ipConfigurationId: 'client-ip' }
         : { kind: 'external', address: '8.8.8.8' },
       target: internal ? { kind: 'load-balancer', loadBalancerId: 'lb', frontendId: 'lb-front' } : { kind: 'public-ip', publicIpId: 'public' },
@@ -771,13 +709,14 @@ try {
     expect(unknownGrade.value).toEqual(executePlatform(gradeInput))
     expect(unknownGrade.value.assessments.map((assessment) => assessment.outcome)).toEqual(['not assessed', 'not assessed'])
   }
-  await openScenario('app://simulator/?mode=vwan&feedback=1')
-  await page.getByTestId('vwan-app').waitFor()
+  await openScenario('app://simulator/?feedback=1')
+  await page.getByTestId('aznet-app').waitFor()
   await expect(page.getByRole('button', { name: 'Feedback', exact: true })).toBeDisabled()
   expect(await page.locator('.feedback-modal').count()).toBe(0)
-  const documentationWindow = application.waitForEvent('window')
-  await page.getByRole('button', { name: 'Docs', exact: true }).click()
-  const documentation = await documentationWindow
+  const [documentation] = await Promise.all([
+    application.waitForEvent('window'),
+    page.getByRole('button', { name: 'Docs', exact: true }).click(),
+  ])
   await documentation.waitForLoadState()
   expect(documentation.url()).toContain('app://simulator/docs/')
   expect(await documentation.evaluate(() => typeof window.desktopSimulator)).toBe('undefined')
@@ -789,23 +728,21 @@ try {
   }))
   await page.screenshot({ path: join(artifacts, executablePath ? 'packaged.png' : 'development.png') })
   await writeFile(join(artifacts, executablePath ? 'packaged-checks.json' : 'development-checks.json'), JSON.stringify({
-    verifiedAtUtc: new Date().toISOString(), packaged: !!executablePath, modes: ['vwan', 'hub-spoke', 'full'],
+    verifiedAtUtc: new Date().toISOString(), packaged: !!executablePath, modes: ['full'], retiredModesRejected: true,
     engineParity: true, localJsonRoundTrips: true, localNativeExports: true, offlineNoAutomaticHttpRequests: true,
     rendererNodeUnavailable: true, remoteFetchBlocked: true, malformedScopeRejected: true, externalIntegrationsDisabled: true,
     documentationWithoutBridge: true, runtime,
-    immediateHrpUiReevaluation: true, localDiagnosticsWorker: true,
-    localThreeModePracticeWorker: true, independentPersistedPracticeDrafts: true, unverifiedLocalPracticeBadges: true,
-    freshVwanStartsEmpty: true, explicitVwanSampleLoading: true, savedVwanRestored: true, damagedVwanSavedDataPreserved: true,
+    localFullHybridPracticeWorker: true, independentPersistedPracticeDrafts: true, unverifiedLocalPracticeBadges: true,
     brandedWindowsResources,
     sharedObjectDiscovery: true, providerScopedSelection: true, objectDiscoveryPreservesSavedGraph: true,
     compactDesktopPointerDiscovery: true,
     ownedMixedHubRouteAssertions: true,
     ownedWorkloadPacketParity: true, originalInventoryDetailEditsPersisted: true,
-    explicitNatFirewallNvaAndNativeHubPacketParity: true,
+    explicitNatFirewallNvaPacketParity: true,
     scopedNsgDenialAndUnknownCapturePacketParity: true,
     explicitVmFirewallNvaIngressAndResponseOwnerParity: true,
-    originalPublicPrivateAndNativeSpokeLbPacketParity: true,
+    originalPublicPrivateLbPacketParity: true,
     originalStaticHubFirewallPerLegParityAndNativeRoundTrip: true,
   }, null, 2))
-  console.log('Desktop smoke passed: three-mode parity, native file import, offline assets, narrow IPC and blocked outbound integrations.')
+  console.log('Desktop smoke passed: Full Hybrid parity, retired-mode rejection, native file import, offline assets, narrow IPC and blocked outbound integrations.')
 } finally { await application.close() }

@@ -2,9 +2,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { executePlatform } from '../src/platform/service'
-import { simulate } from '../src/routing'
 import { simulateAzNet } from '../src/azure-net/engine'
-import { validateTopology } from '../src/validation'
 import { parseAzNetTopology } from '../src/azure-net/admission'
 import { loadLanguage, translate } from '../src/messages'
 import { PlatformJobs } from './jobs'
@@ -14,12 +12,14 @@ import { createPlatformRequest } from '../src/platform/request'
 import { validatePlatformResult } from '../src/platform/result'
 import { validateRequest } from '../src/platform/service'
 import { resolve } from 'node:path'
-import { largeVwanCapture } from '../tests/large-vwan-fixture'
-import { importAzureCapture } from '../src/azure-import'
-import { bgpNeighborTopology, bgpNeighborVwanTopology } from '../tests/fixtures/bgp-neighbors'
+import { bgpNeighborTopology } from '../tests/fixtures/bgp-neighbors'
 import { coexistenceTopology, erRouteLearningTopology } from '../tests/fixtures/coexistence'
 import { routeCoverage } from '../src/platform/routing-coverage'
 import { connectedGroupTopology } from '../tests/fixtures/connected-groups'
+import { azInterWanFixture } from '../tests/fixtures/az-inter-wan'
+import { azP2sTopology } from '../tests/fixtures/az-p2s'
+import { addressSpaceParity } from '../tests/fixtures/address-space-parity'
+import { createFlowExportScene } from '../src/flow-export'
 import { queryEvidence } from './evidence'
 import { discoverSchema, schemaTopics, simulationRequestSchema } from './schemas'
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv'
@@ -27,31 +27,151 @@ import type { JsonSchemaType } from '@modelcontextprotocol/sdk/validation'
 
 const require = createRequire(import.meta.url)
 const compiled = require('../platform-dist/service.cjs') as { executePlatform: typeof executePlatform }
+it('preserves selected-subnet ExpressRoute routes, independent forwarding and unsupported guards through compiled workers', async () => {
+  const topology = parseAzNetTopology(JSON.parse(readFileSync(new URL('../verification/blog-qualification/subnet-er.native.json', import.meta.url), 'utf8')))
+  const input: PlatformRequest = { contractVersion: 1, operation: 'evaluate', document: { mode: 'full', topology },
+    requirements: [
+      { id: 'unselected-visible-route', kind: 'route', table: 'subnetB', prefix: '1.1.1.1/32', expectation: 'present' },
+      { id: 'selected-branch-flow', kind: 'flow', source: { kind: 'subnet', vnetId: 'spoke2', subnetId: 'subnetA' },
+        target: { kind: 'site', siteId: 'megaport' }, sourceAddress: '10.1.2.4', destinationAddress: '1.1.1.1', expectation: 'allow' },
+      { id: 'unselected-no-transit', kind: 'flow', source: { kind: 'subnet', vnetId: 'spoke2', subnetId: 'subnetB' },
+        target: { kind: 'site', siteId: 'megaport' }, sourceAddress: '10.1.2.20', destinationAddress: '1.1.1.1', expectation: 'deny' },
+    ] }
+  const jobs = new PlatformJobs(resolve('platform-dist', 'worker.cjs'))
+  try {
+    for (const kind of ['ExpressRoute', 'Vpn'] as const) {
+      topology.vnets[0].gateways[0].kind = kind
+      const expected = executePlatform(input)
+      expect(expected.errors).toEqual([])
+      expect(expected.assessments.map(item => item.outcome)).toEqual(Array(3).fill(kind === 'ExpressRoute' ? 'satisfied' : 'not assessed'))
+      expect(compiled.executePlatform(input)).toEqual(expected)
+      expect(await jobs.run(input)).toEqual(expected)
+    }
+  } finally { jobs.close() }
+})
+it('preserves subnet-free address-space endpoints and uncertainty through compiled workers', async () => {
+  const { native } = addressSpaceParity()
+  const input: PlatformRequest = { contractVersion: 1, operation: 'evaluate', document: { mode: 'full', topology: native },
+    requirements: [{ id: 'address-space', kind: 'flow', source: { kind: 'vnet', vnetId: 'local' },
+      target: { kind: 'vnet', vnetId: 'remote-work' }, sourceAddress: '10.11.0.4', destinationAddress: '10.3.0.4', expectation: 'allow' }] }
+  const jobs = new PlatformJobs(resolve('platform-dist', 'worker.cjs'))
+  try {
+    for (const status of ['configured', 'unknown'] as const) {
+      native.interWanVpns![0].status = status
+      const expected = executePlatform(input)
+      expect(expected.assessments[0].outcome).toBe(status === 'configured' ? 'satisfied' : 'not assessed')
+      expect(compiled.executePlatform(input)).toEqual(expected)
+      expect(await jobs.run(input)).toEqual(expected)
+    }
+  } finally { jobs.close() }
+})
+it('preserves explicit inter-WAN routes, original identities and uncertainty through compiled workers', async () => {
+  const input: PlatformRequest = { contractVersion: 1, operation: 'evaluate',
+    document: { mode: 'full', topology: azInterWanFixture() }, requirements: [{
+      id: 'cross-wan', kind: 'flow',
+      source: { kind: 'subnet', vnetId: 'vnet-a', subnetId: 'subnet-a' },
+      target: { kind: 'subnet', vnetId: 'vnet-b', subnetId: 'subnet-b' },
+      sourceAddress: '10.1.1.4', destinationAddress: '10.2.1.4', expectation: 'allow',
+    }] }
+  const jobs = new PlatformJobs(resolve('platform-dist', 'worker.cjs'))
+  try {
+    for (const status of ['configured', 'unknown'] as const) {
+      input.document.topology.interWanVpns![0].status = status
+      const expected = executePlatform(input)
+      expect(expected.assessments[0].outcome).toBe(status === 'configured' ? 'satisfied' : 'not assessed')
+      expect(compiled.executePlatform(input)).toEqual(expected)
+      expect(await jobs.run(input)).toEqual(expected)
+    }
+  } finally { jobs.close() }
+})
 function sample(file: string) { return JSON.parse(readFileSync(new URL(`../public/docs/samples/${file}`, import.meta.url), 'utf8')) }
+it('preserves Full Hybrid P2S evidence, endpoint identities and independent replies through compiled workers', async () => {
+  const topology = azP2sTopology()
+  const input: PlatformRequest = { contractVersion: 1, operation: 'evaluate', document: { mode: 'full', topology }, requirements: [{
+    id: 'remote-client', kind: 'flow', source: { kind: 'p2sClient', clientId: 'client' },
+    target: { kind: 'subnet', vnetId: 'remote-work', subnetId: 'remote-work-subnet' },
+    sourceAddress: '172.30.240.4', destinationAddress: '10.3.0.4', expectation: 'allow',
+  }] }
+  const jobs = new PlatformJobs(resolve('platform-dist', 'worker.cjs'))
+  try {
+    for (const status of ['predicted', 'unknown', 'configured'] as const) {
+      topology.p2sClients![0].routes = { status, prefixes: status === 'configured' ? ['10.0.0.0/8'] : [] }
+      if (status === 'configured') topology.interWanVpns![0].aToB = ['10.0.0.0/8']
+      const expected = executePlatform(input)
+      expect(expected.errors).toEqual([])
+      expect(expected.assessments[0].outcome).toBe(status === 'predicted' ? 'satisfied' : status === 'unknown' ? 'not assessed' : 'violated')
+      expect(compiled.executePlatform(input)).toEqual(expected)
+      expect(await jobs.run(input)).toEqual(expected)
+      const scene = createFlowExportScene(expected, 'remote-client', { width: 900, durationMs: 1500 })
+      if (status === 'predicted') {
+        for (const lane of scene.lanes) {
+          expect(lane.nodes.map(node => node.id)).toEqual(expect.arrayContaining(['p2s-client:client', 'p2s-gateway:user-vpn',
+            'vwan-hub:access', 'vwan-hub:regional', 'vwan-hub:remote']))
+        }
+      }
+    }
+    const requirement = input.requirements![0]
+    if (requirement.kind !== 'flow') throw new Error('Expected the P2S flow requirement.')
+    requirement.source = { kind: 'p2sClient', clientId: 'absent' }
+    expect(executePlatform(input).assessments[0].outcome).toBe('not assessed')
+  } finally { jobs.close() }
+})
 export const request = (): PlatformRequest => ({
   contractVersion: 1, operation: 'simulate',
-  document: { mode: 'vwan', topology: sample('hub-routing-preferences.json') },
+  document: { mode: 'full', topology: sample('azure-net/hybrid-vwan-and-hub-spoke.json') },
+})
+
+it.each(['vwan', 'hub-spoke'] as const)('rejects retired %s modes instead of aliasing their topology', async mode => {
+  const input = { ...request(), document: { ...request().document, mode } }
+  expect(() => validateRequest(input)).toThrow('Only full mode')
+  expect(simulationRequestSchema.safeParse(input).success).toBe(false)
+  expect(() => discoverSchema(mode as 'full', 'request')).toThrow('Only full mode')
+  const result = executePlatform(input)
+  expect(result.status).toBe('invalid')
+  expect(result.document).toBeUndefined()
+  expect(result.simulation).toBeUndefined()
+  expect(result.assessments).toEqual([])
+  expect(compiled.executePlatform(input)).toEqual(result)
+  const retained = { ...executePlatform(request()), document: input.document } as unknown as ReturnType<typeof executePlatform>
+  expect(() => queryEvidence(retained, { kind: 'assessment', assessmentId: 'retired' })).toThrow('Only full mode')
+  const jobs = new PlatformJobs(resolve('platform-dist', 'worker.cjs'))
+  try { await expect(jobs.run(input)).rejects.toThrow('Only full mode') }
+  finally { jobs.close() }
+})
+
+it('rejects native v1 JSON rather than converting it into a full document', () => {
+  const input = { ...request(), document: { mode: 'full', topology: sample('hub-routing-preferences.json') } }
+  expect(executePlatform(input)).toMatchObject({ status: 'invalid', assessments: [] })
+  expect(compiled.executePlatform(input)).toEqual(executePlatform(input))
 })
 
 describe('topic-specific schema discovery', () => {
   const validator = new AjvJsonSchemaValidator()
-  const checkSchema = (mode: 'vwan' | 'hub-spoke' | 'full', topic: typeof schemaTopics[number]) => {
+  const checkSchema = (mode: 'full', topic: typeof schemaTopics[number]) => {
     const schema: JsonSchemaType = JSON.parse(JSON.stringify(discoverSchema(mode, topic).schema))
     return validator.getValidator(schema)
   }
-  it.each(['vwan', 'hub-spoke', 'full'] as const)('provides independently usable %s schemas without claiming semantic admission', mode => {
+  it.each(['full'] as const)('provides independently usable %s schemas without claiming semantic admission', mode => {
     for (const topic of schemaTopics) {
       const discovery = discoverSchema(mode, topic)
       expect(() => checkSchema(mode, topic)).not.toThrow()
       expect(JSON.stringify(discovery).length).toBeLessThan(16_000)
       expect(discovery.coverage.level).toBe('structural')
     }
-    const endpoint = mode === 'vwan' ? { kind: 'site', id: 'site-a' } : { kind: 'site', siteId: 'site-a' }
+    const endpoint = { kind: 'site', siteId: 'site-a' }
     const check = checkSchema(mode, 'requirements')
     const flow = { id: 'original-goal', kind: 'flow', source: endpoint, target: endpoint,
       sourceAddress: '10.0.0.4', destinationAddress: '10.1.0.4', expectation: 'allow' }
     expect(check(flow).valid).toBe(true)
-    expect(check({ ...flow, source: mode === 'vwan' ? { kind: 'site', siteId: 'site-a' } : { kind: 'site', id: 'site-a' } }).valid).toBe(false)
+    const p2s = { kind: 'p2sClient', clientId: 'original-client' }
+    expect(check({ ...flow, source: p2s }).valid).toBe(true)
+    {
+      expect(check({ ...flow, source: { kind: 'vnet', vnetId: 'original-vnet' } }).valid).toBe(true)
+      expect(check({ ...flow, source: { kind: 'vnet', id: 'original-vnet' } }).valid).toBe(false)
+      expect(check({ ...flow, source: { kind: 'vnet', vnetId: 'original-vnet', subnetId: 'invented' } }).valid).toBe(false)
+    }
+    expect(check({ ...flow, source: { kind: 'p2sClient', id: 'original-client' } }).valid).toBe(false)
+    expect(check({ ...flow, source: { kind: 'site', id: 'site-a' } }).valid).toBe(false)
     expect(check({ ...flow, inventedGoal: true }).valid).toBe(false)
     expect(check({ ...flow, id: 'x'.repeat(121) }).valid).toBe(false)
     expect(check({ id: 'route-goal', kind: 'route', table: 'original-table', hubTableId: 'custom-table',
@@ -104,13 +224,13 @@ describe('targeted retained evidence', () => {
     const input = request()
     input.operation = 'evaluate'
     input.requirements = ['wanted', 'other'].map(id => ({
-      id, kind: 'route', table: 'hub-weu', prefix: '10.50.0.0/16', expectation: 'present',
+      id, kind: 'route', table: 'vhub-weu-sec', hubTableId: 'defaultRouteTable', prefix: '10.50.0.0/16', expectation: 'present',
     }))
     const result = executePlatform(input)
     expect(result.status).toBe('complete')
     const before = JSON.stringify(result)
     const selected = queriedEvidence(result, { kind: 'assessment', assessmentId: 'wanted' })
-    expect(selected).toMatchObject({ available: true, scopeComplete: true, data: { assessment: result.assessments[0] } })
+    expect(selected).toMatchObject({ available: true, scopeComplete: true, data: { assessment: JSON.parse(JSON.stringify(result.assessments[0])) } })
     expect(selected.data).not.toHaveProperty('assessments')
     expect(JSON.stringify(result)).toBe(before)
     result.assessments[0] = { ...result.assessments[0], outcome: 'not assessed', evidence: { detail: 'x'.repeat(17000) } }
@@ -120,20 +240,7 @@ describe('targeted retained evidence', () => {
     expect(queriedEvidence(result, { kind: 'assessment', assessmentId: 'missing' })).toMatchObject({ available: false, scopeComplete: false })
   })
 
-  it('keeps native VWAN selected and alternative candidates in exact-prefix decisions', () => {
-    const result = executePlatform(request())
-    if (!result.simulation || 'subnetTables' in result.simulation) throw new Error('Expected native VWAN simulation.')
-    const expected = result.simulation.hubTables!['hub-weu'].defaultRouteTable.filter(route => route.prefix === '10.50.0.0/16')
-    expect(expected.some(route => route.candidates.length > route.selected.length)).toBe(true)
-    const selected = queriedEvidence(result, { kind: 'routes', table: { kind: 'hub', hubId: 'hub-weu', tableId: 'defaultRouteTable' }, prefix: '10.50.0.0/16' })
-    expect(selected).toMatchObject({ available: true, scopeComplete: true, data: { routeShape: 'vwan-decisions', routes: expected } })
-    const empty = queriedEvidence(result, { kind: 'routes', table: { kind: 'hub', hubId: 'hub-weu', tableId: 'noneRouteTable' } })
-    expect(empty).toMatchObject({ available: true, scopeComplete: true, data: { routes: [] } })
-    result.simulation.converged = false
-    expect(queriedEvidence(result, selected.query).scopeComplete).toBe(false)
-  })
-
-  it.each(['hub-spoke', 'full'] as const)('retains inactive and suppressed subnet routes with original ownership (%s)', mode => {
+  it.each(['full'] as const)('retains inactive and suppressed subnet routes with original ownership (%s)', mode => {
     const topology = coexistenceTopology()
     topology.udrTables.push({
       id: 'query-table', name: 'Query table', disableBgpRoutePropagation: true, disablePeeringRoutePropagation: true,
@@ -209,12 +316,12 @@ describe('targeted retained evidence', () => {
     for (const [offset, limit] of [[-1, 100], [0, 0], [0, 16001], [0.5, 100], [100000, 100]]) {
       expect(() => queryEvidence(result, query, offset, limit)).toThrow()
     }
-    expect(() => queryEvidence(result, { ...query, table: { kind: 'subnet', vnetId: 'v', subnetId: 's' } })).toThrow('Standalone VWAN')
+    expect(() => queryEvidence(result, { ...query, table: { kind: 'subnet', vnetId: 'v', subnetId: 's' } })).toThrow('Unknown subnet')
   })
 })
 
 describe('browser-free platform contract', () => {
-  it.each(['hub-spoke', 'full'] as const)('preserves ER receiving controls, scoped route outcomes and uncertainty through the compiled worker (%s)', async (mode) => {
+  it.each(['full'] as const)('preserves ER receiving controls, scoped route outcomes and uncertainty through the compiled worker (%s)', async (mode) => {
     const topology = erRouteLearningTopology()
     Object.assign(topology.vnets[0].gateways[0], { allowRemoteVnetTraffic: false, allowVirtualWanTraffic: false })
     const input: PlatformRequest = { contractVersion: 2, operation: 'evaluate', document: { mode, topology }, requirements: [
@@ -267,7 +374,7 @@ describe('browser-free platform contract', () => {
     expect(result.assessments[0].coverage?.complete).toBe(false)
   })
 
-  it.each(['hub-spoke', 'full'] as const)('evaluates original ConnectedGroup route/flow witnesses through the compiled worker (%s)', async (mode) => {
+  it.each(['full'] as const)('evaluates original ConnectedGroup route/flow witnesses through the compiled worker (%s)', async (mode) => {
     const topology = connectedGroupTopology()
     const input: PlatformRequest = { contractVersion: 2, operation: 'evaluate', document: { mode, topology },
       requirements: [
@@ -397,13 +504,12 @@ describe('browser-free platform contract', () => {
     expect(validatePlatformResult(result, input)).toBe(result)
     expect(() => validatePlatformResult({ ...result, simulation: undefined }, input)).toThrow('simulation evidence')
     expect(() => validatePlatformResult({ ...result, contractVersion: 2 }, input)).toThrow()
-    expect(() => validatePlatformResult({ ...result, document: { ...result.document, mode: 'full' } }, input)).toThrow('provider')
+    expect(() => validatePlatformResult({ ...result, document: { ...result.document, mode: 'vwan' } }, input)).toThrow('provider')
     expect(() => validatePlatformResult({ ...result, simulation: { subnetTables: {}, warnings: [] } }, input)).toThrow('provider')
     expect(() => validatePlatformResult({ ...result, errors: null }, input)).toThrow('envelope')
     const document = input.document
-    if (document.mode !== 'vwan') throw new Error('VWAN fixture required.')
     const evaluation: PlatformRequest = { ...input, operation: 'evaluate', requirements: [
-      { id: 'owned-table', kind: 'route', table: document.topology.hubs[0].id, prefix: '10.0.0.0/8', expectation: 'present' },
+      { id: 'owned-table', kind: 'route', table: document.topology.vwanHubs[0].id, hubTableId: 'defaultRouteTable', prefix: '10.0.0.0/8', expectation: 'present' },
     ] }
     const assessed = executePlatform(evaluation)
     expect(validatePlatformResult(assessed, evaluation)).toBe(assessed)
@@ -412,35 +518,7 @@ describe('browser-free platform contract', () => {
       { ...assessed.assessments[0], outcome: 'not assessed' },
     ] }, evaluation)).toThrow('inconsistent')
   })
-  it('exports managed VWAN BGP relationship metadata in compiled execution without altering routing or native JSON', () => {
-    const topology = bgpNeighborVwanTopology()
-    const input = { contractVersion: 1, operation: 'simulate', document: { mode: 'vwan', topology } }
-    const result = executePlatform(input)
-    expect(result.status).toBe('complete')
-    expect(compiled.executePlatform(input)).toEqual(result)
-    expect(result.document?.topology).toEqual(validateTopology(topology))
-    expect(result.simulation).toEqual(simulate(validateTopology(topology)))
-    expect(result.bgpNeighbors?.managedRelationships.map((relationship) => relationship.kind).sort())
-      .toEqual(['express-route', 'express-route', 'inter-hub', 'vpn'])
-    expect(result.bgpNeighbors?.neighbors).toEqual([])
-  })
-  it('retains explicit WAN scopes and evaluates both VPN directions in compiled execution', () => {
-    const topology = JSON.parse(readFileSync(resolve('samples', 'two-wan-s2s.json'), 'utf8'))
-    const input = {
-      contractVersion: 1, operation: 'evaluate', document: { mode: 'vwan', topology },
-      requirements: [{ id: 'wan-vpn-flow', kind: 'flow', source: { kind: 'spoke', id: 'application' },
-        target: { kind: 'spoke', id: 'remote' }, sourceAddress: '10.10.0.4', destinationAddress: '10.20.0.4', expectation: 'allow' }],
-    }
-    const result = executePlatform(input)
-    expect(result.status).toBe('complete')
-    expect(result.assessments[0].outcome).toBe('satisfied')
-    expect(compiled.executePlatform(input)).toEqual(result)
-    topology.interWanVpns[0].bToA = []
-    expect(executePlatform(input).assessments[0].outcome).toBe('violated')
-    topology.interWanVpns[0].status = 'unknown'
-    expect(executePlatform(input).assessments[0].outcome).toBe('not assessed')
-  })
-  it.each(['hub-spoke', 'full'] as const)('preserves coexistence configuration and supported static-VPN ARS exchange in compiled %s execution', (mode) => {
+  it.each(['full'] as const)('preserves coexistence configuration and supported static-VPN ARS exchange in compiled %s execution', (mode) => {
     const topology = coexistenceTopology()
     topology.vnets[0].gateways[0].bgpEnabled = false
     topology.vpnConnections[0].bgpEnabled = false
@@ -459,7 +537,7 @@ describe('browser-free platform contract', () => {
       status: 'invalid', errors: [{ message: expect.stringContaining('does not support ER/VPN coexistence') }],
     })
   })
-  it.each(['hub-spoke', 'full'] as const)('exports serializable BGP speaker/session identities and logical scopes through the compiled %s contract', (mode) => {
+  it.each(['full'] as const)('exports serializable BGP speaker/session identities and logical scopes through the compiled %s contract', (mode) => {
     const topology = bgpNeighborTopology()
     const input = { contractVersion: 1, operation: 'simulate', document: { mode, topology } }
     const result = executePlatform(input)
@@ -474,7 +552,7 @@ describe('browser-free platform contract', () => {
     expect(JSON.parse(JSON.stringify(inspection))).toEqual(inspection)
     expect(result.document?.topology).toEqual(topology)
   })
-  it.each(['hub-spoke', 'full'] as const)('preserves VNet community advertisements and provenance in %s compiled headless execution', (mode) => {
+  it.each(['full'] as const)('preserves VNet community advertisements and provenance in %s compiled headless execution', (mode) => {
     const topology = parseAzNetTopology(sample('azure-net/uc9-expressroute-hairpin-two-vnets.json'))
     topology.vnets[1].bgpCommunities = { virtualNetworkCommunity: '12076:20001', regionalCommunity: '12076:50004' }
     const input = { contractVersion: 1, operation: 'simulate', document: { mode, topology } }
@@ -487,47 +565,28 @@ describe('browser-free platform contract', () => {
     expect(advertisement.vnetCommunityOrigin).toEqual({ vnetId: topology.vnets[1].id, ...topology.vnets[1].bgpCommunities })
     expect(result.document?.topology).toEqual(topology)
   })
-  it('admits large imported WANs without bypassing isolated headless output budgets', async () => {
-    const jobs = new PlatformJobs(resolve('platform-dist', 'worker.cjs'))
-    try {
-      const topology = importAzureCapture(largeVwanCapture(200))
-      const input = { contractVersion: 1, operation: 'validate', document: { mode: 'vwan', topology } }
-      const validated = await jobs.run(input)
-      expect(validated.status).toBe('complete')
-      expect(validated.document).toEqual(input.document)
-      expect(compiled.executePlatform(input)).toEqual(executePlatform(input))
-      const oversized = await jobs.run({ ...input, operation: 'simulate' })
-      expect(oversized).toMatchObject({ status: 'not assessed', errors: [{ code: 'OUTPUT_LIMIT' }] })
-      expect(oversized.simulation).toBeUndefined()
-      const smaller = importAzureCapture(largeVwanCapture(61, 1, 1))
-      const result = await jobs.run({ ...input, operation: 'simulate', document: { mode: 'vwan', topology: smaller } })
-      expect(result.status).toBe('complete')
-      expect(result.simulation).toEqual(simulate(smaller))
-    } finally { jobs.close() }
-  }, 15000)
   it('counts original NSG and Load Balancer entities against the existing platform node bound', () => {
-    const owner = { kind: 'spoke', id: 'network' }
-    const topology = { version: 1, name: 'Bounded services', hubs: [], sites: [], connections: [], siteLinks: [],
-      spokes: [{ id: 'network', name: 'Network', prefixes: ['10.1.0.0/16'], subnets: [] }],
+    const owner = { kind: 'vnet', id: 'network' }
+    const topology = { version: 2, kind: 'azure-network-topology', name: 'Bounded services', vwanHubs: [], sites: [], vpnConnections: [], siteLinks: [],
+      udrTables: [], vnetPeerings: [], erLocations: [], erLinks: [], erGlobalReachLinks: [],
+      vnets: [{ id: 'network', name: 'Network', region: 'swedencentral', role: 'spoke', prefixes: ['10.1.0.0/16'], subnets: [], gateways: [], appliances: [] }],
       inventory: { workloads: [], nics: [], publicIps: [],
         networkSecurityGroups: Array.from({ length: 256 }, (_, index) => ({ id: `nsg-${index}`, name: `NSG ${index}`, rules: [] })),
         loadBalancers: Array.from({ length: 255 }, (_, index) => ({ id: `lb-${index}`, name: `LB ${index}`, sku: 'Standard', owner,
           frontends: [], pools: [], probes: [], rules: [], inboundNatRules: [], outboundRules: [] })) } }
-    const input = { contractVersion: 1, operation: 'validate', document: { mode: 'vwan', topology } }
+    const input = { contractVersion: 1, operation: 'validate', document: { mode: 'full', topology } }
     expect(executePlatform(input).status).toBe('complete')
     topology.inventory.loadBalancers.push({ ...topology.inventory.loadBalancers[0], id: 'one-too-many' })
     expect(executePlatform(input)).toMatchObject({ status: 'invalid', errors: [{ message: 'Topology node limit exceeded.' }] })
     expect(compiled.executePlatform(input)).toEqual(executePlatform(input))
   })
   it.each([
-    ['vwan', 'hub-routing-preferences.json'],
-    ['hub-spoke', 'azure-net/hub-spoke-firewall-udr.json'],
     ['full', 'azure-net/hybrid-vwan-and-hub-spoke.json'],
   ] as const)('preserves %s engine semantics and native JSON across compiled Node execution', (mode, file) => {
     const input = { contractVersion: 1, operation: 'simulate', document: { mode, topology: sample(file) } }
     const result = executePlatform(input)
     expect(result.errors).toEqual([])
-    const expected = mode === 'vwan' ? simulate(validateTopology(input.document.topology)) : simulateAzNet(parseAzNetTopology(input.document.topology))
+    const expected = simulateAzNet(parseAzNetTopology(input.document.topology))
     expect(result.simulation).toEqual(expected)
     expect(compiled.executePlatform(input)).toEqual(result)
     expect(executePlatform({ ...input, document: JSON.parse(JSON.stringify(result.document)) }).document).toEqual(result.document)
@@ -570,7 +629,7 @@ describe('browser-free platform contract', () => {
       { ...request(), budget: { maxMillis: 15001 } },
       JSON.parse('{"__proto__":{}}'),
       { ...request(), document: { mode: 'vwan', topology: { version: 2 } } },
-      { ...request(), padding: 'x'.repeat(4_000_001) },
+      { ...request(), padding: 'x'.repeat(8_000_001) },
     ]) expect(executePlatform(input).status).toBe('invalid')
   })
   it('keeps named workload packet evidence identical in source, compiled Node and isolated workers', async () => {
@@ -607,8 +666,7 @@ describe('browser-free platform contract', () => {
   it('rejects array accessors without evaluating user code', () => {
     let accessed = false
     const input = request()
-    if (input.document.mode !== 'vwan') throw new Error('Expected VWAN fixture')
-    Object.defineProperty(input.document.topology.hubs, '0', { enumerable: true, get() { accessed = true; return {} } })
+    Object.defineProperty(input.document.topology.vwanHubs, '0', { enumerable: true, get() { accessed = true; return {} } })
     expect(executePlatform(input).status).toBe('invalid')
     expect(accessed).toBe(false)
   })

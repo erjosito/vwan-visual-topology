@@ -9,14 +9,16 @@ export interface AzEndpointOption {
   ref: AzEndpointRef
   defaultIp: string
   prefix: string
-  group: 'workload' | 'infrastructure' | 'site' | 'hub' | 'internet' | 'named-workload'
+  group: 'workload' | 'infrastructure' | 'site' | 'hub' | 'internet' | 'named-workload' | 'p2s-client'
 }
 
 export function azEndpointKey(ref: AzEndpointRef): string {
   switch (ref.kind) {
     case 'subnet': return `subnet:${ref.vnetId}:${ref.subnetId}`
+    case 'vnet': return `vnet:${ref.vnetId}`
     case 'site': return `site:${ref.siteId}`
     case 'vwanHub': return `hub:${ref.hubId}`
+    case 'p2sClient': return `p2s-client:${ref.clientId}`
     case 'internet': return `internet:${ref.ip ?? '20.50.60.70'}`
   }
 }
@@ -28,7 +30,19 @@ export function isWorkloadSubnet(vnet: AzVNet, subnet: AzSubnet): boolean {
 
 export function getAzNetEndpoints(topology: AzNetTopology): AzEndpointOption[] {
   const endpoints: AzEndpointOption[] = []
+  for (const client of topology.p2sClients ?? []) {
+    const ref: AzEndpointRef = { kind: 'p2sClient', clientId: client.id }
+    endpoints.push({ key: azEndpointKey(ref), label: `P2S client · ${client.name} (${client.address})`,
+      ref, defaultIp: client.address, prefix: `${client.address}/32`, group: 'p2s-client' })
+  }
   for (const vnet of topology.vnets) {
+    if (!vnet.subnets.length) {
+      for (const prefix of new Set(vnet.prefixes)) {
+        if (!cidr(prefix)) continue
+        endpoints.push({ key: `vnet:${vnet.id}:${prefix}`, label: `VNet address space · ${vnet.name} (${prefix})`,
+          ref: { kind: 'vnet', vnetId: vnet.id }, defaultIp: firstUsableIp(prefix), prefix, group: 'workload' })
+      }
+    }
     for (const subnet of vnet.subnets) {
       if (!cidr(subnet.prefix)) continue
       const ref: AzEndpointRef = { kind: 'subnet', vnetId: vnet.id, subnetId: subnet.id }
