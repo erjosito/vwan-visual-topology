@@ -43,6 +43,7 @@ def bracket(second, **changes):
         "erPeerIdentity": "/owned/google-router/peer",
         "vpnPeerIdentity": "/owned/bird/azure",
         "googleOriginAsn": 16550, "mcrIngressAsn": 133937, "vpnOriginAsn": 65020,
+        "erExportAttributesSha256": "a" * 64, "vpnExportAttributesSha256": "b" * 64,
         "erEstablished": True, "vpnEstablished": True,
         "erAdvertisements": ["172.30.100.0/24", "172.30.101.0/24"],
         "vpnAdvertisements": ["172.30.100.0/24", "172.30.102.0/24"],
@@ -73,7 +74,9 @@ class StabilityTests(unittest.TestCase):
                     self.assertEqual(result["stable"], second == 60)
 
     def test_changed_source_identity_restarts_unchanged_route_window(self):
-        for key, changed in (("vpnOriginAsn", 65021), ("erPeerIdentity", "/different/peer")):
+        for key, changed in (("vpnOriginAsn", 65021), ("erPeerIdentity", "/different/peer"),
+                             ("erExportAttributesSha256", "c" * 64),
+                             ("vpnExportAttributesSha256", "d" * 64)):
             with self.subTest(key=key):
                 gate = Stability()
                 for second in (0, 30):
@@ -85,13 +88,39 @@ class StabilityTests(unittest.TestCase):
                     self.assertEqual(result["stable"], second == 120)
 
     def test_source_change_within_bracket_invalidates_even_unchanged_winner(self):
-        gate = Stability()
-        for second in (0, 30):
-            observed, sources = bracket(second)
-            gate.observe_bracketed(observed, **sources)
-        observed, sources = bracket(60)
-        sources["after"]["vpnOriginAsn"] = 65021
-        self.assertFalse(gate.observe_bracketed(observed, **sources)["sourceAndControlWitnessesValid"])
+        for key, changed in (("vpnOriginAsn", 65021), ("erExportAttributesSha256", "c" * 64)):
+            with self.subTest(key=key):
+                gate = Stability()
+                for second in (0, 30):
+                    observed, sources = bracket(second)
+                    gate.observe_bracketed(observed, **sources)
+                observed, sources = bracket(60)
+                sources["after"][key] = changed
+                self.assertFalse(gate.observe_bracketed(observed, **sources)["sourceAndControlWitnessesValid"])
+
+    def test_failed_bracket_discards_accumulated_samples_even_if_caller_retries(self):
+        for kind in ("missing-attributes", "malformed-attributes", "wrong-table", "malformed-hub", "partial"):
+            with self.subTest(kind=kind):
+                gate = Stability()
+                for second in (0, 30):
+                    observed, sources = bracket(second)
+                    gate.observe_bracketed(observed, **sources)
+                observed, sources = bracket(60)
+                if kind == "missing-attributes":
+                    del sources["before"]["erExportAttributesSha256"]
+                elif kind == "malformed-attributes":
+                    sources["after"]["vpnExportAttributesSha256"] = ""
+                elif kind == "wrong-table":
+                    observed["tableId"] = "/different/table"
+                elif kind == "malformed-hub":
+                    del observed["hub"]["properties"]
+                else:
+                    observed["defaultTable"]["nextLink"] = "more-results"
+                with self.assertRaises(SafeFailure):
+                    gate.observe_bracketed(observed, **sources)
+                for second in (90, 120, 150):
+                    observed, sources = bracket(second)
+                    self.assertEqual(gate.observe_bracketed(observed, **sources)["stable"], second == 150)
 
     def test_bracket_rejects_stale_unbracketed_or_wrong_scope_observations(self):
         for kind in ("configured", "stale", "unbracketed", "wrong-table", "wrong-hub", "partial"):

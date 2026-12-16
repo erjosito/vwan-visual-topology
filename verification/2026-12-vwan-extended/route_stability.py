@@ -2,6 +2,7 @@
 
 import datetime as dt
 import json
+import re
 
 from bootstrap_helper import SafeFailure
 
@@ -24,6 +25,16 @@ class Stability:
         self.source_fingerprint = None
 
     def observe_bracketed(self, snapshot, *, before, after):
+        try:
+            return self._observe_bracketed(snapshot, before=before, after=after)
+        except SafeFailure:
+            self.fingerprint = None
+            self.source_fingerprint = None
+            self.since = None
+            self.samples = 0
+            raise
+
+    def _observe_bracketed(self, snapshot, *, before, after):
         def instant(value):
             try:
                 result = dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
@@ -35,10 +46,13 @@ class Stability:
 
         identities = ("erPeerIdentity", "vpnPeerIdentity")
         asns = ("googleOriginAsn", "mcrIngressAsn", "vpnOriginAsn")
-        fields = (*identities, *asns, "erAdvertisements", "vpnAdvertisements")
+        attributes = ("erExportAttributesSha256", "vpnExportAttributesSha256")
+        fields = (*identities, *asns, *attributes, "erAdvertisements", "vpnAdvertisements")
         for source in (before, after):
-            if (source.get("kind") != "external-device-runtime"
+            if (not isinstance(source, dict) or source.get("kind") != "external-device-runtime"
                     or any(not isinstance(source.get(key), str) or not source[key] for key in identities)
+                    or any(not isinstance(source.get(key), str)
+                           or not re.fullmatch(r"[a-f0-9]{64}", source[key]) for key in attributes)
                     or any(type(source.get(key)) is not int or not 1 <= source[key] <= 4294967294
                            for key in asns)
                     or any(not isinstance(source.get(key), list)
@@ -48,10 +62,14 @@ class Stability:
             duration = (instant(source.get("completedAt")) - instant(source.get("startedAt"))).total_seconds()
             if not 0 <= duration <= 180:
                 raise SafeFailure("Runtime source observation exceeds the fresh three-minute bound")
+        if not isinstance(snapshot, dict):
+            raise SafeFailure("Exact owned hub/default-table context is unavailable")
         hub_id = snapshot.get("hubId")
         if (not isinstance(hub_id, str) or not hub_id
                 or snapshot.get("tableId") != hub_id + "/hubRouteTables/defaultRouteTable"
-                or not isinstance(snapshot.get("hub"), dict) or snapshot["hub"].get("id") != hub_id):
+                or not isinstance(snapshot.get("hub"), dict) or snapshot["hub"].get("id") != hub_id
+                or not isinstance(snapshot["hub"].get("properties"), dict)
+                or not isinstance(snapshot.get("defaultTable"), dict)):
             raise SafeFailure("Exact owned hub/default-table context is unavailable")
         if not (instant(before.get("completedAt")) <= instant(snapshot.get("startedAt"))
                 <= instant(snapshot.get("capturedAt")) <= instant(after.get("startedAt"))):
