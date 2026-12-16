@@ -47,6 +47,16 @@ function settings(topology: AzNetTopology) {
   return deployment
 }
 
+function hubPolicy(connectionId: string) {
+  const topology = load('hrp.native.json')
+  topology.routeMaps = [{ id: 'filter', name: 'Filter', hubId: 'hub1', rules: [{
+    id: 'drop', prefixes: ['10.225.0.0/24'], match: 'equals', action: 'drop',
+    summaryPrefixes: [], prepend: [], nextStep: 'terminate',
+  }] }]
+  topology.vwanHubs[0].routeMapAssignments = [{ connectionId, inboundMapId: 'filter' }]
+  return topology
+}
+
 it.each([
   ['ExpressRoute', 'er-hub', [12076, 65001, 16550]],
   ['VPN', 'vpn', [65501]],
@@ -148,21 +158,73 @@ it('retains native route configuration but blocks unsupported WAN Bicep configur
   }
   expect(parseAzNetJson(JSON.stringify(custom))).toEqual(custom)
   expect(() => generateAzNetBicep(custom, { vwan: settings(custom) })).toThrow('Custom or unknown hub route-table')
-  const maps = load('hrp.native.json')
-  maps.routeMaps = [{ id: 'filter', name: 'Filter', hubId: 'hub1', rules: [{
-    id: 'drop', prefixes: ['10.225.0.0/24'], match: 'equals', action: 'drop',
-    summaryPrefixes: [], prepend: [], nextStep: 'terminate',
-  }] }]
-  maps.vwanHubs[0].routeMapAssignments = [{ connectionId: 'er-hub', inboundMapId: 'filter' }]
+  const maps = hubPolicy('er-hub')
   expect(parseAzNetJson(JSON.stringify(maps))).toEqual(maps)
   expect(executePlatform({ contractVersion: 1, operation: 'validate',
     document: { mode: 'full', topology: maps } }).errors).toEqual([])
   expect(() => generateAzNetBicep(maps, { vwan: settings(maps) }))
-    .toThrow('Route-map assignment references a connection not attached to this router.')
+    .toThrow('Assigned hub route maps are not exportable; exclude this hub.')
   results.push({ id: 'native-and-bicep-blockers', nativeRoundTrip: 'pass',
     blockers: ['connection statics', 'custom hub tables', 'assigned hub route maps'],
-    routeMapExportError: 'Route-map assignment references a connection not attached to this router.',
+    routeMapExportError: 'Assigned hub route maps are not exportable; exclude this hub.',
     routeMapCase: 'synthetic export boundary probe, not a blog route-map reproduction' })
+})
+
+it.each(['er-hub', 'vpn', 'spoke11'])('rejects supported native %s policy ownership at the export boundary without mutation', connectionId => {
+  const topology = hubPolicy(connectionId)
+  expect(parseAzNetJson(JSON.stringify(topology))).toEqual(topology)
+  const deployment = settings(topology)
+  const before = structuredClone({ topology, deployment })
+  expect(() => generateAzNetBicep(topology, { vwan: deployment }))
+    .toThrow('Assigned hub route maps are not exportable; exclude this hub.')
+  expect({ topology, deployment }).toEqual(before)
+})
+
+it.each([
+  ['missing', 'hub1', 'Policy connection'],
+  ['er-site', 'hub1', 'Policy connection'],
+  ['er-hub', 'missing', 'Route-map hub'],
+  ['er-hub', undefined, 'Inbound map must belong to the same hub'],
+] as const)('preserves original ownership validation for %s / %s', (connectionId, hubId, error) => {
+  const topology = hubPolicy(connectionId)
+  topology.routeMaps![0].hubId = hubId
+  const before = structuredClone(topology)
+  expect(() => generateAzNetBicep(topology, { vwan: settings(topology) })).toThrow(error)
+  expect(topology).toEqual(before)
+})
+
+it('allows explicitly excluding a policy-bearing hub while disclosing its original route maps', () => {
+  const topology = hubPolicy('er-hub')
+  topology.vwanHubs.push({ ...topology.vwanHubs[0], id: 'hub2', name: 'hub2',
+    prefix: '192.168.2.0/23', routeMapAssignments: undefined })
+  const deployment = settings(topology)
+  deployment.hubs[0].selected = false
+  deployment.spokes![0].selected = false
+  const before = structuredClone({ topology, deployment })
+  const exported = generateAzNetBicep(topology, { vwan: deployment })
+  expect(exported.warnings).toContain('Excluded hubs: hub1.')
+  expect(exported.warnings).toContain('Omitted simulator objects: 1 VNets not attached by this starter, 2 sites, 1 VPN/SD-WAN connections, 0 site links, 1 ER locations, 2 ER links, 1 route maps.')
+  expect(exported.resourceCount).toBe(2)
+  expect(exported.text).not.toContain('Microsoft.Network/virtualHubs/routeMaps@')
+  expect({ topology, deployment }).toEqual(before)
+  topology.vwanHubs[0].routeMapAssignments![0].connectionId = 'er-site'
+  expect(() => generateAzNetBicep(topology, { vwan: deployment })).toThrow('Policy connection')
+})
+
+it('counts disabled hybrid inventory and site-owned policies without validating their lossy projection', () => {
+  const topology = hubPolicy('er-hub')
+  delete topology.vwanHubs[0].routeMapAssignments
+  delete topology.routeMaps![0].hubId
+  topology.routeMaps![0].siteId = 'er-origin'
+  topology.sites[0].routeMapAssignments = [{ connectionId: 'er-site', inboundMapId: 'filter' }]
+  topology.erLinks.forEach(link => { link.enabled = false })
+  topology.vpnConnections[0].enabled = false
+  topology.siteLinks.push({ id: 'backdoor', name: 'Backdoor', siteAId: 'er-origin', siteBId: 'vpn-origin', enabled: false })
+  const before = structuredClone(topology)
+  const exported = generateAzNetBicep(topology, { vwan: settings(topology) })
+  expect(exported.warnings).toContain('Omitted simulator objects: 0 VNets not attached by this starter, 2 sites, 1 VPN/SD-WAN connections, 1 site links, 1 ER locations, 2 ER links, 1 route maps.')
+  expect(exported.resourceCount).toBe(3)
+  expect(topology).toEqual(before)
 })
 
 it('exposes hybrid omissions in an otherwise exportable WAN starter', () => {
@@ -177,7 +239,7 @@ it('exposes hybrid omissions in an otherwise exportable WAN starter', () => {
   }
   expect(exported.warnings.join('\n')).toMatch(/gateways/i)
   expect(exported.warnings.join('\n')).toMatch(/sites/i)
-  expect(exported.warnings).toContain('Omitted simulator objects: 0 spokes, 2 sites, 0 hub/site connections, 0 site links, 0 ER locations, 0 ER attachments, 0 route maps.')
+  expect(exported.warnings).toContain('Omitted simulator objects: 0 VNets not attached by this starter, 2 sites, 1 VPN/SD-WAN connections, 0 site links, 1 ER locations, 2 ER links, 0 route maps.')
   results.push({ id: 'wan-starter-not-lossless', resourceCount: exported.resourceCount,
     actualNativeInventory: { sites: topology.sites.length, vpnConnections: topology.vpnConnections.length,
       erLocations: topology.erLocations.length, erLinks: topology.erLinks.length },

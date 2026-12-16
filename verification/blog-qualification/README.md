@@ -17,6 +17,31 @@ NIC route sets and logical Megaport export-prefix sets. This adds a fifth
 executed source-backed routing case, not physical-session or live-traffic
 reproduction; the original four results below retain their original identities.
 
+## Subsequent WAN export diagnostic corrections
+
+The regressions for [#641](https://github.com/erjosito/vwan-visual-topology/issues/641)
+and [#642](https://github.com/erjosito/vwan-visual-topology/issues/642) now require
+the corrected diagnostics. WAN Bicep export validates the original native
+document before using its structural WAN projection; the projection is not an
+ownership-validation source. A valid ER/VPN/VNet-bound hub route map reaches
+`Assigned hub route maps are not exportable; exclude this hub.` Invalid original
+connection or map ownership still rejects export, including on excluded hubs.
+Rejection leaves both native topology and deployment settings unchanged.
+
+The omission summary counts original native sites, VPN/SD-WAN connections,
+site links, ER locations, ER links and route-map definitions, including disabled
+objects. ER links include both site and Azure attachments, so are not relabeled
+as only hub attachments. The HRP fixture reports **2 sites, 1 VPN/SD-WAN
+connection, 1 ER location and 2 ER links**. The VNet count means VNets not selected
+for an existing-VNet attachment, not deployed VNet definitions; this starter
+still deploys no VNet definitions, hybrid gateways, circuits, sites or route maps.
+Explicitly excluding a policy-bearing hub remains supported and disclosed.
+
+The original `results.json`, matrix and findings below remain historical
+0.20.3 evidence, including the two failures that motivated these fixes.
+The current executable tests assert the corrected boundary, not those old errors.
+No routing-engine behavior, deployment capability or live-Azure claim changes.
+
 ## Selection and evidence ledger
 
 Six candidates were inspected, chosen for Virtual WAN, hybrid route selection,

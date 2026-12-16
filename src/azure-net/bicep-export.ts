@@ -1,6 +1,4 @@
 import { canonicalLocation, generateBicep, type BicepExport, type BicepSettings } from '../bicep-export'
-import { wanFileProjection } from './wan-files'
-import { parseAzNetTopology } from './admission'
 import { cidr, ipv4 } from '../validation'
 import type { AzNetTopology, AzVNet } from './model'
 import { azArsPeers, azArsSpokes } from './ars-route-maps'
@@ -42,12 +40,7 @@ export function generateAzNetBicep(
   options: AzNetBicepOptions = {},
 ): BicepExport {
   if (options.vwan) {
-    const admitted = parseAzNetTopology(topology)
-    if (admitted.vnets.some(vnet => vnet.vwanHubAttachment?.staticRoutes?.length
-      || vnet.vwanHubAttachment?.propagateStaticRoutes || vnet.appliances.some(appliance => appliance.vwanBgpEnabled))) {
-      throw new Error('VNet-connection static routes and spoke NVA BGP are not deployed by the VWAN Bicep starter. Preserve native JSON.')
-    }
-    const exported = generateBicep(wanFileProjection(admitted), options.vwan)
+    const exported = generateBicep(topology, options.vwan)
     return { ...exported, warnings: [...exported.warnings,
       'Full Hybrid exclusions: VNet definitions, subnet and device inventory, peerings, connected groups, UDR tables, classic ER/VPN connections, sites, site links and application/security inventory are not deployed by this selected WAN starter. Existing target VNets are attached by reviewed ARM ID only.'] }
   }
