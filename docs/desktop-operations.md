@@ -60,6 +60,32 @@ installer (`oneClick: false`, `perMachine: false`). It is not MSI/MSIX, an
 all-users deployment or a certified Intune/SCCM package. No separately downloaded
 WebView2, system Node, CDN or Azure CLI is required to model offline.
 
+### Distribution-specific payload
+
+The desktop ASAR includes all built `dist` assets, but only
+`platform-dist/electron/main.cjs` and `platform-dist/electron/preload.cjs` from
+the platform build. The simulation worker remains outside ASAR at
+`resources/platform/worker.cjs`; the fixed Azure wrapper and collectors remain
+at `resources/desktop/azure-read.ps1` and `resources/collectors`. Do not replace
+these paths with the independent MCP server/rendering bundles.
+
+Platform builds still emit every standalone bundle and input metadata file.
+`scripts/package-mcp.mjs` independently packages `mcp.cjs`, `worker.cjs` and
+`render-worker.cjs`, using their metadata for license notices. Narrowing desktop
+packaging does not retire those outputs or change the web distribution.
+
+With `DESKTOP_EXECUTABLE` set to the unpacked executable,
+`npm run test:desktop` checks the actual ASAR allowlist and byte identity of
+main/preload, every web asset, the external simulation worker, wrapper and
+collectors. To run just that check, use
+`node scripts/test-desktop-package.mjs`. It records the actual archive inventory,
+per-entry hashes, unpacked file sizes and installer/ASAR sizes and hashes in
+`test-artifacts/desktop/packaged-inventory.json`. Preserve separate before/after
+reports when measuring changes. ASAR/unpacked reductions are not installer
+download savings: measure the compressed NSIS executable separately.
+
+### Installer qualification
+
 Before an enterprise pilot, the endpoint administrator must qualify the exact
 Windows version, endpoint policies and installer command line in an isolated
 Windows account/VM. Do not install/uninstall on a shared developer account to
