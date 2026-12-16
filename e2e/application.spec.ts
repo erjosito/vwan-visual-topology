@@ -13,12 +13,130 @@ import '../src/network-detail-messages-ja'
 import '../src/packet-messages-ja'
 import { applicationTcpTopology } from '../tests/fixtures/application-tcp'
 import { applicationHttpRequest, applicationHttpTopology } from '../tests/fixtures/application-http'
+import { applicationHttpPathRequest, applicationHttpPathTopology } from '../tests/fixtures/application-http-path'
 import { applicationHttpFirewallRequest, applicationHttpFirewallTopology } from '../tests/fixtures/application-http-firewall'
 import { createPlatformRequest } from '../src/platform/request'
 import { applicationFirewallTopology, applicationFirewallTransparentTopology } from '../tests/fixtures/application-firewall'
 import { openNetworkConfiguration, closeNetworkConfiguration } from './packet-trace-helpers'
 
 for (const locale of ['en', 'ja'] as const) {
+test(`ordered HTTP paths ${locale} authoring preserves order, default, health, original tuples and worker parity`, async ({ page }) => {
+  test.setTimeout(120000)
+  await loadLanguage(locale)
+  const t = (message: string) => translate(locale, message), topology = applicationHttpPathTopology()
+  delete topology.application!.services[0].httpProxy!.pathMap
+  await page.addInitScript(({ topology, locale }) => {
+    if (!localStorage.getItem('aznet-visual-topology:v1')) localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
+    localStorage.setItem('vwan-visual-topology:language:v1', locale)
+  }, { topology, locale })
+  await page.setViewportSize({ width: locale === 'ja' ? 390 : 1440, height: 1000 })
+  await page.goto('/?mode=full')
+  await page.getByLabel(t('Theme'), { exact: true }).selectOption(locale === 'ja' ? 'dark' : 'light')
+  const open = async () => {
+    await page.getByTestId('aznet-vnet-proxy').click()
+    await page.getByRole('button', { name: t('VNet detail'), exact: true }).click()
+    await openNetworkConfiguration(page, locale)
+  }
+  await open()
+  const dialog = page.getByTestId('network-detail-dialog'), editor = dialog.getByTestId('http-proxy-editor')
+  const edit = async () => {
+    if (!await editor.evaluate((element) => (element as HTMLDetailsElement).open)) await editor.locator('summary').first().click()
+    await editor.getByLabel(t('Original HTTP gateway'), { exact: true }).selectOption(topology.application!.services[0].id)
+    const section = editor.locator('details')
+    if (!await section.evaluate((element) => (element as HTMLDetailsElement).open)) await section.locator('summary').click()
+    return editor.getByTestId('http-proxy-form')
+  }
+  const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology)
+  let form = await edit()
+  await form.getByLabel(t('Enable ordered path map'), { exact: true }).check()
+  await form.getByLabel(t('Original path map ID'), { exact: true }).fill('url-path-map')
+  await form.getByRole('button', { name: t('Add original backend'), exact: true }).click()
+  const backend = form.locator('[data-http-path-backend]')
+  await backend.getByLabel(t('Original backend pool ID'), { exact: true }).fill('image-pool')
+  await backend.getByLabel(t('Original backend endpoint'), { exact: true }).selectOption({ label: 'Image backend / Image NIC / Primary (10.93.1.5)' })
+  await backend.getByLabel(t('Backend HTTP scheme'), { exact: true }).selectOption('https')
+  await backend.getByLabel(t('Backend HTTP port'), { exact: true }).fill('8443')
+  await backend.getByLabel(t('Declared HTTP backend health'), { exact: true }).selectOption('healthy')
+  for (const rule of applicationHttpPathTopology().application!.services[0].httpProxy!.pathMap!.rules) {
+    await form.getByRole('button', { name: t('Add path rule'), exact: true }).click()
+    const row = form.locator('[data-http-path-rule]').last()
+    await row.getByLabel(t('Original path rule ID'), { exact: true }).fill(rule.id)
+    await row.getByLabel(t('Path patterns (one per line)'), { exact: true }).fill(rule.paths.join('\n'))
+    await row.getByLabel(t('Selected original pool ID'), { exact: true }).fill(rule.poolId)
+  }
+  const save = async () => {
+    await form.getByRole('button', { name: t('Save original HTTP proxy'), exact: true }).click()
+    await expect(form.getByRole('alert')).toHaveCount(0)
+  }
+  await save()
+  const saved = await read()
+  expect(saved).toEqual(applicationHttpPathTopology())
+  const inspect = async (path: string, pool: string, rule: string, outcome = 'satisfied') => {
+    const panel = dialog.getByTestId('application-flow-panel')
+    await panel.getByLabel(t('Original client or resolver'), { exact: true }).selectOption({ label: 'client VM / client NIC / Primary (100.64.1.4) [Client / client]' })
+    await panel.getByLabel(t('Absolute request path'), { exact: true }).fill(path)
+    await panel.getByRole('button', { name: t('Inspect application contract'), exact: true }).click()
+    await expect(panel.getByTestId('application-decisions').getByRole('heading', {
+      name: `${t('Configuration')}: ${t(outcome)} · ${t('Application availability')}: ${t('not-assessed')}`, exact: true,
+    })).toBeVisible()
+    await expect(panel.getByTestId('application-path-selection')).toContainText(pool)
+    await expect(panel.getByTestId('application-path-selection')).toContainText(rule)
+    return panel
+  }
+  let panel = await inspect('/IMAGES/logo.png', 'image-pool', 'images')
+  await expect(panel.getByTestId('application-http-metadata')).toContainText('HTTPS:8443')
+  for (const id of ['client-to-proxy', 'proxy-to-backend']) {
+    const connection = panel.getByTestId(`application-connection-${id}`)
+    await connection.locator('summary').first().click()
+    await expect(connection.getByTestId('application-connection-tuple').first()).toHaveText(id === 'client-to-proxy'
+      ? '100.64.1.4:49152 -> 10.92.1.10:443' : '10.92.1.4:49152 -> 10.93.1.5:8443')
+  }
+  expect((await new AxeBuilder({ page }).include('[data-testid="http-proxy-editor"]').include('[data-testid="application-flow-panel"]').analyze()).violations).toEqual([])
+  expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true)
+  await page.reload()
+  await open()
+  expect(await read()).toEqual(saved)
+  form = await edit()
+  await form.getByLabel(t('HTTP gateway name'), { exact: true }).fill('Renamed original gateway')
+  await save()
+  expect((await read()).application.services[0].httpProxy).toEqual(saved.application.services[0].httpProxy)
+  form = await edit()
+  await form.getByRole('button', { name: `${t('Move path rule up')} 2`, exact: true }).focus()
+  await page.keyboard.press('Enter')
+  await save()
+  await inspect('/images/logo.png', 'http-pool', 'catch-all')
+  form = await edit()
+  await form.locator('[data-http-path-rule]').first().getByRole('button', { name: t('Remove path rule'), exact: true }).click()
+  await save()
+  panel = await inspect('/other', 'http-pool', t('Default backend pool'))
+  await expect(panel.getByTestId('application-http-metadata')).toContainText('HTTP:15433')
+  for (const health of ['unknown', 'unhealthy'] as const) {
+    form = await edit()
+    await form.locator('[data-http-path-backend]').getByLabel(t('Declared HTTP backend health'), { exact: true }).selectOption(health)
+    await save()
+    panel = await inspect('/images/logo.png', 'image-pool', 'images', health === 'unknown' ? 'not-assessed' : 'violated')
+    await expect(panel.getByTestId('application-connection-proxy-to-backend')).toHaveCount(0)
+  }
+  form = await edit()
+  const beforeInvalid = await read()
+  await form.locator('[data-http-path-rule]').getByLabel(t('Selected original pool ID'), { exact: true }).fill('missing-pool')
+  await form.getByRole('button', { name: t('Save original HTTP proxy'), exact: true }).click()
+  await expect(form.getByRole('alert')).toBeVisible()
+  expect(await read()).toEqual(beforeInvalid)
+  await closeNetworkConfiguration(page, locale)
+  await dialog.getByRole('button', { name: t('Close VNet detail'), exact: true }).click()
+  await page.getByRole('button', { name: t('↶ Undo'), exact: true }).click()
+  expect((await read()).application.services[0].httpProxy.pathMap.backends[0].declaredHealth).toBe('unknown')
+  for (const path of ['/IMAGES/logo.png', '/other', '/images/%41']) {
+    const request = createPlatformRequest({ contractVersion: 2, operation: 'application', document: { mode: 'full', topology: saved },
+      application: applicationHttpPathRequest(path) })
+    expect(await page.evaluate(async (input) => {
+      const module = await import(/* @vite-ignore */ '/src/platform/browser.ts')
+      return module.runBrowserSimulation(input)
+    }, request)).toEqual(executePlatform(request))
+  }
+})
+
 test(`basic HTTP gateway authoring ${locale} preserves identities, independent tuples and metadata after reload and undo`, async ({ page }) => {
   await loadLanguage(locale)
   const t = (message: string) => translate(locale, message), topology = applicationHttpTopology()
@@ -37,7 +155,7 @@ test(`basic HTTP gateway authoring ${locale} preserves identities, independent t
     return page.getByTestId('network-detail-dialog')
   }
   const dialog = await open(), editor = dialog.getByTestId('http-proxy-editor')
-  await editor.locator('summary').focus()
+  await editor.locator('summary').first().focus()
   await page.keyboard.press('Enter')
   const form = editor.getByTestId('http-proxy-form')
   await form.getByLabel(t('HTTP gateway name'), { exact: true }).fill('Original HTTP gateway')
@@ -86,7 +204,7 @@ test(`basic HTTP gateway authoring ${locale} preserves identities, independent t
   await open()
   panel = await inspect()
   expect(await read()).toEqual(saved)
-  await editor.locator('summary').click()
+  await editor.locator('summary').first().click()
   await editor.getByLabel(t('Original HTTP gateway'), { exact: true }).selectOption(saved.application.services[0].id)
   await form.getByLabel(t('Gateway SKU'), { exact: true }).selectOption('WAF_v2')
   await form.getByRole('button', { name: t('Save original HTTP proxy'), exact: true }).click()
@@ -576,10 +694,10 @@ test('offline Electron keeps unavailable contracts honest through UI and desktop
     const result = await page.evaluate(async (request) => window.desktopSimulator!.simulate(request), applicationPlatformRequest())
     expect(result).toEqual({ ok: true, value: executePlatform(applicationPlatformRequest()) })
     await page.screenshot({ path: testInfo.outputPath('electron-ja-offline-contracts.png'), fullPage: true })
-    for (const stage of ['basic', 'network', 'application', 'dnat'] as const) {
-      const topology = stage === 'basic' ? applicationHttpTopology() : applicationHttpFirewallTopology(stage)
+    for (const stage of ['basic', 'paths', 'network', 'application', 'dnat'] as const) {
+      const topology = stage === 'paths' ? applicationHttpPathTopology() : stage === 'basic' ? applicationHttpTopology() : applicationHttpFirewallTopology(stage)
       const request = createPlatformRequest({ contractVersion: 2, operation: 'application', document: { mode: 'full', topology },
-        application: stage === 'dnat' ? applicationHttpFirewallRequest() : applicationHttpRequest() })
+        application: stage === 'paths' ? applicationHttpPathRequest() : stage === 'dnat' ? applicationHttpFirewallRequest() : applicationHttpRequest() })
       await replaceActiveSavedTopology(page, 'azure-net', JSON.stringify({ sampleId: '', topology }))
       await page.goto('app://simulator/?mode=full')
       await page.getByTestId('aznet-vnet-proxy').click()
@@ -591,7 +709,7 @@ test('offline Electron keeps unavailable contracts honest through UI and desktop
       await openNetworkConfiguration(page, 'ja')
       const panel = page.getByTestId('application-flow-panel')
       await panel.getByLabel(t('Original HTTP frontend'), { exact: true }).selectOption('private')
-      await panel.getByLabel(t('Absolute request path'), { exact: true }).fill('/unchanged/path')
+      await panel.getByLabel(t('Absolute request path'), { exact: true }).fill(stage === 'paths' ? '/images/logo.png' : '/unchanged/path')
       if (stage === 'dnat') {
         await panel.getByLabel(t('Firewall DNAT ingress public IP'), { exact: true }).selectOption('firewall-public')
         await panel.getByLabel(t('Request port'), { exact: true }).fill('8443')
@@ -605,13 +723,17 @@ test('offline Electron keeps unavailable contracts honest through UI and desktop
         await connection.locator('summary').first().click()
         await expect(connection.getByTestId('application-connection-tuple').first()).toHaveText(id === 'client-to-proxy'
           ? stage === 'dnat' ? '198.51.100.10:49152 -> 203.0.113.20:8443' : '100.64.1.4:49152 -> 10.92.1.10:443'
-          : id === 'firewall-to-backend' ? '10.92.2.4:49152 -> 10.93.1.4:15433' : '10.92.1.4:49152 -> 10.93.1.4:15433')
+          : id === 'firewall-to-backend' ? '10.92.2.4:49152 -> 10.93.1.4:15433' : stage === 'paths' ? '10.92.1.4:49152 -> 10.93.1.5:8443' : '10.92.1.4:49152 -> 10.93.1.4:15433')
       }
       const metadata = panel.getByTestId('application-http-metadata')
-      await expect(metadata).toContainText('/unchanged/path')
-      await expect(metadata).toContainText('HTTP:15433')
+      await expect(metadata).toContainText(stage === 'paths' ? '/images/logo.png' : '/unchanged/path')
+      await expect(metadata).toContainText(stage === 'paths' ? 'HTTPS:8443' : 'HTTP:15433')
       await expect(metadata.locator('code').nth(2)).toHaveText(stage === 'dnat' ? '10.92.2.4' : '100.64.1.4')
-      if (stage !== 'basic') await expect(panel.getByText(t('Composed Firewall stage'), { exact: true })).toBeVisible()
+      if (stage !== 'basic' && stage !== 'paths') await expect(panel.getByText(t('Composed Firewall stage'), { exact: true })).toBeVisible()
+      if (stage === 'paths') {
+        await expect(panel.getByTestId('application-path-selection')).toContainText('images')
+        await expect(panel.getByTestId('application-path-selection')).toContainText('image-pool')
+      }
       if (stage === 'application') await expect(panel.getByTestId('application-connection-proxy-to-backend').getByTestId('application-native-status').first()).toHaveText('proxy-intercepted')
       const desktop = await page.evaluate(async (request) => window.desktopSimulator!.simulate(request), request)
       expect(desktop).toEqual({ ok: true, value: executePlatform(request) })

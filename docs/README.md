@@ -442,6 +442,14 @@ original declarations. HTTP Host and non-inspected HTTPS SNI have different
 destination semantics. These contracts do not promise UI editors for every field.
 Basic v2 HTTP(S) additionally supports an explicitly selected public/private AppGW
 frontend, one original private backend and independently routed responses.
+Optional ordered URL-path rules select additional original private pools, each
+with its own protocol/port/declared health. In the HTTP configuration, keep the
+existing backend as default and order specific paths before terminal `*` patterns.
+First listed case-insensitive match wins, not longest-prefix or outer rule priority;
+no match selects default and unknown/unhealthy health never falls through.
+Use absolute ASCII path components only (no query/fragment); admitted encoded,
+non-ASCII or normalization-dependent paths stay unassessed. No rewrites/redirects.
+See the [bounded ordered-path contract](l7-dns-design.md#ordered-url-path-increment-157).
 Provisioned traditional/enhanced deployment capability and unknown WAF policy are
 separate gates. At most one original Firewall stage on one chosen leg is qualified:
 network-rule forwarding with declared private SNAT ranges, application-rule

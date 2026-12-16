@@ -382,6 +382,13 @@ HTTP Host と非検査 HTTPS SNI の宛先動作は異なります。全フィ�
 プライベート フロントエンドへのパブリック Firewall DNAT が対象です。
 X-Forwarded-For はメタデータであり、NSG の送信元 IP ではありません。
 [HTTP／Firewall 契約（英語）](l7-dns-design.md#basic-https-and-firewall-composition-157-610)を参照してください。
+省略可能な URL パス マップは、既存バックエンドを既定とし、追加の元プールごとに
+HTTP(S)／ポート／宣言正常性を保持します。完全一致または末尾 `*` の ASCII パスを
+大文字小文字を区別せず配列順に評価し、最初の一致を選びます。最長一致や外側ルールの
+優先度では並べ替えません。不一致だけが既定を選び、選択先の不明／異常な正常性では
+後続に進みません。クエリ／フラグメントを含まない絶対パスを指定します。
+エンコード済み、非 ASCII、正規化に依存するパスの照合は未評価です。
+書き換え／リダイレクトは対象外です。[限定パス契約（英語）](l7-dns-design.md#ordered-url-path-increment-157)。
 汎用 HTTP、Front Door、実 DNS、TLS 検査、任意追加ルーター合成、容量、可用性は未対応／未評価です。
 [契約（英語）](../src/application-capabilities.ts)とインストール済み MCP 情報を参照してください。
 

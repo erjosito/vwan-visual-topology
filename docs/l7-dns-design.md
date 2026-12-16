@@ -6,7 +6,7 @@ a current feature inventory and do not deploy resources or certify availability.
 
 ## Current implementation status
 
-Reviewed on 2026-12-09, including basic HTTP(S) and bounded Firewall composition.
+Reviewed on 2026-12-16, including bounded ordered paths and Firewall composition.
 The foundation has advanced beyond identity-only inventory:
 
 | Area | Current status |
@@ -14,7 +14,7 @@ The foundation has advanced beyond identity-only inventory:
 | Private Application Gateway TCP | Implemented bounded native v2 Standard_v2/WAF_v2 passthrough with one declared instance, original workload backend, separate connections and independent replies. This is not the HTTP listener/path-routing design below. |
 | Firewall explicit/intercepted application proxy | Implemented bounded native v2 Standard/Premium original policy and DNS-bound private workload. Explicit HTTP/HTTPS CONNECT and intercepted HTTP/non-inspected HTTPS are distinct; declared bindings are not DNS execution. |
 | Resource-selected private DNS | Native v1/v2 editor supports explicit zones, A/CNAME records, links, Blob service identities and bounded VM autoregistration with save/Undo. On-prem targets are catalog-only. This is separate from application requests, Traffic Manager, forwarding, live DNS and grading. See [the current DNS contract](private-dns.md). |
-| Basic Application Gateway HTTP(S) | Native v2 Standard_v2/WAF_v2, explicit public/private frontend, one exact optional host/basic rule and private workload backend. Separate instance-sourced backend connection, independent replies, declared deployment/health/WAF gates. Path routing remains planned. |
+| Application Gateway HTTP(S) | Native v2 Standard_v2/WAF_v2, explicit public/private frontend, one exact optional host/request rule and default private workload backend, plus optional bounded ordered URL-path pool selection. Separate instance-sourced backend connection, independent replies, declared deployment/health/WAF gates. |
 | Bounded AppGW / Firewall compositions | Parallel routing, one network-rule or intercepted application-rule backend stage, or public Firewall DNAT to the selected private AppGW frontend. Original policy/NAT and independent returns are required; no arbitrary chains. |
 | Front Door and Traffic Manager DNS selection | Unavailable. Retained application inventory/request identities do not constitute an enabled provider. |
 
@@ -117,8 +117,65 @@ Document-derived references (reviewed 2026-12-09, not live-Azure qualification):
 [architectures and packet walks](https://learn.microsoft.com/en-us/azure/architecture/example-scenario/gateway/firewall-application-gateway),
 [private-deployment capabilities](https://learn.microsoft.com/en-us/azure/application-gateway/application-gateway-private-deployment),
 [proxy connection semantics](https://learn.microsoft.com/en-us/azure/application-gateway/how-application-gateway-works).
-The original ordered path-rule design below remains a later #157 increment,
-not part of basic matching.
+### Ordered URL-path increment (#157)
+
+The optional `httpProxy.pathMap` adds one original URL-path map to the existing
+single listener/request rule. Existing flat `poolId`, `backend`, `backendScheme`,
+`backendPort` and `declaredHealth` remain the **default**; old basic documents do
+not acquire a path map or change their result shape.
+
+```json
+{
+  "id": "original-url-map",
+  "backends": [{
+    "poolId": "images-pool",
+    "backend": {"workloadId": "images-vm", "nicId": "images-nic", "ipConfigurationId": "images-ip"},
+    "backendScheme": "https", "backendPort": 8443, "declaredHealth": "healthy"
+  }],
+  "rules": [
+    {"id": "images-path", "paths": ["/images", "/images/*"], "poolId": "images-pool"}
+  ]
+}
+```
+
+Rules are tested in **array order**, case-insensitively; the first matching rule
+wins, not the most-specific pattern. Each rule references either the original
+default pool or an additional original private workload pool. No match selects
+the default. Unknown/unhealthy health of the selected pool never falls through.
+Each pool has its own declared protocol/port/health. All selected connection
+tuples, independent replies, NSGs, Firewall policy and original DNS bindings
+are reevaluated for that backend; a successful client connection grants nothing
+to a newly selected backend.
+
+Limits are 32 additional pools, 32 rules, 16 patterns per rule and 2,048 characters
+per path. Exact ASCII URL paths and a single terminal `*` are qualified:
+`/images/*` includes `/images/` and descendants but not `/images`;
+`/images*` also includes `/images-other`. Use both exact and slash-wildcard
+patterns when the base path should match. Embedded/multiple wildcards, regular
+expressions, query/fragment patterns and duplicate original map/rule/pool IDs
+are rejected, as are dangling original pool/workload references.
+
+The existing request contract supplies an absolute **path component only**;
+queries/fragments, backslashes, dot segments and ambiguous encoded separators
+remain admission errors. Admitted percent-encoded, non-ASCII or repeated-slash
+paths remain **not assessed** for path matching, never silently defaulted or
+decoded. The full admitted path is forwarded unchanged; no rewrite, redirect,
+backend path override, wildcard/multisite hostname or URL normalization is
+implemented. Outer v2 `rulePriority` remains 1-20000 and does **not** reorder
+path rules.
+
+`request-route.evidence` adds original `pathMapId`, selected `pathRuleId`
+(`null` for default), `matchedPattern`, `selection` and `matchPath`.
+When matching is unassessed there is no selected pool/candidate or successful
+default claim. Availability, live probes, TLS and WAF inspection remain
+unassessed. Discovery advertises the bounded matching contract and limits.
+The compact HTTP editor preserves IDs and supports ordered rules/pool settings;
+native JSON/history and browser/offline/worker/MCP share the same selection.
+
+Official semantics rechecked 2026-12-16:
+[URL-path order, patterns and default](https://learn.microsoft.com/en-us/azure/application-gateway/url-route-overview)
+and [v2 outer priority versus path order](https://learn.microsoft.com/en-us/azure/application-gateway/multiple-site-overview#request-routing-rules-evaluation-order).
+This is document-derived qualification, not an observed Azure data path.
 
 ## Boundary and evaluation
 

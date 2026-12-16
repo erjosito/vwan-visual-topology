@@ -9,14 +9,17 @@ import { qualifyHttpFirewallBackend, qualifyHttpFirewallIngress, httpFirewallMes
 import { resolveServiceConnectionPoint } from './packet-service-point'
 import { httpManagementConstraints } from './application-http-readiness'
 import { contains, ipv4 } from './validation'
+import { selectHttpBackend } from './application-http-path'
 
 type HttpRequest = Extract<ApplicationRequest, { kind: 'http' }>
 type Connection = NonNullable<ApplicationResult['connections']>[number]
 const reverse = (tuple: FiveTuple): FiveTuple => ({ ...tuple, sourceAddress: tuple.destinationAddress, destinationAddress: tuple.sourceAddress,
   sourcePort: tuple.destinationPort, destinationPort: tuple.sourcePort })
 export const httpProxyMessages = {
-  scope: 'Basic Standard_v2/WAF_v2 HTTP(S) with one original listener and private workload backend. Exact optional hostname matching; the complete path is forwarded unchanged.',
-  limits: 'HTTPS is declared configuration, not certificate or handshake validation. WAF threat inspection, live health, availability, autoscale, path rules, rewrites, redirects and Private Link are not assessed.',
+  scope: 'Standard_v2/WAF_v2 HTTP(S) with one original listener, a default private workload backend and optional ordered path rules. Exact optional hostname matching; the complete path is forwarded unchanged.',
+  limits: 'HTTPS is declared configuration, not certificate or handshake validation. WAF threat inspection, live health, availability, autoscale, rewrites, redirects and Private Link are not assessed.',
+  paths: 'Path rules match case-insensitively in declared array order, not longest-prefix or request-rule priority. Requests contain only an absolute path, without query or fragment; the first matching rule selects its original pool, otherwise the original default is used. Health never falls through to another rule.',
+  pathUnknown: 'Encoded, non-ASCII, repeated-slash, backslash or dot-segment path normalization is not qualified. No default backend is inferred for an unassessed path match.',
   config: 'Original provisioned HTTP configuration, complete capture and allocated service/client/backend connection points are required.',
   frontend: 'Select an original frontend explicitly. Only a single unambiguous frontend may be inferred; client kind never selects exposure.',
   listener: 'The exact original frontend, HTTP(S) scheme, port and optional hostname select the basic rule.',
@@ -60,8 +63,9 @@ function publicConnection(topology: InventoryTopology, simulation: AzSimulationR
 
 export function evaluateHttpProxy(topology: InventoryTopology, request: HttpRequest, service: ApplicationService): ApplicationResult {
   const config = service.httpProxy!
+  const selection = selectHttpBackend(config, request.path), selectedBackend = selection.backend
   const selected: ApplicationReference = { kind: 'service', id: service.id }
-  const target: ApplicationReference = { kind: 'workload', ...config.backend }
+  const target: ApplicationReference = { kind: 'workload', ...selectedBackend.backend }
   const references = [selected, ...service.references, target, ...(request.client.kind === 'workload' ? [request.client] : [])]
   const base = { outcome: 'not-assessed' as const, reasons: [httpProxyMessages.config], references, provenance: 'declared-configuration' as const }
   const readiness: Extract<ApplicationDecision, { kind: 'gateway-readiness' }> = { ...base, id: 'gateway-readiness', kind: 'gateway-readiness',
@@ -70,7 +74,11 @@ export function evaluateHttpProxy(topology: InventoryTopology, request: HttpRequ
     evidence: { serviceId: service.id, listenerId: config.listener.id, ruleId: config.ruleId, priority: config.rulePriority,
       scheme: request.scheme, host: request.host, port: request.port } }
   const route: ApplicationDecision = { ...base, id: 'request-route', kind: 'request-route',
-    evidence: { serviceId: service.id, path: request.path, poolId: config.poolId, candidates: [target], unsupportedFeatures: service.unsupportedFeatures } }
+    evidence: { serviceId: service.id, path: request.path, poolId: selection.assessed ? selectedBackend.poolId : null,
+      candidates: selection.assessed ? [target] : [], unsupportedFeatures: service.unsupportedFeatures,
+      ...(config.pathMap ? { pathMapId: config.pathMap.id, pathRuleId: selection.ruleId, matchedPattern: selection.pattern,
+        ...(selection.assessed ? { selection: selection.ruleId ? 'path-rule' as const : 'default' as const } : {}),
+        matchPath: selection.matchPath } : {}) } }
   const decisions: ApplicationDecision[] = [readiness, listener, route, ...(['client-to-proxy', 'proxy-to-backend'] as const).map((leg): ApplicationDecision => ({
     ...base, id: leg, kind: 'network-leg', evidence: { leg, source: leg === 'client-to-proxy' ? request.client : selected,
       target: leg === 'client-to-proxy' ? selected : target, before: null, after: null, packetEvidence: null },
@@ -116,14 +124,15 @@ export function evaluateHttpProxy(topology: InventoryTopology, request: HttpRequ
     && (!config.listener.host || request.host === config.listener.host) ? 'satisfied' : 'violated'
   listener.reasons = [httpProxyMessages.listener]
   if (listener.outcome !== 'satisfied') return finish()
-  route.outcome = config.declaredHealth === 'healthy' ? 'satisfied' : config.declaredHealth === 'unhealthy' ? 'violated' : 'not-assessed'
-  route.reasons = [httpProxyMessages.health]
+  if (!selection.assessed) return finish(httpProxyMessages.pathUnknown)
+  route.outcome = selectedBackend.declaredHealth === 'healthy' ? 'satisfied' : selectedBackend.declaredHealth === 'unhealthy' ? 'violated' : 'not-assessed'
+  route.reasons = [httpProxyMessages.health, ...(config.pathMap ? [httpProxyMessages.paths] : [])]
   if (route.outcome !== 'satisfied') return finish()
   const endpoints = namedEndpoints(topology)
   const client = source.kind === 'workload' && endpoints.find(({ workload, nic, config: ip }) => workload.id === source.workloadId
     && nic.id === source.nicId && ip.id === source.ipConfigurationId)
-  const backend = endpoints.find(({ workload, nic, config: ip }) => workload.id === config.backend.workloadId
-    && nic.id === config.backend.nicId && ip.id === config.backend.ipConfigurationId)
+  const backend = endpoints.find(({ workload, nic, config: ip }) => workload.id === selectedBackend.backend.workloadId
+    && nic.id === selectedBackend.backend.nicId && ip.id === selectedBackend.backend.ipConfigurationId)
   const address = frontend.kind === 'private' ? frontend.address : topology.inventory?.publicIps.find((entry) => entry.id === frontend.publicIpId)?.address
   if (!config.instanceAddress || !address || !backend || !ownsInventoryAddress(topology, backend.nic.owner, backend.config.subnetId, backend.config.privateIp)
     || !publicIpv4(address) && frontend.kind === 'public'
@@ -135,11 +144,11 @@ export function evaluateHttpProxy(topology: InventoryTopology, request: HttpRequ
   const gateway: ProxyConnectionPoint = { owner: originalInstance.owner, subnetId: originalInstance.subnetId }
   const clientTuple: FiveTuple & { protocol: 'tcp' } = { protocol: 'tcp', sourceAddress: client ? client.config.privateIp! : source.kind === 'external' ? source.address : '',
     destinationAddress: address, sourcePort: request.sourcePort ?? 49152, destinationPort: config.listener.port }
-  result.http = { path: request.path, backendScheme: config.backendScheme, backendPort: config.backendPort,
+  result.http = { path: request.path, backendScheme: selectedBackend.backendScheme, backendPort: selectedBackend.backendPort,
     appendedXForwardedFor: ingress?.mapped?.sourceAddress ?? clientTuple.sourceAddress,
     ...(ingress?.instancePrefix ? { transportPeerUncertainty: [ingress.instancePrefix] } : {}) }
   const backendTuple: FiveTuple & { protocol: 'tcp' } = { protocol: 'tcp', sourceAddress: config.instanceAddress, destinationAddress: backend.config.privateIp!,
-    sourcePort: 49152, destinationPort: config.backendPort }
+    sourcePort: 49152, destinationPort: selectedBackend.backendPort }
   const clientConnection = ingress?.connection ?? (client && source.kind === 'workload' ? traceProxyConnection(topology, simulation, 'client-to-proxy', clientTuple,
     { owner: client.nic.owner, subnetId: client.config.subnetId, endpoint: source }, gateway, '',
     request.sourcePort === undefined ? { sourcePorts: [1024, 65535] } : undefined)
@@ -169,12 +178,12 @@ export function evaluateHttpProxy(topology: InventoryTopology, request: HttpRequ
     return decision.outcome
   }
   if (record(clientConnection) !== 'satisfied' || ingress && ingress.policy.outcome !== 'satisfied') return finish()
-  const backendPoint = { owner: backend.nic.owner, subnetId: backend.config.subnetId, endpoint: { kind: 'workload' as const, ...config.backend } }
+  const backendPoint = { owner: backend.nic.owner, subnetId: backend.config.subnetId, endpoint: { kind: 'workload' as const, ...selectedBackend.backend } }
   if (ingress) {
     const native = traceInventoryPacketLeg(topology, simulation, gateway.owner, gateway.subnetId, backendTuple, 'forward', backendPoint)
     if (!Array.isArray(native.native) && native.native?.hops.some((hop) => hop.nodeKind === 'appliance')) return finish(httpFirewallMessages.scope)
   }
-  const backendResult = qualifyHttpFirewallBackend(topology, simulation, gateway, backendPoint, backendTuple, config.backendScheme, request.host, target, references)
+  const backendResult = qualifyHttpFirewallBackend(topology, simulation, gateway, backendPoint, backendTuple, selectedBackend.backendScheme, request.host, target, references)
   decisions.push(...backendResult.decisions)
   for (const connection of backendResult.connections) if (record(connection) !== 'satisfied') return finish()
   if (!backendResult.connections.length) return finish()

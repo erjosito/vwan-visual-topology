@@ -10,9 +10,37 @@ import { applicationTcpTopology, applicationTcpRequest } from '../tests/fixtures
 import { applicationFirewallTopology, applicationFirewallRequest, applicationFirewallTransparentTopology, applicationFirewallTransparentRequest } from '../tests/fixtures/application-firewall'
 import { applicationHttpRequest, applicationHttpTopology } from '../tests/fixtures/application-http'
 import { applicationHttpFirewallRequest, applicationHttpFirewallTopology } from '../tests/fixtures/application-http-firewall'
+import { applicationHttpPathRequest, applicationHttpPathTopology } from '../tests/fixtures/application-http-path'
 
 const compiled = createRequire(import.meta.url)('../platform-dist/service.cjs') as { executePlatform: typeof executePlatform }
 describe('shared application headless contracts', () => {
+  it('preserves ordered path/default identity, selected health and invalid-reference failures through source, compiled and worker execution', async () => {
+    const topology = applicationHttpPathTopology()
+    const request = { contractVersion: 2 as const, operation: 'application' as const, document: { mode: 'full' as const, topology },
+      application: applicationHttpPathRequest() }
+    const jobs = new PlatformJobs(resolve('platform-dist', 'worker.cjs'))
+    try {
+      for (const path of ['/IMAGES/a', '/other']) {
+        request.application.path = path
+        const expected = executePlatform(request)
+        expect(expected.application?.configuration).toBe('satisfied')
+        expect(compiled.executePlatform(request)).toEqual(expected)
+        expect(await jobs.run(request)).toEqual(expected)
+      }
+      request.application.path = '/images/a'
+      topology.application!.services[0].httpProxy!.pathMap!.backends[0].declaredHealth = 'unknown'
+      const unknown = executePlatform(request)
+      expect(unknown.application?.configuration).toBe('not-assessed')
+      expect(compiled.executePlatform(request)).toEqual(unknown)
+      expect(await jobs.run(request)).toEqual(unknown)
+      topology.application!.services[0].httpProxy!.pathMap!.rules[0].poolId = 'missing'
+      const invalid = executePlatform(request)
+      expect(invalid.errors.length).toBeGreaterThan(0)
+      expect(invalid.application).toBeUndefined()
+      expect(compiled.executePlatform(request)).toEqual(invalid)
+      expect(await jobs.run(request)).toEqual(invalid)
+    } finally { jobs.close() }
+  })
   it.each(['basic', 'network', 'application', 'dnat'] as const)('preserves %s HTTP connection tuples and unknown-policy gates across source, compiled and worker execution', async (mode) => {
     const topology = mode === 'basic' ? applicationHttpTopology() : applicationHttpFirewallTopology(mode)
     const request = { contractVersion: 2 as const, operation: 'application' as const, document: { mode: 'full' as const, topology },
@@ -114,6 +142,7 @@ describe('shared application headless contracts', () => {
     try {
       const capabilities = await call('get_capabilities')
       expect(capabilities.structuredContent).toMatchObject({ contractVersion: 2, supportedContractVersions: [1, 2], application: { providers: ['application-gateway-tcp', 'azure-firewall-explicit-proxy', 'azure-firewall-application-proxy', 'application-gateway-http', 'application-gateway-firewall-composition'] } })
+      expect(capabilities.structuredContent).toMatchObject({ application: { httpPathRouting: { matching: 'case-insensitive-first-listed', requestRulePrioritySortsPaths: false } } })
       const request = applicationPlatformRequest()
       for (const invalid of [{ ...request, contractVersion: 1 }, { ...request, contractVersion: 3 }, { ...request, application: { ...request.application, ignored: true } }]) {
         expect((await call('start_simulation', { request: invalid })).isError).toBe(true)
@@ -128,7 +157,9 @@ describe('shared application headless contracts', () => {
         document: { mode: 'full' as const, topology: applicationHttpTopology() }, application: applicationHttpRequest() }
       const dnat = { contractVersion: 2 as const, operation: 'application' as const,
         document: { mode: 'full' as const, topology: applicationHttpFirewallTopology('dnat') }, application: applicationHttpFirewallRequest() }
-      for (const input of [request, tcp, firewall, transparent, http, dnat]) {
+      const paths = { contractVersion: 2 as const, operation: 'application' as const,
+        document: { mode: 'full' as const, topology: applicationHttpPathTopology() }, application: applicationHttpPathRequest() }
+      for (const input of [request, tcp, firewall, transparent, http, dnat, paths]) {
         const expected = executePlatform(input)
         const started = (await call('start_simulation', { request: input })).structuredContent as { handle: string }
         let completed: Record<string, unknown> | undefined
@@ -149,6 +180,7 @@ describe('shared application headless contracts', () => {
           offset = evidence.nextOffset
         }
         expect(JSON.parse(chunks.join(''))).toEqual(expected.application)
+        expect((await call('release_job', { handle: started.handle })).isError).not.toBe(true)
       }
     } finally { await client.close() }
   }, 20_000)

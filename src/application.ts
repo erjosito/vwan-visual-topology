@@ -32,6 +32,18 @@ export interface ApplicationService {
   firewallProxy?: FirewallProxyConfiguration
 }
 export type HttpFrontend = { id: string } & ({ kind: 'public'; publicIpId: string } | { kind: 'private'; address?: string })
+export interface HttpBackendConfiguration {
+  poolId: string
+  backend: WorkloadIpReference
+  backendScheme: 'http' | 'https'
+  backendPort: number
+  declaredHealth: 'healthy' | 'unhealthy' | 'unknown'
+}
+export interface HttpPathMap {
+  id: string
+  backends: HttpBackendConfiguration[]
+  rules: { id: string; paths: string[]; poolId: string }[]
+}
 export interface HttpProxyConfiguration {
   sku: 'Standard_v2' | 'WAF_v2'
   deployment: 'traditional' | 'enhanced' | 'unknown'
@@ -48,6 +60,7 @@ export interface HttpProxyConfiguration {
   declaredHealth: 'healthy' | 'unhealthy' | 'unknown'
   provisioningState: 'succeeded' | 'unknown'
   waf: 'disabled' | 'unknown'
+  pathMap?: HttpPathMap
 }
 export interface FirewallProxyConfiguration {
   applianceId: string
@@ -125,7 +138,8 @@ export type ApplicationDecision =
   | Decision<'dns-selection', { profileId: string; method: string | null; candidates: { endpointId: string; name: string; enabled: boolean | 'unknown'; health: 'healthy' | 'unhealthy' | 'unknown' }[]; ttl: number | null; cache: 'fresh'; evaluatedAt: string }>
   | Decision<'listener-match', { serviceId: string; listenerId: string | null; ruleId: string | null; priority: number | null; scheme: 'http' | 'https' | 'tcp'; host: string | null; port: number; frontendId?: string }>
   | Decision<'gateway-readiness', { deployment: HttpProxyConfiguration['deployment']; management: ApplicationOutcome; waf: 'disabled' | 'not-applicable' | 'unknown' }>
-  | Decision<'request-route', { serviceId: string; path: string; poolId: string | null; candidates: ApplicationReference[]; unsupportedFeatures: string[] }>
+  | Decision<'request-route', { serviceId: string; path: string; poolId: string | null; candidates: ApplicationReference[]; unsupportedFeatures: string[];
+      pathMapId?: string; pathRuleId?: string | null; matchedPattern?: string | null; selection?: 'path-rule' | 'default'; matchPath?: string }>
   | Decision<'network-leg', { leg: 'client-to-proxy' | 'proxy-to-backend' | 'firewall-to-backend'; source: ApplicationClient | ApplicationReference | null; target: ApplicationReference | null; before: (FiveTuple & { protocol: 'tcp' }) | null; after: (FiveTuple & { protocol: 'tcp' }) | null; packetEvidence: { section: 'packet'; direction: 'forward' | 'reply'; stepIndexes: number[] } | { section: 'application-connections'; connectionId: string } | null }>
   | Decision<'firewall-stage', { applianceId: string; policyId: string; groupId: string | null; collectionId: string | null; ruleId: string | null;
       ruleType: 'network' | 'application' | 'dnat' | null; action: 'allow' | 'deny' | null; dnsBindingId?: string; sourceTranslation: 'preserve' | 'instance' | 'unknown' }>

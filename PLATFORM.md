@@ -195,7 +195,7 @@ listener/rule/member/endpoint fields are not thereby enabled.
 | Implemented provider slice | Required declarations and limits |
 | --- | --- |
 | Private Application Gateway TCP | Original Standard_v2/WAF_v2 gateway subnet, one private frontend/declared instance and an original workload backend. TCP passthrough uses separate client/proxy and proxy/backend connections and independent replies. No HTTP/WAF inspection, TLS termination, public frontend, autoscale or Private Link/extra-router composition. |
-| Basic Application Gateway HTTP(S) | Original Standard_v2/WAF_v2, separate provisioned traditional/enhanced capability, explicit public/private frontend, exact optional host/basic rule, one healthy private workload backend and independently routed connections/replies. HTTPS is configuration-only; WAF_v2 requires explicitly disabled policy. No path routing, real TLS, WAF threat inspection or availability certification. |
+| Application Gateway HTTP(S) | Original Standard_v2/WAF_v2, separate provisioned traditional/enhanced capability, explicit public/private frontend, exact optional host and default original private backend. Optional `pathMap` adds first-listed case-insensitive exact/terminal-`*` ASCII matching and original per-pool settings/health (32 extra pools, 32 rules, 16 patterns each). Outer request priority never sorts paths; unknown selected health never falls through. Independently routed connections/replies. HTTPS is configuration-only; WAF_v2 requires explicitly disabled policy. No rewrites/redirects, real TLS, WAF threat inspection or availability certification. |
 | AppGW / Firewall composition | One Firewall stage on one chosen HTTP leg: explicit network-rule allow with actual private SNAT ranges and independent return, application-rule interception with original DNS binding and third connection, or original public Firewall DNAT to the selected AppGW private frontend. Original resource adapters, not invented NICs; no arbitrary chains. |
 | Firewall explicit/application proxy | Original native v2 Standard/Premium Firewall, policy and declared DNS-bound private workload. Explicit HTTP/HTTPS CONNECT or intercepted HTTP/non-inspected HTTPS. Network rules precede application rules; HTTP Host can retarget through a declared binding while HTTPS SNI retains the original destination. No live DNS, TLS inspection, inherited policies, IDPS, public upstream or Private Link/extra-router composition. |
 
@@ -204,7 +204,10 @@ listener/rule/member/endpoint fields are not thereby enabled.
 configuration/request shapes; [`application.test.ts`](src/application.test.ts)
 qualifies the bounded providers. Generic HTTP delivery, Front Door and Traffic
 Manager/DNS execution remain unavailable. Service-name retention alone cannot
-produce a configured result.
+produce a configured result. The [ordered path contract](docs/l7-dns-design.md#ordered-url-path-increment-157)
+retains existing flat settings as the default. Path-map results identify the original
+map/rule/pool and selected pattern or default. Encoded, non-ASCII or normalization-dependent
+path matching remains unassessed; existing path-only admission errors remain errors.
 
 An application request uses `contractVersion: 2`, `operation: "application"`,
 the original native `document`, and one `application` field:
