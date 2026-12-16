@@ -85,6 +85,17 @@ test('Limits remains outside the full workspace startup dependency graph', async
   assert.ok(!graph.files.some(({ path }) => /\/LimitsView-/.test(path)), 'Limits must load only when opened')
 })
 
+test('embedded native samples remain a local lazy asset outside both startup graphs', async () => {
+  const files = await readdir('dist/assets')
+  assert.ok(files.some(file => /^samples-[\w-]+\.js$/.test(file)), 'Embedded samples must have a lazy bundle')
+  for (const prefix of ['AzureNetApp', 'japanese-catalog']) {
+    const entry = files.find(file => file.startsWith(`${prefix}-`) && file.endsWith('.js'))
+    assert.ok(entry)
+    const graph = await assetGraph([`/assets/${entry}`])
+    assert.ok(!graph.files.some(({ path }) => /\/samples-[\w-]+\.js$/.test(path)), `${prefix} must not eagerly import sample data`)
+  }
+})
+
 test('the production artifact contains no standalone VWAN editor bundle', async () => {
   const files = await readdir('dist/assets')
   assert.ok(files.some(file => /^AzureNetApp-.*\.js$/.test(file)))

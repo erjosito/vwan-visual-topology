@@ -5,7 +5,8 @@ import type { Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import AxeBuilder from '@axe-core/playwright'
-import { AZURE_NET_SAMPLES, createEmptyAzNetTopology, sampleDualHubVnraGlobalPeering, type AzNetTopology } from '../src/azure-net/model'
+import { createEmptyAzNetTopology, type AzNetTopology } from '../src/azure-net/model'
+import { AZURE_NET_SAMPLES, sampleDualHubVnraGlobalPeering } from '../src/azure-net/samples'
 
 async function openNodeMenu(page: Page, testId: string) {
   await page.getByTestId(testId.replace(/^aznet-vnet-/, 'aznet-select-vnet-')).focus()

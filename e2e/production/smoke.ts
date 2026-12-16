@@ -6,6 +6,7 @@ import { resolve } from 'node:path'
 import { assetGraph } from '../../scripts/production-assets.mjs'
 import { executePlatform } from '../../src/platform/service'
 import type { PlatformRequest, PlatformResult } from '../../src/platform/contract'
+import { AZURE_NET_SAMPLES } from '../../src/azure-net/samples'
 
 const test = base.extend<{ artifactErrors: string[] }>({
   artifactErrors: [async ({ page }, runTest) => {
@@ -138,6 +139,7 @@ for (const mode of ['full']) {
     // Allow measured core-growth headroom; optional-feature exclusions below remain independent.
     expect(graph.localGzipBytes).toBeLessThanOrEqual(330_000)
     expect(graph.rawBytes).toBeLessThanOrEqual(1_200_000)
+    expect(graph.files.some(({ path }: { path: string }) => /\/samples-[\w-]+\.js$/.test(path))).toBe(false)
     expect(graph.files.some(({ path }: { path: string }) => /\/(?:packet-flow|FlowExplorer|ha-packet-preset)-/.test(path))).toBe(false)
     expect(graph.files.some(({ path }: { path: string }) => /\/(?:japanese-catalog|vnet-community-messages-ja)-/.test(path))).toBe(false)
     expect(graph.files.some(({ path }: { path: string }) => /\/(?:practice-session|PracticeWorkspaceBar|ProgressRecovery)-/.test(path))).toBe(false)
@@ -235,6 +237,72 @@ for (const mode of ['full']) {
 
   })
 }
+
+for (const language of ['en', 'ja']) {
+  test(`${language}: embedded sample URLs, aliases and lazy selection use local assets without JSON fetches`, async ({ page }) => {
+    test.setTimeout(120_000)
+    const requested = new Set<string>()
+    page.on('request', request => requested.add(new URL(request.url()).pathname))
+    await page.addInitScript(language => {
+      localStorage.clear()
+      localStorage.setItem('vwan-visual-topology:language:v1', language)
+      localStorage.setItem('aznet-ui-preview:v1', 'false')
+    }, language)
+    await page.route('**/docs/samples/azure-net/*.json', route => route.abort())
+    await page.goto('/?mode=full')
+    await ready(page, 'full')
+    await page.waitForLoadState('networkidle')
+    expect([...requested].some(path => /\/samples-[\w-]+\.js$/.test(path))).toBe(false)
+    for (const sample of AZURE_NET_SAMPLES) {
+      await page.getByTestId('aznet-sample-select').selectOption(sample.id)
+      await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.name))
+        .toBe(sample.topology.name)
+    }
+    expect([...requested].some(path => /\/samples-[\w-]+\.js$/.test(path))).toBe(true)
+    for (const [id, canonical] of [
+      ...AZURE_NET_SAMPLES.map(sample => [sample.id, sample.id]),
+      ['hub-spoke-firewall', 'hub-spoke-firewall-udr'], ['azfw-hub-spoke', 'hub-spoke-firewall-udr'],
+      ['ars-sdwan', 'ars-sdwan-nva-coexistence'], ['route-server-sdwan', 'ars-sdwan-nva-coexistence'],
+      ['dual-hub-vnra', 'dual-hub-vnra-global-peering'], ['global-peering-udr', 'dual-hub-vnra-global-peering'],
+      ['hybrid-coexistence', 'hybrid-vwan-and-hub-spoke'], ['vwan-hub-spoke-coexistence', 'hybrid-vwan-and-hub-spoke'],
+      ['enterprise-showcase', 'enterprise-vnet-all-features-showcase'], ['all-features-vnet', 'enterprise-vnet-all-features-showcase'],
+    ]) {
+      await page.goto(`/?mode=full&sample=${id}`)
+      await ready(page, 'full')
+      await expect(page.getByTestId('aznet-sample-select')).toHaveValue(canonical)
+      await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.name))
+        .toBe(AZURE_NET_SAMPLES.find(sample => sample.id === canonical)!.topology.name)
+    }
+    expect([...requested].some(path => /\/docs\/samples\/azure-net\/.*\.json$/.test(path))).toBe(false)
+  })
+}
+
+test('closing a gallery selection while the embedded sample bundle loads preserves the design', async ({ page }) => {
+  let release!: () => void
+  const held = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/assets/samples-*.js', async route => {
+    const response = await route.fetch()
+    await held
+    await route.fulfill({ response })
+  })
+  await page.goto('/?mode=full')
+  await ready(page, 'full')
+  const key = 'aznet-visual-topology:v1'
+  await expect.poll(() => page.evaluate(key => localStorage.getItem(key), key)).not.toBeNull()
+  const original = await page.evaluate(key => localStorage.getItem(key), key)
+  await page.getByRole('button', { name: 'Sample topologies', exact: true }).click()
+  const gallery = page.getByTestId('aznet-sample-gallery-modal')
+  const started = page.waitForRequest(request => /\/assets\/samples-[\w-]+\.js$/.test(new URL(request.url()).pathname))
+  await gallery.getByTestId('aznet-gallery-load-hub-spoke-firewall-udr').click()
+  await started
+  await expect(gallery.getByRole('status')).toContainText('Loading sample')
+  await page.keyboard.press('Escape')
+  await expect(gallery).toHaveCount(0)
+  release()
+  await page.waitForLoadState('networkidle')
+  expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe(original)
+  await expect(page.getByTestId('aznet-sample-select')).toHaveValue('')
+})
 
 test('authentication bridge is standalone, same-origin frameable and does not relax application framing', async ({ page }) => {
   const response = await page.goto('/auth-redirect.html')

@@ -21,7 +21,15 @@ import { cloudDocumentKey, createDocumentSaveState, type CloudDocumentSource } f
 import { createDocumentRuntime, desktopArtifact } from './document-runtime'
 import type { ArtifactDestination } from './document-commands'
 
-const AzureNetApp = lazy(() => import('./azure-net/AzureNetApp').then((module) => ({ default: module.AzureNetApp })))
+const AzureNetApp = lazy(async () => {
+  const [module, initialSamples] = await Promise.all([
+    import('./azure-net/AzureNetApp'),
+    new URLSearchParams(location.search).has('sample')
+      ? import('./azure-net/samples').then(module => module.AZURE_NET_SAMPLES)
+      : Promise.resolve([]),
+  ])
+  return { default: () => <module.AzureNetApp initialSamples={initialSamples} /> }
+})
 const WorkspaceLibrary = lazy(() => import('./WorkspaceLibrary').then((module) => ({ default: module.WorkspaceLibrary })))
 const PracticeWorkspaceBar = lazy(() => import('./learning/PracticeWorkspaceBar').then((module) => ({ default: module.PracticeWorkspaceBar })))
 const SharedTopology = lazy(() => import('./cloud/SharedTopology'))

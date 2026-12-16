@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
-import { AZURE_NET_SAMPLES, type AzNetTopology } from '../src/azure-net/model'
+import { type AzNetTopology } from '../src/azure-net/model'
+import { AZURE_NET_SAMPLES } from '../src/azure-net/samples'
 import { coexistenceTopology } from '../tests/fixtures/coexistence'
 
 const nativeKey = 'aznet-visual-topology:v1'

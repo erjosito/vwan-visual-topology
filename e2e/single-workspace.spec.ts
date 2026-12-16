@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { openFileMenu } from './document-action-helpers'
 import AxeBuilder from '@axe-core/playwright'
-import { sampleHybridVwanAndHubSpoke as example } from '../src/azure-net/model'
+import { sampleHybridVwanAndHubSpoke as example } from '../src/azure-net/samples'
 import { observationFixture } from '../tests/azure-observation-fixture'
 import { importAzWanCapture } from '../src/azure-net/wan-files'
 import { exercises } from '../src/learning/exercises'
