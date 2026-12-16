@@ -172,12 +172,31 @@ never converts saved designs, and does not award the same identity twice.
 The legacy mission still accepts a primary return pin for its single snapshot;
 C10 requires unchanged VIP steering across both health snapshots.
 
+The #219 bilingual quiz review publishes revised/original content version 8
+and scenario content version 11. These are wording/feedback revisions only:
+all task, lesson, choice, correct-answer, assessment and award identities,
+authored positions, first-earned XP, belt requirements and free retries remain
+unchanged. HTTPS permission wording allows the applicable Firewall rule type,
+not an implied requirement for a network rule rather than an application rule.
+
+Generate a read-only, answer-separated review pack without progressing a course:
+`node scripts/export-quiz-review.mjs <output.html>`.
+Open the generated file locally. It includes all three editions in EN and JA,
+direct quiz/task links, scenario context, starter topology facts and the ordered
+instructions that lead to each question. The starter is explicitly not an
+evaluated post-edit state. Correct answers, mnemonic choice IDs and feedback
+stay inside closed reveal sections; no script, account, learner storage or XP
+mutation is involved. Record provisional answers/style concerns before reveal.
+The pack records its source revision and flags uncommitted learning changes.
+The 57-pair AI/source review and any generated pack do not fulfill independent
+human SME, native-speaker or participant acceptance under #219/#160.
+
 ## Track scope and compatibility
 
 The playable track is displayed as **Routing foundations**. Its historical
 `azure-networking-preview` course ID, award/check identities,
 40 tasks, 1,325 points and stored practice/progress formats remain unchanged.
-The original edition publishes presentation version 7; scenario version 10 includes
+The original edition publishes presentation version 8; scenario version 11 includes
 foundational practice, staged repairs, a changed-address completion challenge and
 explicit belt-stage introductions.
 Checkpoint assessment versions and first-earned awards remain compatible.

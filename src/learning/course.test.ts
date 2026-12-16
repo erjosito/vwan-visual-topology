@@ -7,6 +7,7 @@ import { curriculumV2Bundle } from './curriculum-v2'
 import { teachCourse } from './course-teaching'
 import { courseOutline } from './course-outline'
 import { validateCourse } from './course-validation'
+import { renderQuizReview } from './quiz-review'
 
 function outcome(bundle: CourseBundle, lessonIndex: number) {
   const lesson = bundle.lessons[lessonIndex]
@@ -18,6 +19,47 @@ function outcome(bundle: CourseBundle, lessonIndex: number) {
 }
 
 describe('declarative guided course content', () => {
+  it('exports every shipped EN/JA quiz with scenario facts and answer-separated feedback without mutating courses', () => {
+    const bundles = [exampleCourse, scenarioBundle, curriculumV2Bundle]
+    const before = structuredClone(bundles)
+    const html = renderQuizReview(bundles, 'review-revision')
+    let count = 0
+    for (const bundle of bundles) for (const lesson of bundle.lessons) {
+      expect(html).toContain(lesson.context!.en.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;'))
+      for (const task of lesson.tasks) {
+        const check = bundle.checks.find((entry) => entry.id === task.checkId)!
+        if (check.kind !== 'quiz.answered') continue
+        count += 2
+        for (const language of ['en', 'ja']) {
+          expect(html).toContain(`id="${bundle.course.id}-${language}-${task.id}"`)
+        }
+      }
+    }
+    expect(html.match(/data-quiz=/g)).toHaveLength(count)
+    expect(html.match(/<details class="answer">/g)).toHaveLength(count)
+    expect(html).not.toMatch(/<script|<form|<iframe|<details[^>]*\bopen\b|localStorage|sessionStorage/)
+    expect(bundles).toEqual(before)
+  })
+
+  it('keeps mnemonic answer IDs and explanations inside the closed reveal and escapes authored HTML', () => {
+    const bundle = structuredClone(exampleCourse)
+    const check = bundle.checks.find((entry) => entry.kind === 'quiz.answered')!
+    if (check.kind !== 'quiz.answered') throw new Error('Expected quiz')
+    check.params.question.en = '<script>alert("review")</script>'
+    if (check.params.correctChoiceId === check.params.choices[0].id) check.params.correctChoiceId = 'mnemonic-answer'
+    check.params.choices[0].id = 'mnemonic-answer'
+    check.params.choices[0].feedback.en = 'Answer-specific explanation'
+    const html = renderQuizReview([bundle], 'revision')
+    const quiz = html.split('data-quiz=')[1].split('</details>')[0]
+    const [blind, reveal] = quiz.split('<details class="answer">')
+    expect(blind).not.toContain('mnemonic-answer')
+    expect(blind).not.toContain('Answer-specific explanation')
+    expect(reveal).toContain('mnemonic-answer')
+    expect(reveal).toContain('Answer-specific explanation')
+    expect(html).toContain('&lt;script&gt;alert(&quot;review&quot;)&lt;/script&gt;')
+    expect(html).not.toContain('<script>')
+  })
+
   it('requires explicit connection saving only for connection-editing tasks, not quizzes or immediate edits', () => {
     for (const lesson of curriculumV2Bundle.lessons) for (const task of lesson.tasks) {
       const check = curriculumV2Bundle.checks.find((check) => check.id === task.checkId)!
