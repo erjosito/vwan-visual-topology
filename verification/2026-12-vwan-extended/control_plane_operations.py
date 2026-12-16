@@ -190,14 +190,17 @@ class Operations:
             raise bootstrap.SafeFailure("Nonsecret snapshot label required")
         self.base.capture()
         hub = self.rid("virtualHubs", "-hub")
+        started = bootstrap.now().isoformat()
         # A table observation requires this exact context, not a similarly
         # named connection or a guessed fallback.
         routes = bootstrap.az(
             "network", "vhub", "get-effective-routes", "--ids", hub,
             "--subscription", self.base.arm.subscription, "--resource-type", "RouteTable",
             "--resource-id", hub + "/hubRouteTables/defaultRouteTable")
-        data = {"capturedAt": bootstrap.now().isoformat(), "hubId": hub, "defaultTable": routes}
-        data["hub"] = self.base.arm.get(hub, bootstrap.NETWORK)
+        observed_hub = self.base.arm.get(hub, bootstrap.NETWORK)
+        data = {"startedAt": started, "capturedAt": bootstrap.now().isoformat(),
+                "hubId": hub, "tableId": hub + "/hubRouteTables/defaultRouteTable",
+                "defaultTable": routes, "hub": observed_hub}
         self.base.state.setdefault("snapshots", {})[label] = data
         self.base.save()
         return data

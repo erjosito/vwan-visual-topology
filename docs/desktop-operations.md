@@ -184,6 +184,40 @@ PowerShell telemetry stay disabled. This uses supported
 It is not proof that CLI modules, cached configuration, system services,
 revocation checks, DNS or enterprise proxies have no other network behavior.
 
+## Human-assisted native confirmation, without cloud
+
+On an interactive Windows desktop, after building the development app, run:
+
+```powershell
+npm run build
+npm run build:platform
+node scripts\test-desktop-native-human.mjs
+```
+
+This manual-only check opens the unchanged real preload/main collection handler
+with `{}` rather than any Azure account, target or valid collection request.
+The production broker rejects that input before executing PowerShell/CLI.
+An empty child-process CLI PATH and fresh empty Azure configuration provide
+additional isolation without changing the operator's environment or login.
+The harness does not override the dialog, automate native buttons or select
+Azure accounts/targets.
+
+Click **Cancel** in the first native question: the exact expected IPC result is
+`{ok:true,value:null}`. In the second question click **Collect read-only**:
+the expected result is `ok:false` with the normal local-operation error because
+the deliberately invalid input reaches only broker validation. Cancel in that
+second round fails the check instead of being mistaken for approval. Each round
+times out after 90 seconds; if no interactive native dialog is available, retain
+the failure and defer the human check rather than adding an automated bypass.
+
+The ignored `test-artifacts\desktop\native-human-checks.json` receipt records
+the actual IPC responses/timestamps, unchanged model, and tested desktop-main
+hash. The isolated test profile is removed even on failure. This tests the
+development build's native choices, not a signed installer, live capture,
+credentials or Azure routing. Renderer screenshots alone do not prove native
+dialog interaction. A prepared procedure or passing broker unit test is not a
+completed human check.
+
 ## Authenticated read-only capture and endpoint acceptance
 
 ### Unified Azure panel (#425, first increment only)

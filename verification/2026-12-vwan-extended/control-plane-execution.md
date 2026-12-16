@@ -227,6 +227,23 @@ controls, never-advertised absence and the phase's withdrawal expectation.
 Any source/control or route change resets the window. The caller must bracket
 each route observation with fresh source evidence; passing a configured
 advertisement list as a runtime witness is not permitted.
+Use `Stability.observe_bracketed` for fresh qualification: it requires the exact
+hub/default-table scope and timestamps covering the entire route observation,
+runtime peer identities/ASNs and inventories on both sides, source reads no
+longer than three minutes and a whole bracket no longer than ten minutes.
+Both witnesses also require `erExportAttributesSha256` and
+`vpnExportAttributesSha256`: lowercase SHA256 digests derived from independently
+observed source/export configuration and normalized runtime path attributes,
+including effective AS-path/prepend policy. Retain the underlying observations
+privately. Do not hash Azure-selected winners or assume an unobserved policy is
+empty; missing export-attribute evidence leaves the phase unassessed.
+Changes in independent source identity, ASN or export attributes restart even
+an unchanged route window. A source change within a bracket invalidates that
+sample; paginated route output cannot establish a complete table. A
+`SafeFailure` discards the accumulated window and must abort the live phase;
+any deliberate retry starts a new gate and retains the failed attempt.
+`observe` alone is the lower-level route/control check, not source-bracketing
+qualification.
 
 Azure limits a VM to [25 Managed Run Commands](https://learn.microsoft.com/en-us/azure/virtual-machines/run-command-overview).
 At that ceiling, even a protected replacement PUT was rejected during this run.
