@@ -11,8 +11,10 @@ const content = name => JSON.stringify({ version: 2, kind: 'azure-network-topolo
 let application
 try {
   await writeFile(source, content('Original'))
+  const executablePath = process.env.DESKTOP_EXECUTABLE
   application = await electron.launch({
-    args: [resolve('platform-dist', 'electron', 'main.cjs'), `--user-data-dir=${join(directory, 'profile')}`],
+    ...(executablePath ? { executablePath } : {}),
+    args: [...(executablePath ? [] : [resolve('platform-dist', 'electron', 'main.cjs')]), `--user-data-dir=${join(directory, 'profile')}`],
   })
   const page = await application.firstWindow()
   await application.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].setSize(1200, 900) })
