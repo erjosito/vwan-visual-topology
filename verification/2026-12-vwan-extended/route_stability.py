@@ -21,6 +21,56 @@ class Stability:
         self.since = None
         self.last = None
         self.samples = 0
+        self.source_fingerprint = None
+
+    def observe_bracketed(self, snapshot, *, before, after):
+        def instant(value):
+            try:
+                result = dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
+                if result.utcoffset() is None:
+                    raise ValueError()
+                return result
+            except (AttributeError, TypeError, ValueError):
+                raise SafeFailure("Runtime brackets require timezone-aware timestamps") from None
+
+        identities = ("erPeerIdentity", "vpnPeerIdentity")
+        asns = ("googleOriginAsn", "mcrIngressAsn", "vpnOriginAsn")
+        fields = (*identities, *asns, "erAdvertisements", "vpnAdvertisements")
+        for source in (before, after):
+            if (source.get("kind") != "external-device-runtime"
+                    or any(not isinstance(source.get(key), str) or not source[key] for key in identities)
+                    or any(type(source.get(key)) is not int or not 1 <= source[key] <= 4294967294
+                           for key in asns)
+                    or any(not isinstance(source.get(key), list)
+                           or any(not isinstance(prefix, str) or not prefix for prefix in source[key])
+                           for key in ("erAdvertisements", "vpnAdvertisements"))):
+                raise SafeFailure("Independent runtime source identity/inventory is incomplete")
+            duration = (instant(source.get("completedAt")) - instant(source.get("startedAt"))).total_seconds()
+            if not 0 <= duration <= 180:
+                raise SafeFailure("Runtime source observation exceeds the fresh three-minute bound")
+        hub_id = snapshot.get("hubId")
+        if (not isinstance(hub_id, str) or not hub_id
+                or snapshot.get("tableId") != hub_id + "/hubRouteTables/defaultRouteTable"
+                or not isinstance(snapshot.get("hub"), dict) or snapshot["hub"].get("id") != hub_id):
+            raise SafeFailure("Exact owned hub/default-table context is unavailable")
+        if not (instant(before.get("completedAt")) <= instant(snapshot.get("startedAt"))
+                <= instant(snapshot.get("capturedAt")) <= instant(after.get("startedAt"))):
+            raise SafeFailure("Fresh source observations do not bracket the entire route observation")
+        if (instant(after["completedAt"]) - instant(before["startedAt"])).total_seconds() > 600:
+            raise SafeFailure("Source/route bracket exceeds the fresh ten-minute bound")
+        fingerprint = json.dumps({key: after[key] for key in fields}, sort_keys=True)
+        if fingerprint != self.source_fingerprint:
+            self.fingerprint = None
+            self.source_fingerprint = fingerprint
+        agrees = all(before[key] == after[key] for key in fields)
+        return self.observe(
+            snapshot,
+            er_established=agrees and before.get("erEstablished") is True
+            and after.get("erEstablished") is True,
+            vpn_established=agrees and before.get("vpnEstablished") is True
+            and after.get("vpnEstablished") is True,
+            er_advertisements=after["erAdvertisements"],
+            vpn_advertisements=after["vpnAdvertisements"])
 
     def observe(self, snapshot, *, er_established, vpn_established,
                 er_advertisements, vpn_advertisements):
@@ -30,7 +80,7 @@ class Stability:
         self.last = instant
         properties = snapshot["hub"]["properties"]
         rows = snapshot["defaultTable"].get("value")
-        if not isinstance(rows, list):
+        if not isinstance(rows, list) or snapshot["defaultTable"].get("nextLink"):
             raise SafeFailure("Final exact-table route payload is unavailable")
         for row in rows:
             if (not isinstance(row, dict) or not isinstance(row.get("addressPrefixes"), list)
