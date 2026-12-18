@@ -14,6 +14,34 @@ import { haLessonTopology } from '../src/learning/ha-scenario'
 import { readFile } from 'node:fs/promises'
 
 for (const language of ['en', 'ja'] as const) {
+  test(`${language}: hypothetical choices exclude populated NVA and unknown-address workload subnets`, async ({ page }) => {
+    const topology = haLessonTopology(true)
+    delete topology.inventory!.nics.find((nic) => nic.id === 'server-nic')!.ipConfigurations[0].privateIp
+    await loadLanguage(language)
+    const t = (message: string) => translate(language, message)
+    await page.addInitScript(({ topology, language }) => {
+      localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
+      localStorage.setItem('vwan-visual-topology:language:v1', language)
+    }, { topology, language })
+    if (language === 'ja') await page.setViewportSize({ width: 390, height: 1000 })
+    await page.goto('/?mode=full')
+    const panel = await openPacketTrace(page, language, false)
+    for (const role of ['Packet source', 'Packet destination']) {
+      const select = panel.getByLabel(t(role), { exact: true })
+      const hypotheticalOptions = select.locator('option[value^=\'["subnet-host",\']')
+      await expect(hypotheticalOptions).toHaveCount(1)
+      await expect(hypotheticalOptions).toHaveAttribute('value', '["subnet-host","application","ops"]')
+      for (const [vm, nic, ip] of [['primary-vm', 'primary-nic', 'primary-ip'], ['standby-vm', 'standby-nic', 'standby-ip'],
+        ['client', 'client-nic', 'client-ip'], ['server', 'server-nic', 'server-ip']]) {
+        await select.selectOption(JSON.stringify(['workload', vm, nic, ip]))
+        await expect(select).toHaveValue(JSON.stringify(['workload', vm, nic, ip]))
+      }
+    }
+    await expect(panel.getByTestId('hypothetical-source')).toHaveCount(0)
+    await expect(panel.getByTestId('hypothetical-target')).toHaveCount(0)
+    await expect(panel.getByTestId('packet-flow-result')).toHaveCount(0)
+  })
+
   test(`${language}: packet dropdowns independently expose every workload and service beyond one hundred choices`, async ({ page }) => {
     test.setTimeout(60_000)
     await loadLanguage(language)
@@ -123,6 +151,54 @@ for (const language of ['en', 'ja'] as const) {
     await expect(source).toHaveValue('10.40.1.6')
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology)).toEqual(topology)
   })
+
+  test(`${language}: adding a VM clears both selected hypothetical endpoints without reviving prior evidence`, async ({ page }) => {
+    test.setTimeout(60_000)
+    await loadLanguage(language)
+    const t = (message: string) => translate(language, message)
+    const topology = JSON.parse(await readFile('public/docs/samples/azure-net/minimal-vnet-peering.json', 'utf8'))
+    await page.addInitScript(({ topology, language }) => {
+      localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
+      localStorage.setItem('vwan-visual-topology:language:v1', language)
+    }, { topology, language })
+    await page.goto('/?mode=full')
+    const panel = await openPacketTrace(page, language, false)
+    const key = '["subnet-host","vnet-a","sub-a"]'
+    for (const role of ['Packet source', 'Packet destination']) await panel.getByLabel(t(role), { exact: true }).selectOption(key)
+    await panel.getByLabel(t('Assumed destination IPv4 address'), { exact: true }).fill('10.40.1.5')
+    await panel.getByRole('button', { name: t('Trace packet routing'), exact: true }).click()
+    await expect(panel.getByTestId('packet-flow-result')).toBeVisible()
+    await closePacketTrace(page, language)
+    await page.getByTestId('aznet-vnet-vnet-a').click()
+    await page.getByRole('button', { name: t('VNet detail'), exact: true }).click()
+    const detail = page.getByTestId('network-detail-dialog')
+    await detail.locator('[data-subnet-id="sub-a"] .detail-subnet-target').click({ button: 'right' })
+    await detail.getByRole('menuitem', { name: '+ VM', exact: true }).click()
+    const form = page.getByTestId('add-workload-form')
+    await form.getByLabel(t('Workload name'), { exact: true }).fill('New actual VM')
+    await form.locator('input[name="address"]').fill('10.40.1.9')
+    await form.getByRole('button', { name: t('Add workload and NIC'), exact: true }).click()
+    await expect(page.getByTestId('selected-workload-form')).toBeVisible()
+    await closeNetworkConfiguration(page, language)
+    await detail.getByRole('button', { name: t('Close VNet detail'), exact: true }).click()
+    await openPacketTrace(page, language, false)
+    for (const role of ['Packet source', 'Packet destination']) {
+      const select = panel.getByLabel(t(role), { exact: true })
+      await expect(select).toHaveValue('')
+      await expect(select.locator(`option[value='${key}']`)).toHaveCount(0)
+      await expect(select.locator('option').filter({ hasText: 'New actual VM' })).toHaveCount(1)
+    }
+    await expect(panel.getByRole('alert')).toHaveText(t('The hypothetical host is no longer available. Choose an original workload IP configuration or an empty subnet.'))
+    await expect(panel.getByTestId('packet-flow-result')).toHaveCount(0)
+    await closePacketTrace(page, language)
+    await page.getByRole('button', { name: new RegExp(`(?:Undo|${t('Undo')})$`) }).click()
+    await openPacketTrace(page, language, false)
+    for (const role of ['Packet source', 'Packet destination']) {
+      await expect(panel.getByLabel(t(role), { exact: true })).toHaveValue('')
+      await expect(panel.getByLabel(t(role), { exact: true }).locator(`option[value='${key}']`)).toHaveCount(1)
+    }
+    await expect(panel.getByTestId('packet-flow-result')).toHaveCount(0)
+  })
 }
 
 for (const language of ['en', 'ja'] as const) {
@@ -207,7 +283,7 @@ for (const language of ['en', 'ja'] as const) {
 }
 
 for (const mode of ['full'] as const) {
-  test(`${mode}: subnet handoff skips declared addresses without selecting their workload identity`, async ({ page }) => {
+  test(`${mode}: populated subnet handoff requires an explicit workload identity instead of a hypothetical host`, async ({ page }) => {
     const topology = design(mode)
     await page.addInitScript((topology) => {
       localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
@@ -217,9 +293,15 @@ for (const mode of ['full'] as const) {
     const explorer = page.getByTestId('flow-explorer')
     await explorer.getByRole('button', { name: 'Routing', exact: true }).click()
     await page.getByTestId('aznet-trace-source-select').selectOption('subnet:network:app')
+    await page.getByTestId('aznet-trace-dest-select').selectOption('subnet:network:app')
     await explorer.getByRole('button', { name: 'Packet', exact: true }).click()
-    await expect(panel.getByLabel('Packet source', { exact: true })).toHaveValue('["subnet-host","network","app"]')
-    await expect(panel.getByLabel('Assumed source IPv4 address', { exact: true })).toHaveValue('10.1.1.6')
+    for (const role of ['Packet source', 'Packet destination']) {
+      await expect(panel.getByLabel(role, { exact: true })).toHaveValue('')
+      await expect(panel.getByLabel(role, { exact: true }).locator('option[value=\'["subnet-host","network","app"]\']')).toHaveCount(0)
+    }
+    await expect(panel.getByTestId('hypothetical-source')).toHaveCount(0)
+    await expect(panel.getByTestId('hypothetical-target')).toHaveCount(0)
+    await expect(panel.getByRole('alert')).toHaveText('The hypothetical host is no longer available. Choose an original workload IP configuration or an empty subnet.')
     await expect(panel.getByTestId('packet-flow-result')).toHaveCount(0)
     const config = topology.inventory!.nics[0].ipConfigurations[0]
     const originalKey = JSON.stringify(['workload', topology.inventory!.workloads[0].id, topology.inventory!.nics[0].id, config.id])
