@@ -3,6 +3,7 @@ import { azContextEndpointKey, azEndpointContext, packetNativeTraces, type FlowI
 import type { PacketResult } from '../packet-flow'
 import { flushSync } from 'react-dom'
 import { projectAzFailures, regionKey, failureKey, failureLabel, resilienceMarkers, type FailureDomain } from '../failures'
+import { nvaBackendFailureAction } from '../nva-backend-failure'
 import type { ResilienceReport } from '../failure-analysis'
 import { FailurePanel } from '../FailurePanel'
 import './azure-net.css'
@@ -1990,6 +1991,11 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
       label: t('+ Private Endpoint'),
       onSelect: () => openPrivateEndpoint(target.vnetId, target.subnetId),
     })
+    if (ordinary && target.kind === 'appliance') {
+      const fault = nvaBackendFailureAction(topology, { kind: 'vnet', id: target.vnetId }, target.applianceId, t,
+        update => commitTopology(draft => update(draft)))
+      if (fault) presented.push(fault)
+    }
     const domain = failureDomains.find((f) =>
       (f.kind === 'site' && target.kind === 'site' || f.kind === 'er-location' && target.kind === 'er-location') && f.id === id ||
       f.kind === 'region' && ['vnet', 'subnet', 'gateway', 'route-server', 'appliance', 'vwan-hub'].includes(target.kind) &&

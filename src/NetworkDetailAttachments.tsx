@@ -124,6 +124,7 @@ export function NetworkDetailAttachments({ entities, workloads, selectedId, sele
         const child = nestedDevice(entity)
         const backing = backingDevices.get(entity.backingDeviceId ?? '')
         const health = entity.backendHealth ?? []
+        const simulatedFailure = health.some(entry => entry.simulated)
         const declaredHealth = health.some(entry => entry.status === 'unhealthy')
           ? health.every(entry => entry.status === 'unhealthy') ? 'unhealthy' : 'mixed' : undefined
         const healthDescription = declaredHealth ? health.map(entry =>
@@ -132,6 +133,7 @@ export function NetworkDetailAttachments({ entities, workloads, selectedId, sele
         return <div key={`${entity.kind}:${entity.id}`}
         className="detail-device" data-entity-id={entity.id} data-entity-kind={entity.kind}
         data-declared-health={declaredHealth}
+        data-simulated-nva-failure={simulatedFailure || undefined}
         data-original-entity={!reference && (!entity.loadBalancer || compactLoadBalancers) ? `${entity.kind}:${entity.id}` : undefined}
         data-attachment-reference={reference ? `${entity.kind}:${entity.id}` : undefined}
         onContextMenu={(event) => menu(event, entity)}
@@ -151,7 +153,8 @@ export function NetworkDetailAttachments({ entities, workloads, selectedId, sele
           <span><small>{t(entity.label)}:</small><strong>{entity.name}</strong></span>
         </button>
         {declaredHealth && <span className="detail-backend-health" title={healthDescription}>
-          <span aria-hidden="true">&times; </span>{t(declaredHealth === 'unhealthy' ? 'LB probes declared unhealthy' : 'Some LB probes declared unhealthy')}
+          <span aria-hidden="true">&times; </span>{t(simulatedFailure ? 'Simulated failure (LB health only)'
+            : declaredHealth === 'unhealthy' ? 'LB probes declared unhealthy' : 'Some LB probes declared unhealthy')}
         </span>}
         {(subnetId && entity.subnetAddresses ? entity.subnetAddresses.filter((entry) => entry.subnetId === subnetId).map((entry) => entry.address) : entity.addresses)
           .map((address, index) => <code className="detail-device-address" key={index}>{address}</code>)}
