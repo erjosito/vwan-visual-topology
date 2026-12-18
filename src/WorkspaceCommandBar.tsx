@@ -6,9 +6,8 @@ import type { ContextAction } from './TopologyContextMenu'
 import { contextActionDisabled } from './context-actions'
 import { WorkspaceHelpMenu, WorkspaceLibraryButton, WorkspaceViewMenu } from './WorkspaceSession'
 
-export function WorkspaceCommandBar({ file, edit, tools, checks, learn, history, view, onLearnOpen }: {
+export function WorkspaceCommandBar({ file, edit, tools, checks, learn, history, onLearnOpen }: {
   file: ReactNode; edit: ReactNode; tools: ReactNode; checks: ReactNode; learn: ReactNode; history?: ReactNode
-  view?: ReactNode
   onLearnOpen?: () => void
 }) {
   const preview = useWorkspaceSession()?.presentationPreview
@@ -16,7 +15,7 @@ export function WorkspaceCommandBar({ file, edit, tools, checks, learn, history,
   return <>
     <PresentationGroup label={t('File')}><WorkspaceLibraryButton />{file}</PresentationGroup>
     <PresentationGroup label={t('Edit')}>{edit}</PresentationGroup>
-    <WorkspaceViewMenu>{view}</WorkspaceViewMenu>
+    <WorkspaceViewMenu />
     {tools}
     {checks}
     <PresentationGroup label={t('Learn')} onOpen={onLearnOpen}>{learn}</PresentationGroup>

@@ -52,9 +52,12 @@ export default function LimitsView({ topology, returnFocus, onClose }: {
         </tr></thead>
         <tbody>{matches.map(row => {
           const definition = limitDefinitions[row.dimension]
+          const { name, id, parent } = row.object
+          const context = parent?.startsWith(`${name} (`) ? parent.slice(name.length + 1) : parent
           return <tr key={row.key} data-dimension={row.dimension} data-object-id={row.object.id}
             data-percent={row.percent} className={row.percent !== undefined && row.percent > 100 ? 'limits-exceeded' : undefined}>
-            <th scope="row">{row.object.name}<small>{row.object.parent}</small><code>{row.object.id}</code></th>
+            <th scope="row">{name}{context && context !== name && <small>{context}</small>}
+              {id !== name && id !== parent && <code>{id}</code>}</th>
             <td><a href={definition.source} target="_blank" rel="noopener noreferrer">{l(definition.label[0], definition.label[1])}</a>
               <small>{l(definition.scope[0], definition.scope[1])}{row.tier && ` (${row.tier})`}</small></td>
             <td>{row.current === undefined ? l('Not assessed', '未評価') : number.format(row.current)}</td>

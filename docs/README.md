@@ -47,16 +47,17 @@ Workspace, Load, Save, Save As and Azure files (plus sharing where available).
 **Tools** contains resource creation, search, specialized actions and ER locations.
 **Learn** groups sample topologies and learning/practice. Account
 and belt controls have separate targets. **View** holds theme, language,
-canvas styles, **Limits** and **Use legacy UI**. **Help** opens **Docs** and **Feedback**;
+canvas styles and **Use legacy UI**. **Help** opens **Docs** and **Feedback**;
 desktop Docs opens the bundled offline guide and feedback stays disabled.
-**Checks** groups **Check routing** and **Advanced checks**. Zoom, view and
+**Checks** groups **Limits**, **Check routing** and **Advanced checks**. Zoom, view and
 layout controls stay beside the canvas; tabs and save status remain distinct.
 
-**View > Limits** lists selected topology-measurable Azure limits with the object,
+**Checks > Limits** lists selected topology-measurable Azure limits with the object,
 dimension, current count, documented maximum and utilization percentage, sorted
 highest first. Search by object name, ID or dimension. Each dimension links to
 its Microsoft reference (checked December 15, 2026). The legacy UI exposes the
-same **Limits** action under **Workspace controls**.
+same **Limits** action alongside the other checks. Object cells omit repeated names
+and IDs while retaining distinct parent/location context and identifiers.
 
 Coverage includes user-defined routes per UDR table (not system/BGP effective
 routes), explicit VNet peerings, subnets and gateway resources, Route Server

@@ -2125,11 +2125,8 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
         </div>
 
         <div className="aznet-topbar-controls">
-          <WorkspaceCommandBar view={limitsButton} tools={<WorkspaceTools openRequest={toolsOpenRequest} dismissRequest={guidanceRevision + toolsDismissRequest}
+          <WorkspaceCommandBar tools={<WorkspaceTools openRequest={toolsOpenRequest} dismissRequest={guidanceRevision + toolsDismissRequest}
             resourceActions={[
-            ...(!workspaceSession?.presentationPreview ? [{ label: language === 'ja' ? '制限' : 'Limits', testId: 'limits-open', run: () => setLimitsRequest({
-              returnFocus: document.activeElement,
-            }) }] : []),
             { label: t('DNS configuration'), testId: 'private-dns-open', run: openDns },
             ...(workspaceSession?.presentationPreview ? [{ label: t('ER Locations'), testId: 'aznet-open-er-locations-btn', run: openErLocations }] : []),
             ...(workspaceSession?.presentationPreview && canvasSelection && 'vnetId' in canvasSelection ? [{ label: t('VNet detail'), run: () => {
@@ -2289,6 +2286,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
           </button>
           </>}
           checks={<PresentationGroup label={t('Checks')} title={t('Routing checks')}>
+          {limitsButton}
           <button type="button" className="aznet-btn" data-testid="flow-explorer-open" onClick={() => { setFlowIntent('routing'); setActiveTab('tracer') }}>{t('Flow explorer')}</button>
           <button type="button" className="aznet-btn" data-testid="packet-trace-open" onClick={() => setPacketRequest({})}>{t('Packet tracing')}</button>
           <button
