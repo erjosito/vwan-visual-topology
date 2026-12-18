@@ -9,6 +9,7 @@ import { VWAN_LARGE_MAX_PREFIXES, VWAN_LEGACY_SPOKES, VWAN_MAX_LAYOUT_POSITIONS,
 import { ipv4, cidr, contains, formatIpv4 } from './ipv4'
 import { parseP2s } from './p2s-admission'
 import { p2sAttachments } from './p2s'
+import { armKey } from './azure-identity'
 export { ipv4, cidr, contains, formatIpv4 } from './ipv4'
 
 const canonicalHubTable = (value: string) => value.toLowerCase() === 'defaultroutetable' ? 'defaultRouteTable'
@@ -673,6 +674,41 @@ export function validateTopology(input: unknown): Topology {
       }).filter((entry) => hubs.some((hub) => hub.id === entry.hubId)),
       ...(sourceSpokes === undefined ? {} : { spokes: sourceSpokes }),
       ...(sourceTables === undefined ? {} : { tables: sourceTables }),
+      ...(source.staticInterWanConnections === undefined ? {} : {
+        staticInterWanConnections: (() => {
+          const entries = array(source.staticInterWanConnections, 2, 'Static inter-WAN evidence')
+          if (entries.length !== 2) fail('Static inter-WAN evidence requires both original directions.')
+          const connections = entries.map(value => {
+            const item = record(value)
+            const hubId = sourceText(item.hubId, 'Static gateway hub', 120)
+            const peerHubId = sourceText(item.peerHubId, 'Static gateway peer hub', 120)
+            const interWanVpnId = sourceText(item.interWanVpnId, 'Static inter-WAN VPN', 120)
+            if (!hubs.some(hub => hub.id === hubId) || !hubs.some(hub => hub.id === peerHubId)
+              || hubId === peerHubId || !interWanVpns?.some(vpn => vpn.id === interWanVpnId
+                && ((vpn.aHubId === hubId && vpn.bHubId === peerHubId)
+                  || (vpn.bHubId === hubId && vpn.aHubId === peerHubId)))) fail('Invalid static inter-WAN evidence ownership.')
+            if (!armKey(resourceId(item.resourceId)).startsWith(armKey(resourceId(item.gatewayResourceId)) + '/vpnconnections/')) {
+              fail('Invalid static VPN connection ownership.')
+            }
+            return {
+              resourceId: resourceId(item.resourceId), gatewayResourceId: resourceId(item.gatewayResourceId),
+              hubId, peerHubId, interWanVpnId,
+              prefixes: array(item.prefixes, 1000, 'Static site prefixes').map(value => {
+                const prefix = sourceText(value, 'Static site prefix', 40)
+                if (!cidr(prefix)) fail('Invalid static site prefix.')
+                return prefix
+              }),
+              source: sourceText(item.source, 'Static configuration source', 2048),
+              capturedAt: timestamp(item.capturedAt, 'Static configuration timestamp'),
+            }
+          })
+          if (connections[0].hubId !== connections[1].peerHubId || connections[1].hubId !== connections[0].peerHubId
+            || connections[0].interWanVpnId !== connections[1].interWanVpnId
+            || armKey(connections[0].gatewayResourceId) === armKey(connections[1].gatewayResourceId)
+            || armKey(connections[0].resourceId) === armKey(connections[1].resourceId)) fail('Ambiguous static inter-WAN evidence directions.')
+          return connections
+        })(),
+      }),
       ...(source.branches === undefined ? {} : { branches: array(source.branches, 128, 'Azure source branches').map(value => {
         const branch = record(value)
         if (!['ExpressRoute', 'VPN'].includes(branch.protocol as string)) fail('Invalid Azure branch protocol.')

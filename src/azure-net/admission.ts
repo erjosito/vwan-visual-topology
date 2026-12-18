@@ -235,6 +235,7 @@ export function parseAzNetTopology(input: unknown): AzNetTopology {
     topology.azureImport = validateTopology({
       version: 1, name: topology.name,
       wans: topology.wans,
+      interWanVpns: topology.interWanVpns,
       hubs: topology.vwanHubs.map(hub => ({ ...hub, routingIntent: { ...hub.routingIntent,
         privatePrefixes: hub.routingIntent.privatePrefixes ?? [] } })),
       spokes: topology.vnets.map(vnet => ({ id: vnet.id, name: vnet.name, prefixes: vnet.prefixes })),
