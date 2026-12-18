@@ -851,6 +851,20 @@ inverse mapping, not unsolicited Internet initiation. Private subnet defaults
 are preserved exactly; an Internet route without an outbound method is blocked.
 Selected UDR/router/gateway routes precede source-subnet NAT.
 
+Either private endpoint may instead be an explicit test assumption:
+`{"kind":"subnet-host","owner":{"kind":"vnet","id":"original-vnet"},"subnetId":"original-subnet","address":"10.1.1.4"}`.
+This additive packet endpoint creates no workload, NIC, IP configuration or
+allocation. It supports native-v2 ordinary VNet subnets only, reusing native
+owner-aware forward/reply routing and declared subnet NSG evaluation. Original
+owner/subnet binding, Azure usable addresses and known allocations are checked;
+infrastructure, delegated, overlapping and dedicated service subnets are
+rejected. The UI suggests network-base plus four, skipping declared allocations,
+but neither suggestion nor admission proves that an address is free in Azure.
+Hypothetical hosts do not infer NIC filtering, guest/listener readiness, service
+membership, translation or application delivery. Internet/service mappings stay
+unassessed, and a permitted subnet NSG alone cannot certify a configured flow.
+Exact workload identities and curriculum observation keys remain distinct.
+
 Optional `inventory.routerSnatPolicies` reference one original `hub` or
 `appliance`, never a copied router. `firewall-network-rules` supports Standard
 static `publicIpIds`, optional `privateRanges` (default `IANAPrivateRanges`:

@@ -13,9 +13,13 @@ const workload = z.object({
   kind: z.literal('workload'), workloadId: originalId, nicId: originalId, ipConfigurationId: originalId,
 }).strict()
 const external = z.object({ kind: z.literal('external'), address: address.describe('Explicit public IPv4; native admission checks public address eligibility.') }).strict()
-const packetSource = z.discriminatedUnion('kind', [workload, external])
+const subnetHost = z.object({
+  kind: z.literal('subnet-host'), owner: z.object({ kind: z.enum(['vnet', 'spoke']), id: originalId }).strict(),
+  subnetId: originalId, address: address.describe('Assumed test-host IPv4 in the original ordinary VNet subnet; no inventory or live address allocation is created.'),
+}).strict()
+const packetSource = z.discriminatedUnion('kind', [workload, external, subnetHost])
 const packetTarget = z.discriminatedUnion('kind', [
-  workload, external,
+  workload, external, subnetHost,
   z.object({ kind: z.literal('public-ip'), publicIpId: originalId }).strict(),
   z.object({ kind: z.literal('load-balancer'), loadBalancerId: originalId, frontendId: originalId }).strict(),
   z.object({ kind: z.literal('private-endpoint'), privateEndpointId: originalId }).strict(),
