@@ -23,6 +23,7 @@ export interface DetailEntity {
     probeId: string
     probeName: string
     status: 'healthy' | 'unhealthy' | 'unknown'
+    simulated?: boolean
   }[]
   loadBalancer?: {
     frontends: { id: string; name: string; kind: 'private' | 'public'; address?: string; subnetId?: string; publicIpId?: string }[]
@@ -148,10 +149,14 @@ export function networkDetailProjection(topology: InventoryTopology, owner: Inve
       const members = new Map(lb.pools.flatMap(pool => pool.members)
         .filter(member => entity.workloadIds.includes(member.workloadId) && memberSubnets(member).length)
         .map(member => [workloadEndpointKey({ kind: 'workload', ...member }), member]))
-      return lb.probes.flatMap(probe => [...members.keys()].map(key => ({
-        loadBalancerId: lb.id, loadBalancerName: lb.name, probeId: probe.id, probeName: probe.name,
-        status: probe.health.find(entry => workloadEndpointKey({ kind: 'workload', ...entry.target }) === key)?.status ?? 'unknown',
-      })))
+      return lb.probes.flatMap(probe => [...members.keys()].map(key => {
+        const state = probe.health.find(entry => workloadEndpointKey({ kind: 'workload', ...entry.target }) === key)
+        return {
+          loadBalancerId: lb.id, loadBalancerName: lb.name, probeId: probe.id, probeName: probe.name,
+          status: state?.status ?? 'unknown',
+          ...(state?.simulatedNvaFailure?.applianceId === entity.id ? { simulated: true } : {}),
+        }
+      }))
     })
   }
   for (const entity of entities.filter(entity => entity.kind === 'nic')) {

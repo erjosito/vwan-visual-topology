@@ -27,6 +27,7 @@ import subnetIcon from './assets/azure/subnet.svg'
 import virtualNetworkIcon from './assets/azure/virtual-network.svg'
 import { guidanceAnchor } from './learning/guidance'
 import type { FlowLaunchContext as PacketTraceContext } from './flow-explorer'
+import { nvaBackendFailureAction } from './nva-backend-failure'
 
 export interface DetailBoundary { direction: 'forward' | 'reply'; destination: string; evidence: string; subnetIds: string[] }
 
@@ -249,6 +250,13 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
       } : undefined })
     }
     if (entity.kind === 'appliance') {
+      const fault = nvaBackendFailureAction(topology, owner, entity.id, t, change)
+      if (fault) {
+        // Keep this edit in the current dialog rather than leaving for the overview action.
+        const sharedIndex = actions.findIndex(action => action.label === fault.label)
+        if (sharedIndex >= 0) actions.splice(sharedIndex, 1)
+        actions.push(fault)
+      }
       const healthActions = [...new Map(entity.backendHealth?.map(health => [health.loadBalancerId, health])).values()]
         .map((health): ContextAction => ({ label: health.loadBalancerName, run: () => {
           const lbId = health.loadBalancerId

@@ -1,0 +1,111 @@
+import { describe, expect, it } from 'vitest'
+import { haLessonTopology } from './learning/ha-scenario'
+import { pruneDeletedInventory, validateInventory } from './inventory'
+import { nvaBackendFailureScopes, setNvaBackendFailure } from './nva-backend-failure'
+import { networkDetailProjection } from './network-detail-projection'
+import { haPacket, haPortsTopology } from '../tests/fixtures/ha-ports'
+import { tracePacket } from './packet-flow'
+
+const owner = { kind: 'vnet' as const, id: 'hub' }
+
+describe('scoped, reversible NVA backend failure', () => {
+  it('withdraws the original HA-ports backend without rewriting forwarding or the independent return path', () => {
+    const topology = haPortsTopology()
+    topology.inventory!.loadBalancers![0].probes[0].health[1].status = 'healthy'
+    topology.udrTables[1].routes[0].nextHopIp = topology.vnets[0].appliances[0].privateIp
+    const scope = { kind: 'vnet' as const, id: topology.vnets[0].id }
+    const before = structuredClone(topology)
+    expect(tracePacket(topology, haPacket).haPorts?.forward[0].applianceId).toBe('primary')
+    setNvaBackendFailure(topology, scope, 'primary', true)
+    const result = tracePacket(topology, haPacket)
+    expect(result.haPorts?.forward[0].applianceId).toBe('standby')
+    expect(result.haPorts?.symmetry).toBe('asymmetric')
+    expect(topology.vnets).toEqual(before.vnets)
+    expect(topology.udrTables).toEqual(before.udrTables)
+    setNvaBackendFailure(topology, scope, 'primary', false)
+    expect(topology).toEqual(before)
+  })
+
+  it('updates all original memberships once and round-trips exact mixed prior declarations', () => {
+    const topology = haLessonTopology(true), lb = topology.inventory!.loadBalancers![0]
+    topology.inventory!.nics[0].ipConfigurations.push({
+      id: 'primary-secondary-ip', name: 'Secondary', subnetId: 'nva-subnet', privateIp: '10.80.1.6', primary: false,
+    })
+    lb.pools[0].members.push({ workloadId: 'primary-vm', nicId: 'primary-nic', ipConfigurationId: 'primary-secondary-ip' })
+    lb.pools.push({ id: 'duplicate-membership', name: 'Same original backend', members: [structuredClone(lb.pools[0].members[0])] })
+    lb.probes.push({ ...structuredClone(lb.probes[0]), id: 'second-probe', name: 'Second probe' })
+    lb.probes[1].health[0].status = 'unknown'
+    const second = structuredClone(lb)
+    second.id = 'second-lb'
+    second.name = lb.name
+    second.frontends = [{ id: 'other-vip', name: 'Other VIP', kind: 'private', subnetId: 'nva-subnet', privateIp: '10.80.1.11' }]
+    second.pools = [{ ...second.pools[0], id: 'other-pool' }]
+    second.probes = [{ ...second.probes[0], id: 'absent-probe', health: [] },
+      { ...second.probes[1], id: 'already-unhealthy-probe', health: [{ ...second.probes[1].health[0], status: 'unhealthy' }] }]
+    second.rules = []
+    topology.inventory!.loadBalancers!.push(second)
+    topology.vnets[0].appliances[1].name = topology.vnets[0].appliances[0].name
+    validateInventory(topology)
+    const before = structuredClone(topology)
+    expect(nvaBackendFailureScopes(topology, owner, 'primary')).toHaveLength(8)
+    setNvaBackendFailure(topology, owner, 'primary', true)
+    validateInventory(topology)
+    expect(lb.probes[0].health).toMatchObject([
+      { status: 'unhealthy', simulatedNvaFailure: { applianceId: 'primary', previousStatus: 'healthy' } },
+      { status: 'healthy' },
+      { status: 'unhealthy', simulatedNvaFailure: { previousStatus: 'absent' } },
+    ])
+    expect(second.probes[0].health[0]).toMatchObject({ simulatedNvaFailure: { previousStatus: 'absent' } })
+    expect(nvaBackendFailureScopes(topology, owner, 'standby').some(scope => scope.simulated)).toBe(false)
+    const failed = structuredClone(topology)
+    setNvaBackendFailure(topology, owner, 'primary', true)
+    expect(topology).toEqual(failed)
+    const saved = JSON.parse(JSON.stringify(topology))
+    validateInventory(saved)
+    setNvaBackendFailure(saved, owner, 'primary', false)
+    expect(saved).toEqual(before)
+  })
+
+  it('restores only its own declarations while preserving another instance and explicit manual overrides', () => {
+    const topology = haLessonTopology(true), lb = topology.inventory!.loadBalancers![0]
+    setNvaBackendFailure(topology, owner, 'primary', true)
+    setNvaBackendFailure(topology, owner, 'standby', true)
+    expect(networkDetailProjection(topology, owner).find(entity => entity.id === 'primary')!.backendHealth).toMatchObject([{ simulated: true }])
+    lb.probes[0].health[0] = { target: lb.probes[0].health[0].target, status: 'unknown' }
+    setNvaBackendFailure(topology, owner, 'primary', false)
+    expect(lb.probes[0].health).toMatchObject([
+      { status: 'unknown' }, { status: 'unhealthy', simulatedNvaFailure: { applianceId: 'standby' } },
+    ])
+    setNvaBackendFailure(topology, owner, 'standby', false)
+    expect(lb.probes[0].health.map(state => state.status)).toEqual(['unknown', 'healthy'])
+    expect(lb.probes[0].health.every(state => !state.simulatedNvaFailure)).toBe(true)
+    validateInventory(topology)
+  })
+
+  it('does not infer LB identity from address/name or silently simulate VM shutdown without an original backend', () => {
+    const topology = haLessonTopology(true)
+    const before = structuredClone(topology)
+    expect(nvaBackendFailureScopes(topology, { kind: 'vnet', id: 'remote' }, 'primary')).toEqual([])
+    topology.inventory!.workloads[0].backingDeviceId = undefined
+    expect(nvaBackendFailureScopes(topology, owner, 'primary')).toEqual([])
+    expect(() => setNvaBackendFailure(topology, owner, 'primary', true)).toThrow(/original LB backend/)
+    expect(topology.inventory!.loadBalancers).toEqual(before.inventory!.loadBalancers)
+    expect(topology.vnets).toEqual(before.vnets)
+  })
+
+  it('rejects forged restoration metadata and releases it when an original NVA is deleted', () => {
+    const topology = haLessonTopology(true), before = structuredClone(topology)
+    setNvaBackendFailure(topology, owner, 'primary', true)
+    const failed = structuredClone(topology)
+    const state = topology.inventory!.loadBalancers![0].probes[0].health[0]
+    state.simulatedNvaFailure!.applianceId = 'standby'
+    expect(() => validateInventory(topology)).toThrow(/original NVA backend/)
+    state.simulatedNvaFailure!.applianceId = 'primary'
+    Object.assign(state.simulatedNvaFailure!, { previousStatus: 'invented' })
+    expect(() => validateInventory(topology)).toThrow(/prior declared health/)
+    failed.vnets[0].appliances = failed.vnets[0].appliances.filter(device => device.id !== 'primary')
+    pruneDeletedInventory(failed, before)
+    validateInventory(failed)
+    expect(failed.inventory!.loadBalancers![0].probes[0].health).toEqual(before.inventory!.loadBalancers![0].probes[0].health)
+  })
+})

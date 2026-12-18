@@ -126,6 +126,89 @@ for (const language of ['en', 'ja'] as const) {
 }
 
 for (const language of ['en', 'ja'] as const) {
+  test(`${language}: NVA fault menu reverses only original LB health with history and reload`, async ({ page }) => {
+    test.setTimeout(60_000)
+    await loadLanguage(language)
+    const t = (message: string, ...values: unknown[]) => translate(language, message, ...values)
+    const topology = haLessonTopology(true)
+    const second = structuredClone(topology.inventory!.loadBalancers![0])
+    second.id = 'second-transit-lb'
+    second.name = 'Second transit LB'
+    second.frontends = [{ id: 'second-vip', name: 'Second VIP', kind: 'private', subnetId: 'nva-subnet', privateIp: '10.80.1.11' }]
+    second.pools[0].id = 'second-pool'
+    second.probes[0].id = 'second-probe'
+    second.probes[0].health = [second.probes[0].health[1]]
+    second.rules = []
+    topology.inventory!.loadBalancers!.push(second)
+    await page.addInitScript(({ topology, language }) => {
+      if (!localStorage.getItem('aznet-visual-topology:v1')) localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
+      localStorage.setItem('vwan-visual-topology:language:v1', language)
+      localStorage.setItem('aznet-ui-preview:v1', language === 'en' ? 'true' : 'false')
+    }, { topology, language })
+    await page.setViewportSize({ width: language === 'ja' ? 390 : 1440, height: 1000 })
+    await page.goto('/?mode=full')
+    let packets = await openPacketTrace(page, language, false)
+    await packets.getByLabel(t('Packet source'), { exact: true }).selectOption('["workload","client","client-nic","client-ip"]')
+    await packets.getByLabel(t('Packet destination'), { exact: true }).selectOption('["workload","server","server-nic","server-ip"]')
+    await packets.getByRole('button', { name: t('Trace packet routing'), exact: true }).click()
+    await expect(packets.getByTestId('packet-flow-result')).toBeVisible()
+    await closePacketTrace(page, language)
+    const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology)
+    const dialog = page.getByTestId('network-detail-dialog')
+    const open = async () => {
+      await page.getByTestId('aznet-select-vnet-hub').focus()
+      await page.getByTestId('aznet-select-vnet-hub').press('Shift+F10')
+      await page.getByRole('menuitem', { name: t('Open VNet detail'), exact: true }).click()
+    }
+    await open()
+    const nva = dialog.getByRole('button', { name: 'NVA: NVA 1', exact: true })
+    const action = async (restore: boolean) => {
+      await nva.focus()
+      await nva.press('Shift+F10')
+      const item = dialog.getByRole('menuitem', { name: t(restore ? 'Restore {0} (LB health only)' : 'Simulate failure of {0} (LB health only)', 'NVA 1'), exact: true })
+      await expect(item).toHaveAccessibleDescription(/Transit LB \[transit-lb\].*Second transit LB \[second-transit-lb\]/)
+      await item.focus()
+      await item.press('Enter')
+      await expect(page.getByTestId('network-configuration-dialog')).not.toBeVisible()
+    }
+    await action(false)
+    const failed = await read()
+    expect(failed.inventory.loadBalancers[0].probes[0].health).toMatchObject([
+      { status: 'unhealthy', simulatedNvaFailure: { applianceId: 'primary', previousStatus: 'healthy' } }, { status: 'healthy' },
+    ])
+    expect(failed.inventory.loadBalancers[2].probes[0].health).toMatchObject([
+      { status: 'healthy' }, { status: 'unhealthy', simulatedNvaFailure: { previousStatus: 'absent' } },
+    ])
+    await expect(dialog.locator('[data-original-entity="appliance:primary"]')).toHaveAttribute('data-simulated-nva-failure', 'true')
+    await expect(dialog.locator('[data-original-entity="appliance:primary"] .detail-backend-health'))
+      .toContainText(t('Simulated failure (LB health only)'))
+    await page.screenshot({ path: test.info().outputPath('nva-failed-backend.png') })
+    await dialog.getByRole('button', { name: t('Close VNet detail'), exact: true }).click()
+    packets = await openPacketTrace(page, language, false)
+    await expect(packets.getByTestId('packet-flow-result')).toHaveCount(0)
+    await closePacketTrace(page, language)
+    await page.reload()
+    await expect.poll(read).toEqual(failed)
+    await open()
+    await action(true)
+    await expect.poll(read).toEqual(topology)
+    await dialog.getByRole('button', { name: t('Close VNet detail'), exact: true }).click()
+    const edit = page.locator('.presentation-group').filter({ has: page.locator('summary', { hasText: /^Edit$/ }) })
+    if (language === 'en') await edit.locator('summary').click()
+    await (language === 'en' ? edit : page).getByRole('button', { name: language === 'en' ? 'Undo' : '↶ Undo', exact: true }).click()
+    await expect.poll(read).toEqual(failed)
+    if (language === 'en') await edit.locator('summary').click()
+    await (language === 'en' ? edit : page).getByRole('button', { name: language === 'en' ? 'Redo' : '↷ Redo', exact: true }).click()
+    await expect.poll(read).toEqual(topology)
+    const overviewNva = page.getByRole('button', { name: /^Select NVA \(10\.80\.1\.4\)/ })
+    for (const restore of [false, true]) {
+      await overviewNva.focus()
+      await overviewNva.press('Shift+F10')
+      await page.getByRole('menuitem', { name: t(restore ? 'Restore {0} (LB health only)' : 'Simulate failure of {0} (LB health only)', 'NVA 1'), exact: true }).click()
+      await expect.poll(read).toEqual(restore ? topology : failed)
+    }
+  })
+
   test(`${language}: NVA detail context menu opens original declared backend health`, async ({ page }) => {
     const topology = haLessonTopology(true)
     if (language === 'ja') topology.inventory!.loadBalancers!.push({
@@ -136,17 +219,18 @@ for (const language of ['en', 'ja'] as const) {
       rules: [],
     })
     const before = structuredClone(topology)
-    await page.addInitScript((topology) => {
+    await page.addInitScript(({ topology, language }) => {
       if (!localStorage.getItem('aznet-visual-topology:v1')) localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
-    }, topology)
+      localStorage.setItem('vwan-visual-topology:language:v1', language)
+    }, { topology, language })
     await loadLanguage(language)
     const t = (message: string) => translate(language, message)
     await page.setViewportSize({ width: language === 'ja' ? 390 : 1440, height: 1000 })
     await page.goto('/?mode=full')
-    await page.evaluate(async (language) => { const { setLanguage } = await import('/src/i18n.ts'); await setLanguage(language) }, language)
     await page.getByLabel('Theme', { exact: true }).selectOption(language === 'ja' ? 'dark' : 'light')
-    await page.getByTestId('aznet-vnet-hub').click()
-    await page.getByRole('button', { name: t('VNet detail'), exact: true }).click()
+    await page.getByTestId('aznet-select-vnet-hub').focus()
+    await page.getByTestId('aznet-select-vnet-hub').press('Shift+F10')
+    await page.getByRole('menuitem', { name: t('Open VNet detail'), exact: true }).click()
     const dialog = page.getByTestId('network-detail-dialog')
     const nva = dialog.getByRole('button', { name: 'NVA: NVA 1', exact: true })
     const openHealth = async (id: string, keyboard = false) => {

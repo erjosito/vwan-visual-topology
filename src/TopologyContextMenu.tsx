@@ -2,7 +2,7 @@ import { t } from './i18n'
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { contextActionDisabled as actionDisabled, contextActionGroup, orderContextActions } from './context-actions'
 
-export interface ContextAction { label: string; menuGroup?: 'inspect' | 'troubleshoot' | 'configure'; previewPrimary?: boolean; selectionAction?: 'configure' | 'connect' | 'peer' | 'inspect' | 'trace'; guidanceAnchor?: string; run?: () => void; onSelect?: () => void; children?: ContextAction[]; disabled?: boolean; danger?: boolean; allowDisabledChildren?: boolean }
+export interface ContextAction { label: string; description?: string; menuGroup?: 'inspect' | 'troubleshoot' | 'configure'; previewPrimary?: boolean; selectionAction?: 'configure' | 'connect' | 'peer' | 'inspect' | 'trace'; guidanceAnchor?: string; run?: () => void; onSelect?: () => void; children?: ContextAction[]; disabled?: boolean; danger?: boolean; allowDisabledChildren?: boolean }
 
 function MenuLevel({ x = 0, y = 0, title, actions: suppliedActions, anchor, preferredSide = 'right', focusOnOpen, onBack, onClose }: {
   x?: number; y?: number; title: string; actions: ContextAction[]; anchor?: HTMLButtonElement
@@ -78,6 +78,7 @@ function MenuLevel({ x = 0, y = 0, title, actions: suppliedActions, anchor, pref
       {actions.map((action, index) => <Fragment key={index}>
         {index > 0 && contextActionGroup(action) !== contextActionGroup(actions[index - 1]) && <div role="separator" className="context-menu-separator" />}
         <button ref={(element) => { buttons.current[index] = element }} data-action data-learning-anchor={action.guidanceAnchor} role="menuitem" className={`${action.danger ? 'danger' : ''} ${opened?.index === index ? 'submenu-active' : ''}`} disabled={actionDisabled(action)}
+        title={action.description} aria-description={action.description}
         aria-haspopup={action.children?.length ? 'menu' : undefined} aria-expanded={action.children?.length ? !actionDisabled(action) && opened?.index === index : undefined}
         onPointerEnter={(event) => {
           if (event.pointerType === 'touch' || actionDisabled(action)) return
