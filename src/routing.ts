@@ -9,7 +9,7 @@ import { evaluateErSkuRegionalCompatibility } from './er-locations-catalog'
 import { attachmentHubRouting, DEFAULT_HUB_TABLE, hubRouteTables, hubStaticPrefixes, hubTableCoverage, propagatesLocally, propagatesRemotely } from './hub-routing'
 import { routingIntentForwarding } from './routing-intent'
 import { sameWan, wanBranchTransit } from './wan-scopes'
-import { interWanExportIncludes } from './inter-wan-vpn'
+import { interWanExportRoutes } from './inter-wan-vpn'
 import { p2sAttachments, p2sLimitation } from './p2s'
 import { chooseVwanHubRoutes, RFC1918_PREFIXES } from './hub-route-selection'
 export { chooseVwanHubRoutes, RFC1918_PREFIXES } from './hub-route-selection'
@@ -39,6 +39,9 @@ export interface Candidate {
   nextHopHubId?: string
   nextHopTableId?: string
   interWanVpnId?: string
+  p2sPool?: string
+  p2sGatewayId?: string
+  p2sConfigurationId?: string
   remote: boolean
   sitePath?: string[]
   siteLinkIds?: string[]
@@ -201,6 +204,7 @@ function simulateHubRoutes(topology: Topology, siteExportsOverride?: SiteRouting
     }
   }
   const warnings: string[] = []
+  const tableCoverage = hubTableCoverage(topology)
   for (const spoke of topology.spokes.filter(spoke => spoke.addressSpaceStatus === 'unknown')) {
     warnings.push(`VNet ${spoke.name} (${spoke.id}): address space is unknown; no prefixes were inferred. Routing coverage is incomplete.`)
   }
@@ -251,8 +255,9 @@ function simulateHubRoutes(topology: Topology, siteExportsOverride?: SiteRouting
     hub.id, [
       ...erImports(hub.id),
       ...p2sAttachments(topology).filter(config => config.hubId === hub.id && config.enabled && config.hubRouting.status !== 'unknown')
-        .flatMap(config => config.pools.map((prefix): Candidate => ({
+        .flatMap(config => config.poolRoutes.map(({ prefix, pool }): Candidate => ({
           key: `${config.id}:${prefix}`, prefix, asPath: [], kind: 'system', transport: 'P2S',
+          p2sPool: pool, p2sGatewayId: config.gatewayId, p2sConfigurationId: config.id,
           connectionId: config.id, siteId: config.gatewayId, originHubId: hub.id, remote: false,
         }))),
       ...topology.connections.filter((c) => c.enabled && c.hubId === hub.id && c.transport !== 'SpokeNVA').flatMap((connection) => mapRoutes(connection, fromSite(connection, [
@@ -307,10 +312,10 @@ function simulateHubRoutes(topology: Topology, siteExportsOverride?: SiteRouting
         if (!vpn.enabled || vpn.status !== 'configured' || ![vpn.aHubId, vpn.bHubId].includes(hub.id)) return []
         const from = hub.id === vpn.bHubId ? vpn.aHubId : vpn.bHubId
         const exported = hub.id === vpn.bHubId ? vpn.aToB : vpn.bToA
-        return hubTables[from][DEFAULT_HUB_TABLE].flatMap((row) => row.selected)
+        return interWanExportRoutes(exported, hubTables[from][DEFAULT_HUB_TABLE].flatMap((row) => row.selected)
           .filter((route) => !route.interWanVpnId && route.kind !== 'policy' && route.prefix !== '0.0.0.0/0'
-            && (route.transport === 'VNet' || wanBranchTransit(topology, from))
-            && interWanExportIncludes(exported, route.prefix))
+            && (route.transport === 'VNet' || wanBranchTransit(topology, from))),
+          exports.converged && tableCoverage[from]?.[DEFAULT_HUB_TABLE]?.complete === true)
           .map((route) => ({
             ...route, key: `${vpn.id}:${route.key}`, kind: 'vpn-static', transport: 'VPN',
             // Explicit route exports do not predict negotiated gateway AS paths or shared-ASN handling.
@@ -338,7 +343,6 @@ function simulateHubRoutes(topology: Topology, siteExportsOverride?: SiteRouting
     if (statics.length) hubTables[hub.id][table.id] = decide(hub, [...hubTables[hub.id][table.id].flatMap((row) => row.candidates), ...statics])
   }
   const tables = Object.fromEntries(topology.hubs.map((hub) => [hub.id, hubTables[hub.id][DEFAULT_HUB_TABLE]]))
-  const tableCoverage = hubTableCoverage(topology)
   for (const hub of topology.hubs) for (const table of contexts[hub.id]) {
     for (const decision of hubTables[hub.id][table.id]) {
       const byOrigin = new Map<string, Map<string, Set<string>>>()

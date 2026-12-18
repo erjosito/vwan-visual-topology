@@ -1,0 +1,9 @@
+{
+  "algorithm": "SHA-256",
+  "normalization": "UTF-8 files, CRLF to LF",
+  "files": {
+    "README.md": "c52f360ef071d9b63086b22b436f42b36510d57f7879bcdde21db364249bf3a5",
+    "qualify.ts": "237e2a028d09922b022870209b3f7aeee375ac5c8c31edcbe3e93cec2764a6c7",
+    "evidence.json": "0879d34b07afd42138a581a778d26e963212adf5618ebd14293d0cc5b83fc9e3"
+  }
+}

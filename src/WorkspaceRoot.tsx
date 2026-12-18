@@ -146,7 +146,7 @@ function Workspace({ visible = true }: { visible?: boolean }) {
   const [libraryOpen, setLibraryOpen] = useState(tabsStartup.recovery === 'invalid' || !startup.provider && !tabs.activeId)
   const [notice, setNotice] = useState(tabsStartup.recovery
     ? 'The workspace tab session could not be read. Its stored designs have not been replaced.' : startup.recovery ?? '')
-  const [closing, setClosing] = useState<{ tabs: WorkspaceTab[]; after?: () => void }>()
+  const [closing, setClosing] = useState<{ tabs: WorkspaceTab[]; confirmation: WorkspaceTab[]; after?: () => void }>()
   const [practice, setPractice] = useState<PracticeWorkspace>()
   const [practiceReady, setPracticeReady] = useState(false)
   const [practiceNotice, setPracticeNotice] = useState<'' | 'read' | 'save' | 'conflict' | 'ownership'>('')
@@ -412,7 +412,7 @@ function Workspace({ visible = true }: { visible?: boolean }) {
       return false
     }
   }
-  const closeTabs = (targets: WorkspaceTab[], after?: () => void) => {
+  const closeTabs = async (targets: WorkspaceTab[], after?: () => void) => {
     if (targets.some(tab => documents.get(tab).capture !== undefined)) {
       setNotice(text('Finish or cancel the capture review in its tab before closing it.', '閉じる前に、そのタブでキャプチャの確認を完了またはキャンセルしてください。'))
       return
@@ -422,7 +422,22 @@ function Workspace({ visible = true }: { visible?: boolean }) {
       setNotice(text('Wait for the save to finish before closing its tab.', '保存が完了してからタブを閉じてください。'))
       return
     }
-    if (targets.some(tab => !documents.get(tab).commands?.canClose())) { setClosing({ tabs: targets, after }); return }
+    try {
+      const ticket = request.current
+      const { isEmptyWorkspaceDocument } = await import('./empty-workspace-document')
+      if (ticket !== request.current || !visibleRef.current
+        || targets.some(tab => !tabsRef.current.tabs.some(current => current.id === tab.id))) return
+      const confirmation = targets.filter(tab => {
+        const document = documents.get(tab)
+        return !document.commands?.canClose() && !isEmptyWorkspaceDocument(document)
+      })
+      if (confirmation.length) { setClosing({ tabs: targets, confirmation, after }); return }
+    } catch {
+      setNotice(text('Tab contents could not be checked. Save or explicitly discard them before closing.',
+        'タブの内容を確認できませんでした。閉じる前に保存するか、明示的に破棄してください。'))
+      setClosing({ tabs: targets, confirmation: targets, after })
+      return
+    }
     void finishClose(targets, after)
   }
   const finishClose = async (targets: WorkspaceTab[], after?: () => void) => {
@@ -805,7 +820,7 @@ function Workspace({ visible = true }: { visible?: boolean }) {
           onResetTabs={tabsStartup.recovery === 'invalid' && ownership.status === 'owned' ? resetTabList : undefined}
           onResumePractice={practice && !practicing ? resumePractice : undefined} onClose={() => setLibraryOpen(false)} />
       </Suspense>}
-      {closing && <Suspense fallback={null}><CloseDocumentsDialog documents={closing.tabs.map(tab => documents.get(tab))}
+      {closing && <Suspense fallback={null}><CloseDocumentsDialog documents={closing.confirmation.map(tab => documents.get(tab))}
         onClose={() => setClosing(undefined)} onDiscard={() => { void finishClose(closing.tabs, closing.after) }} /></Suspense>}
     </div>
     </WorkspaceTabsContext>

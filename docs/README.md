@@ -52,6 +52,21 @@ desktop Docs opens the bundled offline guide and feedback stays disabled.
 **Checks** groups **Limits**, **Check routing** and **Advanced checks**. Zoom, view and
 layout controls stay beside the canvas; tabs and save status remain distinct.
 
+Closing a resource-free topology tab does not ask to save, even after its last
+resource is deleted. Resources outside the canvas and unapplied configuration
+changes still require the usual save/discard decision. Closing the final empty
+tab opens a fresh empty topology.
+
+Flow animation and export controls load on demand and show a loading message
+while pending. Canvas movement is saved immediately without waiting for these
+optional features. Forward and return flow sections both have solid top borders;
+their titles identify direction, not a difference in connectivity status.
+
+Use **+ VM** beside **+ Private Endpoint** in a subnet's actions or inspector to
+open workload authoring with that subnet and an unused usable IPv4 address
+preselected. Nothing is added until **Add workload and NIC** is submitted;
+the existing validation and Undo apply.
+
 **Checks > Limits** lists selected topology-measurable Azure limits with the object,
 dimension, current count, documented maximum and utilization percentage, sorted
 highest first. Search by object name, ID or dimension. Each dimension links to

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import type { Topology } from '../src/model'
 import { createEmptyAzNetTopology, type AzNetTopology } from '../src/azure-net/model'
 import type { NetworkInventory } from '../src/inventory'
@@ -489,6 +489,105 @@ function design(mode: string): Topology | AzNetTopology {
   topology.inventory = inventory
   return topology
 }
+
+async function openSubnetVmFromInspector(page: Page) {
+  await page.getByTestId('aznet-select-vnet-network').focus()
+  await page.keyboard.press('Shift+F10')
+  await page.getByRole('menuitem', { name: 'Configure VNet & Elements', exact: true }).click()
+  const section = page.getByTestId('aznet-subnet-security-editor').locator('..')
+  if (await section.getAttribute('open') === null) await section.locator(':scope > summary').click()
+  await page.getByTestId('aznet-subnet-add-vm-app').click()
+}
+
+for (const language of ['en', 'ja'] as const) {
+  test(`${language}: subnet + VM suggests an unused address and only saves explicitly`, async ({ page }) => {
+    test.setTimeout(60_000)
+    const topology = graphicalDesign('full')
+    if (topology.version !== 2) throw new Error('Expected native Full Hybrid topology')
+    topology.vnets[0].appliances[0].privateIp = '10.1.1.6'
+    topology.vnets[0].subnets[0].privateEndpoints![0].ipAddress = '10.1.1.7'
+    topology.inventory!.loadBalancers![0].frontends = [{ id: 'frontend', name: 'Private frontend', kind: 'private', subnetId: 'app', privateIp: '10.1.1.8' }]
+    await page.addInitScript(topology => {
+      localStorage.setItem('aznet-ui-preview:v1', 'true')
+      localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
+    }, topology)
+    await loadLanguage(language)
+    const t = (message: string) => translate(language, message)
+    await page.addInitScript(language => localStorage.setItem('vwan-visual-topology:language:v1', language), language)
+    await page.goto('/?mode=full')
+    const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology)
+    await page.getByTestId('aznet-select-vnet-network').focus()
+    await page.keyboard.press('Shift+F10')
+    await page.getByRole('menuitem', { name: t('Open VNet detail'), exact: true }).click()
+    const detail = page.getByTestId('network-detail-dialog')
+    const openFromDetail = async () => {
+      await detail.locator('[data-subnet-id="app"] .detail-subnet-target').click({ button: 'right' })
+      await detail.getByRole('menuitem', { name: '+ VM', exact: true }).click()
+    }
+    await openFromDetail()
+    const form = page.getByTestId('add-workload-form')
+    await expect(form.getByLabel(t('Workload name'), { exact: true })).toBeFocused()
+    await expect(form.getByLabel(t('Subnet'), { exact: true })).toHaveValue('app')
+    await expect(form.locator('input[name="address"]')).toHaveValue('10.1.1.9')
+    expect(await read()).toEqual(topology)
+    await form.getByLabel(t('Workload name'), { exact: true }).fill('Cancelled VM')
+    await closeNetworkConfiguration(page, language)
+    expect(await read()).toEqual(topology)
+    await openFromDetail()
+    await expect(form.getByLabel(t('Workload name'), { exact: true })).toHaveValue('')
+    await expect(form.locator('input[name="address"]')).toHaveValue('10.1.1.9')
+    await closeNetworkConfiguration(page, language)
+    await detail.getByRole('button', { name: t('Close VNet detail'), exact: true }).click()
+    await openSubnetVmFromInspector(page)
+    await expect(form).toBeVisible()
+    await form.getByLabel(t('Subnet'), { exact: true }).selectOption('second')
+    await expect(form.locator('input[name="address"]')).toHaveValue('10.1.2.5')
+    await form.getByLabel(t('Subnet'), { exact: true }).selectOption('app')
+    await expect(form.locator('input[name="address"]')).toHaveValue('10.1.1.9')
+    await form.getByLabel(t('Workload name'), { exact: true }).fill('New subnet VM')
+    await form.locator('input[name="address"]').fill('10.1.1.4')
+    await form.getByRole('button', { name: t('Add workload and NIC'), exact: true }).click()
+    await expect(page.getByTestId('network-configuration-dialog').getByRole('alert')).toContainText('duplicate private address')
+    expect(await read()).toEqual(topology)
+    await form.locator('input[name="address"]').fill('10.1.1.9')
+    await form.getByRole('button', { name: t('Add workload and NIC'), exact: true }).click()
+    await expect(page.getByTestId('selected-workload-form')).toBeVisible()
+    const saved = await read()
+    expect(saved.inventory.workloads).toHaveLength(3)
+    expect(saved.inventory.nics).toHaveLength(3)
+    const created = saved.inventory.workloads.find((workload: { name: string }) => workload.name === 'New subnet VM')
+    expect(saved.inventory.nics.find((nic: { id: string }) => created.nicIds.includes(nic.id))).toMatchObject({
+      owner: { kind: 'vnet', id: 'network' },
+      ipConfigurations: [{ subnetId: 'app', privateIp: '10.1.1.9', primary: true }],
+    })
+    await closeNetworkConfiguration(page, language)
+    await detail.getByRole('button', { name: t('Close VNet detail'), exact: true }).click()
+    await page.getByRole('button', { name: t('Undo'), exact: true }).click()
+    await expect.poll(read).toEqual(topology)
+  })
+}
+
+test('subnet + VM reports exhausted address space without inventing an allocation', async ({ page }) => {
+  const topology = design('full')
+  if (topology.version !== 2) throw new Error('Expected native Full Hybrid topology')
+  topology.vnets[0].subnets[0].prefix = '10.1.1.0/29'
+  topology.vnets[0].subnets.push({ id: 'free', name: 'Free subnet', prefix: '10.1.2.0/24' })
+  topology.inventory!.nics[0].ipConfigurations.push({ id: 'last-ip', name: 'Secondary', subnetId: 'app', privateIp: '10.1.1.6' })
+  await page.addInitScript(topology => {
+    localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
+  }, topology)
+  await page.goto('/?mode=full')
+  await openSubnetVmFromInspector(page)
+  const form = page.getByTestId('add-workload-form')
+  await expect(form.getByRole('alert')).toHaveText('The subnet has no available usable IPv4 addresses.')
+  await expect(form.getByRole('button', { name: 'Add workload and NIC', exact: true })).toBeDisabled()
+  await expect(form.locator('input[name="address"]')).toHaveValue('')
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology)).toEqual(topology)
+  await form.getByLabel('Subnet', { exact: true }).selectOption('free')
+  await expect(form.getByRole('alert')).toHaveCount(0)
+  await expect(form.locator('input[name="address"]')).toHaveValue('10.1.2.4')
+  await expect(form.getByRole('button', { name: 'Add workload and NIC', exact: true })).toBeEnabled()
+})
 
 function graphicalDesign(mode: string) {
   const topology = design(mode), owner = { kind: mode === 'vwan' ? 'spoke' as const : 'vnet' as const, id: 'network' }

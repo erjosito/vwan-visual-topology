@@ -15,6 +15,7 @@ import './network-detail.css'
 import './network-detail-messages-ja'
 import { contains, ipv4 } from './validation'
 import { subnetAddressError, vnetAddressError } from './azure-net/addressing'
+import { nextSubnetAddress } from './azure-net/subnet-allocation'
 import { ApplicationFlowPanel } from './ApplicationFlowPanel'
 import { applicationProjection, validateApplicationInventory, type ApplicationResult } from './application'
 import { revisionOf } from './platform/service'
@@ -29,12 +30,13 @@ import type { FlowLaunchContext as PacketTraceContext } from './flow-explorer'
 
 export interface DetailBoundary { direction: 'forward' | 'reply'; destination: string; evidence: string; subnetIds: string[] }
 
-export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, initialLoadBalancerId, boundaries = [], returnFocus, suspended = false, onSelect, onSelectTarget, onApplianceAction, onTracePacket, onExploreFlow, getContextActions, commit, onClose }: {
+export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, initialLoadBalancerId, initialWorkloadSubnetId, boundaries = [], returnFocus, suspended = false, onSelect, onSelectTarget, onApplianceAction, onTracePacket, onExploreFlow, getContextActions, commit, onClose }: {
   topology: InventoryTopology
   owner: InventoryOwner
   selectedId?: string
   selectedTargetId?: string
   initialLoadBalancerId?: string
+  initialWorkloadSubnetId?: string
   boundaries?: DetailBoundary[]
   returnFocus?: Element | null
   suspended?: boolean
@@ -55,9 +57,10 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
   const configurationDialog = useRef<HTMLDialogElement>(null)
   const configurationCloseButton = useRef<HTMLButtonElement>(null)
   const configurationOpener = useRef<Element | null>(null)
-  type Configuration = { kind: 'all' | 'workload' | 'load-balancer' | 'subnet' | 'application'; subnetId?: string; selector?: string }
+  type Configuration = { kind: 'all' | 'workload' | 'new-workload' | 'load-balancer' | 'subnet' | 'application'; subnetId?: string; selector?: string }
   const [configuration, setConfiguration] = useState<Configuration | undefined>(() => initialLoadBalancerId
-    ? { kind: 'load-balancer', selector: `[data-learning-anchor=${JSON.stringify(guidanceAnchor('load-balancer-health', owner.id, initialLoadBalancerId))}]` } : undefined)
+    ? { kind: 'load-balancer', selector: `[data-learning-anchor=${JSON.stringify(guidanceAnchor('load-balancer-health', owner.id, initialLoadBalancerId))}]` }
+    : initialWorkloadSubnetId ? { kind: 'new-workload', selector: '[data-testid="add-workload-form"] input[name="name"]' } : undefined)
   const pendingAction = useRef<(() => void) | undefined>(undefined)
   const openConfiguration = (value: Configuration) => {
     if (!configurationDialog.current?.open) configurationOpener.current = document.activeElement
@@ -85,6 +88,19 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
   const exploreFlow = (context: PacketTraceContext) => { rememberFocus(); onExploreFlow?.(context) }
   const [error, setError] = useState('')
   const [declarePublicIp, setDeclarePublicIp] = useState(false)
+  const workloadDraft = (subnetId: string) => {
+    const draft = { subnetId, address: '', error: '' }
+    if (!initialWorkloadSubnetId) return draft
+    try {
+      if (topology.version !== 2 || owner.kind !== 'vnet') throw new Error(t('Select subnet'))
+      const vnet = topology.vnets.find(vnet => vnet.id === owner.id)
+      const subnet = vnet?.subnets.find(subnet => subnet.id === subnetId)
+      if (!vnet || !subnet) throw new Error(t('Select subnet'))
+      draft.address = nextSubnetAddress(topology, vnet, subnet.prefix)
+    } catch (error) { draft.error = error instanceof Error ? error.message : t('Inventory edit failed.') }
+    return draft
+  }
+  const [newWorkload, setNewWorkload] = useState(() => workloadDraft(initialWorkloadSubnetId ?? ''))
   const [applicationEvidence, setApplicationEvidence] = useState<{ topology: InventoryTopology; result?: ApplicationResult }>()
   const applicationResult = applicationEvidence?.topology === topology ? applicationEvidence.result : undefined
   const applicationSelection = applicationProjection(topology, owner, applicationResult)
@@ -387,6 +403,7 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
           if (event.key === 'Escape' && !event.nativeEvent.isComposing) { event.preventDefault(); closeConfiguration() }
         }}>
         <header className="row dialog-heading"><h2 id="network-configuration-title">{t(configuration?.kind === 'workload' ? 'Selected workload'
+          : configuration?.kind === 'new-workload' ? 'Add named workload'
           : configuration?.kind === 'subnet' ? 'Subnet configuration' : configuration?.kind === 'load-balancer' ? 'Standard Load Balancers'
             : configuration?.kind === 'application' ? 'Application and DNS contracts' : 'Configuration and workload inventory')}</h2>
           {onTracePacket && <button type="button" onClick={() => tracePacket({ owner, ...(configuration?.kind === 'workload' && selected ? { workloadId: selected.id } : {}) })}>{t('Packet tracing')}</button>}
@@ -536,7 +553,7 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
         }}>{t('Remove workload and NICs')}</button>
       </form>}
       </div>
-      <div hidden={configuration?.kind !== 'all'}>
+      <div hidden={configuration?.kind !== 'all' && configuration?.kind !== 'new-workload'}>
       <form data-testid="add-workload-form" onSubmit={(event) => {
         event.preventDefault()
         const form = event.currentTarget, data = new FormData(form)
@@ -550,17 +567,24 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
             ...(address ? { privateIp: address } : {}), ...(data.get('publicIp') ? { publicIpId } : {}),
           }] })
           if (data.get('publicIp')) inventory.publicIps.push({ id: publicIpId, name: `${name} public IP`, sku: 'Standard', allocation: 'Static', ...(publicAddress ? { address: publicAddress } : {}) })
-        })) { form.reset(); setDeclarePublicIp(false); onSelect(id) }
+        })) {
+          form.reset(); setDeclarePublicIp(false); setNewWorkload({ subnetId: '', address: '', error: '' })
+          if (configuration?.kind === 'new-workload') selectWorkload(id)
+          else onSelect(id)
+        }
       }}>
         <h3>{t('Add named workload')}</h3>
+        {newWorkload.error && <p role="alert" className="notice error">{t(newWorkload.error)}</p>}
         <label>{t('Workload name')}<input name="name" required maxLength={120} /></label>
-        <label>{t('Subnet')}<select name="subnet" required defaultValue="" aria-label={t('Subnet')}><option value="" disabled>{t('Select subnet')}</option>
+        <label>{t('Subnet')}<select name="subnet" required value={newWorkload.subnetId}
+          onChange={event => setNewWorkload(initialWorkloadSubnetId ? workloadDraft(event.target.value) : { ...newWorkload, subnetId: event.target.value })}
+          aria-label={t('Subnet')}><option value="" disabled>{t('Select subnet')}</option>
           {network.subnets.map((subnet) => <option key={subnet.id} value={subnet.id}>{subnet.name} · {subnet.prefix}</option>)}
         </select></label>
-        <label>{t('Private IPv4 address (blank means unknown)')}<input name="address" /></label>
+        <label>{t('Private IPv4 address (blank means unknown)')}<input name="address" value={newWorkload.address} onChange={event => setNewWorkload({ ...newWorkload, address: event.target.value })} /></label>
         <label><input type="checkbox" name="publicIp" checked={declarePublicIp} onChange={(event) => setDeclarePublicIp(event.target.checked)} />{t('Declare public IP association')}</label>
         <label>{t('Public IPv4 address (blank means unknown)')}<input name="publicAddress" disabled={!declarePublicIp} /></label>
-        <button type="submit" disabled={!network.subnets.length}>{t('Add workload and NIC')}</button>
+        <button type="submit" disabled={!network.subnets.length || !!newWorkload.error}>{t('Add workload and NIC')}</button>
       </form>
       </div>
       {configuration && contextMenu}

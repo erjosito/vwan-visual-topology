@@ -1,5 +1,5 @@
 import type { Hub, HubRouteTable, HubRoutingConfiguration, Topology } from './model'
-import { cidr } from './ipv4'
+import { cidr, formatIpv4 } from './ipv4'
 import { routingIntentConfigurationMatches, routingIntentConflicts } from './routing-intent'
 
 export const DEFAULT_HUB_TABLE = 'defaultRouteTable'
@@ -11,10 +11,25 @@ const legacyRouting: HubRoutingConfiguration = {
 }
 
 export function p2sAttachments(topology: Pick<Topology, 'p2sGateways'>) {
-  return (topology.p2sGateways ?? []).flatMap(gateway => gateway.configurations.map(config => ({
-    ...config, hubId: gateway.hubId, enabled: gateway.enabled, gatewayId: gateway.id,
-    hubRouting: gateway.status === 'unknown' ? { ...config.hubRouting, status: 'unknown' as const } : config.hubRouting,
-  })))
+  return (topology.p2sGateways ?? []).flatMap(gateway => gateway.configurations.map(config => {
+    const limitations = [
+      ...(gateway.scaleUnit !== undefined && gateway.scaleUnit > 20
+        ? ['P2S pool allocation across multiple HA pairs (scaleUnit > 20) is not assessed.'] : []),
+      ...(config.pools.some(pool => cidr(pool)?.length === 32)
+        ? ['P2S /32 pools cannot be split into two HA-pair allocation routes; routing is not assessed.'] : []),
+    ]
+    const poolRoutes = limitations.length ? [] : config.pools.flatMap(pool => {
+      const { network, length } = cidr(pool)!
+      const halfSize = 2 ** (31 - length)
+      return [network, network + halfSize].map(address => ({ pool, prefix: `${formatIpv4(address)}/${length + 1}` }))
+    })
+    return {
+      ...config, poolRoutes, hubId: gateway.hubId, enabled: gateway.enabled, gatewayId: gateway.id,
+      hubRouting: gateway.status === 'unknown' || limitations.length
+        ? { ...config.hubRouting, status: 'unknown' as const, limitations: [...(config.hubRouting.limitations ?? []), ...limitations] }
+        : config.hubRouting,
+    }
+  }))
 }
 
 export function hubRouteTables(hub: Pick<Hub, 'routeTables'>): HubRouteTable[] {
@@ -113,6 +128,7 @@ export function hubTableCoverage(topology: Topology): Record<string, Record<stri
     return [table.id, { complete, limitations: complete ? [] : [
       ...(unknownAddresses ? ['VNet address space is unknown; routing coverage is incomplete.'] : []),
       ...(unknownPropagation || unsupported || conflicts.length ? [hubRoutingCoverageMessage, ...conflicts] : []),
+      ...new Set(attachments.flatMap(entry => entry.hubRouting?.limitations ?? [])),
     ] }]
   }))]))
 }

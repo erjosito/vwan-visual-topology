@@ -19,6 +19,7 @@ import { resolvedWans } from '../wan-scopes'
 import { MAX_CONNECTED_GROUPS } from './connected-groups'
 import type { ConnectedGroupAction } from './connected-group-actions'
 import type { AzWanAction } from './wan-fabric'
+import { moveAzNode } from './node-position'
 import { azDisplayResult, azRoutingInput } from './routing-input'
 import { canAcknowledgeWarning, orderWarningFindings, setWarningAcknowledgement } from '../warning-acknowledgements'
 import { findingSeverityDescriptions } from '../status-descriptions'
@@ -194,6 +195,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
     setActiveTab('tracer')
   }
   const [detailLoadBalancer, setDetailLoadBalancer] = useState<string>()
+  const [detailWorkloadSubnet, setDetailWorkloadSubnet] = useState<string>()
   const [snatHubId, setSnatHubId] = useState<string>()
   const [dnsOpen, setDnsOpen] = useState(false)
   const [routingMatrixWanId, setRoutingMatrixWanId] = useState<string>()
@@ -224,9 +226,14 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
   const openDetail = (id: string) => {
     setFlowDetailSuspended(false)
     setDetailLoadBalancer(undefined)
+    setDetailWorkloadSubnet(undefined)
     setDetailReturnFocus(document.activeElement?.closest('[role="menu"]') ? contextReturnFocus : document.activeElement)
     setContextReturnFocus(null)
     setDetailOwner(id)
+  }
+  const openSubnetWorkload = (vnetId: string, subnetId: string) => {
+    openDetail(vnetId)
+    setDetailWorkloadSubnet(subnetId)
   }
   const [inventorySelection, setInventorySelection] = useWorkspaceEditorState<string>('aznet.inventory')
   const [vnetConnectionId, setVnetConnectionId] = useWorkspaceEditorState<string>('aznet.vnetConnection')
@@ -1976,6 +1983,9 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
       if (target.kind === 'subnet') presented = previewSubnetActions(ordinary.actions)
     }
     if (ordinary && target.kind === 'subnet') presented.push({
+      label: t('+ VM'),
+      onSelect: () => openSubnetWorkload(target.vnetId, target.subnetId),
+    }, {
       label: t('+ Private Endpoint'),
       onSelect: () => openPrivateEndpoint(target.vnetId, target.subnetId),
     })
@@ -2063,6 +2073,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
         onTracePacket={setPacketRequest}
         onExploreFlow={exploreFlow}
         initialLoadBalancerId={detailLoadBalancer}
+        initialWorkloadSubnetId={detailWorkloadSubnet}
         selectedId={inventorySelection} onSelect={setInventorySelection} commit={(mutate) => commitTopology((next) => mutate(next))}
         selectedTargetId={canvasSelection && ('subnetId' in canvasSelection ? canvasSelection.subnetId
           : 'applianceId' in canvasSelection ? canvasSelection.applianceId : 'gatewayId' in canvasSelection ? canvasSelection.gatewayId
@@ -2090,7 +2101,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
           ...(!singleFlowForCustomIp && pairAnalysis?.reverse ? [{ direction: 'reply' as const, destination: pairAnalysis.reverse.destinationIp,
             evidence: pairAnalysis.reverse.summaryReason, subnetIds: pairAnalysis.reverse.hops.flatMap((hop) => hop.subnetId ? [hop.subnetId] : []) }] : []),
         ]}
-        onClose={() => { setDetailOwner(undefined); setDetailReturnFocus(null); setDetailLoadBalancer(undefined) }} /></Suspense>}
+        onClose={() => { setDetailOwner(undefined); setDetailReturnFocus(null); setDetailLoadBalancer(undefined); setDetailWorkloadSubnet(undefined) }} /></Suspense>}
       {!recoveryAcknowledged && <div role="alert" data-testid="aznet-recovery-notice">
         <strong>Saved input could not be loaded. Originals have not been overwritten.</strong>
         {recoveryEntries.map((entry, index) => <div key={index}>
@@ -2515,8 +2526,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
                   if (node) Object.assign(node, { x: position.x, y: position.y })
                 }
               })
-              else if (nodeKind === 'connected-group') void editConnectedGroup({ kind: 'move', groupId: nodeId, x, y })
-              else void editWan({ kind: 'move-node', nodeKind, nodeId, x, y })
+              else commitTopology(draft => moveAzNode(draft, nodeKind, nodeId, x, y))
             }}
             forwardTrace={flowIntent === 'packet' ? packetNativeTraces(packetProjection?.topology === topology ? packetProjection.result : undefined).forward : singleFlowForCustomIp ?? pairAnalysis?.forward ?? null}
             reverseTrace={flowIntent === 'packet' ? packetNativeTraces(packetProjection?.topology === topology ? packetProjection.result : undefined).reverse : singleFlowForCustomIp ? null : (pairAnalysis?.reverse ?? null)}
@@ -3049,7 +3059,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
                 {(!resolvedSourceOpt || !resolvedDestOpt) && <p>Choose existing source and destination endpoints. A previously selected endpoint may have been removed.</p>}
                 {singleFlowForCustomIp && <p>Custom IP is outside the selected destination prefix. Only the forward route is known; select the owning endpoint to analyze the return path.</p>}
                 {pairAnalysis && !singleFlowForCustomIp && resolvedSourceOpt && resolvedDestOpt
-                  && ['subnet', 'site'].includes(resolvedSourceOpt.ref.kind) && ['subnet', 'site'].includes(resolvedDestOpt.ref.kind) && <Suspense fallback={null}><FlowExportControls
+                  && ['subnet', 'site'].includes(resolvedSourceOpt.ref.kind) && ['subnet', 'site'].includes(resolvedDestOpt.ref.kind) && <Suspense fallback={<p role="status">{t('Loading flow export controls…')}</p>}><FlowExportControls
                   document={{ mode: 'full', topology: azDisplayResult(activeTopology, displayNames) }}
                   flow={{ id: 'selected-flow', kind: 'flow', source: resolvedSourceOpt.ref, target: resolvedDestOpt.ref,
                     sourceAddress: resolvedSourceOpt.defaultIp, destinationAddress: customDestIp.trim() || resolvedDestOpt.defaultIp, expectation: 'allow' }} /></Suspense>}
@@ -3976,6 +3986,15 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
                                   <option value="Enabled">Enabled (UDR + NSG)</option>
                                 </select>
                               </label>
+                              <button
+                                type="button"
+                                className="aznet-btn"
+                                data-testid={`aznet-subnet-add-vm-${subnet.id}`}
+                                style={{ fontSize: 11, padding: '2px 7px' }}
+                                onClick={() => openSubnetWorkload(vnet.id, subnet.id)}
+                              >
+                                {t('+ VM')}
+                              </button>
                               <button
                                 type="button"
                                 className="aznet-btn"

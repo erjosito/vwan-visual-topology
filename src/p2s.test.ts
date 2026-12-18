@@ -22,8 +22,10 @@ describe('bounded declared P2S routing', () => {
     expect(path(topology, '10.2.0.4')).toMatchObject([{ status: 'delivered', hubs: ['access', 'regional'] }])
     expect(path(topology)).toMatchObject([{ status: 'delivered', hubs: ['access', 'regional', 'remote'] }])
     expect(reply(topology)).toMatchObject([{ status: 'delivered', hubs: ['remote', 'regional', 'access'], terminalKind: 'p2sClient', siteId: 'client' }])
-    expect(simulate(topology).tables.access.find(row => row.prefix === '172.30.240.0/24')?.selected[0])
+    expect(simulate(topology).tables.access.find(row => row.prefix === '172.30.240.0/25')?.selected[0])
       .toMatchObject({ transport: 'P2S', asPath: [], kind: 'system', connectionId: 'users' })
+    expect(simulate(topology).tables.remote.find(row => row.prefix === '172.30.240.0/24')?.selected[0])
+      .toMatchObject({ transport: 'VPN', interWanVpnId: 'tunnel' })
   })
 
   it('requires both directional exports without inventing cross-WAN connectivity', () => {
