@@ -13,10 +13,10 @@ import './flow-explorer.css'
 import { useWorkspaceEditorState } from './workspace-context'
 
 export default function FlowExplorer({ intent, onIntent, request, routeContext, topology, simulation, routingResult,
-  children, onPacketResult, onHighlight, onPacketEndpoints, onRefinePacket, onClose, suspended = false }: {
+  children, routingControls, onPacketResult, onHighlight, onPacketEndpoints, onRefinePacket, onClose, suspended = false }: {
   intent: FlowIntent; onIntent: (intent: FlowIntent) => void; request?: FlowLaunchContext; routeContext: FlowLaunchContext
   topology: InventoryTopology; simulation: Simulation | AzSimulationResult; routingResult: RoutingFlowResult
-  children: ReactNode; onPacketResult: (result?: PacketResult) => void; onHighlight: (id: string, nicId?: string) => void
+  children: ReactNode; routingControls: ReactNode; onPacketResult: (result?: PacketResult) => void; onHighlight: (id: string, nicId?: string) => void
   onPacketEndpoints: (context: FlowLaunchContext) => void; onClose: () => void
   onRefinePacket: (context: FlowLaunchContext) => void
   suspended?: boolean
@@ -24,12 +24,18 @@ export default function FlowExplorer({ intent, onIntent, request, routeContext, 
   const [view, setView] = useWorkspaceEditorState<FlowView>('flow.view', 'hops')
   const [expanded, setExpanded] = useState(false)
   const [packetContext, setPacketContext] = useState<FlowLaunchContext>()
-  const packetClose = useRef<HTMLButtonElement>(null)
   const workspace = useRef<HTMLElement>(null)
   useEffect(() => {
-    if (!suspended) (intent === 'packet' ? packetClose.current : workspace.current)?.focus({ preventScroll: true })
+    if (!suspended) workspace.current?.focus({ preventScroll: true })
   }, [intent, request, suspended])
-  return <section ref={workspace} tabIndex={-1} className={`flow-explorer${expanded ? ' flow-expanded' : ''}`} data-testid="flow-explorer"
+  const presentation = <div className="flow-result-controls">
+    <nav className="row" aria-label={t('Result presentation')}>
+      {(['topology', 'hops', 'evidence'] as const).map((value) => <button type="button" key={value}
+        aria-pressed={value === view} onClick={() => setView(value)}>{t(value === 'topology' ? 'Topology' : value === 'hops' ? 'Hop diagram' : 'Evidence')}</button>)}
+    </nav>
+    {view === 'topology' && <p role="status">{t('The canvas projects the selected current result only. Unknown or unmapped boundaries do not create connecting paths.')}</p>}
+  </div>
+  return <section ref={workspace} tabIndex={-1} aria-label={t('Flow explorer')} className={`flow-explorer${expanded ? ' flow-expanded' : ''}`} data-testid="flow-explorer"
     data-intent={intent} data-view={view}>
     <header className="row flow-navigation">
       <strong>{t('Flow explorer')}</strong>
@@ -45,30 +51,28 @@ export default function FlowExplorer({ intent, onIntent, request, routeContext, 
         if (intent !== 'packet') onRefinePacket({ ...routeContext, role: 'source' })
       }}>{t('Packet')}</button>
     </nav>
-    <nav className="row" aria-label={t('Result presentation')}>
-      {(['topology', 'hops', 'evidence'] as const).map((value) => <button type="button" key={value}
-        aria-pressed={value === view} onClick={() => setView(value)}>{t(value === 'topology' ? 'Topology' : value === 'hops' ? 'Hop diagram' : 'Evidence')}</button>)}
-    </nav>
-    {view === 'topology' && <p role="status">{t('The canvas projects the selected current result only. Unknown or unmapped boundaries do not create connecting paths.')}</p>}
     <div hidden={intent !== 'routing'} className="flow-routing">
       <p>{t('Live routing exploration. Ports, NSGs, translation and application delivery are not assessed.')}</p>
-      <dl className="packet-assessment-summary">
-        <div><dt>{t('Forward routing')}</dt><dd>{routingResult.kind === 'aznet' ? t(routingResult.forward?.status ?? 'Not assessed')
-          : [...new Set(routingResult.paths.map((path) => t(path.status)))].join(', ') || t('Not assessed')}</dd></div>
-        <div><dt>{t('Return routing')}</dt><dd>{routingResult.kind === 'aznet' ? t(routingResult.reverse?.status ?? 'Not assessed')
-          : [...new Set(routingResult.reverse.map((path) => t(path.status)))].join(', ') || t('Not assessed')}</dd></div>
-        <div><dt>{t('Inspection symmetry')}</dt><dd>{routingResult.kind === 'aznet' && routingResult.pair
-          && routingResult.pair.forward.status === 'delivered' && routingResult.pair.reverse.status === 'delivered'
-          ? routingResult.pair.representativePaths ? t('Representative paths; real path symmetry is not assessed.')
-            : t(routingResult.pair.symmetricInspection ? 'symmetric' : 'asymmetric') : t('Not assessed')}</dd></div>
-      </dl>
-      {children}
-      {view === 'hops' && <FlowHopDiagram result={routingResult} />}
+      {routingControls}
+      <section data-testid="flow-routing-result">
+        <dl className="packet-assessment-summary">
+          <div><dt>{t('Forward routing')}</dt><dd>{routingResult.kind === 'aznet' ? t(routingResult.forward?.status ?? 'Not assessed')
+            : [...new Set(routingResult.paths.map((path) => t(path.status)))].join(', ') || t('Not assessed')}</dd></div>
+          <div><dt>{t('Return routing')}</dt><dd>{routingResult.kind === 'aznet' ? t(routingResult.reverse?.status ?? 'Not assessed')
+            : [...new Set(routingResult.reverse.map((path) => t(path.status)))].join(', ') || t('Not assessed')}</dd></div>
+          <div><dt>{t('Inspection symmetry')}</dt><dd>{routingResult.kind === 'aznet' && routingResult.pair
+            && routingResult.pair.forward.status === 'delivered' && routingResult.pair.reverse.status === 'delivered'
+            ? routingResult.pair.representativePaths ? t('Representative paths; real path symmetry is not assessed.')
+              : t(routingResult.pair.symmetricInspection ? 'symmetric' : 'asymmetric') : t('Not assessed')}</dd></div>
+        </dl>
+        {presentation}
+        {view === 'hops' && <FlowHopDiagram result={routingResult} />}
+        {children}
+      </section>
     </div>
     <div hidden={intent !== 'packet'} data-testid="packet-trace-dialog">
-      <button ref={packetClose} type="button" className="flow-packet-close" aria-label={t('Close packet tracing')} onClick={onClose}>{t('Close')}</button>
       <PacketFlowPanel topology={topology} simulation={simulation} launchContext={request} routeContext={routeContext}
-        view={view} active={intent === 'packet'} onResult={onPacketResult} onDraftEndpoints={setPacketContext} onHighlight={onHighlight}
+        view={view} outputControls={presentation} active={intent === 'packet'} onResult={onPacketResult} onDraftEndpoints={setPacketContext} onHighlight={onHighlight}
         guidanceVnetId={request?.owner?.kind === 'vnet' ? request.owner.id : undefined} />
     </div>
   </section>

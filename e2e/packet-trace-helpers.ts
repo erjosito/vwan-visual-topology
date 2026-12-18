@@ -45,5 +45,5 @@ export async function openPacketTrace(page: Page, language: Language = 'en', fro
 
 export async function closePacketTrace(page: Page, language: Language = 'en') {
   await loadLanguage(language)
-  await page.getByTestId('packet-trace-dialog').getByRole('button', { name: translate(language, 'Close packet tracing'), exact: true }).click()
+  await page.getByTestId('flow-explorer').getByRole('button', { name: translate(language, 'Back to topology'), exact: true }).click()
 }

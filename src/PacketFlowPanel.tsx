@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
 import './packet-messages-ja'
 import { t } from './i18n'
 import { guidanceAnchor } from './learning/guidance'
@@ -20,10 +20,11 @@ import { subnetHostCandidate, subnetHostError } from './subnet-host'
 const tupleText = (tuple: FiveTuple) => `${tuple.protocol.toUpperCase()} ${tuple.sourceAddress}:${tuple.sourcePort} -> ${tuple.destinationAddress}:${tuple.destinationPort}`
 
 export function PacketFlowPanel({ topology, simulation, onHighlight, guidanceVnetId, launchContext, routeContext,
-  view = 'hops', active = true, onResult, onDraftEndpoints }: {
+  view = 'hops', outputControls, active = true, onResult, onDraftEndpoints }: {
   topology: InventoryTopology; simulation: Simulation | AzSimulationResult; onHighlight?: (id: string, nicId?: string) => void; guidanceVnetId?: string; launchContext?: PacketTraceContext
   routeContext?: FlowLaunchContext; view?: FlowView; active?: boolean; onResult?: (result?: PacketResult) => void
   onDraftEndpoints?: (context: FlowLaunchContext) => void
+  outputControls?: ReactNode
 }) {
   const session = useWorkspaceSession(), resultElement = useRef<HTMLDivElement>(null)
   const options = packetEndpointOptions(topology, t('Address unknown'))
@@ -88,7 +89,6 @@ export function PacketFlowPanel({ topology, simulation, onHighlight, guidanceVne
       setProvenance((previous) => ({ ...previous, protocol: 'Context-configured traffic', destinationPort: 'Context-configured traffic' }))
     }
   }
-  const [search, setSearch] = useState('')
   const [submitted, setSubmitted] = useWorkspaceEditorState<{ id: string; key: string; result: PacketResult; stale?: boolean; observation?: LearningObservation }>('flow.packet.submitted')
   const [error, setError] = useState('')
   const currentKey = JSON.stringify([topology, source, target, externalAddress, sourceAddress, targetAddress, protocol, sourcePort, destinationPort])
@@ -98,16 +98,13 @@ export function PacketFlowPanel({ topology, simulation, onHighlight, guidanceVne
   useEffect(() => {
     if (active && result && submitted?.observation) resultElement.current?.scrollIntoView({ block: 'start' })
   }, [active, result, submitted])
-  const visible = options.filter((option) => option.label.toLocaleLowerCase().includes(search.toLocaleLowerCase())).slice(0, 100)
   const lbOptions = (topology.inventory?.loadBalancers ?? []).flatMap((lb) => lb.frontends.filter((frontend) => frontend.kind === 'private')
     .map((frontend) => ({ key: JSON.stringify(['lb', lb.id, frontend.id]), ref: { kind: 'load-balancer' as const, loadBalancerId: lb.id, frontendId: frontend.id },
       label: `${t('Internal LB frontend')}: ${lb.name} / ${frontend.name} (${frontend.kind === 'private' ? frontend.privateIp ?? t('Address unknown') : ''})` })))
-  const visibleLbs = lbOptions.filter((option) => option.label.toLocaleLowerCase().includes(search.toLocaleLowerCase())).slice(0, 100)
   const peOptions = topology.version === 2 ? topology.vnets.flatMap((vnet) => vnet.subnets.flatMap((subnet) => (subnet.privateEndpoints ?? [])
     .map((endpoint) => ({ key: JSON.stringify(['private-endpoint', endpoint.id]),
       ref: { kind: 'private-endpoint' as const, privateEndpointId: endpoint.id },
       label: `${t('Private Endpoint')}: ${endpoint.name} (${endpoint.ipAddress}) [${vnet.name} / ${vnet.id}]` })))) : []
-  const visiblePes = peOptions.filter((option) => option.label.toLocaleLowerCase().includes(search.toLocaleLowerCase())).slice(0, 100)
   const resolve = (key: string, address: string): PacketEndpoint | undefined => {
     if (key === 'external') return { kind: 'external', address: externalAddress }
     if (key.startsWith('public:')) return topology.inventory?.publicIps.some((ip) => ip.id === key.slice('public:'.length))
@@ -135,14 +132,9 @@ export function PacketFlowPanel({ topology, simulation, onHighlight, guidanceVne
       {kind === 'target' && topology.inventory?.publicIps.map((ip) => <option key={ip.id} value={`public:${ip.id}`}>
         {t('Public ingress frontend')}: {ip.name} ({ip.address ?? t('Address unknown')})
       </option>)}
-      {kind === 'target' && lbOptions.find((option) => option.key === value) && !visibleLbs.some((option) => option.key === value)
-        && <option value={value}>{lbOptions.find((option) => option.key === value)!.label}</option>}
-      {kind === 'target' && visibleLbs.map((option) => <option key={option.key} value={option.key}>{option.label}</option>)}
-      {kind === 'target' && peOptions.find((option) => option.key === value) && !visiblePes.some((option) => option.key === value)
-        && <option value={value}>{peOptions.find((option) => option.key === value)!.label}</option>}
-      {kind === 'target' && visiblePes.map((option) => <option key={option.key} value={option.key}>{option.label}</option>)}
-      {value && !visible.some((option) => option.key === value) && options.find((option) => option.key === value) && <option value={value}>{options.find((option) => option.key === value)!.label}</option>}
-      {visible.map((option) => <option key={option.key} value={option.key}>{option.label}</option>)}
+      {kind === 'target' && lbOptions.map((option) => <option key={option.key} value={option.key}>{option.label}</option>)}
+      {kind === 'target' && peOptions.map((option) => <option key={option.key} value={option.key}>{option.label}</option>)}
+      {options.map((option) => <option key={option.key} value={option.key}>{option.label}</option>)}
     </select>
   </label>
   return <section className="packet-panel" aria-label={t('Workload packet probe')} data-testid="packet-flow-panel">
@@ -177,18 +169,11 @@ export function PacketFlowPanel({ topology, simulation, onHighlight, guidanceVne
             setProtocol(haLessonPacket.protocol); setSourcePort(String(haLessonPacket.sourcePort)); setDestinationPort(String(haLessonPacket.destinationPort))
             setProvenance({ protocol: 'Exact curriculum probe', sourcePort: 'Exact curriculum probe', destinationPort: 'Exact curriculum probe' })
           }}>{t('Exact curriculum probe')}</button>}
-        {routeContext && <button type="button" onClick={() => {
-          applyEndpoint('source', routeContext); applyEndpoint('target', routeContext.target ?? {})
-          if (routeContext.packetEndpoint?.kind === 'external') setExternalAddress(routeContext.packetEndpoint.address)
-          else if (routeContext.target?.packetEndpoint?.kind === 'external') setExternalAddress(routeContext.target.packetEndpoint.address)
-        }}>{t('Use routing endpoints')}</button>}
       </div>
       {((launchContext?.owner && !source) || (routeContext && (!source || !target)))
         && <p className="flow-provenance">{t('Choose exact packet identities. Subnets, sites and groups are not workload inventory.')}</p>}
       {launchContext?.workloadId && contextPacketEndpoints(topology, launchContext).length > 1 && !source
         && <p className="flow-provenance">{t('Multiple NIC/IP configurations match. Choose an explicit IP configuration; none was selected automatically.')}</p>}
-      <label>{t('Search workload endpoints')}<input type="search" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
-      <p>{t('Showing up to 100 matching IP configurations. Search to narrow the list.')}</p>
       {select('source', source, setSource)}{select('target', target, setTarget)}
       {(['source', 'target'] as const).map((role) => {
         const option = subnetOptions.find((option) => option.key === (role === 'source' ? source : target))
@@ -222,6 +207,7 @@ export function PacketFlowPanel({ topology, simulation, onHighlight, guidanceVne
       <PacketAssessmentSummary result={result} />
       <p>{t('Symmetry compares stateful inspection, not identical geometry.')}{' '}
         {!result.haPorts && t('No native packet inspection-symmetry assessment is available for this request.')}</p>
+      {outputControls}
       {view !== 'evidence' && <PacketFlowDiagram topology={topology} result={result} onHighlight={onHighlight} summary={false} />}
       {submitted?.observation && session?.learningView?.open && session.learningState?.automatic && !session.learningState.reviewId
         && session.learningState.observation?.token === submitted.observation.token

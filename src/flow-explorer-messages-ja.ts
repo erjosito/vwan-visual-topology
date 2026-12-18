@@ -21,7 +21,6 @@ registerJapaneseMessages({
   'Explicit traffic values': '明示的なトラフィック値',
   'Context-configured traffic': '構成に基づくトラフィック',
   'Exact curriculum probe': 'カリキュラムの正確なプローブ',
-  'Use routing endpoints': 'ルーティングのエンドポイントを使用',
   'Choose exact packet identities. Subnets, sites and groups are not workload inventory.': '正確なパケットの識別情報を選択してください。サブネット、サイト、グループはワークロードのインベントリではありません。',
   'Multiple NIC/IP configurations match. Choose an explicit IP configuration; none was selected automatically.': '複数の NIC/IP 構成が一致します。明示的に IP 構成を選択してください。自動選択は行われません。',
   'One probe is not proof for all ports, clients or ECMP paths.': '単一のプローブは、すべてのポート、クライアント、ECMP 経路の証明ではありません。',
