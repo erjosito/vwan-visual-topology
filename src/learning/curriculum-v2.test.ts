@@ -352,6 +352,23 @@ describe('curriculum v2 native routing references', () => {
       expect(shortcut.assessments.find((a) => a.id === id)?.outcome, id).toBe('violated')
     }
   })
+  it.each([
+    { language: 'en', symmetry: /flow-symmetric hashing/, reverse: /reverse/, healthy: /healthy NVA/, scope: /single internal Standard LB/, limit: /not guaranteed across/, model: /stable-ID selection/ },
+    { language: 'ja', symmetry: /フロー対称ハッシュ/, reverse: /逆方向/, healthy: /正常な NVA/, scope: /単一の内部 Standard LB/, limit: /またぐ対称性は保証されません/, model: /安定 ID/ },
+  ] as const)('teaches the scoped Azure symmetry mechanism, not health alone, in $language', ({ language, symmetry, reverse, healthy, scope, limit, model }) => {
+    const lesson = curriculumV2Bundle.lessons.find((lesson) => lesson.id === 'v2-nva-ha')!
+    const repair = lesson.tasks.find((task) => task.id === 'v2-nva-ha.repair-return')!
+    const explanation = repair.debrief!.paragraphs.map((paragraph) => paragraph[language]).join(' ')
+    for (const concept of [symmetry, reverse, healthy, scope, limit, model]) expect(explanation).toMatch(concept)
+    const check = curriculumV2Bundle.checks.find((check) => check.id === 'v2-nva-ha.checkpoint.check')!
+    if (check.kind !== 'quiz.answered') throw new Error('Expected the symmetry checkpoint quiz')
+    const correct = check.params.choices.find((choice) => choice.id === check.params.correctChoiceId)!
+    for (const text of [correct.text[language], correct.feedback[language]]) {
+      for (const concept of [symmetry, reverse, healthy]) expect(text).toMatch(concept)
+    }
+    expect(lesson.tasks.find((task) => task.id === 'v2-nva-ha.checkpoint')!.debrief!.references)
+      .toContainEqual(expect.objectContaining({ url: 'https://learn.microsoft.com/en-us/azure/load-balancer/load-balancer-ha-ports-overview#flow-symmetry' }))
+  })
   it('starts active/active with both NVAs eligible, then qualifies the unchanged steering with one unhealthy', () => {
     const primary = curriculumV2Reference('v2-nva-ha', 'repair-return'), standby = curriculumV2Reference('v2-nva-ha')
     const starter = curriculumV2Topologies['v2-nva-ha']
