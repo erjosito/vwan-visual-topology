@@ -177,7 +177,7 @@ async function inspectPacket(page: Page, task: CourseTask, check: Extract<Course
   await show(page, task, language, (cue) => cue.action === 'packet-probe.open')
   await traceLearningPacket(page, check, language)
   await expect(learningSidebar(page).getByTestId('learning-debrief')).toBeVisible({ timeout: 15_000 })
-  await page.getByTestId('packet-trace-dialog').getByRole('button', { name: translate(language, 'Close packet tracing'), exact: true }).click()
+  await page.getByTestId('flow-explorer').getByRole('button', { name: translate(language, 'Back to topology'), exact: true }).click()
 }
 
 async function resumeC04(page: Page, saved = curriculumV2Bundle.scenarios.find((scenario) => scenario.id === 'v2-wan')!) {

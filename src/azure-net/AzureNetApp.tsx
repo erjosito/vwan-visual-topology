@@ -2953,7 +2953,8 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
                     setInventorySelection(id); openDetail(owner.id)
                   } else setWorkspaceNotice(t('Choose an original NIC to inspect this workload across multiple networks.'))
                 }}
-                onClose={() => { setActiveTab(null); setFlowDetailSuspended(false); if (flowReturnDetail) { setDetailOwner(flowReturnDetail); setFlowReturnDetail(undefined) } }}>
+                onClose={() => { setActiveTab(null); setFlowDetailSuspended(false); if (flowReturnDetail) { setDetailOwner(flowReturnDetail); setFlowReturnDetail(undefined) } }}
+                routingControls={
               <div className="aznet-card" data-testid="aznet-path-tracer-panel">
                 <h3>{t('Route tracing and symmetry')}</h3>
                 <p className="aznet-path-legend">{t('Forward: green. Return: amber. Moving markers and Forward/Return labels show direction; base-line patterns show configured state.')} Representative IP per prefix; firewall policy and exhaustive ECMP are not simulated.</p>
@@ -3064,6 +3065,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
                   flow={{ id: 'selected-flow', kind: 'flow', source: resolvedSourceOpt.ref, target: resolvedDestOpt.ref,
                     sourceAddress: resolvedSourceOpt.defaultIp, destinationAddress: customDestIp.trim() || resolvedDestOpt.defaultIp, expectation: 'allow' }} /></Suspense>}
 
+              </div>}>
                 {pairAnalysis && resolvedSourceOpt && (
                   <div className="flow-route-evidence" style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
                     {/* Symmetry Banner */}
@@ -3177,7 +3179,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
                     )}
                   </div>
                 )}
-              </div></FlowExplorer></Suspense>
+              </FlowExplorer></Suspense>
             )}
 
             {/* TAB 3: AUTOMATED ROOT-CAUSE DIAGNOSTICS */}
