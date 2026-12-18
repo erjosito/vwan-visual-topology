@@ -195,6 +195,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
     setActiveTab('tracer')
   }
   const [detailLoadBalancer, setDetailLoadBalancer] = useState<string>()
+  const [detailWorkloadSubnet, setDetailWorkloadSubnet] = useState<string>()
   const [snatHubId, setSnatHubId] = useState<string>()
   const [dnsOpen, setDnsOpen] = useState(false)
   const [routingMatrixWanId, setRoutingMatrixWanId] = useState<string>()
@@ -225,9 +226,14 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
   const openDetail = (id: string) => {
     setFlowDetailSuspended(false)
     setDetailLoadBalancer(undefined)
+    setDetailWorkloadSubnet(undefined)
     setDetailReturnFocus(document.activeElement?.closest('[role="menu"]') ? contextReturnFocus : document.activeElement)
     setContextReturnFocus(null)
     setDetailOwner(id)
+  }
+  const openSubnetWorkload = (vnetId: string, subnetId: string) => {
+    openDetail(vnetId)
+    setDetailWorkloadSubnet(subnetId)
   }
   const [inventorySelection, setInventorySelection] = useWorkspaceEditorState<string>('aznet.inventory')
   const [vnetConnectionId, setVnetConnectionId] = useWorkspaceEditorState<string>('aznet.vnetConnection')
@@ -1977,6 +1983,9 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
       if (target.kind === 'subnet') presented = previewSubnetActions(ordinary.actions)
     }
     if (ordinary && target.kind === 'subnet') presented.push({
+      label: t('+ VM'),
+      onSelect: () => openSubnetWorkload(target.vnetId, target.subnetId),
+    }, {
       label: t('+ Private Endpoint'),
       onSelect: () => openPrivateEndpoint(target.vnetId, target.subnetId),
     })
@@ -2064,6 +2073,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
         onTracePacket={setPacketRequest}
         onExploreFlow={exploreFlow}
         initialLoadBalancerId={detailLoadBalancer}
+        initialWorkloadSubnetId={detailWorkloadSubnet}
         selectedId={inventorySelection} onSelect={setInventorySelection} commit={(mutate) => commitTopology((next) => mutate(next))}
         selectedTargetId={canvasSelection && ('subnetId' in canvasSelection ? canvasSelection.subnetId
           : 'applianceId' in canvasSelection ? canvasSelection.applianceId : 'gatewayId' in canvasSelection ? canvasSelection.gatewayId
@@ -2091,7 +2101,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
           ...(!singleFlowForCustomIp && pairAnalysis?.reverse ? [{ direction: 'reply' as const, destination: pairAnalysis.reverse.destinationIp,
             evidence: pairAnalysis.reverse.summaryReason, subnetIds: pairAnalysis.reverse.hops.flatMap((hop) => hop.subnetId ? [hop.subnetId] : []) }] : []),
         ]}
-        onClose={() => { setDetailOwner(undefined); setDetailReturnFocus(null); setDetailLoadBalancer(undefined) }} /></Suspense>}
+        onClose={() => { setDetailOwner(undefined); setDetailReturnFocus(null); setDetailLoadBalancer(undefined); setDetailWorkloadSubnet(undefined) }} /></Suspense>}
       {!recoveryAcknowledged && <div role="alert" data-testid="aznet-recovery-notice">
         <strong>Saved input could not be loaded. Originals have not been overwritten.</strong>
         {recoveryEntries.map((entry, index) => <div key={index}>
@@ -3974,6 +3984,15 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
                                   <option value="Enabled">Enabled (UDR + NSG)</option>
                                 </select>
                               </label>
+                              <button
+                                type="button"
+                                className="aznet-btn"
+                                data-testid={`aznet-subnet-add-vm-${subnet.id}`}
+                                style={{ fontSize: 11, padding: '2px 7px' }}
+                                onClick={() => openSubnetWorkload(vnet.id, subnet.id)}
+                              >
+                                {t('+ VM')}
+                              </button>
                               <button
                                 type="button"
                                 className="aznet-btn"
