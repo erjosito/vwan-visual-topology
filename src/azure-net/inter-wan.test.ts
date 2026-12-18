@@ -9,12 +9,25 @@ import { executePlatform } from '../platform/service'
 import { createFlowExportScene } from '../flow-export'
 import { simulate, traceFlow } from '../routing'
 import type { Topology } from '../model'
+import { interWanExportRoutes } from '../inter-wan-vpn'
 
 const source = { kind: 'subnet' as const, vnetId: 'vnet-a', subnetId: 'subnet-a' }
 const target = { kind: 'subnet' as const, vnetId: 'vnet-b', subnetId: 'subnet-b' }
 const forward = (topology = azInterWanFixture()) => traceAzNetFlow(topology, simulateAzNet(topology), source, '10.2.1.4')
 
 describe('Full Hybrid explicit inter-WAN VPN', () => {
+  it('does not restore a P2S summary from a missing half or a different configuration', () => {
+    const first = { prefix: '172.27.40.0/25', p2sPool: '172.27.40.0/24', p2sGatewayId: 'gateway', p2sConfigurationId: 'users' }
+    const second = { ...first, prefix: '172.27.40.128/25' }
+    expect(interWanExportRoutes(['172.27.40.0/24'], [first], true)).toEqual([first])
+    expect(interWanExportRoutes(['172.27.40.0/24'], [first, { ...second, p2sConfigurationId: 'other' }], true))
+      .toEqual([first, { ...second, p2sConfigurationId: 'other' }])
+    expect(interWanExportRoutes(['172.27.40.0/24'], [first, first], true)).toEqual([first, first])
+    expect(interWanExportRoutes(['172.27.40.0/24'], [first, { ...second, p2sGatewayId: 'other' }], true))
+      .toEqual([first, { ...second, p2sGatewayId: 'other' }])
+    expect(interWanExportRoutes(['172.27.40.0/24'], [first, second], false)).toEqual([first, second])
+  })
+
   it('settles stable original-ID routes with every real hub in forward and return paths', () => {
     const topology = parseAzNetTopology(azInterWanFixture())
     const simulation = simulateAzNet(topology)
