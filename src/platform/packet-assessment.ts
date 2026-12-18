@@ -11,6 +11,7 @@ export function assessPacket(topology: AzNetTopology, simulation: AzSimulationRe
   const address = (target: PacketEndpoint): string | undefined => {
     if (target.kind === 'workload') return workload(target)?.config.privateIp
     if (target.kind === 'external') return target.address
+    if (target.kind === 'subnet-host') return target.address
     if (target.kind === 'public-ip') return topology.inventory?.publicIps.find((ip) => ip.id === target.publicIpId)?.address
     if (target.kind === 'private-endpoint') return topology.vnets.flatMap((vnet) => vnet.subnets.flatMap((subnet) => subnet.privateEndpoints ?? []))
       .find((endpoint) => endpoint.id === target.privateEndpointId)?.ipAddress

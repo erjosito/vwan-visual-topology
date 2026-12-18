@@ -14,6 +14,7 @@ export interface FlowEndpointContext {
   nicId?: string
   ipConfigurationId?: string
   address?: string
+  addressIsRepresentative?: boolean
   packetEndpoint?: PacketEndpoint
 }
 export interface FlowLaunchContext extends FlowEndpointContext {
@@ -48,6 +49,7 @@ export function exactContextPacketKey(topology: InventoryTopology, context: Flow
 
 export function packetEndpointContext(topology: InventoryTopology, endpoint?: PacketEndpoint): FlowEndpointContext {
   if (!endpoint) return {}
+  if (endpoint.kind === 'subnet-host') return { owner: endpoint.owner, subnetId: endpoint.subnetId, address: endpoint.address, packetEndpoint: endpoint }
   if (endpoint.kind !== 'workload') return { packetEndpoint: endpoint }
   const entry = namedEndpoints(topology).find(({ workload, nic, config }) =>
     workload.id === endpoint.workloadId && nic.id === endpoint.nicId && config.id === endpoint.ipConfigurationId)
@@ -75,7 +77,7 @@ export function azEndpointContext(topology: InventoryTopology, option?: AzEndpoi
       nicId: entry.nic.id, ipConfigurationId: entry.config.id, address: entry.config.privateIp }
   }
 
-  return option.ref.kind === 'subnet' ? { owner: { kind: 'vnet', id: option.ref.vnetId }, subnetId: option.ref.subnetId, address: option.defaultIp }
+  return option.ref.kind === 'subnet' ? { owner: { kind: 'vnet', id: option.ref.vnetId }, subnetId: option.ref.subnetId, address: option.defaultIp, addressIsRepresentative: true }
     : option.ref.kind === 'vnet' ? { owner: { kind: 'vnet', id: option.ref.vnetId }, address: option.defaultIp }
     : option.ref.kind === 'internet' ? { packetEndpoint: { kind: 'external', address: option.defaultIp } } : {}
 }

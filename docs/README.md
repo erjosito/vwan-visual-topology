@@ -703,8 +703,18 @@ Subnet **Trace from here** / **Trace to here** opens live **Routing** without
 ports or workload inventory. Workload/NIC actions retain original identities;
 multiple IP configurations require a choice, and inventory configuration offers
 exact from/to actions beside each IP configuration. Group routing retains
-direction, shown/total coverage and individual-pair drill-down. Packet refinement
-requires concrete identities, never a fabricated workload. Desktop investigations
+direction, shown/total coverage and individual-pair drill-down. Switching to
+**Packet** carries the selected endpoints, retaining exact workload/NIC/IP identities.
+An ordinary VNet subnet can instead use an explicitly labeled **Hypothetical
+subnet host**, without creating VM/NIC inventory. Its editable IPv4 suggestion
+starts at the subnet network address plus four and skips declared allocations;
+this is not a live availability check. Reserved, out-of-subnet, occupied,
+infrastructure and delegated addresses/subnets are rejected. Submit **Trace
+packet routing** explicitly to assess native forward/reply routes and declared
+subnet NSGs. Unknown NIC policy, translation, guest state, service membership and
+application delivery remain unassessed; Internet/service mappings and VWAN-only
+subnets are not supported for assumed hosts. A hypothetical host never satisfies
+an exact real-inventory curriculum probe. Desktop investigations
 can resize or expand beside the canvas; narrow screens provide **Back to topology**.
    The route next hop stays the VIP and the packet tuple is preserved, not DNATed.
    The diagram separates forward/reply hop chains, tuple changes, NSG outcomes
