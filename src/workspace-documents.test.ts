@@ -1,18 +1,19 @@
 import { describe, expect, it, vi } from 'vitest'
 import { cloudDocumentKey } from './cloud/document-state'
-import { example, type Topology } from './model'
+import { createEmptyAzNetTopology, type AzNetTopology } from './azure-net/model'
 import { workspaceStorageKeys } from './workspace-session'
 import { workspaceTabKey, type WorkspaceTab } from './workspace-tabs'
 import { createWorkspaceDocuments } from './workspace-documents'
 import { createDocumentRuntime } from './document-runtime'
 import type { CloudSessionValue } from './cloud/useCloudSession'
+import { isEmptyWorkspaceDocument, isResourceFreeTopology } from './empty-workspace-document'
 
-const first: WorkspaceTab = { id: '11111111-1111-4111-8111-111111111111', provider: 'vwan', name: 'First' }
-const second: WorkspaceTab = { id: '22222222-2222-4222-8222-222222222222', provider: 'vwan', name: 'Second' }
+const first: WorkspaceTab = { id: '11111111-1111-4111-8111-111111111111', provider: 'azure-net', name: 'First' }
+const second: WorkspaceTab = { id: '22222222-2222-4222-8222-222222222222', provider: 'azure-net', name: 'Second' }
 const source = { accountId: 'account-a', id: '33333333-3333-4333-8333-333333333333', name: 'Cloud first', etag: '"one"' }
 const history = (name: string) => ({
-  provider: 'vwan' as const, topology: { ...structuredClone(example), name }, past: [] as Topology[],
-  future: [] as Topology[], error: '', saveError: '', backup: '',
+  provider: 'azure-net' as const, topology: { ...createEmptyAzNetTopology(), name }, past: [] as AzNetTopology[],
+  future: [] as AzNetTopology[], sampleId: '', recovery: [], recoveryAcknowledged: true, pendingUrlSample: '',
 })
 function storage() {
   const values = new Map<string, string>()
@@ -24,6 +25,65 @@ function storage() {
 }
 
 describe('workspace document ownership', () => {
+  it('only treats resource-free native and historical documents as empty, independent of layout metadata', () => {
+    const topology = { ...createEmptyAzNetTopology(), layout: { mode: 'manual', positions: { manual: { removed: { x: 1, y: 2 } } } },
+      inventory: { workloads: [], nics: [], publicIps: [] },
+      application: { version: 1, services: [], dnsProfiles: [], privateDns: {
+        version: 1, configuration: { version: 1, coverage: 'complete', zones: [], links: [] },
+        clients: [], registrationLinkIds: [], resources: [],
+      } } }
+    expect(isResourceFreeTopology(topology)).toBe(true)
+    expect(isResourceFreeTopology({ version: 1, name: 'Empty', hubs: [], sites: [], spokes: [], siteLinks: [], connections: [] })).toBe(true)
+    for (const key of ['vnets', 'udrTables', 'routeMaps', 'connectedGroups', 'wans', 'erGlobalReachLinks', 'p2sClients', 'futureResources']) {
+      expect(isResourceFreeTopology({ ...topology, [key]: [{ id: 'hidden', enabled: false }] }), key).toBe(false)
+    }
+    for (const key of ['workloads', 'nics', 'publicIps', 'loadBalancers', 'networkSecurityGroups', 'routerSnatPolicies']) {
+      expect(isResourceFreeTopology({ ...topology, inventory: { ...topology.inventory, [key]: [{ id: 'off-canvas' }] } }), key).toBe(false)
+    }
+    for (const key of ['services', 'dnsProfiles']) {
+      expect(isResourceFreeTopology({ ...topology, application: { ...topology.application, [key]: [{ id: 'service' }] } }), key).toBe(false)
+    }
+    expect(isResourceFreeTopology({ ...topology, application: { ...topology.application, privateDns: {
+      ...topology.application.privateDns, configuration: { ...topology.application.privateDns.configuration, zones: [{ id: 'zone' }] },
+    } } })).toBe(false)
+    for (const value of [undefined, null, {}, { ...topology, version: 3 }, { ...topology, vnets: undefined }, { ...topology, futureResources: { id: 'new' } }]) {
+      expect(isResourceFreeTopology(value)).toBe(false)
+    }
+  })
+
+  it('checks current memory before stored topology and protects drafts, recovery and capture review', () => {
+    const backing = storage(), documents = createWorkspaceDocuments(backing)
+    const document = documents.activate(first)
+    document.association.setItem(workspaceStorageKeys['azure-net'], JSON.stringify({ topology: createEmptyAzNetTopology() }))
+    expect(isEmptyWorkspaceDocument(document)).toBe(true)
+    const current = history('Currently populated')
+    current.topology.udrTables.push({ id: 'hidden', name: 'Hidden UDR', routes: [], disableBgpRoutePropagation: false })
+    document.remember(current)
+    expect(isEmptyWorkspaceDocument(document)).toBe(false)
+    document.remember(history('Removed final resource'))
+    expect(isEmptyWorkspaceDocument(document)).toBe(true)
+    document.configurationPending.set('editor', true)
+    expect(isEmptyWorkspaceDocument(document)).toBe(false)
+    document.configurationPending.clear()
+    document.capture = {}
+    expect(isEmptyWorkspaceDocument(document)).toBe(false)
+    document.capture = undefined
+    document.history!.recoveryAcknowledged = false
+    expect(isEmptyWorkspaceDocument(document)).toBe(false)
+    documents.dispose()
+  })
+
+  it('reads inactive persisted topology without treating unreadable documents as empty', () => {
+    const backing = storage(), documents = createWorkspaceDocuments(backing)
+    const document = documents.get(second)
+    expect(isEmptyWorkspaceDocument(document)).toBe(false)
+    document.association.setItem(workspaceStorageKeys['azure-net'], JSON.stringify(createEmptyAzNetTopology()))
+    expect(isEmptyWorkspaceDocument(document)).toBe(true)
+    document.association.setItem(workspaceStorageKeys['azure-net'], '{"topology":')
+    expect(() => isEmptyWorkspaceDocument(document)).toThrow()
+    documents.dispose()
+  })
+
   it('rejects an account cycle before the lazy cloud writer starts', async () => {
     vi.stubGlobal('window', { confirm: vi.fn(() => true) })
     let ready!: () => void
@@ -113,7 +173,7 @@ describe('workspace document ownership', () => {
     const document = documents.activate(first), value = history('Temporary design')
     document.remember(value)
     const ticket = document.save.begin(source.id, source.accountId)!
-    expect(await document.save.confirmed(ticket, source, value.topology, 'vwan')).toBe(true)
+    expect(await document.save.confirmed(ticket, source, value.topology, 'azure-net')).toBe(true)
     expect(document.save.getSnapshot().cloud?.id).toBe(source.id)
     expect(document.save.getSnapshot().retained).toBe(false)
     expect(backing.getItem(workspaceTabKey(first, 'cloud'))).toBeNull()
@@ -121,18 +181,18 @@ describe('workspace document ownership', () => {
 
   it('retains independent histories and view state while scoping writes to the active document', () => {
     const backing = storage(), documents = createWorkspaceDocuments(backing)
-    const original = JSON.stringify(example)
-    backing.setItem(workspaceStorageKeys.vwan, original)
+    const original = JSON.stringify(createEmptyAzNetTopology())
+    backing.setItem(workspaceStorageKeys['azure-net'], original)
     const a = documents.activate(first), firstHistory = history('First edits')
     expect(a.remember(firstHistory)).toBe(true)
     a.editorState.set('vwan.selection', { kind: 'hub', id: 'eu' })
-    a.storage.setItem(workspaceStorageKeys.vwan, JSON.stringify(firstHistory.topology))
+    a.storage.setItem(workspaceStorageKeys['azure-net'], JSON.stringify(firstHistory.topology))
     const b = documents.activate(second), secondHistory = history('Second edits')
     expect(b.remember(secondHistory)).toBe(true)
     b.editorState.set('vwan.zoom', 1.4)
-    b.storage.setItem(workspaceStorageKeys.vwan, JSON.stringify(secondHistory.topology))
+    b.storage.setItem(workspaceStorageKeys['azure-net'], JSON.stringify(secondHistory.topology))
     expect(a.remember(history('Late first update'))).toBe(false)
-    expect(() => a.storage.setItem(workspaceStorageKeys.vwan, 'late bytes')).toThrow('no longer writable')
+    expect(() => a.storage.setItem(workspaceStorageKeys['azure-net'], 'late bytes')).toThrow('no longer writable')
     expect(documents.activate(first)).toBe(a)
     expect(a.history).toBe(firstHistory)
     expect(a.editorState.get('vwan.selection')).toEqual({ kind: 'hub', id: 'eu' })
@@ -141,7 +201,7 @@ describe('workspace document ownership', () => {
     expect(b.editorState.get('vwan.zoom')).toBe(1.4)
     expect(backing.getItem(workspaceTabKey(first, 'topology'))).toBe(JSON.stringify(firstHistory.topology))
     expect(backing.getItem(workspaceTabKey(second, 'topology'))).toBe(JSON.stringify(secondHistory.topology))
-    expect(backing.getItem(workspaceStorageKeys.vwan)).toBe(original)
+    expect(backing.getItem(workspaceStorageKeys['azure-net'])).toBe(original)
   })
 
   it('finishes a delayed cloud save only in its live document after switching', async () => {
@@ -150,7 +210,7 @@ describe('workspace document ownership', () => {
     const a = documents.activate(first), value = history('First')
     a.remember(value)
     const ticket = a.save.begin(source.id, source.accountId)!
-    const pending = a.save.confirmed(ticket, source, value.topology, 'vwan')
+    const pending = a.save.confirmed(ticket, source, value.topology, 'azure-net')
     const b = documents.activate(second)
     b.remember(history('Second'))
     expect(a.save.getSnapshot().operation).toBe('saving')
@@ -159,7 +219,7 @@ describe('workspace document ownership', () => {
     expect(backing.getItem(workspaceTabKey(second, 'cloud'))).toBeNull()
     documents.activate(first)
     const retry = a.save.begin(source.id, source.accountId)!
-    expect(await a.save.confirmed(retry, source, value.topology, 'vwan')).toBe(true)
+    expect(await a.save.confirmed(retry, source, value.topology, 'azure-net')).toBe(true)
     const association = backing.getItem(workspaceTabKey(first, 'cloud'))
     expect(association).toContain(source.id)
     documents.activate(second)
@@ -185,14 +245,14 @@ describe('workspace document ownership', () => {
     a.remember(value)
     const ticket = a.save.begin(source.id, source.accountId)!
     documents.activate(first)
-    expect(await a.save.confirmed(ticket, source, value.topology, 'vwan')).toBe(true)
+    expect(await a.save.confirmed(ticket, source, value.topology, 'azure-net')).toBe(true)
     const next = a.save.begin(source.id, source.accountId)!
     documents.suspend()
     expect(a.save.getSnapshot().operation).toBe('saving')
     documents.activate(first)
     expect(a.save.begin(source.id, source.accountId)).toBeUndefined()
     documents.suspend()
-    expect(await a.save.confirmed(next, source, value.topology, 'vwan')).toBe(true)
+    expect(await a.save.confirmed(next, source, value.topology, 'azure-net')).toBe(true)
     expect(a.remember(history('Practice must not replace the design'))).toBe(false)
     expect(documents.activate(first).history).toBe(value)
   })
@@ -206,7 +266,7 @@ describe('workspace document ownership', () => {
     documents.activate(second)
     expect(documents.activate(first).save.newCopyId()).toBe(id)
     const ticket = a.save.begin(id, source.accountId)!
-    const pending = a.save.confirmed(ticket, { ...source, id }, value.topology, 'vwan')
+    const pending = a.save.confirmed(ticket, { ...source, id }, value.topology, 'azure-net')
     documents.forget(first.id)
     const reopened = documents.activate(first)
     reopened.remember(value)
@@ -220,17 +280,17 @@ describe('workspace document ownership', () => {
   it('revokes forgotten owners even when the same stored document is reopened', () => {
     const backing = storage(), documents = createWorkspaceDocuments(backing)
     const previous = documents.activate(first)
-    previous.storage.setItem(workspaceStorageKeys.vwan, 'retained recovery bytes')
+    previous.storage.setItem(workspaceStorageKeys['azure-net'], 'retained recovery bytes')
     documents.forget(first.id)
     const reopened = documents.activate(first)
     expect(reopened).not.toBe(previous)
-    expect(reopened.storage.getItem(workspaceStorageKeys.vwan)).toBe('retained recovery bytes')
-    expect(() => previous.storage.removeItem(workspaceStorageKeys.vwan)).toThrow('no longer writable')
+    expect(reopened.storage.getItem(workspaceStorageKeys['azure-net'])).toBe('retained recovery bytes')
+    expect(() => previous.storage.removeItem(workspaceStorageKeys['azure-net'])).toThrow('no longer writable')
     expect(previous.remember(history('Late forgotten history'))).toBe(false)
-    expect(() => documents.activate({ ...first, provider: 'azure-net' })).toThrow('provider changed')
+    expect(documents.activate({ ...first })).toBe(reopened)
     expect(documents.active()).toBe(reopened)
     documents.dispose()
-    expect(() => reopened.storage.setItem(workspaceStorageKeys.vwan, 'late')).toThrow('no longer writable')
+    expect(() => reopened.storage.setItem(workspaceStorageKeys['azure-net'], 'late')).toThrow('no longer writable')
     expect(() => documents.activate(first)).toThrow('session has ended')
     expect(backing.getItem(workspaceTabKey(first, 'topology'))).toBe('retained recovery bytes')
   })

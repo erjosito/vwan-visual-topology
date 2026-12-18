@@ -47,7 +47,7 @@ test('recorded S4 hybrid BGP origins, asymmetric inspection and native round-tri
     await expect(page.getByTestId('aznet-forward-hops')).not.toContainText('vm-hub-nva')
     await expect(page.getByTestId('aznet-reverse-hops')).toContainText('vm-hub-nva')
   }
-  await page.getByRole('button', { name: 'Close Path explorer', exact: true }).click()
+  await page.getByRole('button', { name: 'Close Flow explorer', exact: true }).click()
   const downloadPromise = page.waitForEvent('download')
   await downloadTopologyCopy(page)
   const exported = JSON.parse(await readFile((await (await downloadPromise).path())!, 'utf8'))
@@ -68,7 +68,7 @@ for (const id of ['access-disabled', 'access-corrected']) {
     const entry = archive.cases.find((c) => c.id === id)!
     const errors: string[] = []
     page.on('pageerror', (error) => errors.push(error.message))
-    await page.goto('/?mode=hub-spoke')
+    await page.goto('/?mode=full')
     const importFile = page.locator('input[type="file"]').first()
     await importFile.setInputFiles({ name: 'vnra.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(entry.topology)) })
     await expect(page.getByTestId('aznet-vnet-spoke1-vnet')).toBeVisible()
@@ -95,7 +95,7 @@ for (const id of ['access-disabled', 'access-corrected']) {
       await expect(page.getByTestId('aznet-forward-hops')).toContainText('vnra1')
       await expect(page.getByTestId('aznet-forward-hops')).toContainText('vnra2')
     }
-    await page.getByRole('button', { name: 'Close Path explorer', exact: true }).click()
+    await page.getByRole('button', { name: 'Close Flow explorer', exact: true }).click()
     const downloadPromise = page.waitForEvent('download')
     await downloadTopologyCopy(page)
     const download = await downloadPromise
@@ -116,7 +116,7 @@ for (const id of ['summary-only', 'explicit-spokes']) {
     const entry = archive.cases.find((c) => c.id === id)!
     const errors: string[] = []
     page.on('pageerror', (error) => errors.push(error.message))
-    await page.goto('/?mode=hub-spoke')
+    await page.goto('/?mode=full')
     const importFile = page.locator('input[type="file"]').first()
     await importFile.setInputFiles({ name: 'udr.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(entry.topology)) })
     await page.getByTestId('aznet-subnet-probe').focus()
@@ -174,7 +174,7 @@ for (const id of ['baseline-ecmp', 'bird-default-prepend']) {
     await page.getByRole('menuitem', { name: 'Inspect Subnet Effective Routes', exact: true }).click()
     const winners = page.getByTestId('aznet-effective-route-table').locator('[data-testid="aznet-route-row-0.0.0.0/0-RouteServer"]:not(.suppressed)')
     await expect(winners).toHaveCount(entry.defaultNextHops.length)
-    for (const ip of entry.defaultNextHops) await expect(winners.filter({ hasText: ip })).toHaveCount(1)
+    for (const ip of entry.defaultNextHops) await expect(winners.locator(':scope > td:nth-child(4)').getByText(ip, { exact: true })).toHaveCount(1)
     await page.getByRole('button', { name: 'Close Effective routes', exact: true }).click()
     await page.getByTestId('aznet-chip-ars-poland').focus()
     await page.keyboard.press('Shift+F10')

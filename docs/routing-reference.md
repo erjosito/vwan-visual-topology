@@ -7,17 +7,18 @@ specification or a deployed-version guarantee. Start with the
 The [capability map](capability-documentation-map.md) separates UI, headless,
 capture and export support.
 
-## Choose the native provider
+## Full Hybrid routing contexts
 
 | Document | Routing owner | Inspect |
 | --- | --- | --- |
-| Native v1 Virtual WAN | Hub, attachment and explicit hub route-table context | Hub BGP candidates, effective routes, Firewall onward routes and independent site/spoke paths |
+| Native v2 Virtual WAN | Hub, attachment and explicit hub route-table context | Hub BGP candidates, effective routes, Firewall onward routes and independent site/VNet paths |
 | Native v2 classic VNet | Original subnet, peering, gateway, Route Server and appliance | Subnet effective routes and suppression reasons, original gateway/ARS/NVA RIBs and both forwarding directions |
-| Native v2 mixed network | Original VNet resources plus explicit virtual hubs and WAN ownership | Both subnet and hub evidence, including the actual ER/VPN/connection-static boundary |
+| Native v2 combined design | Original VNet resources plus explicit virtual hubs and WAN ownership | Both subnet and hub evidence, including the actual ER/VPN/connection-static boundary |
 
-A unified canvas does not convert providers. Saving or retaining a field does not
+Full Hybrid is the only provider. Retired modes and legacy v1 JSON are rejected
+without conversion. Saving or retaining a field does not
 implement its semantics. Discover the installed MCP shapes with
-`get_capabilities` and `get_schema`; do not infer v1 behavior from a v2 example.
+`get_capabilities` and `get_schema` with `mode: full`.
 
 ## Virtual WAN selection and forwarding
 
@@ -44,6 +45,75 @@ before comparing preferences. [Custom table contexts](hub-route-table-contexts.m
 [explicit WAN fabrics](azure-files.md#authoring-vwan-fabrics) have separate bounds.
 Neither peering nor shared group membership establishes arbitrary transit.
 
+### Declared P2S clients
+
+Full Hybrid native v2 and legacy VWAN share the bounded P2S contracts and
+client-route evidence rules. Gateway configuration IDs identify pool-route
+attachments; the gateway and representative client remain distinct original
+forwarding nodes. P2S uses the Default ingress domain, configured propagation and
+WAN branch controls. Cross-WAN forwarding requires explicit destination exports
+and independent return exports for the client pool.
+
+Configured pools remain unchanged in native saves. Local P2S routes derive two
+equal CIDR halves per pool (for example, `172.27.40.0/24` becomes
+`172.27.40.0/25` and `172.27.40.128/25`), modeling independent address allocation
+and return routing within one active-active HA pair. The optional gateway
+`scaleUnit` accepts Azure's 1-20 and 40, 60, ..., 200 choices. Omitted scale
+assumes the bounded one-pair model; explicit scale above 20 has unassessed
+multi-pair allocation and incomplete routing coverage, not two invented physical
+instances. A `/32` pool likewise has unassessed routing because it cannot split.
+No split identifies a named live instance, session or physical tunnel. A declared
+client in either half retains its original gateway/configuration ownership.
+Explicit inter-WAN exports remain independently declared summaries or specifics;
+an exported original-pool `/24` is retained when both exact sibling halves from
+the same gateway/configuration survive source policy and source coverage is
+complete. Missing halves or incomplete evidence cannot restore that summary,
+and specific-only exports are never widened.
+See the [Virtual WAN FAQ](https://learn.microsoft.com/en-us/azure/virtual-wan/virtual-wan-faq)
+and [pool troubleshooting](https://learn.microsoft.com/en-us/azure/virtual-wan/user-groups-create#troubleshooting)
+for the split, and [client address pools](https://learn.microsoft.com/en-us/azure/virtual-wan/about-client-address-pools)
+for higher-scale pool assignment. These derived routes do not establish captured
+route identity or remove unrelated observation-comparison uncertainty.
+
+Predicted client routes are assumptions derived before intent redirection;
+configured/observed installed-route declarations gate client egress. Observed
+routes require a timestamp, and unknown evidence cannot certify reachability or
+isolation. Disabled gateways withdraw pools. An undeclared address in a known
+pool is not a delivered client. Authentication, forced tunneling, client-to-client,
+OS routing and live packet delivery remain outside the model.
+See [authoring, compatibility and capture boundaries](azure-files.md#bounded-p2s-remote-access).
+
+### Equal-ranked BGP candidates are not installed ECMP proof
+
+The BGP table retains all model-equal `=` candidates in neutral rows, with a
+visible status outside the evidence disclosure. **ECMP eligible (model)** is
+limited to standalone ER gateway egress with equal modeled preference across
+distinct circuit connections. Azure documents per-flow ECMP in that context:
+one flow uses one path, not every path. This does not confirm installed next
+hops, the traffic hash, balanced utilization or a particular real flow path.
+
+Other ties, including MSEE/circuit, site, ARS and VWAN views, remain **Best path
+unresolved** (or **Model tie** in the native VWAN view). Equal AS-path lengths
+do not establish a unique router winner or multipath eligibility. The model
+does not invent route ages, router IDs or deeper BGP tie-breakers. In particular,
+VWAN's separate ECMP software prerequisites are not inferred from equal rows.
+Changing weight or AS path can still produce one modeled preferred candidate.
+
+Full Hybrid traces retain a deterministic representative when a BGP lookup
+ties, and disclose that the real path and return-path symmetry are not assessed.
+The symmetry banner does not certify such paths. `symmetricInspection` still
+compares the two representative paths' modeled appliance sets; the pair's
+`representativePaths` flag discloses this limitation to headless consumers.
+Subnet effective-route visibility is a separate fidelity investigation (#596);
+this presentation change does not claim that every candidate is a native NIC
+effective-route row.
+
+Sources: [ExpressRoute FAQ, technical details](https://learn.microsoft.com/en-us/azure/expressroute/expressroute-faqs#technical-details)
+and [VWAN ECMP prerequisites](https://learn.microsoft.com/en-us/azure/virtual-wan/virtual-wan-faq#does-expressroute-support-equal-cost-multi-path-ecmp-routing-in-virtual-wan).
+The FAQ currently describes four ECMP circuits while the
+[DR guide](https://learn.microsoft.com/en-us/azure/expressroute/designing-for-disaster-recovery-with-expressroute-privatepeering#small-to-medium-on-premises-network-considerations)
+describes sixteen. No universal numeric ECMP capacity limit is inferred here.
+
 Source and focused evidence:
 [`hub-route-selection.ts`](../src/hub-route-selection.ts),
 [`routing.ts`](../src/routing.ts),
@@ -57,6 +127,39 @@ routes. Longest-prefix match comes before equal-prefix source preference;
 ordinary equal-prefix UDRs take precedence over BGP/system routes. Private
 endpoint policy overrides are a separate rule, not a universal source ranking.
 Inactive and suppressed candidates explain why a route did not win.
+
+### Effective routes versus model-only BGP evidence
+
+The subnet inspector is a **modeled subnet approximation**, not a captured Azure
+NIC table. Its compact primary columns show state, source, prefix and next hop.
+**Why?** opens per-prefix **Model evidence**: AS paths, transport/gateway
+provenance, selection reasons and navigation to the relevant gateway BGP tables.
+These details start collapsed rather than adding a permanent explanatory panel.
+Ordinary single-candidate active routes have no **Why?** control. It appears only
+when distinct same-prefix candidates provide selection evidence or an explicit
+invalidation/suppression reason needs explanation.
+When the next hop is a named resource without an IP, its model identity remains
+in the primary Next Hop cell; hiding a disclosure does not hide that identity.
+
+An unselected gateway/control-plane alternative is evidence, not automatically
+an additional `Invalid` NIC route. For example, the ER and VPN candidates for an
+equal prefix remain available under **Why?**, while only the selected gateway
+appears in the primary forwarding view. Equal candidates with the same modeled
+next-hop resource and IP share one primary row; their distinct circuit evidence
+and LPM/forward/return trace matches are preserved. Distinct next hops are not
+collapsed. This projection does not change route selection or forwarding.
+
+This is not a blanket removal of `Invalid` rows. Propagated routes overridden
+by UDRs or protected system routes, and other effective-route invalidations,
+remain visible. The engine retains its original candidates and adds optional
+`controlPlaneAlternative` presentation metadata; headless forwarding consumers
+must continue using `active` and the normal lookup functions.
+
+Azure's [effective-route schema](https://learn.microsoft.com/javascript/api/@azure-rest/arm-network/effectiverouteoutput)
+contains `Active`/`Invalid`, source and next-hop fields, but no AS path. Exact NIC
+visibility of the particular losing ER/VPN or equal-ER alternatives still needs
+qualified live captures; the inspector does not present model evidence as such
+a capture. #596's presentation work does not establish that missing Azure fact.
 
 Follow the selected next hop through its own original subnet/router table.
 A correct spoke UDR cannot repair a missing appliance onward route or a missing

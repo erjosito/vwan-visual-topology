@@ -12,6 +12,7 @@ import { orderedTasks } from '../src/learning/runner'
 import { loadLanguage, translate } from '../src/messages'
 import '../src/packet-messages-ja'
 import '../src/network-detail-messages-ja'
+import '../src/flow-explorer-messages-ja'
 import '../src/azure-net/vpn-er-messages-ja'
 import { advanceLearningTask, completeLearningTasks, createLessonPeering, learningAnchor, learningOptions, learningSidebar, loadLearningNetwork, openLearning, seedCurrentTask } from './learning-helpers'
 
@@ -149,19 +150,23 @@ async function configure(page: Page, task: CourseTask, check: Extract<CourseChec
       const workload = before.inventory!.workloads.find((item) => item.id === health.target!.workloadId)!
       await section.locator('label').filter({ hasText: `${workload.name} /` }).getByRole('combobox').selectOption(health.status!)
     }
+    await page.getByTestId('network-configuration-dialog').getByRole('button', { name: translate(language, 'Close configuration'), exact: true }).click()
     await page.getByTestId('network-detail-dialog').getByRole('button', { name: translate(language, 'Close VNet detail'), exact: true }).click()
   }
   await expect.poll(async () => matchesConfiguration(await topology(page), check.params.expected), { message: task.id }).toBe(true)
 }
 
 async function traceLearningPacket(page: Page, check: Extract<CourseCheck, { kind: 'packet.inspected' }>, language: Language) {
-  const panel = page.getByTestId('network-detail-dialog').getByTestId('packet-flow-panel')
+  const panel = page.getByTestId('packet-trace-dialog').getByTestId('packet-flow-panel')
   for (const [endpoint, label] of [[check.params.packet.source, 'Packet source'], [check.params.packet.target, 'Packet destination']] as const) {
     if (endpoint.kind !== 'workload') throw new Error('Original workload packet required')
     await panel.getByLabel(translate(language, label), { exact: true })
       .selectOption(JSON.stringify(['workload', endpoint.workloadId, endpoint.nicId, endpoint.ipConfigurationId]))
   }
   await panel.getByLabel(translate(language, 'Protocol'), { exact: true }).selectOption(check.params.packet.protocol)
+  if (!await panel.getByLabel(translate(language, 'Source port'), { exact: true }).isVisible()) {
+    await panel.getByText(translate(language, 'Traffic details'), { exact: true }).click()
+  }
   await panel.getByLabel(translate(language, 'Source port'), { exact: true }).fill(String(check.params.packet.sourcePort))
   await panel.getByLabel(translate(language, 'Destination port'), { exact: true }).fill(String(check.params.packet.destinationPort))
   await panel.getByRole('button', { name: translate(language, 'Trace packet routing'), exact: true }).click()
@@ -172,7 +177,7 @@ async function inspectPacket(page: Page, task: CourseTask, check: Extract<Course
   await show(page, task, language, (cue) => cue.action === 'packet-probe.open')
   await traceLearningPacket(page, check, language)
   await expect(learningSidebar(page).getByTestId('learning-debrief')).toBeVisible({ timeout: 15_000 })
-  await page.getByTestId('network-detail-dialog').getByRole('button', { name: translate(language, 'Close VNet detail'), exact: true }).click()
+  await page.getByTestId('flow-explorer').getByRole('button', { name: translate(language, 'Back to topology'), exact: true }).click()
 }
 
 async function resumeC04(page: Page, saved = curriculumV2Bundle.scenarios.find((scenario) => scenario.id === 'v2-wan')!) {
@@ -232,7 +237,8 @@ test('C04 recognizes the visible Partner route after resuming at 21 completed ta
   const route = learningAnchor(page, 'effective-prefix', 'app', 'app-work', '10.22.0.0/16')
   await expect(route).toContainText('VirtualNetworkGateway')
   await expect(route).toContainText('Managed regional virtual hub')
-  await expect(route).toContainText('65515')
+  await expect(route.locator('details')).toHaveCount(0)
+  await expect(route.locator('.as-path')).toHaveCount(0)
   await page.waitForTimeout(1800)
   await expect(sidebar.getByTestId('learning-debrief')).toHaveCount(0)
   await page.getByTestId('aznet-subnet-selector').selectOption('app-ops')
@@ -264,6 +270,41 @@ test('C04 recognizes the visible Partner route after resuming at 21 completed ta
 })
 
 for (const language of ['en', 'ja'] as const) {
+  test(`${language}: C10 combined HA starter qualifies both snapshots through native controls`, async ({ page }) => {
+    test.setTimeout(180_000)
+    await loadLanguage(language)
+    const { lesson } = await seedCurrentTask(page, 'v2-nva-ha.responsibilities', language)
+    await page.goto('/')
+    await openLearning(page)
+    const initial = await topology(page), hub = initial.vnets.find((vnet) => vnet.id === 'hub')!
+    expect(hub.subnets.map((subnet) => subnet.id)).toEqual(['nva-subnet', 'gateway-subnet'])
+    expect(hub.appliances.map((device) => [device.id, device.subnetId, device.privateIp])).toEqual([
+      ['primary', 'nva-subnet', '10.80.1.4'], ['standby', 'nva-subnet', '10.80.1.5'],
+    ])
+    const outbound = initial.inventory!.loadBalancers!.find((lb) => lb.id === 'nva-outbound-lb')!
+    expect(initial.inventory!.loadBalancers).toHaveLength(2)
+    expect(initial.inventory!.loadBalancers![0].probes[0].health!.map(state => state.status)).toEqual(['healthy', 'healthy'])
+    expect(outbound).toMatchObject({ frontends: [{ kind: 'public', publicIpId: 'nva-outbound-ip' }],
+      probes: [], rules: [], inboundNatRules: [], outboundRules: [{ protocol: 'any' }] })
+    const sidebar = learningSidebar(page)
+    for (const task of lesson.tasks) {
+      await expect(sidebar.getByTestId('learning-task')).toHaveAttribute('data-task-id', task.id)
+      const check = curriculumV2Bundle.checks.find((check) => check.id === task.checkId)!
+      if (check.kind === 'quiz.answered') {
+        const choice = check.params.choices.find((choice) => choice.id === check.params.correctChoiceId)!
+        await sidebar.getByRole('radio', { name: choice.text[language], exact: true }).check()
+        await sidebar.getByRole('button', { name: runnerLabels.submit[language], exact: true }).click()
+      } else if (check.kind === 'packet.inspected') await inspectPacket(page, task, check, language)
+      else if (check.kind === 'topology.configured') await configure(page, task, check, language)
+      else throw new Error(`Unexpected C10 check ${check.kind}`)
+      await expect(sidebar.getByTestId('learning-debrief'), task.id).toBeVisible({ timeout: 15_000 })
+      await advanceLearningTask(page, language)
+    }
+    const record = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), guidedProgressKey)
+    expect(record.completions.filter((entry: { lessonId: string }) => entry.lessonId === lesson.id)
+      .map((entry: { taskId: string }) => entry.taskId)).toEqual(lesson.taskOrder)
+  })
+
   test(`${language}: original packet inspection counts from another VNet detail without accepting a changed or unsubmitted tuple`, async ({ page }) => {
     test.setTimeout(60_000)
     await loadLanguage(language)
@@ -274,7 +315,8 @@ for (const language of ['en', 'ja'] as const) {
     await openLearning(page)
     await page.getByTestId('aznet-vnet-remote').click()
     await page.getByRole('button', { name: translate(language, 'VNet detail'), exact: true }).click()
-    const panel = page.getByTestId('network-detail-dialog').getByTestId('packet-flow-panel')
+    await page.getByTestId('network-detail-dialog').getByRole('button', { name: translate(language, 'Packet tracing'), exact: true }).click()
+    const panel = page.getByTestId('packet-trace-dialog').getByTestId('packet-flow-panel')
     const debrief = learningSidebar(page).getByTestId('learning-debrief')
     await traceLearningPacket(page, { ...check, params: { ...check.params,
       packet: { ...check.params.packet, destinationPort: 444 } } }, language)

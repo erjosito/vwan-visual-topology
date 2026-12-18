@@ -1,5 +1,5 @@
 import type { Hub, HubRouteTable, HubRoutingConfiguration, Topology } from './model'
-import { cidr } from './ipv4'
+import { cidr, formatIpv4 } from './ipv4'
 import { routingIntentConfigurationMatches, routingIntentConflicts } from './routing-intent'
 
 export const DEFAULT_HUB_TABLE = 'defaultRouteTable'
@@ -10,11 +10,26 @@ const legacyRouting: HubRoutingConfiguration = {
   status: 'configured', associatedTableId: DEFAULT_HUB_TABLE, propagatedTableIds: [DEFAULT_HUB_TABLE], labels: ['default'],
 }
 
-export function p2sAttachments(topology: Topology) {
-  return (topology.p2sGateways ?? []).flatMap(gateway => gateway.configurations.map(config => ({
-    ...config, hubId: gateway.hubId, enabled: gateway.enabled, gatewayId: gateway.id,
-    hubRouting: gateway.status === 'unknown' ? { ...config.hubRouting, status: 'unknown' as const } : config.hubRouting,
-  })))
+export function p2sAttachments(topology: Pick<Topology, 'p2sGateways'>) {
+  return (topology.p2sGateways ?? []).flatMap(gateway => gateway.configurations.map(config => {
+    const limitations = [
+      ...(gateway.scaleUnit !== undefined && gateway.scaleUnit > 20
+        ? ['P2S pool allocation across multiple HA pairs (scaleUnit > 20) is not assessed.'] : []),
+      ...(config.pools.some(pool => cidr(pool)?.length === 32)
+        ? ['P2S /32 pools cannot be split into two HA-pair allocation routes; routing is not assessed.'] : []),
+    ]
+    const poolRoutes = limitations.length ? [] : config.pools.flatMap(pool => {
+      const { network, length } = cidr(pool)!
+      const halfSize = 2 ** (31 - length)
+      return [network, network + halfSize].map(address => ({ pool, prefix: `${formatIpv4(address)}/${length + 1}` }))
+    })
+    return {
+      ...config, poolRoutes, hubId: gateway.hubId, enabled: gateway.enabled, gatewayId: gateway.id,
+      hubRouting: gateway.status === 'unknown' || limitations.length
+        ? { ...config.hubRouting, status: 'unknown' as const, limitations: [...(config.hubRouting.limitations ?? []), ...limitations] }
+        : config.hubRouting,
+    }
+  }))
 }
 
 export function hubRouteTables(hub: Pick<Hub, 'routeTables'>): HubRouteTable[] {
@@ -75,6 +90,7 @@ export function propagatesRemotely(config: HubRoutingConfiguration, origin: HubR
 export function hubTableCoverage(topology: Topology): Record<string, Record<string, { complete: boolean; limitations: string[] }>> {
   const attachments = [...topology.spokes, ...topology.connections, ...(topology.erLinks ?? []), ...p2sAttachments(topology)]
     .filter((entry) => !('enabled' in entry) || entry.enabled)
+  const unknownAddresses = topology.spokes.some(spoke => spoke.addressSpaceStatus === 'unknown')
   const unknownPropagation = topology.hubs.some((hub) => hub.routeTablesStatus === 'unknown')
     || attachments.some((entry) => {
       const hub = topology.hubs.find((hub) => hub.id === entry.hubId)
@@ -108,7 +124,11 @@ export function hubTableCoverage(topology: Topology): Record<string, Record<stri
       || (table.id !== DEFAULT_HUB_TABLE && table.id !== NONE_HUB_TABLE
         && topology.hubs.some((origin) => origin.routingIntent.private || origin.routingIntent.internet))
     const conflicts = hub.routingIntent.private || hub.routingIntent.internet ? routingIntentConflicts(hub) : []
-    const complete = !unknownPropagation && !unsupported && !conflicts.length
-    return [table.id, { complete, limitations: complete ? [] : [hubRoutingCoverageMessage, ...conflicts] }]
+    const complete = !unknownAddresses && !unknownPropagation && !unsupported && !conflicts.length
+    return [table.id, { complete, limitations: complete ? [] : [
+      ...(unknownAddresses ? ['VNet address space is unknown; routing coverage is incomplete.'] : []),
+      ...(unknownPropagation || unsupported || conflicts.length ? [hubRoutingCoverageMessage, ...conflicts] : []),
+      ...new Set(attachments.flatMap(entry => entry.hubRouting?.limitations ?? [])),
+    ] }]
   }))]))
 }

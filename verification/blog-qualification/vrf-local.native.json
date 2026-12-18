@@ -1,0 +1,49 @@
+{
+  "version": 2, "kind": "azure-network-topology",
+  "name": "Blog VRF isolation: local Default tables without default label",
+  "vwanHubs": [
+    { "id": "hub1", "name": "hub1", "region": "westeurope", "preference": "ASPath", "routingIntent": { "private": false, "internet": false } },
+    { "id": "hub2", "name": "hub2", "region": "northeurope", "preference": "ASPath", "routingIntent": { "private": false, "internet": false } }
+  ],
+  "vnets": [
+    {
+      "id": "spoke11", "name": "spoke11", "region": "westeurope", "role": "spoke", "prefixes": ["10.1.1.0/24"],
+      "subnets": [], "gateways": [], "appliances": [],
+      "vwanHubAttachment": { "hubId": "hub1", "enabled": true, "hubRouting": {
+        "status": "configured", "associatedTableId": "defaultRouteTable", "propagatedTableIds": ["defaultRouteTable"], "labels": []
+      } }
+    },
+    {
+      "id": "spoke12", "name": "spoke12", "region": "westeurope", "role": "spoke", "prefixes": ["10.1.2.0/24"],
+      "subnets": [], "gateways": [], "appliances": [],
+      "vwanHubAttachment": { "hubId": "hub1", "enabled": true, "hubRouting": {
+        "status": "configured", "associatedTableId": "defaultRouteTable", "propagatedTableIds": ["defaultRouteTable"], "labels": []
+      } }
+    },
+    {
+      "id": "spoke21", "name": "spoke21", "region": "northeurope", "role": "spoke", "prefixes": ["10.2.1.0/24"],
+      "subnets": [], "gateways": [], "appliances": [],
+      "vwanHubAttachment": { "hubId": "hub2", "enabled": true, "hubRouting": {
+        "status": "configured", "associatedTableId": "defaultRouteTable", "propagatedTableIds": ["defaultRouteTable"], "labels": []
+      } }
+    },
+    {
+      "id": "spoke22", "name": "spoke22", "region": "northeurope", "role": "spoke", "prefixes": ["10.2.2.0/24"],
+      "subnets": [], "gateways": [], "appliances": [],
+      "vwanHubAttachment": { "hubId": "hub2", "enabled": true, "hubRouting": {
+        "status": "configured", "associatedTableId": "defaultRouteTable", "propagatedTableIds": ["defaultRouteTable"], "labels": []
+      } }
+    }
+  ],
+  "sites": [
+    { "id": "branch1", "name": "branch1", "asn": 65501, "prefixes": ["10.4.1.0/24"] },
+    { "id": "branch2", "name": "branch2", "asn": 65502, "prefixes": ["10.5.1.0/24"] }
+  ],
+  "vpnConnections": [
+    { "id": "vpn1", "name": "vpn1", "siteId": "branch1", "targetKind": "vwan-hub", "targetId": "hub1", "enabled": true, "bgpEnabled": true, "learnSiteRoutes": true,
+      "hubRouting": { "status": "configured", "associatedTableId": "defaultRouteTable", "propagatedTableIds": ["defaultRouteTable"], "labels": [] } },
+    { "id": "vpn2", "name": "vpn2", "siteId": "branch2", "targetKind": "vwan-hub", "targetId": "hub2", "enabled": true, "bgpEnabled": true, "learnSiteRoutes": true,
+      "hubRouting": { "status": "configured", "associatedTableId": "defaultRouteTable", "propagatedTableIds": ["defaultRouteTable"], "labels": [] } }
+  ],
+  "vnetPeerings": [], "udrTables": [], "erLocations": [], "erLinks": [], "siteLinks": []
+}

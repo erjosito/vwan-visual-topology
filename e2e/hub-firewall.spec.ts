@@ -3,7 +3,7 @@ import { azHubFirewallTopology, hubFirewallTopology } from '../tests/fixtures/hu
 import { executePlatform } from '../src/platform/service'
 import type { PlatformRequest } from '../src/platform/contract'
 
-for (const mode of ['vwan', 'full'] as const) {
+for (const mode of ['full'] as const) {
   test(`${mode}: ID-only propagation retains bidirectional Firewall inspection in the browser worker`, async ({ page }) => {
     const document = mode === 'vwan'
       ? { mode, topology: hubFirewallTopology('published-vnet') }

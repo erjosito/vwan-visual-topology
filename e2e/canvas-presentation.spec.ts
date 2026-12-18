@@ -1,15 +1,14 @@
 import { expect, test } from '@playwright/test'
 import { waitForWorkspaceSample } from './workspace-storage-helpers'
 import { example } from '../src/model'
-import { sampleHybridVwanAndHubSpoke, sampleArsSdwanNvaCoexistence } from '../src/azure-net/model'
+import { sampleHybridVwanAndHubSpoke, sampleArsSdwanNvaCoexistence } from '../src/azure-net/samples'
 import AxeBuilder from '@axe-core/playwright'
 import { denseVisualizationTopology } from '../tests/fixtures/dense-visualization'
 import { loadLanguage, translate } from '../src/messages'
 import '../src/route-map-messages-ja'
 
-const styleKey = 'aznet-canvas-style:v1'
 
-for (const mode of ['vwan', 'hub-spoke', 'full']) for (const width of [1366, 1024, 800, 390]) for (const language of ['en', 'ja']) {
+for (const mode of ['full']) for (const width of [1366, 1024, 800, 390]) for (const language of ['en', 'ja']) {
   test(`${mode}: ${language} menu and zoom controls remain in the main-app viewport at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 768 })
     await page.addInitScript(({ mode, language, classic, native }) => {
@@ -78,7 +77,7 @@ test('native manual zoom reaches the fitted dense overview without requiring Fit
   expect(await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(original)
 })
 
-for (const mode of ['vwan', 'hub-spoke', 'full']) for (const language of ['en', 'ja'] as const) {
+for (const mode of ['full']) for (const language of ['en', 'ja'] as const) {
   for (const [width, height] of [[1366, 768], [1920, 1080], [390, 844]]) {
     test(`${mode}: ${language} compact header preserves the document and reclaims usable canvas at ${width}px`, async ({ page }, info) => {
       await loadLanguage(language)
@@ -163,7 +162,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) for (const language of ['en', 
   }
 }
 
-for (const mode of ['hub-spoke', 'full']) for (const language of ['en', 'ja'] as const) {
+for (const mode of ['full']) for (const language of ['en', 'ja'] as const) {
   test(`${mode}: ${language} connection focus preserves inspection, failures and the saved design`, async ({ page }, info) => {
     await loadLanguage(language)
     const text = (message: string, ...values: unknown[]) => translate(language, message, ...values)
@@ -240,7 +239,7 @@ for (const mode of ['hub-spoke', 'full']) for (const language of ['en', 'ja'] as
 
 test('connection focus never dims existing engine path highlights or changes the inspected pair', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('aznet-ui-preview:v1', 'true'))
-  await page.goto('/?mode=hub-spoke&sample=hub-spoke-firewall-udr')
+  await page.goto('/?mode=full&sample=hub-spoke-firewall-udr')
   await page.getByTestId('aznet-subnet-sub-data-db').focus()
   await page.keyboard.press('Shift+F10')
   await page.getByRole('menuitem', { name: 'Open path explorer', exact: true }).click()
@@ -262,7 +261,7 @@ test('connection focus never dims existing engine path highlights or changes the
   await expect(page.getByTestId('aznet-reverse-hops')).toHaveText(reverse!)
 })
 
-for (const mode of ['vwan', 'hub-spoke', 'full']) {
+for (const mode of ['full']) {
   test(`${mode}: canvas keyboard and anchored wheel zoom share bounds without changing topology`, async ({ page }) => {
     test.slow()
     await page.setViewportSize({ width: 1440, height: 1000 })
@@ -349,7 +348,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
   })
 }
 
-for (const mode of ['vwan', 'hub-spoke', 'full']) {
+for (const mode of ['full']) {
   test(`${mode}: keyboard navigation keeps scrolling context-menu actions visible`, async ({ page }, testInfo) => {
     if (mode === 'full') await page.addInitScript(() => localStorage.setItem('vwan-visual-topology:language:v1', 'ja'))
     await page.setViewportSize({ width: 390, height: 320 })
@@ -382,7 +381,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
   })
 }
 
-for (const mode of ['vwan', 'hub-spoke', 'full']) {
+for (const mode of ['full']) {
   test(`${mode} keeps long node headers inside shared badges and label bounds`, async ({ page }, testInfo) => {
     const topology = mode === 'vwan' ? structuredClone(example) : structuredClone(sampleHybridVwanAndHubSpoke)
     const nodes = 'hubs' in topology ? [...topology.hubs, ...topology.spokes, ...topology.sites, ...(topology.erLocations ?? [])] :
@@ -429,7 +428,7 @@ test('wrapped device badges expose every appliance and disabled ARS without cove
   await page.addInitScript((topology) => {
     if (!localStorage.getItem('aznet-visual-topology:v1')) localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
   }, topology)
-  await page.goto('/?mode=hub-spoke')
+  await page.goto('/?mode=full')
   const card = page.getByTestId(`aznet-vnet-${hub.id}`)
   const chips = card.locator('.network-device-chip')
   await expect(chips).toHaveCount(hub.gateways.length + 8)
@@ -455,7 +454,7 @@ test('wrapped device badges expose every appliance and disabled ARS without cove
   await expect(page.getByRole('menuitem', { name: 'Inspect Appliance Subnet Effective Routes', exact: true })).toBeVisible()
 })
 
-for (const mode of ['vwan', 'hub-spoke', 'full']) {
+for (const mode of ['full']) {
   test(`${mode} shares canvas presets, restores its viewport and keeps presentation out of topology JSON`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 1440, height: 1000 })
     if (mode === 'vwan') {
@@ -556,57 +555,6 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
     await expect(page.getByLabel('Canvas style', { exact: true })).toBeVisible()
   })
 }
-
-test('canvas style survives mode changes and synchronizes tabs without sharing transient maximization', async ({ page, context }) => {
-  await page.goto('/?mode=vwan')
-  await page.getByLabel('Canvas style', { exact: true }).selectOption('dots')
-  await page.getByLabel('Connection style', { exact: true }).selectOption('straight')
-  for (const mode of ['hub-spoke', 'full', 'vwan']) {
-    await page.goto(`/?mode=${mode}`)
-    await expect(page.getByLabel('Canvas style', { exact: true })).toHaveValue('dots')
-    await expect(page.getByLabel('Connection style', { exact: true })).toHaveValue('straight')
-    await expect(page.locator('[data-canvas-pattern="dots"] circle')).toHaveCount(1)
-  }
-  const second = await context.newPage()
-  await second.goto('/?mode=hub-spoke&sample=hub-spoke-firewall-udr')
-  await expect(second.getByLabel('Canvas style', { exact: true })).toHaveValue('dots')
-  await expect(second.getByLabel('Connection style', { exact: true })).toHaveValue('straight')
-  await second.getByLabel('Connection style', { exact: true }).selectOption('curved')
-  await expect(page.getByLabel('Connection style', { exact: true })).toHaveValue('curved')
-  await page.getByRole('button', { name: 'Maximize canvas', exact: true }).click()
-  await expect(second.getByRole('button', { name: 'Maximize canvas', exact: true })).toBeVisible()
-  await second.getByLabel('Canvas style', { exact: true }).selectOption('grid')
-  await expect(page.getByLabel('Canvas style', { exact: true })).toHaveValue('grid')
-  await expect(page.getByLabel('Connection style', { exact: true })).toHaveValue('curved')
-  await second.getByLabel('Canvas style', { exact: true }).selectOption('dots')
-  await expect(page.getByLabel('Canvas style', { exact: true })).toHaveValue('dots')
-  await second.evaluate((key) => { localStorage.removeItem(key) }, styleKey)
-  await expect(page.locator('.simulator-shell')).toHaveAttribute('data-canvas-style', 'grid')
-  await second.evaluate(() => localStorage.removeItem('aznet-connection-style:v1'))
-  await expect(page.getByLabel('Connection style', { exact: true })).toHaveValue('default')
-})
-
-test('invalid preferences and unavailable storage safely fall back to grid while allowing in-session changes', async ({ page }) => {
-  await page.addInitScript((key) => {
-    try { localStorage.setItem(key, 'unsupported') } catch { /* The later storage-denial script may already be installed. */ }
-  }, styleKey)
-  await page.goto('/?mode=vwan')
-  await expect(page.getByLabel('Canvas style', { exact: true })).toHaveValue('grid')
-  await page.evaluate(() => {
-    Storage.prototype.getItem = () => { throw new Error('Storage unavailable') }
-    Storage.prototype.setItem = () => { throw new Error('Storage unavailable') }
-  })
-  await page.getByLabel('Canvas style', { exact: true }).selectOption('dots')
-  await page.getByLabel('Connection style', { exact: true }).selectOption('straight')
-  await expect(page.getByLabel('Connection style', { exact: true })).toHaveValue('straight')
-  await expect(page.locator('.simulator-shell')).toHaveAttribute('data-canvas-style', 'dots')
-  await page.addInitScript(() => {
-    Storage.prototype.getItem = () => { throw new Error('Storage unavailable') }
-    Storage.prototype.setItem = () => { throw new Error('Storage unavailable') }
-  })
-  await page.reload()
-  await expect(page.getByLabel('Canvas style', { exact: true })).toHaveValue('grid')
-})
 
 test('Full Hybrid fits off-screen saved nodes and resets only layout in one undoable edit', async ({ page }) => {
   const topology = structuredClone(sampleHybridVwanAndHubSpoke)

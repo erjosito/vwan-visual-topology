@@ -1,0 +1,105 @@
+{
+  "note": "Initial extra assumption that unused default tables must show all prefixes was not an established oracle. Active red/blue tables passed the requested isolation matrix. Unused default snapshots were empty despite configured propagation; retained ungraded, not called product failure or proof of isolation.",
+  "firstAttempt": [
+    {
+      "table": "defaultRouteTable",
+      "forbidden": [],
+      "capturedAt": "2026-12-15T08:59:12.6293121Z",
+      "passed": false,
+      "observed": [],
+      "hub": "qualification-north",
+      "expected": [
+        "10.81.0.0/16",
+        "10.82.0.0/16",
+        "10.83.0.0/16",
+        "10.84.0.0/16"
+      ]
+    },
+    {
+      "table": "red",
+      "forbidden": [
+        "10.82.0.0/16",
+        "10.84.0.0/16"
+      ],
+      "capturedAt": "2026-12-15T08:59:38.9930393Z",
+      "passed": true,
+      "observed": [
+        "10.81.0.0/16",
+        "10.83.0.0/16"
+      ],
+      "hub": "qualification-north",
+      "expected": [
+        "10.81.0.0/16",
+        "10.83.0.0/16"
+      ]
+    },
+    {
+      "table": "blue",
+      "forbidden": [
+        "10.81.0.0/16",
+        "10.83.0.0/16"
+      ],
+      "capturedAt": "2026-12-15T09:00:05.7694453Z",
+      "passed": true,
+      "observed": [
+        "10.82.0.0/16",
+        "10.84.0.0/16"
+      ],
+      "hub": "qualification-north",
+      "expected": [
+        "10.82.0.0/16",
+        "10.84.0.0/16"
+      ]
+    },
+    {
+      "table": "defaultRouteTable",
+      "forbidden": [],
+      "capturedAt": "2026-12-15T09:00:30.9526358Z",
+      "passed": false,
+      "observed": [],
+      "hub": "qualification-west",
+      "expected": [
+        "10.81.0.0/16",
+        "10.82.0.0/16",
+        "10.83.0.0/16",
+        "10.84.0.0/16"
+      ]
+    },
+    {
+      "table": "red",
+      "forbidden": [
+        "10.82.0.0/16",
+        "10.84.0.0/16"
+      ],
+      "capturedAt": "2026-12-15T09:00:53.7768865Z",
+      "passed": true,
+      "observed": [
+        "10.81.0.0/16",
+        "10.83.0.0/16"
+      ],
+      "hub": "qualification-west",
+      "expected": [
+        "10.81.0.0/16",
+        "10.83.0.0/16"
+      ]
+    },
+    {
+      "table": "blue",
+      "forbidden": [
+        "10.81.0.0/16",
+        "10.83.0.0/16"
+      ],
+      "capturedAt": "2026-12-15T09:01:18.5335498Z",
+      "passed": true,
+      "observed": [
+        "10.82.0.0/16",
+        "10.84.0.0/16"
+      ],
+      "hub": "qualification-west",
+      "expected": [
+        "10.82.0.0/16",
+        "10.84.0.0/16"
+      ]
+    }
+  ]
+}

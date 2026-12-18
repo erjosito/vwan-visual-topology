@@ -62,6 +62,28 @@ it('preserves independent Internet VPN and ER routes when a private overlay fail
   expect(simulateAzNet(topology).controlPlaneComplete).toBe(true)
 })
 
+it('rejects ErGwScale private overlays without withdrawing independent ER or Internet VPN routes', () => {
+  const topology = vpnErTopology()
+  topology.vnets[0].subnets[0].prefix = '10.0.255.0/26'
+  topology.vnets[0].gateways[1].sku = 'ErGwScale'
+  topology.vpnConnections.push({ id: 'internet', name: 'Independent Internet VPN', siteId: 'site', targetId: 'vpn',
+    targetKind: 'vnet-gateway', bgpEnabled: true, enabled: true, advertisedPrefixes: ['192.168.10.0/24'] })
+  const simulation = simulateAzNet(topology)
+  expect(simulation.vpnUnderlays!.s2s).toMatchObject({ state: 'unavailable', reason: expect.stringContaining('ErGwScale') })
+  expect(simulation.gatewayRibs.vpn.some((route) => route.connectionId === 's2s')).toBe(false)
+  expect(simulation.gatewayRibs.vpn.some((route) => route.connectionId === 'internet')).toBe(true)
+  expect(simulation.gatewayRibs['er-gw'].some((route) => route.prefix === '172.16.0.0/24')).toBe(true)
+  expect(pair(topology).forward.traversedEdgeIds).not.toContain('s2s')
+  const bgp = inspectAzBgp(topology, simulation)
+  expect(bgp.neighbors.filter((neighbor) => neighbor.connectionId === 's2s').every((neighbor) => neighbor.availability !== 'available')).toBe(true)
+  topology.vpnConnections.pop()
+  const result = executePlatform({ contractVersion: 1, operation: 'evaluate', document: { mode: 'full', topology },
+    requirements: [{ id: 'overlay', kind: 'flow', source: { kind: 'subnet', vnetId: 'hub', subnetId: 'app' },
+      target: { kind: 'site', siteId: 'site' }, sourceAddress: '10.0.1.4', destinationAddress: '192.168.10.4', expectation: 'allow' }] })
+  expect(result.assessments[0].outcome).not.toBe('satisfied')
+  expect(JSON.stringify(result.simulation)).toContain('does not support IPsec over ExpressRoute')
+})
+
 it('selects more-specific overlay routes and reports direct ER aggregate fallback when the overlay is withdrawn', () => {
   const topology = vpnErTopology()
   topology.sites[0].prefixes.push('192.168.0.0/16')

@@ -249,7 +249,7 @@ test('default mobile packet guidance reveals the exact native probe without chan
   const before = await saved(page)
   const awards = await page.evaluate(key => localStorage.getItem(key), guidedProgressKey)
   await sidebar(page).getByRole('button', { name: sidebarLabels.show.en, exact: true }).click()
-  const panel = page.getByTestId('network-detail-dialog').getByTestId('packet-flow-panel')
+  const panel = page.getByTestId('packet-trace-dialog').getByTestId('packet-flow-panel')
   await expect(panel).toBeVisible()
   for (const [endpoint, label] of [[check.params.packet.source, 'Packet source'], [check.params.packet.target, 'Packet destination']] as const) {
     if (endpoint.kind !== 'workload') throw new Error('Workload probe required')
@@ -257,6 +257,7 @@ test('default mobile packet guidance reveals the exact native probe without chan
       'workload', endpoint.workloadId, endpoint.nicId, endpoint.ipConfigurationId,
     ]))
   }
+  if (!await panel.getByLabel('Source port', { exact: true }).isVisible()) await panel.getByText('Traffic details', { exact: true }).click()
   await panel.getByLabel('Source port', { exact: true }).fill(String(check.params.packet.sourcePort))
   await panel.getByLabel('Destination port', { exact: true }).fill(String(check.params.packet.destinationPort))
   await expect(panel.getByRole('button', { name: 'Trace packet routing', exact: true })).toBeVisible()
@@ -264,6 +265,8 @@ test('default mobile packet guidance reveals the exact native probe without chan
   await expect(sidebar(page).getByTestId('learning-debrief')).toHaveCount(0)
   expect((await saved(page)).document).toEqual(before.document)
   expect(await page.evaluate(key => localStorage.getItem(key), guidedProgressKey)).toBe(awards)
+  await page.getByRole('button', { name: 'Close Flow explorer', exact: true }).click()
+  await expect(sidebar(page)).toBeVisible()
 })
 
 test('default mobile table guidance preserves practice and distinguishes an absent prefix from a different lookup table', async ({ page }) => {

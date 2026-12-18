@@ -1,0 +1,26 @@
+.canvas-overlay:has(.flow-explorer) { width: min(660px, 52vw); min-width: 360px; max-width: calc(100% - 24px); resize: horizontal; overflow: auto; }
+.canvas-overlay:has(.flow-expanded) { width: calc(100% - 24px); }
+.canvas-overlay.flow-suspended:has(.flow-explorer) { display: none; }
+.flow-explorer { min-width: 0; }
+.flow-explorer nav { margin-block: .6rem; flex-wrap: wrap; }
+.flow-explorer [aria-pressed="true"] { border-color: var(--accent); background: var(--surface-muted); font-weight: 700; }
+.flow-explorer [hidden] { display: none !important; }
+.flow-explorer .packet-panel form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: .75rem; }
+.flow-explorer label { display: grid; gap: .25rem; min-width: 0; }
+.flow-explorer input, .flow-explorer select { min-width: 0; max-width: 100%; }
+.flow-explorer code { overflow-wrap: anywhere; }
+.flow-explorer .packet-flow-lanes { grid-template-columns: 1fr; }
+.flow-explorer.flow-expanded .packet-flow-lanes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.flow-explorer:not([data-view="evidence"]) .flow-route-evidence { display: none; }
+.flow-traffic-summary, .flow-traffic-details, .flow-presets, .flow-provenance { grid-column: 1 / -1; }
+.flow-traffic-summary { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; }
+.flow-traffic-details > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: .75rem; }
+.flow-provenance { border-inline-start: 3px solid var(--accent); padding-inline-start: .6rem; }
+.flow-routing .flow-export { margin-block: .75rem; }
+.flow-canvas-summary { position: absolute; inset-inline-start: .75rem; bottom: .75rem; max-width: min(440px, calc(100% - 1.5rem)); padding: .6rem; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: .5rem; pointer-events: none; }
+.flow-canvas-summary p { margin: .25rem 0 0; }
+@media (max-width: 700px) {
+  .canvas-stage:has(.canvas-overlay:not(.flow-suspended) .flow-explorer) { z-index: 51; }
+  .canvas-overlay:has(.flow-explorer) { position: fixed; inset: 0 !important; width: 100%; min-width: 0; max-width: 100%; max-height: 100dvh; height: 100dvh; resize: none; border-radius: 0; z-index: 60; }
+  .flow-explorer.flow-expanded .packet-flow-lanes { grid-template-columns: 1fr; }
+}

@@ -56,6 +56,18 @@ export function fabricContextMenuSpec({
       title: `Virtual WAN Hub · ${hub.name}`,
       actions: [
         { label: t('Configure virtual hub'), onSelect: () => openHubConnections(hub.id) },
+        ...(hub.wanId && topology.wans?.length === 2 && !topology.interWanVpns?.length
+          && topology.vwanHubs.some((other) => other.wanId && other.wanId !== hub.wanId) ? [{
+          label: t('Create inter-WAN VPN'), children: topology.vwanHubs.filter((other) => other.wanId && other.wanId !== hub.wanId).map((other) => ({
+            label: other.name, onSelect: () => {
+              const id = `interwan-${crypto.randomUUID()}`
+              if (commitTopology((draft) => {
+                draft.interWanVpns = [{ id, name: `${hub.name} / ${other.name}`, aHubId: hub.id, bHubId: other.id,
+                  enabled: true, status: 'configured', aToB: [], bToA: [] }]
+              }) && setSelected({ kind: 'inter-wan-vpn', linkId: id })) setActiveTab('editor')
+            },
+          })),
+        }] : []),
         { label: t(hub.firewall ? 'Configure Azure Firewall' : 'Add Azure Firewall'), onSelect: () => openHubConnections(hub.id, true) },
         { label: t('Gateway capabilities (modeled)'), onSelect: () => setCapabilitiesHubId(hub.id) },
         {
@@ -119,6 +131,7 @@ export function fabricContextMenuSpec({
           onSelect: () => {
             commitTopology((draft) => {
               draft.vwanHubs = draft.vwanHubs.filter((h) => h.id !== hub.id)
+              if (draft.interWanVpns) draft.interWanVpns = draft.interWanVpns.filter((link) => link.aHubId !== hub.id && link.bHubId !== hub.id)
               draft.erLinks = draft.erLinks.filter((l) => !(l.targetKind === 'vwan-hub' && l.targetId === hub.id))
               draft.vpnConnections = draft.vpnConnections.filter((c) => !(c.targetKind === 'vwan-hub' && c.targetId === hub.id))
               for (const vnet of draft.vnets) {
@@ -129,6 +142,37 @@ export function fabricContextMenuSpec({
         },
       ],
     }
+  }
+  if (target.kind === 'inter-wan-vpn') {
+    const vpn = topology.interWanVpns?.find((link) => link.id === target.linkId)
+    if (!vpn) return null
+    return { title: vpn.name, actions: [
+      { label: t('Configure inter-WAN VPN'), onSelect: () => { if (setSelected(target)) setActiveTab('editor') } },
+      { label: t(vpn.enabled ? 'Disable inter-WAN VPN' : 'Enable inter-WAN VPN'), onSelect: () => commitTopology((draft) => {
+        draft.interWanVpns!.find((link) => link.id === vpn.id)!.enabled = !vpn.enabled
+      }) },
+      { label: t('Delete inter-WAN VPN'), danger: true, onSelect: () => commitTopology((draft) => {
+        draft.interWanVpns = draft.interWanVpns?.filter((link) => link.id !== vpn.id)
+      }) },
+    ] }
+  }
+  if (target.kind === 'p2s-gateway' || target.kind === 'p2s-client') {
+    const client = target.kind === 'p2s-client' ? topology.p2sClients?.find(client => client.id === target.clientId) : undefined
+    const gateway = topology.p2sGateways?.find(gateway => gateway.id === (target.kind === 'p2s-gateway' ? target.gatewayId : client?.gatewayId))
+    if (!gateway) return null
+    return { title: client?.name ?? gateway.name, actions: [
+      { label: t(client ? 'Configure P2S client' : 'Configure P2S gateway'), onSelect: () => { if (setSelected(target)) setActiveTab('editor') } },
+      ...(client ? pathContextActions(endpointOptions.filter(endpoint => endpoint.ref.kind === 'p2sClient' && endpoint.ref.clientId === client.id)) : []),
+      { label: t(client ? client.connected ? 'Disconnect P2S client' : 'Connect P2S client' : gateway.enabled ? 'Disable P2S gateway' : 'Enable P2S gateway'),
+        onSelect: () => commitTopology(draft => {
+          if (client) draft.p2sClients!.find(value => value.id === client.id)!.connected = !client.connected
+          else draft.p2sGateways!.find(value => value.id === gateway.id)!.enabled = !gateway.enabled
+        }) },
+      { label: t(client ? 'Delete P2S client' : 'Remove P2S gateway'), danger: true, onSelect: () => commitTopology(draft => {
+        if (client) draft.p2sClients = draft.p2sClients?.filter(value => value.id !== client.id)
+        else draft.p2sGateways = draft.p2sGateways?.filter(value => value.id !== gateway.id)
+      }) },
+    ] }
   }
   if (target.kind === 'er-global-reach-link') {
     const gr = (topology.erGlobalReachLinks ?? []).find((l) => l.id === target.linkId)

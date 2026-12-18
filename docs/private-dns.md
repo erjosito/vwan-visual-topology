@@ -23,6 +23,10 @@ the entire DNS band. Click a zone, or focus it and press Enter or Space, to open
 its records and VNet links in the existing DNS manager. Changes reach the canvas
 only after **Apply DNS changes**, with the usual Undo, Redo and reload behavior.
 Documents without saved zones do not load the optional DNS canvas scene.
+Zones display the official Azure DNS Zones icon. Drag a zone to reposition it,
+or focus it and use the arrow keys (Shift for a larger step). Positions are saved
+per layout with Undo, Redo and reload support; resetting the layout restores
+automatic placement. Moving a zone keeps its declared VNet links attached.
 An answer does not establish DNS transport, packet reachability or application
 availability. Results invalidate when their configuration or original resources
 change. Apply saves one normal, undoable configuration edit.

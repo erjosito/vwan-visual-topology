@@ -1,5 +1,5 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { t, useLanguage } from './i18n'
+import { localizeDiagnostic, t, useLanguage } from './i18n'
 import { randomUUID } from './random-id'
 import { CanvasMaximizeButton } from './CanvasPresentation'
 import { useCanvasPresentation } from './useCanvasPresentation'
@@ -21,8 +21,15 @@ import { cloudDocumentKey, createDocumentSaveState, type CloudDocumentSource } f
 import { createDocumentRuntime, desktopArtifact } from './document-runtime'
 import type { ArtifactDestination } from './document-commands'
 
-const App = lazy(() => import('./App'))
-const AzureNetApp = lazy(() => import('./azure-net/AzureNetApp').then((module) => ({ default: module.AzureNetApp })))
+const AzureNetApp = lazy(async () => {
+  const [module, initialSamples] = await Promise.all([
+    import('./azure-net/AzureNetApp'),
+    new URLSearchParams(location.search).has('sample')
+      ? import('./azure-net/samples').then(module => module.AZURE_NET_SAMPLES)
+      : Promise.resolve([]),
+  ])
+  return { default: () => <module.AzureNetApp initialSamples={initialSamples} /> }
+})
 const WorkspaceLibrary = lazy(() => import('./WorkspaceLibrary').then((module) => ({ default: module.WorkspaceLibrary })))
 const PracticeWorkspaceBar = lazy(() => import('./learning/PracticeWorkspaceBar').then((module) => ({ default: module.PracticeWorkspaceBar })))
 const SharedTopology = lazy(() => import('./cloud/SharedTopology'))
@@ -30,6 +37,15 @@ const CloseDocumentsDialog = lazy(() => import('./CloseDocumentsDialog').then(mo
 const DocumentRecoveryNotice = lazy(() => import('./DocumentActions').then(module => ({ default: module.DocumentRecoveryNotice })))
 const LearningSyncWarning = lazy(() => import('./cloud/ProgressRecovery').then(module => ({ default: module.LearningSyncWarning })))
 const selectionFailure = 'Workspace could not be selected or preserved. Originals have not been intentionally replaced. Export your design before freeing browser storage.'
+
+function downloadPracticeBackup(raw: string) {
+  const url = URL.createObjectURL(new Blob([raw], { type: 'application/json' }))
+  const anchor = document.createElement('a')
+  anchor.href = url; anchor.download = 'outdated-ha-practice-backup.json'
+  document.body.append(anchor)
+  try { anchor.click() }
+  finally { anchor.remove(); setTimeout(() => URL.revokeObjectURL(url), 0) }
+}
 
 class WorkspaceBoundary extends Component<{ children: ReactNode; onRecover: () => void }, { failed: boolean }> {
   state = { failed: false }
@@ -73,11 +89,8 @@ const rootStorage: WorkspaceStorage = {
   setItem: (key, value) => localStorage.setItem(key, value),
   removeItem: key => localStorage.removeItem(key),
 }
-const emptyVwan = '{"version":1,"name":"New topology","hubs":[],"sites":[],"spokes":[],"connections":[],"siteLinks":[],"routeMaps":[]}'
-
-async function createEmptyDocument(provider: WorkspaceProvider) {
-  return provider === 'vwan' ? emptyVwan
-    : JSON.stringify({ sampleId: '', topology: (await import('./azure-net/model')).createEmptyAzNetTopology() })
+async function createEmptyDocument(_provider: WorkspaceProvider) {
+  return JSON.stringify({ sampleId: '', topology: (await import('./azure-net/model')).createEmptyAzNetTopology() })
 }
 
 function Workspace({ visible = true }: { visible?: boolean }) {
@@ -133,10 +146,11 @@ function Workspace({ visible = true }: { visible?: boolean }) {
   const [libraryOpen, setLibraryOpen] = useState(tabsStartup.recovery === 'invalid' || !startup.provider && !tabs.activeId)
   const [notice, setNotice] = useState(tabsStartup.recovery
     ? 'The workspace tab session could not be read. Its stored designs have not been replaced.' : startup.recovery ?? '')
-  const [closing, setClosing] = useState<{ tabs: WorkspaceTab[]; after?: () => void }>()
+  const [closing, setClosing] = useState<{ tabs: WorkspaceTab[]; confirmation: WorkspaceTab[]; after?: () => void }>()
   const [practice, setPractice] = useState<PracticeWorkspace>()
   const [practiceReady, setPracticeReady] = useState(false)
   const [practiceNotice, setPracticeNotice] = useState<'' | 'read' | 'save' | 'conflict' | 'ownership'>('')
+  const [practiceObsolete, setPracticeObsolete] = useState(false)
   const [practiceEpoch, setPracticeEpoch] = useState(0)
   const [learningView, setLearningView] = useState({ open: false })
   const [learningDetailsOpen, setLearningDetailsOpen] = useState(false)
@@ -186,10 +200,8 @@ function Workspace({ visible = true }: { visible?: boolean }) {
           const current = practiceRef.current?.current
           if (!current?.active) return undefined
           const cached = practiceHistory.current
-          const document = cached?.provider === 'vwan' && current.document.mode === 'vwan'
-            ? { mode: 'vwan' as const, topology: cached.topology }
-            : cached?.provider === 'azure-net' && current.document.mode !== 'vwan'
-              ? { mode: current.document.mode, topology: cached.topology } : current.document
+          const document = cached ? { mode: 'full' as const, topology: cached.topology } : current.document
+          if (practiceRef.current?.isObsolete(document)) return undefined
           return { practice: { ...current, document }, revision: learningRevision.current, scope: request.current }
         },
       })
@@ -225,9 +237,11 @@ function Workspace({ visible = true }: { visible?: boolean }) {
         changed: (next) => {
           if (next?.active) documents.suspend()
           else if (designRef.current) documents.activate({ id: designRef.current.id, provider: designRef.current.provider, name: '' })
-          setPractice(next); learningRef.current?.workspaceChanged()
+          setPractice(next); setPracticeObsolete(practiceRef.current?.isObsolete() ?? false)
+          learningRef.current?.workspaceChanged()
         },
         notice: setPracticeNotice,
+        backup: downloadPracticeBackup,
         replaced: () => {
           practiceHistory.current = undefined; learningRevision.current++
           practiceEditorState.current = new Map()
@@ -272,13 +286,30 @@ function Workspace({ visible = true }: { visible?: boolean }) {
     practiceRef.current?.leave()
     if (!active) setLibraryOpen(true)
   }
-  const openPractice = async (input: PracticeRequest, signal?: AbortSignal) => {
+  const openPractice = async (input: PracticeRequest, signal?: AbortSignal, replaceObsolete = false) => {
     const ticket = ++request.current
     if (!active) throw new Error(text('Open a topology before starting practice.', '練習を開始する前にトポロジを開いてください。'))
     const session = await loadPractice()
-    await session.open(input, active.provider, () => ticket === request.current, signal)
+    await session.open(input, active.provider, () => ticket === request.current, signal, replaceObsolete)
     if (ticket !== request.current || signal?.aborted) return
     setLibraryOpen(false)
+  }
+  const backupPractice = () => {
+    const raw = practiceRef.current?.backup()
+    if (!raw) throw new Error('Saved practice backup is unavailable.')
+    downloadPracticeBackup(raw)
+  }
+  const restartHaPractice = async () => {
+    const current = practiceRef.current?.current
+    if (!current || !practiceRef.current?.isObsolete()) return
+    const ticket = request.current
+    const bundle = current.courseId === 'azure-routing-v2'
+      ? (await import('./learning/curriculum-v2')).curriculumV2Bundle
+      : (await import('./learning/scenario-course')).scenarioBundle
+    if (ticket !== request.current || current !== practiceRef.current?.current) throw new Error('The practice canvas changed before restart.')
+    const scenario = bundle.scenarios.find((scenario) => scenario.id === current.scenarioId)
+    if (!scenario) throw new Error('Updated HA practice is unavailable.')
+    await openPractice({ courseId: current.courseId, scenarioId: current.scenarioId, document: structuredClone(scenario.document) }, undefined, true)
   }
   const resumePractice = async () => {
     const ticket = ++request.current
@@ -301,10 +332,10 @@ function Workspace({ visible = true }: { visible?: boolean }) {
       return success
     } finally { session.release() }
   }
-  const syncProviderUrl = (provider: WorkspaceProvider, preserveQuery = false) => {
+  const syncProviderUrl = (_provider: WorkspaceProvider, preserveQuery = false) => {
     const url = new URL(location.href)
     if (ownership.current.current === 'owned') url.searchParams.delete('mode')
-    else url.searchParams.set('mode', provider === 'vwan' ? 'vwan' : 'full')
+    else url.searchParams.set('mode', 'full')
     if (!preserveQuery) url.searchParams.delete('sample')
     window.history.replaceState(null, '', url)
   }
@@ -318,7 +349,7 @@ function Workspace({ visible = true }: { visible?: boolean }) {
     request.current++
     try {
       if (tabsStartup.recovery === 'invalid' && ownership.current.current === 'owned') throw new Error('The tab session requires recovery.')
-      const raw = replacement ?? storage.getItem(workspaceStorageKeys[provider]) ?? (provider === 'vwan' ? emptyVwan : undefined)
+      const raw = replacement ?? storage.getItem(workspaceStorageKeys[provider]) ?? undefined
       if (raw === undefined) throw new Error('Topology data is unavailable.')
       let name = 'Untitled topology'
       try { const parsed = JSON.parse(raw); if (typeof (parsed.topology ?? parsed).name === 'string') name = (parsed.topology ?? parsed).name.slice(0, 120) } catch {}
@@ -334,12 +365,6 @@ function Workspace({ visible = true }: { visible?: boolean }) {
             sessionStorage.removeItem(cloudDocumentKey)
           }
         } catch {}
-        if (provider === 'vwan') {
-          try {
-            const profile = rootStorage.getItem('vwan-visual-topology:diagnostics:v1')
-            if (profile !== null) storage.setItem(workspaceTabKey(tab, 'diagnostics'), profile)
-          } catch {}
-        }
       }
       tabsRef.current = next; setTabs(next)
       documents.setAccount(accountRef.current)
@@ -387,7 +412,7 @@ function Workspace({ visible = true }: { visible?: boolean }) {
       return false
     }
   }
-  const closeTabs = (targets: WorkspaceTab[], after?: () => void) => {
+  const closeTabs = async (targets: WorkspaceTab[], after?: () => void) => {
     if (targets.some(tab => documents.get(tab).capture !== undefined)) {
       setNotice(text('Finish or cancel the capture review in its tab before closing it.', '閉じる前に、そのタブでキャプチャの確認を完了またはキャンセルしてください。'))
       return
@@ -397,7 +422,22 @@ function Workspace({ visible = true }: { visible?: boolean }) {
       setNotice(text('Wait for the save to finish before closing its tab.', '保存が完了してからタブを閉じてください。'))
       return
     }
-    if (targets.some(tab => !documents.get(tab).commands?.canClose())) { setClosing({ tabs: targets, after }); return }
+    try {
+      const ticket = request.current
+      const { isEmptyWorkspaceDocument } = await import('./empty-workspace-document')
+      if (ticket !== request.current || !visibleRef.current
+        || targets.some(tab => !tabsRef.current.tabs.some(current => current.id === tab.id))) return
+      const confirmation = targets.filter(tab => {
+        const document = documents.get(tab)
+        return !document.commands?.canClose() && !isEmptyWorkspaceDocument(document)
+      })
+      if (confirmation.length) { setClosing({ tabs: targets, confirmation, after }); return }
+    } catch {
+      setNotice(text('Tab contents could not be checked. Save or explicitly discard them before closing.',
+        'タブの内容を確認できませんでした。閉じる前に保存するか、明示的に破棄してください。'))
+      setClosing({ tabs: targets, confirmation: targets, after })
+      return
+    }
     void finishClose(targets, after)
   }
   const finishClose = async (targets: WorkspaceTab[], after?: () => void) => {
@@ -506,6 +546,7 @@ function Workspace({ visible = true }: { visible?: boolean }) {
       : tabsRef.current.tabs.find(tab => tab.id === tabsRef.current.activeId)
     if (selected && !params.has('sample')) {
       initialized.current = activateTab(selected, selected.id !== tabsRef.current.activeId)
+      if (startup.recovery) setNotice(startup.recovery)
       return
     }
     const initialProvider = restored?.active ? restored.returnProvider : startup.provider
@@ -515,6 +556,7 @@ function Workspace({ visible = true }: { visible?: boolean }) {
         if (raw === null) raw = await createEmptyDocument(initialProvider)
         if (ticket !== request.current) return
         initialized.current = open(initialProvider, raw, undefined, true)
+        if (startup.recovery) setNotice(startup.recovery)
         if (!initialized.current) setLibraryOpen(true)
       } catch { setNotice(selectionFailure); setLibraryOpen(true) }
     }
@@ -529,7 +571,7 @@ function Workspace({ visible = true }: { visible?: boolean }) {
       request.current++
     }
   }, [ownership.status, visible])
-  const openDocument = async (input: unknown, source?: CloudDocumentSource,
+  const openDocumentCore = async (input: unknown, source?: CloudDocumentSource,
     options?: { sampleId?: string; candidateId?: string; destination?: ArtifactDestination }) => {
     if (!visibleRef.current) throw new Error('Return to your design before loading a document.')
     const ticket = ++request.current
@@ -547,7 +589,7 @@ function Workspace({ visible = true }: { visible?: boolean }) {
       const opened = documents.active()!
       openedId = opened.id
       const raw = replacement ? JSON.parse(replacement) : undefined
-      const normalized = raw ? provider === 'vwan' ? raw : raw.topology : input
+      const normalized = raw ? raw.topology : input
       if (source) {
         opened.save.link(source, normalized, provider)
         await opened.commands?.loaded({ kind: 'cloud', ...source }, normalized)
@@ -557,23 +599,30 @@ function Workspace({ visible = true }: { visible?: boolean }) {
     }
     if (!input || typeof input !== 'object') throw new Error('Topology object required.')
     if ('kind' in input && ['azure-vwan-capture', 'azure-vwan-federation'].includes(String(input.kind))) {
-      const { importAzureCapture } = await import('./azure-import')
-      importAzureCapture(input)
-      await commit('vwan', undefined, input)
+      const { importAzNetCapture } = await import('./azure-net/azure-import')
+      const imported = importAzNetCapture(input)
+      await commit('azure-net', JSON.stringify({ sampleId: '', topology: imported.topology }), input)
     } else if ('kind' in input && input.kind === 'azure-network-capture') {
       const { importAzNetCapture } = await import('./azure-net/azure-import')
       const imported = importAzNetCapture(input)
       await commit('azure-net', JSON.stringify({ sampleId: '', topology: imported.topology }), input)
     } else if ('version' in input && input.version === 1 && !('kind' in input)) {
-      const { validateTopology } = await import('./validation')
-      const topology = validateTopology(input)
-      await commit('vwan', JSON.stringify(topology))
+      throw new Error('Legacy VWAN JSON is no longer supported. Load a native-v2 Full Hybrid design or an Azure capture; the current design is unchanged.')
     } else {
       const { parseAzNetTopology } = await import('./azure-net/admission')
       const topology = parseAzNetTopology(input)
       await commit('azure-net', JSON.stringify({ sampleId: options?.sampleId ?? '', topology }))
     }
     return openedId
+  }
+  const reportImportError = (error: unknown) => setNotice(`Import rejected: ${error instanceof SyntaxError
+    ? 'Invalid JSON. Check the file syntax.' : error instanceof Error ? error.message : 'Unexpected import error.'}`)
+  const openDocument = async (...args: Parameters<typeof openDocumentCore>) => {
+    try { setNotice(''); return await openDocumentCore(...args) }
+    catch (error) {
+      reportImportError(error)
+      throw error
+    }
   }
   const loadFile = async () => {
     if (practiceRef.current?.current?.active || !visibleRef.current) throw new Error('Return to your design before loading a file.')
@@ -607,7 +656,10 @@ function Workspace({ visible = true }: { visible?: boolean }) {
         }
       }
     } catch (error) {
-      if (!(error instanceof Error && error.name === 'AbortError')) throw error
+      if (!(error instanceof Error && error.name === 'AbortError')) {
+        reportImportError(error)
+        throw error
+      }
     } finally {
       if (!adopted) {
         runtime.browser.release(candidateId)
@@ -623,7 +675,7 @@ function Workspace({ visible = true }: { visible?: boolean }) {
     } catch { if (ticket === request.current) setNotice('Workspace could not load. Your saved design has not been replaced.') }
   }
   const practicing = practice?.active === true
-  const provider = practicing ? practice.document.mode === 'vwan' ? 'vwan' : 'azure-net' : active?.provider
+  const provider = practicing ? 'azure-net' : active?.provider
   const editorKey = practicing ? `practice:${practiceEpoch}:${provider}` : `design:${active?.id}:${active?.revision}`
   useLayoutEffect(() => {
     visibleRef.current = visible
@@ -650,7 +702,7 @@ function Workspace({ visible = true }: { visible?: boolean }) {
     },
     openLibrary: () => { leavePractice(); request.current++; setLibraryOpen(true) },
     newDocument: () => { void newWorkspace() },
-    openDocument, getRequestVersion: () => request.current,
+    openDocument, reportImportError, getRequestVersion: () => request.current,
     documentSave: practicing || !visible ? undefined : activeSave,
     artifactCommands: practicing || !visible ? undefined : design?.commands,
     loadFile,
@@ -659,8 +711,7 @@ function Workspace({ visible = true }: { visible?: boolean }) {
       const tab = tabsRef.current.tabs.find(tab => tab.id === design.id)
       if (!tab) return
       closeTabs([tab], () => {
-        if (tab.provider === 'vwan') open('vwan', emptyVwan)
-        else void import('./azure-net/model').then(({ createEmptyAzNetTopology }) =>
+        void import('./azure-net/model').then(({ createEmptyAzNetTopology }) =>
           open('azure-net', JSON.stringify({ sampleId: '', topology: createEmptyAzNetTopology() })))
       })
     },
@@ -679,7 +730,7 @@ function Workspace({ visible = true }: { visible?: boolean }) {
     configurationPending: practicing ? undefined : design?.configurationPending,
     capture: practicing ? undefined : design?.capture,
     consumeCapture: () => { if (design && documents.active() === design) design.capture = undefined },
-    openPractice, hasPractice: !!practice, discardPractice, practice: practicing ? practice : undefined,
+    openPractice, hasPractice: !!practice, discardPractice, practice: practicing ? practice : undefined, obsoletePractice: practiceObsolete,
     savePractice: (document) => practiceRef.current?.save(document, practiceEpoch),
     getEditorHistory: () => practicing ? practiceHistory.current : design?.history,
     rememberEditorHistory: (value) => {
@@ -697,7 +748,10 @@ function Workspace({ visible = true }: { visible?: boolean }) {
           } catch { setNotice('Tab names could not be saved. Export your design before reloading.') }
         }
       }
-      if (practicing && changed) { learningRevision.current++; learningRef.current?.workspaceChanged() }
+      if (practicing && changed) {
+        setPracticeObsolete(practiceRef.current?.isObsolete({ mode: 'full', topology: value.topology }) ?? false)
+        learningRevision.current++; learningRef.current?.workspaceChanged()
+      }
     },
     learningDetailsOpen, setLearningDetailsOpen,
     learningView, setLearningView: (view) => {
@@ -737,7 +791,9 @@ function Workspace({ visible = true }: { visible?: boolean }) {
         onClose={tab => closeTabs([tab])} onNew={() => { void newWorkspace() }} /> : null }}>
     <div className={`simulator-shell${maximized ? ' canvas-maximized' : ''}`} data-canvas-style={style} data-ui-preview={presentationPreview || undefined}
       data-header-actions={headerActionsOpen || undefined}>
-      {notice && !libraryOpen && <p role="alert">{t(notice)}</p>}
+      {notice && !libraryOpen && <div role="alert" className="notice error workspace-import-notice"><span>{localizeDiagnostic(notice)}</span>
+        <button type="button" onClick={() => setNotice('')}>{t('Dismiss')}</button>
+      </div>}
       {practiceReady && active && !practicing && !libraryOpen && (ownership.status === 'blocked' || ownership.status === 'memory')
         && <Suspense fallback={null}><DocumentRecoveryNotice blocked={ownership.status === 'blocked'} /></Suspense>}
       <CanvasMaximizeButton />
@@ -746,13 +802,14 @@ function Workspace({ visible = true }: { visible?: boolean }) {
         <LearningSyncWarning />
       </Suspense>}
       {(practice || practiceNotice) && <Suspense fallback={null}><PracticeWorkspaceBar active={practicing}
-        notice={practiceNotice} onReturn={leavePractice} onResume={practice ? resumePractice : undefined} onDiscard={discardPractice} /></Suspense>}
+        notice={practiceNotice} obsolete={practiceObsolete} onBackup={backupPractice} onRestart={restartHaPractice}
+        onReturn={leavePractice} onResume={practice ? resumePractice : undefined} onDiscard={discardPractice} /></Suspense>}
       <div id="workspace-design-container">
       {!practiceReady && <p role="status">{t('Loading workspace…')}</p>}
       {visible && practiceReady && (active || practicing) && provider && <>
         <WorkspaceBoundary key={editorKey} onRecover={() => { leavePractice(); setLibraryOpen(true) }}>
           <Suspense fallback={<section aria-label={t('Workspace loading')}><p role="status">{t('Loading workspace…')}</p></section>}>
-            {provider === 'vwan' ? <App /> : <AzureNetApp simulatorMode="full" />}
+            <AzureNetApp />
           </Suspense>
         </WorkspaceBoundary>
       </>}
@@ -763,7 +820,7 @@ function Workspace({ visible = true }: { visible?: boolean }) {
           onResetTabs={tabsStartup.recovery === 'invalid' && ownership.status === 'owned' ? resetTabList : undefined}
           onResumePractice={practice && !practicing ? resumePractice : undefined} onClose={() => setLibraryOpen(false)} />
       </Suspense>}
-      {closing && <Suspense fallback={null}><CloseDocumentsDialog documents={closing.tabs.map(tab => documents.get(tab))}
+      {closing && <Suspense fallback={null}><CloseDocumentsDialog documents={closing.confirmation.map(tab => documents.get(tab))}
         onClose={() => setClosing(undefined)} onDiscard={() => { void finishClose(closing.tabs, closing.after) }} /></Suspense>}
     </div>
     </WorkspaceTabsContext>

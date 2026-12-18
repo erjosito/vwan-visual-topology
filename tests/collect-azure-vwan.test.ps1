@@ -1,5 +1,5 @@
 #requires -Version 7.0
-param([ValidateSet('All', 'Metadata', 'Contexts', 'Bounds', 'Scale', 'P2S', 'ExpressRoute')][string]$Suite = 'All')
+param([ValidateSet('All', 'Metadata', 'Contexts', 'Bounds', 'Scale', 'P2S', 'ExpressRoute', 'Branches')][string]$Suite = 'All')
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot
 $output = Join-Path $repo 'test-artifacts' 'azure-files' 'collector'
@@ -100,6 +100,59 @@ if ($env:MOCK_VNET_COUNT -and $env:MOCK_BULK) {
 }
 $uri = $args[[Array]::IndexOf($args, '--url') + 1]
 $path = [uri]::UnescapeDataString(([uri]$uri).AbsolutePath)
+if ($env:MOCK_BRANCH_MODE -and $path -like '*/vpnSites/branch') {
+    Add-Content -LiteralPath $env:MOCK_AZ_LOG -Value $uri
+    $base = '/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/network/providers/Microsoft.Network'
+    @{ id = $path; properties = @{
+        virtualWan = @{ id = "$base/virtualWans/wan" }; provisioningState = 'Succeeded'
+        addressSpace = @{ addressPrefixes = @('192.0.2.0/24') }; sharedKey = 'must-not-be-exported'
+        vpnSiteLinks = @(
+            @{ id = "$path/vpnSiteLinks/one"; properties = @{ ipAddress = '203.0.113.1' } }
+            @{ id = "$path/vpnSiteLinks/two"; properties = @{ ipAddress = '203.0.113.2' } }
+        )
+    } } | ConvertTo-Json -Compress -Depth 20
+    exit 0
+}
+if ($env:MOCK_BRANCH_MODE -and $path -match '/(vpnGateways/vpn|expressRouteGateways/er)(/(vpnConnections|expressRouteConnections))?$') {
+    Add-Content -LiteralPath $env:MOCK_AZ_LOG -Value $uri
+    if ($env:MOCK_BRANCH_MODE -eq 'denied') { [Console]::Error.WriteLine('AuthorizationFailed token=must-not-be-exported'); exit 1 }
+    $base = '/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/network/providers/Microsoft.Network'
+    $hub = "$base/virtualHubs/west"
+    if ($path -match '/(vpnConnections|expressRouteConnections)$') {
+        $routing = @{ associatedRouteTable = @{ id = "$hub/hubRouteTables/defaultRouteTable" }
+            propagatedRouteTables = @{ ids = @(@{ id = "$hub/hubRouteTables/defaultRouteTable" }); labels = @('default') } }
+        if ($env:MOCK_BRANCH_MODE -in @('route-map', 'static-route-map')) { $routing.inboundRouteMap = @{ id = "$hub/routeMaps/not-supported" } }
+        $link = @{ properties = @{ enableBgp = $true; sharedKey = 'must-not-be-exported' } }
+        if ($env:MOCK_BRANCH_MODE -eq 'link-disabled') { $link.properties.enableBgp = $false }
+        if ($env:MOCK_BRANCH_MODE -eq 'nat') { $link.properties.ingressNatRules = @(@{ id = '/do-not-read-nat' }) }
+        $properties = @{
+            provisioningState = 'Succeeded'; routingConfiguration = $routing; enableBgp = $true
+            remoteVpnSite = @{ id = "$base/vpnSites/branch" }
+            expressRouteCircuitPeering = @{ id = "$base/expressRouteCircuits/circuit/peerings/AzurePrivatePeering" }
+            vpnLinkConnections = @($link); sharedKey = 'must-not-be-exported'
+        }
+        if ($env:MOCK_BRANCH_MODE -eq 'multi-link') { $properties.vpnLinkConnections = @($link, $link) }
+        if ($env:MOCK_BRANCH_MODE -like 'static-*') {
+            $properties.vpnLinkConnections = @(foreach ($name in @('one', 'two')) {
+                @{ properties = @{ enableBgp = $false; provisioningState = 'Succeeded'
+                    vpnSiteLink = @{ id = "$base/vpnSites/branch/vpnSiteLinks/$name" }
+                    sharedKey = 'must-not-be-exported' } }
+            })
+            if ($env:MOCK_BRANCH_MODE -eq 'static-nat') {
+                $properties.vpnLinkConnections[0].properties.ingressNatRules = @(@{ id = '/do-not-read-nat' })
+            }
+        }
+        if ($env:MOCK_BRANCH_MODE -eq 'weight') { $properties.routingWeight = 100 }
+        if ($env:MOCK_BRANCH_MODE -eq 'parent-absent') { $properties.Remove('enableBgp') }
+        if ($env:MOCK_BRANCH_MODE -eq 'parent-disabled') { $properties.enableBgp = $false }
+        @{ value = @(@{ id = "$path/branch"; properties = $properties }) } | ConvertTo-Json -Compress -Depth 20
+    } else {
+        @{ id = $path; properties = @{ virtualHub = @{ id = $hub }; provisioningState = 'Succeeded'
+            allowNonVirtualWanTraffic = $false; sharedKey = 'must-not-be-exported'
+            ipConfigurations = @(@{ publicIpAddress = '198.51.100.1' }, @{ publicIpAddress = '198.51.100.2' }) } } | ConvertTo-Json -Compress -Depth 10
+    }
+    exit 0
+}
 if ($env:MOCK_ER_MODE -and $path -like '*/expressRouteGateways/er') {
     Add-Content -LiteralPath $env:MOCK_AZ_LOG -Value $uri
     if ($env:MOCK_ER_MODE -eq 'denied') { [Console]::Error.WriteLine('AuthorizationFailed token=must-not-be-exported'); exit 1 }
@@ -123,11 +176,14 @@ if ($env:MOCK_P2S_MODE -and $path -like '*/p2sVpnGateways/users') {
     } }
     if ($env:MOCK_P2S_MODE -eq 'malformed') { $config.Remove('id') }
     if ($env:MOCK_P2S_MODE -eq 'malformed-pool') { $config.properties.vpnClientAddressPool.addressPrefixes = @('172.30.240.1/24') }
-    @{ id = $path; properties = @{
+    $gateway = @{ id = $path; properties = @{
         virtualHub = @{ id = $(if ($env:MOCK_P2S_MODE -eq 'ownership') { "$hub-other" } else { $hub }) }
         provisioningState = 'Succeeded'; p2SConnectionConfigurations = @($config)
         vpnServerConfiguration = @{ token = 'must-not-be-exported'; id = '/do-not-read-authentication' }
-    } } | ConvertTo-Json -Compress -Depth 20
+    } }
+    if ($env:MOCK_P2S_MODE -eq 'scale-high') { $gateway.properties.vpnGatewayScaleUnit = 40 }
+    if ($env:MOCK_P2S_MODE -eq 'scale-invalid') { $gateway.properties.vpnGatewayScaleUnit = 21 }
+    $gateway | ConvertTo-Json -Compress -Depth 20
     exit 0
 }
 $result = & $env:MOCK_BASE_FIXTURE @args
@@ -175,7 +231,7 @@ if ($path -like '*/providers/Microsoft.Network/virtualHubs' -and $uri -notlike '
     if ($env:MOCK_P2S_MODE) {
         $data.value[0].properties.p2SVpnGateway = @{ id = $data.value[0].id.Replace('/virtualHubs/west', '/p2sVpnGateways/users') }
     }
-    if ($env:MOCK_ER_MODE) {
+    if ($env:MOCK_ER_MODE -or $env:MOCK_BRANCH_MODE) {
         $id = $data.value[0].id.Replace('/virtualHubs/west', '/expressRouteGateways/er')
         if ($env:MOCK_ER_MODE -eq 'cross-subscription') { $id = $id.Replace('11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222') }
         $data.value[0].properties.expressRouteGateway = @{ id = $id }
@@ -223,6 +279,47 @@ try {
     Set-Content -LiteralPath $env:MOCK_METADATA_LOG -Value ''
     Set-Content -LiteralPath $env:MOCK_EFFECTIVE_LOG -Value ''
     Set-Content -LiteralPath $env:MOCK_AZ_LOG -Value ''
+    if ($Suite -in @('All', 'Branches')) {
+        $env:MOCK_AZ_MODE = 'normal'
+        foreach ($mode in @('normal', 'parent-absent', 'parent-disabled', 'link-disabled', 'denied', 'nat', 'multi-link', 'static-multilink', 'static-nat', 'static-route-map', 'weight', 'route-map')) {
+            $env:MOCK_BRANCH_MODE = $mode
+            $file = Join-Path $output "branches-$mode.json"
+            $result = & $pwshPath -NoLogo -NoProfile -NonInteractive -File $collector -VirtualWanId $wanId -OutputFile $file -Force -IncludeBranches 2>&1 | Out-String
+            Assert ($LASTEXITCODE -eq 0) "Branch $mode capture failed: $result"
+            $json = Get-Content -LiteralPath $file -Raw
+            $capture = $json | ConvertFrom-Json
+            $branches = $capture.hubs[0].branchConnections
+            $known = $mode -in @('normal', 'parent-absent', 'parent-disabled')
+            Assert ($branches.status -eq $(if ($known) { 'captured' } else { 'unknown' })) "$mode must retain honest branch inventory status."
+            Assert ($json -notmatch 'must-not-be-exported|do-not-read-nat') 'Branch collection must export only allowlisted structural fields, no secrets or raw errors.'
+            if ($known) {
+                Assert ($branches.connections.Count -eq 2) 'Capture both ER and VPN connections.'
+                Assert ($capture.hubs[0].branchRoutingStatus -eq 'captured') 'Captured structure is distinct from independently supplied advertisements.'
+                Assert ($branches.connections[0].circuitId -like '*/expressRouteCircuits/circuit') 'Retain the original ER circuit identity.'
+                Assert ($branches.connections[1].siteId -like '*/vpnSites/branch') 'Retain the original VPN site identity.'
+                Assert ($branches.connections[1].enableBgp -eq $true) 'The sole VPN link enableBgp is authoritative even when the deprecated parent property is absent or false.'
+            }
+            if ($mode -eq 'link-disabled') { Assert ($branches.connections[1].enableBgp -eq $false) 'A disabled link cannot be made known by a true deprecated parent enableBgp.' }
+            if ($mode -eq 'static-multilink') {
+                $static = $capture.staticVpnConfiguration
+                Assert ($null -ne $static -and $static.kind -eq 'azure-resource-config') 'Keep static configuration independently of selected route rows.'
+                Assert ($static.gateways.Count -eq 1 -and $static.gateways[0].publicIps.Count -eq 2) 'Retain the original local gateway endpoints.'
+                $connection = $static.gateways[0].connections[0]
+                Assert ($connection.siteLinks.Count -eq 2 -and $connection.links.Count -eq 2) 'Retain both remote site links and their link-connection references.'
+                Assert ($connection.sitePrefixes[0] -eq '192.0.2.0/24') 'Capture static exports from site configuration, not effective routes.'
+                Assert ($connection.supported -eq $true -and @($connection.links | Where-Object { $_.enableBgp -ne $false }).Count -eq 0) 'Static link support must not invent BGP.'
+            }
+            if ($mode -eq 'static-route-map') {
+                Assert ($capture.staticVpnConfiguration.gateways[0].connections[0].supported -eq $false) 'Static projection must not ignore unsupported connection controls.'
+            }
+            if ($mode -eq 'static-nat') {
+                Assert ($capture.staticVpnConfiguration.gateways[0].connections[0].links[0].supported -eq $false) 'Static projection must not ignore unsupported link NAT.'
+            }
+            Write-Host "Verified branch $mode capture."
+        }
+        Remove-Item Env:MOCK_BRANCH_MODE
+        if ($Suite -eq 'Branches') { return }
+    }
     if ($Suite -in @('All', 'P2S')) {
         $env:MOCK_AZ_MODE = 'vnet-only'
         $env:MOCK_P2S_MODE = 'normal'
@@ -232,7 +329,7 @@ try {
         $capture = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
         Assert ($null -eq $capture.hubs[0].p2sGateway -and $capture.hubs[0].branchRoutingStatus -eq 'unknown') 'Default collection must not invent P2S configuration.'
         Assert (!(Get-Content $env:MOCK_AZ_LOG | Where-Object { $_ -like '*/p2sVpnGateways/*' })) 'P2S resource reads require opt-in.'
-        foreach ($mode in @('normal', 'denied', 'malformed', 'malformed-pool', 'ownership', 'route-map')) {
+        foreach ($mode in @('normal', 'scale-high', 'scale-invalid', 'denied', 'malformed', 'malformed-pool', 'ownership', 'route-map')) {
             $env:MOCK_P2S_MODE = $mode
             Set-Content -LiteralPath $env:MOCK_AZ_LOG -Value ''
             $file = Join-Path $output "p2s-$mode.json"
@@ -241,14 +338,16 @@ try {
             $json = Get-Content -LiteralPath $file -Raw
             $capture = $json | ConvertFrom-Json
             $gateway = $capture.hubs[0].p2sGateway
-            $expected = if ($mode -eq 'normal') { 'captured' } else { 'unknown' }
+            $expected = if ($mode -in @('normal', 'scale-high')) { 'captured' } else { 'unknown' }
             Assert ($gateway.status -eq $expected -and $capture.hubs[0].branchRoutingStatus -eq $expected) "P2S $mode expected $expected gateway and routing scope, got $($gateway.status) and $($capture.hubs[0].branchRoutingStatus)."
             Assert ($json -notmatch 'must-not-be-exported|do-not-read-authentication') 'Authentication/server fields must never be exported.'
             Assert (@(Get-Content $env:MOCK_AZ_LOG | Where-Object { $_ -like '*/p2sVpnGateways/*' }).Count -eq 1) 'Read only the selected-hub gateway, once.'
             if ($mode -eq 'normal') {
+                Assert ($null -eq $gateway.scaleUnit) 'Do not infer an omitted gateway scale.'
                 Assert ($gateway.configurations[0].pools[0] -eq '172.30.240.0/24') 'Retain the configured address pool.'
                 Assert ($gateway.configurations[0].routingConfiguration.labels[0] -ceq 'default') 'Retain case-sensitive P2S propagation labels.'
             }
+            if ($mode -eq 'scale-high') { Assert ($gateway.scaleUnit -eq 40) 'Preserve an explicitly captured multi-pair scale.' }
             Write-Host "Verified P2S $mode capture."
         }
         Remove-Item Env:MOCK_P2S_MODE
@@ -541,5 +640,5 @@ try {
     Write-Host "Collector $Suite integration checks passed, including metadata scope/privacy, 429, missing extension and bounded subprocess timeout."
 } finally {
     $env:PATH = $originalPath
-    Remove-Item Env:MOCK_AZ_MODE, Env:MOCK_AZ_LOG, Env:MOCK_BASE_FIXTURE, Env:MOCK_EFFECTIVE_MODE, Env:MOCK_EFFECTIVE_LOG, Env:MOCK_METADATA_MODE, Env:MOCK_METADATA_LOG, Env:MOCK_VNET_COUNT, Env:MOCK_ER_MODE -ErrorAction SilentlyContinue
+    Remove-Item Env:MOCK_AZ_MODE, Env:MOCK_AZ_LOG, Env:MOCK_BASE_FIXTURE, Env:MOCK_EFFECTIVE_MODE, Env:MOCK_EFFECTIVE_LOG, Env:MOCK_METADATA_MODE, Env:MOCK_METADATA_LOG, Env:MOCK_VNET_COUNT, Env:MOCK_ER_MODE, Env:MOCK_BRANCH_MODE -ErrorAction SilentlyContinue
 }

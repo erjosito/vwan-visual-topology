@@ -80,7 +80,7 @@ export const curriculumV2Repairs: Record<CurriculumV2LessonId, CurriculumV2Repai
     toggleLink('azure-er-a', false, 'withdraw-azure-a')],
   'v2-vpn-backup': [vpnState({ enabled: true, bgpEnabled: true }, 'enable-backup'), toggleLink('warehouse-er-a', false, 'withdraw-er')],
   'v2-nva-ha': [
-    { task: 'repair-return', apply: (t) => { t.udrTables[1].routes[0].nextHopIp = '10.80.3.10' } },
+    { task: 'repair-return', apply: (t) => { t.udrTables[1].routes[0].nextHopIp = '10.80.1.10' } },
     { task: 'standby-snapshot', apply: (t) => { const health = t.inventory!.loadBalancers![0].probes[0].health!
       health[0].status = 'unhealthy'; health[1].status = 'healthy' } },
   ],
@@ -352,12 +352,71 @@ describe('curriculum v2 native routing references', () => {
       expect(shortcut.assessments.find((a) => a.id === id)?.outcome, id).toBe('violated')
     }
   })
-  it('qualifies the primary HA state before changing health', () => {
+  it.each([
+    { language: 'en', symmetry: /flow-symmetric hashing/, reverse: /reverse/, healthy: /healthy NVA/, scope: /single internal Standard LB/, limit: /not guaranteed across/, model: /stable-ID selection/ },
+    { language: 'ja', symmetry: /フロー対称ハッシュ/, reverse: /逆方向/, healthy: /正常な NVA/, scope: /単一の内部 Standard LB/, limit: /またぐ対称性は保証されません/, model: /安定 ID/ },
+  ] as const)('teaches the scoped Azure symmetry mechanism, not health alone, in $language', ({ language, symmetry, reverse, healthy, scope, limit, model }) => {
+    const lesson = curriculumV2Bundle.lessons.find((lesson) => lesson.id === 'v2-nva-ha')!
+    const repair = lesson.tasks.find((task) => task.id === 'v2-nva-ha.repair-return')!
+    const explanation = repair.debrief!.paragraphs.map((paragraph) => paragraph[language]).join(' ')
+    for (const concept of [symmetry, reverse, healthy, scope, limit, model]) expect(explanation).toMatch(concept)
+    const check = curriculumV2Bundle.checks.find((check) => check.id === 'v2-nva-ha.checkpoint.check')!
+    if (check.kind !== 'quiz.answered') throw new Error('Expected the symmetry checkpoint quiz')
+    const correct = check.params.choices.find((choice) => choice.id === check.params.correctChoiceId)!
+    for (const text of [correct.text[language], correct.feedback[language]]) {
+      for (const concept of [symmetry, reverse, healthy]) expect(text).toMatch(concept)
+    }
+    expect(lesson.tasks.find((task) => task.id === 'v2-nva-ha.checkpoint')!.debrief!.references)
+      .toContainEqual(expect.objectContaining({ url: 'https://learn.microsoft.com/en-us/azure/load-balancer/load-balancer-ha-ports-overview#flow-symmetry' }))
+  })
+  it('starts active/active with both NVAs eligible, then qualifies the unchanged steering with one unhealthy', () => {
     const primary = curriculumV2Reference('v2-nva-ha', 'repair-return'), standby = curriculumV2Reference('v2-nva-ha')
+    const starter = curriculumV2Topologies['v2-nva-ha']
+    expect(starter.inventory!.loadBalancers![0].probes[0].health!.map(state => state.status)).toEqual(['healthy', 'healthy'])
+    expect(starter.vnets[0].appliances.map(device => device.name)).toEqual(['NVA 1', 'NVA 2'])
     expect(standby.udrTables).toEqual(primary.udrTables)
     const result = executePlatform({ contractVersion: 1, operation: 'evaluate',
       document: { mode: 'full', topology: primary }, requirements: curriculumV2HaRequirements('primary') })
     expect(result.assessments.map((a) => [a.id, a.outcome])).toEqual(curriculumV2HaRequirements('primary').map((r) => [r.id, 'satisfied']))
+    const trace = executePlatform({ contractVersion: 2, operation: 'simulate', document: { mode: 'full', topology: primary }, packet: curriculumV2Packet })
+    expect(trace.packet?.haPorts?.forward[0].eligible.map(target => target.workloadId)).toEqual(['primary-vm', 'standby-vm'])
+    primary.inventory!.loadBalancers![0].probes[0].health![1].status = 'unhealthy'
+    const check = curriculumV2Bundle.checks.find(check => check.id === 'v2-nva-ha.repair-return.check')!
+    if (check.kind !== 'topology.configured') throw new Error('Expected native configuration check')
+    expect(matchesConfiguration(primary, check.params.expected)).toBe(false)
+  })
+  it.each(['repair-return', 'standby-snapshot'] as const)('keeps private HA and independent NVA TCP/UDP outbound qualified together at %s', (step) => {
+    const topology = curriculumV2Reference('v2-nva-ha', step), backend = step === 'repair-return' ? 'primary' : 'standby'
+    const hub = topology.vnets.find((vnet) => vnet.id === 'hub')!
+    expect(hub.subnets).toEqual([
+      { id: 'nva-subnet', name: 'NVA transit', prefix: '10.80.1.0/24', defaultOutboundAccess: false },
+      { id: 'gateway-subnet', name: 'GatewaySubnet', prefix: '10.80.255.0/27' },
+    ])
+    const configured = curriculumV2Bundle.checks.find((check) => check.id === `v2-nva-ha.${step}.check`)!
+    if (configured.kind !== 'topology.configured') throw new Error('Expected the original HA configuration check')
+    expect(matchesConfiguration(topology, configured.params.expected)).toBe(true)
+    const privateResult = executePlatform({ contractVersion: 2, operation: 'evaluate', document: { mode: 'full', topology },
+      requirements: curriculumV2HaRequirements(backend) })
+    expect(privateResult.errors).toEqual([])
+    expect(privateResult.assessments.map((entry) => entry.outcome)).toEqual(curriculumV2HaRequirements(backend).map(() => 'satisfied'))
+    for (const id of ['primary', 'standby']) for (const protocol of ['tcp', 'udp'] as const) {
+      const request = { source: { kind: 'workload' as const, workloadId: `${id}-vm`, nicId: `${id}-nic`, ipConfigurationId: `${id}-ip` },
+        target: { kind: 'external' as const, address: '8.8.8.8' }, protocol, sourcePort: 49152, destinationPort: 443 }
+      const evaluate = () => executePlatform({ contractVersion: 2, operation: 'simulate', document: { mode: 'full', topology }, packet: request })
+      const result = evaluate()
+      expect(result.errors).toEqual([])
+      expect(result.packet).toMatchObject({ translation: 'snat', egress: 'configured',
+        forward: { routing: 'reachable', steps: expect.arrayContaining([expect.objectContaining({
+          entity: { kind: 'load-balancer', id: 'nva-outbound-lb' }, after: expect.objectContaining({ sourceAddress: '203.0.113.80' }),
+          routeId: 'nva-outbound-rule',
+        })]) }, reply: { routing: 'reachable', session: 'conditional-response' } })
+      const outbound = topology.inventory!.loadBalancers!.find((lb) => lb.id === 'nva-outbound-lb')!, rules = outbound.outboundRules
+      outbound.outboundRules = []
+      expect(evaluate().packet).toMatchObject({ egress: 'blocked', translation: 'not-assessed' })
+      outbound.outboundRules = rules
+    }
+    hub.appliances.find((device) => device.id !== backend)!.privateIp = '10.80.1.6'
+    expect(matchesConfiguration(topology, configured.params.expected)).toBe(false)
   })
   it('grounds the sole prefix lesson and subsequent equal-prefix transport lesson in native selection', () => {
     const broad = simulateAzNet(curriculumV2Reference('v2-firewall', 'summary'))
@@ -436,7 +495,7 @@ describe('curriculum v2 native routing references', () => {
     const secondCheck = curriculumV2Bundle.checks.find((c) => c.id === 'v2-nva-ha.standby-snapshot.check')!
     if (secondCheck.kind !== 'topology.configured') throw new Error('Expected a native configuration check')
     expect(matchesConfiguration(topology, secondCheck.params.expected)).toBe(false)
-    topology.udrTables[1].routes[0].nextHopIp = '10.80.3.10'
+    topology.udrTables[1].routes[0].nextHopIp = '10.80.1.10'
     expect(evaluate('standby').assessments.every((a) => a.outcome === 'satisfied')).toBe(true)
     const fresh = executePlatform({ contractVersion: 1, operation: 'simulate', document: { mode: 'full', topology }, packet: curriculumV2Packet })
     expect(fresh.errors).toEqual([])

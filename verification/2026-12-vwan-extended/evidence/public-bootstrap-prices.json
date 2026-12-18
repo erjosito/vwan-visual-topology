@@ -1,0 +1,101 @@
+{
+  "fixedBootstrapEstimateUsd": 0.058175,
+  "retrievedAt": "2026-12-15T12:57:34.0601500Z",
+  "monthlyProrationHoursAssumption": 730,
+  "bootstrapApproved": false,
+  "proposedBootstrapBudgetUsd": 5,
+  "bootstrapHours": 2,
+  "meters": [
+    {
+      "meterId": "e4818003-d5da-50a4-8e0a-11e05507e3ea",
+      "productName": "Virtual Machines Bsv2 Series",
+      "region": "swedencentral",
+      "effectiveStartDate": "2023-09-01T00:00:00Z",
+      "unit": "1 Hour",
+      "key": "vm",
+      "retailPrice": 0.0108,
+      "meterName": "B2ts v2",
+      "currency": "USD",
+      "source": "https://prices.azure.com/api/retail/prices?$filter=priceType%20eq%20%27Consumption%27%20and%20armRegionName%20eq%20%27swedencentral%27%20and%20productName%20eq%20%27Virtual%20Machines%20Bsv2%20Series%27%20and%20armSkuName%20eq%20%27Standard_B2ts_v2%27%20and%20meterName%20eq%20%27B2ts%20v2%27"
+    },
+    {
+      "meterId": "9c150bf9-2bad-430e-a53c-c213804f49ef",
+      "productName": "IP Addresses",
+      "region": "swedencentral",
+      "effectiveStartDate": "2021-06-08T00:00:00Z",
+      "unit": "1 Hour",
+      "key": "publicIp",
+      "retailPrice": 0.005,
+      "meterName": "Standard IPv4 Static Public IP",
+      "currency": "USD",
+      "source": "https://prices.azure.com/api/retail/prices?$filter=priceType%20eq%20%27Consumption%27%20and%20armRegionName%20eq%20%27swedencentral%27%20and%20productName%20eq%20%27IP%20Addresses%27%20and%20meterName%20eq%20%27Standard%20IPv4%20Static%20Public%20IP%27"
+    },
+    {
+      "meterId": "e6ab7238-e433-4fe0-a2b2-2b2564df2cdb",
+      "productName": "Virtual Network Private Link",
+      "region": "Global",
+      "effectiveStartDate": "2020-02-01T00:00:00Z",
+      "unit": "1 Hour",
+      "key": "privateEndpoint",
+      "retailPrice": 0.01,
+      "meterName": "Standard Private Endpoint",
+      "currency": "USD",
+      "source": "https://prices.azure.com/api/retail/prices?$filter=priceType%20eq%20%27Consumption%27%20and%20armRegionName%20eq%20%27Global%27%20and%20productName%20eq%20%27Virtual%20Network%20Private%20Link%27%20and%20meterName%20eq%20%27Standard%20Private%20Endpoint%27"
+    },
+    {
+      "meterId": "53eee090-4700-5b96-961e-d2e0b963f451",
+      "productName": "Standard SSD Managed Disks",
+      "region": "swedencentral",
+      "effectiveStartDate": "2021-06-08T00:00:00Z",
+      "unit": "1/Month",
+      "key": "disk",
+      "retailPrice": 2.4,
+      "meterName": "E4 LRS Disk",
+      "currency": "USD",
+      "source": "https://prices.azure.com/api/retail/prices?$filter=priceType%20eq%20%27Consumption%27%20and%20armRegionName%20eq%20%27swedencentral%27%20and%20productName%20eq%20%27Standard%20SSD%20Managed%20Disks%27%20and%20meterName%20eq%20%27E4%20LRS%20Disk%27"
+    },
+    {
+      "meterId": "ce957933-8287-4f8b-83ee-53a5cbe056d9",
+      "productName": "Standard SSD Managed Disks",
+      "region": "swedencentral",
+      "effectiveStartDate": "2021-06-08T00:00:00Z",
+      "unit": "10K",
+      "key": "diskOperations",
+      "retailPrice": 0.002,
+      "meterName": "E4 LRS Disk Operations",
+      "currency": "USD",
+      "source": "https://prices.azure.com/api/retail/prices?$filter=priceType%20eq%20%27Consumption%27%20and%20armRegionName%20eq%20%27swedencentral%27%20and%20productName%20eq%20%27Standard%20SSD%20Managed%20Disks%27%20and%20meterName%20eq%20%27E4%20LRS%20Disk%20Operations%27"
+    },
+    {
+      "meterId": "10caa28b-6479-4852-9eb7-610870cb6417",
+      "productName": "Virtual Network Private Link",
+      "region": "Global",
+      "effectiveStartDate": "2021-11-01T00:00:00Z",
+      "unit": "1 GB",
+      "key": "privateIngress",
+      "retailPrice": 0.01,
+      "meterName": "Standard Data Processed - Ingress",
+      "currency": "USD",
+      "source": "https://prices.azure.com/api/retail/prices?$filter=priceType%20eq%20%27Consumption%27%20and%20armRegionName%20eq%20%27Global%27%20and%20productName%20eq%20%27Virtual%20Network%20Private%20Link%27%20and%20meterName%20eq%20%27Standard%20Data%20Processed%20-%20Ingress%27%20and%20tierMinimumUnits%20eq%200"
+    },
+    {
+      "meterId": "e7f162f6-7cb8-4cea-ad4f-12cdb5dda25b",
+      "productName": "Virtual Network Private Link",
+      "region": "Global",
+      "effectiveStartDate": "2021-11-01T00:00:00Z",
+      "unit": "1 GB",
+      "key": "privateEgress",
+      "retailPrice": 0.01,
+      "meterName": "Standard Data Processed - Egress",
+      "currency": "USD",
+      "source": "https://prices.azure.com/api/retail/prices?$filter=priceType%20eq%20%27Consumption%27%20and%20armRegionName%20eq%20%27Global%27%20and%20productName%20eq%20%27Virtual%20Network%20Private%20Link%27%20and%20meterName%20eq%20%27Standard%20Data%20Processed%20-%20Egress%27%20and%20tierMinimumUnits%20eq%200"
+    }
+  ],
+  "source": "Public Azure Retail Prices API; not an account-effective quote",
+  "caveats": [
+    "Budget is an agent stop/deletion boundary, not a provider-enforced cap.",
+    "Traffic, disk operations, Key Vault requests, bandwidth, tax, deletion timing and actual billing proration are additional.",
+    "No private DNS zone or shared-disk mount is planned.",
+    "Public prices do not establish Megaport account-effective charges; purchase remains blocked."
+  ]
+}

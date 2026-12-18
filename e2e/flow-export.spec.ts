@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { hubFirewallTopology, azHubFirewallTopology } from '../tests/fixtures/hub-firewall'
 
-for (const mode of ['vwan', 'full'] as const) {
+for (const mode of ['full'] as const) {
   test(`${mode}: exports a short GIF and an inspected SVG from the selected independent flow`, async ({ page }) => {
     test.setTimeout(45000)
     await page.addInitScript(({ mode, topology }) => {

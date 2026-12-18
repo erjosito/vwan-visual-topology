@@ -66,10 +66,10 @@ export function createDocumentRuntime(getCloud: () => CloudSessionValue | undefi
       owners.set(document.id, document)
       const topology = () => {
         if (document.history) return document.history.topology
-        const raw = document.association.getItem(document.provider === 'vwan' ? 'vwan-visual-topology:v1' : 'aznet-visual-topology:v1')
+        const raw = document.association.getItem('aznet-visual-topology:v1')
         if (!raw) throw new Error('The document is not ready.')
         const parsed = JSON.parse(raw)
-        return document.provider === 'vwan' ? parsed : parsed.topology
+        return parsed.topology
       }
       document.commands = createDocumentCommands({
         documentId: document.id, getTopology: topology, getAccountId: () => getCloud()?.account?.id,

@@ -34,7 +34,7 @@ export async function auditAccessibility({ baseURL, artifacts }) {
           page.setDefaultTimeout(10_000)
           page.setDefaultNavigationTimeout(15_000)
           await page.goto(new URL(sample.path, baseURL).href)
-          await expect(page.getByTestId(sample.state === 'vwan-workspace' ? 'vwan-app' : 'aznet-app')).toBeVisible()
+          await expect(page.getByTestId('aznet-app')).toBeVisible()
           if (sample.state.startsWith('learning-')) {
             await headerActions(page, true)
             await page.locator('.presentation-group:has([data-testid="learning-open"]) > summary').click()

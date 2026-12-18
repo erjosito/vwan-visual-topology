@@ -145,12 +145,70 @@ original packet and VIP steering in both declared health snapshots, not live
 health probes, measured failover or stateful session continuity. All exercises
 assess modeled routing, not firewall policy enforcement or application delivery.
 
+The C10 HA starter uses `nva-subnet` / NVA transit `10.80.1.0/24` for
+NVA 1 `.4`, NVA 2 `.5` and internal Transit VIP `.10`. Both backends start healthy
+in an active/active pool. The second snapshot marks only NVA 1 unhealthy, leaving
+the already healthy NVA 2 eligible: it is degraded active/active, not a standby
+promotion. Stable-ID selection is illustrative, not Azure per-flow hashing or a
+load-distribution test. Active/standby remains an alternative needing
+role-aware health coordination. The legacy scenario retains its single-eligible
+starter and Preferred/Standby labels.
+C10's repair debrief and checkpoint explain the Azure platform rationale:
+in the supported single internal Standard LB, one frontend/pool and
+single-NIC/single-IP backend layout, HA-ports flow-symmetric hashing maps a TCP
+five-tuple and its reverse to the same healthy NVA while configuration and
+eligibility remain stable. Both UDRs must steer through that shared VIP;
+health determines eligibility, not symmetry by itself. This is not a guarantee
+across LBs, backend pools or frontend IP configurations. The separate public
+outbound-only LB is not in this private flow. See the lesson's
+[official flow-symmetry reference](https://learn.microsoft.com/en-us/azure/load-balancer/load-balancer-ha-ports-overview#flow-symmetry).
+This EN/JA explanation revision increments course content version to 9 and
+C10 lesson content version to 4, preserving assessment versions, choice IDs,
+task/award identities, points, earned history and exact-submission safeguards.
+C10 keeps GatewaySubnet separate. This is a chosen teaching layout, not a
+universal Azure subnet requirement. A separate public outbound-only Standard LB
+shares the original two NIC/IP tuples and prepares NVA-originated TCP/UDP SNAT
+with illustrative static IP `203.0.113.80`; implicit subnet outbound is disabled.
+That ungraded path is independent of private probe health, provides no public
+inbound rule and does not qualify workload-transit Internet HA or vendor sessions.
+
+Course `azure-routing-v2` content version 7 and C10 lesson version 3 retain all
+task/award IDs and prices. C10 `inspect-packet`, `predict-reply`, `repair-return`,
+`standby-snapshot` and `inspect-standby` use assessment version 3 for changed
+starter/binding evidence. Unchanged conceptual `responsibilities`, `diagnose`
+and `checkpoint` remain version 1. Scenario course content version 10 and
+`ha-return-path` lesson version 2 intentionally adopt the same helper:
+`load`, `inspect`, `repair` and `return` use assessment version 2; conceptual
+`diagnose`/`explain` stay compatible. Reassessment retains historical awards/XP,
+never converts saved designs, and does not award the same identity twice.
+The legacy mission still accepts a primary return pin for its single snapshot;
+C10 requires unchanged VIP steering across both health snapshots.
+
+The #219 bilingual quiz review publishes revised/original content version 8
+and scenario content version 11. These are wording/feedback revisions only:
+all task, lesson, choice, correct-answer, assessment and award identities,
+authored positions, first-earned XP, belt requirements and free retries remain
+unchanged. HTTPS permission wording allows the applicable Firewall rule type,
+not an implied requirement for a network rule rather than an application rule.
+
+Generate a read-only, answer-separated review pack without progressing a course:
+`node scripts/export-quiz-review.mjs <output.html>`.
+Open the generated file locally. It includes all three editions in EN and JA,
+direct quiz/task links, scenario context, starter topology facts and the ordered
+instructions that lead to each question. The starter is explicitly not an
+evaluated post-edit state. Correct answers, mnemonic choice IDs and feedback
+stay inside closed reveal sections; no script, account, learner storage or XP
+mutation is involved. Record provisional answers/style concerns before reveal.
+The pack records its source revision and flags uncommitted learning changes.
+The 57-pair AI/source review and any generated pack do not fulfill independent
+human SME, native-speaker or participant acceptance under #219/#160.
+
 ## Track scope and compatibility
 
 The playable track is displayed as **Routing foundations**. Its historical
 `azure-networking-preview` course ID, award/check identities,
 40 tasks, 1,325 points and stored practice/progress formats remain unchanged.
-The original edition publishes presentation version 7; scenario version 9 includes
+The original edition publishes presentation version 8; scenario version 11 includes
 foundational practice, staged repairs, a changed-address completion challenge and
 explicit belt-stage introductions.
 Checkpoint assessment versions and first-earned awards remain compatible.
@@ -722,7 +780,7 @@ pool, NVA and workload identities and has its own shared-engine counterexamples.
 The earlier authoring candidate below also covers branch routing; do not confuse
 its branch prefix with the learner mission's `10.82.0.0/16`. Inspect the application
 `work` subnet's route to `10.82.0.0/16`: the user route keeps the next hop
-`10.80.3.10`, owned by `transit-lb` / `transit-vip`. A packet probe between the
+`10.80.1.10`, owned by `transit-lb` / `transit-vip`. A packet probe between the
 original client/server workloads retains the destination `10.82.1.10` and TCP
 ports 49152/443 while showing the selected original `primary-vm` identity.
 The VIP's owning subnet is context, not an extra subnet route lookup.
@@ -732,7 +790,7 @@ Route inspection uses existing exact-scope guidance. Scoped packet guidance and
 mounted EN/JA control tests now cover the learner mission. Do not expose fixture
 JSON to learners or substitute a menu of tools.
 
-Seed the remote subnet's independent return UDR with next hop `10.80.2.4`.
+Seed the remote subnet's independent return UDR with next hop `10.80.1.5`.
 Both legs can be routable while the packet check fails for different NVAs.
 Repair that return route to the transit VIP; retain the forward VIP route and
 verify both the original selected backend and the unaffected local witness.
@@ -932,6 +990,15 @@ and paths for affected existing learners under the retained historical awards.
 Keep legacy `aznet-simulator:practice:v1` entries unchanged as independent history;
 none prove completion of new guided tasks. Status details offer a download of the
 original legacy bytes rather than inventing guided credit or rewriting old data.
+
+The C10 and legacy HA lessons recognize their previous three-subnet practice
+layouts by original object IDs and addressing, including edited or repaired saves.
+These documents stay editable, exportable and resumable, but are excluded from
+current grading. This derived compatibility state is separate from save notices
+and is rechecked against live edits, imports and refreshed storage. An explicit
+restart downloads the original saved practice envelope before replacing it with
+the current starter; export subsequent edits from the editor first. The backup
+envelope can be imported into a practice canvas. Restart never resets award history.
 
 The guided ledger uses `network-simulator:learning-progress:v1`, envelope version
 1 and award policy version 1. Its immutable first completion for each

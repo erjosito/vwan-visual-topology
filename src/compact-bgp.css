@@ -38,3 +38,17 @@
 .compact-bgp summary {
   cursor: pointer;
 }
+
+.compact-bgp .tied-route {
+  color: var(--text);
+}
+
+.bgp-tie-label {
+  display: block;
+  margin-bottom: .25rem;
+}
+
+.bgp-tie-notice {
+  border-inline-start: 3px solid var(--text-muted);
+  padding-inline-start: .6rem;
+}

@@ -49,7 +49,48 @@ async function speeds(page: Page) {
   }))
 }
 
-for (const mode of ['hub-spoke', 'full']) {
+test('delayed optional canvas chunks do not revert a drag or conceal pending flow visuals', async ({ page }) => {
+  let release!: () => void
+  const pending = new Promise<void>(resolve => { release = resolve })
+  const held = new Set<string>()
+  await page.route(/\/(?:AzureNetPathMotion|FlowExportControls|wan-fabric|CanvasSelectionActions)[.-]/, async route => {
+    held.add(route.request().url())
+    await pending
+    await route.continue()
+  })
+  try {
+    await page.setViewportSize({ width: 1440, height: 1000 })
+    await trace(page, 'full')
+    await expect(page.getByTestId('aznet-symmetry-verdict')).toContainText('Symmetric Path')
+    await expect.poll(() => [...held].some(url => url.includes('AzureNetPathMotion'))).toBe(true)
+    await expect(page.getByRole('status').filter({ hasText: 'Loading flow export controls…' })).toBeVisible()
+    const lanes = page.locator('.packet-flow-lane')
+    await expect(lanes).toHaveCount(2)
+    for (const lane of await lanes.all()) await expect(lane).toHaveCSS('border-top-style', 'solid')
+    await page.getByRole('button', { name: 'Close Flow explorer', exact: true }).click()
+    const node = page.getByTestId('aznet-vnet-hub')
+    const frame = node.locator('.network-node-frame')
+    const previous = await frame.getAttribute('x')
+    const box = await node.boundingBox()
+    await page.mouse.move(box!.x + 25, box!.y + 18)
+    await page.mouse.down()
+    await page.mouse.move(box!.x + 105, box!.y + 48, { steps: 4 })
+    await page.mouse.up()
+    await expect(frame).not.toHaveAttribute('x', previous!, { timeout: 2000 })
+    const moved = await frame.getAttribute('x')
+    await expect(page.getByTestId('aznet-path-motion-loading')).toBeVisible()
+    await expect.poll(() => page.evaluate(() => {
+      const topology = JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology
+      return topology.vnets.find((node: { id: string }) => node.id === 'hub').x
+    })).toBe(Number(moved))
+    release()
+    await expect(page.locator('.path-flow')).toHaveCount(2)
+    await expect(page.getByTestId('aznet-path-motion-loading')).toHaveCount(0)
+    await expect(frame).toHaveAttribute('x', moved!)
+  } finally { release() }
+})
+
+for (const mode of ['full']) {
   test(`${mode} keeps active flow evidence and dialogs independent of canvas selection`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 1000 })
     await trace(page, mode)
@@ -70,7 +111,7 @@ for (const mode of ['hub-spoke', 'full']) {
     await svg.click({ position: { x: 12, y: 12 } })
     await expect(edge).toHaveAttribute('aria-pressed', 'false')
     expect(await flowEvidence()).toEqual(evidence)
-    await expect(page.getByRole('dialog', { name: 'Path explorer', exact: true })).toBeVisible()
+    await expect(page.getByRole('dialog', { name: 'Flow explorer', exact: true })).toBeVisible()
     await edge.focus()
     await page.keyboard.press('Enter')
     await page.keyboard.press('Escape')
@@ -149,7 +190,7 @@ for (const mode of ['hub-spoke', 'full']) {
     }))
     expect(motion.pointerEvents).toBe('none')
     }
-    await page.getByRole('button', { name: 'Close Path explorer', exact: true }).click()
+    await page.getByRole('button', { name: 'Close Flow explorer', exact: true }).click()
     await page.getByTitle('Zoom in', { exact: true }).click()
     await expect.poll(async () => (await speeds(page)).every((speed) => Math.abs(speed - 200) < 0.01)).toBe(true)
     const oldTrack = await forward.locator('path').getAttribute('d')
@@ -171,7 +212,7 @@ for (const mode of ['hub-spoke', 'full']) {
     await expect(page.locator('.path-flow-circle')).toHaveCount(0)
     await openMenu(page, 'aznet-subnet-workload')
     await page.getByRole('menuitem', { name: 'Show path to', exact: true }).click()
-    await page.getByRole('menuitem', { name: 'All workload subnets', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'All workload endpoints', exact: true }).click()
     await expect(page.locator('.path-flow')).toHaveCount(2)
     expect(await forward.evaluate((node) => JSON.parse(node.getAttribute('data-segments')!))).toEqual([
       { id: 'peer', from: 'vnet:spoke', to: 'vnet:hub' },
@@ -234,7 +275,7 @@ for (const preview of [false, true]) {
     await expect(page.locator('.path-flow')).toHaveCount(2)
     const normalSegments = await page.locator('.path-flow').evaluateAll(flows => flows.map(flow => flow.getAttribute('data-segments')))
     const normal = await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))
-    await page.getByRole('button', { name: 'Close Path explorer', exact: true }).click()
+    await page.getByRole('button', { name: 'Close Flow explorer', exact: true }).click()
     await openLearning(page)
     await loadLearningNetwork(page)
     await expect(page.locator('.path-flow-circle')).toHaveCount(0)
@@ -269,7 +310,7 @@ for (const preview of [false, true]) {
     await expect(page.locator('.path-flow')).toHaveCount(2)
     await page.getByTestId('aznet-clear-highlights-btn').click()
     await expect(page.locator('.path-flow')).toHaveCount(0)
-    await page.getByRole('button', { name: 'Close Path explorer', exact: true }).click()
+    await page.getByRole('button', { name: 'Close Flow explorer', exact: true }).click()
     await page.getByTestId('practice-workspace-bar').getByRole('button', { name: 'Return to my design', exact: true }).click()
     await expect(page.getByTestId('aznet-subnet-workload')).toBeVisible()
     await expect(page.locator('.path-flow')).toHaveCount(2)

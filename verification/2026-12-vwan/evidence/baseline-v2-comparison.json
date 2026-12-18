@@ -1,0 +1,84 @@
+{
+  "resourceGroup": "Virtual WAN",
+  "capturedAt": "2026-12-15T08:40:59.1359046Z",
+  "subnetComparisons": [],
+  "hubComparisons": [
+    {
+      "resourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north/hubRouteTables/defaultRouteTable",
+      "hubName": "qualification-north",
+      "tableId": "defaultRouteTable",
+      "capturedAt": "2026-12-15T08:39:43.7991184Z",
+      "status": "complete",
+      "rows": [
+        {
+          "prefix": "10.83.0.0/16",
+          "status": "unknown",
+          "observed": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west",
+          "predicted": "qualification-west",
+          "reason": "Unmapped, missing, stale, partial or unsupported table/next-hop evidence is not compared. Route absence is not inferred."
+        },
+        {
+          "prefix": "10.84.0.0/16",
+          "status": "unknown",
+          "observed": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west",
+          "predicted": "qualification-west",
+          "reason": "Unmapped, missing, stale, partial or unsupported table/next-hop evidence is not compared. Route absence is not inferred."
+        },
+        {
+          "prefix": "10.82.0.0/16",
+          "status": "unknown",
+          "observed": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north/hubVirtualNetworkConnections/north-blue",
+          "predicted": "VNet connection: north-blue",
+          "reason": "Unmapped, missing, stale, partial or unsupported table/next-hop evidence is not compared. Route absence is not inferred."
+        },
+        {
+          "prefix": "10.81.0.0/16",
+          "status": "unknown",
+          "observed": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north/hubVirtualNetworkConnections/north-red",
+          "predicted": "VNet connection: north-red",
+          "reason": "Unmapped, missing, stale, partial or unsupported table/next-hop evidence is not compared. Route absence is not inferred."
+        }
+      ]
+    },
+    {
+      "resourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west/hubRouteTables/defaultRouteTable",
+      "hubName": "qualification-west",
+      "tableId": "defaultRouteTable",
+      "capturedAt": "2026-12-15T08:40:37.5528692Z",
+      "status": "complete",
+      "rows": [
+        {
+          "prefix": "10.82.0.0/16",
+          "status": "unknown",
+          "observed": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north",
+          "predicted": "qualification-north",
+          "reason": "Unmapped, missing, stale, partial or unsupported table/next-hop evidence is not compared. Route absence is not inferred."
+        },
+        {
+          "prefix": "10.81.0.0/16",
+          "status": "unknown",
+          "observed": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north",
+          "predicted": "qualification-north",
+          "reason": "Unmapped, missing, stale, partial or unsupported table/next-hop evidence is not compared. Route absence is not inferred."
+        },
+        {
+          "prefix": "10.83.0.0/16",
+          "status": "unknown",
+          "observed": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west/hubVirtualNetworkConnections/west-red",
+          "predicted": "VNet connection: west-red",
+          "reason": "Unmapped, missing, stale, partial or unsupported table/next-hop evidence is not compared. Route absence is not inferred."
+        },
+        {
+          "prefix": "10.84.0.0/16",
+          "status": "unknown",
+          "observed": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west/hubVirtualNetworkConnections/west-blue",
+          "predicted": "VNet connection: west-blue",
+          "reason": "Unmapped, missing, stale, partial or unsupported table/next-hop evidence is not compared. Route absence is not inferred."
+        }
+      ]
+    }
+  ],
+  "totalMatchedRoutes": 0,
+  "totalMismatchedRoutes": 0,
+  "totalUnknownRoutes": 8
+}

@@ -11,6 +11,7 @@ import { MsalDesktopCloudAuth, desktopCloudConfiguration } from './cloud-auth'
 import { EncryptedCloudCache } from './cloud-cache'
 import { CloudHttpError } from '../../src/cloud/client'
 import { discrepancyIssueUrl } from '../../src/discrepancy-issue'
+import { MAX_DOCUMENT_BYTES } from '../../src/json-limits'
 
 // Local assets need no proxy; avoid Chromium's automatic PAC/WPAD discovery.
 // The explicitly invoked Azure CLI keeps its independent enterprise proxy settings.
@@ -115,7 +116,7 @@ void app.whenReady().then(async () => {
     const selected = await dialog.showOpenDialog(window, { title: 'Open local topology or capture', properties: ['openFile'], filters: [{ name: 'JSON', extensions: ['json'] }] })
     if (selected.canceled) return null
     const file = selected.filePaths[0]
-    if (extname(file).toLowerCase() !== '.json' || (await stat(file)).size > 4_000_000) throw new Error('Only bounded JSON files are supported.')
+    if (extname(file).toLowerCase() !== '.json' || (await stat(file)).size > MAX_DOCUMENT_BYTES) throw new Error('Only bounded JSON files are supported.')
     const content = await readFile(file, 'utf8')
     admitJson(JSON.parse(content.replace(/^\uFEFF/, '')))
     return { name: 'local-topology.json', content }

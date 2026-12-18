@@ -1,0 +1,5 @@
+{
+  "blocked": "Custom or unknown VNet association/propagation cannot be exported yet; exclude this attachment rather than discard its configuration. See #22.",
+  "deployed": false,
+  "source": "Exact authored RI topology after applyAzRoutingIntentEdit; no context discarded"
+}

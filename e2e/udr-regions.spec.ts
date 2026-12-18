@@ -13,7 +13,7 @@ async function chooseLastWithMouse(page: Page, select: Locator) {
   await page.keyboard.press('Enter')
 }
 
-for (const mode of ['hub-spoke', 'full']) {
+for (const mode of ['full']) {
   for (const current of ['westeurope', 'Future Azure Region 2099', '']) {
     test(`${mode}: region dropdown mouse, keyboard and legacy values (${current || 'missing'})`, async ({ page }) => {
       const topology = createEmptyAzNetTopology()
@@ -73,7 +73,7 @@ for (const mode of ['hub-spoke', 'full']) {
   }
 }
 
-for (const mode of ['hub-spoke', 'full']) {
+for (const mode of ['full']) {
   for (const preview of [true, false]) {
     test(`${mode}: UDR region eligibility and shared-resource changes (${preview})`, async ({ page }) => {
       const topology = createEmptyAzNetTopology()

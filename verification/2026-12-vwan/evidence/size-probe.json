@@ -1,0 +1,14 @@
+{
+  "synthetic": true,
+  "bytes": 5142087,
+  "rows": 12000,
+  "rowsPerTable": 6000,
+  "withinCollectorByteLimit": true,
+  "importerError": "Topology: collection exceeds 4096 items",
+  "bundleError": "Invalid original WAN capture in discrepancy bundle.",
+  "below4MB": {
+    "bytes": 1757305,
+    "rows": 4097,
+    "importerError": "Topology: collection exceeds 4096 items"
+  }
+}

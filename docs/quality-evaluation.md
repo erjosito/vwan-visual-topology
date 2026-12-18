@@ -31,6 +31,30 @@ new problem a week later" must never share the same label.
 
 ## Runnable first baseline
 
+### Production startup budget
+
+The production smoke tests allow at most **330,000 local gzip bytes** and
+**1,200,000 raw bytes** of startup JavaScript and CSS per English workspace
+mode. They measure requested assets through startup/network-idle and their
+static imports, not actual Azure transfer sizes. Japanese startup is measured
+separately; the English ceiling is not a Japanese-language assertion.
+
+The gzip ceiling was deliberately raised from 304,000 on 7 December 2026:
+main CI run `47910796264` measured 303,875 bytes in native modes, leaving only
+125 bytes; the corrected packet-tracer PR run `47919033464` measured 303,980,
+leaving 20 bytes. The new ceiling provides about 8.6% headroom over that
+measured baseline to avoid repeated byte-level optimization of ordinary core
+changes. These are configured production-build measurements, not user-network
+or representative-device performance claims.
+
+Keep the raw ceiling and explicit optional-feature/inactive-workspace exclusions
+independent of this allowance. Optional panels must remain lazy even when they
+would fit the size budget. Review future increases against configured CI asset
+reports and user-relevant performance evidence, rather than automatically
+raising the limit for each failing change.
+
+### Evaluation commands
+
 From the repository root, after installing the declared development dependencies:
 
 ```powershell
@@ -56,7 +80,7 @@ run directory. Local evidence stays local. CI runs the scorecard adapter tests
 and the real registered accessibility audit, retaining its raw automated reports
 for seven days. It does not upload study data or claim a full evaluation.
 
-The executable regression manifest is `scripts/quality-scorecard.mjs`, version 16.
+The executable regression manifest is `scripts/quality-scorecard.mjs`, version 17.
 Its registered files are authoritative for the current corpus; the adapter tests
 check this version statement against the executable manifest in CI. This version
 is independent of the platform contract, engine and native topology versions.
@@ -73,6 +97,8 @@ practice isolation/status workflows and SVG accessibility regressions. Version 6
 registers the routing missions; version 7 includes the completed WAN curriculum
 contracts and updated guided workflows from #202 and #208. Subsequent expansions
 include HA-ports contracts/workflows, retired-learning-history handling and the current curriculum.
+Version 17 registers sole-provider retirement workflows and replaces standalone
+localization evidence with native Full Hybrid and shared-gallery workflows.
 A tracked-file inventory guard fails closed if new
 learning contracts or critical learning/accessibility workflows are unregistered.
 The combined plan hash includes all manifests; the expanded corpus is not
@@ -88,7 +114,7 @@ numerically comparable to version 4:
 | Scripted UI workflows | Canvas presentation, accessibility labels, original VNet detail, single-workspace, VPN NAT and HA-ports tests |
 | Scripted training workflows | Learning/practice browser tests, including protected-practice isolation, retired history and the current curriculum |
 | Scripted localization workflows | Localization browser tests |
-| Static Firewall model contracts | Hand-authored published/candidate matrices and conservative negatives in both native providers; synthetic, not live-Azure-qualified |
+| Static Firewall model contracts | Hand-authored published/candidate matrices and conservative negatives in Full Hybrid and shared WAN routing helpers; synthetic, not live-Azure-qualified |
 | Static Firewall native workflows | Original IDs/static authoring, ingress/onward tables, per-leg worker parity, path evidence and EN/JA persistence |
 | Automated accessibility (no numeric score) | Twenty-eight whole-document axe samples, with rule/node counts and a serious/critical gate; see below |
 
@@ -132,14 +158,14 @@ is evidence, not necessarily a passing accessibility gate.
 
 The pinned development dependency is `@axe-core/playwright` **4.14.0**, with
 lockfile-resolved `axe-core` **4.14.0**. It is not shipped in the application.
-Accessibility evidence version **3** registers the Cartesian product:
+Accessibility evidence version **4** registers the Cartesian product:
 
 - EN and JA, verified through the application's language selector and HTML lang;
 - desktop **1440 x 1000/light** and narrow **390 x 844/dark**;
 - empty initial mixed workspace; opened **original VNet detail inspector** for
   one locally created VNet; opened **Workspace controls** searchable command
   palette (unfiltered, not a fictional separate command dialog); and the
-  dedicated VWAN `hub-routing-preferences` sample; guided-learning sidebar;
+  native Full Hybrid `hybrid-vwan-and-hub-spoke` sample; guided-learning sidebar;
   protected-practice confirmation; and the loaded current-curriculum route-scope
   question after a real effective-route inspection.
 
@@ -149,6 +175,8 @@ without seeding completion history. The loaded task retains the real original VN
 learning sidebar. Their whole-document audits must not be replaced with empty
 initial-state checks. Focused clipped-hub and loaded-practice regressions also
 run against the exact built production artifact in `test:production`.
+Version 4 replaces the retired standalone VWAN workspace with an authored
+native mixed WAN/classic design, retaining the same 28 sampled states.
 
 Theme and size are intentionally paired, not a full theme/viewport factorial.
 Workspace controls start closed for consistent state setup; the command-palette

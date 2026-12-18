@@ -1,5 +1,5 @@
 import type { AzDiagnosticFinding } from './diagnostics'
-import { coexistenceChecks, type AzNetTopology } from './model'
+import { coexistenceChecks, scalableGatewayChecks, type AzNetTopology } from './model'
 
 export function coexistenceFindings(topology: AzNetTopology): AzDiagnosticFinding[] {
   const remediation = {
@@ -12,7 +12,12 @@ export function coexistenceFindings(topology: AzNetTopology): AzDiagnosticFindin
     ...finding, category: 'gateway-coexistence', title: finding.summary,
     remediation: remediation[code],
   }))
-  return [...errors, ...topology.vnets.flatMap((vnet) => {
+  const scalable = scalableGatewayChecks(topology).map(({ code, ...finding }): AzDiagnosticFinding => ({
+    ...finding, category: 'gateway-configuration', title: finding.summary,
+    remediation: code === 'subnet' ? 'Use IPv4 GatewaySubnet /26 or shorter for ErGwScale. Resize the design explicitly; no subnet is changed automatically.'
+      : 'Use a Standard public IP for ErGwScale. Missing capture evidence is unknown, not an observed Standard SKU.',
+  }))
+  return [...scalable, ...errors, ...topology.vnets.flatMap((vnet) => {
     const gateways = vnet.gateways.filter((gateway) => gateway.enabled)
     if (!gateways.some((gateway) => gateway.kind === 'Vpn') ||
       !gateways.some((gateway) => gateway.kind === 'ExpressRoute')) return []

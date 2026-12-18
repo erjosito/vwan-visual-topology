@@ -1,4 +1,4 @@
-import { namedEndpoints, workloadEndpointKey, type WorkloadIpReference } from './inventory'
+import { loadBalancerOutboundCandidates, namedEndpoints, sameInventoryOwner, workloadEndpointKey, type WorkloadIpReference } from './inventory'
 import { assessEndpointNsg, nsgScope, type NsgCheck } from './packet-security'
 import { contains, ipv4 } from './validation'
 import type { AzNetTopology } from './azure-net/model'
@@ -57,6 +57,29 @@ export function resolveHaPortsNextHop(topology: AzNetTopology, simulation: AzSim
   }
   const pool = lb.pools.find((pool) => pool.id === rule.poolId), probe = lb.probes.find((probe) => probe.id === rule.probeId)
   if (!pool || pool.membersStatus === 'unknown' || !probe) return stop('HA ports original pool membership or probe ownership is unknown.')
+  const sharedLbs = (topology.inventory?.loadBalancers ?? []).filter((other) => other.id !== lb.id
+    && other.pools.some((otherPool) => otherPool.members.some((member) => pool.members.some((target) => target.workloadId === member.workloadId))))
+  if (sharedLbs.length) {
+    const outbound = sharedLbs[0], outboundPool = outbound.pools[0]
+    const members = new Set(pool.members.map(key))
+    if (sharedLbs.length !== 1 || outbound.sku !== 'Standard' || !sameInventoryOwner(outbound.owner, lb.owner)
+      || outbound.rulesStatus === 'unknown' || outbound.rules.length || outbound.inboundNatRules.length || outbound.probes.length
+      || outbound.frontends.length !== 1 || outbound.pools.length !== 1 || outboundPool?.membersStatus === 'unknown'
+      || outboundPool.members.length !== members.size || new Set(outboundPool.members.map(key)).size !== members.size
+      || outboundPool.members.some((member) => !members.has(key(member))) || !outbound.outboundRules.length
+      || outbound.frontends.some((frontend) => {
+        const ip = frontend.kind === 'public' ? topology.inventory?.publicIps.find((ip) => ip.id === frontend.publicIpId) : undefined
+        return !ip || ip.sku !== 'Standard' || ip.allocation !== 'Static' || !ip.address || ipv4(ip.address) === undefined
+      })
+      || outbound.outboundRules.some((rule) => rule.poolId !== outboundPool.id || !['tcp', 'udp', 'any'].includes(rule.protocol)
+        || rule.frontendIds.length !== 1 || rule.frontendIds[0] !== outbound.frontends[0].id)
+      || pool.members.some((target) => {
+        const candidates = loadBalancerOutboundCandidates(topology, target).filter((candidate) => candidate.lb.id === outbound.id)
+        return !candidates.length || candidates.some((candidate) => !candidate.primaryKnown || candidate.unsupported || !candidate.frontends.length)
+      })) {
+      return stop('HA ports sharing permits only one known public outbound-only Standard LB with one frontend/pool and the same original NIC/IP backends; other multi-LB layouts are unassessed.')
+    }
+  }
   const endpoints = namedEndpoints(topology)
   for (const target of pool.members) {
     const entry = endpoints.find((entry) => key(target) === key({ workloadId: entry.workload.id, nicId: entry.nic.id, ipConfigurationId: entry.config.id }))
@@ -69,10 +92,6 @@ export function resolveHaPortsNextHop(topology: AzNetTopology, simulation: AzSim
       || topology.inventory?.routerSnatPolicies?.some((policy) => policy.owner.id === device.id)
       || topology.inventory?.routerDnatPolicies?.some((policy) => policy.owner.id === device.id)) {
       return stop('HA ports needs original single-NIC/single-IP NVA backends with matching device ownership and no additional router NAT policy.')
-    }
-    if ((topology.inventory?.loadBalancers ?? []).some((other) => other.id !== lb.id
-      && other.pools.some((pool) => pool.members.some((member) => member.workloadId === target.workloadId)))) {
-      return stop('HA ports backend membership in multiple load balancers is outside this single-LB slice.')
     }
     const declared = probe.health.find((state) => key(state.target) === key(target))?.status ?? 'unknown'
     const permission = assessEndpointNsg(topology, entry.nic.owner, entry.nic.id, entry.config.subnetId, 'inbound',

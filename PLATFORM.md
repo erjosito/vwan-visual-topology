@@ -1,9 +1,10 @@
 # Local simulation platform
 
-Azure Network Simulator (**AzNetSim**) provides a shared local simulation platform
-for classic VNets/hub-and-spoke, Virtual WAN and hybrid networks. The product name
-does not expand any provider's supported semantics; existing API identifiers,
-native formats, desktop identity and saved-data keys remain compatible.
+Azure Network Simulator (**AzNetSim**) provides a shared local Full Hybrid
+simulation platform for classic VNets, Virtual WAN and hybrid networks.
+The sole runtime provider accepts `mode: "full"` and native topology v2.
+The retired `vwan` and `hub-spoke` simulation modes and native v1 topology JSON
+are rejected, not aliased or converted.
 
 P0/P1/P2A/P2B of #112 add a browser-independent contract and local clients.
 The existing React UI, native JSON formats, validators and TypeScript engines
@@ -57,12 +58,20 @@ public lookup operation or advertised application provider; the existing
 Traffic Manager DNS placeholder is unchanged. Earlier clients reject the new
 application field instead of silently losing DNS configuration.
 
-Native H&S and Full Hybrid also accept [applied connected VNet groups](docs/azure-files.md#applied-connected-vnet-groups).
+Full Hybrid also accepts [applied connected VNet groups](docs/azure-files.md#applied-connected-vnet-groups).
 MCP `get_schema` exposes their original-ID membership shape and explicit limits.
 Validation, worker execution, exact-route/flow assessments and canonical flow
 exports share the native engine. Fabric/membership graphics are not forwarding
 hops. Missing regional evidence and unqualified coexistence remain unassessed;
 native JSON preserves groups while unsupported conversion fails explicitly.
+
+Full Hybrid also supports the [bounded explicit inter-WAN static VPN](docs/azure-files.md#authoring-vwan-fabrics).
+One link connects original hubs in two explicit WANs using independent IPv4
+export lists from selected Default-table routes, not managed-gateway BGP.
+Unknown evidence is not assessed; unsupported Bicep export is rejected.
+P2S is supported by native v2. Older native-v2 readers can retain the new optional
+field without modeling it, so discover the installed build's `wanFabrics`
+capability before assessing these documents.
 
 ## Scoped routing evidence (#386)
 
@@ -110,11 +119,10 @@ Damaged saved data remains available for recovery, not silently overwritten.
 Window/executable/installer icons derive from the web's `public/favicon.svg`;
 Windows resource editing is enabled, but code signing remains disabled.
 
-There is no visible architecture-mode selector. Contextual creation/selection
-controls expose classic VNets and Virtual WAN together. #138 preserves the native
-v1 Virtual WAN editor/provider as an explicit compatibility path rather than
-converting unsupported semantics to v2. Both native engines, existing links/files
-and independent practice remain supported.
+There is no architecture-mode selector or separate hub-and-spoke entry point.
+Contextual creation/selection controls expose classic VNets and Virtual WAN
+together in the Full Hybrid native v2 provider. Native v1 files and retired
+simulation modes are not compatibility paths.
 
 Normal designs now have document-owned tabs, histories and recovery payloads.
 [`workspace-tabs.ts`](src/workspace-tabs.ts) defines the tab index and per-document
@@ -124,15 +132,10 @@ shared tabs/Save contract. Profile recovery does not confirm an explicitly saved
 file or cloud artifact, and a restored destination hint grants no file permission.
 
 **Workspace** opens the saved-design/recovery library or starts an empty mixed
-design. For legacy startup/migration, `network-simulator:workspace:v1` selects
-the native provider, and `vwan-visual-topology:v1` / `aznet-visual-topology:v1`
-retain the original family payloads. Normal tab storage maps those family keys
-to document-owned payloads, not one global editable topology. Without a legacy
-selection, two legacy saves require an explicit choice; a single legacy save
-resumes in its compatible editor. Legacy architecture aliases are consumed once; H&S aliases never delete
-mixed virtual hubs or branch connections. Native imports/captures and v2 shared
-snapshots select the appropriate provider, retaining native capture review and
-comparison behavior. Explicit sample URLs are consumed after load.
+design. Native v2 documents remain document-owned rather than one global
+editable topology. Retired provider selections and native v1 payloads are not
+converted into runtime documents. Original source bytes can remain recoverable
+without authorizing simulation or granting a writable native-document capability.
 
 Before selection/replacement, exact original bytes are preserved in
 `network-simulator:originals:v1`, deduplicated by native key/content without silent
@@ -186,12 +189,14 @@ edits cannot delete a referenced endpoint while leaving a broken save.
 There are at most 32 services, 32 profiles, 64 references and 32 bounded
 unsupported-feature names per entry. Application entities count against the
 existing aggregate platform node bound. Native v2 service declarations can carry
-strictly admitted `tcpProxy` or `firewallProxy` configuration. Arbitrary
+strictly admitted `tcpProxy`, `httpProxy` or `firewallProxy` configuration. Arbitrary
 listener/rule/member/endpoint fields are not thereby enabled.
 
 | Implemented provider slice | Required declarations and limits |
 | --- | --- |
 | Private Application Gateway TCP | Original Standard_v2/WAF_v2 gateway subnet, one private frontend/declared instance and an original workload backend. TCP passthrough uses separate client/proxy and proxy/backend connections and independent replies. No HTTP/WAF inspection, TLS termination, public frontend, autoscale or Private Link/extra-router composition. |
+| Application Gateway HTTP(S) | Original Standard_v2/WAF_v2, separate provisioned traditional/enhanced capability, explicit public/private frontend, exact optional host and default original private backend. Optional `pathMap` adds first-listed case-insensitive exact/terminal-`*` ASCII matching and original per-pool settings/health (32 extra pools, 32 rules, 16 patterns each). Outer request priority never sorts paths; unknown selected health never falls through. Independently routed connections/replies. HTTPS is configuration-only; WAF_v2 requires explicitly disabled policy. No rewrites/redirects, real TLS, WAF threat inspection or availability certification. |
+| AppGW / Firewall composition | One Firewall stage on one chosen HTTP leg: explicit network-rule allow with actual private SNAT ranges and independent return, application-rule interception with original DNS binding and third connection, or original public Firewall DNAT to the selected AppGW private frontend. Original resource adapters, not invented NICs; no arbitrary chains. |
 | Firewall explicit/application proxy | Original native v2 Standard/Premium Firewall, policy and declared DNS-bound private workload. Explicit HTTP/HTTPS CONNECT or intercepted HTTP/non-inspected HTTPS. Network rules precede application rules; HTTP Host can retarget through a declared binding while HTTPS SNI retains the original destination. No live DNS, TLS inspection, inherited policies, IDPS, public upstream or Private Link/extra-router composition. |
 
 [`application.ts`](src/application.ts) and
@@ -199,7 +204,10 @@ listener/rule/member/endpoint fields are not thereby enabled.
 configuration/request shapes; [`application.test.ts`](src/application.test.ts)
 qualifies the bounded providers. Generic HTTP delivery, Front Door and Traffic
 Manager/DNS execution remain unavailable. Service-name retention alone cannot
-produce a configured result.
+produce a configured result. The [ordered path contract](docs/l7-dns-design.md#ordered-url-path-increment-157)
+retains existing flat settings as the default. Path-map results identify the original
+map/rule/pool and selected pattern or default. Encoded, non-ASCII or normalization-dependent
+path matching remains unassessed; existing path-only admission errors remain errors.
 
 An application request uses `contractVersion: 2`, `operation: "application"`,
 the original native `document`, and one `application` field:
@@ -211,7 +219,12 @@ the original native `document`, and one `application` field:
   ports are 1–65535 and scheme is `http`/`https`. Absolute paths exclude
   queries/fragments, backslashes, dot segments and ambiguous encoded
   separators/control characters. Percent escapes are uppercased, not decoded
-  into a guessed provider-specific matching algorithm.
+  into a guessed provider-specific matching algorithm. Optional `frontendId`
+  selects an original HTTP frontend; inference is limited to a single frontend.
+  Optional `sourcePort` otherwise retains ephemeral-port uncertainty. Optional
+  `ingressPublicIpId` selects original public Firewall DNAT and requires an explicit
+  source port; `port` is then the Firewall frontend port and the translated port
+  must match the HTTP listener. Workload-to-public hairpin/egress remains unassessed.
 - TCP: `{version: 1, kind: "tcp", serviceId, client, sourcePort, port}` for the
   private Application Gateway provider. Both ports are explicit integers 1–65535.
 - Firewall proxy: `{version: 1, kind: "firewall-proxy", serviceId, client,
@@ -226,15 +239,19 @@ the original native `document`, and one `application` field:
 
 The ordered evidence separates the applicable DNS selection, listener matching,
 request routing or Firewall policy decisions, original IPv4 TCP network legs,
-and conditional response assumptions. Implemented proxies expose independent
-forward/reply evidence for both connections. Absent provider facts remain explicit `null`/empty candidates,
+and conditional response assumptions. HTTP additionally gates declared deployment
+management constraints and WAF disposition. Implemented proxies expose independent
+forward/reply evidence for every connection, including nested Firewall proxy legs.
+`application.http` carries path/backend scheme and appended X-Forwarded-For metadata
+separately from transport identities and any Firewall-instance uncertainty.
+Absent provider facts remain explicit `null`/empty candidates,
 never fabricated addresses or packet evidence. Configuration and availability
 are separate; availability is always `not-assessed`. Unsupported providers and
 unknown prerequisites cannot produce a configured result or training grade.
 Independent definite failures may still aggregate as violations. Existing
 packet requests and native routing engines are unchanged.
 
-The EN/JA VNet detail panel inspects identities, exposes bounded TCP/Firewall
+The EN/JA VNet detail panel inspects identities, exposes bounded TCP/HTTP/Firewall
 proxy editors and highlights original subnet/workload cards for the selected
 request. Full request/configuration shapes remain discoverable through MCP;
 an implemented contract does not promise a UI editor for every field.
@@ -244,7 +261,7 @@ Inspection uses the same bounded/cancellable browser worker and headless
 executor; native export/reload/undo retains the optional inventory. Request
 drafts/results are ephemeral. No DNS, probes, TLS checks, arbitrary origin
 fetches, cloud calls or telemetry are introduced. The broader HTTP Application
-Gateway, Traffic Manager and Front Door designs remain separate from these
+Gateway path-routing, Traffic Manager and Front Door designs remain separate from these
 bounded providers; no exercises, Azure capture or deployment support are implied
 by their application contracts. See the [design status](docs/l7-dns-design.md#current-implementation-status).
 
@@ -396,7 +413,7 @@ changes never reprice history; changed thresholds/checkpoints may leave an hones
 gap. Totals and belts derive from this ledger, never an incremented mutable total.
 
 The shared header shows **Not signed in**, a labeled belt icon and points in
-both native providers. Optional details show point/checkpoint gaps, storage scope,
+Full Hybrid. Optional details show point/checkpoint gaps, storage scope,
 single-writer recovery, first-award policy, backup, retry and scoped reset.
 Damaged/unavailable records are not presented as zero earned credit. Quota-failed
 accepted events remain session-only and exportable, never reported as durable.
@@ -495,8 +512,7 @@ reported rather than silently applying an inverse. NAT Gateway's precedence for
 owner. Nothing certifies a listener, guest firewall, health or application
 delivery, and there is no persistent/live session ledger.
 
-Public VM mappings are retained in both native families, but native-v1 does not
-invent an unmodeled direct NIC Internet return route. Appliance DNAT forwarding
+Public VM mappings use native v2 original identities. Appliance DNAT forwarding
 and return assessment use native-v2 original appliances and routes. Secured-hub
 private interfaces, private/forced-tunnel DNAT, multiple translating services,
 IPv6 and vendor-specific policies remain
@@ -590,14 +606,26 @@ legs, tuple preservation and symmetry; `requiredBackend` can bind that original
 NVA backend. A different return NVA/bypass cannot pass the configured predicate.
 Conditional response permission does not establish a live NVA session.
 
+The same original NIC/IP backends may also belong to at most one separate
+public outbound-only Standard LB in the same VNet. This bounded exception needs
+one public frontend with a known Standard static public IP, one known pool
+containing exactly the internal pool's original tuples, and explicit TCP/UDP
+outbound rules referencing that frontend/pool. No probes, load-balancing rules,
+inbound NAT rules or unknown rule/membership state are allowed on that second
+LB. This qualifies each NVA's own directly routed Internet SNAT independently
+of the private LB's declared health; it does not compose public inbound traffic
+or workload-transit Internet egress with HA selection. It adds no guest SNAT,
+Azure cross-LB symmetry or session-resilience guarantee.
+
 The original `tests/fixtures/ha-ports.ts` qualifies workload-to-branch and
 workload-to-workload paths, declared standby selection, independent return
 faults and an unaffected local witness. This is not a published learner mission;
 curriculum guidance/questions and award compatibility remain separate gates.
 
-Nonfloating HA ports, multiple frontends/pools/LBs sharing a backend,
+Nonfloating HA ports, multiple internal frontends/pools, shared-backend LBs
+outside the outbound-only exception above,
 multi-NIC/multi-IP backend layouts, additional backend NAT policies, chained
-LB steering, Internet egress and ambiguous/missing original ownership remain
+LB steering, workload-transit Internet egress and ambiguous/missing original ownership remain
 unassessed. No probes/timers, Azure hashing, convergence, backend OS readiness,
 VMSS orchestration, state replication or session continuity are simulated.
 Azure supports more layouts than this intentionally bounded first slice.
@@ -639,7 +667,7 @@ contract locale does not mutate global locale or change routing decisions.
 ## Contract v1
 
 [`src/platform/contract.ts`](src/platform/contract.ts) defines supported versions,
-capabilities and limits. This example uses the retained v1 envelope; newer
+capabilities and limits. This example uses platform contract version 1; newer
 application/DNS declarations require the separately described v2 contract.
 Discover capabilities at runtime; an explicit incompatible version is rejected.
 
@@ -648,29 +676,42 @@ Discover capabilities at runtime; an explicit incompatible version is rejected.
   "contractVersion": 1,
   "operation": "simulate",
   "document": {
-    "mode": "vwan",
+    "mode": "full",
     "topology": {
-      "version": 1,
+      "version": 2,
+      "kind": "azure-network-topology",
       "name": "Empty example",
-      "hubs": [],
-      "spokes": [],
+      "vnets": [],
+      "vwanHubs": [],
+      "udrTables": [],
+      "vnetPeerings": [],
+      "erLocations": [],
+      "erLinks": [],
+      "erGlobalReachLinks": [],
       "sites": [],
-      "connections": [],
+      "vpnConnections": [],
       "siteLinks": []
     }
   }
 }
 ```
 
-The explicit modes are `vwan`, `hub-spoke`, `full`. VWAN uses native v1;
-the other two use native `version: 2, kind: "azure-network-topology"` and
-retain their distinct mode envelope. `validate` returns an admitted native
+The sole simulation mode is `full`, using native
+`version: 2, kind: "azure-network-topology"`. Old modes and native v1 topology
+JSON are rejected explicitly. Platform contract versions 1 and 2 are separate
+from topology version 2. Desktop acquisition retains `vwan` for selected-WAN
+capture and `full` for resource-group capture; these collection scopes are not
+simulation providers. `validate` returns an admitted native
 document; `simulate` adds engine tables; `evaluate` also requires explicit goals:
 
 - `flow`: unique ID, owned source/target, concrete source/destination IPv4 and
-  `allow`/`deny`. VWAN endpoints use `{kind: "spoke"|"site"|"hub", id}`.
-  Azure-network endpoints use `{kind: "subnet", vnetId, subnetId}` or
-  `{kind: "site", siteId}`. An optional `requiredFirewallHubId` (VWAN) or
+  `allow`/`deny`. Native endpoints use `{kind: "subnet", vnetId, subnetId}` or
+  `{kind: "site", siteId}`. Subnet-free VNets additionally use
+  `{kind: "vnet", vnetId}` with an address in their declared IPv4 space;
+  require `capabilities.vnetAddressSpaceEndpoints`. This is address-space
+  routing, not a fabricated subnet/NIC/workload or packet/application endpoint.
+  Exact-table queries retain their existing subnet/hub owners.
+  An optional `requiredFirewallHubId` (VWAN) or
   `requiredApplianceId` (Azure-network) checks modeled inspection.
 - `route`: unique ID, exact IPv4 prefix, `present`/`absent`, and table identity.
   VWAN uses a hub ID plus optional `hubTableId`; Azure-network uses its exact
@@ -752,33 +793,32 @@ inspector expose these controls; hub/site policy markers retain exact owned
 connection IDs, keyboard activation and rule previews.
 
 Custom tables combined with routing intent and unsupported static hub next hops remain
-not assessed in both VWAN providers. The bounded single-hub local Firewall subset
+not assessed in the Full Hybrid provider. The bounded single-hub local Firewall subset
 and per-direction inspection predicates are documented in
 [static Firewall routing](docs/hub-firewall-static-routing.md). Unknown propagation and incomplete table
 scope remain conservative; retained source is not proof of isolation. Bicep
 starters explicitly warn about omitted hub policies, branch controls and NVA
-peerings; native JSON/share URLs preserve them. Dedicated controls, legacy
-documents, practice progress and all mode selectors remain available. Automatic
-legacy-save/URL migration, unified defaults and selector retirement are #138,
-not part of this capability bridge. Supported Internet egress and NSG packet
+peerings; native JSON/share URLs preserve them. Dedicated controls and native
+v2 documents remain available, without a retired provider selector or native v1
+runtime conversion. Supported Internet egress and NSG packet
 contracts are described here; public ingress and Standard Load Balancers have
 their separate bounded packet contracts above.
 
 Optional `topology.inventory` contains `workloads`, `nics` and `publicIps`.
 A workload has `id`, `name`, `nicIds` and an optional existing router
 `backingDeviceId`. A NIC has `id`, `name`, an original
-`owner: {kind: "spoke"|"vnet", id}` and `ipConfigurations`. Each configuration
+`owner: {kind: "vnet", id}` and `ipConfigurations`. Each configuration
 has `id`, `name`, a real owned `subnetId`, optional `privateIp` and optional
 `publicIpId`. Public-IP records have `id`, `name` and optional `address`.
 Entity IDs are unique, IP-configuration IDs are scoped to a NIC, and addresses
-may be absent but are never synthesized. Detailed VWAN spokes explicitly
-declare `subnets: [{id, name, prefix}]`; legacy spokes do not gain subnets.
+may be absent but are never synthesized. VNets explicitly declare
+`subnets: [{id, name, prefix}]`.
 Private addresses must be usable in one owned subnet and must not duplicate
 another NIC, private endpoint or independently represented router. A workload
 cannot span network owners; one router backing identity is not a second router.
 
-**VNet detail** is available for selected VNets/spokes and their context menus
-in all three modes. It edits the original saved graph, reuses its native
+**VNet detail** is available for selected VNets and their context menus
+in Full Hybrid. It edits the original saved graph, reuses its native
 simulation and preserves entity IDs and overview coordinates. Search caps
 visible cards/endpoints at 100; NIC associations remain explicit. Unknown or
 unsupported services are not displayed as healthy discovered inventory.
@@ -811,6 +851,20 @@ inverse mapping, not unsolicited Internet initiation. Private subnet defaults
 are preserved exactly; an Internet route without an outbound method is blocked.
 Selected UDR/router/gateway routes precede source-subnet NAT.
 
+Either private endpoint may instead be an explicit test assumption:
+`{"kind":"subnet-host","owner":{"kind":"vnet","id":"original-vnet"},"subnetId":"original-subnet","address":"10.1.1.4"}`.
+This additive packet endpoint creates no workload, NIC, IP configuration or
+allocation. It supports native-v2 ordinary VNet subnets only, reusing native
+owner-aware forward/reply routing and declared subnet NSG evaluation. Original
+owner/subnet binding, Azure usable addresses and known allocations are checked;
+infrastructure, delegated, overlapping and dedicated service subnets are
+rejected. The UI suggests network-base plus four, skipping declared allocations,
+but neither suggestion nor admission proves that an address is free in Azure.
+Hypothetical hosts do not infer NIC filtering, guest/listener readiness, service
+membership, translation or application delivery. Internet/service mappings stay
+unassessed, and a permitted subnet NSG alone cannot certify a configured flow.
+Exact workload identities and curriculum observation keys remain distinct.
+
 Optional `inventory.routerSnatPolicies` reference one original `hub` or
 `appliance`, never a copied router. `firewall-network-rules` supports Standard
 static `publicIpIds`, optional `privateRanges` (default `IANAPrivateRanges`:
@@ -820,8 +874,7 @@ defaults; never/always sentinels are `0.0.0.0/0` and `255.255.255.255/32`.
 explicit `sourcePrefixes`, `destinationPrefixes`, `protocol` (`tcp`, `udp`,
 `any`) and router `publicIpIds`. Matching guest traffic SNATs to the original
 private interface before its public outbound mapping.
-NVA rules currently reference native-v2 appliances; legacy native-v1 site/spoke
-NVA NAT remains unassessed. Known StandardV2 instance mappings are unsupported.
+NVA rules reference native-v2 appliances. Known StandardV2 instance mappings are unsupported.
 Unknown captured subnet NAT associations remain unknown even with a declared
 NIC/router public pool; explicitly resolve the subnet association before
 claiming an ultimate public mapping.
@@ -940,6 +993,16 @@ For example, merge this entry into your client's MCP-server configuration
 ```
 
 For source builds, use the absolute path to `platform-dist/mcp.cjs` instead.
+Both `node_modules` and `platform-dist` are generated, gitignored directories:
+a fresh checkout or worktree must restore dependencies and build its own platform.
+If startup reports `MODULE_NOT_FOUND` before the MCP initialize handshake,
+check the configured entry path first. Run `npm ci` and `npm run build:platform`
+in the intended checkout, then restart the server. Building one worktree does not
+repair a registration pointing to another checkout. Keep `mcp.cjs`, `worker.cjs`
+and `render-worker.cjs` from the same build; prefer a portable package at a stable
+path if the development worktree will be removed.
+The repository allowlist includes `query_evidence` and `release_job`, so clients
+can inspect scoped evidence and reclaim retained jobs without restarting.
 Review/enable the server through your client's trust flow; configuration does
 not grant blanket permissions. Node must be on the client's PATH, or `command`
 must be the absolute path to its executable. The server uses stdio, not a URL
@@ -1001,7 +1064,7 @@ Coverage is **structural**, not authoritative semantic admission. IPv4 validity,
 ownership, unique IDs, waypoint compatibility, operation gates and aggregate
 budgets still require shared validation. `document.topology`, `application` and
 `vpnTransition.previousTopology` are explicitly opaque: complete native topology
-and application JSON Schemas remain deferred. Retrieve legacy examples for these
+and application JSON Schemas remain deferred. Retrieve authored examples for these
 fields and run `operation: "validate"` before interpreting results. An accepted
 schema does not prove modeled support, passing requirements or live delivery.
 `evidence-query` describes the selector, not the handle/pagination wrapper.
@@ -1285,14 +1348,14 @@ Catalogs remain capability-specific; the gallery does not convert one topology
 schema into another. Loading over an existing design requires confirmation and
 offers the existing JSON exporter before replacing the design and undo history.
 Closing a pending gallery load cancels it; failed or stale loads cannot replace
-the active design. Explicit sample links and the legacy H&S/Full quick selector
-retain their existing admission behavior.
+the active design. Explicit native v2 sample links retain their admission behavior;
+there is no separate H&S/Full selector.
 
 The original #85 shell foundation is now used by #138's single-workspace
-rollout described above. Both saved families, offline Electron and dedicated
-VWAN routing capabilities remain intact. Compatibility preserves the native
-editor rather than claiming universal lossless v1-to-v2 conversion. Shared
-presentation does not replace the routing/control-plane implementations.
+rollout described above. Offline Electron and Virtual WAN routing capabilities
+use the same Full Hybrid native v2 provider. Native v1 documents are not
+converted into runtime documents. Shared presentation does not replace the
+native routing/control-plane implementation.
 
 The current roots also reuse `WorkspaceTools` for collapsible/searchable
 creation controls and selection-driven context actions. It calls existing
@@ -1385,7 +1448,8 @@ instant SmartScreen reputation.
 ## Validation / CI
 
 `npm test` builds the platform and runs the native engine plus platform tests.
-`npm run test:platform` covers three-mode parity/round trips, isolated import
+`npm run test:platform` covers Full Hybrid parity/round trips, retired-mode and
+native v1 rejection, isolated import
 graphs/locale, alternative designs, violated/unknown goals, malformed inputs,
 worker limits/cancellation and real MCP stdio.
 `npm run test:collector` exercises the existing read-only collectors.
@@ -1404,9 +1468,9 @@ but request/evidence evaluation and detail-only Japanese catalogs stay with
 their lazy inspection UI. Both the entry and active-workspace production
 asset budgets remain enforced by the existing production smoke suite.
 
-`npm run test:desktop` launches actual Electron and checks three-mode engine
-parity, native JSON import/export/persistence, immediate HRP UI reevaluation,
-existing local diagnostics workers, packaged offline assets, narrow bridge,
+`npm run test:desktop` launches actual Electron and checks Full Hybrid engine
+parity, retired-mode rejection, native v2 JSON import/export/persistence,
+packaged offline assets, narrow bridge,
 renderer Node isolation, disabled outbound integrations and remote-fetch
 blocking. The same harness accepts `DESKTOP_EXECUTABLE` to test ASAR packaging
 and the external worker resource. It does not authenticate to Azure.

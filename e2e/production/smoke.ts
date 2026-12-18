@@ -6,6 +6,7 @@ import { resolve } from 'node:path'
 import { assetGraph } from '../../scripts/production-assets.mjs'
 import { executePlatform } from '../../src/platform/service'
 import type { PlatformRequest, PlatformResult } from '../../src/platform/contract'
+import { AZURE_NET_SAMPLES } from '../../src/azure-net/samples'
 
 const test = base.extend<{ artifactErrors: string[] }>({
   artifactErrors: [async ({ page }, runTest) => {
@@ -32,7 +33,7 @@ async function ready(page: Page, mode: string) {
 
 test.describe('default presentation', () => {
   test.use({ storageState: { cookies: [], origins: [] } })
-  for (const mode of ['vwan', 'hub-spoke', 'full']) {
+  for (const mode of ['full']) {
     test(`${mode}: new UI starts by default and legacy remains available`, async ({ page }) => {
       await page.goto(`/?mode=${mode}`)
       await ready(page, mode)
@@ -81,23 +82,6 @@ test('AzNetSim documentation branding and language switching work under producti
   await expect(page).toHaveTitle('Azure Network Simulator (AzNetSim)')
 })
 
-for (const hostname of ['vwan-simulator.com', 'www.vwan-simulator.com', 'aznet-simulator.com', 'www.aznet-simulator.com']) {
-  test(`${hostname}: shared empty default and compatible aliases use the same artifact`, async ({ page }) => {
-    const origin = `http://${hostname}:4174`
-    await page.goto(`${origin}/`)
-    await ready(page, 'full')
-    await expect(page.locator('[data-testid^="aznet-vnet-"]')).toHaveCount(0)
-    await page.goto(`${origin}/?mode=unknown`)
-    await ready(page, 'full')
-    await page.goto(`${origin}/workspace?mode=vwan-only`)
-    await ready(page, 'vwan')
-    await page.reload()
-    await ready(page, 'vwan')
-    await page.goto(`${origin}/?mode=full`)
-    await ready(page, 'full')
-    expect(new URL(page.url()).searchParams.get('mode')).toBe('full')
-  })
-}
 
 for (const [preference, system, expected] of [
   ['light', 'dark', 'light'], ['dark', 'light', 'dark'],
@@ -129,7 +113,7 @@ test('pre-paint theme tolerates unavailable storage', async ({ page }) => {
   await page.evaluate(() => { Storage.prototype.getItem = () => null })
 })
 
-for (const mode of ['vwan', 'hub-spoke', 'full']) {
+for (const mode of ['full']) {
   test(`${mode}: measured startup requests exclude the inactive root; optional panels and first switch work`, async ({ page }, testInfo) => {
     const requests = new Set<string>()
     page.on('response', (response) => {
@@ -148,12 +132,15 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
       'Optional belt styles must stay out of normal startup').toBe(false)
     expect(startupCss.some(css => /\.canvas-selection-actions\b/.test(css)),
       'Selection-only styles must stay out of normal startup').toBe(false)
+    expect(startupCss.some(css => /\.packet-trace-dialog\b/.test(css)),
+      'Packet troubleshooting styles must stay out of normal startup').toBe(false)
     if (mode !== 'vwan') expect(startupCss.some(css => /\.route-map-preview\b/.test(css)),
       'Optional policy preview styles must stay out of normal Azure-net startup').toBe(false)
-    // Strict saved-DNS admission is synchronous; query evaluation and its UI must remain lazy.
-    expect(graph.localGzipBytes).toBeLessThanOrEqual(303_000)
+    // Allow measured core-growth headroom; optional-feature exclusions below remain independent.
+    expect(graph.localGzipBytes).toBeLessThanOrEqual(330_000)
     expect(graph.rawBytes).toBeLessThanOrEqual(1_200_000)
-    expect(graph.files.some(({ path }: { path: string }) => /\/packet-flow-/.test(path))).toBe(false)
+    expect(graph.files.some(({ path }: { path: string }) => /\/samples-[\w-]+\.js$/.test(path))).toBe(false)
+    expect(graph.files.some(({ path }: { path: string }) => /\/(?:packet-flow|FlowExplorer|ha-packet-preset)-/.test(path))).toBe(false)
     expect(graph.files.some(({ path }: { path: string }) => /\/(?:japanese-catalog|vnet-community-messages-ja)-/.test(path))).toBe(false)
     expect(graph.files.some(({ path }: { path: string }) => /\/(?:practice-session|PracticeWorkspaceBar|ProgressRecovery)-/.test(path))).toBe(false)
     expect(graph.files.some(({ path }: { path: string }) => /\/flow-gif-codec-/.test(path))).toBe(false)
@@ -236,24 +223,86 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
     await expect(gallery).toHaveCount(0)
     await expect(galleryOpener).toBeFocused()
     const firstOptionalPanelMs = performance.now() - panelStart
-    if (mode === 'vwan') await page.getByLabel('Topology name', { exact: true }).fill('Preserved production design')
-    const nextMode = mode === 'vwan' ? 'full' : 'vwan'
+    const originalTab = await page.evaluate(() => JSON.parse(localStorage.getItem('network-simulator:workspace-tabs:v1')!).activeId)
     const switchStart = performance.now()
-    const file = nextMode === 'vwan' ? 'public/docs/samples/hub-routing-preferences.json' : 'public/docs/samples/azure-net/hub-spoke-firewall-udr.json'
+    const file = resolve('public', 'docs', 'samples', 'azure-net', 'hub-spoke-firewall-udr.json')
     await page.locator('input[data-desktop-import]').setInputFiles({ name: 'compatible.json', mimeType: 'application/json', buffer: await readFile(file) })
-    await ready(page, nextMode)
-    await page.getByTestId('workspace-library-open').click()
-    await page.getByRole('dialog', { name: 'Workspace', exact: true }).getByRole('button', { name: /^Open saved topology:/ }).filter({
-      hasText: mode === 'vwan' ? 'Preserved production design' : 'Empty Topology',
-    }).click()
+    await ready(page, 'full')
+    await page.locator(`#workspace-tab-${originalTab}`).click()
     await ready(page, mode)
     await testInfo.attach('startup-local-measurement', {
-      body: JSON.stringify({ readyMs, firstOptionalPanelMs, firstInactiveWorkspaceMs: performance.now() - switchStart, graph, compression: 'local gzip; not Azure transfer' }, null, 2),
+      body: JSON.stringify({ readyMs, firstOptionalPanelMs, firstAdditionalDocumentMs: performance.now() - switchStart, graph, compression: 'local gzip; not Azure transfer' }, null, 2),
       contentType: 'application/json',
     })
 
   })
 }
+
+for (const language of ['en', 'ja']) {
+  test(`${language}: embedded sample URLs, aliases and lazy selection use local assets without JSON fetches`, async ({ page }) => {
+    test.setTimeout(120_000)
+    const requested = new Set<string>()
+    page.on('request', request => requested.add(new URL(request.url()).pathname))
+    await page.addInitScript(language => {
+      localStorage.clear()
+      localStorage.setItem('vwan-visual-topology:language:v1', language)
+      localStorage.setItem('aznet-ui-preview:v1', 'false')
+    }, language)
+    await page.route('**/docs/samples/azure-net/*.json', route => route.abort())
+    await page.goto('/?mode=full')
+    await ready(page, 'full')
+    await page.waitForLoadState('networkidle')
+    expect([...requested].some(path => /\/samples-[\w-]+\.js$/.test(path))).toBe(false)
+    for (const sample of AZURE_NET_SAMPLES) {
+      await page.getByTestId('aznet-sample-select').selectOption(sample.id)
+      await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.name))
+        .toBe(sample.topology.name)
+    }
+    expect([...requested].some(path => /\/samples-[\w-]+\.js$/.test(path))).toBe(true)
+    for (const [id, canonical] of [
+      ...AZURE_NET_SAMPLES.map(sample => [sample.id, sample.id]),
+      ['hub-spoke-firewall', 'hub-spoke-firewall-udr'], ['azfw-hub-spoke', 'hub-spoke-firewall-udr'],
+      ['ars-sdwan', 'ars-sdwan-nva-coexistence'], ['route-server-sdwan', 'ars-sdwan-nva-coexistence'],
+      ['dual-hub-vnra', 'dual-hub-vnra-global-peering'], ['global-peering-udr', 'dual-hub-vnra-global-peering'],
+      ['hybrid-coexistence', 'hybrid-vwan-and-hub-spoke'], ['vwan-hub-spoke-coexistence', 'hybrid-vwan-and-hub-spoke'],
+      ['enterprise-showcase', 'enterprise-vnet-all-features-showcase'], ['all-features-vnet', 'enterprise-vnet-all-features-showcase'],
+    ]) {
+      await page.goto(`/?mode=full&sample=${id}`)
+      await ready(page, 'full')
+      await expect(page.getByTestId('aznet-sample-select')).toHaveValue(canonical)
+      await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.name))
+        .toBe(AZURE_NET_SAMPLES.find(sample => sample.id === canonical)!.topology.name)
+    }
+    expect([...requested].some(path => /\/docs\/samples\/azure-net\/.*\.json$/.test(path))).toBe(false)
+  })
+}
+
+test('closing a gallery selection while the embedded sample bundle loads preserves the design', async ({ page }) => {
+  let release!: () => void
+  const held = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/assets/samples-*.js', async route => {
+    const response = await route.fetch()
+    await held
+    await route.fulfill({ response })
+  })
+  await page.goto('/?mode=full')
+  await ready(page, 'full')
+  const key = 'aznet-visual-topology:v1'
+  await expect.poll(() => page.evaluate(key => localStorage.getItem(key), key)).not.toBeNull()
+  const original = await page.evaluate(key => localStorage.getItem(key), key)
+  await page.getByRole('button', { name: 'Sample topologies', exact: true }).click()
+  const gallery = page.getByTestId('aznet-sample-gallery-modal')
+  const started = page.waitForRequest(request => /\/assets\/samples-[\w-]+\.js$/.test(new URL(request.url()).pathname))
+  await gallery.getByTestId('aznet-gallery-load-hub-spoke-firewall-udr').click()
+  await started
+  await expect(gallery.getByRole('status')).toContainText('Loading sample')
+  await page.keyboard.press('Escape')
+  await expect(gallery).toHaveCount(0)
+  release()
+  await page.waitForLoadState('networkidle')
+  expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe(original)
+  await expect(page.getByTestId('aznet-sample-select')).toHaveValue('')
+})
 
 test('authentication bridge is standalone, same-origin frameable and does not relax application framing', async ({ page }) => {
   const response = await page.goto('/auth-redirect.html')
@@ -274,115 +323,7 @@ test('authentication bridge is standalone, same-origin frameable and does not re
   await expect(page.frameLocator('#auth-frame').locator('body')).toContainText(/Sign-in|Completing Microsoft/)
 })
 
-test('a delayed Japanese switch preserves drafts and both cached languages work offline', async ({ page, context }) => {
-  const topology = JSON.parse(await readFile('public/docs/samples/hub-routing-preferences.json', 'utf8'))
-  await page.addInitScript((topology) => {
-    if (!localStorage.getItem('vwan-visual-topology:v1')) localStorage.setItem('vwan-visual-topology:v1', JSON.stringify(topology))
-  }, topology)
-  await page.goto('/?mode=vwan')
-  await ready(page, 'vwan')
-  const original = await page.evaluate(() => localStorage.getItem('vwan-visual-topology:v1'))
-  await page.locator('.hub-node').first().focus()
-  await page.keyboard.press('Shift+F10')
-  await page.getByRole('menuitem', { name: 'Edit configuration', exact: true }).click()
-  await page.getByLabel('Name', { exact: true }).fill('Uncommitted original draft')
-  let release!: () => void
-  const delayed = new Promise<void>((resolve) => { release = resolve })
-  await page.route(/\/japanese-catalog[.-]/, async (route) => { await delayed; await route.continue() })
-  const language = page.locator('header [data-language-selector]')
-  await language.focus()
-  await language.selectOption('ja')
-  try {
-    await expect(language).toBeDisabled()
-    await expect(language).toBeFocused()
-    await expect(page.locator('html')).toHaveAttribute('lang', 'en')
-    await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Uncommitted original draft')
-    expect(await page.evaluate(() => localStorage.getItem('vwan-visual-topology:v1'))).toBe(original)
-  } finally { release() }
-  await expect(page.locator('html')).toHaveAttribute('lang', 'ja')
-  await expect(language).toBeEnabled()
-  await expect(language).toBeFocused()
-  await expect(page.getByLabel('名前', { exact: true })).toHaveValue('Uncommitted original draft')
-  await context.setOffline(true)
-  await language.selectOption('en')
-  await expect(page.locator('html')).toHaveAttribute('lang', 'en')
-  await language.selectOption('ja')
-  await expect(page.locator('html')).toHaveAttribute('lang', 'ja')
-  await expect(page.getByLabel('名前', { exact: true })).toHaveValue('Uncommitted original draft')
-  expect(await page.evaluate(() => localStorage.getItem('vwan-visual-topology:v1'))).toBe(original)
-})
-
-test('a failed optional language load preserves the active workspace and supports reload recovery', async ({ page }) => {
-  await page.goto('/?mode=vwan')
-  await ready(page, 'vwan')
-  await page.getByLabel('Topology name', { exact: true }).fill('Protected language failure design')
-  const original = await page.evaluate(() => localStorage.getItem('vwan-visual-topology:v1'))
-  await page.route(/\/japanese-catalog[.-]/, (route) => route.abort('failed'))
-  const language = page.locator('header [data-language-selector]')
-  await language.selectOption('ja')
-  await expect(page.getByRole('alert')).toContainText('Language could not load')
-  await expect(page.locator('html')).toHaveAttribute('lang', 'en')
-  await expect(language).toBeEnabled()
-  expect(await page.evaluate(() => localStorage.getItem('vwan-visual-topology:v1'))).toBe(original)
-  await page.unroute(/\/japanese-catalog[.-]/)
-  await page.getByRole('button', { name: 'Reload workspace', exact: true }).click()
-  await ready(page, 'vwan')
-  await language.selectOption('ja')
-  await expect(page.locator('html')).toHaveAttribute('lang', 'ja')
-  await expect(page.getByLabel('トポロジ名', { exact: true })).toHaveValue('Protected language failure design')
-  expect(await page.evaluate(() => localStorage.getItem('vwan-visual-topology:v1'))).toBe(original)
-})
-
-test('initial Japanese load failures keep original bytes and allow explicit English recovery or Japanese reload', async ({ page }) => {
-  const topology = JSON.parse(await readFile('public/docs/samples/hub-routing-preferences.json', 'utf8'))
-  await page.addInitScript((topology) => {
-    if (!localStorage.getItem('vwan-visual-topology:v1')) localStorage.setItem('vwan-visual-topology:v1', JSON.stringify(topology))
-    if (!localStorage.getItem('vwan-visual-topology:language:v1')) localStorage.setItem('vwan-visual-topology:language:v1', 'ja')
-  }, topology)
-  await page.route(/\/japanese-catalog[.-]/, (route) => route.abort('failed'))
-  await page.goto('/?mode=vwan')
-  await expect(page.getByRole('alert')).toContainText('Workspace could not load')
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('vwan-visual-topology:v1')!))).toEqual(topology)
-  await page.getByRole('button', { name: 'Use English', exact: true }).click()
-  await ready(page, 'vwan')
-  await expect(page.locator('html')).toHaveAttribute('lang', 'en')
-  const original = await page.evaluate(() => localStorage.getItem('vwan-visual-topology:v1'))
-  await page.unroute(/\/japanese-catalog[.-]/)
-  await page.locator('header [data-language-selector]').selectOption('ja')
-  await expect(page.locator('html')).toHaveAttribute('lang', 'ja')
-  await page.reload()
-  await ready(page, 'vwan')
-  await expect(page.locator('html')).toHaveAttribute('lang', 'ja')
-  await expect(page.getByLabel('トポロジ名', { exact: true })).toHaveValue(topology.name)
-  expect(await page.evaluate(() => localStorage.getItem('vwan-visual-topology:v1'))).toBe(original)
-})
-
-test('a delayed or failed inactive workspace retains loading/recovery controls and the saved design', async ({ page }) => {
-  await page.goto('/?mode=vwan')
-  await ready(page, 'vwan')
-  await page.getByLabel('Topology name', { exact: true }).fill('Saved recovery design')
-  const saved = await page.evaluate(() => localStorage.getItem('vwan-visual-topology:v1'))
-  let release!: () => void
-  const pending = new Promise<void>((accept) => { release = accept })
-  await page.route('**/assets/AzureNetApp-*.js', async (route) => {
-    await pending
-    await route.abort()
-  })
-  await page.locator('input[data-desktop-import]').setInputFiles({
-    name: 'mixed.json', mimeType: 'application/json', buffer: await readFile('public/docs/samples/azure-net/hub-spoke-firewall-udr.json'),
-  })
-  await expect(page.getByRole('status').filter({ hasText: 'Loading workspace' })).toBeVisible()
-  release()
-  await expect(page.getByRole('alert')).toContainText('Workspace could not load')
-  await expect(page.getByRole('button', { name: 'Reload workspace', exact: true })).toBeVisible()
-  expect(await page.evaluate(() => localStorage.getItem('vwan-visual-topology:v1'))).toBe(saved)
-  await page.getByRole('button', { name: 'Workspace', exact: true }).click()
-  await page.getByRole('button', { name: 'Open saved topology: Saved recovery design', exact: true }).click()
-  await ready(page, 'vwan')
-  await expect(page.getByLabel('Topology name', { exact: true })).toHaveValue('Saved recovery design')
-})
-
-for (const mode of ['vwan', 'hub-spoke', 'full']) {
+for (const mode of ['full']) {
   test(`${mode}: production workers, guided practice, native JSON/history and cached offline routes stay local`, async ({ page, context }) => {
     const workers: string[] = []
     const external: string[] = []
@@ -424,7 +365,10 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
     await page.getByRole('menuitem', { name: 'Open VNet detail', exact: true }).click()
     const detail = page.getByTestId('network-detail-dialog')
     await expect(detail).toHaveAccessibleName(`VNet detail: ${detailOwner.name}`)
-    await expect(detail.getByRole('heading', { name: 'Workload packet probe', exact: true })).toBeVisible()
+    await expect(detail.getByTestId('packet-flow-panel')).toHaveCount(0)
+    await detail.getByRole('button', { name: 'Packet tracing', exact: true }).click()
+    await expect(page.getByTestId('packet-trace-dialog').getByRole('heading', { name: 'Workload packet probe', exact: true })).toBeVisible()
+    await page.keyboard.press('Escape')
     await page.keyboard.press('Escape')
     expect(await page.evaluate((key) => localStorage.getItem(key), storageKey)).toBe(beforeDetail)
     if (mode === 'full') {
@@ -524,7 +468,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
       await page.getByTestId('aznet-trace-dest-select').selectOption('site:site-munich-hq:172.16.10.0/24')
       await page.getByTestId('aznet-run-trace-btn').click()
       await expect(page.getByTestId('aznet-symmetry-verdict')).toBeVisible()
-      await page.getByRole('button', { name: 'Close Path explorer', exact: true }).click()
+      await page.getByRole('button', { name: 'Close Flow explorer', exact: true }).click()
     }
     const download = page.waitForEvent('download')
     await downloadTopologyCopy(page)

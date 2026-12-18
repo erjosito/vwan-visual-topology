@@ -42,7 +42,7 @@ function repaired(id: string) {
     topology.udrTables.find((table) => table.id === 'indirect-egress')!.routes[0].enabled = true
     topology.udrTables.find((table) => table.id === 'inspection-onward')!.routes[1].nextHopIp = '10.21.3.4'
   }
-  if (id === 'ha-return-path') topology.udrTables.find((table) => table.id === 'remote-steering')!.routes[0].nextHopIp = '10.80.3.10'
+  if (id === 'ha-return-path') topology.udrTables.find((table) => table.id === 'remote-steering')!.routes[0].nextHopIp = '10.80.1.10'
   return input
 }
 
@@ -231,11 +231,9 @@ describe('scenario edition routing qualification', () => {
   it('extends the learner network into the hub exercise without replacing edits or creating its peerings and UDRs', () => {
     const previous: PracticeWorkspace = { version: 1, active: true, returnProvider: 'azure-net', courseId: scenarioBundle.course.id,
       scenarioId: 'private-link', document: repaired('private-link') }
-    if (previous.document.mode === 'vwan') throw new Error('Mixed fixture required')
     previous.document.topology.vnets[0].name = 'Learner application'
     const before = structuredClone(previous)
     const next = prepareCourseScenario(scenarioBundle, 'inspection-bypass', previous)
-    if (next.mode === 'vwan') throw new Error('Mixed fixture required')
     expect(next.topology.vnets[0].name).toBe('Learner application')
     expect(next.topology.vnetPeerings).toEqual(previous.document.topology.vnetPeerings)
     expect(next.topology.vnets).toHaveLength(4)
@@ -441,8 +439,8 @@ describe('scenario edition routing qualification', () => {
     for (const change of [
       (input: ReturnType<typeof document>) => { input.topology.inventory!.loadBalancers![0].probes[0].health[0].status = 'unknown' },
       (input: ReturnType<typeof document>) => {
-        input.topology.inventory!.nics[0].ipConfigurations[0].privateIp = '10.80.1.5'
-        input.topology.vnets[0].appliances[0].privateIp = '10.80.1.5'
+        input.topology.inventory!.nics[0].ipConfigurations[0].privateIp = '10.80.1.6'
+        input.topology.vnets[0].appliances[0].privateIp = '10.80.1.6'
       },
       (input: ReturnType<typeof document>) => { input.topology.inventory!.nics[2].ipConfigurations[0].privateIp = '10.81.1.11' },
       (input: ReturnType<typeof document>) => { delete input.topology.inventory!.loadBalancers![0].rules[0].haPortsForwarding },
@@ -490,9 +488,8 @@ describe('scenario edition routing qualification', () => {
       document: { mode: 'vwan', topology: hubFirewallTopology() },
       requirements: [{ ...flow, source: { kind: 'spoke', id: 'trusted-a' }, target: { kind: 'spoke', id: 'trusted-b' },
         sourceAddress: '10.10.0.4', destinationAddress: '10.20.0.4' }] })
-    expect(unsupported.errors).toEqual([])
-    expect(unsupported.status).toBe('not assessed')
-    expect(unsupported.assessments).toHaveLength(1)
-    expect(unsupported.assessments[0].outcome).toBe('not assessed')
+    expect(unsupported.status).toBe('invalid')
+    expect(unsupported.errors[0].message).toContain('Only full mode')
+    expect(unsupported.assessments).toEqual([])
   })
 })

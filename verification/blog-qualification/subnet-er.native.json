@@ -1,0 +1,38 @@
+{
+  "version": 2,
+  "kind": "azure-network-topology",
+  "name": "Blog: subnet peering and ExpressRoute",
+  "vnets": [
+    {
+      "id": "hub", "name": "hub", "region": "westeurope", "role": "hub",
+      "prefixes": ["10.1.0.0/24"],
+      "subnets": [{ "id": "gateway", "name": "GatewaySubnet", "prefix": "10.1.0.0/27" }],
+      "gateways": [{ "id": "ergw", "name": "ExpressRoute gateway", "kind": "ExpressRoute", "asn": 65515, "enabled": true, "bgpEnabled": true }],
+      "appliances": []
+    },
+    {
+      "id": "spoke2", "name": "spoke2", "region": "northeurope", "role": "spoke",
+      "prefixes": ["10.1.2.0/24"],
+      "subnets": [
+        { "id": "subnetA", "name": "subnetA", "prefix": "10.1.2.0/28" },
+        { "id": "subnetB", "name": "subnetB", "prefix": "10.1.2.16/28" }
+      ],
+      "gateways": [], "appliances": []
+    }
+  ],
+  "vnetPeerings": [
+    {
+      "id": "hub-spoke2", "name": "hub-spoke2", "vnetAId": "hub", "vnetBId": "spoke2", "enabled": true,
+      "aToB": { "allowVirtualNetworkAccess": true, "allowForwardedTraffic": true, "allowGatewayTransit": true, "useRemoteGateways": false },
+      "bToA": { "allowVirtualNetworkAccess": true, "allowForwardedTraffic": true, "allowGatewayTransit": false, "useRemoteGateways": true },
+      "scope": { "type": "subnets", "subnetAIds": ["gateway"], "subnetBIds": ["subnetA"] }
+    }
+  ],
+  "erLocations": [{ "id": "circuit", "name": "Frankfurt", "peeringLocation": "Frankfurt", "sku": "Standard" }],
+  "erLinks": [
+    { "id": "er-gateway", "name": "Circuit to gateway", "locationId": "circuit", "targetKind": "vnet-gateway", "targetId": "ergw", "enabled": true },
+    { "id": "er-origin", "name": "Megaport boundary", "locationId": "circuit", "targetKind": "site", "targetId": "megaport", "enabled": true }
+  ],
+  "sites": [{ "id": "megaport", "name": "Declared Megaport test-prefix boundary", "asn": 65001, "prefixes": ["1.1.1.1/32", "2.2.2.0/24"] }],
+  "udrTables": [], "vwanHubs": [], "vpnConnections": [], "siteLinks": []
+}

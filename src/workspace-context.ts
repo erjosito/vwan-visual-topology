@@ -1,5 +1,4 @@
 import { createContext, useContext, useId, useLayoutEffect, useState, useSyncExternalStore, type Dispatch, type ReactNode, type SetStateAction } from 'react'
-import type { Topology } from './model'
 import type { AzNetTopology } from './azure-net/model'
 import type { PlatformDocument } from './platform/contract'
 import type { PracticeRequest, PracticeWorkspace } from './learning/practice-workspace'
@@ -11,8 +10,7 @@ import type { WorkspaceStorage } from './workspace-session'
 import type { createDocumentCommands, ArtifactDestination, ArtifactSnapshot } from './document-commands'
 
 export type WorkspaceEditorHistory =
-  | { provider: 'vwan'; topology: Topology; past: Topology[]; future: Topology[]; error: string; saveError: string; backup: string }
-  | { provider: 'azure-net'; topology: AzNetTopology; sampleId: string; past: AzNetTopology[]; future: AzNetTopology[];
+  { provider: 'azure-net'; topology: AzNetTopology; sampleId: string; past: AzNetTopology[]; future: AzNetTopology[];
       recovery: { source: string; raw: string; message: string }[]; recoveryAcknowledged: boolean; pendingUrlSample: string }
 
 export const WorkspaceSessionContext = createContext<{
@@ -22,6 +20,7 @@ export const WorkspaceSessionContext = createContext<{
   presentationPreview?: boolean
   setPresentationPreview?: (preview: boolean) => void
   openDocument: (input: unknown, source?: CloudDocumentSource, options?: { sampleId?: string; candidateId?: string; destination?: ArtifactDestination }) => Promise<string | undefined>
+  reportImportError?: (error: unknown) => void
   artifactCommands?: ReturnType<typeof createDocumentCommands>
   loadFile?: () => Promise<void>
   clearDocument?: () => void
@@ -32,8 +31,9 @@ export const WorkspaceSessionContext = createContext<{
   getRequestVersion: () => number
   capture?: unknown
   consumeCapture?: () => void
-  openPractice?: (request: PracticeRequest, signal?: AbortSignal) => Promise<void>
+  openPractice?: (request: PracticeRequest, signal?: AbortSignal, replaceObsolete?: boolean) => Promise<void>
   hasPractice?: boolean
+  obsoletePractice?: boolean
   discardPractice?: () => Promise<boolean>
   practice?: PracticeWorkspace
   savePractice?: (document: PlatformDocument) => void

@@ -5,7 +5,7 @@ import type { PlatformRequest } from '../src/platform/contract'
 import { vpnErTopology } from '../tests/fixtures/vpn-er'
 import { vpnInstanceTopology } from '../tests/fixtures/vpn-instance'
 
-for (const mode of ['hub-spoke', 'full'] as const) {
+for (const mode of ['full'] as const) {
   test(`${mode}: instance-bound VPN import, safe connection edits and browser evidence retain exactly three configured tunnels`, async ({ page }) => {
     const topology = vpnInstanceTopology()
     await page.goto(`/?mode=${mode}`)
@@ -179,7 +179,7 @@ for (const narrow of [false, true]) {
 }
 
 test('all native providers expose searchable capability boundaries without mutating the workspace', async ({ page }) => {
-  for (const mode of ['vwan', 'hub-spoke', 'full']) {
+  for (const mode of ['full']) {
     await page.goto(`/?mode=${mode}`)
     await expect(page.getByTestId(mode === 'vwan' ? 'vwan-app' : 'aznet-app')).toBeVisible()
     const original = await page.evaluate(() => [localStorage.getItem('vwan-visual-topology:v1'), localStorage.getItem('aznet-visual-topology:v1')])

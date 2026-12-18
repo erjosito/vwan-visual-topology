@@ -159,6 +159,7 @@ export interface Spoke {
   label?: string
   hubId?: string
   prefixes: string[]
+  addressSpaceStatus?: 'unknown'
   nvaSpokeIds?: string[]
   propagateDefaultRoute?: boolean
   hubRouting?: HubRoutingConfiguration
@@ -206,6 +207,12 @@ export interface AzureObservedTable {
 }
 
 export interface AzureImportInfo {
+  staticInterWanConnections?: {
+    resourceId: string; gatewayResourceId: string; hubId: string; peerHubId: string;
+    interWanVpnId: string; prefixes: string[]; source: string; capturedAt: string;
+  }[]
+  branches?: { resourceId: string; gatewayResourceId: string; externalResourceId: string; importedId: string; hubId: string; protocol: 'ExpressRoute' | 'VPN' }[]
+  externalAdvertisementProvenance?: { kind: 'external-device-config' | 'external-device-runtime'; source: string; capturedAt: string; independentOfAzureSelectedRoutes: true; complete: boolean }
   capturedAt: string
   collectorVersion: string
   wanId: string
@@ -245,6 +252,7 @@ export interface P2sGateway {
   hubId: string
   enabled: boolean
   status: 'configured' | 'captured' | 'unknown'
+  scaleUnit?: number
   configurations: { id: string; name: string; pools: string[]; hubRouting: HubRoutingConfiguration }[]
 }
 

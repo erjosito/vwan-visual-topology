@@ -4,7 +4,7 @@ param(
     [Parameter(Mandatory)][ValidateSet('accounts','targets','collect')][string]$Operation,
     [string]$SubscriptionId,
     [string]$TenantId,
-    [ValidateSet('vwan','hub-spoke','full')][string]$Mode = 'vwan',
+    [ValidateSet('vwan','full')][string]$Mode = 'full',
     [string]$Target,
     [string]$OutputFile,
     [string]$CollectorRoot
@@ -39,7 +39,7 @@ if ($Operation -eq 'targets') {
 if (!$OutputFile -or !$CollectorRoot) { throw 'Internal output/collector paths required.' }
 if ($Mode -eq 'vwan') {
     if ($Target -notmatch "^/subscriptions/$SubscriptionId/resourceGroups/[^/?#`r`n]+/providers/Microsoft.Network/virtualWans/[^/?#`r`n]+$") { throw 'Selected WAN must belong to the selected subscription.' }
-    & (Join-Path $CollectorRoot 'collect-azure-vwan.ps1') -VirtualWanId $Target -IncludeEffectiveRoutes -OutputFile $OutputFile 6>$null | Out-Null
+    & (Join-Path $CollectorRoot 'collect-azure-vwan.ps1') -VirtualWanId $Target -IncludeEffectiveRoutes -IncludeBranches -OutputFile $OutputFile 6>$null | Out-Null
 } else {
     if ($Target -notmatch '^[a-zA-Z0-9_.() -]{1,90}$') { throw 'Invalid resource-group name.' }
     & (Join-Path $CollectorRoot 'collect-azure-network.ps1') -ResourceGroupName $Target -SubscriptionId $SubscriptionId -IncludeEffectiveRoutes -OutputFile $OutputFile 6>$null | Out-Null

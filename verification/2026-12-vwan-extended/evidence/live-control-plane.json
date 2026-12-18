@@ -1,0 +1,922 @@
+{
+  "schema": 1,
+  "date": "2026-12-15",
+  "scope": "Control-plane exact-prefix observations; no packet-delivery or enforcement claim",
+  "testedApplicationVersion": "0.20.3",
+  "engineVersion": "2026.12.13.3",
+  "contractVersion": 2,
+  "nativeTopologyVersion": 2,
+  "liveServiceBundleSha256": "b887a1c378287f19edd3763dc16e4e9b9302af65e3fe6174bcb4c95bdacf02db",
+  "liveServiceInputInventorySha256": "982acfe29c6d8cf733f943f14f6a2bc273cc698fbdfa6b4c8e8be216cfc75487",
+  "privateCaptureSha256": "d777c4abf4787c7a4b109c001fe346c85cf0dd9a09a6a5edd1bc6eb832a00a48",
+  "privateRequirementsSha256": "f9911437fb6d914f024d893670b6da94732027a3c6dcfce20103c59cdd434d8b",
+  "collector": {
+    "capturedAt": "2026-12-15T17:58:33.5720728Z",
+    "complete": true,
+    "collectorVersion": "2",
+    "hubCount": 1,
+    "spokeConnectionCount": 2,
+    "defaultTableStatus": "complete",
+    "defaultTableRowCount": 5,
+    "controlRoutes": [
+      {
+        "prefix": "172.30.100.0/24",
+        "nextHopType": "ExpressRouteGateway",
+        "asPath": [
+          12076,
+          133937,
+          16550
+        ],
+        "asPathFieldPresent": true
+      },
+      {
+        "prefix": "172.30.101.0/24",
+        "nextHopType": "ExpressRouteGateway",
+        "asPath": [
+          12076,
+          133937,
+          16550
+        ],
+        "asPathFieldPresent": true
+      },
+      {
+        "prefix": "10.91.0.0/16",
+        "nextHopType": "Virtual Network Connection",
+        "asPath": [],
+        "asPathFieldPresent": true
+      },
+      {
+        "prefix": "10.92.0.0/16",
+        "nextHopType": "Virtual Network Connection",
+        "asPath": [],
+        "asPathFieldPresent": true
+      },
+      {
+        "prefix": "172.30.102.0/24",
+        "nextHopType": "VPN_S2S_Gateway",
+        "asPath": [
+          65020
+        ],
+        "asPathFieldPresent": true
+      }
+    ]
+  },
+  "baselineMatrix": {
+    "summary": {
+      "requirements": 6,
+      "required": 5,
+      "forbidden": 1,
+      "observed": {
+        "satisfied": 6,
+        "violated": 0,
+        "unassessed": 0
+      },
+      "modeled": {
+        "satisfied": 0,
+        "violated": 0,
+        "unassessed": 6
+      }
+    },
+    "results": [
+      {
+        "id": "live-baseline-0",
+        "prefix": "10.91.0.0/16",
+        "expectation": "present",
+        "observed": "satisfied",
+        "modeled": "not assessed"
+      },
+      {
+        "id": "live-baseline-1",
+        "prefix": "10.92.0.0/16",
+        "expectation": "present",
+        "observed": "satisfied",
+        "modeled": "not assessed"
+      },
+      {
+        "id": "live-baseline-2",
+        "prefix": "172.30.100.0/24",
+        "expectation": "present",
+        "observed": "satisfied",
+        "modeled": "not assessed"
+      },
+      {
+        "id": "live-baseline-3",
+        "prefix": "172.30.101.0/24",
+        "expectation": "present",
+        "observed": "satisfied",
+        "modeled": "not assessed"
+      },
+      {
+        "id": "live-baseline-4",
+        "prefix": "172.30.102.0/24",
+        "expectation": "present",
+        "observed": "satisfied",
+        "modeled": "not assessed"
+      },
+      {
+        "id": "live-baseline-5",
+        "prefix": "172.30.199.0/24",
+        "expectation": "absent",
+        "observed": "satisfied",
+        "modeled": "not assessed"
+      }
+    ]
+  },
+  "googleSourceObservations": [
+    {
+      "label": "partner-link-created",
+      "capturedAt": "2026-12-15T17:32:41.484837+00:00",
+      "attachmentStateAtCapture": "PARTNER_REQUEST_RECEIVED",
+      "runtime": []
+    },
+    {
+      "label": "provider-readback",
+      "capturedAt": "2026-12-15T17:37:06.060284+00:00",
+      "attachmentStateAtCapture": "PENDING_CUSTOMER",
+      "runtime": [
+        {
+          "status": "DOWN",
+          "advertisedPrefixes": []
+        }
+      ]
+    },
+    {
+      "label": "er-source-before-baseline",
+      "capturedAt": "2026-12-15T17:42:57.805328+00:00",
+      "attachmentStateAtCapture": "ACTIVE",
+      "runtime": [
+        {
+          "status": "UP",
+          "advertisedPrefixes": [
+            "172.30.100.0/24",
+            "172.30.101.0/24"
+          ]
+        }
+      ]
+    },
+    {
+      "label": "hrp-vpn-confirmed",
+      "capturedAt": "2026-12-15T18:08:10.245860+00:00",
+      "attachmentStateAtCapture": "ACTIVE",
+      "runtime": [
+        {
+          "status": "UP",
+          "advertisedPrefixes": [
+            "172.30.100.0/24",
+            "172.30.101.0/24"
+          ]
+        }
+      ]
+    },
+    {
+      "label": "hrp-aspath-confirmed",
+      "capturedAt": "2026-12-15T18:10:10.615610+00:00",
+      "attachmentStateAtCapture": "ACTIVE",
+      "runtime": [
+        {
+          "status": "UP",
+          "advertisedPrefixes": [
+            "172.30.100.0/24",
+            "172.30.101.0/24"
+          ]
+        }
+      ]
+    }
+  ],
+  "vpnSourceObservations": [
+    {
+      "label": "baseline",
+      "capturedAt": "2026-12-15T17:58:51.997937+00:00",
+      "commandsSucceeded": true,
+      "bgpEstablished": true,
+      "ipsecEstablished": true,
+      "exportedControls": [
+        "172.30.100.0/24",
+        "172.30.102.0/24"
+      ]
+    },
+    {
+      "label": "hrp-vpn-confirmed",
+      "capturedAt": "2026-12-15T18:07:57.399548+00:00",
+      "commandsSucceeded": true,
+      "bgpEstablished": true,
+      "ipsecEstablished": true,
+      "exportedControls": [
+        "172.30.100.0/24",
+        "172.30.102.0/24"
+      ]
+    }
+  ],
+  "googleAdvertisementTransitions": [
+    {
+      "at": "2026-12-15T18:15:37.276225+00:00",
+      "requestedPrefixes": [
+        "172.30.100.0/24"
+      ],
+      "runtime": [
+        {
+          "status": "UP",
+          "advertisedPrefixes": [
+            "172.30.100.0/24"
+          ]
+        }
+      ]
+    },
+    {
+      "at": "2026-12-15T18:16:23.369544+00:00",
+      "requestedPrefixes": [
+        "172.30.100.0/24",
+        "172.30.101.0/24"
+      ],
+      "runtime": [
+        {
+          "status": "UP",
+          "advertisedPrefixes": [
+            "172.30.100.0/24",
+            "172.30.101.0/24"
+          ]
+        }
+      ]
+    }
+  ],
+  "hubSnapshots": [
+    {
+      "label": "hrp-vpn-confirmed",
+      "capturedAt": "2026-12-15T18:08:35.605790+00:00",
+      "hubState": {
+        "hubRoutingPreference": "VpnGateway",
+        "provisioningState": "Succeeded",
+        "routingState": "Provisioned"
+      },
+      "tableRowCount": 5,
+      "controlRoutes": [
+        {
+          "prefix": "172.30.100.0/24",
+          "nextHopType": "VPN_S2S_Gateway",
+          "asPath": [
+            65020
+          ],
+          "asPathFieldPresent": true
+        },
+        {
+          "prefix": "172.30.101.0/24",
+          "nextHopType": "ExpressRouteGateway",
+          "asPath": [
+            12076,
+            133937,
+            16550
+          ],
+          "asPathFieldPresent": true
+        },
+        {
+          "prefix": "172.30.102.0/24",
+          "nextHopType": "VPN_S2S_Gateway",
+          "asPath": [
+            65020
+          ],
+          "asPathFieldPresent": true
+        },
+        {
+          "prefix": "10.91.0.0/16",
+          "nextHopType": "Virtual Network Connection",
+          "asPath": null,
+          "asPathFieldPresent": false
+        },
+        {
+          "prefix": "10.92.0.0/16",
+          "nextHopType": "Virtual Network Connection",
+          "asPath": null,
+          "asPathFieldPresent": false
+        }
+      ]
+    },
+    {
+      "label": "hrp-aspath-final",
+      "capturedAt": "2026-12-15T18:14:14.539874+00:00",
+      "hubState": {
+        "hubRoutingPreference": "ASPath",
+        "provisioningState": "Succeeded",
+        "routingState": "Provisioned"
+      },
+      "tableRowCount": 5,
+      "controlRoutes": [
+        {
+          "prefix": "172.30.100.0/24",
+          "nextHopType": "VPN_S2S_Gateway",
+          "asPath": [
+            65020
+          ],
+          "asPathFieldPresent": true
+        },
+        {
+          "prefix": "172.30.101.0/24",
+          "nextHopType": "ExpressRouteGateway",
+          "asPath": [
+            12076,
+            133937,
+            16550
+          ],
+          "asPathFieldPresent": true
+        },
+        {
+          "prefix": "172.30.102.0/24",
+          "nextHopType": "VPN_S2S_Gateway",
+          "asPath": [
+            65020
+          ],
+          "asPathFieldPresent": true
+        },
+        {
+          "prefix": "10.91.0.0/16",
+          "nextHopType": "Virtual Network Connection",
+          "asPath": null,
+          "asPathFieldPresent": false
+        },
+        {
+          "prefix": "10.92.0.0/16",
+          "nextHopType": "Virtual Network Connection",
+          "asPath": null,
+          "asPathFieldPresent": false
+        }
+      ]
+    },
+    {
+      "label": "er-only-withdrawn-0",
+      "capturedAt": "2026-12-15T18:15:52.630701+00:00",
+      "hubState": {
+        "hubRoutingPreference": "ASPath",
+        "provisioningState": "Succeeded",
+        "routingState": "Provisioned"
+      },
+      "tableRowCount": 4,
+      "controlRoutes": [
+        {
+          "prefix": "172.30.100.0/24",
+          "nextHopType": "VPN_S2S_Gateway",
+          "asPath": [
+            65020
+          ],
+          "asPathFieldPresent": true
+        },
+        {
+          "prefix": "172.30.102.0/24",
+          "nextHopType": "VPN_S2S_Gateway",
+          "asPath": [
+            65020
+          ],
+          "asPathFieldPresent": true
+        },
+        {
+          "prefix": "10.91.0.0/16",
+          "nextHopType": "Virtual Network Connection",
+          "asPath": null,
+          "asPathFieldPresent": false
+        },
+        {
+          "prefix": "10.92.0.0/16",
+          "nextHopType": "Virtual Network Connection",
+          "asPath": null,
+          "asPathFieldPresent": false
+        }
+      ]
+    },
+    {
+      "label": "er-only-restored-0",
+      "capturedAt": "2026-12-15T18:16:49.229068+00:00",
+      "hubState": {
+        "hubRoutingPreference": "ASPath",
+        "provisioningState": "Succeeded",
+        "routingState": "Provisioned"
+      },
+      "tableRowCount": 5,
+      "controlRoutes": [
+        {
+          "prefix": "172.30.100.0/24",
+          "nextHopType": "VPN_S2S_Gateway",
+          "asPath": [
+            65020
+          ],
+          "asPathFieldPresent": true
+        },
+        {
+          "prefix": "172.30.101.0/24",
+          "nextHopType": "ExpressRouteGateway",
+          "asPath": [
+            12076,
+            133937,
+            16550
+          ],
+          "asPathFieldPresent": true
+        },
+        {
+          "prefix": "172.30.102.0/24",
+          "nextHopType": "VPN_S2S_Gateway",
+          "asPath": [
+            65020
+          ],
+          "asPathFieldPresent": true
+        },
+        {
+          "prefix": "10.91.0.0/16",
+          "nextHopType": "Virtual Network Connection",
+          "asPath": null,
+          "asPathFieldPresent": false
+        },
+        {
+          "prefix": "10.92.0.0/16",
+          "nextHopType": "Virtual Network Connection",
+          "asPath": null,
+          "asPathFieldPresent": false
+        }
+      ]
+    }
+  ],
+  "vpnPreferenceEvaluation": [
+    {
+      "phase": "hrp-vpn",
+      "at": "2026-12-15T18:08:38.743147+00:00",
+      "erRuntimeSource": true,
+      "vpnRuntimeSource": true,
+      "positiveAndNegativeControls": true,
+      "preference": "VpnGateway",
+      "selectedNextHopTypes": [
+        "VPN_S2S_Gateway"
+      ],
+      "satisfied": true
+    }
+  ],
+  "finalRoutingEvaluations": [
+    {
+      "phase": "hrp-aspath-final",
+      "at": "2026-12-15T18:14:14.539874+00:00",
+      "preference": "ASPath",
+      "nonempty": true,
+      "requiredPresent": true,
+      "erOnlyPresent": true,
+      "neverAdvertisedAbsent": true,
+      "commonNextHopTypes": [
+        "VPN_S2S_Gateway"
+      ]
+    },
+    {
+      "phase": "er-only-withdrawn-0",
+      "at": "2026-12-15T18:15:52.630701+00:00",
+      "preference": "ASPath",
+      "nonempty": true,
+      "requiredPresent": true,
+      "erOnlyPresent": false,
+      "neverAdvertisedAbsent": true,
+      "commonNextHopTypes": [
+        "VPN_S2S_Gateway"
+      ]
+    },
+    {
+      "phase": "er-only-restored-0",
+      "at": "2026-12-15T18:16:49.229068+00:00",
+      "preference": "ASPath",
+      "nonempty": true,
+      "requiredPresent": true,
+      "erOnlyPresent": true,
+      "neverAdvertisedAbsent": true,
+      "commonNextHopTypes": [
+        "VPN_S2S_Gateway"
+      ]
+    }
+  ],
+  "mseeCustomerIngressViews": [
+    {
+      "phase": "before-baseline",
+      "capturedAt": "2026-12-15T17:44:09.249576+00:00",
+      "paths": {
+        "primary": [
+          {
+            "prefix": "172.30.100.0/24",
+            "asPath": [
+              133937,
+              16550
+            ],
+            "reportedPath": "133937 16550 ?"
+          },
+          {
+            "prefix": "172.30.101.0/24",
+            "asPath": [
+              133937,
+              16550
+            ],
+            "reportedPath": "133937 16550 ?"
+          }
+        ],
+        "secondary": [
+          {
+            "prefix": "172.30.100.0/24",
+            "asPath": [
+              133937,
+              16550
+            ],
+            "reportedPath": "133937 16550 ?"
+          },
+          {
+            "prefix": "172.30.101.0/24",
+            "asPath": [
+              133937,
+              16550
+            ],
+            "reportedPath": "133937 16550 ?"
+          }
+        ]
+      }
+    },
+    {
+      "phase": "after-aspath",
+      "capturedAt": "2026-12-15T18:14:17.387709+00:00",
+      "paths": {
+        "primary": [
+          {
+            "prefix": "10.91.0.0/16",
+            "asPath": [
+              65515
+            ],
+            "reportedPath": "65515 I"
+          },
+          {
+            "prefix": "10.92.0.0/16",
+            "asPath": [
+              65515
+            ],
+            "reportedPath": "65515 I"
+          },
+          {
+            "prefix": "172.30.100.0/24",
+            "asPath": [
+              133937,
+              16550
+            ],
+            "reportedPath": "133937 16550 ?"
+          },
+          {
+            "prefix": "172.30.101.0/24",
+            "asPath": [
+              133937,
+              16550
+            ],
+            "reportedPath": "133937 16550 ?"
+          },
+          {
+            "prefix": "172.30.102.0/24",
+            "asPath": [
+              65515,
+              65020
+            ],
+            "reportedPath": "65515 65020 I"
+          }
+        ],
+        "secondary": [
+          {
+            "prefix": "10.91.0.0/16",
+            "asPath": [
+              65515
+            ],
+            "reportedPath": "65515 I"
+          },
+          {
+            "prefix": "10.91.0.0/16",
+            "asPath": [
+              133937,
+              12076
+            ],
+            "reportedPath": "133937 12076 I"
+          },
+          {
+            "prefix": "10.92.0.0/16",
+            "asPath": [
+              65515
+            ],
+            "reportedPath": "65515 I"
+          },
+          {
+            "prefix": "10.92.0.0/16",
+            "asPath": [
+              133937,
+              12076
+            ],
+            "reportedPath": "133937 12076 I"
+          },
+          {
+            "prefix": "172.30.100.0/24",
+            "asPath": [
+              133937,
+              16550
+            ],
+            "reportedPath": "133937 16550 ?"
+          },
+          {
+            "prefix": "172.30.101.0/24",
+            "asPath": [
+              133937,
+              16550
+            ],
+            "reportedPath": "133937 16550 ?"
+          },
+          {
+            "prefix": "172.30.102.0/24",
+            "asPath": [
+              65515,
+              65020
+            ],
+            "reportedPath": "65515 65020 I"
+          },
+          {
+            "prefix": "172.30.102.0/24",
+            "asPath": [
+              133937,
+              12076
+            ],
+            "reportedPath": "133937 12076 I"
+          }
+        ]
+      }
+    }
+  ],
+  "mcrDiagnostics": {
+    "historicalReceiptStatus": "route-diagnostics-observed-not-graded",
+    "historicalTransportComplete": true,
+    "responseWasNull": true,
+    "routeWitnessAvailable": false
+  },
+  "declaredModel": {
+    "scope": "Explicit model inputs from actual two source ASNs and independently observed MSEE prepend; not an import or cloud pass",
+    "summaries": [
+      {
+        "preference": "ExpressRoute",
+        "status": "complete",
+        "assertions": [
+          {
+            "id": "shared-present",
+            "outcome": "satisfied"
+          },
+          {
+            "id": "vpn-only-present",
+            "outcome": "satisfied"
+          },
+          {
+            "id": "er-only",
+            "outcome": "satisfied"
+          },
+          {
+            "id": "never-advertised-absent",
+            "outcome": "satisfied"
+          },
+          {
+            "id": "spoke-a-present",
+            "outcome": "satisfied"
+          },
+          {
+            "id": "spoke-b-present",
+            "outcome": "satisfied"
+          }
+        ],
+        "commonCandidates": [
+          {
+            "protocol": "ExpressRoute",
+            "preferred": true,
+            "asPath": [
+              12076,
+              133937,
+              16550
+            ]
+          },
+          {
+            "protocol": "VPN",
+            "preferred": false,
+            "asPath": [
+              65020
+            ]
+          }
+        ],
+        "mseeCommonCandidates": [
+          {
+            "asPath": [
+              12076,
+              133937,
+              16550
+            ],
+            "preferred": true
+          }
+        ]
+      },
+      {
+        "preference": "VPN",
+        "status": "complete",
+        "assertions": [
+          {
+            "id": "shared-present",
+            "outcome": "satisfied"
+          },
+          {
+            "id": "vpn-only-present",
+            "outcome": "satisfied"
+          },
+          {
+            "id": "er-only",
+            "outcome": "satisfied"
+          },
+          {
+            "id": "never-advertised-absent",
+            "outcome": "satisfied"
+          },
+          {
+            "id": "spoke-a-present",
+            "outcome": "satisfied"
+          },
+          {
+            "id": "spoke-b-present",
+            "outcome": "satisfied"
+          }
+        ],
+        "commonCandidates": [
+          {
+            "protocol": "VPN",
+            "preferred": true,
+            "asPath": [
+              65020
+            ]
+          }
+        ],
+        "mseeCommonCandidates": [
+          {
+            "asPath": [
+              12076
+            ],
+            "preferred": true
+          },
+          {
+            "asPath": [
+              12076,
+              133937,
+              16550
+            ],
+            "preferred": false
+          }
+        ]
+      },
+      {
+        "preference": "ASPath",
+        "status": "complete",
+        "assertions": [
+          {
+            "id": "shared-present",
+            "outcome": "satisfied"
+          },
+          {
+            "id": "vpn-only-present",
+            "outcome": "satisfied"
+          },
+          {
+            "id": "er-only",
+            "outcome": "satisfied"
+          },
+          {
+            "id": "never-advertised-absent",
+            "outcome": "satisfied"
+          },
+          {
+            "id": "spoke-a-present",
+            "outcome": "satisfied"
+          },
+          {
+            "id": "spoke-b-present",
+            "outcome": "satisfied"
+          }
+        ],
+        "commonCandidates": [
+          {
+            "protocol": "VPN",
+            "preferred": true,
+            "asPath": [
+              65020
+            ]
+          }
+        ],
+        "mseeCommonCandidates": [
+          {
+            "asPath": [
+              12076
+            ],
+            "preferred": true
+          },
+          {
+            "asPath": [
+              12076,
+              133937,
+              16550
+            ],
+            "preferred": false
+          }
+        ]
+      }
+    ]
+  },
+  "notAssessed": [
+    "Imported branch advertisement/connectivity reconstruction",
+    "Simultaneous ASPath source competition and continuous source-session coverage",
+    "MCR learned/advertised route rows",
+    "Internal selected MSEE RIB and opposing ER hub candidate coverage",
+    "Routing intent and post-intent connection tables",
+    "Packet delivery, Firewall enforcement and elapsed convergence",
+    "Final provider invoice and Google project final purge"
+  ],
+  "purchasedProducts": {
+    "count": 4,
+    "contractReadbacks": [
+      {
+        "type": "MCR2",
+        "term": 1,
+        "renewalReturned": false
+      },
+      {
+        "type": "VXC",
+        "term": 1,
+        "renewalReturned": false
+      },
+      {
+        "type": "VXC",
+        "term": 1,
+        "renewalReturned": false
+      },
+      {
+        "type": "VXC",
+        "term": 1,
+        "renewalReturned": false
+      }
+    ],
+    "requestedAutoRenewTerm": false,
+    "googleComputeInstancesCreated": 0,
+    "googleActualRateMetCorrectedCeiling": true
+  },
+  "cleanup": {
+    "azureDependenciesReleasedAt": "2026-12-15T18:34:15.072310+00:00",
+    "providerVerifiedAt": "2026-12-15T18:57:15.416622+00:00",
+    "providerProductObservations": [
+      {
+        "type": "MCR2",
+        "status": "owned-product-verified-terminal",
+        "state": "DECOMMISSIONED"
+      },
+      {
+        "type": "VXC",
+        "status": "owned-product-verified-terminal",
+        "state": "DECOMMISSIONED"
+      },
+      {
+        "type": "VXC",
+        "status": "owned-product-verified-terminal",
+        "state": "DECOMMISSIONED"
+      },
+      {
+        "type": "VXC",
+        "status": "owned-product-verified-terminal",
+        "state": "DECOMMISSIONED"
+      }
+    ],
+    "azureBase": {
+      "completedAt": "2026-12-15T19:17:40.418787+00:00",
+      "groupAbsent": true,
+      "withinFourHours": true
+    },
+    "azureRelay": {
+      "completedAt": "2026-12-15T19:04:30.171787+00:00",
+      "groupAbsent": true,
+      "ownedVaultConnectionsAbsent": true,
+      "sharedVaultConfigurationUnchanged": true,
+      "preexistingConnectionsPreserved": true,
+      "withinTwoHours": false
+    },
+    "google": {
+      "at": "2026-12-15T18:21:03.292705+00:00",
+      "projectDeletionRequested": true,
+      "attachmentAbsent": true,
+      "withinFourHours": true,
+      "boundary": "recoverable-project-deletion-not-final-purge-or-billing-proof"
+    },
+    "relayStartedAt": "2026-12-15T16:44:29.337832+00:00",
+    "originalRelayDeadline": "2026-12-15T18:44:29.337879+00:00",
+    "azureBaseStartedAt": "2026-12-15T16:42:54.537563+00:00",
+    "originalAzureBaseDeadline": "2026-12-15T20:42:54.537627+00:00",
+    "generatedOwnedSubnetNsgProvenance": [
+      {
+        "eventAt": "2026-12-15T18:15:16.8289123Z",
+        "httpCreatedObserved": true,
+        "appOnlyCreator": true,
+        "exclusiveOwnedPeSubnet": true
+      }
+    ]
+  },
+  "commandCapacityRecovery": {
+    "observedCommandCountAtReplacementFailure": 25,
+    "clearedOwnedCommandsReclaimed": 8,
+    "failedReadOnlyInspectionProtectedReplacementRecovered": true,
+    "vxcCancellationBatchesSubmitted": 1,
+    "mcrCancellationsSubmitted": 1
+  },
+  "privacy": "Allowlisted synthetic prefixes, public AS paths and status/timing only; raw evidence private"
+}
