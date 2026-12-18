@@ -1,8 +1,7 @@
 import type { InventoryOwner, InventoryTopology } from './inventory'
 import { ownsInventoryAddress, sameInventoryOwner } from './inventory'
 import { cidr, formatIpv4 } from './validation'
-import { usableSubnetAddress } from './azure-net/addressing'
-import { nvaSubnetError, vnetAddresses } from './azure-net/subnet-allocation'
+import { nvaSubnetError, usableSubnetAddress, vnetAddresses } from './azure-net/addressing'
 
 export interface SubnetHostEndpoint {
   kind: 'subnet-host'
