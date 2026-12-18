@@ -1,6 +1,7 @@
 import { t } from '../i18n'
 import { parseAzNetTopology } from './admission'
 import type { AzNetTopology } from './model'
+import { moveAzNode } from './node-position'
 
 export type ConnectedGroupAction =
   | { kind: 'create'; x?: number; y?: number; memberVnetId?: string }
@@ -24,8 +25,7 @@ export function applyConnectedGroupAction(
       for (const positions of Object.values(draft.layout?.positions ?? {})) if (positions) delete positions[id]
     }
     if (action.kind !== 'delete' && action.x !== undefined && action.y !== undefined) {
-      const layout = draft.layout ??= { mode: 'layered', positions: {} }
-      ;(layout.positions[layout.mode] ??= {})[id] = { x: action.x, y: action.y }
+      moveAzNode(draft, 'connected-group', id, action.x, action.y)
     }
     parseAzNetTopology(draft)
   })

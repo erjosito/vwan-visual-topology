@@ -57,6 +57,11 @@ resource is deleted. Resources outside the canvas and unapplied configuration
 changes still require the usual save/discard decision. Closing the final empty
 tab opens a fresh empty topology.
 
+Flow animation and export controls load on demand and show a loading message
+while pending. Canvas movement is saved immediately without waiting for these
+optional features. Forward and return flow sections both have solid top borders;
+their titles identify direction, not a difference in connectivity status.
+
 **Checks > Limits** lists selected topology-measurable Azure limits with the object,
 dimension, current count, documented maximum and utilization percentage, sorted
 highest first. Search by object name, ID or dimension. Each dimension links to
