@@ -306,6 +306,7 @@ $vnetCommunityCache = @{}
 $vnetGroupCache = @{}
 $connectionCount = 0
 $branchCount = 0
+$staticGateways = [System.Collections.Generic.List[object]]::new()
 foreach ($hub in $selectedHubs) {
     $limitations = [System.Collections.Generic.List[string]]::new()
     if ($hub.properties.provisioningState -ne 'Succeeded') { $limitations.Add('Hub provisioning is not Succeeded.') }
@@ -476,6 +477,12 @@ foreach ($hub in $selectedHubs) {
             if ($gatewayId -notmatch "^/subscriptions/$subscriptionId/resourceGroups/[^/?#\r\n]+/providers/Microsoft\.Network/p2sVpnGateways/[^/?#\r\n]+$") { throw 'P2S gateway is outside the selected subscription or has an invalid resource ID.' }
             $gateway = Invoke-CaptureAz @('rest', '--method', 'get', '--url', "https://management.azure.com${gatewayId}?api-version=$apiVersion", '--output', 'json', '--only-show-errors')
             if ($gateway.id -ine $gatewayId -or $gateway.properties.virtualHub.id -ine $hub.id) { throw 'P2S gateway ownership does not match its hub.' }
+            if ($null -ne $gateway.properties.vpnGatewayScaleUnit) {
+                $scale = $gateway.properties.vpnGatewayScaleUnit
+                if (($scale -isnot [int] -and $scale -isnot [long]) -or !(($scale -ge 1 -and $scale -le 20) -or
+                    ($scale -ge 40 -and $scale -le 200 -and $scale % 20 -eq 0))) { throw 'Unsupported P2S gateway scale unit.' }
+                $p2s.scaleUnit = $scale
+            }
             $configs = @($gateway.properties.p2SConnectionConfigurations)
             if ($configs.Count -eq 0 -or $configs.Count -gt 8) { throw 'P2S configuration inventory is empty or exceeds its budget.' }
             $projected = @(foreach ($config in $configs) {
@@ -534,6 +541,40 @@ foreach ($hub in $selectedHubs) {
                     if ($routing.inboundRouteMap.id -or $routing.outboundRouteMap.id) { $unsupported.Add('Connection route maps are unsupported.') }
                     if ($routing.vnetRoutes.staticRoutes.Count -or $properties.routingWeight -gt 0) { $unsupported.Add('Connection static routes or routing weight are unsupported.') }
                     if ($protocol -eq 'VPN') {
+                        $staticUnsupported = $unsupported.Count
+                        $staticLinks = @($properties.vpnLinkConnections)
+                        if ($items.Count -eq 1 -and $staticLinks.Count -ge 1 -and $staticLinks.Count -le 2 -and
+                            @($staticLinks | Where-Object { $_.properties.enableBgp -ne $false }).Count -eq 0) {
+                            $site = Read-Resource $properties.remoteVpnSite.id
+                            if ($site.id -ine $properties.remoteVpnSite.id -or $site.properties.virtualWan.id -ine $VirtualWanId) {
+                                throw 'Static VPN site ownership mismatch.'
+                            }
+                            $staticGateways.Add(@{
+                                id = $gatewayId; hubId = $hub.id
+                                publicIps = @($gatewayResource.properties.ipConfigurations | ForEach-Object { $_.publicIpAddress })
+                                connections = @(@{
+                                    id = $item.id; siteId = $site.id
+                                    sitePrefixes = @($site.properties.addressSpace.addressPrefixes)
+                                    supported = $staticUnsupported -eq 0 -and $properties.provisioningState -eq 'Succeeded' -and
+                                        $site.properties.provisioningState -eq 'Succeeded'
+                                    siteLinks = @($site.properties.vpnSiteLinks | ForEach-Object {
+                                        @{ id = $_.id; ipAddress = $_.properties.ipAddress }
+                                    })
+                                    links = @($staticLinks | ForEach-Object {
+                                        @{ siteLinkId = $_.properties.vpnSiteLink.id; enableBgp = $_.properties.enableBgp
+                                            status = $_.properties.provisioningState
+                                            supported = !($_.properties.ingressNatRules.Count -or $_.properties.egressNatRules.Count -or
+                                                $_.properties.usePolicyBasedTrafficSelectors -eq $true -or $_.properties.routingWeight -gt 0) }
+                                    })
+                                    routingConfiguration = @{
+                                        status = $(if ($routing) { 'captured' } else { 'unknown' })
+                                        associatedTableId = $routing.associatedRouteTable.id
+                                        propagatedTableIds = @($routing.propagatedRouteTables.ids | ForEach-Object { $_.id })
+                                        labels = @($routing.propagatedRouteTables.labels)
+                                    }
+                                })
+                            })
+                        }
                         if ($properties.vpnLinkConnections.Count -ne 1) { $unsupported.Add('Only a single BGP VPN site link is supported.') }
                         foreach ($link in @($properties.vpnLinkConnections)) {
                             if ($link.properties.enableBgp -ne $true -or $link.properties.ingressNatRules.Count -or $link.properties.egressNatRules.Count -or $link.properties.usePolicyBasedTrafficSelectors -eq $true -or $link.properties.routingWeight -gt 0) {
@@ -618,6 +659,13 @@ $capture = @{
         allowVnetToVnetTraffic = $wan.properties.allowVnetToVnetTraffic
     }
     hubs = $capturedHubs.ToArray(); warnings = $warnings.ToArray()
+}
+if ($staticGateways.Count -eq 1) {
+    $capture.staticVpnConfiguration = @{
+        version = 1; kind = 'azure-resource-config'; source = 'Collector ARM gateway, connection and VPN-site GETs'
+        capturedAt = $capture.capturedAt; complete = $script:complete; independentOfAzureSelectedRoutes = $true
+        gateways = $staticGateways.ToArray()
+    }
 }
 $json = $capture | ConvertTo-Json -Depth 20
 if ($IncludeEffectiveRoutes) {
