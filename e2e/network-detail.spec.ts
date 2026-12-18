@@ -14,6 +14,59 @@ import { haLessonTopology } from '../src/learning/ha-scenario'
 import { readFile } from 'node:fs/promises'
 
 for (const language of ['en', 'ja'] as const) {
+  test(`${language}: packet dropdowns independently expose every workload and service beyond one hundred choices`, async ({ page }) => {
+    test.setTimeout(60_000)
+    await loadLanguage(language)
+    const t = (message: string) => translate(language, message)
+    const topology = createEmptyAzNetTopology(), owner = { kind: 'vnet' as const, id: 'choices' }
+    topology.vnets = [{ id: owner.id, name: 'Choices', role: 'standalone', region: 'westeurope', prefixes: ['10.90.0.0/16'],
+      subnets: [1, 2, 3].map((index) => ({ id: `sub-${index}`, name: `Subnet ${index}`, prefix: `10.90.${index}.0/24` })),
+      gateways: [], appliances: [] }]
+    topology.inventory = { publicIps: [], workloads: [], nics: [], loadBalancers: [] }
+    for (let index = 0; index < 125; index++) {
+      topology.inventory.workloads.push({ id: `vm-${index}`, name: `Workload ${index}`, nicIds: [`nic-${index}`] })
+      topology.inventory.nics.push({ id: `nic-${index}`, name: `NIC ${index}`, owner,
+        ipConfigurations: [{ id: `ip-${index}`, name: 'Primary', subnetId: 'sub-1', privateIp: `10.90.1.${index + 4}` }] })
+      topology.inventory.loadBalancers!.push({ id: `lb-${index}`, name: `LB ${index}`, owner, sku: 'Standard',
+        frontends: [{ id: `front-${index}`, name: 'Frontend', kind: 'private', subnetId: 'sub-2', privateIp: `10.90.2.${index + 4}` }],
+        pools: [], probes: [], rules: [], inboundNatRules: [], outboundRules: [] })
+    }
+    topology.vnets[0].subnets[2].privateEndpoints = Array.from({ length: 125 }, (_, index) => ({
+      id: `pe-${index}`, name: `PE ${index}`, serviceName: `Service ${index}`, ipAddress: `10.90.3.${index + 4}`,
+    }))
+    await page.addInitScript(({ topology, language }) => {
+      localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
+      localStorage.setItem('vwan-visual-topology:language:v1', language)
+    }, { topology, language })
+    if (language === 'ja') await page.setViewportSize({ width: 390, height: 1000 })
+    await page.goto('/?mode=full')
+    const panel = await openPacketTrace(page, language, false)
+    const source = panel.getByLabel(t('Packet source'), { exact: true })
+    const destination = panel.getByLabel(t('Packet destination'), { exact: true })
+    await expect(panel.getByRole('searchbox')).toHaveCount(0)
+    await expect(panel.getByRole('button', { name: t('Use routing endpoints'), exact: true })).toHaveCount(0)
+    await expect(source.locator('option').filter({ hasText: 'Workload' })).toHaveCount(125)
+    await expect(destination.locator('option').filter({ hasText: 'Workload' })).toHaveCount(125)
+    for (const index of [124, 0]) {
+      const key = JSON.stringify(['workload', `vm-${index}`, `nic-${index}`, `ip-${index}`])
+      await source.selectOption(key)
+      await destination.selectOption(key)
+      await expect(source).toHaveValue(key)
+    }
+    await destination.selectOption(JSON.stringify(['lb', 'lb-124', 'front-124']))
+    await expect(source).toHaveValue(JSON.stringify(['workload', 'vm-0', 'nic-0', 'ip-0']))
+    await destination.selectOption(JSON.stringify(['private-endpoint', 'pe-124']))
+    await expect(destination).toHaveValue(JSON.stringify(['private-endpoint', 'pe-124']))
+    await source.focus()
+    await page.keyboard.press('Home')
+    await page.keyboard.press('End')
+    await expect(source).toHaveValue(JSON.stringify(['workload', 'vm-124', 'nic-124', 'ip-124']))
+    await expect(panel.getByTestId('packet-flow-result')).toHaveCount(0)
+    await closePacketTrace(page, language)
+    await openPacketTrace(page, language, false)
+    await expect(destination).toHaveValue(JSON.stringify(['private-endpoint', 'pe-124']))
+  })
+
   test(`${language}: routing endpoints carry into explicitly assumed subnet hosts without creating inventory`, async ({ page }) => {
     test.setTimeout(60_000)
     await loadLanguage(language)
@@ -269,8 +322,9 @@ for (const mode of ['full'] as const) {
       const panel = await openPacketTrace(page, language, false)
       await expect(page.getByTestId('network-detail-dialog')).toHaveCount(0)
       const tracer = page.getByTestId('packet-trace-dialog')
-      await expect(tracer.getByRole('button', { name: t('Close packet tracing'), exact: true })).toBeFocused()
-      await page.keyboard.press('Shift+Tab')
+      await expect(page.getByTestId('flow-explorer')).toBeFocused()
+      await expect(tracer.getByRole('button', { name: t('Close packet tracing'), exact: true })).toHaveCount(0)
+      await page.keyboard.press('Tab')
       await expect(page.getByTestId('flow-explorer').locator(':focus')).toHaveCount(1)
       await panel.getByLabel(t('Packet source'), { exact: true }).selectOption(JSON.stringify(['workload', 'vm:a', 'nic-a', 'ip-a']))
       await panel.getByLabel(t('Packet destination'), { exact: true }).selectOption(JSON.stringify(['workload', 'vm-b', 'nic-b', 'ip-b']))
