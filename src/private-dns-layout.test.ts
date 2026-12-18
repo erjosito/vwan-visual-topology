@@ -22,4 +22,15 @@ describe('global Private DNS canvas layout', () => {
     expect(privateDnsZoneBoxes([], [{ x: 10, y: 20, width: 30, height: 40 }])).toEqual({})
     expect(privateDnsZoneBoxes([{ id: 'global-zone' }], [])['global-zone']).toEqual({ x: 80, y: 100, width: 300, height: 84 })
   })
+
+  it('uses saved zone coordinates without repositioning other zones or mutating saved layout', () => {
+    const positions = { moved: { x: -120, y: 35 }, removed: { x: 900, y: 700 } }
+    const before = structuredClone(positions)
+    const boxes = privateDnsZoneBoxes([{ id: 'moved' }, { id: 'automatic' }], [], positions)
+    expect(boxes).toEqual({
+      moved: { x: -120, y: 35, width: 300, height: 84 },
+      automatic: { x: 420, y: 100, width: 300, height: 84 },
+    })
+    expect(positions).toEqual(before)
+  })
 })

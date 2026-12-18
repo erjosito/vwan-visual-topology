@@ -34,9 +34,9 @@ export function moveAzWan(topology: AzNetTopology, wanId: string, x: number, y: 
 }
 
 export function moveAzNode(topology: AzNetTopology,
-  kind: 'connected-group' | 'wan' | 'vnet' | 'vwan-hub' | 'er-location' | 'site', id: string, x: number, y: number) {
+  kind: 'private-dns-zone' | 'connected-group' | 'wan' | 'vnet' | 'vwan-hub' | 'er-location' | 'site', id: string, x: number, y: number) {
   if (kind === 'wan') moveAzWan(topology, id, x, y)
-  else if (kind === 'connected-group') {
+  else if (kind === 'connected-group' || kind === 'private-dns-zone') {
     const layout = topology.layout ??= { mode: 'layered', positions: {} }
     ;(layout.positions[layout.mode] ??= {})[id] = { x, y }
   } else {
