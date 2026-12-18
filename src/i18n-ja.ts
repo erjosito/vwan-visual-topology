@@ -299,6 +299,8 @@ export const ja: Record<string, string> = {
   'No routing intent policies': 'ルーティング インテント ポリシーはありません',
   'Virtual WAN stores VNet communities but does not propagate them.': 'Virtual WAN は VNet コミュニティを保存しますが、伝達はしません。',
   'Flow export controls unavailable. Reconnect and reload to retry; routing results remain available.': 'フローのエクスポート操作を読み込めません。再接続して再読み込みしてください。ルーティング結果は引き続き利用できます。',
+  'Loading flow animation…': 'フローのアニメーションを読み込み中…',
+  'Loading flow export controls…': 'フローのエクスポート操作を読み込み中…',
   'Clone VNet...': 'VNet を複製...',
   'Clone VNet': 'VNet の複製',
   'Create VNet clone': 'VNet の複製を作成',

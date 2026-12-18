@@ -1414,7 +1414,8 @@ export function AzureNetDiagram({
 
         {!!(forwardTraces.length || reverseTraces.length) && <CanvasVisualBoundary fallback={<text role="status" x={pan.x + 12} y={pan.y + 24}
           fill="var(--warning)" fontSize={12}>{unavailableVisual}</text>}>
-          <Suspense fallback={null}><AzureNetPathMotion topology={topology} groupLinks={groupLinks} connectionCurves={connectionCurves}
+          <Suspense fallback={<text role="status" data-testid="aznet-path-motion-loading" x={pan.x + 12} y={pan.y + 24}
+            fill="var(--text)" fontSize={12} pointerEvents="none">{t('Loading flow animation…')}</text>}><AzureNetPathMotion topology={topology} groupLinks={groupLinks} connectionCurves={connectionCurves}
             targetKey={targetKey} forwardTraces={forwardTraces} reverseTraces={reverseTraces} pixelsPerUnit={pixelsPerUnit} /></Suspense>
         </CanvasVisualBoundary>}
 

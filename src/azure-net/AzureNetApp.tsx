@@ -19,6 +19,7 @@ import { resolvedWans } from '../wan-scopes'
 import { MAX_CONNECTED_GROUPS } from './connected-groups'
 import type { ConnectedGroupAction } from './connected-group-actions'
 import type { AzWanAction } from './wan-fabric'
+import { moveAzNode } from './node-position'
 import { azDisplayResult, azRoutingInput } from './routing-input'
 import { canAcknowledgeWarning, orderWarningFindings, setWarningAcknowledgement } from '../warning-acknowledgements'
 import { findingSeverityDescriptions } from '../status-descriptions'
@@ -2515,8 +2516,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
                   if (node) Object.assign(node, { x: position.x, y: position.y })
                 }
               })
-              else if (nodeKind === 'connected-group') void editConnectedGroup({ kind: 'move', groupId: nodeId, x, y })
-              else void editWan({ kind: 'move-node', nodeKind, nodeId, x, y })
+              else commitTopology(draft => moveAzNode(draft, nodeKind, nodeId, x, y))
             }}
             forwardTrace={flowIntent === 'packet' ? packetNativeTraces(packetProjection?.topology === topology ? packetProjection.result : undefined).forward : singleFlowForCustomIp ?? pairAnalysis?.forward ?? null}
             reverseTrace={flowIntent === 'packet' ? packetNativeTraces(packetProjection?.topology === topology ? packetProjection.result : undefined).reverse : singleFlowForCustomIp ? null : (pairAnalysis?.reverse ?? null)}
@@ -3047,7 +3047,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
                 {(!resolvedSourceOpt || !resolvedDestOpt) && <p>Choose existing source and destination endpoints. A previously selected endpoint may have been removed.</p>}
                 {singleFlowForCustomIp && <p>Custom IP is outside the selected destination prefix. Only the forward route is known; select the owning endpoint to analyze the return path.</p>}
                 {pairAnalysis && !singleFlowForCustomIp && resolvedSourceOpt && resolvedDestOpt
-                  && ['subnet', 'site'].includes(resolvedSourceOpt.ref.kind) && ['subnet', 'site'].includes(resolvedDestOpt.ref.kind) && <Suspense fallback={null}><FlowExportControls
+                  && ['subnet', 'site'].includes(resolvedSourceOpt.ref.kind) && ['subnet', 'site'].includes(resolvedDestOpt.ref.kind) && <Suspense fallback={<p role="status">{t('Loading flow export controls…')}</p>}><FlowExportControls
                   document={{ mode: 'full', topology: azDisplayResult(activeTopology, displayNames) }}
                   flow={{ id: 'selected-flow', kind: 'flow', source: resolvedSourceOpt.ref, target: resolvedDestOpt.ref,
                     sourceAddress: resolvedSourceOpt.defaultIp, destinationAddress: customDestIp.trim() || resolvedDestOpt.defaultIp, expectation: 'allow' }} /></Suspense>}
