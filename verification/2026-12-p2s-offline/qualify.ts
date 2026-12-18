@@ -15,9 +15,10 @@ for (const [file, expected] of Object.entries(historical.files)) {
   assert.equal(hash(`verification/2026-12-p2s-interwan/${file}`), expected, `Historical ${file} changed`)
 }
 const archive = JSON.parse(readFileSync(historicalPath, 'utf8')).artifacts
+const originalComparison = archive['imported-comparison.json'].comparison
 assert.deepEqual(
-  [archive['imported-comparison.json'].totalMatchedRoutes, archive['imported-comparison.json'].totalMismatchedRoutes,
-    archive['imported-comparison.json'].totalUnknownRoutes], [0, 0, 7],
+  [originalComparison.totalMatchedRoutes, originalComparison.totalMismatchedRoutes,
+    originalComparison.totalUnknownRoutes], [0, 0, 7],
 )
 const input = retainedStaticFederation()
 const { topology, observations } = importAzNetCapture(input)
