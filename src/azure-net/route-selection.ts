@@ -5,6 +5,8 @@ import type { Candidate } from '../routing'
 import type { AzArsPreference, AzErLink } from './model'
 
 export interface AzBgpRibEntry {
+  p2sPool?: string
+  p2sGatewayId?: string
   interWanVpnId?: string
   erOrigin?: { kind: 'standalone-vnet' | 'vwan-vnet' | 'transit'; hubId?: string }
   vpnTunnelId?: string
@@ -148,7 +150,7 @@ export function chooseHubWinners(hub: { id: string; preference: 'ExpressRoute' |
     return routes.map((route) => ({
       ...route, preferred: selected.has(route.id),
       tieSelection: selected.has(route.id) && selected.size > 1 ? 'unresolved' as const : undefined,
-      explanation: `${selected.has(route.id) ? 'Selected' : 'Not selected'}: ${decision.explanation.join(' ')}${route.routeMapTrace?.length ? ` · ${route.routeMapTrace.join('; ')}` : ''}`,
+      explanation: `${selected.has(route.id) ? 'Selected' : 'Not selected'}: ${decision.explanation.join(' ')}${route.routeMapTrace?.length ? ` · ${route.routeMapTrace.join('; ')}` : ''}${route.p2sPool ? ` · Configured P2S pool ${route.p2sPool}; derived allocation assumes one HA pair when scaleUnit is unspecified, not observed physical instance or session evidence.` : ''}`,
     }))
   })
 }

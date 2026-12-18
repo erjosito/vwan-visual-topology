@@ -9,6 +9,29 @@ export function interWanExportIncludes(exports: string[], prefix: string): boole
   })
 }
 
+export function interWanExportRoutes<T extends { prefix: string; connectionId?: string; p2sPool?: string; p2sGatewayId?: string }>(
+  exports: string[], routes: T[], sourceComplete: boolean,
+): T[] {
+  const summarized = new Set<string>()
+  return routes.flatMap(route => {
+    if (!interWanExportIncludes(exports, route.prefix)) return []
+    const poolPrefix = route.p2sPool
+    const pool = poolPrefix && cidr(poolPrefix)
+    if (!sourceComplete || !poolPrefix || !pool || !route.p2sGatewayId || !route.connectionId
+      || !interWanExportIncludes(exports, poolPrefix)) return [route]
+    const halves = new Set(routes.filter(other => other.p2sPool === poolPrefix && other.p2sGatewayId === route.p2sGatewayId
+      && other.connectionId === route.connectionId
+      && cidr(other.prefix)?.length === pool.length + 1 && contains(poolPrefix, cidr(other.prefix)!.network))
+      .map(other => other.prefix))
+    // Keep an explicitly exported pool summary only when both allocation halves survived source policy.
+    if (halves.size !== 2) return [route]
+    const key = JSON.stringify([route.p2sGatewayId, route.connectionId, poolPrefix])
+    if (summarized.has(key)) return []
+    summarized.add(key)
+    return [{ ...route, prefix: poolPrefix }]
+  })
+}
+
 export function interWanVpnErrors(wans: VirtualWan[] | undefined, hubs: { id: string; wanId?: string }[], links: InterWanVpn[] = []): string[] {
   const errors: string[] = []
   if (links.length > 1) errors.push('At most one explicit inter-WAN VPN is supported.')
