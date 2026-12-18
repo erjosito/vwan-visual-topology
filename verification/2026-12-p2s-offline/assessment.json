@@ -1,0 +1,413 @@
+{
+  "schemaVersion": 1,
+  "kind": "offline-derived-wan-comparison",
+  "historical": {
+    "qualifiedAppVersion": "0.20.7",
+    "qualifiedSourceRevision": "053c2789b2defdb75f64f40fc8feffaf29cf6a31",
+    "reportRevision": "796d142d6167e662e24256f4ac8c4ade355ad3bc",
+    "archive": "verification/2026-12-p2s-interwan/evidence.json",
+    "archiveSha256": "0879d34b07afd42138a581a778d26e963212adf5618ebd14293d0cc5b83fc9e3",
+    "retainedComparison": {
+      "matched": 0,
+      "different": 0,
+      "unknown": 7
+    }
+  },
+  "replay": {
+    "sourceRevision": "57b53bb3750aea76291117083d76623f43fa0f98",
+    "sourceTree": "f4fb3a859b2f29699f7a2d627b178a34b6672264",
+    "appVersion": "0.20.8",
+    "fixtureSha256": "dac054ae14a836e2cb285570e10a36ecca9436f6c46d444444f3d5263da217b1",
+    "replaySha256": "a12b33d61bdd3c1c2c15db7ff310baec6dbde8ab7a4c97e7149ca5630e5496f5",
+    "comparisonAt": "2026-12-18T10:02:00Z",
+    "azureRequests": 0
+  },
+  "derivedInputs": {
+    "staticInterWanEvidence": {
+      "version": 1,
+      "kind": "azure-resource-config",
+      "complete": true,
+      "source": "verification/2026-12-p2s-interwan/evidence.json#artifacts/interwan-stable-10/{s2s-a,s2s-b,site-remote-a,site-remote-b}.json",
+      "capturedAt": "2026-12-18T10:01:51.823168+00:00",
+      "independentOfAzureSelectedRoutes": true,
+      "gateways": [
+        {
+          "id": "/subscriptions/00000000-0000-0000-0000-000000000282/resourceGroups/lab-p2s282-20261218-075859/providers/Microsoft.Network/vpnGateways/s2s-a",
+          "hubId": "/subscriptions/00000000-0000-0000-0000-000000000282/resourceGroups/lab-p2s282-20261218-075859/providers/Microsoft.Network/virtualHubs/hub-a",
+          "publicIps": [
+            "172.130.181.140",
+            "172.141.57.201"
+          ],
+          "connections": [
+            {
+              "id": "/subscriptions/00000000-0000-0000-0000-000000000282/resourceGroups/lab-p2s282-20261218-075859/providers/Microsoft.Network/vpnGateways/s2s-a/vpnConnections/interwan-qualified",
+              "siteId": "/subscriptions/00000000-0000-0000-0000-000000000282/resourceGroups/lab-p2s282-20261218-075859/providers/Microsoft.Network/vpnSites/remote-b",
+              "sitePrefixes": [
+                "10.243.1.0/24"
+              ],
+              "supported": true,
+              "siteLinks": [
+                {
+                  "id": "/subscriptions/00000000-0000-0000-0000-000000000282/resourceGroups/lab-p2s282-20261218-075859/providers/Microsoft.Network/vpnSites/remote-b/vpnSiteLinks/instance-0",
+                  "ipAddress": "4.166.48.162"
+                },
+                {
+                  "id": "/subscriptions/00000000-0000-0000-0000-000000000282/resourceGroups/lab-p2s282-20261218-075859/providers/Microsoft.Network/vpnSites/remote-b/vpnSiteLinks/instance-1",
+                  "ipAddress": "172.160.126.159"
+                }
+              ],
+              "links": [
+                {
+                  "siteLinkId": "/subscriptions/00000000-0000-0000-0000-000000000282/resourceGroups/lab-p2s282-20261218-075859/providers/Microsoft.Network/vpnSites/remote-b/vpnSiteLinks/instance-0",
+                  "enableBgp": false,
+                  "status": "Succeeded",
+                  "supported": true
+                },
+                {
+                  "siteLinkId": "/subscriptions/00000000-0000-0000-0000-000000000282/resourceGroups/lab-p2s282-20261218-075859/providers/Microsoft.Network/vpnSites/remote-b/vpnSiteLinks/instance-1",
+                  "enableBgp": false,
+                  "status": "Succeeded",
+                  "supported": true
+                }
+              ],
+              "routingConfiguration": {
+                "status": "captured",
+                "associatedTableId": "/subscriptions/00000000-0000-0000-0000-000000000282/resourceGroups/lab-p2s282-20261218-075859/providers/Microsoft.Network/virtualHubs/hub-a/hubRouteTables/defaultRouteTable",
+                "propagatedTableIds": [
+                  "/subscriptions/00000000-0000-0000-0000-000000000282/resourceGroups/lab-p2s282-20261218-075859/providers/Microsoft.Network/virtualHubs/hub-a/hubRouteTables/defaultRouteTable"
+                ],
+                "labels": [
+                  "default"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "/subscriptions/00000000-0000-0000-0000-000000000282/resourceGroups/lab-p2s282-20261218-075859/providers/Microsoft.Network/vpnGateways/s2s-b",
+          "hubId": "/subscriptions/00000000-0000-0000-0000-000000000282/resourceGroups/lab-p2s282-20261218-075859/providers/Microsoft.Network/virtualHubs/hub-b",
+          "publicIps": [
+            "4.166.48.162",
+            "172.160.126.159"
+          ],
+          "connections": [
+            {
+              "id": "/subscriptions/00000000-0000-0000-0000-000000000282/resourceGroups/lab-p2s282-20261218-075859/providers/Microsoft.Network/vpnGateways/s2s-b/vpnConnections/interwan",
+              "siteId": "/subscriptions/00000000-0000-0000-0000-000000000282/resourceGroups/lab-p2s282-20261218-075859/providers/Microsoft.Network/vpnSites/remote-a",
+              "sitePrefixes": [
+                "10.242.1.0/24",
+                "172.27.40.0/24"
+              ],
+              "supported": true,
+              "siteLinks": [
+                {
+                  "id": "/subscriptions/00000000-0000-0000-0000-000000000282/resourceGroups/lab-p2s282-20261218-075859/providers/Microsoft.Network/vpnSites/remote-a/vpnSiteLinks/instance-0",
+                  "ipAddress": "172.130.181.140"
+                },
+                {
+                  "id": "/subscriptions/00000000-0000-0000-0000-000000000282/resourceGroups/lab-p2s282-20261218-075859/providers/Microsoft.Network/vpnSites/remote-a/vpnSiteLinks/instance-1",
+                  "ipAddress": "172.141.57.201"
+                }
+              ],
+              "links": [
+                {
+                  "siteLinkId": "/subscriptions/00000000-0000-0000-0000-000000000282/resourceGroups/lab-p2s282-20261218-075859/providers/Microsoft.Network/vpnSites/remote-a/vpnSiteLinks/instance-0",
+                  "enableBgp": false,
+                  "status": "Succeeded",
+                  "supported": true
+                },
+                {
+                  "siteLinkId": "/subscriptions/00000000-0000-0000-0000-000000000282/resourceGroups/lab-p2s282-20261218-075859/providers/Microsoft.Network/vpnSites/remote-a/vpnSiteLinks/instance-1",
+                  "enableBgp": false,
+                  "status": "Succeeded",
+                  "supported": true
+                }
+              ],
+              "routingConfiguration": {
+                "status": "captured",
+                "associatedTableId": "/subscriptions/00000000-0000-0000-0000-000000000282/resourceGroups/lab-p2s282-20261218-075859/providers/Microsoft.Network/virtualHubs/hub-b/hubRouteTables/defaultRouteTable",
+                "propagatedTableIds": [
+                  "/subscriptions/00000000-0000-0000-0000-000000000282/resourceGroups/lab-p2s282-20261218-075859/providers/Microsoft.Network/virtualHubs/hub-b/hubRouteTables/defaultRouteTable"
+                ],
+                "labels": [
+                  "default"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "p2sScale": {
+      "source": "verification/2026-12-p2s-interwan/evidence.json#artifacts/interwan-stable-10/p2s-gateway.json",
+      "gatewayResourceId": "/subscriptions/00000000-0000-0000-0000-000000000282/resourceGroups/lab-p2s282-20261218-075859/providers/Microsoft.Network/p2sVpnGateways/p2s-a",
+      "sourceProperty": "properties.vpnGatewayScaleUnit",
+      "capturedScaleUnit": 1
+    }
+  },
+  "importedEvidence": {
+    "staticInterWanConnections": [
+      {
+        "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000282/resourceGroups/lab-p2s282-20261218-075859/providers/Microsoft.Network/vpnGateways/s2s-a/vpnConnections/interwan-qualified",
+        "gatewayResourceId": "/subscriptions/00000000-0000-0000-0000-000000000282/resourceGroups/lab-p2s282-20261218-075859/providers/Microsoft.Network/vpnGateways/s2s-a",
+        "hubId": "az-hub-f24c306bfd232c6c",
+        "peerHubId": "az-hub-f24c336bfd233185",
+        "interWanVpnId": "static-s2s",
+        "prefixes": [
+          "10.243.1.0/24"
+        ],
+        "source": "verification/2026-12-p2s-interwan/evidence.json#artifacts/interwan-stable-10/{s2s-a,s2s-b,site-remote-a,site-remote-b}.json",
+        "capturedAt": "2026-12-18T10:01:51.823168+00:00"
+      },
+      {
+        "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000282/resourceGroups/lab-p2s282-20261218-075859/providers/Microsoft.Network/vpnGateways/s2s-b/vpnConnections/interwan",
+        "gatewayResourceId": "/subscriptions/00000000-0000-0000-0000-000000000282/resourceGroups/lab-p2s282-20261218-075859/providers/Microsoft.Network/vpnGateways/s2s-b",
+        "hubId": "az-hub-f24c336bfd233185",
+        "peerHubId": "az-hub-f24c306bfd232c6c",
+        "interWanVpnId": "static-s2s",
+        "prefixes": [
+          "10.242.1.0/24",
+          "172.27.40.0/24"
+        ],
+        "source": "verification/2026-12-p2s-interwan/evidence.json#artifacts/interwan-stable-10/{s2s-a,s2s-b,site-remote-a,site-remote-b}.json",
+        "capturedAt": "2026-12-18T10:01:51.823168+00:00"
+      }
+    ],
+    "hubScopes": [
+      {
+        "hubId": "az-hub-f24c306bfd232c6c",
+        "routingScopeComplete": true
+      },
+      {
+        "hubId": "az-hub-f24c336bfd233185",
+        "routingScopeComplete": true
+      }
+    ]
+  },
+  "selectedModelRoutes": {
+    "az-hub-f24c306bfd232c6c": {
+      "defaultRouteTable": [
+        {
+          "id": "[\"p2s-pool\",\"az-hub-f24c306bfd232c6c\",\"az-p2s-config-a0b799a4760c889b\",\"172.27.40.0/25\"]",
+          "prefix": "172.27.40.0/25",
+          "asPath": [],
+          "nextHopName": "users",
+          "nextHopKind": "p2s-gateway",
+          "nextHopId": "az-p2s-303ce2a8fc198da3",
+          "originProtocol": "P2S",
+          "hubTransport": "P2S",
+          "preferred": true,
+          "connectionId": "az-p2s-config-a0b799a4760c889b",
+          "p2sPool": "172.27.40.0/24",
+          "p2sGatewayId": "az-p2s-303ce2a8fc198da3",
+          "p2sConfigurationId": "az-p2s-config-a0b799a4760c889b",
+          "explanation": "Selected: Only available path, or all paths have equal modeled preference. · Configured P2S pool 172.27.40.0/24; derived allocation assumes one HA pair when scaleUnit is unspecified, not observed physical instance or session evidence."
+        },
+        {
+          "id": "[\"p2s-pool\",\"az-hub-f24c306bfd232c6c\",\"az-p2s-config-a0b799a4760c889b\",\"172.27.40.128/25\"]",
+          "prefix": "172.27.40.128/25",
+          "asPath": [],
+          "nextHopName": "users",
+          "nextHopKind": "p2s-gateway",
+          "nextHopId": "az-p2s-303ce2a8fc198da3",
+          "originProtocol": "P2S",
+          "hubTransport": "P2S",
+          "preferred": true,
+          "connectionId": "az-p2s-config-a0b799a4760c889b",
+          "p2sPool": "172.27.40.0/24",
+          "p2sGatewayId": "az-p2s-303ce2a8fc198da3",
+          "p2sConfigurationId": "az-p2s-config-a0b799a4760c889b",
+          "explanation": "Selected: Only available path, or all paths have equal modeled preference. · Configured P2S pool 172.27.40.0/24; derived allocation assumes one HA pair when scaleUnit is unspecified, not observed physical instance or session evidence."
+        },
+        {
+          "id": "vhub:az-hub-f24c306bfd232c6c:vnet:az-spoke-23089ec848517565:10.242.1.0/24",
+          "prefix": "10.242.1.0/24",
+          "asPath": [],
+          "nextHopName": "VNet connection: vnet-local",
+          "nextHopKind": "local",
+          "nextHopId": "az-spoke-23089ec848517565",
+          "originProtocol": "VNet",
+          "preferred": true,
+          "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+          "connectionId": "vhub-attach:az-spoke-23089ec848517565:az-hub-f24c306bfd232c6c"
+        },
+        {
+          "id": "[\"inter-wan\",\"static-s2s\",\"az-hub-f24c306bfd232c6c\",\"vhub:az-hub-f24c336bfd233185:vnet:az-spoke-c84b991e4d29076c:10.243.1.0/24\"]",
+          "prefix": "10.243.1.0/24",
+          "asPath": [],
+          "nextHopName": "hub-b",
+          "nextHopKind": "vwan-hub",
+          "nextHopId": "az-hub-f24c336bfd233185",
+          "originProtocol": "VPN",
+          "preferred": true,
+          "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+          "connectionId": "static-s2s",
+          "interWanVpnId": "static-s2s",
+          "hubTransport": "VPN",
+          "vpnStatic": true,
+          "hubPath": [
+            "az-hub-f24c336bfd233185",
+            "az-hub-f24c306bfd232c6c"
+          ]
+        }
+      ],
+      "noneRouteTable": []
+    },
+    "az-hub-f24c336bfd233185": {
+      "defaultRouteTable": [
+        {
+          "id": "vhub:az-hub-f24c336bfd233185:vnet:az-spoke-c84b991e4d29076c:10.243.1.0/24",
+          "prefix": "10.243.1.0/24",
+          "asPath": [],
+          "nextHopName": "VNet connection: vnet-remote",
+          "nextHopKind": "local",
+          "nextHopId": "az-spoke-c84b991e4d29076c",
+          "originProtocol": "VNet",
+          "preferred": true,
+          "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+          "connectionId": "vhub-attach:az-spoke-c84b991e4d29076c:az-hub-f24c336bfd233185"
+        },
+        {
+          "id": "[\"inter-wan\",\"static-s2s\",\"az-hub-f24c336bfd233185\",\"[\\\"p2s-pool\\\",\\\"az-hub-f24c306bfd232c6c\\\",\\\"az-p2s-config-a0b799a4760c889b\\\",\\\"172.27.40.0/25\\\"]\"]",
+          "prefix": "172.27.40.0/24",
+          "asPath": [],
+          "nextHopName": "hub-a",
+          "nextHopKind": "vwan-hub",
+          "nextHopId": "az-hub-f24c306bfd232c6c",
+          "originProtocol": "VPN",
+          "hubTransport": "VPN",
+          "preferred": true,
+          "connectionId": "static-s2s",
+          "p2sPool": "172.27.40.0/24",
+          "p2sGatewayId": "az-p2s-303ce2a8fc198da3",
+          "p2sConfigurationId": "az-p2s-config-a0b799a4760c889b",
+          "explanation": "Selected: Only available path, or all paths have equal modeled preference. · Configured P2S pool 172.27.40.0/24; derived allocation assumes one HA pair when scaleUnit is unspecified, not observed physical instance or session evidence.",
+          "interWanVpnId": "static-s2s",
+          "vpnStatic": true,
+          "hubPath": [
+            "az-hub-f24c306bfd232c6c",
+            "az-hub-f24c336bfd233185"
+          ]
+        },
+        {
+          "id": "[\"inter-wan\",\"static-s2s\",\"az-hub-f24c336bfd233185\",\"vhub:az-hub-f24c306bfd232c6c:vnet:az-spoke-23089ec848517565:10.242.1.0/24\"]",
+          "prefix": "10.242.1.0/24",
+          "asPath": [],
+          "nextHopName": "hub-a",
+          "nextHopKind": "vwan-hub",
+          "nextHopId": "az-hub-f24c306bfd232c6c",
+          "originProtocol": "VPN",
+          "preferred": true,
+          "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+          "connectionId": "static-s2s",
+          "interWanVpnId": "static-s2s",
+          "hubTransport": "VPN",
+          "vpnStatic": true,
+          "hubPath": [
+            "az-hub-f24c306bfd232c6c",
+            "az-hub-f24c336bfd233185"
+          ]
+        }
+      ],
+      "noneRouteTable": []
+    }
+  },
+  "comparison": {
+    "resourceGroup": "Virtual WAN",
+    "capturedAt": "2026-12-18T09:57:59.2074764Z",
+    "subnetComparisons": [],
+    "hubComparisons": [
+      {
+        "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000282/resourceGroups/lab-p2s282-20261218-075859/providers/Microsoft.Network/virtualHubs/hub-a/hubRouteTables/defaultRouteTable",
+        "hubName": "hub-a",
+        "tableId": "defaultRouteTable",
+        "capturedAt": "2026-12-18T09:57:32.9352720Z",
+        "status": "complete",
+        "rows": [
+          {
+            "prefix": "172.27.40.0/25",
+            "status": "unknown",
+            "assessment": "address-coverage-only",
+            "blockers": [
+              "Modeled next-hop kind has no supported observation identity mapping.",
+              "BGP comparison requires a nonempty AS path and complete independent external advertisements; static VPN identity has not been established."
+            ],
+            "observed": "/subscriptions/00000000-0000-0000-0000-000000000282/resourceGroups/lab-p2s282-20261218-075859/providers/Microsoft.Network/vpnGateways/s2s-a · VPN · AS ",
+            "predicted": "users · P2S · AS ",
+            "reason": "Observed prefixes cover configured P2S pool 172.27.40.0/24, but the observed gateway label does not establish P2S origin/instance ownership. Address coverage only, not an exact next-hop match."
+          },
+          {
+            "prefix": "172.27.40.128/25",
+            "status": "unknown",
+            "assessment": "address-coverage-only",
+            "blockers": [
+              "Modeled next-hop kind has no supported observation identity mapping.",
+              "BGP comparison requires a nonempty AS path and complete independent external advertisements; static VPN identity has not been established."
+            ],
+            "observed": "/subscriptions/00000000-0000-0000-0000-000000000282/resourceGroups/lab-p2s282-20261218-075859/providers/Microsoft.Network/vpnGateways/s2s-a · VPN · AS ",
+            "predicted": "users · P2S · AS ",
+            "reason": "Observed prefixes cover configured P2S pool 172.27.40.0/24, but the observed gateway label does not establish P2S origin/instance ownership. Address coverage only, not an exact next-hop match."
+          },
+          {
+            "prefix": "10.243.1.0/24",
+            "status": "match",
+            "assessment": "exact",
+            "blockers": [],
+            "observed": "/subscriptions/00000000-0000-0000-0000-000000000282/resourceGroups/lab-p2s282-20261218-075859/providers/Microsoft.Network/vpnGateways/s2s-a · VPN · AS ",
+            "predicted": "hub-b · VPN · AS ",
+            "reason": "Compared exact-prefix selected static inter-WAN identity using independent gateway/site/link ownership and directional exports. Empty AS path is not a BGP assertion; no live delivery or instance selection is certified."
+          },
+          {
+            "prefix": "10.242.1.0/24",
+            "status": "match",
+            "assessment": "exact",
+            "blockers": [],
+            "observed": "/subscriptions/00000000-0000-0000-0000-000000000282/resourceGroups/lab-p2s282-20261218-075859/providers/Microsoft.Network/virtualHubs/hub-a/hubVirtualNetworkConnections/local",
+            "predicted": "VNet connection: vnet-local",
+            "reason": "Compared exact-prefix selected original next-hop identities only; AS paths, firewall policy and live delivery are not certified."
+          }
+        ]
+      },
+      {
+        "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000282/resourceGroups/lab-p2s282-20261218-075859/providers/Microsoft.Network/virtualHubs/hub-b/hubRouteTables/defaultRouteTable",
+        "hubName": "hub-b",
+        "tableId": "defaultRouteTable",
+        "capturedAt": "2026-12-18T09:58:36.8823304Z",
+        "status": "complete",
+        "rows": [
+          {
+            "prefix": "10.243.1.0/24",
+            "status": "match",
+            "assessment": "exact",
+            "blockers": [],
+            "observed": "/subscriptions/00000000-0000-0000-0000-000000000282/resourceGroups/lab-p2s282-20261218-075859/providers/Microsoft.Network/virtualHubs/hub-b/hubVirtualNetworkConnections/remote-sequential",
+            "predicted": "VNet connection: vnet-remote",
+            "reason": "Compared exact-prefix selected original next-hop identities only; AS paths, firewall policy and live delivery are not certified."
+          },
+          {
+            "prefix": "10.242.1.0/24",
+            "status": "match",
+            "assessment": "exact",
+            "blockers": [],
+            "observed": "/subscriptions/00000000-0000-0000-0000-000000000282/resourceGroups/lab-p2s282-20261218-075859/providers/Microsoft.Network/vpnGateways/s2s-b · VPN · AS ",
+            "predicted": "hub-a · VPN · AS ",
+            "reason": "Compared exact-prefix selected static inter-WAN identity using independent gateway/site/link ownership and directional exports. Empty AS path is not a BGP assertion; no live delivery or instance selection is certified."
+          },
+          {
+            "prefix": "172.27.40.0/24",
+            "status": "match",
+            "assessment": "exact",
+            "blockers": [],
+            "observed": "/subscriptions/00000000-0000-0000-0000-000000000282/resourceGroups/lab-p2s282-20261218-075859/providers/Microsoft.Network/vpnGateways/s2s-b · VPN · AS ",
+            "predicted": "hub-a · VPN · AS ",
+            "reason": "Compared exact-prefix selected static inter-WAN identity using independent gateway/site/link ownership and directional exports. Empty AS path is not a BGP assertion; no live delivery or instance selection is certified."
+          }
+        ]
+      }
+    ],
+    "totalMatchedRoutes": 5,
+    "totalMismatchedRoutes": 0,
+    "totalUnknownRoutes": 2
+  },
+  "conclusion": "Five exact-prefix next-hop identities assessed; two observed P2S pool halves establish address coverage only. No observed P2S origin/instance identity, client RIB equality, convergence or new live delivery is certified. Historical qualification is unchanged."
+}
