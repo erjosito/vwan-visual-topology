@@ -12,7 +12,7 @@ import { matchesConfiguration } from './configuration-check'
 import { createCourseRunner, orderedTasks, type LearningWorkspace } from './runner'
 import {
   curriculumV2LessonIds, curriculumV2Topologies, curriculumV2Requirements,
-  curriculumV2HaRequirements, curriculumV2Packet, type CurriculumV2LessonId,
+  curriculumV2HaRequirements, curriculumV2Packet, curriculumV2Segments, curriculumV2IsolationRequirements, type CurriculumV2LessonId,
 } from './curriculum-v2-topologies'
 
 /** Reference recipes are test fixtures, not runtime course mutations. Native journeys must execute the corresponding controls. */
@@ -84,8 +84,16 @@ export const curriculumV2Repairs: Record<CurriculumV2LessonId, CurriculumV2Repai
     { task: 'standby-snapshot', apply: (t) => { const health = t.inventory!.loadBalancers![0].probes[0].health!
       health[0].status = 'unhealthy'; health[1].status = 'healthy' } },
   ],
-  'v2-segmentation': [publish('west-local', 'propagatedTableIds', ['local-services', 'workloads'], 'publish-local'),
-    { task: 'regional-label', apply: (t) => { t.vwanHubs[0].routeTables![0].labels.push('shared') } }],
+  'v2-segmentation': [publish('red-east', 'labels', ['red'], 'publish-local'),
+    { task: 'add-shared-service', apply: (t) => {
+      t.vnets.find((vnet) => vnet.id === 'shared-service')!.vwanHubAttachment = {
+        hubId: 'west-hub', enabled: true, hubRouting: { status: 'configured', associatedTableId: 'shared-services',
+          propagatedTableIds: ['shared-services', 'red', 'blue'], labels: ['red', 'blue'] },
+      }
+    } },
+    { task: 'regional-label', apply: (t) => {
+      for (const segment of curriculumV2Segments) t.vnets.find((vnet) => vnet.id === segment.id)!.vwanHubAttachment!.hubRouting!.labels = [segment.color, 'shared']
+    } }],
   'v2-handover': [publish('east-service', 'labels', ['shared'], 'repair-forward'), publish('west-app', 'labels', ['shared'], 'repair-reply')],
 }
 export function curriculumV2Reference(id: CurriculumV2LessonId, throughTask?: string): AzNetTopology {
@@ -194,22 +202,85 @@ describe('curriculum v2 native routing references', () => {
     }
   })
 
-  it('uses a covering private-intent route and preserves local labels during regional repair', () => {
+  it('uses a covering private-intent route', () => {
     const secured = simulateAzNet(curriculumV2Reference('v2-secured-wan', 'private-intent'))
     expect(lookupSubnetEffectiveRoute(secured.subnetTables['app-work'], '10.22.1.10'))
       .toMatchObject({ prefix: '10.0.0.0/8', nextHopResourceId: 'wan-hub' })
-    const original = simulateAzNet(curriculumV2Topologies['v2-segmentation'])
-    expect(original.vwanHubTables['west-hub']['workloads'].map((route) => route.prefix))
-      .not.toContain('10.103.0.0/16')
-    expect(original.vwanHubTables['east-hub']['regional-services'].map((route) => route.prefix))
-      .toContain('10.101.0.0/16')
-    const repaired = curriculumV2Reference('v2-segmentation')
-    expect(repaired.vwanHubs[0].routeTables![0].labels).toEqual(['workloads-local', 'shared'])
-    const check = curriculumV2Bundle.checks.find((check) => check.id === 'v2-segmentation.regional-label.check')!
-    if (check.kind !== 'topology.configured') throw new Error('Configuration required')
-    expect(matchesConfiguration(repaired, check.params.expected)).toBe(true)
-    expect(simulateAzNet(repaired).vwanHubTables['west-hub']['workloads'].map((route) => route.prefix))
-      .toEqual(expect.arrayContaining(['10.102.0.0/16', '10.103.0.0/16']))
+  })
+
+  it('establishes Red/Blue isolation across two hubs before connecting shared services and independent replies', () => {
+    const starter = curriculumV2Topologies['v2-segmentation']
+    const evaluate = (topology: AzNetTopology, requirements = curriculumV2Requirements['v2-segmentation']) =>
+      executePlatform({ contractVersion: 1, operation: 'evaluate', document: { mode: 'full', topology }, requirements })
+    expect(starter.vnets.find((vnet) => vnet.id === 'shared-service')!.vwanHubAttachment).toBeUndefined()
+    const original = simulateAzNet(starter).vwanHubTables
+    expect(original['west-hub'].red.map((route) => route.prefix)).toContain('10.102.0.0/16')
+    expect(original['west-hub'].red.map((route) => route.prefix)).not.toContain('10.103.0.0/16')
+    expect(original['east-hub'].red.map((route) => route.prefix)).toContain('10.101.0.0/16')
+    const isolated = curriculumV2Reference('v2-segmentation', 'publish-local')
+    expect(evaluate(isolated, curriculumV2IsolationRequirements).assessments.every((a) => a.outcome === 'satisfied')).toBe(true)
+    expect(evaluate(isolated).assessments.filter((a) => a.id.includes('shared-service')).every((a) => a.outcome === 'violated')).toBe(true)
+    const forwardOnly = curriculumV2Reference('v2-segmentation', 'add-shared-service')
+    const forward = evaluate(forwardOnly)
+    expect(forward.assessments.filter((a) => a.id.startsWith('shared-reply-')).map((a) => a.outcome)).toEqual(Array(6).fill('violated'))
+    expect(forward.assessments.filter((a) => /-hub-(red|blue)-shared-service$/.test(a.id)).map((a) => a.outcome)).toEqual(Array(4).fill('satisfied'))
+    const complete = curriculumV2Reference('v2-segmentation')
+    expect(evaluate(complete).assessments.every((a) => a.outcome === 'satisfied')).toBe(true)
+    expect(complete.vwanHubs).toEqual(starter.vwanHubs)
+    expect(complete.vnetPeerings).toEqual([])
+    expect(complete.udrTables).toEqual([])
+    for (const segment of curriculumV2Segments) {
+      const damaged = structuredClone(complete)
+      damaged.vnets.find((vnet) => vnet.id === segment.id)!.vwanHubAttachment!.hubRouting!.labels = [segment.color]
+      expect(evaluate(damaged).assessments.find((a) => a.id === `shared-reply-${segment.id}`)?.outcome).toBe('violated')
+    }
+    for (const color of ['red', 'blue']) {
+      const leaked = structuredClone(complete)
+      leaked.vwanHubs[0].routeTables!.find((table) => table.id === color)!.labels.push('shared')
+      expect(evaluate(leaked).assessments.some((a) => a.id.startsWith('west-hub-excludes-') && a.outcome === 'violated')).toBe(true)
+      const check = curriculumV2Bundle.checks.find((check) => check.id === 'v2-segmentation.regional-label.check')!
+      if (check.kind !== 'topology.configured') throw new Error('Configuration check required')
+      expect(matchesConfiguration(leaked, check.params.expected)).toBe(true)
+      expect(evaluate(leaked, check.params.requirements).assessments.every((a) => a.outcome === 'satisfied')).toBe(false)
+    }
+  })
+
+  it('requires a fresh exact shared-service inspection and independently qualified replies', async () => {
+    const taskId = 'v2-segmentation.inspect-shared-blue', tasks = orderedTasks(curriculumV2Bundle)
+    const position = tasks.findIndex(({ task }) => task.id === taskId)
+    const topology = curriculumV2Reference('v2-segmentation')
+    const workspace: LearningWorkspace = { revision: 1, scope: 1, practice: { version: 1, active: true,
+      returnProvider: 'azure-net', courseId: curriculumV2Bundle.course.id, scenarioId: 'v2-segmentation',
+      document: { mode: 'full', topology } } }
+    const runner = createCourseRunner(curriculumV2Bundle, { workspace: () => workspace, changed: () => {},
+      completions: tasks.slice(0, position).map(({ lesson, task }, revision) => ({
+        courseId: curriculumV2Bundle.course.id, contentVersion: 10, lessonId: lesson.id, taskId: task.id,
+        assessmentVersion: task.assessmentVersion, checkId: task.checkId, awardId: task.awardId, points: task.points,
+        title: task.title, sessionId: 'earlier', revision, scope: 1, engineVersion: 'earlier', completedAt: '2026-12-18T12:00:00Z',
+      })), evaluate: async (request) => executePlatform(request) })
+    await runner.assess()
+    expect(runner.getSnapshot().feedback).toBe('inspect')
+    runner.observe({ ...runner.getSnapshot().observation!, tableId: 'red' })
+    await runner.assess()
+    expect(runner.getSnapshot().feedback).toBe('inspect')
+    const reply = topology.vnets.find((vnet) => vnet.id === 'red-east')!.vwanHubAttachment!.hubRouting!
+    reply.labels = ['red']
+    workspace.revision++
+    runner.workspaceChanged()
+    runner.observe(runner.getSnapshot().observation!)
+    await runner.assess()
+    expect(runner.getSnapshot().feedback).toBe('requirements')
+    expect(runner.getSnapshot().unmet).toContain('shared-reply-red-east')
+    const stale = runner.getSnapshot().observation!
+    reply.labels.push('shared')
+    workspace.revision++
+    runner.workspaceChanged()
+    runner.observe(stale)
+    await runner.assess()
+    expect(runner.getSnapshot().feedback).toBe('inspect')
+    runner.observe(runner.getSnapshot().observation!)
+    await runner.assess()
+    expect(runner.getSnapshot().feedback).toBe('passed')
   })
 
   it('requires a fresh exact C04 inspection before evaluating the already-working private paths', async () => {
@@ -259,9 +330,9 @@ describe('curriculum v2 native routing references', () => {
     expect(bundle.course.preparation).toBe('ungraded')
     expect(bundle.lessons.map((lesson) => lesson.id)).toEqual([...curriculumV2LessonIds])
     const tasks = bundle.lessons.flatMap((lesson) => lesson.tasks)
-    expect(tasks).toHaveLength(79)
+    expect(tasks).toHaveLength(81)
     expect(bundle.checks.some((check) => check.kind === 'scenario.loaded')).toBe(false)
-    expect(new Set(tasks.map((t) => t.awardId)).size).toBe(79)
+    expect(new Set(tasks.map((t) => t.awardId)).size).toBe(81)
     let xp = 0
     for (const [index, lesson] of bundle.lessons.entries()) {
       const checkpoint = lesson.tasks.at(-1)!
@@ -276,7 +347,7 @@ describe('curriculum v2 native routing references', () => {
         expect(t.debrief?.paragraphs[0].ja.length).toBeGreaterThan(20)
       }
     }
-    expect(xp).toBe(1445)
+    expect(xp).toBe(1480)
     expect(bundle.course.belts.map((belt) => belt.pointsRequired)).toEqual([0, 80, 225, 300, 390, 505, 625, 735, 845, 930, 1080, 1190, 1345])
   })
   it.each(curriculumV2LessonIds)('qualifies every staged native check, rejecting the preceding wrong state in %s', (id) => {

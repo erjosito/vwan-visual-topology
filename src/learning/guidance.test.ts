@@ -53,7 +53,7 @@ describe('semantic guidance admission', () => {
   it('names the owning hub and VNet connection rather than a subnet table for publication repairs', () => {
     const scopes: Array<[CourseBundle, string, string]> = [
       [scenarioBundle, 'wan-isolation.repair', 'b'],
-      [curriculumV2Bundle, 'v2-segmentation.publish-local', 'west-local'],
+      [curriculumV2Bundle, 'v2-segmentation.publish-local', 'red-east'],
       [curriculumV2Bundle, 'v2-handover.repair-forward', 'east-service'],
       [curriculumV2Bundle, 'v2-handover.repair-reply', 'west-app'],
     ]

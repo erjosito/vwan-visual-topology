@@ -46,13 +46,35 @@ recognizing the requested view does not waive configuration or routing checks.
 The shared configuration matcher supplies mismatch diagnostics; an unexpected
 saved UDR table is named with the route-table-library action needed to remove it.
 
-`curriculum-v2.ts` publishes `azure-routing-v2`: 79 assessed tasks in twelve
-linear chapters, 1,445 available XP and a checkpoint after every chapter. The order is
+`curriculum-v2.ts` publishes `azure-routing-v2`: 81 assessed tasks in twelve
+linear chapters, 1,480 available XP and a checkpoint after every chapter. The order is
 private peering, Azure Firewall/UDRs, introductory Standard Virtual WAN,
 secured private Virtual WAN, static VPN, VPN BGP, ExpressRoute foundations,
 ExpressRoute location resilience, ER/VPN backup, two-snapshot NVA HA,
 multi-hub segmentation and an independent-fault handover.
 Azure Route Server is an ungraded architectural comparison in the HA chapter.
+
+C11 keeps two same-WAN hubs throughout. Red and Blue each have local West
+peers and an East peer, with only Red East's cross-hub publication initially
+missing. Establish and inspect same-color connectivity and both directions of
+Red/Blue isolation before connecting the prepared, unattached Shared services
+VNet. Its otherwise unused West table supplies a separate return lookup.
+Publish the service to both colors, then publish the six client prefixes to
+the `shared` label without adding it to either color table. Native checks
+cover all client pairs, opposite-color route absence in both hubs, all four
+service-facing tables and all six independent service return prefixes.
+This combines the documented isolation and shared-service patterns for teaching;
+it is not a verbatim copy of either documented arrangement.
+
+Course content version 10 and C11 lesson version 2 retain the seven existing
+task/check/award identities and prices. The six changed evidence/diagnosis tasks
+use assessment version 2; the conceptual scoped-publication checkpoint keeps
+version 1, its original answer identity and compatible mastery objective.
+Two new awards add 35 XP for service onboarding and remote Blue verification.
+Historical awards, belt thresholds and earned checkpoints remain unchanged;
+reassessment pays no duplicate XP. Existing saved practice is not converted:
+restart C11 explicitly to load the new topology. C12 keeps its separate starter,
+bindings and grading unchanged.
 
 Preparation is explicitly `ungraded`: loading and consent cannot earn XP.
 After explicit Next, the same-course protected workspace prepares the next

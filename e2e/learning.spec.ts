@@ -32,6 +32,11 @@ for (const language of ['en', 'ja'] as const) {
   test(`${language}: exact hub-table guidance recovers its prefix without editing or granting evidence`, async ({ page }) => {
     await loadLanguage(language)
     const { task } = await seedCurrentTask(page, 'v2-segmentation.inspect-regional-reply', language)
+    await page.addInitScript((key) => {
+      const practice = JSON.parse(localStorage.getItem(key)!)
+      practice.document.topology.vnets.find((vnet: { id: string }) => vnet.id === 'red-east').vwanHubAttachment.hubRouting.labels = ['shared']
+      localStorage.setItem(key, JSON.stringify(practice))
+    }, practiceWorkspaceKey)
     await open(page)
     await learningOptions(page, language)
     const guidance = bundle.guidance.find((entry) => task.guidanceIds.includes(entry.id))!
@@ -279,14 +284,14 @@ test('default mobile table guidance preserves practice and distinguishes an abse
   const awards = await page.evaluate(key => localStorage.getItem(key), guidedProgressKey)
   const show = sidebar(page).getByRole('button', { name: sidebarLabels.show.en, exact: true })
   await show.click()
-  await expect(anchor(page, 'hub-effective-table', 'west-hub', 'workloads')).toBeVisible()
-  await expect(anchor(page, 'hub-effective-prefix', 'west-hub', 'workloads', '10.102.0.0/16')).toHaveCount(0)
+  await expect(anchor(page, 'hub-effective-table', 'west-hub', 'red')).toBeVisible()
+  await expect(anchor(page, 'hub-effective-prefix', 'west-hub', 'red', '10.103.0.0/16')).toHaveCount(0)
   const selector = page.getByTestId('aznet-control-rib-card').getByRole('combobox')
-  await expect(selector).toHaveValue('workloads')
+  await expect(selector).toHaveValue('red')
   await selector.selectOption('noneRouteTable')
   await expect(cue(page)).toHaveCount(0)
   await show.click()
-  await expect(selector).toHaveValue('workloads')
+  await expect(selector).toHaveValue('red')
   expect((await saved(page)).document).toEqual(before.document)
   expect(await page.evaluate(key => localStorage.getItem(key), guidedProgressKey)).toBe(awards)
 })

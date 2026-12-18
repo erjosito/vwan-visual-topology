@@ -80,6 +80,35 @@ function checkHarness(check: CourseCheck, document: PlatformDocument, count = 1)
 }
 
 describe('evidence-gated course runner', () => {
+  it('reopens revised C11 evidence without revoking historical belts, rewriting practice or paying existing awards again', async () => {
+    const added = new Set(['v2-segmentation.add-shared-service', 'v2-segmentation.inspect-shared-blue'])
+    const completions = orderedTasks(curriculumV2Bundle).filter(({ task }) => !added.has(task.id)).map(({ task, lesson }) => ({
+      courseId: curriculumV2Bundle.course.id, contentVersion: 9, lessonId: lesson.id, taskId: task.id,
+      assessmentVersion: lesson.id === 'v2-segmentation' ? 1 : task.assessmentVersion,
+      checkId: task.checkId, awardId: task.awardId, points: task.points, title: task.title,
+      sessionId: 'earlier', revision: 1, scope: 1, engineVersion: 'earlier', completedAt: '2026-12-17T12:00:00Z',
+    }))
+    const history = structuredClone(completions), ledger = { version: 1 as const, policyVersion: 1 as const, completions }
+    expect(completions).toHaveLength(79)
+    expect(beltProgress(ledger, curriculumV2Bundle.course, curriculumV2Assessments))
+      .toMatchObject({ points: 1445, belt: { id: 'black' } })
+    const h = harness({ completions }, curriculumV2Bundle)
+    h.load(h.bundle.scenarios.findIndex((scenario) => scenario.id === 'v2-segmentation'))
+    h.edit((document) => { document.topology.vnets[0].name = 'Retained practice edit' })
+    const saved = structuredClone(h.live()!.practice)
+    expect(h.state().taskId).toBe('v2-segmentation.inspect-source')
+    await h.inspect()
+    expect(h.state().taskId).toBe('v2-segmentation.lookup-export')
+    expect(h.state().celebration?.points).toBe(0)
+    const revised = h.completed.mock.calls[0][0] as TaskCompletion
+    expect(revised).toMatchObject({ taskId: 'v2-segmentation.inspect-source', assessmentVersion: 2,
+      awardId: 'v2-segmentation.inspect-source.award', points: 10 })
+    expect(earnedAwards({ ...ledger, completions: [...completions, revised] }, curriculumV2Bundle.course.id)
+      .reduce((sum, entry) => sum + entry.points, 0)).toBe(1445)
+    expect(h.live()!.practice).toEqual(saved)
+    expect(completions).toEqual(history)
+  })
+
   it('identifies unexpected saved UDR tables only after a genuine current C04 inspection', async () => {
     const taskId = 'v2-secured-wan.inspect-unsecured'
     const h = harness({ completions: beforeTask(curriculumV2Bundle, taskId) }, curriculumV2Bundle)
@@ -205,7 +234,7 @@ describe('evidence-gated course runner', () => {
     }))
     const history = structuredClone(completions)
     expect(beltProgress({ version: 1, policyVersion: 1, completions }, curriculumV2Bundle.course, curriculumV2Assessments))
-      .toMatchObject({ points: 1445, belt: { id: 'black' } })
+      .toMatchObject({ points: 1480, belt: { id: 'black' } })
     const h = harness({ completions }, curriculumV2Bundle)
     h.load(h.bundle.scenarios.findIndex((scenario) => scenario.id === scenarioId))
     expect(h.state().taskId).toBe(taskId)
@@ -280,7 +309,7 @@ describe('evidence-gated course runner', () => {
     const revised = h.completed.mock.calls.map(([completion]) => completion as TaskCompletion)
     expect(revised.map((completion) => completion.taskId)).toEqual(steps)
     expect(earnedAwards({ version: 1, policyVersion: 1, completions: [...completions, ...revised] }, curriculumV2Bundle.course.id)
-      .reduce((sum, entry) => sum + entry.points, 0)).toBe(1445)
+      .reduce((sum, entry) => sum + entry.points, 0)).toBe(1480)
     expect(completions).toEqual(historical)
   })
 
@@ -372,7 +401,8 @@ describe('evidence-gated course runner', () => {
 
   it('retains the historical black belt and 1345 XP while reopening only the new evidence work', () => {
     const newTasks = new Set(['inspect-local-spoke', 'create-regional-hub', 'connect-regional-spokes', 'inspect-regional-local',
-      'inspect-cross-hub'].map((step) => `v2-wan.${step}`).concat(['v2-secured-wan.inspect-unsecured', 'v2-secured-wan.inspect-publication']))
+      'inspect-cross-hub'].map((step) => `v2-wan.${step}`).concat(['v2-secured-wan.inspect-unsecured', 'v2-secured-wan.inspect-publication',
+        'v2-segmentation.add-shared-service', 'v2-segmentation.inspect-shared-blue']))
     const completions = orderedTasks(curriculumV2Bundle).filter(({ task }) => !newTasks.has(task.id)).map(({ task, lesson }) => ({
       courseId: curriculumV2Bundle.course.id, contentVersion: 4, lessonId: lesson.id, taskId: task.id,
       assessmentVersion: task.id === 'v2-secured-wan.verify-original' ? 1 : task.assessmentVersion,
@@ -397,7 +427,7 @@ describe('evidence-gated course runner', () => {
     const historical = structuredClone(completions)
     const ledger = { version: 1 as const, policyVersion: 1 as const, completions }
     expect(beltProgress(ledger, curriculumV2Bundle.course, curriculumV2Assessments))
-      .toMatchObject({ points: 1445, belt: { id: 'black' } })
+      .toMatchObject({ points: 1480, belt: { id: 'black' } })
     const h = harness({ completions }, curriculumV2Bundle)
     h.load()
     expect(h.state().taskId).toBe('v2-peering.connect')
@@ -426,7 +456,7 @@ describe('evidence-gated course runner', () => {
     const revised = h.completed.mock.calls[0][0] as TaskCompletion
     expect(revised).toMatchObject({ taskId: 'v2-peering.connect', assessmentVersion: 2, awardId: 'v2-peering.connect.award' })
     expect(earnedAwards({ ...ledger, completions: [...completions, revised] }, curriculumV2Bundle.course.id)
-      .reduce((sum, entry) => sum + entry.points, 0)).toBe(1445)
+      .reduce((sum, entry) => sum + entry.points, 0)).toBe(1480)
     expect(completions).toEqual(historical)
   })
   it('requires fresh native inspection and satisfied model requirements for a verification task', async () => {
