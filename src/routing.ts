@@ -41,6 +41,7 @@ export interface Candidate {
   interWanVpnId?: string
   p2sPool?: string
   p2sGatewayId?: string
+  p2sConfigurationId?: string
   remote: boolean
   sitePath?: string[]
   siteLinkIds?: string[]
@@ -256,7 +257,7 @@ function simulateHubRoutes(topology: Topology, siteExportsOverride?: SiteRouting
       ...p2sAttachments(topology).filter(config => config.hubId === hub.id && config.enabled && config.hubRouting.status !== 'unknown')
         .flatMap(config => config.poolRoutes.map(({ prefix, pool }): Candidate => ({
           key: `${config.id}:${prefix}`, prefix, asPath: [], kind: 'system', transport: 'P2S',
-          p2sPool: pool, p2sGatewayId: config.gatewayId,
+          p2sPool: pool, p2sGatewayId: config.gatewayId, p2sConfigurationId: config.id,
           connectionId: config.id, siteId: config.gatewayId, originHubId: hub.id, remote: false,
         }))),
       ...topology.connections.filter((c) => c.enabled && c.hubId === hub.id && c.transport !== 'SpokeNVA').flatMap((connection) => mapRoutes(connection, fromSite(connection, [

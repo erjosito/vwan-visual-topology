@@ -65,7 +65,10 @@ instances. A `/32` pool likewise has unassessed routing because it cannot split.
 No split identifies a named live instance, session or physical tunnel. A declared
 client in either half retains its original gateway/configuration ownership.
 Explicit inter-WAN exports remain independently declared summaries or specifics;
-the model does not replace a remote static `/24` export with two `/25`s.
+an exported original-pool `/24` is retained when both exact sibling halves from
+the same gateway/configuration survive source policy and source coverage is
+complete. Missing halves or incomplete evidence cannot restore that summary,
+and specific-only exports are never widened.
 See the [Virtual WAN FAQ](https://learn.microsoft.com/en-us/azure/virtual-wan/virtual-wan-faq)
 and [pool troubleshooting](https://learn.microsoft.com/en-us/azure/virtual-wan/user-groups-create#troubleshooting)
 for the split, and [client address pools](https://learn.microsoft.com/en-us/azure/virtual-wan/about-client-address-pools)

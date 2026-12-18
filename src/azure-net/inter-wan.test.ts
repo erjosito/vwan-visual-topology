@@ -17,11 +17,11 @@ const forward = (topology = azInterWanFixture()) => traceAzNetFlow(topology, sim
 
 describe('Full Hybrid explicit inter-WAN VPN', () => {
   it('does not restore a P2S summary from a missing half or a different configuration', () => {
-    const first = { prefix: '172.27.40.0/25', p2sPool: '172.27.40.0/24', p2sGatewayId: 'gateway', connectionId: 'users' }
+    const first = { prefix: '172.27.40.0/25', p2sPool: '172.27.40.0/24', p2sGatewayId: 'gateway', p2sConfigurationId: 'users' }
     const second = { ...first, prefix: '172.27.40.128/25' }
     expect(interWanExportRoutes(['172.27.40.0/24'], [first], true)).toEqual([first])
-    expect(interWanExportRoutes(['172.27.40.0/24'], [first, { ...second, connectionId: 'other' }], true))
-      .toEqual([first, { ...second, connectionId: 'other' }])
+    expect(interWanExportRoutes(['172.27.40.0/24'], [first, { ...second, p2sConfigurationId: 'other' }], true))
+      .toEqual([first, { ...second, p2sConfigurationId: 'other' }])
     expect(interWanExportRoutes(['172.27.40.0/24'], [first, first], true)).toEqual([first, first])
     expect(interWanExportRoutes(['172.27.40.0/24'], [first, { ...second, p2sGatewayId: 'other' }], true))
       .toEqual([first, { ...second, p2sGatewayId: 'other' }])

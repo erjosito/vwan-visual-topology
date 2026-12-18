@@ -7,6 +7,7 @@ import type { AzArsPreference, AzErLink } from './model'
 export interface AzBgpRibEntry {
   p2sPool?: string
   p2sGatewayId?: string
+  p2sConfigurationId?: string
   interWanVpnId?: string
   erOrigin?: { kind: 'standalone-vnet' | 'vwan-vnet' | 'transit'; hubId?: string }
   vpnTunnelId?: string

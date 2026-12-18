@@ -1135,7 +1135,7 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
         id: JSON.stringify(['p2s-pool', hub.id, config.id, prefix]), prefix, asPath: [],
         nextHopName: config.name, nextHopKind: 'p2s-gateway', nextHopId: config.gatewayId,
         originProtocol: 'P2S', hubTransport: 'P2S', preferred: true, connectionId: config.id,
-        p2sPool: pool, p2sGatewayId: config.gatewayId,
+        p2sPool: pool, p2sGatewayId: config.gatewayId, p2sConfigurationId: config.id,
         explanation: `Derived HA-pair allocation half of configured P2S pool ${pool}; one-pair model (scale units 1-20, assumed when unspecified). Not observed instance or session evidence.`,
       })
     }
