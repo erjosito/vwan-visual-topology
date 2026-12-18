@@ -45,6 +45,27 @@ const healthy = (request: PlatformRequest) => {
 }
 
 describe('bounded original packet configuration rubrics', () => {
+  it('accepts typed hypothetical subnet probes consistently without certifying a configured workload', async () => {
+    const request = input()
+    request.operation = 'simulate'
+    request.requirements = []
+    request.packet = { source: { kind: 'subnet-host', owner: { kind: 'vnet', id: 'network' }, subnetId: 'front', address: '10.1.2.6' },
+      target: { kind: 'workload', workloadId: 'server', nicId: 'server-nic', ipConfigurationId: 'server-ip' },
+      protocol: 'tcp', sourcePort: 49152, destinationPort: 443 }
+    const result = executePlatform(request)
+    expect(result.errors).toEqual([])
+    expect(result.packet?.forward.routing).toBe('reachable')
+    expect(result.packet?.nsg?.forward.outcome).toBe('not-assessed')
+    expect(result.packet?.delivery).toBe('not-assessed')
+    expect(compiled.executePlatform(request)).toEqual(result)
+    const jobs = new PlatformJobs(resolve('platform-dist', 'worker.cjs'))
+    try { expect(await jobs.run(request)).toEqual(result) } finally { jobs.close() }
+    request.operation = 'evaluate'
+    request.requirements = [{ id: 'assumed-not-configured', kind: 'packet', packet: request.packet,
+      sourceAddress: '10.1.2.6', destinationAddress: '10.1.1.4', expectation: 'configured' }]
+    delete request.packet
+    expect(outcome(request)).toBe('not assessed')
+  })
   it('preserves original Private Link associations, approval unknowns and blocked connections in all execution surfaces', async () => {
     const network = privateLinkTopology()
     const request: PlatformRequest = { contractVersion: 1, operation: 'evaluate', document: { mode: 'full', topology: network },

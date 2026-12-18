@@ -15,6 +15,7 @@ import { contextPacketEndpoints, exactContextPacketKey, packetEndpointContext, t
 import { haLessonPacket } from './ha-packet-preset'
 import { workloadEndpointKey } from './inventory'
 import { PacketAssessmentSummary, PacketFlowDiagram } from './PacketFlowDiagram'
+import { subnetHostCandidate, subnetHostError } from './subnet-host'
 
 const tupleText = (tuple: FiveTuple) => `${tuple.protocol.toUpperCase()} ${tuple.sourceAddress}:${tuple.sourcePort} -> ${tuple.destinationAddress}:${tuple.destinationPort}`
 
@@ -29,6 +30,13 @@ export function PacketFlowPanel({ topology, simulation, onHighlight, guidanceVne
   const [source, setSource] = useWorkspaceEditorState('flow.packet.source', '')
   const [target, setTarget] = useWorkspaceEditorState('flow.packet.target', '')
   const [externalAddress, setExternalAddress] = useWorkspaceEditorState('flow.packet.external', '')
+  const [sourceAddress, setSourceAddress] = useWorkspaceEditorState('flow.packet.sourceAddress', '')
+  const [targetAddress, setTargetAddress] = useWorkspaceEditorState('flow.packet.targetAddress', '')
+  const subnetOptions = topology.version === 2 ? topology.vnets.flatMap((vnet) => vnet.subnets.map((subnet) => ({
+    key: JSON.stringify(['subnet-host', vnet.id, subnet.id]), owner: { kind: 'vnet' as const, id: vnet.id }, subnetId: subnet.id,
+    label: `${t('Hypothetical subnet host')}: ${vnet.name} / ${subnet.name} (${subnet.prefix})`,
+    ...subnetHostCandidate(topology, { kind: 'vnet', id: vnet.id }, subnet.id),
+  }))) : []
   const [protocol, setProtocol] = useWorkspaceEditorState<'tcp' | 'udp'>('flow.packet.protocol', 'tcp')
   const [sourcePort, setSourcePort] = useWorkspaceEditorState('flow.packet.sourcePort', '49152')
   const [destinationPort, setDestinationPort] = useWorkspaceEditorState('flow.packet.destinationPort', '443')
@@ -40,15 +48,32 @@ export function PacketFlowPanel({ topology, simulation, onHighlight, guidanceVne
     return endpoint?.kind === 'external' ? 'external' : endpoint?.kind === 'public-ip' ? `public:${endpoint.publicIpId}`
       : endpoint?.kind === 'load-balancer' ? JSON.stringify(['lb', endpoint.loadBalancerId, endpoint.frontendId])
       : endpoint?.kind === 'private-endpoint' ? JSON.stringify(['private-endpoint', endpoint.privateEndpointId])
+      : endpoint?.kind === 'subnet-host' ? JSON.stringify(['subnet-host', endpoint.owner.id, endpoint.subnetId])
+      : !context.workloadId && !context.nicId && !context.ipConfigurationId && context.owner?.kind === 'vnet' && context.subnetId
+        ? JSON.stringify(['subnet-host', context.owner.id, context.subnetId])
       : exactContextPacketKey(topology, context)
+  }
+  const applyEndpoint = (role: 'source' | 'target', context: PacketTraceContext) => {
+    const key = endpointKey(context)
+    if (role === 'source') setSource(key)
+    else setTarget(key)
+    const subnet = subnetOptions.find((option) => option.key === key)
+    if (subnet) {
+      const currentAddress = role === 'source' ? sourceAddress : targetAddress
+      const address = context.packetEndpoint?.kind === 'subnet-host' ? context.packetEndpoint.address
+        : context.addressIsRepresentative
+          ? key === (role === 'source' ? source : target) && currentAddress ? currentAddress : subnet.address ?? ''
+          : context.address ?? subnet.address ?? ''
+      if (role === 'source') setSourceAddress(address)
+      else setTargetAddress(address)
+    }
   }
   const [consumedContext, setConsumedContext] = useWorkspaceEditorState<PacketTraceContext>('flow.packet.context')
   if (launchContext && consumedContext !== launchContext) {
     setConsumedContext(launchContext)
     if (launchContext.workloadId || launchContext.nicId || launchContext.ipConfigurationId || launchContext.subnetId || launchContext.packetEndpoint || launchContext.role) {
-      if (launchContext.role === 'target') setTarget(endpointKey(launchContext))
-      else setSource(endpointKey(launchContext))
-      if (launchContext.target) setTarget(endpointKey(launchContext.target))
+      applyEndpoint(launchContext.role === 'target' ? 'target' : 'source', launchContext)
+      if (launchContext.target) applyEndpoint('target', launchContext.target)
       if (launchContext.packetEndpoint?.kind === 'external') setExternalAddress(launchContext.packetEndpoint.address)
       else if (launchContext.target?.packetEndpoint?.kind === 'external') setExternalAddress(launchContext.target.packetEndpoint.address)
     }
@@ -66,7 +91,7 @@ export function PacketFlowPanel({ topology, simulation, onHighlight, guidanceVne
   const [search, setSearch] = useState('')
   const [submitted, setSubmitted] = useWorkspaceEditorState<{ id: string; key: string; result: PacketResult; stale?: boolean; observation?: LearningObservation }>('flow.packet.submitted')
   const [error, setError] = useState('')
-  const currentKey = JSON.stringify([topology, source, target, externalAddress, protocol, sourcePort, destinationPort])
+  const currentKey = JSON.stringify([topology, source, target, externalAddress, sourceAddress, targetAddress, protocol, sourcePort, destinationPort])
   if (submitted && !submitted.stale && submitted.key !== currentKey) setSubmitted({ ...submitted, stale: true })
   const result = submitted?.key === currentKey && !submitted.stale ? submitted.result : undefined
   useEffect(() => { onResult?.(active ? result : undefined) }, [active, result, onResult])
@@ -83,21 +108,30 @@ export function PacketFlowPanel({ topology, simulation, onHighlight, guidanceVne
       ref: { kind: 'private-endpoint' as const, privateEndpointId: endpoint.id },
       label: `${t('Private Endpoint')}: ${endpoint.name} (${endpoint.ipAddress}) [${vnet.name} / ${vnet.id}]` })))) : []
   const visiblePes = peOptions.filter((option) => option.label.toLocaleLowerCase().includes(search.toLocaleLowerCase())).slice(0, 100)
-  const resolve = (key: string): PacketEndpoint | undefined => key === 'external'
-    ? { kind: 'external', address: externalAddress } : key.startsWith('public:')
-      ? topology.inventory?.publicIps.some((ip) => ip.id === key.slice('public:'.length))
-        ? { kind: 'public-ip', publicIpId: key.slice('public:'.length) } : undefined : peOptions.find((option) => option.key === key)?.ref
-        ?? lbOptions.find((option) => option.key === key)?.ref ?? options.find((option) => option.key === key)?.ref
+  const resolve = (key: string, address: string): PacketEndpoint | undefined => {
+    if (key === 'external') return { kind: 'external', address: externalAddress }
+    if (key.startsWith('public:')) return topology.inventory?.publicIps.some((ip) => ip.id === key.slice('public:'.length))
+      ? { kind: 'public-ip', publicIpId: key.slice('public:'.length) } : undefined
+    const subnet = subnetOptions.find((option) => option.key === key)
+    if (subnet) return { kind: 'subnet-host', owner: subnet.owner, subnetId: subnet.subnetId, address }
+    return peOptions.find((option) => option.key === key)?.ref
+      ?? lbOptions.find((option) => option.key === key)?.ref ?? options.find((option) => option.key === key)?.ref
+  }
   const reportDraft = useEffectEvent(() => onDraftEndpoints?.({
-    ...packetEndpointContext(topology, resolve(source)), target: packetEndpointContext(topology, resolve(target)),
+    ...packetEndpointContext(topology, resolve(source, sourceAddress)), target: packetEndpointContext(topology, resolve(target, targetAddress)),
   }))
-  useEffect(() => { reportDraft() }, [source, target, externalAddress, topology])
+  useEffect(() => { reportDraft() }, [source, target, externalAddress, sourceAddress, targetAddress, topology])
   const select = (kind: 'source' | 'target', value: string, change: (value: string) => void) => <label>
     {t(kind === 'source' ? 'Packet source' : 'Packet destination')}
-    <select value={value} onChange={(event) => change(event.target.value)} aria-label={t(kind === 'source' ? 'Packet source' : 'Packet destination')}>
-      <option value="">{t('Select an IP configuration')}</option>
-      {value && !resolve(value) && <option value={value}>{t('Unavailable')}: {value}</option>}
+    <select value={value} onChange={(event) => {
+      change(event.target.value)
+      const subnet = subnetOptions.find((option) => option.key === event.target.value)
+      if (subnet) (kind === 'source' ? setSourceAddress : setTargetAddress)(subnet.address ?? '')
+    }} aria-label={t(kind === 'source' ? 'Packet source' : 'Packet destination')}>
+      <option value="">{t('Select an IP configuration or hypothetical subnet host')}</option>
+      {value && !resolve(value, kind === 'source' ? sourceAddress : targetAddress) && <option value={value}>{t('Unavailable')}: {value}</option>}
       <option value="external">{t('Explicit Internet endpoint')}</option>
+      {subnetOptions.map((option) => <option key={option.key} value={option.key}>{option.label}{option.reason ? ` (${t('Unavailable')})` : ''}</option>)}
       {kind === 'target' && topology.inventory?.publicIps.map((ip) => <option key={ip.id} value={`public:${ip.id}`}>
         {t('Public ingress frontend')}: {ip.name} ({ip.address ?? t('Address unknown')})
       </option>)}
@@ -117,8 +151,14 @@ export function PacketFlowPanel({ topology, simulation, onHighlight, guidanceVne
     <form data-learning-anchor={guidanceVnetId ? guidanceAnchor('packet-probe', guidanceVnetId) : undefined} onSubmit={(event) => {
       event.preventDefault()
       try {
-        const from = resolve(source), to = resolve(target)
+        const from = resolve(source, sourceAddress), to = resolve(target, targetAddress)
         if (!from || !to) throw new Error(t('Select both packet endpoints.'))
+        for (const endpoint of [from, to]) {
+          if (endpoint.kind === 'subnet-host') {
+            const reason = subnetHostError(topology, endpoint)
+            if (reason) throw new Error(t(reason))
+          }
+        }
         const packet = {
           source: from, target: to, protocol, sourcePort: Number(sourcePort), destinationPort: Number(destinationPort),
         }
@@ -138,7 +178,7 @@ export function PacketFlowPanel({ topology, simulation, onHighlight, guidanceVne
             setProvenance({ protocol: 'Exact curriculum probe', sourcePort: 'Exact curriculum probe', destinationPort: 'Exact curriculum probe' })
           }}>{t('Exact curriculum probe')}</button>}
         {routeContext && <button type="button" onClick={() => {
-          setSource(endpointKey(routeContext)); setTarget(endpointKey(routeContext.target ?? {}))
+          applyEndpoint('source', routeContext); applyEndpoint('target', routeContext.target ?? {})
           if (routeContext.packetEndpoint?.kind === 'external') setExternalAddress(routeContext.packetEndpoint.address)
           else if (routeContext.target?.packetEndpoint?.kind === 'external') setExternalAddress(routeContext.target.packetEndpoint.address)
         }}>{t('Use routing endpoints')}</button>}
@@ -150,6 +190,18 @@ export function PacketFlowPanel({ topology, simulation, onHighlight, guidanceVne
       <label>{t('Search workload endpoints')}<input type="search" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
       <p>{t('Showing up to 100 matching IP configurations. Search to narrow the list.')}</p>
       {select('source', source, setSource)}{select('target', target, setTarget)}
+      {(['source', 'target'] as const).map((role) => {
+        const option = subnetOptions.find((option) => option.key === (role === 'source' ? source : target))
+        if (!option) return null
+        return <fieldset key={role} data-testid={`hypothetical-${role}`}>
+          <legend>{t(role === 'source' ? 'Assumed source host' : 'Assumed destination host')}</legend>
+          <label>{t(role === 'source' ? 'Assumed source IPv4 address' : 'Assumed destination IPv4 address')}
+            <input required value={role === 'source' ? sourceAddress : targetAddress}
+              onChange={(event) => (role === 'source' ? setSourceAddress : setTargetAddress)(event.target.value)} /></label>
+          <p>{t('Assumed test endpoint, not a VM or NIC. No inventory is created and address availability is not verified. Only modeled routing and declared subnet filtering are assessed; NIC policy, translation, guest state and application delivery remain unknown.')}</p>
+          {option.reason && <p role="status">{t(option.reason)}</p>}
+        </fieldset>
+      })}
       {(source === 'external' || target === 'external') && <label>{t('External IPv4 address')}<input required value={externalAddress} onChange={(event) => setExternalAddress(event.target.value)} /></label>}
       <div className="flow-traffic-summary" aria-label={t('Traffic summary')}>
         <label>{t('Protocol')}<select aria-label={t('Protocol')} value={protocol} onChange={(event) => { setProtocol(event.target.value as 'tcp' | 'udp'); setProvenance((previous) => ({ ...previous, protocol: 'Explicit traffic values' })) }}><option value="tcp">TCP</option><option value="udp">UDP</option></select><small>{t(provenance.protocol)}</small></label>

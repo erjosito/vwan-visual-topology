@@ -1,22 +1,7 @@
-import { cidr, contains, formatIpv4 } from '../validation'
-import type { AzNetTopology, AzSubnet, AzVNet } from './model'
-import { subnetAddressError } from './addressing'
-
-export function nvaSubnetError(vnet: AzVNet, subnet: AzSubnet): string | undefined {
-  if (/^(GatewaySubnet|RouteServerSubnet|AzureFirewallSubnet|AzureFirewallManagementSubnet|AzureBastionSubnet|VirtualNetworkApplianceSubnet)$/i.test(subnet.name)
-    || subnet.delegations?.length) return 'Select a non-service, non-delegated subnet for the NVA.'
-  return applianceSubnetError(vnet, subnet)
-}
-
-function applianceSubnetError(vnet: AzVNet, subnet: AzSubnet): string | undefined {
-  const error = subnetAddressError(vnet.prefixes, subnet.prefix)
-  if (error) return error
-  const range = cidr(subnet.prefix)!
-  if (vnet.subnets.some((other) => other.id !== subnet.id && cidr(other.prefix)
-    && (contains(other.prefix, range.network) || contains(subnet.prefix, cidr(other.prefix)!.network)))) {
-    return 'The appliance subnet overlaps another subnet.'
-  }
-}
+import { cidr, formatIpv4 } from '../validation'
+import type { AzNetTopology, AzVNet } from './model'
+import { applianceSubnetError, nvaSubnetError, vnetAddresses } from './addressing'
+export { nvaSubnetError, vnetAddresses } from './addressing'
 
 export function addAzureFirewall(topology: AzNetTopology, vnetId: string): string {
   const vnet = topology.vnets.find((vnet) => vnet.id === vnetId)
@@ -55,17 +40,6 @@ export function addNva(topology: AzNetTopology, vnetId: string, input: { id: str
   const privateIp = nextSubnetAddress(topology, vnet, subnet.prefix)
   vnet.appliances.push({ id: input.id, name, kind: 'nva-vm', subnetId: subnet.id, privateIp,
     bgpEnabled: false, enableIpForwarding: true, inspectsTraffic: true, staticRoutes: [] })
-}
-
-export function vnetAddresses(topology: AzNetTopology, vnet: AzVNet): string[] {
-  return [
-    ...vnet.appliances.map((app) => app.privateIp),
-    ...vnet.subnets.flatMap((subnet) => (subnet.privateEndpoints ?? []).map((endpoint) => endpoint.ipAddress)),
-    ...(topology.inventory?.nics ?? []).filter((nic) => nic.owner.kind === 'vnet' && nic.owner.id === vnet.id)
-      .flatMap((nic) => nic.ipConfigurations.flatMap((config) => config.privateIp ? [config.privateIp] : [])),
-    ...(topology.inventory?.loadBalancers ?? []).filter((lb) => lb.owner.kind === 'vnet' && lb.owner.id === vnet.id)
-      .flatMap((lb) => lb.frontends.flatMap((frontend) => frontend.kind === 'private' && frontend.privateIp ? [frontend.privateIp] : [])),
-  ]
 }
 
 export function allocateAddress(prefix: string, used: Set<string>, offset = 4): string {

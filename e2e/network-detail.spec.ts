@@ -11,6 +11,66 @@ import { privateLinkTopology } from '../tests/fixtures/private-link'
 import { openPacketTrace, closePacketTrace, openNetworkConfiguration, closeNetworkConfiguration } from './packet-trace-helpers'
 import { loadLanguage, translate } from '../src/messages'
 import { haLessonTopology } from '../src/learning/ha-scenario'
+import { readFile } from 'node:fs/promises'
+
+for (const language of ['en', 'ja'] as const) {
+  test(`${language}: routing endpoints carry into explicitly assumed subnet hosts without creating inventory`, async ({ page }) => {
+    test.setTimeout(60_000)
+    await loadLanguage(language)
+    const t = (message: string) => translate(language, message)
+    const topology = JSON.parse(await readFile('public/docs/samples/azure-net/minimal-vnet-peering.json', 'utf8'))
+    await page.addInitScript(({ topology, language }) => {
+      localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
+      localStorage.setItem('vwan-visual-topology:language:v1', language)
+    }, { topology, language })
+    if (language === 'ja') await page.setViewportSize({ width: 390, height: 1000 })
+    await page.goto('/?mode=full')
+    const panel = await openPacketTrace(page, language, false)
+    const explorer = page.getByTestId('flow-explorer')
+    await explorer.getByRole('button', { name: t('Routing'), exact: true }).click()
+    await page.getByTestId('aznet-trace-source-select').selectOption('subnet:vnet-a:sub-a')
+    await page.getByTestId('aznet-trace-dest-select').selectOption('subnet:vnet-b:sub-b')
+    await explorer.getByRole('button', { name: t('Packet'), exact: true }).click()
+    await expect(panel.getByLabel(t('Packet source'), { exact: true })).toHaveValue('["subnet-host","vnet-a","sub-a"]')
+    await expect(panel.getByLabel(t('Packet destination'), { exact: true })).toHaveValue('["subnet-host","vnet-b","sub-b"]')
+    const source = panel.getByLabel(t('Assumed source IPv4 address'), { exact: true })
+    await expect(source).toHaveValue('10.40.1.4')
+    await expect(panel.getByLabel(t('Assumed destination IPv4 address'), { exact: true })).toHaveValue('10.41.1.4')
+    await expect(panel.getByTestId('hypothetical-source')).toContainText(t('Assumed test endpoint, not a VM or NIC. No inventory is created and address availability is not verified. Only modeled routing and declared subnet filtering are assessed; NIC policy, translation, guest state and application delivery remain unknown.'))
+    await page.screenshot({ path: test.info().outputPath('assumed-subnet-hosts.png'), fullPage: true })
+    const result = panel.getByTestId('packet-flow-result')
+    await expect(result).toHaveCount(0)
+    await expect(panel.getByRole('button', { name: t('Exact curriculum probe'), exact: true })).toHaveCount(0)
+    await panel.getByRole('button', { name: t('Trace packet routing'), exact: true }).click()
+    await expect(result).toBeVisible()
+    await expect(result.getByRole('heading', { name: `${t('Forward routing')}: ${t('reachable')}`, exact: true })).toBeVisible()
+    await expect(result.getByRole('heading', { name: `${t('Reply routing')}: ${t('reachable')}`, exact: true })).toBeVisible()
+    await expect(result.getByTestId('packet-assessment-summary')).toContainText(t('not-assessed'))
+    await source.fill('10.40.1.5')
+    await expect(result).toHaveCount(0)
+    await source.fill('10.40.1.4')
+    await expect(result).toHaveCount(0)
+    await source.fill('10.40.1.0')
+    await panel.getByRole('button', { name: t('Trace packet routing'), exact: true }).click()
+    await expect(panel.getByRole('alert')).toHaveText(t('Choose an IPv4 address in the original subnet, excluding the first four and last Azure-reserved addresses.'))
+    await expect(result).toHaveCount(0)
+    await source.fill('10.40.1.6')
+    await panel.getByLabel(t('Assumed destination IPv4 address'), { exact: true }).fill('10.41.1.9')
+    await panel.getByRole('button', { name: t('Trace packet routing'), exact: true }).click()
+    await expect(result).toBeVisible()
+    const identity = await result.getAttribute('data-result-id')
+    await explorer.getByRole('button', { name: t('Routing'), exact: true }).click()
+    await expect(page.getByTestId('aznet-trace-custom-ip')).toHaveValue('10.41.1.9')
+    await explorer.getByRole('button', { name: t('Packet'), exact: true }).click()
+    await expect(source).toHaveValue('10.40.1.6')
+    await expect(panel.getByLabel(t('Assumed destination IPv4 address'), { exact: true })).toHaveValue('10.41.1.9')
+    await expect(result).toHaveAttribute('data-result-id', identity!)
+    await closePacketTrace(page, language)
+    await openPacketTrace(page, language, false)
+    await expect(source).toHaveValue('10.40.1.6')
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology)).toEqual(topology)
+  })
+}
 
 for (const language of ['en', 'ja'] as const) {
   test(`${language}: NVA detail context menu opens original declared backend health`, async ({ page }) => {
@@ -94,7 +154,30 @@ for (const language of ['en', 'ja'] as const) {
 }
 
 for (const mode of ['full'] as const) {
-  test(`${mode}: subnet routing stays inventory-free and packet refinement never invents an endpoint`, async ({ page }) => {
+  test(`${mode}: subnet handoff skips declared addresses without selecting their workload identity`, async ({ page }) => {
+    const topology = design(mode)
+    await page.addInitScript((topology) => {
+      localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
+    }, topology)
+    await page.goto('/?mode=full')
+    const panel = await openPacketTrace(page, 'en', false)
+    const explorer = page.getByTestId('flow-explorer')
+    await explorer.getByRole('button', { name: 'Routing', exact: true }).click()
+    await page.getByTestId('aznet-trace-source-select').selectOption('subnet:network:app')
+    await explorer.getByRole('button', { name: 'Packet', exact: true }).click()
+    await expect(panel.getByLabel('Packet source', { exact: true })).toHaveValue('["subnet-host","network","app"]')
+    await expect(panel.getByLabel('Assumed source IPv4 address', { exact: true })).toHaveValue('10.1.1.6')
+    await expect(panel.getByTestId('packet-flow-result')).toHaveCount(0)
+    const config = topology.inventory!.nics[0].ipConfigurations[0]
+    const originalKey = JSON.stringify(['workload', topology.inventory!.workloads[0].id, topology.inventory!.nics[0].id, config.id])
+    await explorer.getByRole('button', { name: 'Routing', exact: true }).click()
+    await page.getByTestId('aznet-trace-source-select').selectOption(originalKey)
+    await explorer.getByRole('button', { name: 'Packet', exact: true }).click()
+    await expect(panel.getByLabel('Packet source', { exact: true })).toHaveValue(originalKey)
+    await expect(panel.getByTestId('hypothetical-source')).toHaveCount(0)
+  })
+
+  test(`${mode}: subnet routing stays inventory-free and packet refinement labels its assumed host`, async ({ page }) => {
     const topology = design(mode), key = mode === 'vwan' ? 'vwan-visual-topology:v1' : 'aznet-visual-topology:v1'
     delete topology.inventory
     await page.addInitScript(({ topology, key }) => {
@@ -114,9 +197,10 @@ for (const mode of ['full'] as const) {
       else await expect(page.getByTestId(role === 'from' ? 'aznet-trace-source-select' : 'aznet-trace-dest-select')).toHaveValue('subnet:network:app')
       await expect(explorer.getByLabel('Destination port', { exact: true })).not.toBeVisible()
       await explorer.getByRole('button', { name: 'Packet', exact: true }).click()
-      await expect(explorer.getByLabel(role === 'from' ? 'Packet source' : 'Packet destination', { exact: true })).toHaveValue('')
+      await expect(explorer.getByLabel(role === 'from' ? 'Packet source' : 'Packet destination', { exact: true })).toHaveValue('["subnet-host","network","app"]')
+      await expect(explorer.getByLabel(role === 'from' ? 'Assumed source IPv4 address' : 'Assumed destination IPv4 address', { exact: true })).toHaveValue('10.1.1.4')
       await expect(explorer.getByTestId('packet-flow-result')).toHaveCount(0)
-      await expect(explorer).toContainText('Subnets, sites and groups are not workload inventory.')
+      await expect(explorer).toContainText('Assumed test endpoint, not a VM or NIC.')
       await closePacketTrace(page)
       await expect(subnet).toBeFocused()
     }

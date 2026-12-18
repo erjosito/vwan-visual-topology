@@ -512,7 +512,7 @@ describe('evidence-gated course runner', () => {
     await h.pass()
   })
 
-  it.each(['protocol', 'sourcePort', 'destinationPort', 'target'] as const)('rejects a native packet observation with the wrong %s and cannot reuse a prior trace', async (field) => {
+  it.each(['protocol', 'sourcePort', 'destinationPort', 'target', 'hypothetical-source'] as const)('rejects a native packet observation with the wrong %s and cannot reuse a prior trace', async (field) => {
     const topology = haLessonTopology()
     topology.udrTables[1].routes[0].nextHopIp = '10.80.1.10'
     const h = checkHarness({ id: 'native-packet-check', kind: 'packet.inspected', params: {
@@ -520,8 +520,9 @@ describe('evidence-gated course runner', () => {
     } }, { mode: 'full', topology }, 2)
     h.load()
     const first = h.state().observation!
-    const wrong = { ...haLessonPacket }
+    const wrong: import('../packet-flow').PacketRequest = { ...haLessonPacket }
     if (field === 'protocol') wrong.protocol = 'udp'
+    else if (field === 'hypothetical-source') wrong.source = { kind: 'subnet-host', owner: { kind: 'vnet', id: 'application' }, subnetId: 'work', address: '10.81.1.10' }
     else if (field === 'target') wrong.target = haLessonPacket.source
     else wrong[field]++
     h.runner.observe({ ...first, prefix: packetObservationKey(wrong) })

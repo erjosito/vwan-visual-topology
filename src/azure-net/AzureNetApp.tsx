@@ -2932,6 +2932,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
                 request={packetRequest} topology={topology} simulation={simulation}
                 routeContext={{ ...azEndpointContext(topology, resolvedSourceOpt), target: {
                   ...azEndpointContext(topology, resolvedDestOpt), address: customDestIp.trim() || resolvedDestOpt?.defaultIp,
+                  ...(customDestIp.trim() ? { addressIsRepresentative: false } : {}),
                   ...(resolvedDestOpt?.ref.kind === 'internet' ? { packetEndpoint: { kind: 'external', address: customDestIp.trim() || resolvedDestOpt.defaultIp } } : {}),
                 } }}
                 routingResult={{ kind: 'aznet', forward: singleFlowForCustomIp ?? pairAnalysis?.forward,
@@ -2941,7 +2942,8 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
                 onPacketEndpoints={(context) => {
                   setTraceSourceKey(azContextEndpointKey(topology, endpointOptions, context))
                   setTraceDestKey(azContextEndpointKey(topology, endpointOptions, context.target ?? {}))
-                  setCustomDestIp(''); setGroupTrace(null); setTraceActive(false); setFlowIntent('routing')
+                  setCustomDestIp(context.target?.packetEndpoint?.kind === 'subnet-host' ? context.target.address ?? '' : '')
+                  setGroupTrace(null); setTraceActive(false); setFlowIntent('routing')
                 }}
                 onHighlight={(id, nicId) => {
                   const workload = topology.inventory?.workloads.find((workload) => workload.id === id)
