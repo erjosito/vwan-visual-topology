@@ -62,6 +62,11 @@ while pending. Canvas movement is saved immediately without waiting for these
 optional features. Forward and return flow sections both have solid top borders;
 their titles identify direction, not a difference in connectivity status.
 
+Use **+ VM** beside **+ Private Endpoint** in a subnet's actions or inspector to
+open workload authoring with that subnet and an unused usable IPv4 address
+preselected. Nothing is added until **Add workload and NIC** is submitted;
+the existing validation and Undo apply.
+
 **Checks > Limits** lists selected topology-measurable Azure limits with the object,
 dimension, current count, documented maximum and utilization percentage, sorted
 highest first. Search by object name, ID or dimension. Each dimension links to
