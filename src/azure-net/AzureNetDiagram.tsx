@@ -80,7 +80,7 @@ interface AzureNetDiagramProps {
   onClearSelection: () => void
   onContextMenu?: (target: AzContextMenuTarget) => void
   onMoveNode: (
-    nodeKind: 'connected-group' | 'wan' | 'vnet' | 'vwan-hub' | 'er-location' | 'site',
+    nodeKind: 'private-dns-zone' | 'connected-group' | 'wan' | 'vnet' | 'vwan-hub' | 'er-location' | 'site',
     nodeId: string,
     x: number,
     y: number,
@@ -338,7 +338,7 @@ export function AzureNetDiagram({
   const [dragState, setDragState] = useState<
     | {
         mode: 'node'
-        nodeKind: 'connected-group' | 'wan' | 'vnet' | 'vwan-hub' | 'er-location' | 'site'
+        nodeKind: 'private-dns-zone' | 'connected-group' | 'wan' | 'vnet' | 'vwan-hub' | 'er-location' | 'site'
         nodeId: string
         startMouseX: number
         startMouseY: number
@@ -356,7 +356,7 @@ export function AzureNetDiagram({
     | null
   >(null)
 
-  const [preview, setPreview] = useState<{ kind: 'connected-group' | 'wan' | 'vnet' | 'vwan-hub' | 'er-location' | 'site'; id: string; x: number; y: number } | null>(null)
+  const [preview, setPreview] = useState<{ kind: 'private-dns-zone' | 'connected-group' | 'wan' | 'vnet' | 'vwan-hub' | 'er-location' | 'site'; id: string; x: number; y: number } | null>(null)
   const dragPointerId = useRef<number | null>(null)
   const suppressBackgroundClick = useRef(false)
   const clearDrag = (event?: { pointerId: number }) => {
@@ -569,7 +569,7 @@ export function AzureNetDiagram({
       )
       setPan({ x: dragState.origPanX - dx, y: dragState.origPanY - dy })
     } else {
-      if (dragState.members) {
+      if (dragState.members || dragState.nodeKind === 'private-dns-zone') {
         if (!suppressBackgroundClick.current && Math.hypot(e.clientX - dragState.startMouseX, e.clientY - dragState.startMouseY) < 4) return
         suppressBackgroundClick.current = true
       }
@@ -588,10 +588,10 @@ export function AzureNetDiagram({
     // Include the completion event, even when the browser coalesced the last pointermove.
     if (dragState?.mode === 'node') {
       const moved = suppressBackgroundClick.current || Math.hypot(event.clientX - dragState.startMouseX, event.clientY - dragState.startMouseY) >= 4
-      if (dragState.members && !moved) { clearDrag(); return }
+      if ((dragState.members || dragState.nodeKind === 'private-dns-zone') && !moved) { clearDrag(); return }
       const { dx, dy } = clientToSvgDelta(event.clientX - dragState.startMouseX, event.clientY - dragState.startMouseY)
       const x = Math.round(dragState.origX + dx), y = Math.round(dragState.origY + dy)
-      if (dragState.members) suppressBackgroundClick.current = true
+      if (dragState.members || dragState.nodeKind === 'private-dns-zone') suppressBackgroundClick.current = true
       if (x !== dragState.origX || y !== dragState.origY) onMoveNode(dragState.nodeKind, dragState.nodeId, x, y,
         dragState.members?.map(member => ({ id: member.id,
           x: Math.round(member.x + dx), y: Math.round(member.y + dy) })))
@@ -696,7 +696,9 @@ export function AzureNetDiagram({
   groupScene?.placeConnectedGroupBoxes(topology, positions.connectedGroups, occupied, preview?.kind === 'connected-group' ? preview.id : undefined)
   const networkBoxes = [...motionBoxes.values(), ...Object.values(positions.wans), ...Object.values(positions.connectedGroups)]
   const privateDns = topology.application?.privateDns
-  const dnsBoxes = privateDnsZoneBoxes(privateDns?.configuration.zones ?? [], networkBoxes)
+  const dnsBoxes = privateDnsZoneBoxes(privateDns?.configuration.zones ?? [], networkBoxes,
+    topology.layout?.positions[topology.layout.mode])
+  if (preview?.kind === 'private-dns-zone' && dnsBoxes[preview.id]) Object.assign(dnsBoxes[preview.id], { x: preview.x, y: preview.y })
   const dnsOwners = Object.fromEntries(topology.vnets.map((vnet) => [vnet.id, { ...positions.vnets[vnet.id], name: vnet.name }]))
   const fitBounds = fitDiagram([...networkBoxes, ...Object.values(dnsBoxes)], 1180 / 790)
   const fitZoom = 1180 / fitBounds.width
@@ -2182,7 +2184,14 @@ export function AzureNetDiagram({
           </g>
         })}
         {!!privateDns?.configuration.zones.length && <Suspense fallback={null}><PrivateDnsScene layer="nodes"
-          workspace={privateDns} boxes={dnsBoxes} owners={dnsOwners} onOpenDns={readOnly ? undefined : onOpenDns} /></Suspense>}
+          workspace={privateDns} boxes={dnsBoxes} owners={dnsOwners}
+          onOpenDns={readOnly ? undefined : (zoneId, event) => { if (!event || !suppressBackgroundClick.current) onOpenDns?.(zoneId) }}
+          onMove={readOnly ? undefined : (id, x, y) => onMoveNode('private-dns-zone', id, x, y)}
+          onCancelDrag={clearDrag}
+          onStartDrag={readOnly ? undefined : (event, id, box) => setDragState({
+            mode: 'node', nodeKind: 'private-dns-zone', nodeId: id,
+            startMouseX: event.clientX, startMouseY: event.clientY, origX: box.x, origY: box.y,
+          })} /></Suspense>}
         {hasRouteMapPolicies && <CanvasVisualBoundary fallback={<text role="status" x={pan.x + 12} y={pan.y + 24}
           fill="var(--warning)" fontSize={12}>{unavailableVisual}</text>}>
           <Suspense fallback={null}><AzureNetPolicyScene ref={policyScene} topology={topology} vnetBoxes={positions.vnets}
