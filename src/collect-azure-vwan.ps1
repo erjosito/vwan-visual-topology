@@ -22,8 +22,8 @@ Use -BulkVnetReads for large inventories: this explicitly opts into listing VNet
 in each referenced resource group (Reader scope required). Only referenced VNet
 prefixes/communities are exported. Request, runtime and byte limits are unchanged.
 Use -IncludeP2s to read selected hubs' referenced P2S gateway configurations.
-Use -IncludeBranches to capture allowlisted ER/VPN connection structure, not
-shared keys, public tunnel IPs or learned routes. External advertisements must
+Use -IncludeBranches to capture allowlisted ER/VPN connection structure and
+bounded static gateway/site public endpoint ownership, never shared keys or learned routes. External advertisements must
 be supplied independently from external device configuration/runtime inventory.
 Only pools and hub routing are exported; server authentication and client sessions
 are not requested. Unsupported routing controls remain unknown.
