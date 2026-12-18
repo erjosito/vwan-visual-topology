@@ -12,6 +12,44 @@ const { version } = JSON.parse(readFileSync(new URL('../package.json', import.me
 
 test.use({ storageState: { cookies: [], origins: [] } })
 
+for (const language of ['en', 'ja']) for (const preview of [true, false]) {
+  test(`${language} ${preview ? 'new' : 'legacy'}: save-status explanation stays inside the viewport`, async ({ page }) => {
+    await page.addInitScript(({ language, preview }) => {
+      localStorage.setItem('vwan-visual-topology:language:v1', language)
+      localStorage.setItem('aznet-ui-preview:v1', String(preview))
+    }, { language, preview })
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto('/?mode=full')
+    const status = page.locator('.document-artifact-details')
+    await status.locator('summary').focus()
+    await page.keyboard.press('Enter')
+    await expect(status).toHaveAttribute('open')
+    const explanation = status.locator('.presentation-group-content')
+    for (const viewport of [{ width: 1440, height: 900 }, { width: 1251, height: 900 },
+      { width: 1250, height: 900 }, { width: 390, height: 300 }]) {
+      await page.setViewportSize(viewport)
+      await expect(explanation).toBeVisible()
+      await expect.poll(async () => {
+        const bounds = await explanation.boundingBox()
+        return !!bounds && bounds.x >= 0 && bounds.y >= 0
+          && bounds.x + bounds.width <= viewport.width
+          && bounds.y + bounds.height <= viewport.height
+      }).toBe(true)
+      expect(await explanation.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true)
+      const lastParagraph = explanation.locator(':scope > p').last()
+      await lastParagraph.scrollIntoViewIfNeeded()
+      const panelBounds = (await explanation.boundingBox())!
+      const textBounds = (await lastParagraph.boundingBox())!
+      expect(textBounds.x).toBeGreaterThanOrEqual(panelBounds.x)
+      expect(textBounds.x + textBounds.width).toBeLessThanOrEqual(panelBounds.x + panelBounds.width)
+      expect(textBounds.y + textBounds.height).toBeLessThanOrEqual(panelBounds.y + panelBounds.height)
+    }
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await status.locator('summary').click()
+    await expect(status).not.toHaveAttribute('open')
+  })
+}
+
 for (const mode of ['full'] as const) {
   for (const theme of ['light', 'dark']) for (const preview of [true, false]) {
     test(`${mode} ${theme} ${preview ? 'new' : 'legacy'}: menu action palettes distinguish enabled and disabled commands`, async ({ page }) => {
