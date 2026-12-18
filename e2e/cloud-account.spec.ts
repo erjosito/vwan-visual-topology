@@ -605,6 +605,9 @@ for (const [mode, topology] of [['full', sampleHubSpokeFirewallUdr], ['full', sa
       await expect(update).toBeEnabled()
       await update.click()
       await expect.poll(() => service.data.get(originalKey)!.etag).not.toBe(original.etag)
+      await expect(account).toHaveCount(0)
+      await expect(persistent).toBeFocused()
+      await persistent.press('Enter')
       await expect(create).toBeEnabled()
       expect([...service.data.keys()].filter(key => key.includes('/topologies/'))).toHaveLength(1)
       expect(JSON.parse(service.data.get(originalKey)!.raw).topology).not.toEqual(JSON.parse(original.raw).topology)
@@ -888,6 +891,7 @@ for (const language of ['en', 'ja']) for (const theme of ['light', 'dark']) {
       page.removeAllListeners('dialog')
       page.once('dialog', dialog => { void dialog.dismiss() })
       await rows.first().getByRole('button', { name: /^Overwrite cloud save / }).click()
+      await expect(dialog).toBeVisible()
       expect([...service.data].map(([key, value]) => [key, value.raw])).toEqual([...original])
       page.on('dialog', dialog => { void dialog.accept() })
     }
@@ -902,11 +906,13 @@ for (const language of ['en', 'ja']) for (const theme of ['light', 'dark']) {
     const overwrittenKey = `users/${testOwner('alice')}/topologies/${ids[45]}.json`
     await expect.poll(() => JSON.parse(service.data.get(overwrittenKey)!.raw).topology.name).toBe(sampleHubSpokeFirewallUdr.name)
     expect(JSON.parse(service.data.get(overwrittenKey)!.raw).name).toBe('Duplicate name')
-    await expect(search).toBeFocused()
+    await expect(dialog).toHaveCount(0)
+    await expect(page.getByTestId('cloud-account-open')).toBeFocused()
     for (const [key, raw] of original) {
       if (key !== deletedKey && key !== overwrittenKey) expect(service.data.get(key)?.raw).toBe(raw)
     }
     expect(await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(local)
+    await page.getByTestId('cloud-account-open').click()
     await search.fill('Saved 00')
     await rows.getByRole('button', { name: /^Load in new tab |^新しいタブに読み込む / }).click()
     await expect(dialog).toHaveCount(0)

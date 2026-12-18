@@ -102,12 +102,15 @@ export function CloudPanel({ onClose, returnFocus }: { onClose: () => void; retu
         : { kind: 'choose-cloud', accountId: cloud.account.id, name: name.trim() || history.topology.name, description })
       if (result === 'failed' || result === 'busy' || result === 'revoked') throw new Error(session.artifactCommands.getSnapshot().error ?? 'Cloud save did not complete.')
       if (result === 'saved') {
+        if (entry) {
+          if (dialog.current?.open) onClose()
+          return
+        }
         const destination = session.artifactCommands.getSnapshot().destination
         if (destination?.kind === 'cloud') setEntries(values => [...values.filter(item => item.id !== destination.id),
           { id: destination.id, name: destination.name, etag: destination.etag, updatedAt: '' }])
         setNotice(text('Topology saved to your cloud library.', 'トポロジをクラウドに保存しました。'))
         await refresh()
-        if (entry) search.current?.focus()
       }
       return
     }
@@ -136,10 +139,13 @@ export function CloudPanel({ onClose, returnFocus }: { onClose: () => void; retu
       documentSave.failed(ticket, error instanceof CloudHttpError && error.status === 412)
       throw error
     }
+    if (entry) {
+      if (dialog.current?.open) onClose()
+      return
+    }
     setEntries(values => [...values.filter(item => item.id !== id), { id, name: value.name, etag, updatedAt: '' }])
     setNotice(text('Topology saved to your cloud library.', 'トポロジをクラウドに保存しました。'))
     await refresh()
-    if (entry) search.current?.focus()
   }
   const load = async (entry: CloudEntry) => {
     if (!api || !session) return

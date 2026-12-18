@@ -207,6 +207,10 @@ export interface AzureObservedTable {
 }
 
 export interface AzureImportInfo {
+  staticInterWanConnections?: {
+    resourceId: string; gatewayResourceId: string; hubId: string; peerHubId: string;
+    interWanVpnId: string; prefixes: string[]; source: string; capturedAt: string;
+  }[]
   branches?: { resourceId: string; gatewayResourceId: string; externalResourceId: string; importedId: string; hubId: string; protocol: 'ExpressRoute' | 'VPN' }[]
   externalAdvertisementProvenance?: { kind: 'external-device-config' | 'external-device-runtime'; source: string; capturedAt: string; independentOfAzureSelectedRoutes: true; complete: boolean }
   capturedAt: string

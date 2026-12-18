@@ -74,8 +74,11 @@ pwsh .\collect-azure-vwan.ps1 -VirtualWanId <original-wan-arm-id> -IncludeBranch
 ```
 
 `-IncludeBranches` opts into GETs of each referenced ER/VPN gateway and its
-connection collection. Only original IDs, BGP enablement, routing contexts and
-unsupported-control notices are exported. No shared keys, tunnel addresses,
+connection collection. Original IDs, BGP enablement, routing contexts and
+unsupported-control notices are exported. For bounded static connections it also
+reads the referenced VPN site and projects public gateway/site endpoint IPs,
+site address prefixes and link ownership for the static evidence path below.
+No shared keys, private tunnel addresses,
 credentials or external learned/selected routes are exported. Existing request,
 runtime and byte limits apply, with at most 128 branch connections in total.
 Failed or unsupported reads retain unknown scope; capture-only import never
@@ -185,7 +188,7 @@ the sole `vpnLinkConnections[].properties.enableBgp`; the deprecated parent
 connection property is not authoritative. Connection route maps, static
 overrides, nonzero routing weights, VPN NAT, multiple VPN links, incomplete
 provisioning and unsupported controls remain unknown. Shared-circuit
-multi-connection imports and supplemented federation remain unsupported.
+multi-connection imports and BGP-supplemented federation remain unsupported.
 No provider-internal routers, peer redundancy, per-prefix path variation,
 client sessions, BGP convergence or packet forwarding are certified. Reset and
 convergence evidence must be collected independently in the lab. No route-engine
@@ -196,6 +199,45 @@ records five matching captured hybrid routes in each UI and a real issue-ZIP
 replay. Those captures overlapped BGP resets: they qualify the workflows and
 captured-table agreement, not post-recovery steady-state winner selection.
 Interactive Windows native confirmation also remains unverified.
+
+### Independent static two-WAN configuration evidence
+
+Static managed-gateway interconnects are not BGP advertisers: their empty AS path
+must not be replaced with a fabricated ASN. A federation with explicit directional
+`interWanVpns` can instead supply `staticInterWanEvidence` version 1, kind
+`azure-resource-config`, with `complete`, `source`, `capturedAt`,
+`independentOfAzureSelectedRoutes: true` and two `gateways`. The
+[retained-evidence replay](../verification/2026-12-p2s-offline/README.md) includes
+the complete derived shape and every original configuration reference.
+
+Each gateway has its original `id`, `hubId`, `publicIps` and one `connections`
+entry. That entry records original `id`/`siteId`, `sitePrefixes`, `supported`,
+`siteLinks: [{id, ipAddress}]`, `links: [{siteLinkId, enableBgp, status, supported}]`
+and `routingConfiguration: {status, associatedTableId, propagatedTableIds, labels}`.
+The collector emits the same bounded shape as per-capture
+`staticVpnConfiguration`; paired federation captures can use those projections
+without a root supplement. One-sided configuration does not establish ownership.
+
+Support is limited to one static connection per gateway, one or two distinct
+remote site endpoints, BGP explicitly disabled on every link, successful
+provisioning and default-table association/propagation with label `default`.
+Site endpoint IP sets must identify the opposite original gateway uniquely;
+site prefixes must equal the explicit directional inter-WAN exports. Both
+directions, complete inventory, timestamps within 24 hours of their captures
+and no other unsupported hub/branch controls are required before scope is
+complete. Missing or unsupported evidence stays unknown; conflicting ownership,
+exports and unknown supplement fields are rejected. This is declared
+configuration provenance, not authenticated Azure evidence or observed failover.
+
+Comparison maps only exact-prefix static identities to the evidenced logical
+inter-WAN connection and peer hub. It does not certify individual tunnels,
+physical instances or packets. Rows include precise blockers. Observed prefixes
+that exactly partition a configured local P2S pool can be labeled
+`address-coverage-only`, while retaining `status: unknown`: address coverage
+does not identify their gateway origin. Known P2S scale is retained through
+`p2sGateway.scaleUnit`; missing scale is not invented, and explicit multi-pair
+scale retains the native model's incomplete-allocation boundary. Old captures
+and historical comparison results are never rewritten by this workflow.
 
 ## ExpressRoute Azure-origin route learning
 
