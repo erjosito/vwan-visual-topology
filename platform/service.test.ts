@@ -193,6 +193,11 @@ describe('topic-specific schema discovery', () => {
     expect(checkPacket(packet).valid).toBe(true)
     expect(checkPacket({ ...packet, source: packet.target }).valid).toBe(false)
     expect(checkPacket({ ...packet, destinationPort: 65536 }).valid).toBe(false)
+    const assumed = { kind: 'subnet-host', owner: { kind: 'vnet', id: 'original' }, subnetId: 'original-subnet', address: '10.0.0.4' }
+    expect(checkPacket({ ...packet, source: assumed, target: assumed }).valid).toBe(true)
+    expect(checkPacket({ ...packet, source: { ...assumed, owner: { ...assumed.owner, copied: true } } }).valid).toBe(false)
+    expect(checkPacket({ ...packet, source: { ...assumed, workloadId: 'invented' } }).valid).toBe(false)
+    expect(checkPacket({ ...packet, source: { kind: 'subnet-host', address: assumed.address } }).valid).toBe(false)
     const checkRequirement = checkSchema('full', 'requirements')
     expect(checkRequirement({ id: 'packet-goal', kind: 'packet', packet, sourceAddress: '10.0.0.4',
       destinationAddress: '10.1.0.4', expectation: 'configured' }).valid).toBe(true)

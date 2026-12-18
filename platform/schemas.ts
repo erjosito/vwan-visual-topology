@@ -114,7 +114,7 @@ export function discoverSchema(mode: PlatformMode, topic: SchemaTopic) {
   return {
     topic, mode, engineVersion, supportedContractVersions,
     nativeTopologyVersion: 2,
-    schema: z.toJSONSchema(schemas[topic], { target: 'draft-7', unrepresentable: 'any' }),
+    schema: z.toJSONSchema(schemas[topic], { target: 'draft-7', unrepresentable: 'any', reused: 'ref' }),
     coverage: {
       level: 'structural',
       opaqueFields: topic === 'request' ? ['document.topology', 'application', 'vpnTransition.previousTopology'] : [],
