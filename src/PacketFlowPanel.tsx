@@ -18,6 +18,7 @@ import { PacketAssessmentSummary, PacketFlowDiagram } from './PacketFlowDiagram'
 import { subnetHostCandidate, subnetHostError } from './subnet-host'
 
 const tupleText = (tuple: FiveTuple) => `${tuple.protocol.toUpperCase()} ${tuple.sourceAddress}:${tuple.sourcePort} -> ${tuple.destinationAddress}:${tuple.destinationPort}`
+const unavailableHypothetical = 'The hypothetical host is no longer available. Choose an original workload IP configuration or an empty subnet.'
 
 export function PacketFlowPanel({ topology, simulation, onHighlight, guidanceVnetId, launchContext, routeContext,
   view = 'hops', outputControls, active = true, onResult, onDraftEndpoints }: {
@@ -33,11 +34,14 @@ export function PacketFlowPanel({ topology, simulation, onHighlight, guidanceVne
   const [externalAddress, setExternalAddress] = useWorkspaceEditorState('flow.packet.external', '')
   const [sourceAddress, setSourceAddress] = useWorkspaceEditorState('flow.packet.sourceAddress', '')
   const [targetAddress, setTargetAddress] = useWorkspaceEditorState('flow.packet.targetAddress', '')
-  const subnetOptions = topology.version === 2 ? topology.vnets.flatMap((vnet) => vnet.subnets.map((subnet) => ({
-    key: JSON.stringify(['subnet-host', vnet.id, subnet.id]), owner: { kind: 'vnet' as const, id: vnet.id }, subnetId: subnet.id,
-    label: `${t('Hypothetical subnet host')}: ${vnet.name} / ${subnet.name} (${subnet.prefix})`,
-    ...subnetHostCandidate(topology, { kind: 'vnet', id: vnet.id }, subnet.id),
-  }))) : []
+  const [error, setError] = useState('')
+  const subnetOptions = topology.version === 2 ? topology.vnets.flatMap((vnet) => vnet.subnets
+    .filter((subnet) => contextPacketEndpoints(topology, { owner: { kind: 'vnet', id: vnet.id }, subnetId: subnet.id }).length === 0)
+    .map((subnet) => ({
+      key: JSON.stringify(['subnet-host', vnet.id, subnet.id]), owner: { kind: 'vnet' as const, id: vnet.id }, subnetId: subnet.id,
+      label: `${t('Hypothetical subnet host')}: ${vnet.name} / ${subnet.name} (${subnet.prefix})`,
+      ...subnetHostCandidate(topology, { kind: 'vnet', id: vnet.id }, subnet.id),
+    }))) : []
   const [protocol, setProtocol] = useWorkspaceEditorState<'tcp' | 'udp'>('flow.packet.protocol', 'tcp')
   const [sourcePort, setSourcePort] = useWorkspaceEditorState('flow.packet.sourcePort', '49152')
   const [destinationPort, setDestinationPort] = useWorkspaceEditorState('flow.packet.destinationPort', '443')
@@ -46,16 +50,19 @@ export function PacketFlowPanel({ topology, simulation, onHighlight, guidanceVne
   })
   const endpointKey = (context: PacketTraceContext) => {
     const endpoint = context.packetEndpoint
-    return endpoint?.kind === 'external' ? 'external' : endpoint?.kind === 'public-ip' ? `public:${endpoint.publicIpId}`
+    const key = endpoint?.kind === 'external' ? 'external' : endpoint?.kind === 'public-ip' ? `public:${endpoint.publicIpId}`
       : endpoint?.kind === 'load-balancer' ? JSON.stringify(['lb', endpoint.loadBalancerId, endpoint.frontendId])
       : endpoint?.kind === 'private-endpoint' ? JSON.stringify(['private-endpoint', endpoint.privateEndpointId])
       : endpoint?.kind === 'subnet-host' ? JSON.stringify(['subnet-host', endpoint.owner.id, endpoint.subnetId])
       : !context.workloadId && !context.nicId && !context.ipConfigurationId && context.owner?.kind === 'vnet' && context.subnetId
         ? JSON.stringify(['subnet-host', context.owner.id, context.subnetId])
       : exactContextPacketKey(topology, context)
+    return key.startsWith('["subnet-host",') && !subnetOptions.some((option) => option.key === key) ? '' : key
   }
   const applyEndpoint = (role: 'source' | 'target', context: PacketTraceContext) => {
     const key = endpointKey(context)
+    if (!key && (context.packetEndpoint?.kind === 'subnet-host'
+      || context.subnetId && !context.workloadId && !context.nicId && !context.ipConfigurationId)) setError(t(unavailableHypothetical))
     if (role === 'source') setSource(key)
     else setTarget(key)
     const subnet = subnetOptions.find((option) => option.key === key)
@@ -67,6 +74,11 @@ export function PacketFlowPanel({ topology, simulation, onHighlight, guidanceVne
           : context.address ?? subnet.address ?? ''
       if (role === 'source') setSourceAddress(address)
       else setTargetAddress(address)
+    }
+  }
+  for (const [key, change, changeAddress] of [[source, setSource, setSourceAddress], [target, setTarget, setTargetAddress]] as const) {
+    if (key.startsWith('["subnet-host",') && !subnetOptions.some((option) => option.key === key)) {
+      change(''); changeAddress(''); setError(t(unavailableHypothetical))
     }
   }
   const [consumedContext, setConsumedContext] = useWorkspaceEditorState<PacketTraceContext>('flow.packet.context')
@@ -90,7 +102,6 @@ export function PacketFlowPanel({ topology, simulation, onHighlight, guidanceVne
     }
   }
   const [submitted, setSubmitted] = useWorkspaceEditorState<{ id: string; key: string; result: PacketResult; stale?: boolean; observation?: LearningObservation }>('flow.packet.submitted')
-  const [error, setError] = useState('')
   const currentKey = JSON.stringify([topology, source, target, externalAddress, sourceAddress, targetAddress, protocol, sourcePort, destinationPort])
   if (submitted && !submitted.stale && submitted.key !== currentKey) setSubmitted({ ...submitted, stale: true })
   const result = submitted?.key === currentKey && !submitted.stale ? submitted.result : undefined
@@ -122,6 +133,7 @@ export function PacketFlowPanel({ topology, simulation, onHighlight, guidanceVne
     {t(kind === 'source' ? 'Packet source' : 'Packet destination')}
     <select value={value} onChange={(event) => {
       change(event.target.value)
+      setError('')
       const subnet = subnetOptions.find((option) => option.key === event.target.value)
       if (subnet) (kind === 'source' ? setSourceAddress : setTargetAddress)(subnet.address ?? '')
     }} aria-label={t(kind === 'source' ? 'Packet source' : 'Packet destination')}>
