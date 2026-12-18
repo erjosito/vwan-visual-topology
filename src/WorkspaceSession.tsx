@@ -2,7 +2,7 @@ import { ThemeSelector } from './ThemeSelector'
 import { LanguageSelector } from './LanguageSelector'
 import { useWorkspaceSession } from './workspace-context'
 import { t, useLanguage } from './i18n'
-import { lazy, Suspense, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { LearningStatus } from './learning/LearningStatus'
 import { CloudMenu } from './cloud/CloudMenu'
 import { PresentationGroup, PresentationToggle } from './WorkspacePresentation'
@@ -33,10 +33,9 @@ export function WorkspaceLibraryButton() {
   </>
 }
 
-export function WorkspaceViewMenu({ children }: { children?: ReactNode }) {
+export function WorkspaceViewMenu() {
   const session = useWorkspaceSession()
   return <PresentationGroup label={t(session?.presentationPreview ? 'View' : 'Settings & help')}>
-    {children}
     <ThemeSelector />
     <LanguageSelector />
     {session?.presentationPreview && <CanvasStyleSettings />}
