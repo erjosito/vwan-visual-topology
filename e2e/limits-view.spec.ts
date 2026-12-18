@@ -37,12 +37,12 @@ for (const language of ['en', 'ja'] as const) for (const preview of [true, false
       if (await actions.isVisible() && await actions.getAttribute('aria-expanded') === 'false') await actions.click()
       const view = page.locator('.presentation-group').filter({ has: page.locator('summary').filter({ hasText: language === 'ja' ? /^表示$/ : /^View$/ }) })
       await expect(view.getByTestId('limits-open')).toHaveCount(0)
-      opener = page.locator('.presentation-group > summary').filter({ hasText: language === 'ja' ? /^診断$/ : /^Checks$/ })
+      opener = page.locator('.presentation-group > summary').filter({ hasText: language === 'ja' ? /^確認$/ : /^Checks$/ })
       await opener.click()
     } else {
       await expect(launch).toBeVisible()
     }
-    await expect(page.locator('.workspace-tools').getByTestId('limits-open')).toHaveCount(0)
+    await expect(page.locator('.workspace-tools-panel').getByTestId('limits-open')).toHaveCount(0)
 
     await launch.click()
     const dialog = page.getByRole('dialog', { name: language === 'ja' ? '制限' : 'Limits', exact: true })
