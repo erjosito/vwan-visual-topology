@@ -9,7 +9,9 @@ import { historicalPath, historicalSha256, retainedStaticFederation, recordedCom
 const directory = 'verification/2026-12-p2s-offline'
 const hash = (path: string) => createHash('sha256').update(readFileSync(path, 'utf8').replaceAll('\r\n', '\n')).digest('hex')
 const git = (...args: string[]) => execFileSync('git', args, { encoding: 'utf8' }).trim()
+const nativeP2sMergeRevision = 'afe22f42f8acb2a61a2ebeacfda6a50ff1476738'
 git('diff', '--quiet', 'HEAD', '--', 'src', 'package.json', `${directory}/fixture.ts`, `${directory}/qualify.ts`)
+git('merge-base', '--is-ancestor', nativeP2sMergeRevision, 'HEAD')
 const historical = JSON.parse(readFileSync('verification/2026-12-p2s-interwan/SHA256SUMS.json', 'utf8'))
 for (const [file, expected] of Object.entries(historical.files)) {
   assert.equal(hash(`verification/2026-12-p2s-interwan/${file}`), expected, `Historical ${file} changed`)
@@ -42,6 +44,7 @@ const result = {
   replay: {
     sourceRevision: git('rev-parse', 'HEAD'), sourceTree: git('rev-parse', 'HEAD:src'),
     appVersion: JSON.parse(readFileSync('package.json', 'utf8')).version,
+    nativeP2sMergeRevision,
     fixtureSha256: hash(`${directory}/fixture.ts`), replaySha256: hash(`${directory}/qualify.ts`),
     comparisonAt: recordedComparisonAt, azureRequests: 0,
   },

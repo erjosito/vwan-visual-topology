@@ -62,6 +62,11 @@ summary requires both halves, common original ownership, complete source-table
 coverage and explicit directional export coverage. This is separate from the
 collector/comparator change.
 
+The replay requires merged native dependency
+[`afe22f42f8acb2a61a2ebeacfda6a50ff1476738`](https://github.com/erjosito/vwan-visual-topology/commit/afe22f42f8acb2a61a2ebeacfda6a50ff1476738)
+([PR 666](https://github.com/erjosito/vwan-visual-topology/pull/666)) in its
+source ancestry; this is not a replay of the old unsplit engine.
+
 For A's two pool rows, the prefixes exactly partition the independently
 configured `/24`, and the model also selects its two halves. But Azure's
 retained selected-route response labels these rows with the **S2S** gateway,
