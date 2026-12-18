@@ -15,7 +15,7 @@ import { useAzTraceSession } from './useAzTraceSession'
 import { useAzDiagnosisSession } from './useAzDiagnosisSession'
 import { defaultSelected, useAzSelection } from './useAzSelection'
 import SubnetRouteTable from './SubnetRouteTable'
-import { resolvedWans } from '../wan-scopes'
+import { resolvedWanId, resolvedWans } from '../wan-scopes'
 import { MAX_CONNECTED_GROUPS } from './connected-groups'
 import type { ConnectedGroupAction } from './connected-group-actions'
 import type { AzWanAction } from './wan-fabric'
@@ -94,6 +94,7 @@ const NetworkDetail = lazy(() => import('../NetworkDetail').then((module) => ({ 
 const FlowExplorer = lazy(() => import('../FlowExplorer'))
 const PrivateDnsDialog = lazy(() => import('../PrivateDnsDialog'))
 const VwanRoutingMatrix = lazy(() => import('../VwanRoutingMatrix'))
+const HubRoutingReference = lazy(() => import('../VwanRoutingMatrix').then(module => ({ default: module.HubRoutingReference })))
 const LimitsView = lazy(() => import('../LimitsView'))
 const PrivateEndpointDialog = lazy(() => import('../PrivateEndpointDialog'))
 const CanvasSelectionActions = lazy(() => import('../CanvasSelectionActions').then(module => ({ default: module.CanvasSelectionActions })))
@@ -2884,7 +2885,8 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
                         onChange={(event) => setHubTableInspection({ hubId: hub.id, tableId: event.target.value || DEFAULT_HUB_TABLE, firewall: event.target.value === '' })}>
                         {hub.firewall && <option value="">{t('Firewall onward routes')}</option>}
                         {hubRouteTables(hub).map((table) => <option key={table.id} value={table.id}>{table.name} · {table.id}</option>)}
-                      </select></label>{!coverage?.complete && <p role="status">{t('Routing not assessed')}: {coverage?.limitations.join(' ')}</p>}</>
+                      </select></label>{!coverage?.complete && <p role="status">{t('Routing not assessed')}: {coverage?.limitations.join(' ')}</p>}
+                        <Suspense fallback={null}><HubRoutingReference key={hub.id} topology={topology} wanId={resolvedWanId(hub)} /></Suspense></>
                     })()}
                     <Suspense fallback={null}><BgpRouteTable key={JSON.stringify([routeSelection, hubTableInspection, guidanceRevision])}
                       entries={inspectedControlRib.entries} available={inspectedControlRib.available}
