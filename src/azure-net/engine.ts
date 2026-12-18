@@ -1,6 +1,6 @@
 import { cidr, contains, ipv4 } from '../validation'
 import { sameWan } from '../wan-scopes'
-import { interWanExportIncludes, interWanVpnErrors } from '../inter-wan-vpn'
+import { interWanExportRoutes, interWanVpnErrors } from '../inter-wan-vpn'
 import { azP2sClientRoutes, parseAzP2s } from './p2s'
 import { p2sLimitation } from '../p2s'
 import { p2sAttachments } from '../hub-routing'
@@ -1131,11 +1131,12 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
   for (const hub of topology.vwanHubs) {
     const entries: AzBgpRibEntry[] = []
     for (const config of p2sAttachments(topology).filter(config => config.hubId === hub.id && config.enabled && config.hubRouting.status !== 'unknown')) {
-      for (const prefix of config.pools) entries.push({
+      for (const { prefix, pool } of config.poolRoutes) entries.push({
         id: JSON.stringify(['p2s-pool', hub.id, config.id, prefix]), prefix, asPath: [],
         nextHopName: config.name, nextHopKind: 'p2s-gateway', nextHopId: config.gatewayId,
         originProtocol: 'P2S', hubTransport: 'P2S', preferred: true, connectionId: config.id,
-        explanation: 'Declared P2S client pool; not an observed gateway advertisement.',
+        p2sPool: pool, p2sGatewayId: config.gatewayId, p2sConfigurationId: config.id,
+        explanation: `Derived HA-pair allocation half of configured P2S pool ${pool}; one-pair model (scale units 1-20, assumed when unspecified). Not observed instance or session evidence.`,
       })
     }
     for (const vnet of topology.vnets) {
@@ -1265,10 +1266,10 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
       if (!vpn.enabled || vpn.status !== 'configured' || ![vpn.aHubId, vpn.bHubId].includes(hub.id)) return []
       const from = hub.id === vpn.bHubId ? vpn.aHubId : vpn.bHubId
       const exported = hub.id === vpn.bHubId ? vpn.aToB : vpn.bToA
-      return (previous?.vwanHubTables[from]?.[DEFAULT_HUB_TABLE] ?? [])
+      return interWanExportRoutes(exported, (previous?.vwanHubTables[from]?.[DEFAULT_HUB_TABLE] ?? [])
         .filter((route) => route.preferred && !route.interWanVpnId && route.nextHopKind !== 'hub-firewall'
-          && (route.originProtocol === 'VNet' || route.hubTransport === 'VNet' || azWanBranchTransit(topology, from))
-          && interWanExportIncludes(exported, route.prefix))
+          && (route.originProtocol === 'VNet' || route.hubTransport === 'VNet' || azWanBranchTransit(topology, from))),
+        vwanHubTableCoverage[from]?.[DEFAULT_HUB_TABLE]?.complete === true && previous?.controlPlaneComplete !== false)
         .map((route) => ({
           ...route, id: JSON.stringify(['inter-wan', vpn.id, hub.id, route.id]),
           connectionId: vpn.id, interWanVpnId: vpn.id, originHubTableId: undefined, originHubRouteId: undefined,

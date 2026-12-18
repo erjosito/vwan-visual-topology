@@ -252,6 +252,7 @@ export interface P2sGateway {
   hubId: string
   enabled: boolean
   status: 'configured' | 'captured' | 'unknown'
+  scaleUnit?: number
   configurations: { id: string; name: string; pools: string[]; hubRouting: HubRoutingConfiguration }[]
 }
 

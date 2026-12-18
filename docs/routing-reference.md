@@ -54,6 +54,27 @@ forwarding nodes. P2S uses the Default ingress domain, configured propagation an
 WAN branch controls. Cross-WAN forwarding requires explicit destination exports
 and independent return exports for the client pool.
 
+Configured pools remain unchanged in native saves. Local P2S routes derive two
+equal CIDR halves per pool (for example, `172.27.40.0/24` becomes
+`172.27.40.0/25` and `172.27.40.128/25`), modeling independent address allocation
+and return routing within one active-active HA pair. The optional gateway
+`scaleUnit` accepts Azure's 1-20 and 40, 60, ..., 200 choices. Omitted scale
+assumes the bounded one-pair model; explicit scale above 20 has unassessed
+multi-pair allocation and incomplete routing coverage, not two invented physical
+instances. A `/32` pool likewise has unassessed routing because it cannot split.
+No split identifies a named live instance, session or physical tunnel. A declared
+client in either half retains its original gateway/configuration ownership.
+Explicit inter-WAN exports remain independently declared summaries or specifics;
+an exported original-pool `/24` is retained when both exact sibling halves from
+the same gateway/configuration survive source policy and source coverage is
+complete. Missing halves or incomplete evidence cannot restore that summary,
+and specific-only exports are never widened.
+See the [Virtual WAN FAQ](https://learn.microsoft.com/en-us/azure/virtual-wan/virtual-wan-faq)
+and [pool troubleshooting](https://learn.microsoft.com/en-us/azure/virtual-wan/user-groups-create#troubleshooting)
+for the split, and [client address pools](https://learn.microsoft.com/en-us/azure/virtual-wan/about-client-address-pools)
+for higher-scale pool assignment. These derived routes do not establish captured
+route identity or remove unrelated observation-comparison uncertainty.
+
 Predicted client routes are assumptions derived before intent redirection;
 configured/observed installed-route declarations gate client egress. Observed
 routes require a timestamp, and unknown evidence cannot certify reachability or

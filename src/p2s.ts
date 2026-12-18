@@ -4,7 +4,7 @@ import { DEFAULT_HUB_TABLE } from './hub-routing'
 import { wanBranchTransit } from './wan-scopes'
 export { p2sAttachments } from './hub-routing'
 
-export const p2sLimitation = 'P2S models declared IPv4 client routing, not authentication, installed OS routes, gateway-instance selection or measured packet delivery. Client-to-client and forced tunneling are not assessed.'
+export const p2sLimitation = 'P2S models declared IPv4 client routing, not authentication, installed OS routes, gateway-instance selection or measured packet delivery. Pool routes assume one HA pair when scaleUnit is omitted; multi-pair allocation is not assessed. Client-to-client and forced tunneling are not assessed.'
 
 export function declaredP2sClientRoutes(gateway: P2sGateway | undefined, client: P2sClient,
   evidence: { complete: boolean; predictedPrefixes: string[] }): { prefixes: string[]; complete: boolean } {
