@@ -3,6 +3,11 @@ import { workspaceCapabilitiesJa } from './workspace-capabilities-ja'
 
 // English source messages are stable catalog keys. Numbered slots contain opaque user data.
 export const ja: Record<string, string> = {
+  'Simulate failure of {0} (LB health only)': '{0} の障害をシミュレート（LB 正常性のみ）',
+  'Restore {0} (LB health only)': '{0} の障害を解除（LB 正常性のみ）',
+  'Simulated failure (LB health only)': 'シミュレートした障害（LB 正常性のみ）',
+  'NVA failure unassessed: no declared LB backend probe': 'NVA 障害は未評価: 定義済みの LB バックエンド プローブがありません',
+  'LB probe scope: {0}. Changes only this NVA backend health; VM shutdown, NIC forwarding and direct traffic are not simulated.': '対象 LB プローブ: {0}。この NVA のバックエンド正常性のみを変更します。VM の停止、NIC 転送、直接トラフィックはシミュレートしません。',
   'Azure capture scope': 'Azure キャプチャの対象',
   'Bicep export scope': 'Bicep エクスポートの対象',
   'Classic network resources': '従来のネットワーク リソース',

@@ -715,7 +715,10 @@ subnet NSGs. Unknown NIC policy, translation, guest state, service membership an
 application delivery remain unassessed; Internet/service mappings and VWAN-only
 subnets are not supported for assumed hosts. A hypothetical host never satisfies
 an exact real-inventory curriculum probe. Packet source and destination dropdowns
-include every eligible endpoint independently, without a shared search or a
+offer hypothetical hosts only for subnets without declared workload/NIC membership.
+Workloads with unknown addresses still make a subnet populated and require an
+explicit original workload IP configuration; no VM is selected automatically.
+The dropdowns include every eligible endpoint independently, without a shared search or a
 100-choice cutoff. Routing selections carry over automatically; reopening
 Packet retains deliberate edits. **Topology / Hop diagram / Evidence** sits
 directly above the result it changes, below the input controls. Use the outer

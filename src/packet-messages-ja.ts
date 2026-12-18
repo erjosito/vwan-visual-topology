@@ -3,6 +3,7 @@ import { registerJapaneseMessages } from './messages'
 registerJapaneseMessages({
   'Select an IP configuration or hypothetical subnet host': 'IP 構成または仮のサブネット ホストを選択',
   'Hypothetical subnet host': '仮のサブネット ホスト',
+  'The hypothetical host is no longer available. Choose an original workload IP configuration or an empty subnet.': '仮のホストは使用できなくなりました。元のワークロードの IP 構成または空のサブネットを選択してください。',
   'subnet-host': '仮のサブネット ホスト',
   'Assumed source host': '仮定した送信元ホスト',
   'Assumed destination host': '仮定した宛先ホスト',

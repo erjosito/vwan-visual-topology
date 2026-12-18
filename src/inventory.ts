@@ -45,7 +45,11 @@ export interface LoadBalancerProbe {
   protocol: 'tcp' | 'http' | 'https'
   port: number
   requestPath?: string
-  health: { target: WorkloadIpReference; status: 'healthy' | 'unhealthy' | 'unknown' }[]
+  health: {
+    target: WorkloadIpReference
+    status: 'healthy' | 'unhealthy' | 'unknown'
+    simulatedNvaFailure?: { applianceId: string; previousStatus: 'healthy' | 'unhealthy' | 'unknown' | 'absent' }
+  }[]
 }
 export interface LoadBalancerRule {
   id: string
@@ -656,11 +660,20 @@ export function validateInventory(topology: InventoryTopology): void {
       const health = new Set<string>()
       for (const entry of list(probe.health, 'LB declared health')) {
         const state = object(entry)
-        supportedFields(state, ['target', 'status'], 'LB health')
+        supportedFields(state, ['target', 'status', 'simulatedNvaFailure'], 'LB health')
         const endpoint = endpointReference(state.target), key = workloadEndpointKey({ kind: 'workload', ...state.target as WorkloadIpReference })
         if (!sameInventoryOwner(endpoint.nic.owner, owner as unknown as InventoryOwner) || !pools.some((pool) => memberInPool(pool, state.target))
           || health.has(key) || !['healthy', 'unhealthy', 'unknown'].includes(String(state.status))) fail('invalid or duplicate original LB probe health')
         health.add(key)
+        if (state.simulatedNvaFailure !== undefined) {
+          const fault = object(state.simulatedNvaFailure)
+          supportedFields(fault, ['applianceId', 'previousStatus'], 'simulated NVA failure')
+          if (state.status !== 'unhealthy' || !['healthy', 'unhealthy', 'unknown', 'absent'].includes(String(fault.previousStatus))
+            || endpoint.workload.backingDeviceId !== fault.applianceId || topology.version !== 2
+            || !topology.vnets.some(vnet => vnet.id === owner.id && vnet.appliances.some(device => device.id === fault.applianceId && device.kind === 'nva-vm'))) {
+            fail('simulated NVA failure requires its original NVA backend and prior declared health')
+          }
+        }
       }
       return probe
     })
@@ -888,6 +901,14 @@ export function pruneDeletedInventory(next: InventoryTopology, previous: Invento
     for (const pool of lb.pools) pool.members = pool.members.filter(exists)
     for (const probe of lb.probes) probe.health = probe.health.filter((state) => exists(state.target)
       && lb.pools.some((pool) => pool.members.some((member) => workloadEndpointKey({ kind: 'workload', ...member }) === workloadEndpointKey({ kind: 'workload', ...state.target }))))
+    for (const probe of lb.probes) probe.health = probe.health.flatMap(state => {
+      const fault = state.simulatedNvaFailure
+      if (!fault || next.inventory!.workloads.some(workload => workload.id === state.target.workloadId && workload.backingDeviceId === fault.applianceId)) return [state]
+      if (fault.previousStatus === 'absent') return []
+      const restored = { ...state, status: fault.previousStatus }
+      delete restored.simulatedNvaFailure
+      return [restored]
+    })
     lb.inboundNatRules = lb.inboundNatRules.filter((rule) => exists(rule.target) && lb.frontends.some((frontend) => frontend.id === rule.frontendId))
     lb.rules = lb.rules.filter((rule) => lb.frontends.some((frontend) => frontend.id === rule.frontendId))
     lb.outboundRules = lb.outboundRules.filter((rule) => {
