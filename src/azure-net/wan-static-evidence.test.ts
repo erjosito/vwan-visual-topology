@@ -23,6 +23,12 @@ describe('independent static inter-WAN evidence', () => {
     expect(input).toEqual(before)
     const { staticInterWanEvidence: _, ...original } = input
     expect(assess(original).report).toMatchObject({ totalMatchedRoutes: 0, totalMismatchedRoutes: 0, totalUnknownRoutes: 7 })
+    const partial = structuredClone(topology)
+    partial.azureImport!.staticInterWanConnections!.pop()
+    expect(() => parseAzNetTopology(partial)).toThrow('both original directions')
+    const ambiguous = structuredClone(topology)
+    ambiguous.azureImport!.staticInterWanConnections![1] = ambiguous.azureImport!.staticInterWanConnections![0]
+    expect(() => parseAzNetTopology(ambiguous)).toThrow('Ambiguous static inter-WAN')
   })
 
   it('uses configuration exports, never the observed winners, as routing input', () => {

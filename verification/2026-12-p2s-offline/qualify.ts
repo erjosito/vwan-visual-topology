@@ -68,6 +68,6 @@ if (process.argv[2] === 'write') {
   const expected = JSON.parse(readFileSync(output, 'utf8'))
   // Documentation-only commits can retain the exact assessed source tree.
   result.replay.sourceRevision = expected.replay.sourceRevision
-  assert.deepEqual(result, expected)
+  assert.deepEqual(JSON.parse(JSON.stringify(result)), expected)
 }
 console.log('5 exact matches; 0 differences; 2 unknown next-hop identities with address coverage only. Historical evidence unchanged.')
