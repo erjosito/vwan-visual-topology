@@ -99,6 +99,26 @@ describe('Full Hybrid WAN file workflows', () => {
     expect(() => parseAzNetTopology({ ...topology, azureImport: { ...topology.azureImport, capturedAt: 'invalid' } })).toThrow('capture timestamp')
   })
 
+  it('preserves explicit captured P2S scale instead of degrading multi-pair uncertainty to an omitted value', () => {
+    const capture = contextObservationFixture()
+    const hub = capture.hubs[0], id = `${azureBase}/p2sVpnGateways/users`
+    const gateway = { id, name: 'Users', enabled: true, status: 'captured', scaleUnit: 40 as number | undefined,
+      configurations: [{ id: `${id}/p2sConnectionConfigurations/users`, name: 'Users', pools: ['172.30.240.0/24'],
+        routingConfiguration: { status: 'captured', associatedTableId: `${hub.id}/hubRouteTables/defaultRouteTable`,
+          propagatedTableIds: [`${hub.id}/hubRouteTables/defaultRouteTable`], labels: ['default'] } }] }
+    Object.assign(hub, { gatewayTypes: ['P2S'], p2sGateway: gateway })
+    for (const scale of [1, 20, 40, 200, undefined]) {
+      gateway.scaleUnit = scale
+      const { topology } = importAzNetCapture(capture)
+      expect(topology.p2sGateways![0].scaleUnit).toBe(scale)
+      if (scale && scale > 20) {
+        expect(simulateAzNet(topology).vwanHubTableCoverage[topology.vwanHubs[0].id].defaultRouteTable.complete).toBe(false)
+      }
+    }
+    gateway.scaleUnit = 21
+    expect(() => importAzNetCapture(capture)).toThrow('scale unit')
+  })
+
   it('compares exact original hub next hops without grading stale, missing, partial or unknown evidence', () => {
     const { topology, observations } = importAzNetCapture(contextObservationFixture())
     const simulation = simulateAzNet(topology)

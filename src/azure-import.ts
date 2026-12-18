@@ -201,10 +201,16 @@ export function importAzureCapture(input: unknown): Topology {
       if (!list(source.gatewayTypes, 'Gateway types', 3).includes('P2S')) throw new Error('P2S configuration requires a captured hub gateway reference.')
       if (gatewayArmId.split('/')[2].toLowerCase() !== wanId.split('/')[2].toLowerCase()) throw new Error('P2S gateway is outside the selected subscription.')
       if (!['captured', 'unknown'].includes(gateway.status as string)) throw new Error('Invalid P2S capture provenance.')
+      if (gateway.scaleUnit !== undefined && (typeof gateway.scaleUnit !== 'number' || !Number.isInteger(gateway.scaleUnit)
+        || !(gateway.scaleUnit >= 1 && gateway.scaleUnit <= 20
+          || gateway.scaleUnit >= 40 && gateway.scaleUnit <= 200 && gateway.scaleUnit % 20 === 0))) {
+        throw new Error('Invalid captured P2S gateway scale unit.')
+      }
       topology.p2sGateways ??= []
       topology.p2sGateways.push({
         id: stableId('p2s', gatewayArmId), name: text(gateway.name, 'P2S gateway name'), hubId: hub.id,
         enabled: gateway.enabled as boolean, status: gateway.status as 'captured' | 'unknown',
+        ...(gateway.scaleUnit === undefined ? {} : { scaleUnit: gateway.scaleUnit as number }),
         configurations: list(gateway.configurations, 'P2S configurations', 8).map(value => {
           const config = object(value, 'P2S configuration')
           const configArmId = text(config.id, 'P2S configuration resource ID', 2048)
