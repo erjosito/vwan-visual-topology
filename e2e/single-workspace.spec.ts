@@ -5,6 +5,88 @@ import { sampleHybridVwanAndHubSpoke as example } from '../src/azure-net/samples
 import { observationFixture } from '../tests/azure-observation-fixture'
 import { importAzWanCapture } from '../src/azure-net/wan-files'
 import { exercises } from '../src/learning/exercises'
+import { createEmptyAzNetTopology } from '../src/azure-net/model'
+
+for (const preview of [true, false]) {
+  test(`${preview ? 'compact' : 'legacy'} empty tabs close silently after creation and deleting the last resource, but populated Cancel preserves the tab`, async ({ page }) => {
+    await page.addInitScript(({ topology, preview }) => {
+      localStorage.setItem('aznet-ui-preview:v1', String(preview))
+      localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
+    }, { topology: createEmptyAzNetTopology(), preview })
+    await page.goto('/?mode=full')
+    await expect(page.getByRole('tab', { name: 'Empty Topology', exact: true })).toBeVisible()
+    const manifest = () => page.evaluate(() => JSON.parse(localStorage.getItem('network-simulator:workspace-tabs:v1')!))
+    const original = await manifest()
+    await page.getByRole('button', { name: 'New topology tab', exact: true }).click()
+    await expect(page.getByRole('tab')).toHaveCount(2)
+    const untouched = await manifest()
+    await page.locator('.workspace-tab-close').last().click()
+    await expect(page.getByRole('tab')).toHaveCount(1)
+    expect(await manifest()).toEqual(original)
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    expect(await page.evaluate(id => localStorage.getItem(`network-simulator:workspace-tab:v1:${id}:topology`), untouched.activeId)).not.toBeNull()
+
+    await page.getByRole('button', { name: 'New topology tab', exact: true }).click()
+    await expect(page.getByRole('tab')).toHaveCount(2)
+    if (preview && !await page.getByTestId('aznet-add-vnet-btn').isVisible()) {
+      await page.getByRole('button', { name: 'Tools', exact: true }).click()
+    }
+    await page.getByTestId('aznet-add-vnet-btn').click()
+    const populated = await manifest()
+    await page.locator('.workspace-tab-close').last().click()
+    const closing = page.getByRole('dialog', { name: 'Save changes before closing?', exact: true })
+    await closing.getByRole('button', { name: 'Cancel', exact: true }).click()
+    expect(await manifest()).toEqual(populated)
+    const node = page.getByTestId('aznet-diagram-svg').getByRole('button', { name: /^VNet / })
+    await node.focus()
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Delete')
+    await page.getByRole('dialog', { name: 'Delete VNet', exact: true })
+      .getByRole('button', { name: 'Confirm deletion', exact: true }).click()
+    await expect(node).toHaveCount(0)
+    await page.locator('.workspace-tab-close').last().click()
+    await expect(page.getByRole('tab')).toHaveCount(1)
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    expect(await manifest()).toEqual(original)
+    await page.locator('.workspace-tab-close').click()
+    await expect.poll(async () => (await manifest()).activeId).not.toBe(original.activeId)
+    await expect(page.getByRole('tab')).toHaveCount(1)
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  })
+}
+
+test('inactive restored empty tabs close without confirmation while off-canvas resources remain protected', async ({ page }) => {
+  const empty = createEmptyAzNetTopology()
+  const topology = { ...empty, name: 'Only a route table', udrTables: [{ id: 'hidden', name: 'Off-canvas UDR', routes: [], disableBgpRoutePropagation: false }] }
+  const first = { id: '11111111-1111-4111-8111-111111111111', provider: 'azure-net', name: 'Restored empty' }
+  const second = { id: '22222222-2222-4222-8222-222222222222', provider: 'azure-net', name: topology.name }
+  await page.addInitScript(({ empty, topology, first, second }) => {
+    localStorage.setItem('network-simulator:workspace-tabs:v1', JSON.stringify({ version: 1, tabs: [first, second], activeId: second.id }))
+    for (const [tab, design] of [[first, empty], [second, topology]] as const) {
+      localStorage.setItem(`network-simulator:workspace-tab:v1:${tab.id}:topology`, JSON.stringify({ sampleId: '', topology: design }))
+    }
+  }, { empty, topology, first, second })
+  await page.goto('/?mode=full')
+  await expect(page.getByRole('tab')).toHaveCount(2)
+  await expect(page.getByTestId('aznet-diagram-svg').getByRole('button', { name: /^VNet / })).toHaveCount(0)
+  await page.locator('.workspace-tab-close').first().click()
+  await expect(page.getByRole('tab')).toHaveCount(1)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.locator('.workspace-tab-close').click()
+  await page.getByRole('dialog', { name: 'Save changes before closing?', exact: true })
+    .getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(page.getByRole('tab', { name: topology.name, exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'New topology tab', exact: true }).click()
+  await expect(page.getByRole('tab')).toHaveCount(2)
+  await openFileMenu(page)
+  await page.getByTestId('workspace-library-open').click()
+  await page.getByRole('button', { name: 'Close all topology tabs', exact: true }).click()
+  const closing = page.getByRole('dialog', { name: 'Save changes before closing?', exact: true })
+  await expect(closing).toContainText(topology.name)
+  await expect(closing).not.toContainText('Empty Topology')
+  await closing.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(page.getByRole('tab')).toHaveCount(2)
+})
 
 for (const language of ['en', 'ja'] as const) for (const entry of ['menu', 'library'] as const) {
   test(`${language} ${entry}: New topology opens an empty unified document without changing the saved native topology`, async ({ page }) => {

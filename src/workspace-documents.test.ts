@@ -6,6 +6,7 @@ import { workspaceTabKey, type WorkspaceTab } from './workspace-tabs'
 import { createWorkspaceDocuments } from './workspace-documents'
 import { createDocumentRuntime } from './document-runtime'
 import type { CloudSessionValue } from './cloud/useCloudSession'
+import { isEmptyWorkspaceDocument, isResourceFreeTopology } from './empty-workspace-document'
 
 const first: WorkspaceTab = { id: '11111111-1111-4111-8111-111111111111', provider: 'azure-net', name: 'First' }
 const second: WorkspaceTab = { id: '22222222-2222-4222-8222-222222222222', provider: 'azure-net', name: 'Second' }
@@ -24,6 +25,65 @@ function storage() {
 }
 
 describe('workspace document ownership', () => {
+  it('only treats resource-free native and historical documents as empty, independent of layout metadata', () => {
+    const topology = { ...createEmptyAzNetTopology(), layout: { mode: 'manual', positions: { manual: { removed: { x: 1, y: 2 } } } },
+      inventory: { workloads: [], nics: [], publicIps: [] },
+      application: { version: 1, services: [], dnsProfiles: [], privateDns: {
+        version: 1, configuration: { version: 1, coverage: 'complete', zones: [], links: [] },
+        clients: [], registrationLinkIds: [], resources: [],
+      } } }
+    expect(isResourceFreeTopology(topology)).toBe(true)
+    expect(isResourceFreeTopology({ version: 1, name: 'Empty', hubs: [], sites: [], spokes: [], siteLinks: [], connections: [] })).toBe(true)
+    for (const key of ['vnets', 'udrTables', 'routeMaps', 'connectedGroups', 'wans', 'erGlobalReachLinks', 'p2sClients', 'futureResources']) {
+      expect(isResourceFreeTopology({ ...topology, [key]: [{ id: 'hidden', enabled: false }] }), key).toBe(false)
+    }
+    for (const key of ['workloads', 'nics', 'publicIps', 'loadBalancers', 'networkSecurityGroups', 'routerSnatPolicies']) {
+      expect(isResourceFreeTopology({ ...topology, inventory: { ...topology.inventory, [key]: [{ id: 'off-canvas' }] } }), key).toBe(false)
+    }
+    for (const key of ['services', 'dnsProfiles']) {
+      expect(isResourceFreeTopology({ ...topology, application: { ...topology.application, [key]: [{ id: 'service' }] } }), key).toBe(false)
+    }
+    expect(isResourceFreeTopology({ ...topology, application: { ...topology.application, privateDns: {
+      ...topology.application.privateDns, configuration: { ...topology.application.privateDns.configuration, zones: [{ id: 'zone' }] },
+    } } })).toBe(false)
+    for (const value of [undefined, null, {}, { ...topology, version: 3 }, { ...topology, vnets: undefined }, { ...topology, futureResources: { id: 'new' } }]) {
+      expect(isResourceFreeTopology(value)).toBe(false)
+    }
+  })
+
+  it('checks current memory before stored topology and protects drafts, recovery and capture review', () => {
+    const backing = storage(), documents = createWorkspaceDocuments(backing)
+    const document = documents.activate(first)
+    document.association.setItem(workspaceStorageKeys['azure-net'], JSON.stringify({ topology: createEmptyAzNetTopology() }))
+    expect(isEmptyWorkspaceDocument(document)).toBe(true)
+    const current = history('Currently populated')
+    current.topology.udrTables.push({ id: 'hidden', name: 'Hidden UDR', routes: [], disableBgpRoutePropagation: false })
+    document.remember(current)
+    expect(isEmptyWorkspaceDocument(document)).toBe(false)
+    document.remember(history('Removed final resource'))
+    expect(isEmptyWorkspaceDocument(document)).toBe(true)
+    document.configurationPending.set('editor', true)
+    expect(isEmptyWorkspaceDocument(document)).toBe(false)
+    document.configurationPending.clear()
+    document.capture = {}
+    expect(isEmptyWorkspaceDocument(document)).toBe(false)
+    document.capture = undefined
+    document.history!.recoveryAcknowledged = false
+    expect(isEmptyWorkspaceDocument(document)).toBe(false)
+    documents.dispose()
+  })
+
+  it('reads inactive persisted topology without treating unreadable documents as empty', () => {
+    const backing = storage(), documents = createWorkspaceDocuments(backing)
+    const document = documents.get(second)
+    expect(isEmptyWorkspaceDocument(document)).toBe(false)
+    document.association.setItem(workspaceStorageKeys['azure-net'], JSON.stringify(createEmptyAzNetTopology()))
+    expect(isEmptyWorkspaceDocument(document)).toBe(true)
+    document.association.setItem(workspaceStorageKeys['azure-net'], '{"topology":')
+    expect(() => isEmptyWorkspaceDocument(document)).toThrow()
+    documents.dispose()
+  })
+
   it('rejects an account cycle before the lazy cloud writer starts', async () => {
     vi.stubGlobal('window', { confirm: vi.fn(() => true) })
     let ready!: () => void
