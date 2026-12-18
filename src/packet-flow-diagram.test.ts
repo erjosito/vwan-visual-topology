@@ -2,6 +2,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it } from 'vitest'
 import { PacketFlowDiagram } from './PacketFlowDiagram'
+import { PacketFlowPanel } from './PacketFlowPanel'
 import { tracePacket, validatePacketRequest, type PacketRequest } from './packet-flow'
 import { haLessonPacket, haLessonTopology } from './learning/ha-scenario'
 import { azContextEndpointKey, azEndpointContext, contextPacketEndpoints, exactContextPacketKey, packetNativePaths, packetNativeTraces } from './flow-explorer'
@@ -22,6 +23,21 @@ function subnetProbe() {
   const packet: PacketRequest = { source, target, protocol: 'tcp', sourcePort: 49152, destinationPort: 443 }
   return { topology, source, target, packet }
 }
+
+it.each(['known', 'unknown', 'invalid'] as const)('offers hypothetical hosts only outside original multi-NIC workload membership with %s addresses', (addressing) => {
+  const { topology, source } = subnetProbe()
+  topology.vnets.push({ ...structuredClone(topology.vnets[0]), id: 'overlapping-owner', name: 'Overlapping owner' })
+  topology.inventory = { publicIps: [], workloads: [{ id: 'vm', name: 'NVA VM', nicIds: ['nic-a', 'nic-b'], backingDeviceId: 'nva' }],
+    nics: ['a', 'b'].map((subnetId) => ({ id: `nic-${subnetId}`, name: `NIC ${subnetId}`, owner: source.owner,
+      ipConfigurations: [{ id: `ip-${subnetId}`, name: 'IP', subnetId,
+        privateIp: addressing === 'known' ? subnetId === 'a' ? source.address : '10.0.2.4' : addressing === 'invalid' ? 'not-an-ip' : undefined }] })) }
+  const html = renderToStaticMarkup(createElement(PacketFlowPanel, { topology, simulation: simulateAzNet(topology) }))
+  for (const subnetId of ['a', 'b']) {
+    expect(html).not.toContain(`value="[&quot;subnet-host&quot;,&quot;network&quot;,&quot;${subnetId}&quot;]"`)
+    expect(html.match(new RegExp(`value="\\[&quot;subnet-host&quot;,&quot;overlapping-owner&quot;,&quot;${subnetId}&quot;\\]"`, 'g'))).toHaveLength(2)
+    expect(html.match(new RegExp(`value="\\[&quot;workload&quot;,&quot;vm&quot;,&quot;nic-${subnetId}&quot;,&quot;ip-${subnetId}&quot;\\]"`, 'g'))).toHaveLength(2)
+  }
+})
 
 it('traces explicit assumed hosts with native subnet routes but no invented inventory, NIC permission or delivery', () => {
   const { topology, source, target, packet } = subnetProbe()

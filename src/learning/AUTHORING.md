@@ -153,6 +153,18 @@ promotion. Stable-ID selection is illustrative, not Azure per-flow hashing or a
 load-distribution test. Active/standby remains an alternative needing
 role-aware health coordination. The legacy scenario retains its single-eligible
 starter and Preferred/Standby labels.
+C10's repair debrief and checkpoint explain the Azure platform rationale:
+in the supported single internal Standard LB, one frontend/pool and
+single-NIC/single-IP backend layout, HA-ports flow-symmetric hashing maps a TCP
+five-tuple and its reverse to the same healthy NVA while configuration and
+eligibility remain stable. Both UDRs must steer through that shared VIP;
+health determines eligibility, not symmetry by itself. This is not a guarantee
+across LBs, backend pools or frontend IP configurations. The separate public
+outbound-only LB is not in this private flow. See the lesson's
+[official flow-symmetry reference](https://learn.microsoft.com/en-us/azure/load-balancer/load-balancer-ha-ports-overview#flow-symmetry).
+This EN/JA explanation revision increments course content version to 9 and
+C10 lesson content version to 4, preserving assessment versions, choice IDs,
+task/award identities, points, earned history and exact-submission safeguards.
 C10 keeps GatewaySubnet separate. This is a chosen teaching layout, not a
 universal Azure subnet requirement. A separate public outbound-only Standard LB
 shares the original two NIC/IP tuples and prepares NVA-originated TCP/UDP SNAT
