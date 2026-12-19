@@ -157,7 +157,7 @@ for (const mode of ['full']) {
     expect(graph.files.some(({ path }: { path: string }) => /\/(?:progress-sync|FlowExportControls|CloneVnetDialog|AddressPrefixEditors|subnet-allocation|VnetRoutingSettings)-/.test(path))).toBe(false)
     if (mode !== 'vwan') expect(graph.files.some(({ path }: { path: string }) => /\/(?:VnetCommunityEditor|LearningInspection)-/.test(path))).toBe(false)
     if (mode !== 'vwan') expect(graph.files.some(({ path }: { path: string }) => /\/(?:warning-triage|warning-evidence|WarningAcknowledgement|Explain)-/.test(path))).toBe(false)
-    if (!await page.getByTestId('document-cloud-state').count()) {
+    if (!await page.getByTestId('cloud-account-open').count()) {
       expect(graph.files.some(({ path }: { path: string }) => /\/CloudDocumentSaveStatus-/.test(path))).toBe(false)
     }
     expect(graph.files.some(({ path }: { path: string }) => /\/(?:LearningDialog|task-guidance|LearningStatusDetails|TrackOverview|tracks|concept-bodies|belt-stages)-/.test(path))).toBe(false)
@@ -463,6 +463,7 @@ for (const mode of ['full']) {
     } else {
       const vnets = page.getByRole('button', { name: /^VNet / })
       const count = await vnets.count()
+      await offlineTools.getByRole('searchbox').fill('+ VNet')
       await page.getByTestId('aznet-add-vnet-btn').click()
       await expect(vnets).toHaveCount(count + 1)
       await runWorkspaceHistory(page, 'Undo')
