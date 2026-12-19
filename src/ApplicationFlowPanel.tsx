@@ -9,6 +9,9 @@ import { runBrowserSimulation } from './platform/browser'
 import { createPlatformRequest } from './platform/request'
 import { t } from './i18n'
 import { assessmentStatusDescriptions } from './status-descriptions'
+import { FlowPath, FlowPathEvidence, FlowPathHop, FlowPathLane } from './FlowPath'
+import type { FiveTuple } from './packet-flow'
+import type { NsgCheck, TupleUncertainty } from './packet-security'
 import './application-messages-ja'
 
 export function ApplicationFlowPanel({ topology, owner, result, onResult }: {
@@ -27,6 +30,7 @@ export function ApplicationFlowPanel({ topology, owner, result, onResult }: {
   const sources = packetEndpointOptions(topology, t('Address unknown'))
   const services = (topology.application?.services ?? []).filter((service) => !service.owner || sameInventoryOwner(service.owner, owner))
   const profiles = topology.application?.dnsProfiles ?? []
+  const applianceKinds = new Map(topology.vnets.flatMap((vnet) => vnet.appliances.map(({ id, kind }) => [id, kind] as const)))
   const selectedService = services.find((service) => service.id === serviceId) ?? services[0]
   const frontends = selectedService?.httpProxy?.frontends ?? []
   const ingressIds = new Set((topology.inventory?.routerDnatPolicies ?? []).filter((policy) => policy.kind === 'firewall-dnat').flatMap((policy) => policy.publicIpIds))
@@ -164,25 +168,60 @@ export function ApplicationFlowPanel({ topology, owner, result, onResult }: {
         </section>}
         <ul>{decision.references.map((ref, index) => <li key={index}><code>{originalId(ref)}</code></li>)}</ul>
       </li>)}</ol>
-      {result.connections?.map((connection) => <section key={connection.id} aria-label={t(connection.id)} data-testid={`application-connection-${connection.id}`}>
+      {!!result.connections?.length && <FlowPath>{result.connections.map((connection) => <section key={connection.id}
+        style={{ gridColumn: '1 / -1' }} aria-label={t(connection.id)} data-testid={`application-connection-${connection.id}`}>
         <h4>{t(connection.id)}</h4>
         <p>{t('Separate TCP connection; conditional response only, not a NAT inverse or live session.')}</p>
-        {[connection.forward, connection.reply].map((leg) => <details key={leg.direction}>
+        <div className="packet-flow-lanes">{[connection.forward, connection.reply].map((leg) => <FlowPathLane key={leg.direction}
+          title={`${t(connection.id)}: ${t(leg.direction === 'forward' ? 'Forward' : 'Conditional response path')}`} outcome={leg.routing}>
+          <details>
           <summary>{t(leg.direction)}: {t(leg.routing)}</summary>
           {leg.native && !Array.isArray(leg.native) && <p>{t('Native trace status')}: <code data-testid="application-native-status">{leg.native.status}</code></p>}
-          {leg.tuple && <code data-testid="application-connection-tuple">{leg.tuple.sourceAddress}:{leg.tuple.sourcePort} -&gt; {leg.tuple.destinationAddress}:{leg.tuple.destinationPort}</code>}
+          <p>{t('Model / input; not observed')}</p>
+          {leg.tuple && <ConnectionTuple tuple={leg.tuple} testId="application-connection-tuple"
+            uncertainty={connectionInputUncertainty(leg.tuple, connection.nsg[leg.direction].checks)} />}
           {leg.reasons.map((reason) => <p key={reason}>{t(reason)}</p>)}
-          <ol>{leg.steps.slice(0, 100).map((step, index) => <li key={index}><code>{step.entity.kind} / {step.entity.id}</code> {t(step.evidence)}</li>)}</ol>
-        </details>)}
+          </details>
+          <ol className="packet-hop-list">
+            {leg.steps.slice(0, 100).map((step, index) => <FlowPathHop key={index} index={index}
+              identity={{ kind: step.entity.kind === 'appliance' && applianceKinds.get(step.entity.id) === 'azure-firewall' ? 'firewall' : step.entity.kind,
+                id: step.entity.id, name: step.entity.id }}>
+              <p>{t(step.evidence)}</p>
+              <FlowPathEvidence>
+                <p>{t('Original resource ID')}: <code>{step.entity.kind} / {step.entity.id}</code></p>
+                <p>{t(step.uncertainty ? 'Model / representative values; not observed' : 'Model / input; not observed')}</p>
+                <p>{t('Before')} ({step.before.protocol.toUpperCase()}): <ConnectionTuple tuple={step.before} uncertainty={step.uncertainty} /></p>
+                <p>{t('After')}: {step.after === null ? t('Unknown (null)') : <ConnectionTuple tuple={step.after} uncertainty={step.uncertainty} />}</p>
+                {step.uncertainty && <p>{t('Range / unknown takes precedence over illustrative values.')}</p>}
+              </FlowPathEvidence>
+            </FlowPathHop>)}
+          </ol>
+        </FlowPathLane>)}</div>
         <p>{t('Forward NSG permission')}: {t(connection.nsg.forward.outcome)}; {t('Conditional response permission')}: {t(connection.nsg.reply.outcome)}</p>
         {connection.returnVariants && <details data-testid="firewall-instance-returns">
           <summary>{t('Possible Firewall instance return addresses')}: {connection.returnVariants.length}</summary>
           {connection.returnVariants.map((leg) => <p key={leg.tuple?.destinationAddress}><code>{leg.tuple?.destinationAddress}</code>: {t(leg.routing)}</p>)}
         </details>}
-        {connection.nsg.forward.checks.map((check, index) => <p key={index}><code>{check.target.id}: {check.tuple.sourceAddress}:{check.tuple.sourcePort} -&gt; {check.tuple.destinationAddress}:{check.tuple.destinationPort}</code> {t(check.outcome)}{check.uncertainty && ` (${t('Illustrative source port')})`}</p>)}
-      </section>)}
+        {([['forward', connection.nsg.forward], ['reply', connection.nsg.reply]] as const).map(([direction, assessment]) => <details key={direction}>
+          <summary>{t('NSG checks')}: {t(direction)}</summary>
+          {assessment.checks.map((check, index) => <p key={index}><code>{check.target.id}</code>: <ConnectionTuple tuple={check.tuple} uncertainty={check.uncertainty} /> {t(check.outcome)} {t(check.reason)}
+            {check.uncertainty && ` (${t('Range / unknown takes precedence over illustrative values.')})`}</p>)}
+        </details>)}
+      </section>)}</FlowPath>}
       {result.limitations.map((limitation) => <p key={limitation}>{t(limitation)}</p>)}
     </div>}
     <a href="https://learn.microsoft.com/en-us/azure/architecture/guide/technology-choices/load-balancing-overview" target="_blank" rel="noreferrer">{t('Application and DNS service boundaries (Microsoft Learn)')}</a>
   </section>
+}
+
+function ConnectionTuple({ tuple, uncertainty, testId }: { tuple: FiveTuple; uncertainty?: TupleUncertainty; testId?: string }) {
+  const address = (prefixes: string[] | undefined, value: string) => prefixes ? prefixes.join(', ') || t('Unknown range') : value
+  const port = (range: [number, number] | undefined, value: number) => range ? `${range[0]}-${range[1]}` : value
+  return <code data-testid={testId}>{address(uncertainty?.sourceAddressPrefixes, tuple.sourceAddress)}:{port(uncertainty?.sourcePorts, tuple.sourcePort)} -&gt; {address(uncertainty?.destinationAddressPrefixes, tuple.destinationAddress)}:{port(uncertainty?.destinationPorts, tuple.destinationPort)}</code>
+}
+
+function connectionInputUncertainty(tuple: FiveTuple, checks: NsgCheck[]) {
+  return checks.find((check) => check.tuple.sourceAddress === tuple.sourceAddress && check.tuple.sourcePort === tuple.sourcePort
+    && check.tuple.destinationAddress === tuple.destinationAddress && check.tuple.destinationPort === tuple.destinationPort
+    && check.tuple.protocol === tuple.protocol)?.uncertainty
 }

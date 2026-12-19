@@ -66,6 +66,7 @@ for (const mode of ['full']) {
     await root.getByTestId('aznet-affected-flows').getByText('Affected flows and directional evidence', { exact: true }).click()
     await expect(root.getByRole('button', { name: 'Trace affected flow', exact: true })).toHaveCount(4)
     await root.getByRole('button', { name: 'Trace affected flow', exact: true }).last().click()
+    await page.getByText('All route evidence', { exact: true }).click()
     await expect(page.getByTestId('aznet-forward-hops')).toBeVisible()
     await expect(page.getByTestId('aznet-reverse-hops')).toContainText('VNetPeering')
     await page.getByRole('button', { name: 'Close Flow explorer', exact: true }).click()

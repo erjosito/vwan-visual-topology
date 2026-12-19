@@ -108,7 +108,7 @@ for (const language of ['en', 'ja'] as const) {
     await page.keyboard.press('Shift+F10')
     await expect(dialog.getByRole('menuitem', { name: t('NIC NSG'), exact: true })).toBeVisible()
     await dialog.getByRole('menuitem', { name: t('Trace packets from this workload'), exact: true }).click()
-    const tracer = page.getByTestId('packet-trace-dialog')
+    const tracer = page.getByTestId('flow-explorer')
     await expect(tracer).toBeVisible()
     await expect(tracer.getByLabel(t('Packet source'), { exact: true })).toHaveValue(JSON.stringify(['workload', 'primary-vm', 'primary-nic', 'primary-ip']))
     await closePacketTrace(page, language)

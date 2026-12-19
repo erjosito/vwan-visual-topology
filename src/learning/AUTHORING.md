@@ -46,13 +46,37 @@ recognizing the requested view does not waive configuration or routing checks.
 The shared configuration matcher supplies mismatch diagnostics; an unexpected
 saved UDR table is named with the route-table-library action needed to remove it.
 
-`curriculum-v2.ts` publishes `azure-routing-v2`: 79 assessed tasks in twelve
-linear chapters, 1,445 available XP and a checkpoint after every chapter. The order is
+`curriculum-v2.ts` publishes `azure-routing-v2`: 81 assessed tasks in twelve
+linear chapters, 1,480 available XP and a checkpoint after every chapter. The order is
 private peering, Azure Firewall/UDRs, introductory Standard Virtual WAN,
 secured private Virtual WAN, static VPN, VPN BGP, ExpressRoute foundations,
 ExpressRoute location resilience, ER/VPN backup, two-snapshot NVA HA,
 multi-hub segmentation and an independent-fault handover.
 Azure Route Server is an ungraded architectural comparison in the HA chapter.
+
+C11 keeps two same-WAN hubs throughout. Red and Blue each have local West
+peers and an East peer, with only Red East's cross-hub publication initially
+missing. Establish and inspect same-color connectivity and both directions of
+Red/Blue isolation before connecting the prepared, unattached Shared services
+VNet. Its otherwise unused West table supplies a separate return lookup.
+Publish the service to both colors, then publish the six client prefixes to
+the `shared` label without adding it to either color table. Native checks
+cover all client pairs, opposite-color route absence in both hubs, all four
+service-facing tables and all six independent service return prefixes.
+This combines the documented isolation and shared-service patterns for teaching;
+it is not a verbatim copy of either documented arrangement.
+
+Course content version 10 and C11 lesson version 2 retain the seven existing
+task/check/award identities and prices. The six changed evidence/diagnosis tasks
+use assessment version 2; the conceptual scoped-publication checkpoint keeps
+version 1, its original answer identity and compatible mastery objective.
+Two new awards add 35 XP for service onboarding and remote Blue verification.
+Historical awards, belt thresholds, earned checkpoints and completed-challenge
+access remain unchanged; the updated edition is optional replay for returning
+graduates, without duplicate XP. Incomplete challenges still require current
+assessments. Existing saved practice is not converted:
+restart C11 explicitly to load the new topology. C12 keeps its separate starter,
+bindings and grading unchanged.
 
 Preparation is explicitly `ungraded`: loading and consent cannot earn XP.
 After explicit Next, the same-course protected workspace prepares the next
@@ -542,11 +566,11 @@ old task/award identities or first-earned points.
 Native guidance can reveal VNet configuration (`network.configure`), an
 associated UDR table including an empty one (`route-table.configure` without
 `routeId`), hub configuration (`hub.configure`) or an exact hub route table
-(`hub-routes.open`). `packet-probe.open` opens an owned VNet detail dialog and
-highlights its native packet form, including inside the dialog top layer. It
-does not select endpoints, submit a probe or modify the topology; learners
-choose and run their own tuple and close the detail dialog to resume the lesson.
-The packet form selects endpoints across the topology. A fresh exact-tuple
+(`hub-routes.open`). `packet-probe.open` opens the shared Flow explorer with
+the owning VNet context. It does not select endpoints, submit a probe or modify
+the topology; learners choose and run their own tuple, then return to the
+topology to resume the lesson. The packet form selects endpoints across the
+topology. A fresh exact-tuple
 result can satisfy `packet.inspected` from any VNet detail, not just the
 guidance entry point; task tokens, current revisions and visible dwell still apply.
 These actions locate controls without making repairs.
@@ -970,17 +994,38 @@ The runner and persistent ledger consume these stable identities.
 | Change | Required action |
 | --- | --- |
 | Typo, translation, presentational wording or reorder | Keep task ID, assessment version and award ID; increment content version for publication |
-| New starter assumptions, bindings, correct answer or grading | Increment affected tasks' `assessmentVersion`; reevaluate required mastery before further advance |
+| New starter assumptions, bindings, correct answer or grading | Increment lesson content version and affected tasks' `assessmentVersion`; require current mastery for incomplete challenges and offer optional replay for completed challenges |
 | Changed point values or belt thresholds | Change content config; retain points recorded at original award and disclose changed targets |
-| New task inserted before current/completed content | Keep history; require unmet inserted prerequisites before the next uncompleted task; do not silently auto-complete it |
+| New task inserted before current/completed content | Keep history; require inserted prerequisites in incomplete challenges; offer optional updated-edition replay in completed challenges without fabricating task passes |
+| Exceptional mandatory reassessment | Set lesson `reassessmentPolicy: 'required'` explicitly; revised task prerequisites then gate progression, but historical XP and belts remain |
 | Removed task/lesson | Archive its completion/award; never transfer credit to replacement IDs |
 | Deliberately new credit | New award ID plus explicit migration policy; a version bump alone cannot award twice |
+
+New completion records additionally bind `lessonVersion` to the published
+lesson content version and `lessonCompleted` to successful completion of its
+final task. This atomically records challenge completion, edition and date in
+the existing ledger; no separate "next challenge" pointer is persisted.
+Ordinary updates derive access from historical challenge completion, independently
+of strict current-task passes. History UI labels the available edition and
+offers explicit current-edition replay, keeping old records and first awards.
+Replaying the same recorded task/assessment/edition does not append duplicates.
+
+Legacy ledger records remain unchanged. A legacy completion for the lesson's
+stable final task establishes previous challenge completion with **edition not
+recorded**; never infer a lesson edition from the course content version. Preserve
+that final-task identity when updating legacy lessons. New explicit completion
+markers retain history even if the final task is subsequently replaced.
+Saved practice envelopes optionally record their starter's `lessonVersion`;
+older envelopes remain valid and are not silently upgraded or replaced.
 
 Completion records bind course/task identity, assessment version and
 document revision. First awards derive `(courseId, awardId, pointsAtAward)`;
 unique award identity is independent of task ordering and assessment version.
 Historical awards never disappear or reprice when current content changes.
-An older pass can remain history without satisfying a revised current checkpoint.
+An older pass can remain history without satisfying a revised current task.
+Historical checkpoint credit still counts toward belts unless a belt checkpoint
+descriptor explicitly requests `required: true`; this is separate from mandatory
+lesson reassessment and must have its own compatibility review.
 If historical points do not reach a newly raised threshold, show the gap honestly;
 any additional credit/top-up needs an explicit migration, not synthetic completions.
 

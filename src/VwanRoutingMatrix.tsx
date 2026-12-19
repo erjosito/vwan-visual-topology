@@ -6,8 +6,35 @@ import './vwan-routing-matrix.css'
 export default function VwanRoutingMatrix({ topology, wanId, onClose }: {
   topology: MatrixTopology; wanId: string; onClose: () => void
 }) {
-  const language = useLanguage(), l = (en: string, ja: string) => language === 'ja' ? ja : en
+  const language = useLanguage()
+  const title = language === 'ja' ? '関連付けと伝達' : 'Association and propagation'
   const dialog = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const previous = document.activeElement, element = dialog.current!
+    element.showModal()
+    return () => {
+      element.close()
+      if ((previous instanceof HTMLElement || previous instanceof SVGElement) && previous.isConnected) previous.focus({ preventScroll: true })
+    }
+  }, [])
+  return <dialog ref={dialog} className="object-dialog vwan-routing-matrix" aria-label={title} data-testid="vwan-routing-matrix"
+    onCancel={event => { event.preventDefault(); onClose() }}>
+    <div className="row dialog-heading"><h2>{title}</h2><button autoFocus onClick={onClose}>{language === 'ja' ? '閉じる' : 'Close'}</button></div>
+    <RoutingMatrixContent topology={topology} wanId={wanId} />
+  </dialog>
+}
+
+export function HubRoutingReference({ topology, wanId }: { topology: MatrixTopology; wanId: string }) {
+  const language = useLanguage()
+  const [open, setOpen] = useState(false)
+  return <details data-testid="hub-routing-reference" onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary>{language === 'ja' ? '関連付けと伝達' : 'Association and propagation'}</summary>
+    {open && <RoutingMatrixContent topology={topology} wanId={wanId} />}
+  </details>
+}
+
+function RoutingMatrixContent({ topology, wanId }: { topology: MatrixTopology; wanId: string }) {
+  const language = useLanguage(), l = (en: string, ja: string) => language === 'ja' ? ja : en
   const [query, setQuery] = useState('')
   const [tableQuery, setTableQuery] = useState('')
   const [hubId, setHubId] = useState('')
@@ -31,14 +58,6 @@ export default function VwanRoutingMatrix({ topology, wanId, onClose }: {
     'none-mixed': l('None is combined with other targets. The existing model suppresses propagation.', 'None が他の伝達先と混在しています。既存のモデルでは伝達を抑止します。'),
     'export-unresolved': l('A remote label matches, but no local export table is resolved. Route availability is unknown.', 'リモートのラベルは一致しますが、ローカルのエクスポート元テーブルを解決できません。ルートの可用性は不明です。'),
   }
-  useEffect(() => {
-    const previous = document.activeElement, element = dialog.current!
-    element.showModal()
-    return () => {
-      element.close()
-      if ((previous instanceof HTMLElement || previous instanceof SVGElement) && previous.isConnected) previous.focus({ preventScroll: true })
-    }
-  }, [])
   const contains = (values: unknown[], query: string) => values.join(' ').toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
   const groups = matrix.hubs.map(hub => ({
     ...hub, tables: hub.tables.filter(table => contains([hub.name, hub.id, table.name, table.id, ...table.labels], tableQuery)),
@@ -48,9 +67,10 @@ export default function VwanRoutingMatrix({ topology, wanId, onClose }: {
     && (!state || (state === 'unknown' ? row.issues.length > 0 || row.limitations.length > 0 : state === 'disabled' ? !row.enabled
       : state === 'managed' ? row.managed : row.config.propagatedTableIds.includes('noneRouteTable') || row.config.labels.includes('none')))
     && contains([row.name, row.id, row.kind, row.hubId, matrix.hubs.find(hub => hub.id === row.hubId)?.name,
-      row.config.associatedTableId, row.association?.name, ...row.config.propagatedTableIds, ...row.config.labels, ...row.sourceIds], query))
+      row.config.associatedTableId, row.association?.name, ...row.prefixes, ...row.config.propagatedTableIds, ...row.config.labels, ...row.sourceIds], query))
   const rowDescription = (row: MatrixRow) => [
     `${row.name} (${row.id})`,
+    ...(row.kind === 'VNet' ? [`${l('VNet prefixes', 'VNet プレフィックス')}: ${row.prefixes.length ? row.prefixes.join(', ') : l('Unknown / not captured', '不明 / 未取得')}`] : []),
     `${matrix.hubs.find(hub => hub.id === row.hubId)?.name} (${row.hubId}) / ${row.kind}`,
     l(row.enabled ? 'Enabled' : 'Disabled', row.enabled ? '有効' : '無効'),
     row.legacy ? l('Model defaults (not captured)', 'モデルの既定値 (未取得)') : row.config.status,
@@ -64,9 +84,7 @@ export default function VwanRoutingMatrix({ topology, wanId, onClose }: {
       'インテント管理: 保存値を表示します。管理対象の転送や到達性ではありません。'), JSON.stringify(row.policy)] : []),
     JSON.stringify(row.config),
   ].join('\n')
-  return <dialog ref={dialog} className="object-dialog vwan-routing-matrix" aria-label={title} data-testid="vwan-routing-matrix"
-    onCancel={event => { event.preventDefault(); onClose() }}>
-    <div className="row dialog-heading"><h2>{title}</h2><button autoFocus onClick={onClose}>{l('Close', '閉じる')}</button></div>
+  return <div className="routing-matrix-content">
     <p><strong>{matrix.wan?.name ?? wanId}</strong> <code>{wanId}</code></p>
     <p>{l('A = associated · P = propagating · ? = unknown · — = neither. Saved configuration, not learned routes or connectivity. Hover for details.',
       'A = 関連付け · P = 伝達 · ? = 不明 · — = どちらもなし。保存済みの設定であり、学習済みルートや接続性ではありません。詳細はホバーで確認できます。')}</p>
@@ -137,5 +155,5 @@ export default function VwanRoutingMatrix({ topology, wanId, onClose }: {
     </div>
     {!rows.length && <p>{l('No connections match these filters. Uncaptured connection types are not invented.', '一致する接続がありません。未取得の接続の種類は補完しません。')}</p>}
     {matrix.hubs.length === 0 && <p>{l('No hubs in the selected WAN.', '選択した WAN にハブがありません。')}</p>}
-  </dialog>
+  </div>
 }

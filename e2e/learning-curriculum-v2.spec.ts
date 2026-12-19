@@ -10,6 +10,9 @@ import { sidebarLabels } from '../src/learning/sidebar-content'
 import { runnerLabels } from '../src/learning/runner-content'
 import { orderedTasks } from '../src/learning/runner'
 import { loadLanguage, translate } from '../src/messages'
+import { hubRouteTables } from '../src/hub-routing'
+import { curriculumV2Segments } from '../src/learning/curriculum-v2-topologies'
+import { simulateAzNet } from '../src/azure-net/engine'
 import '../src/packet-messages-ja'
 import '../src/network-detail-messages-ja'
 import '../src/flow-explorer-messages-ja'
@@ -97,10 +100,17 @@ async function configure(page: Page, task: CourseTask, check: Extract<CourseChec
     const connected = (await topology(page)).vnets.find((item) => item.id === vnet.id)!
     if (attachment?.hubRouting && !matchesConfiguration(connected.vwanHubAttachment?.hubRouting, attachment.hubRouting)) {
       const hub = before.vwanHubs.find((hub) => hub.id === connected.vwanHubAttachment!.hubId)!
-      await show(page, task, language, (cue) => cue.action === 'hub.configure' && 'hubId' in cue.params && cue.params.hubId === hub.id)
-      const group = page.getByTestId('aznet-hub-tables-editor').getByRole('group', { name: original.name, exact: true })
+      const cue = await show(page, task, language, (cue) =>
+        (cue.action === 'hub.configure' && 'hubId' in cue.params && cue.params.hubId === hub.id)
+        || (cue.action === 'connection-routing.open' && cue.params.hubId === hub.id && cue.params.vnetId === vnet.id))
+      const group = cue.action === 'connection-routing.open' ? page.getByTestId('vwan-vnet-connection-panel')
+        : learningAnchor(page, 'connection-routing', hub.id, original.id)
+      if (attachment.hubRouting.associatedTableId) {
+        await group.getByRole('combobox', { name: new RegExp(`^${translate(language, 'Associated table')}`) })
+          .selectOption(attachment.hubRouting.associatedTableId)
+      }
       if (attachment.hubRouting.propagatedTableIds) {
-        for (const table of hub.routeTables!) await group.getByRole('checkbox', { name: table.name, exact: true })
+        for (const table of hubRouteTables(hub)) await group.getByRole('checkbox', { name: table.name, exact: true })
           .setChecked(attachment.hubRouting.propagatedTableIds.includes(table.id))
       }
       if (attachment.hubRouting.labels) {
@@ -157,19 +167,18 @@ async function configure(page: Page, task: CourseTask, check: Extract<CourseChec
 }
 
 async function traceLearningPacket(page: Page, check: Extract<CourseCheck, { kind: 'packet.inspected' }>, language: Language) {
-  const panel = page.getByTestId('packet-trace-dialog').getByTestId('packet-flow-panel')
+  const panel = page.getByTestId('flow-explorer').getByTestId('packet-flow-panel')
+  const trafficDetails = panel.getByRole('checkbox', { name: translate(language, 'Add traffic details') })
+  if (!await trafficDetails.isChecked()) await trafficDetails.check()
   for (const [endpoint, label] of [[check.params.packet.source, 'Packet source'], [check.params.packet.target, 'Packet destination']] as const) {
     if (endpoint.kind !== 'workload') throw new Error('Original workload packet required')
     await panel.getByLabel(translate(language, label), { exact: true })
       .selectOption(JSON.stringify(['workload', endpoint.workloadId, endpoint.nicId, endpoint.ipConfigurationId]))
   }
   await panel.getByLabel(translate(language, 'Protocol'), { exact: true }).selectOption(check.params.packet.protocol)
-  if (!await panel.getByLabel(translate(language, 'Source port'), { exact: true }).isVisible()) {
-    await panel.getByText(translate(language, 'Traffic details'), { exact: true }).click()
-  }
   await panel.getByLabel(translate(language, 'Source port'), { exact: true }).fill(String(check.params.packet.sourcePort))
   await panel.getByLabel(translate(language, 'Destination port'), { exact: true }).fill(String(check.params.packet.destinationPort))
-  await panel.getByRole('button', { name: translate(language, 'Trace packet routing'), exact: true }).click()
+  await panel.getByRole('button', { name: translate(language, 'Run'), exact: true }).click()
   await expect(panel.getByTestId('packet-flow-result')).toBeVisible()
 }
 
@@ -220,7 +229,7 @@ test('C04 explains an unmet restored configuration even when the exact Partner r
   await expect(sidebar.getByTestId('learning-feedback')).toContainText('Unused saved table (unused-table)')
   await expect(sidebar.getByTestId('learning-feedback')).toContainText('Open the route-table library to remove them')
   await expect(sidebar.getByTestId('learning-debrief')).toHaveCount(0)
-  await expect(sidebar.getByTestId('learning-completion-count')).toHaveText('21 / 79 Completed')
+  await expect(sidebar.getByTestId('learning-completion-count')).toHaveText('21 / 81 Completed')
 })
 
 test('C04 recognizes the visible Partner route after resuming at 21 completed tasks', async ({ page }) => {
@@ -261,7 +270,7 @@ test('C04 recognizes the visible Partner route after resuming at 21 completed ta
   await expect(sidebar.getByTestId('learning-debrief')).toHaveCount(0)
   await page.evaluate(() => document.getElementById('c04-evidence-cover')!.remove())
   await expect(sidebar.getByTestId('learning-debrief')).toBeVisible({ timeout: 15_000 })
-  await expect(sidebar.getByTestId('learning-completion-count')).toHaveText('22 / 79 Completed')
+  await expect(sidebar.getByTestId('learning-completion-count')).toHaveText('22 / 81 Completed')
   await expect(page.getByTestId('learning-status')).toHaveAccessibleName(/390 points/)
   await page.reload()
   await openLearning(page)
@@ -270,6 +279,92 @@ test('C04 recognizes the visible Partner route after resuming at 21 completed ta
 })
 
 for (const language of ['en', 'ja'] as const) {
+  test(`${language}: C11 establishes two-hub color isolation before shared access and independent replies`, async ({ page }) => {
+    test.setTimeout(180_000)
+    await loadLanguage(language)
+    if (language === 'ja') {
+      await page.setViewportSize({ width: 1100, height: 850 })
+      await page.emulateMedia({ reducedMotion: 'reduce' })
+      await page.addInitScript(() => {
+        localStorage.setItem('aznet-ui-preview:v1', 'true')
+        localStorage.setItem('aznet-theme', 'dark')
+      })
+    }
+    const { lesson } = await seedCurrentTask(page, 'v2-segmentation.inspect-source', language)
+    await page.goto('/')
+    await openLearning(page)
+    const sidebar = learningSidebar(page), initial = await topology(page)
+    let completedTopology = initial
+    const normal = await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))
+    const earlier = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!).completions, guidedProgressKey)
+    expect(initial.vwanHubs).toHaveLength(2)
+    expect(initial.vnets.find((vnet) => vnet.id === 'shared-service')!.vwanHubAttachment).toBeUndefined()
+    for (const task of lesson.tasks) {
+      await expect(sidebar.getByTestId('learning-task')).toHaveAttribute('data-task-id', task.id)
+      const check = curriculumV2Bundle.checks.find((entry) => entry.id === task.checkId)!
+      if (task.id === 'v2-segmentation.regional-label') {
+        const routes = simulateAzNet(await topology(page)).vwanHubTables
+        expect(routes['east-hub'].blue.map((route) => route.prefix)).toContain('10.107.0.0/16')
+        expect(routes['west-hub']['shared-services'].map((route) => route.prefix)).not.toContain('10.103.0.0/16')
+        await show(page, task, language, (cue) => cue.action === 'hub.configure' && 'hubId' in cue.params && cue.params.hubId === 'west-hub')
+        const labels = page.getByLabel(`${translate(language, 'Table labels')} blue`, { exact: true })
+        await labels.fill('blue, shared')
+        await labels.press('Tab')
+      }
+      if (check.kind === 'quiz.answered') {
+        const choice = check.params.choices.find((choice) => choice.id === check.params.correctChoiceId)!
+        await sidebar.getByRole('radio', { name: choice.text[language], exact: true }).check()
+        await sidebar.getByRole('button', { name: runnerLabels.submit[language], exact: true }).click()
+      } else if (check.kind === 'topology.configured') {
+        await configure(page, task, check, language)
+        if (task.id === 'v2-segmentation.regional-label') {
+          await expect(sidebar.getByTestId('learning-feedback')).toContainText(runnerLabels.requirements[language])
+          await expect(sidebar.getByTestId('learning-debrief')).toHaveCount(0)
+          await show(page, task, language, (cue) => cue.action === 'hub.configure' && 'hubId' in cue.params && cue.params.hubId === 'west-hub')
+          const labels = page.getByLabel(`${translate(language, 'Table labels')} blue`, { exact: true })
+          await labels.fill('blue')
+          await labels.press('Tab')
+        }
+      } else if (check.kind === 'control-routes.inspected') {
+        await show(page, task, language, (cue) => cue.action === 'hub-routes.open')
+        const reference = page.getByTestId('hub-routing-reference')
+        if (!await reference.evaluate((element) => (element as HTMLDetailsElement).open)) await reference.locator('summary').click()
+        await expect(reference.getByRole('table')).toBeVisible()
+        expect((await new AxeBuilder({ page }).include('[data-testid="aznet-control-rib-card"]').analyze()).violations).toEqual([])
+        await reference.locator('summary').click()
+        if (!('hubId' in check.params)) throw new Error('Hub table required')
+        const row = learningAnchor(page, 'hub-effective-prefix', check.params.hubId, check.params.tableId, check.params.prefix)
+        const target = await row.count() ? row.first() : learningAnchor(page, 'hub-effective-table', check.params.hubId, check.params.tableId)
+        await target.scrollIntoViewIfNeeded()
+      } else throw new Error(`Unexpected C11 check ${check.kind}`)
+      await expect(sidebar.getByTestId('learning-debrief'), task.id).toBeVisible({ timeout: 15_000 })
+      if (task.id === 'v2-segmentation.inspect-local') {
+        expect((await topology(page)).vnets.find((vnet) => vnet.id === 'shared-service')!.vwanHubAttachment).toBeUndefined()
+      }
+      if (task.id === 'v2-segmentation.checkpoint') completedTopology = await topology(page)
+      await advanceLearningTask(page, language)
+    }
+    const final = completedTopology
+    expect(final.vwanHubs).toEqual(initial.vwanHubs)
+    for (const segment of curriculumV2Segments) {
+      expect(final.vnets.find((vnet) => vnet.id === segment.id)!.vwanHubAttachment!.hubRouting)
+        .toMatchObject({ associatedTableId: segment.color, labels: [segment.color, 'shared'] })
+    }
+    const record = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), guidedProgressKey)
+    expect(record.completions.slice(0, earlier.length)).toEqual(earlier)
+    expect(record.completions.filter((entry: { lessonId: string }) => entry.lessonId === lesson.id)).toHaveLength(9)
+    expect(record.completions.at(-1)).toMatchObject({ lessonVersion: lesson.contentVersion, lessonCompleted: true })
+    expect(await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(normal)
+    await expect(sidebar.getByTestId('learning-task')).toHaveAttribute('data-task-id', 'v2-handover.inspect-source')
+    await page.reload()
+    await openLearning(page)
+    await expect(sidebar.getByTestId('learning-task')).toHaveAttribute('data-task-id', 'v2-handover.inspect-source')
+    await learningOptions(page, language)
+    const history = page.getByTestId(`learning-challenge-history-${lesson.id}`)
+    await expect(history).toContainText(language === 'ja' ? '第 2 版を完了' : 'Edition 2 completed')
+    await expect(history.locator('time')).toHaveAttribute('dateTime', record.completions.at(-1).completedAt)
+  })
+
   test(`${language}: C10 combined HA starter qualifies both snapshots through native controls`, async ({ page }) => {
     test.setTimeout(180_000)
     await loadLanguage(language)
@@ -316,7 +411,7 @@ for (const language of ['en', 'ja'] as const) {
     await page.getByTestId('aznet-vnet-remote').click()
     await page.getByRole('button', { name: translate(language, 'VNet detail'), exact: true }).click()
     await page.getByTestId('network-detail-dialog').getByRole('button', { name: translate(language, 'Packet tracing'), exact: true }).click()
-    const panel = page.getByTestId('packet-trace-dialog').getByTestId('packet-flow-panel')
+    const panel = page.getByTestId('flow-explorer').getByTestId('packet-flow-panel')
     const debrief = learningSidebar(page).getByTestId('learning-debrief')
     await traceLearningPacket(page, { ...check, params: { ...check.params,
       packet: { ...check.params.packet, destinationPort: 444 } } }, language)
@@ -418,7 +513,7 @@ for (const language of ['en', 'ja'] as const) {
     await expect(sidebar.getByTestId('learning-debrief')).toHaveCount(0)
     await page.evaluate(() => document.getElementById('connection-evidence-cover')!.remove())
     await expect(sidebar.getByTestId('learning-debrief')).toBeVisible({ timeout: 15_000 })
-    await expect(sidebar.getByTestId('learning-completion-count')).toHaveText(language === 'en' ? '25 / 79 Completed' : '25 / 79 完了')
+    await expect(sidebar.getByTestId('learning-completion-count')).toHaveText(language === 'en' ? '25 / 81 Completed' : '25 / 81 完了')
   })
 
   test(`${language}: ungraded path orientation uses native highlights without awarding route-inspection credit`, async ({ page }) => {
@@ -437,17 +532,18 @@ for (const language of ['en', 'ja'] as const) {
     await expect(orientation).toContainText(curriculumV2Bundle.lessons[0].tasks[0].orientation![language])
     const progress = () => page.evaluate((key) => localStorage.getItem(key), guidedProgressKey)
     const before = await progress()
-    const explore = async (subnetId: string) => {
+    const explore = async (subnetId: string, address: RegExp) => {
       await page.getByTestId('aznet-subnet-app-work').focus()
       await page.keyboard.press('Shift+F10')
       await page.getByRole('menuitem', { name: 'Open path explorer', exact: true }).click()
       await page.getByTestId('aznet-trace-dest-select').selectOption(subnetId)
-      await expect(page.getByTestId('aznet-trace-custom-ip')).toHaveValue('')
+      await expect(page.getByTestId('flow-explorer').getByLabel(translate(language, 'Assumed destination IPv4 address'), { exact: true }))
+        .toHaveValue(address)
       await page.getByTestId('aznet-run-trace-btn').click()
-      await expect(page.getByTestId('aznet-symmetry-verdict')).toBeVisible()
+      await expect(page.getByTestId('flow-routing-result')).toContainText(translate(language, 'Inspection symmetry'))
     }
-    await explore('subnet:app:app-ops')
-    await expect(page.getByTestId('aznet-path-tracer-panel')).toContainText('10.21.2.')
+    await explore('subnet:app:app-ops', /^10\.21\.2\.\d+$/)
+    await expect(page.getByTestId('flow-routing-result')).toContainText('10.21.2.')
     await expect(sidebar.getByTestId('learning-debrief')).toHaveCount(0)
     expect(await progress()).toBe(before)
     await sidebar.getByRole('button', { name: sidebarLabels.show[language], exact: true }).click()
@@ -459,8 +555,8 @@ for (const language of ['en', 'ja'] as const) {
     const peering = (await topology(page)).vnetPeerings.find((item) =>
       [item.vnetAId, item.vnetBId].includes('app') && [item.vnetAId, item.vnetBId].includes('partner'))!
     const peeredProgress = await progress()
-    await explore('subnet:partner:partner-work')
-    await page.getByTestId('aznet-path-tracer-panel').press('Escape')
+    await explore('subnet:partner:partner-work', /^10\.22\.1\.\d+$/)
+    await page.getByTestId('flow-explorer').press('Escape')
     const path = page.getByTestId(`aznet-peering-${peering.id}`).locator('.aznet-edge-path')
     await expect(path).toBeVisible()
     await expect(path).toHaveAttribute('stroke', 'var(--forward)')
@@ -645,9 +741,9 @@ for (const language of ['en', 'ja'] as const) for (const firstChapterOnly of [tr
       }
     }
     const record = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), guidedProgressKey)
-    expect(record.completions).toHaveLength(firstChapterOnly ? 5 : 79)
+    expect(record.completions).toHaveLength(firstChapterOnly ? 5 : 81)
     expect(record.completions.every((entry: { courseId: string }) => entry.courseId === curriculumV2Bundle.course.id)).toBe(true)
-    expect(points).toBe(firstChapterOnly ? 80 : 1445)
+    expect(points).toBe(firstChapterOnly ? 80 : 1480)
     await expect(page.getByTestId('learning-status')).toHaveAccessibleName(new RegExp(language === 'en' ? `${points} points` : `${points} ポイント`))
     expect(await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(normal)
     await page.reload()

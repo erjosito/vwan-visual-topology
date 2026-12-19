@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { openPacketTrace, closePacketTrace, openNetworkConfiguration, closeNetworkConfiguration } from './packet-trace-helpers'
+import { openPacketTrace, closePacketTrace, openNetworkConfiguration, closeNetworkConfiguration, setExactTraffic } from './packet-trace-helpers'
 import { createEmptyAzNetTopology } from '../src/azure-net/model'
 import { executePlatform } from '../src/platform/service'
 import type { PlatformRequest } from '../src/platform/contract'
@@ -99,7 +99,8 @@ test('original connectivity capture persists provenance and unknown health; deni
   await packet.getByLabel('Packet source', { exact: true }).selectOption('external')
   await packet.getByLabel('Packet destination', { exact: true }).selectOption(`public:${current.inventory.publicIps[0].id}`)
   await packet.getByLabel('External IPv4 address', { exact: true }).fill('8.8.8.8')
-  await packet.getByRole('button', { name: 'Trace packet routing', exact: true }).click()
+  await setExactTraffic(packet)
+  await packet.getByRole('button', { name: 'Run', exact: true }).click()
   await expect(packet.getByTestId('packet-flow-result')).toContainText('Connectivity configuration capture is incomplete or unsupported')
 })
 
@@ -142,14 +143,16 @@ for (const internal of [false, true]) {
     await packet.getByLabel('Packet source', { exact: true }).selectOption(internal ? JSON.stringify(['workload', 'client', 'client-nic', 'client-ip']) : 'external')
     await packet.getByLabel('Packet destination', { exact: true }).selectOption(internal ? JSON.stringify(['lb', lb.id, lb.frontends[0].id]) : `public:${lb.frontends[0].publicIpId}`)
     if (!internal) await packet.getByLabel('External IPv4 address', { exact: true }).fill('8.8.8.8')
-    await packet.getByRole('button', { name: 'Trace packet routing', exact: true }).click()
+    await setExactTraffic(packet)
+    await packet.getByRole('button', { name: 'Run', exact: true }).click()
     await expect(packet.getByTestId('packet-flow-result')).toContainText('No known-eligible backend')
     await closePacketTrace(page)
     await editor.getByLabel(/Declared backend health \(unverified\)/).selectOption('healthy')
     await openPacketTrace(page)
-    await packet.getByRole('button', { name: 'Trace packet routing', exact: true }).click()
+    await packet.getByRole('button', { name: 'Run', exact: true }).click()
     await expect(packet.getByTestId('packet-flow-result')).toContainText('Load Balancer ingress: configured')
     await expect(packet.getByTestId('packet-lb-result')).toContainText('Known eligible backends: 1')
+    await packet.getByText('All evidence', { exact: true }).click()
     await packet.getByRole('button', { name: 'Highlight original backend', exact: true }).click()
     await expect(dialog.locator('.detail-workload[data-selected="true"]')).toContainText('Server')
     await editor.locator('summary').filter({ hasText: 'LB frontends' }).click()
@@ -163,7 +166,7 @@ for (const internal of [false, true]) {
     await expect(editor.getByLabel(/Declared backend health \(unverified\)/)).toHaveValue('unknown')
     await openPacketTrace(page)
     await packet.getByLabel('Packet source', { exact: true }).selectOption(internal ? JSON.stringify(['workload', 'client', 'client-nic', 'client-ip']) : 'external')
-    await packet.getByRole('button', { name: 'Trace packet routing', exact: true }).click()
+    await packet.getByRole('button', { name: 'Run', exact: true }).click()
     await expect(packet.getByTestId('packet-flow-result')).toContainText('No known-eligible backend')
     await closePacketTrace(page)
     await editor.getByLabel(/Declared backend health \(unverified\)/).selectOption('healthy')
@@ -189,7 +192,7 @@ for (const internal of [false, true]) {
       await openPacketTrace(page)
       await packet.getByLabel('Packet source', { exact: true }).selectOption(JSON.stringify(['workload', 'server', 'nic', 'ip']))
       await packet.getByLabel('Packet destination', { exact: true }).selectOption('external')
-      await packet.getByRole('button', { name: 'Trace packet routing', exact: true }).click()
+      await packet.getByRole('button', { name: 'Run', exact: true }).click()
       await expect(packet.getByTestId('packet-flow-result')).toContainText('Illustrative SNAT configured')
     }
 
@@ -203,7 +206,7 @@ for (const internal of [false, true]) {
       const module = await import(/* @vite-ignore */ '/src/platform/browser.ts')
       return module.runBrowserSimulation(input)
     }, input)).toEqual(executePlatform(input))
-    if (await page.getByTestId('packet-trace-dialog').isVisible()) await closePacketTrace(page)
+    if (await page.getByTestId('flow-explorer').isVisible()) await closePacketTrace(page)
     expect(await dialog.evaluate((dialog) => dialog.scrollWidth <= dialog.clientWidth + 1)).toBe(true)
     await closeNetworkConfiguration(page)
     await page.keyboard.press('Escape')
