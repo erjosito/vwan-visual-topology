@@ -64,6 +64,10 @@ workload changes, language and ordering of connection objects do not invalidate
 them. Relevant changes bring findings back to attention. Previous unmatched
 decisions remain visible with their rationale and can be removed explicitly.
 They do not suppress current findings. Metadata is excluded from routing input.
+Saving/removing a decision, and undoing/redoing that metadata-only change, also
+preserves an already submitted packet Flow result without rerunning it. This is
+limited to review metadata: real topology edits and their undo/redo still
+invalidate submitted packet evidence.
 
 Rationale stays in the saved design and therefore travels with any copy the user
 exports or shares. Do not enter secrets. No review telemetry or external AI

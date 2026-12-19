@@ -2,6 +2,8 @@ import { expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { dualExpressRouteTopology } from '../tests/fixtures/dual-expressroute'
 import type { AzNetTopology } from '../src/azure-net/model'
+import { readFile } from 'node:fs/promises'
+import { openPacketTrace, closePacketTrace, setExactTraffic } from './packet-trace-helpers'
 
 const storageKey = 'aznet-visual-topology:v1'
 const saved = (page: Page) => page.evaluate(key => JSON.parse(localStorage.getItem(key)!).topology as AzNetTopology, storageKey)
@@ -127,4 +129,74 @@ test('large repeated review is bounded and unknowns cannot be acknowledged', asy
   await expect(unknown.getByRole('button', { name: 'Save review decision' })).toHaveCount(0)
   await unknown.getByRole('button', { name: 'Show next 25 resources' }).click()
   await expect(unknown.locator('[data-review-id]')).toHaveCount(50)
+})
+
+test('review-only decisions and history preserve submitted packet evidence; real edit history stays stale', async ({ page }) => {
+  const topology: AzNetTopology = JSON.parse(await readFile('public/docs/samples/azure-net/minimal-peering-route-override.json', 'utf8'))
+  const er = dualExpressRouteTopology()
+  topology.vnets[0].gateways = er.vnets[0].gateways
+  Object.assign(topology.vnets[0].gateways[0], { allowRemoteVnetTraffic: true, allowVirtualWanTraffic: false, erRouteLearningStatus: 'captured' })
+  topology.vnets[0].subnets.push({ id: 'gateway-subnet', name: 'GatewaySubnet', prefix: '10.40.255.0/27' })
+  topology.erLocations = er.erLocations
+  topology.erLinks = er.erLinks.filter(link => link.targetKind === 'vnet-gateway')
+  await page.addInitScript(topology => {
+    localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
+    localStorage.setItem('aznet-ui-preview:v1', 'false')
+    localStorage.setItem('vwan-visual-topology:language:v1', 'en')
+  }, topology)
+  await page.goto('/?mode=full')
+  const panel = await openPacketTrace(page, 'en', false)
+  await panel.getByLabel('Packet source', { exact: true }).selectOption('subnet:vnet-a:sub-a')
+  await panel.getByLabel('Packet destination', { exact: true }).selectOption('subnet:vnet-b:sub-b')
+  await setExactTraffic(panel)
+  await panel.getByRole('button', { name: 'Run', exact: true }).click()
+  const result = panel.getByTestId('packet-flow-result')
+  await expect(result).toBeVisible()
+  const id = await result.getAttribute('data-result-id')
+  const evidence = await result.textContent()
+  const assertCurrent = async () => {
+    await expect(result).toHaveAttribute('data-result-id', id!)
+    await expect(result).toHaveText(evidence!)
+  }
+  const history = async (direction: 'Undo' | 'Redo') => {
+    await page.getByTitle(direction, { exact: true }).click()
+  }
+  const decide = async (remove: boolean) => {
+    await closePacketTrace(page)
+    await open(page, 'en', false)
+    const dialog = page.getByTestId('best-practice-review')
+    const group = dialog.locator(`[data-review-state="${remove ? 'acknowledged' : 'review'}"] [data-review-rule="er-transit"]`)
+    await group.locator('summary').click()
+    await group.getByRole('button', { name: remove ? 'Restore attention' : 'Save review decision', exact: true }).click()
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+    await openPacketTrace(page, 'en', false)
+  }
+  await decide(false)
+  await assertCurrent()
+  await history('Undo')
+  await assertCurrent()
+  await history('Redo')
+  await assertCurrent()
+  await decide(true)
+  await assertCurrent()
+  await history('Undo')
+  await assertCurrent()
+  await history('Redo')
+  await assertCurrent()
+
+  await closePacketTrace(page)
+  const tools = page.getByRole('complementary', { name: 'Workspace controls', exact: true })
+  if (!await tools.isVisible()) await page.getByTitle('Workspace controls', { exact: true }).click()
+  await tools.getByRole('searchbox', { name: 'Search workspace controls', exact: true }).fill('VNet')
+  await tools.getByRole('button', { name: '+ VNet', exact: true }).click()
+  await expect.poll(async () => (await saved(page)).vnets.length).toBe(3)
+  await openPacketTrace(page, 'en', false)
+  await expect(result).toHaveCount(0)
+  await history('Undo')
+  await expect.poll(async () => (await saved(page)).vnets.length).toBe(2)
+  await expect(result).toHaveCount(0)
+  await history('Redo')
+  await expect.poll(async () => (await saved(page)).vnets.length).toBe(3)
+  await expect(result).toHaveCount(0)
+  await expect(panel.getByRole('status')).toContainText('The topology or probe changed. Run the probe again for current evidence.')
 })
