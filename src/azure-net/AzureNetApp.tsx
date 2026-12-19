@@ -98,6 +98,7 @@ const PrivateDnsDialog = lazy(() => import('../PrivateDnsDialog'))
 const VwanRoutingMatrix = lazy(() => import('../VwanRoutingMatrix'))
 const HubRoutingReference = lazy(() => import('../VwanRoutingMatrix').then(module => ({ default: module.HubRoutingReference })))
 const LimitsView = lazy(() => import('../LimitsView'))
+const BestPracticeReview = lazy(() => import('../BestPracticeReview'))
 const PrivateEndpointDialog = lazy(() => import('../PrivateEndpointDialog'))
 const CanvasSelectionActions = lazy(() => import('../CanvasSelectionActions').then(module => ({ default: module.CanvasSelectionActions })))
 const AzurePanel = lazy(() => import('./AzurePanel').then((module) => ({ default: module.AzurePanel })))
@@ -219,6 +220,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
   const [dnsOpen, setDnsOpen] = useState(false)
   const [routingMatrixWanId, setRoutingMatrixWanId] = useState<string>()
   const [limitsRequest, setLimitsRequest] = useState<{ returnFocus: Element | null }>()
+  const [bestPracticeRequest, setBestPracticeRequest] = useState<{ returnFocus: Element | null }>()
   const [dnsReturnFocus, setDnsReturnFocus] = useState<Element | null>(null)
   const [dnsInitialZone, setDnsInitialZone] = useState<string>()
   const [dnsMode, setDnsMode] = useState<'configuration' | 'assessment'>('configuration')
@@ -365,7 +367,10 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
     currentAnalysisRun, rawAnalysis, analysisRunning, continueAnalysis, cancelAnalysis, analysis,
   } = useAzDiagnosisSession(activeTopology, activeRevision, displayNames)
   function onTopologyChange(next: AzNetTopology) {
-    setFlowTopologyRevision((revision) => revision + 1)
+    const reviewOnly = JSON.stringify(next.bestPracticeAcknowledgements) !== JSON.stringify(topology.bestPracticeAcknowledgements)
+      && JSON.stringify({ ...next, bestPracticeAcknowledgements: undefined })
+        === JSON.stringify({ ...topology, bestPracticeAcknowledgements: undefined })
+    if (!reviewOnly) setFlowTopologyRevision((revision) => revision + 1)
     if (analysisRequest && azRoutingInput(next).revision !== routingInput.revision) setAnalysisEnabled(true)
   }
   const [reviewFindingIds, setReviewFindingIds] = useWorkspaceEditorState<string[] | null>('aznet.reviewFindings', null)
@@ -2115,6 +2120,14 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
   return (
     <div ref={guidanceRoot} className="aznet-app" data-testid="aznet-app" data-learning-scope="azure-net" data-inventory-selection={inventorySelection}>
       {limitsRequest && <Suspense fallback={null}><LimitsView topology={topology} returnFocus={limitsRequest.returnFocus} onClose={() => setLimitsRequest(undefined)} /></Suspense>}
+      {bestPracticeRequest && <Suspense fallback={<p role="status">{language === 'ja' ? 'レビューを読み込み中...' : 'Loading review...'}</p>}>
+        <BestPracticeReview topology={topology} returnFocus={bestPracticeRequest.returnFocus} commit={commitTopology}
+          onClose={() => setBestPracticeRequest(undefined)} onNavigate={(selection, routes) => {
+            setBestPracticeRequest(undefined)
+            if (routes) inspectRoutes(selection)
+            else if (setSelected(selection)) setActiveTab('editor')
+          }} />
+      </Suspense>}
       {routingMatrixWanId && <Suspense fallback={null}><VwanRoutingMatrix topology={topology} wanId={routingMatrixWanId} onClose={() => setRoutingMatrixWanId(undefined)} /></Suspense>}
       {pendingWanHub && <Suspense fallback={null}><WanFabricEditor topology={topology}
         onChoose={(wanId) => { addVwanHub(pendingWanHub.x, pendingWanHub.y, wanId); setPendingWanHub(null) }}
@@ -2353,6 +2366,9 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
           </>}
           checks={<PresentationGroup label={t('Checks')} title={t('Routing checks')}>
           {limitsButton}
+          <button type="button" data-testid="best-practice-open" onClick={() => setBestPracticeRequest({
+            returnFocus: document.activeElement?.closest('.presentation-group')?.querySelector('summary') ?? document.activeElement,
+          })}>{language === 'ja' ? 'ベスト プラクティス レビュー' : 'Best-practice review'}</button>
           <button type="button" className="aznet-btn" data-testid="flow-explorer-open" onClick={() => setActiveTab('tracer')}>{t('Flow explorer')}</button>
           <button
             type="button"

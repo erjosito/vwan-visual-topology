@@ -1,6 +1,6 @@
 const prose = new Set(['name', 'label', 'layout', 'x', 'y', 'title', 'detail', 'summary', 'remediation',
   'steps', 'explanation', 'originLabel', 'nextHopName', 'nodeName', 'subnetName', 'vnetName', 'udrTableName',
-  'destinationLabel', 'summaryReason', 'suppressedReason', 'causeTitle', 'warningAcknowledgements'])
+  'destinationLabel', 'summaryReason', 'suppressedReason', 'causeTitle', 'warningAcknowledgements', 'bestPracticeAcknowledgements'])
 const compare = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0
 
 function warningEvidence(value: unknown, key = ''): unknown {

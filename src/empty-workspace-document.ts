@@ -1,6 +1,6 @@
 import type { WorkspaceDocument } from './workspace-documents'
 
-const metadata = new Set(['version', 'kind', 'name', 'subtitle', 'warningAcknowledgements', 'allowBranchToBranchTraffic', 'layout'])
+const metadata = new Set(['version', 'kind', 'name', 'subtitle', 'warningAcknowledgements', 'bestPracticeAcknowledgements', 'allowBranchToBranchTraffic', 'layout'])
 const nativeCollections = ['vnets', 'vnetPeerings', 'udrTables', 'vwanHubs', 'erLocations', 'erLinks', 'sites', 'vpnConnections', 'siteLinks']
 const vwanCollections = ['hubs', 'sites', 'spokes', 'siteLinks', 'connections']
 
