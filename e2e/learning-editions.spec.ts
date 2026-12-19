@@ -118,7 +118,7 @@ test('header and sidebar share a single accessible learning-status panel', async
 })
 
 for (const mode of ['full']) {
-  for (const [preview, language] of [[true, 'en'], [false, 'en'], [true, 'ja']] as const) {
+  for (const [preview, language] of [[true, 'en'], [true, 'ja']] as const) {
     test(`${mode} ${preview ? 'new' : 'legacy'} ${language}: belt and learning menu share a direct start/continue entry`, async ({ page }) => {
       await page.addInitScript(({ preview, language, topology }) => {
         localStorage.setItem('aznet-ui-preview:v1', String(preview))

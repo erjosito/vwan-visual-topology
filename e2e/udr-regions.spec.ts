@@ -74,7 +74,7 @@ for (const mode of ['full']) {
 }
 
 for (const mode of ['full']) {
-  for (const preview of [true, false]) {
+  for (const preview of [true]) {
     test(`${mode}: UDR region eligibility and shared-resource changes (${preview})`, async ({ page }) => {
       const topology = createEmptyAzNetTopology()
       topology.vnets = ['a', 'b', 'c'].map((id, index) => ({

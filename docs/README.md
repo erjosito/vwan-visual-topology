@@ -40,14 +40,15 @@ This does not select the VNets or prove packet delivery. Membership links remain
 distinct from eligible direct links; selecting a VNet emphasizes its membership
 links across all of its groups.
 
-The compact interface is the default, with one primary row: **File**, **Edit**,
+The compact interface is the only presentation, with one primary row: **File**, **Edit**,
 **View**, **Tools**, **Checks**, **Learn** and **Help**. **File** contains New,
 Workspace, Load, Save, Save As and Azure files (plus sharing where available).
 **Edit** contains Undo, Redo, selected-resource configuration/deletion and Clear.
 **Tools** contains resource creation, search, specialized actions and ER locations.
 **Learn** groups sample topologies and learning/practice. Account
 and belt controls have separate targets. **View** holds theme, language,
-canvas styles and **Use legacy UI**. **Help** opens **Docs** and **Feedback**;
+canvas styles. Old presentation preferences are ignored without changing saved designs.
+**Help** opens **Docs** and **Feedback**;
 desktop Docs opens the bundled offline guide and feedback stays disabled.
 **Checks** groups **Limits**, **Check routing** and **Advanced checks**. Zoom, view and
 layout controls stay beside the canvas; tabs and save status remain distinct.
@@ -70,8 +71,7 @@ the existing validation and Undo apply.
 **Checks > Limits** lists selected topology-measurable Azure limits with the object,
 dimension, current count, documented maximum and utilization percentage, sorted
 highest first. Search by object name, ID or dimension. Each dimension links to
-its Microsoft reference (checked December 15, 2026). The legacy UI exposes the
-same **Limits** action alongside the other checks. Object cells omit repeated names
+its Microsoft reference (checked December 15, 2026). Object cells omit repeated names
 and IDs while retaining distinct parent/location context and identifiers.
 
 Coverage includes user-defined routes per UDR table (not system/BGP effective
@@ -406,7 +406,7 @@ shares local JSON, not cloud links. See [cloud account details](./cloud-accounts
 
 ### Resource-selected DNS
 
-Open **Tools > DNS** (legacy: **Workspace controls > DNS**). In **DNS
+Open **Tools > DNS**. In **DNS
 configuration**, add a private zone, exact A/CNAME records and explicit VNet
 links. Declare the client VNet's DNS setting; legacy settings are not silently
 assumed to be Azure-provided. Select a modeled target and choose **Resolve

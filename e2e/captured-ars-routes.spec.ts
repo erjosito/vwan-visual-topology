@@ -1,3 +1,4 @@
+import { openWorkspaceMenu } from './document-action-helpers'
 import { expect, test } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { arsRouteCapture } from '../tests/fixtures/ars-route-capture'
@@ -44,8 +45,12 @@ test('bounds visible rows and supports narrow Japanese dark-mode keyboard inspec
     ({ ...route, network: `172.16.${index}.0/24` }))
   await page.setViewportSize({ width: 700, height: 1000 })
   await page.goto('/?mode=full')
+  await openWorkspaceMenu(page, 'View')
   await page.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('dark')
+  await page.keyboard.press('Escape')
+  await openWorkspaceMenu(page, 'View')
   await page.getByRole('combobox', { name: 'Language / 言語', exact: true }).selectOption('ja')
+  await page.keyboard.press('Escape')
   await page.locator('input[data-desktop-import]').setInputFiles({
     name: 'synthetic-ars.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(capture)),
   })

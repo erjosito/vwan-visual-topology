@@ -6,7 +6,7 @@ import { dualExpressRouteTopology } from '../tests/fixtures/dual-expressroute'
 
 test.use({ storageState: { cookies: [], origins: [] } })
 
-const profiles = [{ preview: true, language: 'en', width: 1440 }, { preview: false, language: 'en', width: 1440 },
+const profiles = [{ preview: true, language: 'en', width: 1440 },
   { preview: true, language: 'ja', width: 390 }]
 const select = async (page: Page, testId: string) => {
   const node = page.getByTestId(testId)
@@ -46,7 +46,7 @@ async function prepare(page: Page, mode: string, topology: Topology | ReturnType
 
 
 
-for (const mode of ['full']) for (const preview of [true, false]) {
+for (const mode of ['full']) for (const preview of [true]) {
   for (const width of [1440, 390]) test(`${mode}: site controls retain mouse focus and character-by-character edits (${preview}, ${width})`, async ({ page }) => {
     await prepare(page, mode, nativeTopology(), { preview, language: 'en', width })
     const node = page.getByTestId('aznet-site-site')
@@ -254,7 +254,7 @@ test('full: explicit hybrid drafts are protected and saved changes do not prompt
     expect(saved.vpnConnections[0]).toMatchObject({ name: 'Branch VPN', bgpEnabled: false })
 })
 
-for (const profile of [profiles[0], profiles[2]]) test(`full: dual ER controls retain direction and imported values (${profile.language})`, async ({ page }) => {
+for (const profile of profiles) test(`full: dual ER controls retain direction and imported values (${profile.language})`, async ({ page }) => {
   const topology = dualExpressRouteTopology()
   topology.erLinks.find((link) => link.id === 'azure-a')!.prepend = [64496]
   topology.erLinks.find((link) => link.id === 'site-a')!.weight = 10

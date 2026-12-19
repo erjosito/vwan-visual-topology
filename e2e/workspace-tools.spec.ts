@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { vpnGatewayModeTopology } from '../tests/fixtures/vpn-gateway-mode'
 import type { Topology } from '../src/model'
-import { openWorkspaceActions } from './document-action-helpers'
+import { openWorkspaceActions, openWorkspaceMenu } from './document-action-helpers'
 
 for (const mode of ['full'] as const) {
   const key = mode === 'vwan' ? 'vwan-visual-topology:v1' : 'aznet-visual-topology:v1'
@@ -163,10 +163,12 @@ test('the wide palette leaves native desktop file and read-only collection contr
   await page.goto('/?mode=full')
   await expect(page.getByTestId('aznet-app')).toBeVisible()
   await expect(page.getByRole('region', { name: 'Local desktop tools', exact: true })).toHaveCount(0)
+  await openWorkspaceMenu(page, 'File')
   await page.getByRole('button', { name: 'Load', exact: true }).click()
   const load = page.getByRole('dialog', { name: 'Load topology', exact: true })
   await load.getByRole('button', { name: 'Load file', exact: true }).click({ trial: true })
   await load.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await openWorkspaceMenu(page, 'File')
   await page.getByTestId('workspace-azure-button').click()
   await page.getByRole('region', { name: 'Read-only local Azure collection', exact: true })
     .getByRole('button', { name: 'Read existing Azure session', exact: true }).click({ trial: true })

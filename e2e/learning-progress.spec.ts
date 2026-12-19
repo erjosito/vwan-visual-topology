@@ -1,3 +1,4 @@
+import { openWorkspaceMenu } from './document-action-helpers'
 import { expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { readFile } from 'node:fs/promises'
@@ -108,7 +109,9 @@ for (const language of ['en', 'ja'] as const) {
     await page.setViewportSize({ width: 390, height: 844 })
     if (language === 'ja') await page.addInitScript(() => localStorage.setItem('aznet-theme', 'dark'))
     await page.goto('/?mode=full')
+    await openWorkspaceMenu(page, 'View')
     await page.locator('header [data-language-selector]').selectOption(language)
+    await page.keyboard.press('Escape')
     const name = curriculumV2Bundle.course.title[language]
     const plannedName = language === 'en' ? 'Planned tracks' : '計画中のトラック'
     const plannedStatus = language === 'en' ? 'Planned' : '計画中'

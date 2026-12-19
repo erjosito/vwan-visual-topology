@@ -1,3 +1,4 @@
+import { openWorkspaceMenu } from './document-action-helpers'
 import { expect, test, type Page } from '@playwright/test'
 import { createEmptyAzNetTopology, type AzNetTopology } from '../src/azure-net/model'
 
@@ -46,6 +47,7 @@ for (const mode of ['full']) {
     topology.vnets[1].subnets.push({ id: 'work2', name: 'Workload 2', prefix: '10.1.2.0/24', routeTableId: 'outbound' })
     topology.sites[0].prefixes.push('172.17.0.0/24')
     await load(page, topology, mode)
+    await openWorkspaceMenu(page, 'Checks')
     await page.getByTestId('aznet-check-routing-btn').click()
     const status = page.getByTestId('aznet-routing-check-status')
     await expect(status).toContainText('1 root-cause issue affecting 4 sampled flow pairs')
@@ -88,6 +90,7 @@ for (const mode of ['full']) {
 
   test(`${mode} names the bypass direction and configures its original subnet without applying a proposed repair`, async ({ page }) => {
     await load(page, inspectionTopology(), mode)
+    await openWorkspaceMenu(page, 'Checks')
     await page.getByTestId('aznet-check-routing-btn').click()
     await expect(page.getByTestId('aznet-routing-check-status')).toContainText('1 stateful asymmetries')
     await page.getByTestId('aznet-review-routing-issues').click()
@@ -113,6 +116,7 @@ for (const mode of ['full']) {
 
   test(`${mode} explains missing peering replacement UDRs as inspection asymmetry and repairs live`, async ({ page }) => {
     await load(page, inspectionTopology(), mode)
+    await openWorkspaceMenu(page, 'Checks')
     await page.getByTestId('aznet-check-routing-btn').click()
     const status = page.getByTestId('aznet-routing-check-status')
     await expect(status).toContainText('0 connectivity failures, 1 stateful asymmetries')

@@ -1,3 +1,4 @@
+import { openWorkspaceMenu } from './document-action-helpers'
 import { expect, test } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
 
@@ -60,7 +61,9 @@ for (const theme of ['light', 'dark']) {
     test(`${theme}: ${mode} diagrams, menus, route/path/analysis windows and shared popups`, async ({ page }, testInfo) => {
       await page.setViewportSize({ width: 1440, height: 1000 })
       await page.goto(`/?mode=${mode}${mode === 'vwan' ? '' : '&sample=hub-spoke-firewall-udr'}`)
+      await openWorkspaceMenu(page, 'View')
       await page.getByRole('combobox', { name: 'Theme', exact: true }).selectOption(theme)
+      await page.keyboard.press('Escape')
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
       await expect(page.locator('html')).toHaveCSS('color-scheme', theme)
       await readable(page.locator('body'))
@@ -138,6 +141,7 @@ for (const theme of ['light', 'dark']) {
       await catalog.getByTestId('close-er-location-info-modal').click()
 
       if (mode === 'vwan') {
+        await openWorkspaceMenu(page, 'Learn')
         await page.getByRole('button', { name: 'Sample topologies', exact: true }).click()
         await readable(page.getByTestId('vwan-sample-gallery-modal'))
         await page.getByTestId('vwan-close-sample-gallery-btn').click()
@@ -145,6 +149,7 @@ for (const theme of ['light', 'dark']) {
         await readable(page.getByRole('dialog'))
         await expect(page.getByRole('button', { name: 'Open issue on GitHub', exact: true })).toBeDisabled()
       } else {
+        await openWorkspaceMenu(page, 'Learn')
         await page.getByTestId('aznet-open-sample-gallery-btn').click()
         await readable(page.getByTestId('aznet-sample-gallery-modal'))
       }
@@ -159,14 +164,18 @@ test('preference persists across reload/modes; system follows OS and storage upd
   await expect(page.getByRole('combobox', { name: 'Theme', exact: true })).toHaveValue('system')
   await page.emulateMedia({ colorScheme: 'light' })
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  await openWorkspaceMenu(page, 'View')
   await page.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('dark')
+  await page.keyboard.press('Escape')
   await page.reload()
   for (const mode of ['full']) {
     await page.goto(`/?mode=${mode}`)
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
     await expect(page.getByRole('combobox', { name: 'Theme', exact: true })).toHaveValue('dark')
   }
+  await openWorkspaceMenu(page, 'View')
   await page.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('system')
+  await page.keyboard.press('Escape')
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
   await page.evaluate(() => {
     localStorage.setItem('aznet-theme', 'dark')
@@ -184,7 +193,9 @@ test('small screens retain legible themes, catalog details and light print outpu
   for (const mode of ['full']) {
     await page.goto(`/?mode=${mode}`)
     for (const theme of ['light', 'dark']) {
+      await openWorkspaceMenu(page, 'View')
       await page.getByRole('combobox', { name: 'Theme', exact: true }).selectOption(theme)
+      await page.keyboard.press('Escape')
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
       await page.getByTestId(mode === 'vwan' ? 'vwan-topbar-er-locations-btn' : 'aznet-open-er-locations-btn').click()
       const catalog = page.getByTestId('er-location-info-modal')

@@ -1,3 +1,4 @@
+import { openWorkspaceMenu } from './document-action-helpers'
 import { expect, test } from '@playwright/test'
 import { waitForWorkspaceSample } from './workspace-storage-helpers'
 import { example } from '../src/model'
@@ -174,7 +175,7 @@ for (const mode of ['full']) for (const language of ['en', 'ja'] as const) {
       localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
     }, { topology: denseVisualizationTopology(2), language })
     await page.goto(`/?mode=${mode}`)
-    await expect(page.getByTestId('ui-preview-toggle')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByTestId('ui-preview-toggle')).toHaveCount(0)
     await expect(page.locator('html')).toHaveAttribute('data-theme', language === 'ja' ? 'dark' : 'light')
     const svg = page.getByTestId('aznet-diagram-svg')
     const focus = page.getByRole('button', { name: text('Focus selected connections'), exact: true })
@@ -325,6 +326,7 @@ for (const mode of ['full']) {
     await expect(zoom).toHaveValue('1')
     await expect(svg).toHaveAttribute('viewBox', /^0 0 /)
 
+    await openWorkspaceMenu(page, 'Learn')
     await page.getByRole('button', { name: 'Sample topologies', exact: true }).click()
     const search = page.getByRole('searchbox', { name: 'Search samples', exact: true })
     const handled = await search.evaluate((element) => {
@@ -410,7 +412,9 @@ for (const mode of ['full']) {
     await expect(nameLabel.locator('text')).toContainText('…')
     expect(await nameLabel.locator('title').textContent()).toContain('長い名前')
     for (const theme of ['light', 'dark']) {
+      await openWorkspaceMenu(page, 'View')
       await page.getByLabel('Theme', { exact: true }).selectOption(theme)
+      await page.keyboard.press('Escape')
       await page.screenshot({ path: testInfo.outputPath(`${mode}-${theme}-node-labels.png`), fullPage: true })
     }
     expect(await page.evaluate((key) => localStorage.getItem(key), key)).toBe(original)
@@ -499,7 +503,9 @@ for (const mode of ['full']) {
     await expect(page.getByLabel('Canvas zoom')).toHaveValue('1')
     await expect(svg).toHaveAttribute('viewBox', /^0 0 /)
     const originalPaths = await svg.locator(mode === 'vwan' ? '.network-link' : '.aznet-edge-path').evaluateAll((edges) => edges.map((edge) => edge.getAttribute('d')))
+    await openWorkspaceMenu(page, 'View')
     await page.getByLabel('Connection style', { exact: true }).selectOption(mode === 'vwan' ? 'straight' : 'curved')
+    await page.keyboard.press('Escape')
     await expect.poll(() => svg.locator(mode === 'vwan' ? '.network-link' : '.aznet-edge-path').evaluateAll((edges) => edges.map((edge) => edge.getAttribute('d')))).not.toEqual(originalPaths)
     await expect(svg.locator('.node-icon image').first()).toBeVisible()
     await page.getByRole('button', { name: 'Fit view', exact: true }).click()
@@ -520,18 +526,26 @@ for (const mode of ['full']) {
     await expect(svg).toHaveAttribute('viewBox', /^0 0 /)
 
     for (const theme of ['light', 'dark']) {
+      await openWorkspaceMenu(page, 'View')
       await page.getByLabel('Theme', { exact: true }).selectOption(theme)
+      await page.keyboard.press('Escape')
+      await openWorkspaceMenu(page, 'View')
       await page.getByLabel('Canvas style', { exact: true }).selectOption('dots')
+      await page.keyboard.press('Escape')
       await expect(svg.locator('[data-canvas-pattern="dots"] circle')).toHaveCount(1)
       await expect(canvas).toHaveCSS('border-radius', '12px')
       bounds = (await canvas.boundingBox())!
       expect(bounds.x).toBe(14)
       expect(bounds.width).toBe(1412)
       await page.screenshot({ path: testInfo.outputPath(`${mode}-${theme}-framed.png`), fullPage: true })
+      await openWorkspaceMenu(page, 'View')
       await page.getByLabel('Canvas style', { exact: true }).selectOption('grid')
+      await page.keyboard.press('Escape')
       await expect(canvas).toHaveCSS('border-radius', '0px')
     }
+    await openWorkspaceMenu(page, 'View')
     await page.getByLabel('Canvas style', { exact: true }).selectOption('dots')
+    await page.keyboard.press('Escape')
     await page.reload()
     await expect(shell).toHaveAttribute('data-canvas-style', 'dots')
     await expect(page.getByLabel('Canvas style', { exact: true })).toHaveValue('dots')
@@ -550,7 +564,9 @@ for (const mode of ['full']) {
     expect(controlBounds.x + controlBounds.width).toBeLessThanOrEqual(maximizeBounds.x)
     const compactViewport = (await diagramViewport.boundingBox())!
     expect(compactViewport.y + compactViewport.height).toBeLessThanOrEqual(controlBounds.y)
+    await openWorkspaceMenu(page, 'View')
     await page.getByLabel('Canvas style', { exact: true }).selectOption('grid')
+    await page.keyboard.press('Escape')
     await expect(shell).toHaveAttribute('data-canvas-style', 'grid')
     await page.getByRole('button', { name: 'Restore panels', exact: true }).click()
     await expect(page.getByRole('banner')).toBeVisible()

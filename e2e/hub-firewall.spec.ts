@@ -1,3 +1,4 @@
+import { openWorkspaceMenu } from './document-action-helpers'
 import { expect, test } from '@playwright/test'
 import { azHubFirewallTopology, hubFirewallTopology } from '../tests/fixtures/hub-firewall'
 import { executePlatform } from '../src/platform/service'
@@ -58,7 +59,9 @@ for (const mode of ['full'] as const) {
       return mode === 'vwan' ? value : value.topology
     }, { key, mode })
     await expect.poll(async () => (await saved()).name).toContain('Selective Firewall')
+    await openWorkspaceMenu(page, 'View')
     await page.getByLabel('Theme', { exact: true }).selectOption(mode === 'full' ? 'dark' : 'light')
+    await page.keyboard.press('Escape')
     if (mode === 'vwan') {
       await page.getByLabel('Select hub Local secure hub', { exact: true }).focus()
       await page.keyboard.press('Shift+F10')
@@ -116,7 +119,9 @@ for (const mode of ['full'] as const) {
     await page.keyboard.press('Escape')
     await page.reload()
     expect(await saved()).toEqual(topology)
+    await openWorkspaceMenu(page, 'View')
     await page.getByRole('combobox', { name: 'Language / 言語', exact: true }).selectOption('ja')
+    await page.keyboard.press('Escape')
     await expect(page.getByRole('combobox', { name: '言語 / Language', exact: true })).toBeVisible()
     if (mode === 'vwan') {
       await page.locator('[data-node-id="hub-local"]').focus()

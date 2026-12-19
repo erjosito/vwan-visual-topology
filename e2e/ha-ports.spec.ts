@@ -3,11 +3,11 @@ import { haPacket, haPortsTopology } from '../tests/fixtures/ha-ports'
 import { executePlatform } from '../src/platform/service'
 import { loadLanguage, translate } from '../src/messages'
 import '../src/packet-messages-ja'
-import { openPacketTrace, closePacketTrace, openNetworkConfiguration, setExactTraffic } from './packet-trace-helpers'
+import { openPacketTrace, closePacketTrace, openNetworkConfiguration, setExactTraffic, openSelectedVnetDetail } from './packet-trace-helpers'
 import '../src/flow-explorer-messages-ja'
 import '../src/flow-path-messages'
 import { privateLinkTopology } from '../tests/fixtures/private-link'
-import { openWorkspaceActions } from './document-action-helpers'
+import { openWorkspaceActions, openWorkspaceMenu } from './document-action-helpers'
 import { readFile } from 'node:fs/promises'
 
 test('portless Flow submits the displayed empty-subnet query IP and keeps changed routing evidence stale', async ({ page }) => {
@@ -16,6 +16,7 @@ test('portless Flow submits the displayed empty-subnet query IP and keeps change
   }, haPortsTopology())
   await page.goto('/?mode=full')
   await openWorkspaceActions(page)
+  await openWorkspaceMenu(page, 'Checks')
   await page.getByTestId('flow-explorer-open').click()
   const explorer = page.getByTestId('flow-explorer')
   const panel = explorer.getByTestId('packet-flow-panel')
@@ -61,6 +62,7 @@ for (const language of ['en', 'ja'] as const) {
     }, { topology, language })
     await page.goto('/?mode=full')
     await openWorkspaceActions(page)
+    await openWorkspaceMenu(page, 'Checks')
     await page.getByTestId('flow-explorer-open').click()
     const explorer = page.getByTestId('flow-explorer')
     const panel = explorer.getByTestId('packet-flow-panel')
@@ -295,7 +297,7 @@ for (const language of ['en', 'ja'] as const) {
     await page.goto('/?mode=full')
     await page.evaluate(async (language) => { const { setLanguage } = await import('/src/i18n.ts'); await setLanguage(language) }, language)
     await page.getByTestId('aznet-vnet-hub').click()
-    await page.getByRole('button', { name: t('VNet detail'), exact: true }).click()
+    await openSelectedVnetDetail(page)
     const dialog = page.getByTestId('network-detail-dialog'), editor = dialog.getByTestId('load-balancer-editor')
     await openNetworkConfiguration(page, language)
     await editor.locator('summary').first().click()

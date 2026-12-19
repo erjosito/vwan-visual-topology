@@ -14,7 +14,7 @@ import { graphicalDetailTopology } from '../tests/fixtures/network-detail'
 import { sampleHybridVwanAndHubSpoke as example } from '../src/azure-net/samples'
 import AxeBuilder from '@axe-core/playwright'
 import { languageStorageKey } from '../src/i18n'
-import { openWorkspaceActions } from './document-action-helpers'
+import { openWorkspaceActions, openWorkspaceMenu } from './document-action-helpers'
 
 async function documentCloudMetadata(page: Page, documentId?: string) {
   return page.evaluate(documentId => {
@@ -68,7 +68,9 @@ for (const language of ['en', 'ja'] as const) {
     await setup(page)
     const text = (en: string, ja: string) => language === 'ja' ? ja : en
     await page.goto(`/?mode=${'full'}`)
+    await openWorkspaceMenu(page, 'View')
     await page.locator('header [data-language-selector]').selectOption(language)
+    await page.keyboard.press('Escape')
     await openLearning(page)
     await completeLearningTasks(page, 1, language)
     const originals = await page.evaluate(() => Object.fromEntries(Object.entries(localStorage).filter(([key]) =>
@@ -1497,7 +1499,9 @@ for (const theme of ['light', 'dark']) {
     page.on('pageerror', error => errors.push(error.message))
     const service = await setup(page)
     await page.goto('/?mode=full')
+    await openWorkspaceMenu(page, 'View')
     await page.getByRole('combobox', { name: 'Theme', exact: true }).selectOption(theme)
+    await page.keyboard.press('Escape')
     await signIn(page)
     await page.getByLabel('Cloud topology name', { exact: true }).fill('Saved cloud design')
     await page.getByRole('button', { name: 'Save as new cloud copy', exact: true }).click()

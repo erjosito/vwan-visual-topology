@@ -5,7 +5,7 @@ import { mixedSpokeGroupingTopology, siteGroupingTopology } from '../tests/fixtu
 import { downloadTopologyCopy, openWorkspaceActions } from './document-action-helpers'
 import type { AzNetTopology } from '../src/azure-net/model'
 
-for (const provider of ['classic', 'vwan', 'sites'] as const) for (const preview of [true, false]) {
+for (const provider of ['classic', 'vwan', 'sites'] as const) for (const preview of [true]) {
   test(`${provider} ${preview ? 'new' : 'legacy'}: collapsed groups drag all members durably without expanding`, async ({ page }) => {
     const topology = provider === 'sites' ? siteGroupingTopology() : mixedSpokeGroupingTopology(provider)
     const nodes = provider === 'sites' ? topology.sites : topology.vnets
@@ -67,9 +67,9 @@ for (const provider of ['classic', 'vwan', 'sites'] as const) for (const preview
     await expect.poll(stored).toEqual(expected)
 
     // One undo restores every member, not only the collapsed representative.
-    await page.getByRole('button', { name: preview ? 'Undo' : '↶ Undo', exact: true }).click()
+    await page.getByRole('button', { name: preview ? 'Undo' : 'Undo', exact: true }).click()
     await expect.poll(stored).toEqual(original)
-    await page.getByRole('button', { name: preview ? 'Redo' : '↷ Redo', exact: true }).click()
+    await page.getByRole('button', { name: preview ? 'Redo' : 'Redo', exact: true }).click()
     await expect.poll(stored).toEqual(expected)
     await page.reload()
     await expect(group).toHaveAttribute('transform', `translate(${100 + dx},${180 + dy})`)
@@ -111,7 +111,7 @@ for (const mode of ['full'] as const) {
   })
 }
 
-for (const provider of ['classic', 'mixed-vwan'] as const) for (const preview of [true, false]) {
+for (const provider of ['classic', 'mixed-vwan'] as const) for (const preview of [true]) {
   test(`${provider} ${preview ? 'new' : 'legacy'}: View groups equivalent spokes without changing native JSON`, async ({ page }) => {
     const topology = mixedSpokeGroupingTopology(provider === 'classic' ? 'classic' : 'vwan')
     await page.addInitScript(preview => localStorage.setItem('aznet-ui-preview:v1', String(preview)), preview)
@@ -180,7 +180,7 @@ for (const provider of ['classic', 'mixed-vwan'] as const) for (const preview of
   })
 }
 
-for (const preview of [true, false]) {
+for (const preview of [true]) {
   test(`sites ${preview ? 'new' : 'legacy'}: complete hybrid connectivity groups can be expanded and regrouped`, async ({ page }) => {
     const topology = siteGroupingTopology()
     await page.addInitScript(preview => {

@@ -26,7 +26,6 @@
 .presentation-group-content > .presentation-group-close { text-align: center; justify-self: end; width: auto; }
 .presentation-group-content > label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .presentation-group-content > select { max-width: 100%; }
-.presentation-inspector-section[data-grouped="false"] { display: contents; }
 .presentation-inspector-section > summary[hidden] { display: none; }
 .presentation-inspector-section[data-grouped="true"] { border: 1px solid var(--border); border-radius: 6px; padding: 8px; margin-bottom: 8px; }
 .presentation-inspector-section > summary { cursor: pointer; font-weight: 600; overflow-wrap: anywhere; }
@@ -38,7 +37,6 @@
 .configuration-save-hint { display: block; font-size: 11px; font-weight: normal; color: var(--text-muted); margin-top: 4px; }
 .presentation-inspector-section > summary > .configuration-section-status { font-weight: 600; color: var(--text); margin-top: 6px; }
 .configuration-edit-status[hidden] { display: none; }
-.map-rule-disclosure[data-grouped="false"] { display: contents; }
 .map-rule-disclosure[data-grouped="true"] { border: 1px solid var(--border); border-radius: 6px; padding: 8px; min-width: 0; }
 .map-rule-disclosure > summary { cursor: pointer; overflow-wrap: anywhere; font-size: 12px; }
 .map-rule-disclosure > summary[hidden] { display: none; }
@@ -88,7 +86,6 @@
 .document-save-state small { font-size: 10px; color: var(--text-muted); }
 .learning-status-identity { width: 100%; overflow-wrap: anywhere; }
 .learning-status-belt { display: inline-flex; align-items: center; gap: 4px; }
-.simulator-shell[data-ui-preview] [data-testid="ui-preview-toggle"] { border-color: var(--accent); color: var(--accent); }
 @media (max-width: 1250px) {
   .simulator-shell[data-ui-preview] :is(.aznet-topbar, .unified-topbar) { grid-template-columns: minmax(0, 1fr) minmax(0, 180px); }
   .simulator-shell[data-ui-preview] .unified-topbar-left { display: flex; flex-wrap: wrap; min-width: 0; }

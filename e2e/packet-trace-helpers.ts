@@ -5,6 +5,15 @@ import '../src/network-detail-messages-ja'
 import '../src/flow-explorer-messages-ja'
 import { openWorkspaceActions } from './document-action-helpers'
 
+export async function openSelectedVnetDetail(page: Page) {
+  const selected = page.locator('[data-testid^="aznet-select-vnet-"][aria-pressed="true"]')
+  await expect(selected).toHaveCount(1)
+  await selected.focus()
+  await page.keyboard.press('Shift+F10')
+  await page.getByRole('menuitem', { name: /^(Open VNet detail|VNet の詳細を開く)$/ }).click()
+  await expect(page.getByTestId('network-detail-dialog')).toBeVisible()
+}
+
 export async function openNetworkConfiguration(page: Page, language: Language = 'en') {
   await loadLanguage(language)
   const popup = page.getByTestId('network-configuration-dialog')

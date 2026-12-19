@@ -1,3 +1,4 @@
+import { openWorkspaceMenu } from './document-action-helpers'
 import { expect, test } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 
@@ -11,7 +12,7 @@ test('authors connection static routes, restores undo, and retains them after re
   await expect(panel).toContainText('10.2.0.0/16')
   await panel.getByRole('button', { name: 'Remove connection static route Indirect spoke', exact: true }).click()
   await expect(panel).toContainText('No connection static routes')
-  await page.getByRole('button', { name: '↶ Undo', exact: true }).click()
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
   await expect(panel).toContainText('10.2.0.0/16')
   await panel.getByLabel('Indirect spoke prefixes', { exact: true }).fill('10.3.0.0/16')
   await panel.getByLabel('Spoke Firewall/NVA next hop', { exact: true }).selectOption('10.0.0.4')
@@ -34,8 +35,12 @@ test('keeps the indirect route editor keyboard-accessible in narrow Japanese dar
   await tools.getByRole('searchbox').fill('Virtual hub')
   await tools.getByRole('button', { name: 'Select Virtual WAN hub: Virtual hub', exact: true }).click()
   await tools.getByRole('button', { name: 'Configure virtual hub', exact: true }).click()
+  await openWorkspaceMenu(page, 'View')
   await page.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('dark')
+  await page.keyboard.press('Escape')
+  await openWorkspaceMenu(page, 'View')
   await page.getByRole('combobox', { name: 'Language / 言語', exact: true }).selectOption('ja')
+  await page.keyboard.press('Escape')
   await page.setViewportSize({ width: 700, height: 1000 })
   const panel = page.getByTestId('connection-static-security')
   await expect(panel.getByRole('heading', { name: '接続の静的ルート', exact: true })).toBeVisible()

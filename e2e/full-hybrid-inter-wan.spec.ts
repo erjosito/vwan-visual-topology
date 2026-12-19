@@ -1,3 +1,4 @@
+import { openWorkspaceMenu } from './document-action-helpers'
 import { expect, test, type Page } from '@playwright/test'
 import { azInterWanFixture } from '../tests/fixtures/az-inter-wan'
 
@@ -71,7 +72,9 @@ test('Full Hybrid endpoint deletion removes only its link, restores with Undo an
   await page.getByRole('button', { name: /^(↶ )?Undo$/ }).click()
   await expect(hub).toHaveCount(1)
   await expect(edge).toHaveCount(1)
+  await openWorkspaceMenu(page, 'View')
   await page.getByRole('combobox', { name: 'Language / 言語', exact: true }).selectOption('ja')
+  await page.keyboard.press('Escape')
   await edge.focus()
   await page.keyboard.press('Shift+F10')
   await page.getByRole('menuitem', { name: 'WAN 間 VPN を構成', exact: true }).click()

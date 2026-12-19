@@ -1,5 +1,6 @@
+import { openWorkspaceMenu } from './document-action-helpers'
 import { expect, test } from '@playwright/test'
-import { openPacketTrace, closePacketTrace, openNetworkConfiguration, closeNetworkConfiguration, setExactTraffic } from './packet-trace-helpers'
+import { openPacketTrace, closePacketTrace, openNetworkConfiguration, closeNetworkConfiguration, setExactTraffic, openSelectedVnetDetail } from './packet-trace-helpers'
 import { createEmptyAzNetTopology } from '../src/azure-net/model'
 import { executePlatform } from '../src/platform/service'
 import type { PlatformRequest } from '../src/platform/contract'
@@ -31,7 +32,7 @@ test('LB rule shortcut uses its configured UDP port without submitting a represe
   await page.addInitScript((topology) => localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology })), topology)
   await page.goto('/?mode=full')
   await page.getByTestId('aznet-vnet-network').click()
-  await page.getByRole('button', { name: 'VNet detail', exact: true }).click()
+  await openSelectedVnetDetail(page)
   const configuration = await openNetworkConfiguration(page)
   const editor = configuration.getByTestId('load-balancer-editor')
   await editor.locator('summary').first().click()
@@ -94,7 +95,7 @@ test('original connectivity capture persists provenance and unknown health; deni
   expect(current.inventory.capture.configurationComplete).toBe(false)
   await page.getByRole('button', { name: 'Close Azure & Bicep', exact: true }).click()
   await page.getByTestId(`aznet-vnet-${current.vnets[0].id}`).click()
-  await page.getByRole('button', { name: 'VNet detail', exact: true }).click()
+  await openSelectedVnetDetail(page)
   const packet = await openPacketTrace(page)
   await packet.getByLabel('Packet source', { exact: true }).selectOption('external')
   await packet.getByLabel('Packet destination', { exact: true }).selectOption(`public:${current.inventory.publicIps[0].id}`)
@@ -111,9 +112,11 @@ for (const internal of [false, true]) {
     }, design(internal))
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto('/?mode=full')
+    await openWorkspaceMenu(page, 'View')
     await page.getByLabel('Theme', { exact: true }).selectOption('dark')
+    await page.keyboard.press('Escape')
     await page.getByTestId('aznet-vnet-network').click()
-    await page.getByRole('button', { name: 'VNet detail', exact: true }).click()
+    await openSelectedVnetDetail(page)
     const dialog = page.getByTestId('network-detail-dialog'), editor = dialog.getByTestId('load-balancer-editor')
     await openNetworkConfiguration(page)
     await editor.locator('summary').first().click()
@@ -243,7 +246,7 @@ test('dense LB search retains original selection and reaches backends beyond the
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/?mode=full')
   await page.getByTestId('aznet-vnet-network').click()
-  await page.getByRole('button', { name: 'VNet detail', exact: true }).click()
+  await openSelectedVnetDetail(page)
   const dialog = page.getByTestId('network-detail-dialog'), editor = dialog.getByTestId('load-balancer-editor')
   await openNetworkConfiguration(page)
   await editor.locator('summary').first().click()

@@ -25,7 +25,7 @@ function connectedGroupTopology() {
 }
 
 for (const mode of ['full']) for (const profile of [
-  { width: 1440, theme: 'light', ja: false, preview: false },
+  { width: 1440, theme: 'light', ja: false, preview: true },
   { width: 390, theme: 'dark', ja: true, preview: true },
 ]) test(`Connected group selection emphasizes declared members, not route eligibility (${mode}, ${profile.theme})`, async ({ page }) => {
   const topology = connectedGroupTopology()
@@ -119,7 +119,7 @@ for (const mode of ['full']) for (const profile of [
   await members(['a', 'b', 'unknown'])
 })
 
-for (const profile of [{ mode: 'full', preview: false, ja: false }, { mode: 'full', preview: true, ja: true }]) test(`Connected groups author membership, scope, history and safe deletion (${profile.ja ? 'ja' : 'en'})`, async ({ page }) => {
+for (const profile of [{ mode: 'full', preview: true, ja: false }, { mode: 'full', preview: true, ja: true }]) test(`Connected groups author membership, scope, history and safe deletion (${profile.ja ? 'ja' : 'en'})`, async ({ page }) => {
   const text = (en: string, ja: string) => profile.ja ? ja : en
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.addInitScript(({ topology, profile }) => {

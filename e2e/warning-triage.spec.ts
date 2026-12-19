@@ -60,7 +60,7 @@ for (const mode of ['full']) {
   })
 }
 
-for (const mode of ['full']) for (const preview of [false, true]) {
+for (const mode of ['full']) for (const preview of [true]) {
   test(`warning triage persists independent native findings, history and changed evidence in ${mode}, preview=${preview}`, async ({ page }) => {
     await page.addInitScript((value) => localStorage.setItem('aznet-ui-preview:v1', String(value)), preview)
     await page.addInitScript(() => { window.__AZNET_METRICS__ = { counts: {}, durations: {} } })

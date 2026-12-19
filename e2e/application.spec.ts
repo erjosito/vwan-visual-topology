@@ -1,4 +1,4 @@
-import { downloadTopologyCopy, openWorkspaceActions } from './document-action-helpers'
+import { downloadTopologyCopy, openWorkspaceActions, openWorkspaceMenu } from './document-action-helpers'
 import { expect, test } from '@playwright/test'
 import { replaceActiveSavedTopology } from './workspace-storage-helpers'
 import type { ElectronApplication } from '@playwright/test'
@@ -18,7 +18,7 @@ import { applicationHttpPathRequest, applicationHttpPathTopology } from '../test
 import { applicationHttpFirewallRequest, applicationHttpFirewallTopology } from '../tests/fixtures/application-http-firewall'
 import { createPlatformRequest } from '../src/platform/request'
 import { applicationFirewallTopology, applicationFirewallTransparentTopology } from '../tests/fixtures/application-firewall'
-import { openNetworkConfiguration, closeNetworkConfiguration } from './packet-trace-helpers'
+import { openNetworkConfiguration, closeNetworkConfiguration, openSelectedVnetDetail } from './packet-trace-helpers'
 
 for (const locale of ['en', 'ja'] as const) {
 test(`ordered HTTP paths ${locale} authoring preserves order, default, health, original tuples and worker parity`, async ({ page }) => {
@@ -32,10 +32,12 @@ test(`ordered HTTP paths ${locale} authoring preserves order, default, health, o
   }, { topology, locale })
   await page.setViewportSize({ width: locale === 'ja' ? 390 : 1440, height: 1000 })
   await page.goto('/?mode=full')
+  await openWorkspaceMenu(page, 'View')
   await page.getByLabel(t('Theme'), { exact: true }).selectOption(locale === 'ja' ? 'dark' : 'light')
+  await page.keyboard.press('Escape')
   const open = async () => {
     await page.getByTestId('aznet-vnet-proxy').click()
-    await page.getByRole('button', { name: t('VNet detail'), exact: true }).click()
+    await openSelectedVnetDetail(page)
     await openNetworkConfiguration(page, locale)
   }
   await open()
@@ -134,7 +136,7 @@ test(`ordered HTTP paths ${locale} authoring preserves order, default, health, o
   expect(await read()).toEqual(beforeInvalid)
   await closeNetworkConfiguration(page, locale)
   await dialog.getByRole('button', { name: t('Close VNet detail'), exact: true }).click()
-  await page.getByRole('button', { name: t('↶ Undo'), exact: true }).click()
+  await page.getByRole('button', { name: t('Undo'), exact: true }).click()
   expect((await read()).application.services[0].httpProxy.pathMap.backends[0].declaredHealth).toBe('unknown')
   for (const path of ['/IMAGES/logo.png', '/other', '/images/%41']) {
     const request = createPlatformRequest({ contractVersion: 2, operation: 'application', document: { mode: 'full', topology: saved },
@@ -156,10 +158,12 @@ test(`basic HTTP gateway authoring ${locale} preserves identities, independent t
   }, { topology, locale })
   await page.setViewportSize({ width: locale === 'ja' ? 390 : 1440, height: 1000 })
   await page.goto('/?mode=full')
+  await openWorkspaceMenu(page, 'View')
   await page.getByLabel(t('Theme'), { exact: true }).selectOption(locale === 'ja' ? 'dark' : 'light')
+  await page.keyboard.press('Escape')
   const open = async () => {
     await page.getByTestId('aznet-vnet-proxy').click()
-    await page.getByRole('button', { name: t('VNet detail'), exact: true }).click()
+    await openSelectedVnetDetail(page)
     await openNetworkConfiguration(page, locale)
     return page.getByTestId('network-detail-dialog')
   }
@@ -213,7 +217,7 @@ test(`basic HTTP gateway authoring ${locale} preserves identities, independent t
   await open()
   panel = await inspect()
   expect(await read()).toEqual(saved)
-  await editor.locator('summary').first().click()
+  if (!await editor.evaluate(element => (element as HTMLDetailsElement).open)) await editor.locator('summary').first().click()
   await editor.getByLabel(t('Original HTTP gateway'), { exact: true }).selectOption(saved.application.services[0].id)
   await form.getByLabel(t('Gateway SKU'), { exact: true }).selectOption('WAF_v2')
   await form.getByRole('button', { name: t('Save original HTTP proxy'), exact: true }).click()
@@ -225,7 +229,7 @@ test(`basic HTTP gateway authoring ${locale} preserves identities, independent t
   await expect(panel.getByText(t('WAF_v2 requires an explicitly disabled policy for this pass-through slice. An unknown required WAF policy cannot qualify the request.'), { exact: true }).first()).toBeVisible()
   await closeNetworkConfiguration(page, locale)
   await dialog.getByRole('button', { name: t('Close VNet detail'), exact: true }).click()
-  await page.getByRole('button', { name: t('↶ Undo'), exact: true }).click()
+  await page.getByRole('button', { name: t('Undo'), exact: true }).click()
   expect(await read()).toEqual(saved)
 })
 
@@ -242,9 +246,11 @@ test(`basic HTTP frontends ${locale} require explicit selection when ambiguous`,
   }, { topology, locale })
   await page.setViewportSize({ width: locale === 'ja' ? 390 : 1440, height: 1000 })
   await page.goto('/?mode=full')
+  await openWorkspaceMenu(page, 'View')
   await page.getByLabel(t('Theme'), { exact: true }).selectOption(locale === 'ja' ? 'light' : 'dark')
+  await page.keyboard.press('Escape')
   await page.getByTestId('aznet-vnet-proxy').click()
-  await page.getByRole('button', { name: t('VNet detail'), exact: true }).click()
+  await openSelectedVnetDetail(page)
   await openNetworkConfiguration(page, locale)
   const panel = page.getByTestId('application-flow-panel')
   await panel.getByLabel(t('Original client or resolver'), { exact: true }).selectOption({ label: 'client VM / client NIC / Primary (100.64.1.4) [Client / client]' })
@@ -286,10 +292,12 @@ test(`composed HTTP Firewall ${stage} ${locale} keeps original ingress and nativ
   }, { topology, locale })
   await page.setViewportSize({ width: locale === 'ja' ? 390 : 1440, height: 1000 })
   await page.goto('/?mode=full')
+  await openWorkspaceMenu(page, 'View')
   await page.getByLabel(t('Theme'), { exact: true }).selectOption(locale === 'ja' ? 'dark' : 'light')
+  await page.keyboard.press('Escape')
   const open = async () => {
     await page.getByTestId('aznet-vnet-proxy').click()
-    await page.getByRole('button', { name: t('VNet detail'), exact: true }).click()
+    await openSelectedVnetDetail(page)
     await openNetworkConfiguration(page, locale)
   }
   const inspect = async () => {
@@ -333,7 +341,7 @@ test(`composed HTTP Firewall ${stage} ${locale} keeps original ingress and nativ
   await inspect()
   if (stage === 'dnat') {
     const editor = page.getByTestId('firewall-proxy-editor')
-    await editor.locator('summary').click()
+    if (!await editor.evaluate(element => (element as HTMLDetailsElement).open)) await editor.locator('summary').click()
     await editor.getByLabel(t('Original Firewall service'), { exact: true }).selectOption('firewall-service')
     await expect(editor.getByLabel(t('Firewall DNAT configuration'), { exact: true })).toHaveValue('declared')
     await expect(editor.getByLabel(t('Declare complete policy without inheritance, threat intelligence, IDPS or TLS inspection (unverified)'), { exact: true })).toBeChecked()
@@ -377,12 +385,12 @@ test(`Firewall explicit proxy authoring ${locale} preserves original policy and 
   await page.goto(`/?mode=${locale === 'ja' ? 'hub-spoke' : 'full'}`)
   const open = async () => {
     await page.getByTestId('aznet-vnet-proxy').click()
-    await page.getByRole('button', { name: t('VNet detail'), exact: true }).click()
+    await openSelectedVnetDetail(page)
     await openNetworkConfiguration(page, locale)
     return page.getByTestId('network-detail-dialog')
   }
   const dialog = await open(), editor = dialog.getByTestId('firewall-proxy-editor')
-  await editor.locator('summary').click()
+  if (!await editor.evaluate(element => (element as HTMLDetailsElement).open)) await editor.locator('summary').click()
   const form = editor.getByTestId('firewall-proxy-form')
   await form.getByLabel(t('Firewall service name'), { exact: true }).fill('Original Firewall proxy')
   await form.getByLabel(t('Original Firewall policy ID'), { exact: true }).fill(config.policyId)
@@ -422,7 +430,7 @@ test(`Firewall explicit proxy authoring ${locale} preserves original policy and 
   await inspect('satisfied')
   expect(await read()).toEqual(saved)
   expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true)
-  await editor.locator('summary').click()
+  if (!await editor.evaluate(element => (element as HTMLDetailsElement).open)) await editor.locator('summary').click()
   await editor.getByLabel(t('Original Firewall service'), { exact: true }).selectOption(saved.application.services[0].id)
   const denied = structuredClone(config.collections)
   denied[0].action = 'deny'
@@ -445,7 +453,7 @@ test(`Firewall transparent proxy ${locale} preserves native interception and ori
   await page.goto(`/?mode=${locale === 'ja' ? 'hub-spoke' : 'full'}`)
   const open = async () => {
     await page.getByTestId('aznet-vnet-proxy').click()
-    await page.getByRole('button', { name: t('VNet detail'), exact: true }).click()
+    await openSelectedVnetDetail(page)
     await openNetworkConfiguration(page, locale)
   }
   const inspect = async () => {
@@ -497,12 +505,12 @@ test(`private TCP authoring ${locale} exposes separate connection tuples and pre
   await page.goto('/?mode=full')
   const open = async () => {
     await page.getByTestId('aznet-vnet-proxy').click()
-    await page.getByRole('button', { name: t('VNet detail'), exact: true }).click()
+    await openSelectedVnetDetail(page)
     await openNetworkConfiguration(page, locale)
     return page.getByTestId('network-detail-dialog')
   }
   const dialog = await open(), editor = dialog.getByTestId('tcp-proxy-editor')
-  await editor.locator('summary').click()
+  if (!await editor.evaluate(element => (element as HTMLDetailsElement).open)) await editor.locator('summary').click()
   const form = editor.getByTestId('tcp-proxy-form')
   await form.getByLabel(t('TCP gateway name'), { exact: true }).fill('Declared TCP gateway')
   await form.getByLabel(t('Private frontend IPv4 (blank means unknown)'), { exact: true }).fill('10.92.1.10')
@@ -538,7 +546,7 @@ test(`private TCP authoring ${locale} exposes separate connection tuples and pre
   await inspect()
   expect(await read()).toEqual(saved)
   expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true)
-  await editor.locator('summary').click()
+  if (!await editor.evaluate(element => (element as HTMLDetailsElement).open)) await editor.locator('summary').click()
   await editor.getByLabel(t('Original TCP gateway'), { exact: true }).selectOption(saved.application.services[0].id)
   await editor.getByLabel(t('Declared default TCP probe health'), { exact: true }).selectOption('unknown')
   await editor.getByRole('button', { name: t('Save original TCP proxy'), exact: true }).click()
@@ -570,7 +578,9 @@ for (const mode of ['full'] as const) {
       }, { key, value: mode === 'vwan' ? topology : { sampleId: '', topology }, locale })
       await page.setViewportSize({ width: locale === 'ja' ? 390 : 1440, height: locale === 'ja' ? 844 : 1000 })
       await page.goto(`/?mode=${mode}`)
+      await openWorkspaceMenu(page, 'View')
       await page.getByLabel(t('Theme'), { exact: true }).selectOption(locale === 'ja' ? 'dark' : 'light')
+      await page.keyboard.press('Escape')
       const node = mode === 'vwan' ? page.locator('.spoke-node[data-node-id="original-network"]') : page.getByTestId('aznet-vnet-original-network')
       await node.click()
       const opener = page.getByRole('button', { name: t('VNet detail'), exact: true })
@@ -645,7 +655,7 @@ test('native edit/undo/export retains application identities and blocks deleting
   await page.addInitScript(({ key, topology }) => localStorage.setItem(key, JSON.stringify({ sampleId: '', topology })), { key, topology })
   await page.goto('/?mode=full')
   await page.getByTestId('aznet-vnet-original-network').click()
-  await page.getByRole('button', { name: 'VNet detail', exact: true }).click()
+  await openSelectedVnetDetail(page)
   const dialog = page.getByTestId('network-detail-dialog')
   await openNetworkConfiguration(page)
   await dialog.getByRole('button', { name: 'Inspect application contract', exact: true }).click()
@@ -659,7 +669,7 @@ test('native edit/undo/export retains application identities and blocks deleting
   await expect(dialog.getByRole('button', { name: 'Edited original', exact: true })).toBeVisible()
   await closeNetworkConfiguration(page)
   await page.keyboard.press('Escape')
-  await page.getByRole('button', { name: '↶ Undo', exact: true }).click()
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
   const persisted = JSON.parse((await page.evaluate((key) => localStorage.getItem(key), key))!).topology
   expect(persisted.inventory.workloads[0].name).toBe('Original workload')
   expect(persisted.application).toEqual(topology.application)

@@ -1,3 +1,4 @@
+import { openWorkspaceMenu } from './document-action-helpers'
 import { expect, test } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { vpnGatewayModeTopology } from '../tests/fixtures/vpn-gateway-mode'
@@ -105,6 +106,7 @@ for (const mode of ['full']) {
     }
     const inspect = async () => {
       await page.locator('summary').filter({ hasText: /^Checks$/ }).click()
+      await openWorkspaceMenu(page, 'Checks')
       await page.getByTestId('aznet-run-diagnostics-btn').click()
     }
     await configure('vpn')
@@ -199,7 +201,7 @@ for (const mode of ['full']) {
       sku: 'VpnGw1AZ', vpnGatewayGeneration: 'Generation1',
     })
     expect((await saved()).vnets[0].gateways[1]).toEqual(topology.vnets[0].gateways[1])
-    await page.getByRole('button', { name: '↶ Undo', exact: true }).click()
+    await page.getByRole('button', { name: 'Undo', exact: true }).click()
     await expect(finding).toContainText('uses Basic')
     await finding.getByTestId('aznet-autofix-gateway-coexistence').click()
     await page.reload()
@@ -248,8 +250,12 @@ for (const mode of ['full']) {
     expect((await saved()).vwanHubs).toEqual(topology.vwanHubs)
     expect((await saved()).vpnConnections).toEqual(topology.vpnConnections)
     await page.setViewportSize({ width: 700, height: 900 })
+    await openWorkspaceMenu(page, 'View')
     await page.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('dark')
+    await page.keyboard.press('Escape')
+    await openWorkspaceMenu(page, 'View')
     await page.getByRole('combobox', { name: 'Language / 言語', exact: true }).selectOption('ja')
+    await page.keyboard.press('Escape')
     await expect(settings.getByRole('combobox', { name: 'スタンドアロン VPN ゲートウェイのモード', exact: true })).toBeVisible()
     expect((await new AxeBuilder({ page }).include('[data-testid="vpn-gateway-settings-vpn"]').analyze()).violations).toEqual([])
   })

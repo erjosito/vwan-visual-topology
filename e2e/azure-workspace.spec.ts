@@ -1,3 +1,4 @@
+import { openWorkspaceMenu } from './document-action-helpers'
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { contextObservationFixture } from '../tests/azure-observation-fixture'
@@ -44,6 +45,7 @@ test('Full Hybrid WAN collection uses explicit read-only scope and compares with
   })
   await expect(page.getByTestId(`aznet-wan-${topology.wans![0].id}`)).toBeVisible()
   const saved = await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))
+  await openWorkspaceMenu(page, 'File')
   await page.getByTestId('workspace-azure-button').click()
   await page.getByRole('combobox', { name: 'Azure capture scope', exact: true }).selectOption('vwan')
   await page.getByRole('button', { name: 'Read existing Azure session', exact: true }).click()
@@ -77,6 +79,7 @@ test('Bicep export validation cannot crash Azure capture tools or replace the sa
   await upload()
   await expect(page.getByTestId('aznet-app')).toBeVisible()
   const saved = await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))
+  await openWorkspaceMenu(page, 'File')
   await page.getByTestId('workspace-azure-button').click()
   const card = page.getByTestId('aznet-bicep-export-card')
   await expect(card.getByRole('alert')).toContainText('Route table "Unused legacy table" requires an explicit region')
@@ -89,6 +92,7 @@ test('Bicep export validation cannot crash Azure capture tools or replace the sa
   await page.getByRole('button', { name: 'Close Azure & Bicep', exact: true }).click()
   topology.udrTables[0].region = 'centralus'
   await upload()
+  await openWorkspaceMenu(page, 'File')
   await page.getByTestId('workspace-azure-button').click()
   await expect(card.getByRole('alert')).toHaveCount(0)
   await expect(card.getByTestId('aznet-download-bicep-btn')).toBeEnabled()
@@ -111,6 +115,7 @@ test('explicit Full Hybrid WAN ownership blocks lossy Bicep while preserving the
   })
   await expect(page.getByTestId('aznet-wan-wan-b')).toBeVisible()
   const saved = await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))
+  await openWorkspaceMenu(page, 'File')
   await page.getByTestId('workspace-azure-button').click()
   await page.getByLabel('Bicep export scope').selectOption('network')
   const card = page.getByTestId('aznet-bicep-export-card')
@@ -174,6 +179,7 @@ test('failed local collection leaves the design intact and requires reconfirmati
   await page.goto('/?mode=full')
   await expect(page.getByTestId('aznet-app')).toBeVisible()
   const saved = await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))
+  await openWorkspaceMenu(page, 'File')
   await page.getByTestId('workspace-azure-button').click()
   await page.getByRole('button', { name: 'Read existing Azure session', exact: true }).click()
   await page.getByRole('combobox', { name: 'Select subscription and tenant', exact: true }).selectOption(subscriptionId)
@@ -196,6 +202,7 @@ test('mixed-network local capture preserves the open design and invalidates resu
   await page.goto('/?mode=full')
   await expect(page.getByTestId('aznet-app')).toBeVisible()
   const saved = await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))
+  await openWorkspaceMenu(page, 'File')
   await page.getByTestId('workspace-azure-button').click()
   await page.getByRole('button', { name: 'Read existing Azure session', exact: true }).click()
   await page.getByRole('combobox', { name: 'Select subscription and tenant', exact: true }).selectOption(subscriptionId)
@@ -208,6 +215,7 @@ test('mixed-network local capture preserves the open design and invalidates resu
   expect(await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(saved)
   await page.getByRole('button', { name: 'Close Azure & Bicep', exact: true }).click()
   await page.getByRole('button', { name: '+ VNet', exact: true }).click()
+  await openWorkspaceMenu(page, 'File')
   await page.getByTestId('workspace-azure-button').click()
   await expect(page.getByRole('status').filter({ hasText: 'The design changed. Compare again; previous results are stale.' })).toBeVisible()
   await expect(page.getByTestId('aznet-comparison-report')).toHaveCount(0)
@@ -235,6 +243,7 @@ test('renamed Azure resources compare by captured address spaces and show the ma
   })
   await expect(page.getByTestId('aznet-vnet-design-vnet')).toBeVisible()
   const saved = await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))
+  await openWorkspaceMenu(page, 'File')
   await page.getByTestId('workspace-azure-button').click()
   await page.getByRole('button', { name: 'Read existing Azure session', exact: true }).click()
   await page.getByRole('combobox', { name: 'Select subscription and tenant', exact: true }).selectOption(subscriptionId)

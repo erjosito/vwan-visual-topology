@@ -1,3 +1,4 @@
+import { openWorkspaceMenu } from './document-action-helpers'
 import { expect, test } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { denseVisualizationTopology, visualizationLayout, visualizationVariants } from '../tests/fixtures/dense-visualization'
@@ -28,7 +29,7 @@ for (const theme of ['light', 'dark']) {
       localStorage.setItem('aznet-theme', theme)
     }, { topology: denseVisualizationTopology(), theme })
     await page.goto('/?mode=full')
-    await expect(page.getByTestId('ui-preview-toggle')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByTestId('ui-preview-toggle')).toHaveCount(0)
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
     const svg = page.getByTestId('aznet-diagram-svg')
     await expect(svg.locator('[data-canvas-connection-id]')).toHaveCount(52)
@@ -79,7 +80,9 @@ for (const count of [8, 2]) for (const theme of ['light', 'dark']) {
     await page.setViewportSize({ width: 1600, height: 1100 })
     await page.goto('/verification/dense-topology-comparison.html')
     await page.getByLabel('Workload', { exact: true }).selectOption(String(count))
+    await openWorkspaceMenu(page, 'View')
     await page.getByLabel('Theme', { exact: true }).selectOption(theme)
+    await page.keyboard.press('Escape')
     const before = await page.getByTestId('research-original').textContent()
     const observations = []
     const screenshots: { variant: string; png: string }[] = []
@@ -183,7 +186,9 @@ for (const count of [8, 2]) for (const theme of ['light', 'dark']) {
     await page.setViewportSize({ width: 1600, height: 1100 })
     await page.goto('/verification/dense-topology-comparison.html')
     await page.getByLabel('Workload', { exact: true }).selectOption(String(count))
+    await openWorkspaceMenu(page, 'View')
     await page.getByLabel('Theme', { exact: true }).selectOption(theme)
+    await page.keyboard.press('Escape')
     const before = await page.getByTestId('research-original').textContent()
     const observations = []
     for (const variant of ['saved', 'focus', 'matrix', 'regions', 'neighborhood']) {

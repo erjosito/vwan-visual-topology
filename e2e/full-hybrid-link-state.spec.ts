@@ -1,3 +1,4 @@
+import { openWorkspaceMenu } from './document-action-helpers'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { createEmptyAzNetTopology, type AzNetTopology } from '../src/azure-net/model'
@@ -45,7 +46,9 @@ async function load(page: Page, value: AzNetTopology, theme = 'light') {
   }, value)
   await page.goto('/?mode=full')
   await expect(page.getByTestId('aznet-app')).toBeVisible()
+  await openWorkspaceMenu(page, 'View')
   await page.getByRole('combobox', { name: 'Theme', exact: true }).selectOption(theme)
+  await page.keyboard.press('Escape')
   await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
 }
 

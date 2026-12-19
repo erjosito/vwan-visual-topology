@@ -1,3 +1,4 @@
+import { openWorkspaceMenu } from './document-action-helpers'
 import { expect, test } from '@playwright/test'
 import { vpnNatFixture } from '../tests/fixtures/vpn-nat'
 import { executePlatform } from '../src/platform/service'
@@ -16,7 +17,9 @@ for (const provider of ['classic'] as const) {
     }, topology)
     await page.setViewportSize({ width: provider === 'classic' ? 1440 : 390, height: 1000 })
     await page.goto('/?mode=full')
+    await openWorkspaceMenu(page, 'View')
     await page.getByLabel('Theme', { exact: true }).selectOption(provider === 'classic' ? 'light' : 'dark')
+    await page.keyboard.press('Escape')
     const configure = async () => {
       const [controls, configure] = await page.evaluate(async () => {
         const { t, loadLanguage, readLanguage } = await import('/src/i18n.ts')

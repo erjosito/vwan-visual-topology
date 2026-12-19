@@ -1,3 +1,4 @@
+import { openWorkspaceMenu } from './document-action-helpers'
 import { expect, test, type Page } from '@playwright/test'
 import { replaceActiveSavedTopology } from './workspace-storage-helpers'
 import { createEmptyAzNetTopology, type AzNetTopology } from '../src/azure-net/model'
@@ -187,6 +188,7 @@ test('queued diagnosis replies cannot cross document owners and interrupted runs
   const first = missingTransitTopology()
   first.name = 'Diagnosis owner A'
   await load(page, first, 'full')
+  await openWorkspaceMenu(page, 'Checks')
   await page.getByTestId('aznet-check-routing-btn').click()
   const pending = () => page.evaluate(() => (window as unknown as { pendingDiagnosisReplies: () => number }).pendingDiagnosisReplies())
   const flush = () => page.evaluate(() => (window as unknown as { flushDiagnosisReplies: () => void }).flushDiagnosisReplies())
@@ -203,6 +205,7 @@ test('queued diagnosis replies cannot cross document owners and interrupted runs
   await flush()
   await expect(page.getByTestId('aznet-routing-check-status')).toHaveCount(0)
   await expect(page.locator('[data-testid^="aznet-finding-badge-"]')).toHaveCount(0)
+  await openWorkspaceMenu(page, 'Checks')
   await page.getByTestId('aznet-check-routing-btn').click()
   await expect.poll(pending).toBe(1)
   await flush()
@@ -254,6 +257,7 @@ for (const mode of ['full']) {
 
 test('one-click checks expose stateful asymmetry and link its marker to independent path evidence', async ({ page }) => {
   await load(page, AZURE_NET_SAMPLES[0].topology)
+  await openWorkspaceMenu(page, 'Checks')
   await page.getByTestId('aznet-check-routing-btn').click()
   await expect(page.getByTestId('aznet-routing-check-status')).toContainText(/[1-9]\d* stateful asymmetries/)
   const badge = page.getByTestId('aznet-finding-badge-vnet-spoke-data')
@@ -273,6 +277,7 @@ test('checks site-only landscapes and marks both disconnected sites without sele
     { id: 'b', name: 'Site B', asn: 65002, prefixes: ['10.20.0.0/24'] },
   ]
   await load(page, topology)
+  await openWorkspaceMenu(page, 'Checks')
   await page.getByTestId('aznet-check-routing-btn').click()
   await expect(page.getByTestId('aznet-routing-check-status')).toContainText('2 connectivity failures')
   await expect(page.getByTestId('aznet-routing-check-status')).toContainText('Checked 2 of 2')
@@ -287,6 +292,7 @@ test('checks site-only landscapes and marks both disconnected sites without sele
 
 test('never claims success for empty, invalid or pair-limited coverage', async ({ page }) => {
   await page.goto('/?mode=full')
+  await openWorkspaceMenu(page, 'Checks')
   await page.getByTestId('aznet-check-routing-btn').click()
   const status = page.getByTestId('aznet-routing-check-status')
   await expect(status).toContainText('No eligible endpoint pairs were checked')
@@ -297,6 +303,7 @@ test('never claims success for empty, invalid or pair-limited coverage', async (
   }))
   await replaceActiveSavedTopology(page, 'azure-net', JSON.stringify({ sampleId: '', topology }))
   await page.reload()
+  await openWorkspaceMenu(page, 'Checks')
   await page.getByTestId('aznet-check-routing-btn').click()
   await expect(status).toContainText('Routing check incomplete; unchecked pairs are not verified')
   await expect(status).toContainText('Checked 200 of 231')
@@ -304,6 +311,7 @@ test('never claims success for empty, invalid or pair-limited coverage', async (
   topology.sites = [{ id: 'invalid', name: 'Invalid site', asn: 65001, prefixes: ['not-a-prefix'] }]
   await replaceActiveSavedTopology(page, 'azure-net', JSON.stringify({ sampleId: '', topology }))
   await page.reload()
+  await openWorkspaceMenu(page, 'Checks')
   await page.getByTestId('aznet-check-routing-btn').click()
   await expect(status).not.toContainText('No routing issues found')
   await expect(status).toContainText(/validation errors|No eligible endpoint pairs/)

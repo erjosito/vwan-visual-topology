@@ -1,3 +1,4 @@
+import { openWorkspaceMenu } from './document-action-helpers'
 import { expect, test } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -74,9 +75,9 @@ for (const mode of ['full']) {
     await page.getByTestId('aznet-run-trace-btn').click()
     await page.getByText('All route evidence', { exact: true }).click()
     await expect(page.getByTestId('aznet-forward-hops')).toContainText('both source and destination subnets participate')
-    await page.getByRole('button', { name: '↶ Undo', exact: true }).click()
+    await page.getByRole('button', { name: 'Undo', exact: true }).click()
     await expect.poll(async () => (await saved()).vnetPeerings[0].scope).toBeUndefined()
-    await page.getByRole('button', { name: '↷ Redo', exact: true }).click()
+    await page.getByRole('button', { name: 'Redo', exact: true }).click()
     await expect.poll(async () => (await saved()).vnetPeerings[0].scope).toEqual(selected.vnetPeerings[0].scope)
     await page.reload()
     expect((await saved()).vnetPeerings[0].scope).toEqual(selected.vnetPeerings[0].scope)
@@ -98,8 +99,12 @@ test('localizes subnet authoring in a narrow dark workspace without accessibilit
   await page.getByTestId('aznet-peering-peer-a-b').focus()
   await page.keyboard.press('Shift+F10')
   await page.getByRole('menuitem', { name: 'Configure Peering State & Flags', exact: true }).click()
+  await openWorkspaceMenu(page, 'View')
   await page.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('dark')
+  await page.keyboard.press('Escape')
+  await openWorkspaceMenu(page, 'View')
   await page.getByRole('combobox', { name: 'Language / 言語', exact: true }).selectOption('ja')
+  await page.keyboard.press('Escape')
   const editor = page.getByTestId('peering-scope-editor')
   await expect(editor.getByLabel('ピアリングの範囲', { exact: true })).toHaveValue('subnets')
   await expect(editor.getByRole('button', { name: 'ピアリングの範囲を適用', exact: true })).toBeVisible()

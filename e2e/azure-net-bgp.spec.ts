@@ -1,3 +1,4 @@
+import { openWorkspaceMenu } from './document-action-helpers'
 import { expect, test, type Page } from '@playwright/test'
 import { createEmptyAzNetTopology } from '../src/azure-net/model'
 import { dualExpressRouteTopology } from '../tests/fixtures/dual-expressroute'
@@ -453,7 +454,9 @@ for (const mode of ['full']) {
     const marker = (owner: string, connection: string, direction: string) => page.locator(`.policy-marker[data-router-id="${owner}"][data-connection-id="${connection}"][data-direction="${direction}"]`)
     await expect(markers).toHaveCount(10)
     for (const style of ['default', 'curved', 'straight']) {
+      await openWorkspaceMenu(page, 'View')
       await page.getByLabel('Connection style', { exact: true }).selectOption(style)
+      await page.keyboard.press('Escape')
       const primary = page.getByTestId('aznet-vpnconn-primary').locator('.aznet-edge-path')
       const backup = page.getByTestId('aznet-vpnconn-backup').locator('.aznet-edge-path')
       expect(await primary.getAttribute('d')).not.toBe(await backup.getAttribute('d'))
@@ -837,10 +840,14 @@ test('all full-mode router inspectors use the same grouped table without a subne
     await expect(page.getByRole('dialog', { name: 'BGP table', exact: true })).toBeVisible()
     await expect(rib.getByRole('heading')).toContainText(heading)
     if (id === 'aznet-chip-gw') {
+      await openWorkspaceMenu(page, 'View')
       await page.getByRole('combobox', { name: 'Language / 言語', exact: true }).selectOption('ja')
+      await page.keyboard.press('Escape')
       await expect(page.getByRole('dialog', { name: 'BGP テーブル', exact: true })).toBeVisible()
       await expect(rib.getByRole('heading')).toContainText('仮想ネットワーク ゲートウェイ BGP テーブル')
+      await openWorkspaceMenu(page, 'View')
       await page.getByRole('combobox', { name: '言語 / Language', exact: true }).selectOption('en')
+      await page.keyboard.press('Escape')
       await expect(rib.getByRole('heading')).toContainText('Virtual Network Gateway BGP table')
     }
     await expect(rib.locator('thead th')).toHaveText(['Status', 'Network', 'Next hop', 'AS path', 'Route details'])

@@ -234,7 +234,6 @@ test('full: creating a hub immediately offers its labeled region dropdown', asyn
 
 for (const profile of [
   { preview: true, language: 'en', width: 1440 },
-  { preview: false, language: 'en', width: 1440 },
   { preview: true, language: 'ja', width: 390 },
 ] as const) {
   test(`full ${profile.language} ${profile.preview}: hub sections author scoped route maps and VPN NAT without changing ownership`, async ({ page }, testInfo) => {

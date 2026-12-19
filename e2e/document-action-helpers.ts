@@ -13,14 +13,14 @@ export async function openFileMenu(page: Page) {
   if (await file.count() && await file.getAttribute('open') === null) await file.locator(':scope > summary').click()
 }
 
-export async function togglePresentation(page: Page) {
-  const toggle = page.getByTestId('ui-preview-toggle')
-  if (!await toggle.isVisible()) {
-    await openWorkspaceActions(page)
-    const settings = toggle.locator('xpath=ancestor::details[1]')
-    if (!await toggle.isVisible()) await settings.locator('summary').click()
+export async function openWorkspaceMenu(page: Page, name: 'File' | 'Edit' | 'View' | 'Checks' | 'Learn' | 'Help') {
+  await openWorkspaceActions(page)
+  const labels = {
+    File: /^(File|ファイル)$/, Edit: /^(Edit|編集)$/, View: /^(View|表示)$/,
+    Checks: /^(Checks|確認)$/, Learn: /^(Learn|学習)$/, Help: /^(Help|ヘルプ)$/,
   }
-  await toggle.click()
+  const group = page.locator('.presentation-group').filter({ has: page.locator('summary', { hasText: labels[name] }) })
+  if (await group.getAttribute('open') === null) await group.locator(':scope > summary').click()
 }
 
 export async function downloadTopologyCopy(page: Page) {

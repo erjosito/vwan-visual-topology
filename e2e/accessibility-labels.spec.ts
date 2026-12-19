@@ -1,3 +1,4 @@
+import { openWorkspaceMenu } from './document-action-helpers'
 import { expect, test } from '@playwright/test'
 import { openLearning } from './learning-helpers'
 import AxeBuilder from '@axe-core/playwright'
@@ -34,10 +35,15 @@ for (const language of ['en', 'ja']) {
       await openLearning(page)
       const sidebar = page.getByTestId('learning-sidebar')
       await sidebar.getByRole('button', { name: 'Load practice network', exact: true }).click()
+      await expect(page.getByTestId('aznet-select-vnet-app')).toBeVisible()
       await sidebar.getByRole('button', { name: 'Show me where', exact: true }).click()
       await expect(sidebar.getByTestId('learning-debrief')).toBeVisible()
+      await openWorkspaceMenu(page, 'View')
       await page.locator('header [data-language-selector]').selectOption(language)
+      await page.keyboard.press('Escape')
+      await openWorkspaceMenu(page, 'View')
       await page.getByLabel('Theme', { exact: true }).selectOption(width === 390 ? 'dark' : 'light')
+      await page.keyboard.press('Escape')
       const card = page.getByTestId('aznet-vnet-app')
       const header = page.getByTestId('aznet-select-vnet-app')
       const subnet = page.getByTestId('aznet-subnet-app-work')

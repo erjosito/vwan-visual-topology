@@ -1,3 +1,4 @@
+import { openWorkspaceMenu } from './document-action-helpers'
 import { test, expect, type Page } from '@playwright/test'
 import { guidanceAnchor } from '../src/learning/guidance'
 import { practiceWorkspaceKey } from '../src/learning/practice-workspace'
@@ -222,7 +223,7 @@ test('nested peering guidance follows the submenu without executing its configur
   await expect(sidebar(page).getByTestId('learning-debrief')).toHaveCount(0)
 })
 
-for (const preview of [false, true]) test(`${preview ? 'new' : 'legacy'} UI route-table guidance preserves typing and recovers from missing association`, async ({ page }) => {
+for (const preview of [true]) test(`${preview ? 'new' : 'legacy'} UI route-table guidance preserves typing and recovers from missing association`, async ({ page }) => {
   await page.addInitScript(preview => localStorage.setItem('aznet-ui-preview:v1', String(preview)), preview)
   let delayEditor = false
   let releaseEditor!: () => void
@@ -358,7 +359,9 @@ test('Japanese dark reduced-motion narrow sidebar leaves the canvas usable and r
   await page.addInitScript(() => localStorage.setItem('aznet-theme', 'dark'))
   await open(page)
   await load(page)
+  await openWorkspaceMenu(page, 'View')
   await page.locator('header [data-language-selector]').selectOption('ja')
+  await page.keyboard.press('Escape')
   const bounds = (await sidebar(page).boundingBox())!
   expect(bounds.x).toBeGreaterThanOrEqual(0)
   expect(bounds.x + bounds.width).toBeLessThanOrEqual(390)
