@@ -94,11 +94,13 @@ test(`ordered HTTP paths ${locale} authoring preserves order, default, health, o
   }
   await expect(panel.getByRole('region', { name: t('Path'), exact: true })).toHaveCount(1)
   await expect(panel.locator('.flow-path-lane')).toHaveCount(4)
+  const tuples = panel.locator('.flow-path-tuples').first()
+  await expect(tuples).toBeVisible()
+  await expect(tuples).toContainText(t('Before'))
+  await expect(tuples).toContainText(t('After'))
   const hop = panel.locator('.flow-path-evidence').first()
   await hop.locator('summary').focus()
   await page.keyboard.press('Enter')
-  await expect(hop).toContainText(t('Before'))
-  await expect(hop).toContainText(t('After'))
   await expect(hop).toContainText(t('Original resource ID'))
   expect((await new AxeBuilder({ page }).include('[data-testid="http-proxy-editor"]').include('[data-testid="application-flow-panel"]').analyze()).violations).toEqual([])
   expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true)
@@ -304,6 +306,11 @@ test(`composed HTTP Firewall ${stage} ${locale} keeps original ingress and nativ
       name: `${t('Configuration')}: ${t('satisfied')} · ${t('Application availability')}: ${t('not-assessed')}`, exact: true,
     })).toBeVisible()
     await expect(panel.getByText(t('Composed Firewall stage'), { exact: true })).toBeVisible()
+    const visibleStages = panel.locator('.flow-path-hop .flow-path-tuples')
+    await expect(visibleStages.first()).toBeVisible()
+    expect(await visibleStages.count()).toBeGreaterThan(2)
+    expect(await visibleStages.evaluateAll((stages) => stages.every((stage) =>
+      stage.checkVisibility({ checkVisibilityCSS: true }) && stage.querySelectorAll('strong').length === 2))).toBe(true)
     const client = panel.getByTestId('application-connection-client-to-proxy')
     await client.locator('summary').first().click()
     await expect(client.getByTestId('application-connection-tuple').first()).toHaveText(stage === 'dnat'

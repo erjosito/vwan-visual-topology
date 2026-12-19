@@ -5,7 +5,7 @@ import { simulate, type Simulation } from './routing'
 import { traceNodePath, type NodePath, type PathNode } from './paths'
 import { simulateAzNet, traceAzNetFlow, type AzEndpointRef, type AzFlowTrace, type AzSimulationResult } from './azure-net/engine'
 import { applyInternetEgress } from './packet-egress'
-import { completePacketNsg, endpointNsg, type NsgAssessment, type TupleUncertainty } from './packet-security'
+import { completePacketNsg, endpointNsg, type NsgAssessment, type NsgCheck, type TupleUncertainty } from './packet-security'
 import { tracePublicIngress } from './packet-ingress'
 import { traceLoadBalancer, type LoadBalancerPacketAssessment } from './packet-load-balancer'
 import type { HaPortsAssessment } from './ha-ports'
@@ -33,6 +33,27 @@ export interface PacketStep {
   routeId?: string
   tableId?: string
   uncertainty?: TupleUncertainty
+}
+
+export function packetStepBeforeUncertainty(step: PacketStep, previous?: PacketStep, checks: readonly NsgCheck[] = []): TupleUncertainty | undefined {
+  const matches = (tuple: FiveTuple) => tuple.sourceAddress === step.before.sourceAddress
+    && tuple.destinationAddress === step.before.destinationAddress && tuple.protocol === step.before.protocol
+    && tuple.sourcePort === step.before.sourcePort && tuple.destinationPort === step.before.destinationPort
+  const input = checks.find((check) => matches(check.tuple))
+  if (previous?.after && matches(previous.after)) {
+    return previous.uncertainty ? { ...input?.uncertainty, ...previous.uncertainty } : input?.uncertainty
+  }
+  if (input) return input.uncertainty
+  if (!step.uncertainty || !step.after) return step.uncertainty
+  const sourceChanged = step.before.sourceAddress !== step.after.sourceAddress
+  const destinationChanged = step.before.destinationAddress !== step.after.destinationAddress
+  // A translated field's uncertainty is not evidence about the original input field.
+  return {
+    sourceAddressPrefixes: sourceChanged ? undefined : step.uncertainty.sourceAddressPrefixes,
+    sourcePorts: sourceChanged || step.before.sourcePort !== step.after.sourcePort ? undefined : step.uncertainty.sourcePorts,
+    destinationAddressPrefixes: destinationChanged ? undefined : step.uncertainty.destinationAddressPrefixes,
+    destinationPorts: destinationChanged || step.before.destinationPort !== step.after.destinationPort ? undefined : step.uncertainty.destinationPorts,
+  }
 }
 export interface PacketLeg {
   direction: 'forward' | 'reply'
