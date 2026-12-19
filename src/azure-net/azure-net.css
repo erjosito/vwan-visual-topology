@@ -80,6 +80,10 @@
   color: var(--text-muted);
 }
 
+.aznet-brand[data-desktop-brand] {
+  width: auto;
+}
+
 .aznet-topbar-hubspoke .aznet-brand h1 span {
   color: var(--text-muted);
 }

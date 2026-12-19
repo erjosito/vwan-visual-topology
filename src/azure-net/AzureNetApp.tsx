@@ -25,7 +25,8 @@ import { azDisplayResult, azRoutingInput } from './routing-input'
 import { canAcknowledgeWarning, orderWarningFindings, setWarningAcknowledgement } from '../warning-acknowledgements'
 import { findingSeverityDescriptions } from '../status-descriptions'
 import { measureAzWork, useMeasuredRender } from './performance'
-import { t, translate, useLanguage, documentTitles, localizeDiagnostic } from '../i18n'
+import { t, translate, useLanguage, localizeDiagnostic } from '../i18n'
+import { appBranding, appDocumentTitle } from '../app-branding'
 import { LearningTools } from '../learning/LearningTools'
 import { AZURE_NET_SAMPLE_OPTIONS, resolveSampleIdAlias } from '../sample-aliases'
 import type { SampleGalleryEntry } from '../sample-catalog'
@@ -571,7 +572,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
   const urlSampleLoaded = useRef(false)
   useEffect(() => {
     const prevTitle = document.title
-    document.title = documentTitles[language]
+    document.title = appDocumentTitle(language)
     return () => { document.title = prevTitle }
   }, [language])
 
@@ -2186,11 +2187,11 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
       {/* Top Navigation & Actions Bar */}
       <header className="aznet-topbar aznet-topbar-full">
         <div className="unified-topbar-left">
-          <div className="aznet-brand unified-brand">
+          <div className="aznet-brand unified-brand" data-desktop-brand={window.desktopSimulator ? true : undefined}>
             <div className="aznet-brand-icon" aria-hidden="true">
-              AzNetSim
+              {appBranding().shortName}
             </div>
-            <h1>Azure Network Simulator</h1>
+            <h1>{appBranding().name}</h1>
           </div>
 
           <WorkspaceMenu />
