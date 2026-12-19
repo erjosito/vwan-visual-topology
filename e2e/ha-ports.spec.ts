@@ -3,7 +3,7 @@ import { haPacket, haPortsTopology } from '../tests/fixtures/ha-ports'
 import { executePlatform } from '../src/platform/service'
 import { loadLanguage, translate } from '../src/messages'
 import '../src/packet-messages-ja'
-import { openPacketTrace, closePacketTrace, openNetworkConfiguration } from './packet-trace-helpers'
+import { openPacketTrace, closePacketTrace, openNetworkConfiguration, setExactTraffic } from './packet-trace-helpers'
 import '../src/flow-explorer-messages-ja'
 import '../src/flow-path-messages'
 import { privateLinkTopology } from '../tests/fixtures/private-link'
@@ -145,6 +145,42 @@ test('packet evidence belongs to its document and removed identities never selec
   panel = await openPacketTrace(page, 'en', false)
   await expect(panel.getByLabel('Packet source', { exact: true })).toHaveValue('["workload","client","client-nic","client-ip"]')
   await expect(panel.getByTestId('packet-flow-result')).toHaveAttribute('data-result-id', identity!)
+})
+
+test('topology edit and undo keep packet evidence stale until explicitly rerun', async ({ page }) => {
+  const topology = JSON.parse(await readFile('public/docs/samples/azure-net/minimal-peering-route-override.json', 'utf8'))
+  await page.addInitScript((topology) => {
+    localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
+  }, topology)
+  await page.goto('/?mode=full')
+  const panel = await openPacketTrace(page, 'en', false)
+  await panel.getByLabel('Packet source', { exact: true }).selectOption('subnet:vnet-a:sub-a')
+  await panel.getByLabel('Packet destination', { exact: true }).selectOption('subnet:vnet-b:sub-b')
+  await setExactTraffic(panel)
+  await panel.getByRole('button', { name: 'Run', exact: true }).click()
+  const originalResultId = await panel.getByTestId('packet-flow-result').getAttribute('data-result-id')
+  expect(originalResultId).toBeTruthy()
+  await closePacketTrace(page)
+
+  const tools = page.getByRole('complementary', { name: 'Workspace controls', exact: true })
+  if (!await tools.isVisible()) await page.getByTitle('Workspace controls', { exact: true }).click()
+  await tools.getByRole('searchbox', { name: 'Search workspace controls', exact: true }).fill('VNet')
+  await tools.getByRole('button', { name: '+ VNet', exact: true }).click()
+  await expect.poll(async () => JSON.parse((await page.evaluate(() =>
+    localStorage.getItem('aznet-visual-topology:v1')))!).topology.vnets.length).toBe(3)
+
+  const reopened = await openPacketTrace(page, 'en', false)
+  const result = reopened.getByTestId('packet-flow-result')
+  await expect(result).toHaveCount(0)
+  await expect(reopened.getByRole('status')).toContainText('The topology or probe changed. Run the probe again for current evidence.')
+  await page.getByTitle('Undo', { exact: true }).click()
+  await expect.poll(async () => JSON.parse((await page.evaluate(() =>
+    localStorage.getItem('aznet-visual-topology:v1')))!).topology.vnets.length).toBe(2)
+  await expect(result).toHaveCount(0)
+  await expect(reopened.getByRole('status')).toContainText('The topology or probe changed. Run the probe again for current evidence.')
+  await panel.getByRole('button', { name: 'Run', exact: true }).click()
+  await expect(result).toBeVisible()
+  await expect(result).not.toHaveAttribute('data-result-id', originalResultId!)
 })
 
 for (const language of ['en', 'ja'] as const) {

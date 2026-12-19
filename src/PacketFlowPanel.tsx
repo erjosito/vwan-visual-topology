@@ -20,9 +20,9 @@ import { subnetHostCandidate, subnetHostError } from './subnet-host'
 const tupleText = (tuple: FiveTuple) => `${tuple.protocol.toUpperCase()} ${tuple.sourceAddress}:${tuple.sourcePort} -> ${tuple.destinationAddress}:${tuple.destinationPort}`
 const unavailableHypothetical = 'The hypothetical host is no longer available. Choose an original workload IP configuration or an empty subnet.'
 
-export function PacketFlowPanel({ topology, simulation, onHighlight, guidanceVnetId, launchContext, routeContext,
+export function PacketFlowPanel({ topology, topologyRevision = 0, simulation, onHighlight, guidanceVnetId, launchContext, routeContext,
   view = 'hops', outputControls, active = true, onResult, onDraftEndpoints, onDraftChange, routing, trafficDetails = true, onTrafficDetails }: {
-  topology: InventoryTopology; simulation: Simulation | AzSimulationResult; onHighlight?: (id: string, nicId?: string) => void; guidanceVnetId?: string; launchContext?: PacketTraceContext
+  topology: InventoryTopology; topologyRevision?: number; simulation: Simulation | AzSimulationResult; onHighlight?: (id: string, nicId?: string) => void; guidanceVnetId?: string; launchContext?: PacketTraceContext
   routeContext?: FlowLaunchContext; view?: FlowView; active?: boolean; onResult?: (result?: PacketResult) => void
   onDraftEndpoints?: (context: FlowLaunchContext) => void
   onDraftChange?: () => void
@@ -117,7 +117,7 @@ export function PacketFlowPanel({ topology, simulation, onHighlight, guidanceVne
     setSubmitted(previous => previous ? { ...previous, invalidated: true } : previous)
     onDraftChange?.()
   }
-  const currentKeyParts = [topology, source, target, externalAddress, sourceAddress, targetAddress, trafficDetails, protocol, sourcePort, destinationPort]
+  const currentKeyParts = [topologyRevision, topology, source, target, externalAddress, sourceAddress, targetAddress, trafficDetails, protocol, sourcePort, destinationPort]
   const currentKey = canonicalJson(currentKeyParts)
   const result = trafficDetails && submitted?.key === currentKey && !submitted.invalidated ? submitted.result : undefined
   const stale = !!submitted && (submitted.key !== currentKey || !!submitted.invalidated)

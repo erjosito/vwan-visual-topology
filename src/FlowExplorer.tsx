@@ -11,10 +11,10 @@ import './flow-explorer-messages-ja'
 import './packet-trace.css'
 import './flow-explorer.css'
 
-export default function FlowExplorer({ intent, onIntent, request, routeContext, topology, simulation, routingResult,
+export default function FlowExplorer({ intent, onIntent, request, routeContext, topology, topologyRevision, simulation, routingResult,
   children, routingControls, routingDraft, onPacketResult, onPacketDraftChange, onHighlight, onClose, suspended = false }: {
   intent: FlowIntent; onIntent: (intent: FlowIntent) => void; request?: FlowLaunchContext; routeContext: FlowLaunchContext
-  topology: InventoryTopology; simulation: Simulation | AzSimulationResult; routingResult: RoutingFlowResult
+  topology: InventoryTopology; topologyRevision: number; simulation: Simulation | AzSimulationResult; routingResult: RoutingFlowResult
   children: ReactNode; routingControls: ReactNode; onPacketResult: (result?: PacketResult) => void; onHighlight: (id: string, nicId?: string) => void
   routingDraft: FlowRoutingDraft; onPacketDraftChange: () => void; onClose: () => void
   suspended?: boolean
@@ -37,7 +37,7 @@ export default function FlowExplorer({ intent, onIntent, request, routeContext, 
     </header>
     <div className="flow-routing">
       <p>{t('Choose a source and destination, then run one flow. Routing is assessed first; add explicit traffic details for supported packet checks.')}</p>
-      <PacketFlowPanel topology={topology} simulation={simulation} launchContext={launchContext} routeContext={routeContext}
+      <PacketFlowPanel topology={topology} topologyRevision={topologyRevision} simulation={simulation} launchContext={launchContext} routeContext={routeContext}
         routing={routingDraft} trafficDetails={intent === 'packet'} onTrafficDetails={(enabled) => {
           routingDraft.onInvalidate()
           onIntent(enabled ? 'packet' : 'routing')

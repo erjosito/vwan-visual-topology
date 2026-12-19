@@ -157,6 +157,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
   useMeasuredRender()
   const language = useLanguage()
   const workspaceSession = useWorkspaceSession()
+  const [flowTopologyRevision, setFlowTopologyRevision] = useWorkspaceEditorState('flow.packet.topologyRevision', 0)
   const { selectionActionsVisible } = useCanvasPresentation()
   const [toolsOpenRequest, setToolsOpenRequest] = useState(0)
   const [toolsDismissRequest, setToolsDismissRequest] = useState(0)
@@ -363,6 +364,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
     currentAnalysisRun, rawAnalysis, analysisRunning, continueAnalysis, cancelAnalysis, analysis,
   } = useAzDiagnosisSession(activeTopology, activeRevision, displayNames)
   function onTopologyChange(next: AzNetTopology) {
+    setFlowTopologyRevision((revision) => revision + 1)
     if (analysisRequest && azRoutingInput(next).revision !== routingInput.revision) setAnalysisEnabled(true)
   }
   const [reviewFindingIds, setReviewFindingIds] = useWorkspaceEditorState<string[] | null>('aznet.reviewFindings', null)
@@ -495,6 +497,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
     setTraceSourceKey(''); setTraceDestKey('')
     setPacketRequestState(undefined); setPacketProjection(undefined); setFlowIntent('routing'); setFlowReturnDetail(undefined)
     setPacketProjectionSeen(false); setPacketProjectionInvalidated(false)
+    setFlowTopologyRevision(0)
     setFlowDetailSuspended(false)
     for (const key of workspaceSession?.editorState?.keys() ?? []) if (key.startsWith('flow.packet.')) workspaceSession?.editorState?.delete(key)
     setActiveTab(null); setDetailOwner(undefined)
@@ -3000,6 +3003,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
                   ...(resolvedDestOpt?.ref.kind === 'internet' ? { packetEndpoint: { kind: 'external', address: customDestIp.trim() || resolvedDestOpt.defaultIp } } : {}),
                 } }}
                 routingDraft={routingDraft}
+                topologyRevision={flowTopologyRevision}
                 routingResult={{ kind: 'aznet', forward: singleFlowForCustomIp ?? pairAnalysis?.forward,
                   reverse: singleFlowForCustomIp ? null : pairAnalysis?.reverse, pair: pairAnalysis }}
                 onPacketResult={receivePacketResult}
