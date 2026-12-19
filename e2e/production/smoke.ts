@@ -1,6 +1,6 @@
 import { expect, test as base, type Page } from '@playwright/test'
 import { openLearning } from '../learning-helpers'
-import { downloadTopologyCopy, openWorkspaceMenu } from '../document-action-helpers'
+import { downloadTopologyCopy, openWorkspaceMenu, runWorkspaceHistory } from '../document-action-helpers'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { assetGraph } from '../../scripts/production-assets.mjs'
@@ -452,9 +452,9 @@ for (const mode of ['full']) {
       const name = page.getByLabel('Topology name', { exact: true })
       const before = await name.inputValue()
       await name.fill('Offline design')
-      await page.getByRole('button', { name: 'Undo', exact: true }).click()
+      await runWorkspaceHistory(page, 'Undo')
       await expect(name).toHaveValue(before)
-      await page.getByRole('button', { name: 'Redo', exact: true }).click()
+      await runWorkspaceHistory(page, 'Redo')
       await expect(name).toHaveValue('Offline design')
       await page.getByRole('button', { name: /^Select hub / }).first().focus()
       await page.keyboard.press('Shift+F10')
@@ -466,9 +466,9 @@ for (const mode of ['full']) {
       const count = await vnets.count()
       await page.getByTestId('aznet-add-vnet-btn').click()
       await expect(vnets).toHaveCount(count + 1)
-      await page.getByRole('button', { name: 'Undo', exact: true }).click()
+      await runWorkspaceHistory(page, 'Undo')
       await expect(vnets).toHaveCount(count)
-      await page.getByRole('button', { name: 'Redo', exact: true }).click()
+      await runWorkspaceHistory(page, 'Redo')
       await expect(vnets).toHaveCount(count + 1)
       await page.getByTestId('aznet-subnet-sub-data-db').focus()
       await page.keyboard.press('Shift+F10')

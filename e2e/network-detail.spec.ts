@@ -1,4 +1,4 @@
-import { openWorkspaceMenu } from './document-action-helpers'
+import { openWorkspaceMenu, runWorkspaceHistory } from './document-action-helpers'
 import { expect, test, type Page } from '@playwright/test'
 import type { Topology } from '../src/model'
 import { createEmptyAzNetTopology, type AzNetTopology } from '../src/azure-net/model'
@@ -194,7 +194,7 @@ for (const language of ['en', 'ja'] as const) {
     await expect(panel.getByText(t('The topology or probe changed. Run the probe again for current evidence.'), { exact: true })).toBeVisible()
     await expect(panel.getByTestId('packet-flow-result')).toHaveCount(0)
     await closePacketTrace(page, language)
-    await page.getByRole('button', { name: new RegExp(`(?:Undo|${t('Undo')})$`) }).click()
+    await runWorkspaceHistory(page, 'Undo')
     await openPacketTrace(page, language, false, false)
     for (const role of ['Packet source', 'Packet destination']) await expect(panel.getByLabel(t(role), { exact: true })).toHaveValue(key)
     await expect(panel.getByLabel(t('Assumed source IPv4 address'), { exact: true })).toHaveValue('10.40.1.5')
@@ -798,7 +798,7 @@ for (const language of ['en', 'ja'] as const) {
     })
     await closeNetworkConfiguration(page, language)
     await detail.getByRole('button', { name: t('Close VNet detail'), exact: true }).click()
-    await page.getByRole('button', { name: t('Undo'), exact: true }).click()
+    await runWorkspaceHistory(page, 'Undo')
     await expect.poll(read).toEqual(topology)
   })
 }
@@ -927,9 +927,9 @@ for (const mode of ['full'] as const) {
     await closeNetworkConfiguration(page)
     await page.keyboard.press('Escape')
     await expect(opener).toBeFocused()
-    await page.getByRole('button', { name: mode === 'vwan' ? 'Undo' : 'Undo', exact: true }).click()
+    await runWorkspaceHistory(page, 'Undo')
     await expect.poll(async () => (await read()).inventory.workloads[0].name).toBe('Application')
-    await page.getByRole('button', { name: mode === 'vwan' ? 'Redo' : 'Redo', exact: true }).click()
+    await runWorkspaceHistory(page, 'Redo')
     await opener.click()
     await openNetworkConfiguration(page)
     await expect(form.getByLabel('Workload name', { exact: true })).toHaveValue('Renamed original')
@@ -962,7 +962,7 @@ test('graphical detail native shared actions release the modal for original subn
   await expect(dialog).toHaveCount(0)
   const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology)
   await expect.poll(async () => (await read()).vnets[0].appliances[0].enableIpForwarding).toBe(false)
-  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await runWorkspaceHistory(page, 'Undo')
   await expect.poll(async () => (await read()).vnets[0].appliances[0].enableIpForwarding).toBe(true)
   await opener.click()
   await appliance.click({ button: 'right' })
@@ -982,7 +982,7 @@ test('graphical detail native shared actions release the modal for original subn
   await opener.click()
   await expect(dialog.locator('[data-subnet-id="app"]').getByText('10.1.1.0/25', { exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
-  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await runWorkspaceHistory(page, 'Undo')
   await expect.poll(async () => (await read()).vnets[0].subnets[0].prefix).toBe('10.1.1.0/24')
 })
 
@@ -1353,7 +1353,7 @@ for (const narrow of [false, true]) {
     await closeNetworkConfiguration(page)
     await page.keyboard.press('Escape')
     await expect(page.getByTestId('aznet-subnet-nat-pill')).toHaveCount(0)
-    await page.getByRole('button', { name: 'Undo', exact: true }).click()
+    await runWorkspaceHistory(page, 'Undo')
     await expect(page.getByTestId('aznet-subnet-nat-pill')).toHaveCount(1)
     expect((await read()).inventory.natGateways[0].id).toBe(persisted.inventory.natGateways[0].id)
     if (narrow) {

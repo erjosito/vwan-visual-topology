@@ -1,3 +1,4 @@
+import { runWorkspaceHistory } from './document-action-helpers'
 import { expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { type AzNetTopology } from '../src/azure-net/model'
@@ -88,9 +89,9 @@ for (const mode of ['full']) for (const preview of [true]) {
     const errors = page.locator('[data-finding-id]').filter({ has: page.locator('.aznet-badge.error') })
     expect(await errors.count()).toBeGreaterThan(0)
     await expect(errors.getByTestId('warning-acknowledgement')).toHaveCount(0)
-    await page.getByRole('button', { name: /Undo/ }).click()
+    await runWorkspaceHistory(page, 'Undo')
     await expect(card).not.toHaveClass(/acknowledged-warning/)
-    await page.getByRole('button', { name: /Redo/ }).click()
+    await runWorkspaceHistory(page, 'Redo')
     await expect(card).toHaveClass(/acknowledged-warning/)
     await page.reload()
     await openNativeDiagnostics(page)

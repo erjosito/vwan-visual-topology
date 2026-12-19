@@ -1,4 +1,4 @@
-import { openWorkspaceMenu } from './document-action-helpers'
+import { openWorkspaceMenu, runWorkspaceHistory } from './document-action-helpers'
 import { expect, test, type Page } from '@playwright/test'
 import { replaceActiveSavedTopology } from './workspace-storage-helpers'
 import { createEmptyAzNetTopology, type AzNetTopology } from '../src/azure-net/model'
@@ -92,7 +92,7 @@ test('hover sharing requires the remote provider and transit; disabling transit 
   await transit.uncheck()
   await expect(remote).not.toBeChecked()
   await expect(remote).toBeDisabled()
-  await page.getByRole('button', { name: /Undo/, exact: false }).click()
+  await runWorkspaceHistory(page, 'Undo')
   await page.getByTestId('aznet-peering-pill-peer').hover({ force: true })
   await expect(transit).toBeChecked()
   await expect(remote).toBeChecked()

@@ -1,4 +1,4 @@
-import { openWorkspaceMenu } from './document-action-helpers'
+import { openWorkspaceMenu, runWorkspaceHistory } from './document-action-helpers'
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { applicationFixture } from '../tests/fixtures/application'
@@ -173,10 +173,10 @@ test('Blob creation stores one linked identity and endpoint atomically, resolves
   const topology = await saved(page), endpoint = topology.vnets[0].subnets[0].privateEndpoints[0]
   expect(topology.application.privateDns.resources).toEqual([{ id: expect.any(String), kind: 'blob', privateEndpointId: endpoint.id,
     accountName: 'integratedstorage', state: 'completed', zoneId: 'blob-zone' }])
-  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await runWorkspaceHistory(page, 'Undo')
   expect((await saved(page)).vnets[0].subnets[0].privateEndpoints ?? []).toHaveLength(0)
   expect((await saved(page)).application.privateDns.resources).toHaveLength(0)
-  await page.getByRole('button', { name: 'Redo', exact: true }).click()
+  await runWorkspaceHistory(page, 'Redo')
   await page.reload()
   await openWorkspaceMenu(page, 'Checks')
   await page.getByTestId('private-dns-assessment-open').click()
@@ -236,7 +236,7 @@ test('assisted Blob setup reviews a new zone and selected VNet link without savi
     zoneId: after.application.privateDns.configuration.zones[0].id, owner: { kind: 'vnet', id: 'original-network' },
     state: 'completed', resolutionPolicy: 'Default' }])
   expect(after.application.privateDns.clients).toEqual(before.application.privateDns.clients)
-  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await runWorkspaceHistory(page, 'Undo')
   expect(await saved(page)).toEqual(before)
 })
 

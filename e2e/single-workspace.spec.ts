@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { openFileMenu, openWorkspaceMenu } from './document-action-helpers'
+import { openFileMenu, openWorkspaceMenu, runWorkspaceHistory } from './document-action-helpers'
 import AxeBuilder from '@axe-core/playwright'
 import { sampleHybridVwanAndHubSpoke as example } from '../src/azure-net/samples'
 import { observationFixture } from '../tests/azure-observation-fixture'
@@ -351,9 +351,9 @@ for (const vwan of [true, false]) {
     expect(await position()).toBe(firstPosition)
     await expect(selected).toHaveAttribute('aria-pressed', 'true')
     await expect(page.getByLabel('Canvas zoom', { exact: true })).toHaveValue(firstZoom)
-    await page.getByRole('button', { name: /Undo/ }).click()
+    await runWorkspaceHistory(page, 'Undo')
     expect(await position()).toBe(initialPosition)
-    await page.getByRole('button', { name: /Redo/ }).click()
+    await runWorkspaceHistory(page, 'Redo')
     expect(await position()).toBe(firstPosition)
     await tabs.getByRole('tab', { name: second.name, exact: true }).click()
     expect(await position()).toBe(secondPosition)

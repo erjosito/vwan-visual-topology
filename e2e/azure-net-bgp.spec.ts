@@ -1,4 +1,4 @@
-import { openWorkspaceMenu } from './document-action-helpers'
+import { openWorkspaceMenu, runWorkspaceHistory } from './document-action-helpers'
 import { expect, test, type Page } from '@playwright/test'
 import { createEmptyAzNetTopology } from '../src/azure-net/model'
 import { dualExpressRouteTopology } from '../tests/fixtures/dual-expressroute'
@@ -625,7 +625,7 @@ for (const mode of ['full']) {
     await policy.getByRole('button', { name: 'Confirm route map deletion', exact: true }).click()
     await expect(policy.getByRole('combobox', { name: 'Outbound route map', exact: true })).toHaveValue('')
     await policy.getByRole('button', { name: 'Close Route maps · Site A', exact: true }).click()
-    await page.getByRole('button', { name: /Undo/ }).click()
+    await runWorkspaceHistory(page, 'Undo')
     await page.getByTestId('aznet-site-a').focus()
     await page.keyboard.press('Shift+F10')
     await page.getByRole('menuitem', { name: 'Manage Site Route Maps', exact: true }).click()
@@ -816,7 +816,7 @@ for (const mode of ['full']) {
     await page.getByRole('button', { name: 'Confirm deletion', exact: true }).click()
     await expect(page.getByTestId('aznet-rib-unavailable')).toBeVisible()
     await expect(page.getByTestId('aznet-subnet-routes-card')).toHaveCount(0)
-    await page.getByRole('button', { name: /Undo/ }).click()
+    await runWorkspaceHistory(page, 'Undo')
     await expect(rib.getByRole('heading')).toContainText('Empty site')
     await expect(page.getByTestId('aznet-rib-empty')).toBeVisible()
     await expect(page.getByTestId('aznet-rib-unavailable')).toHaveCount(0)

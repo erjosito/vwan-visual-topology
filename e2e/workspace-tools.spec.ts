@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { vpnGatewayModeTopology } from '../tests/fixtures/vpn-gateway-mode'
 import type { Topology } from '../src/model'
-import { openWorkspaceActions, openWorkspaceMenu } from './document-action-helpers'
+import { openWorkspaceActions, openWorkspaceMenu, runWorkspaceHistory } from './document-action-helpers'
 
 for (const mode of ['full'] as const) {
   const key = mode === 'vwan' ? 'vwan-visual-topology:v1' : 'aznet-visual-topology:v1'
@@ -293,9 +293,9 @@ test.describe('VNet structure cloning', () => {
           defaultOutboundAccess: false, privateEndpointNetworkPolicies: 'Enabled' })
       }
       expect({ ...after, [mode === 'vwan' ? 'spokes' : 'vnets']: vnets.slice(0, 1) }).toEqual(before)
-      await page.getByRole('button', { name: ja ? /元に戻す/ : /Undo/ }).click()
+      await runWorkspaceHistory(page, 'Undo')
       await expect.poll(read).toEqual(before)
-      await page.getByRole('button', { name: ja ? /やり直す/ : /Redo/ }).click()
+      await runWorkspaceHistory(page, 'Redo')
       await expect.poll(read).toEqual(after)
       await page.reload()
       await expect(page.getByTestId(mode === 'vwan' ? 'vwan-app' : 'aznet-app')).toBeVisible()

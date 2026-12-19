@@ -1,4 +1,4 @@
-import { openWorkspaceMenu } from './document-action-helpers'
+import { openWorkspaceMenu, runWorkspaceHistory } from './document-action-helpers'
 import { expect, test } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { vpnGatewayModeTopology } from '../tests/fixtures/vpn-gateway-mode'
@@ -61,11 +61,11 @@ for (const mode of ['full']) {
     await expect(rib.locator('[data-prefix="10.2.0.0/16"]')).toHaveCount(0)
     await expect(rib.locator('[data-prefix="10.90.0.0/16"]')).toBeVisible()
     await page.getByRole('button', { name: 'Close BGP table', exact: true }).click()
-    await page.getByRole('button', { name: /^(↶ )?Undo$/, exact: true }).click()
+    await runWorkspaceHistory(page, 'Undo')
     await inspect()
     await expect(rib.locator('[data-prefix="10.2.0.0/16"]')).toBeVisible()
     await page.getByRole('button', { name: 'Close BGP table', exact: true }).click()
-    await page.getByRole('button', { name: /^(↷ )?Redo$/, exact: true }).click()
+    await runWorkspaceHistory(page, 'Redo')
     await page.reload()
     await configure()
     await expect(remote).not.toBeChecked()
@@ -129,9 +129,9 @@ for (const mode of ['full']) {
     await erSku.selectOption('ErGw1AZ')
     await inspect()
     await expect(erFinding).toHaveCount(0)
-    await page.getByRole('button', { name: 'Undo', exact: true }).click()
+    await runWorkspaceHistory(page, 'Undo')
     await expect(erFinding).toContainText('SKU is unknown')
-    await page.getByRole('button', { name: 'Redo', exact: true }).click()
+    await runWorkspaceHistory(page, 'Redo')
     await expect(erFinding).toHaveCount(0)
     await page.reload()
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology)
@@ -201,7 +201,7 @@ for (const mode of ['full']) {
       sku: 'VpnGw1AZ', vpnGatewayGeneration: 'Generation1',
     })
     expect((await saved()).vnets[0].gateways[1]).toEqual(topology.vnets[0].gateways[1])
-    await page.getByRole('button', { name: 'Undo', exact: true }).click()
+    await runWorkspaceHistory(page, 'Undo')
     await expect(finding).toContainText('uses Basic')
     await finding.getByTestId('aznet-autofix-gateway-coexistence').click()
     await page.reload()

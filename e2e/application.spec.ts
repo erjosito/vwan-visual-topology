@@ -1,4 +1,4 @@
-import { downloadTopologyCopy, openWorkspaceActions, openWorkspaceMenu } from './document-action-helpers'
+import { downloadTopologyCopy, openWorkspaceActions, openWorkspaceMenu, runWorkspaceHistory } from './document-action-helpers'
 import { expect, test } from '@playwright/test'
 import { replaceActiveSavedTopology } from './workspace-storage-helpers'
 import type { ElectronApplication } from '@playwright/test'
@@ -136,7 +136,7 @@ test(`ordered HTTP paths ${locale} authoring preserves order, default, health, o
   expect(await read()).toEqual(beforeInvalid)
   await closeNetworkConfiguration(page, locale)
   await dialog.getByRole('button', { name: t('Close VNet detail'), exact: true }).click()
-  await page.getByRole('button', { name: t('Undo'), exact: true }).click()
+  await runWorkspaceHistory(page, 'Undo')
   expect((await read()).application.services[0].httpProxy.pathMap.backends[0].declaredHealth).toBe('unknown')
   for (const path of ['/IMAGES/logo.png', '/other', '/images/%41']) {
     const request = createPlatformRequest({ contractVersion: 2, operation: 'application', document: { mode: 'full', topology: saved },
@@ -229,7 +229,7 @@ test(`basic HTTP gateway authoring ${locale} preserves identities, independent t
   await expect(panel.getByText(t('WAF_v2 requires an explicitly disabled policy for this pass-through slice. An unknown required WAF policy cannot qualify the request.'), { exact: true }).first()).toBeVisible()
   await closeNetworkConfiguration(page, locale)
   await dialog.getByRole('button', { name: t('Close VNet detail'), exact: true }).click()
-  await page.getByRole('button', { name: t('Undo'), exact: true }).click()
+  await runWorkspaceHistory(page, 'Undo')
   expect(await read()).toEqual(saved)
 })
 
@@ -669,7 +669,7 @@ test('native edit/undo/export retains application identities and blocks deleting
   await expect(dialog.getByRole('button', { name: 'Edited original', exact: true })).toBeVisible()
   await closeNetworkConfiguration(page)
   await page.keyboard.press('Escape')
-  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await runWorkspaceHistory(page, 'Undo')
   const persisted = JSON.parse((await page.evaluate((key) => localStorage.getItem(key), key))!).topology
   expect(persisted.inventory.workloads[0].name).toBe('Original workload')
   expect(persisted.application).toEqual(topology.application)

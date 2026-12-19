@@ -334,8 +334,9 @@ try {
       await page.keyboard.press('Shift+F10')
       await page.getByRole('menuitem', { name: 'Configure VNet & Elements', exact: true }).click()
       const addVnra = page.getByRole('button', { name: 'Add Managed VNRA', exact: true, includeHidden: true })
-      const devices = addVnra.locator('xpath=ancestor::details[1]')
-      if (await devices.getAttribute('open') === null) await devices.locator(':scope > summary').click()
+      for (const section of await addVnra.locator('xpath=ancestor::details').all()) {
+        if (await section.getAttribute('open') === null) await section.locator(':scope > summary').click()
+      }
       await addVnra.click()
       const vnraEditor = page.getByTestId('aznet-vnra-editor')
       const base = inventoryOwner.prefixes[0].split('.').slice(0, 2).join('.')

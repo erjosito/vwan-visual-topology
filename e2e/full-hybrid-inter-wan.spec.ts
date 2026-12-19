@@ -1,4 +1,4 @@
-import { openWorkspaceMenu } from './document-action-helpers'
+import { openWorkspaceMenu, runWorkspaceHistory } from './document-action-helpers'
 import { expect, test, type Page } from '@playwright/test'
 import { azInterWanFixture } from '../tests/fixtures/az-inter-wan'
 
@@ -31,9 +31,9 @@ test('Full Hybrid inter-WAN link editing preserves configured line state, histor
   await expect(edge).toContainText('OFF')
   const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.interWanVpns)
   await expect.poll(saved).toMatchObject([{ enabled: false, bToA: [] }])
-  await page.getByRole('button', { name: /^(↶ )?Undo$/ }).click()
+  await runWorkspaceHistory(page, 'Undo')
   await expect(edge).toHaveAttribute('data-configured-enabled', 'true')
-  await page.getByRole('button', { name: /^(↷ )?Redo$/ }).click()
+  await runWorkspaceHistory(page, 'Redo')
   await expect(edge).toHaveAttribute('data-configured-enabled', 'false')
   await page.reload()
   await expect(edge).toHaveAttribute('data-configured-enabled', 'false')
@@ -41,7 +41,7 @@ test('Full Hybrid inter-WAN link editing preserves configured line state, histor
   await page.keyboard.press('Shift+F10')
   await page.getByRole('menuitem', { name: 'Delete inter-WAN VPN', exact: true }).click()
   await expect(edge).toHaveCount(0)
-  await page.getByRole('button', { name: /^(↶ )?Undo$/ }).click()
+  await runWorkspaceHistory(page, 'Undo')
   await expect(edge).toHaveCount(1)
 })
 
@@ -69,7 +69,7 @@ test('Full Hybrid endpoint deletion removes only its link, restores with Undo an
   await page.getByRole('menuitem', { name: 'Delete Virtual WAN Hub', exact: true }).click()
   await expect(hub).toHaveCount(0)
   await expect(edge).toHaveCount(0)
-  await page.getByRole('button', { name: /^(↶ )?Undo$/ }).click()
+  await runWorkspaceHistory(page, 'Undo')
   await expect(hub).toHaveCount(1)
   await expect(edge).toHaveCount(1)
   await openWorkspaceMenu(page, 'View')

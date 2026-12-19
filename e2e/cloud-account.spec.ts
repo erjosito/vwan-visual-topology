@@ -14,7 +14,7 @@ import { graphicalDetailTopology } from '../tests/fixtures/network-detail'
 import { sampleHybridVwanAndHubSpoke as example } from '../src/azure-net/samples'
 import AxeBuilder from '@axe-core/playwright'
 import { languageStorageKey } from '../src/i18n'
-import { openWorkspaceActions, openWorkspaceMenu } from './document-action-helpers'
+import { openWorkspaceActions, openWorkspaceMenu, runWorkspaceHistory } from './document-action-helpers'
 
 async function documentCloudMetadata(page: Page, documentId?: string) {
   return page.evaluate(documentId => {
@@ -596,10 +596,10 @@ for (const [mode, topology] of [['full', sampleHubSpokeFirewallUdr], ['full', sa
       await expect(statusDetails).toHaveAttribute('title', new RegExp(modifiedDetail))
       await openWorkspaceActions(page)
       if (mode === 'vwan') { await persistent.focus(); await page.keyboard.press('Control+z') }
-      else await page.getByRole('button', { name: text('Undo', '元に戻す'), exact: true }).click()
+      else await runWorkspaceHistory(page, 'Undo')
       await expect(status).toHaveText(matches)
       if (mode === 'vwan') await page.keyboard.press('Control+y')
-      else await page.getByRole('button', { name: text('Redo', 'やり直す'), exact: true }).click()
+      else await runWorkspaceHistory(page, 'Redo')
       await expect(status).toHaveText(modified)
       const edited = await page.evaluate(key => localStorage.getItem(key), key)
       await persistent.press('Enter')

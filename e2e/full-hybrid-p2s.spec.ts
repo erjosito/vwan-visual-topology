@@ -1,3 +1,4 @@
+import { runWorkspaceHistory } from './document-action-helpers'
 import { expect, test, type Page } from '@playwright/test'
 import { azP2sTopology } from '../tests/fixtures/az-p2s'
 
@@ -39,9 +40,9 @@ test('Full Hybrid P2S client edits preserve route evidence, configured state, hi
   })
   await expect(edge).toHaveAttribute('data-configured-enabled', 'false')
   await expect(edge.locator('path')).toHaveCSS('stroke-dasharray', '2px, 7px')
-  await page.getByRole('button', { name: /^(↶ )?Undo$/ }).click()
+  await runWorkspaceHistory(page, 'Undo')
   await expect(edge).toHaveAttribute('data-configured-enabled', 'true')
-  await page.getByRole('button', { name: /^(↷ )?Redo$/ }).click()
+  await runWorkspaceHistory(page, 'Redo')
   await expect(edge).toHaveAttribute('data-configured-enabled', 'false')
   await page.reload()
   await expect(edge).toHaveAttribute('data-configured-enabled', 'false')
@@ -81,16 +82,16 @@ test('P2S configuration and hub deletion cascade atomically, restore with Undo a
   await editor.getByRole('button', { name: 'Save P2S gateway', exact: true }).click()
   await expect.poll(async () => (await saved(page)).p2sClients).toEqual([])
   await expect(page.getByTestId('aznet-p2s-client-client')).toHaveCount(0)
-  await page.getByRole('button', { name: /^(↶ )?Undo$/ }).click()
+  await runWorkspaceHistory(page, 'Undo')
   await expect(page.getByTestId('aznet-p2s-client-client')).toHaveCount(1)
   await context(page, 'aznet-p2s-gateway-user-vpn', 'Remove P2S gateway')
   await expect.poll(async () => (await saved(page)).p2sClients).toEqual([])
   await expect.poll(async () => (await saved(page)).p2sGateways).toEqual([])
-  await page.getByRole('button', { name: /^(↶ )?Undo$/ }).click()
+  await runWorkspaceHistory(page, 'Undo')
   await context(page, 'aznet-vwanhub-access', 'Delete Virtual WAN Hub')
   await expect.poll(async () => (await saved(page)).p2sGateways).toEqual([])
   await expect.poll(async () => (await saved(page)).p2sClients).toEqual([])
-  await page.getByRole('button', { name: /^(↶ )?Undo$/ }).click()
+  await runWorkspaceHistory(page, 'Undo')
   await page.evaluate(() => localStorage.setItem('vwan-visual-topology:language:v1', 'ja'))
   await page.reload()
   await context(page, 'aznet-p2s-client-client', 'P2S クライアントを構成')

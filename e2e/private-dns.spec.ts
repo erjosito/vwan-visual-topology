@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { applicationFixture } from '../tests/fixtures/application'
 import { blobPrivateZone, emptyPrivateDnsWorkspace } from '../src/private-dns-workspace'
-import { openWorkspaceActions, openWorkspaceMenu } from './document-action-helpers'
+import { openWorkspaceActions, openWorkspaceMenu, runWorkspaceHistory } from './document-action-helpers'
 
 async function openDns(page: Page, preview = false) {
   const tools = page.getByRole('button', { name: preview ? 'Tools' : 'Workspace controls', exact: true })
@@ -76,7 +76,7 @@ for (const mode of ['full'] as const) for (const preview of [true]) {
       const edit = page.locator('.presentation-group').filter({ has: page.locator('summary', { hasText: /^Edit$/ }) })
       await edit.locator('summary').click()
       await edit.getByRole('button', { name: 'Undo', exact: true }).click()
-    } else await page.getByRole('button', { name: 'Undo', exact: true }).click()
+    } else await runWorkspaceHistory(page, 'Undo')
     await expect.poll(saved).toEqual(before)
   })
 }
@@ -129,11 +129,11 @@ for (const mode of ['full'] as const) {
     await dialog.getByRole('button', { name: 'Resolve selected resource', exact: true }).click()
     await expect(dialog.getByTestId('dns-result')).toContainText('10.1.1.10')
     await dialog.getByRole('button', { name: 'Close', exact: true }).click()
-    await page.getByRole('button', { name: mode === 'vwan' ? 'Undo' : 'Undo', exact: true }).click()
+    await runWorkspaceHistory(page, 'Undo')
     dialog = await openAssessment(page)
     await expect(dialog.getByRole('combobox', { name: 'DNS target resource', exact: true }).locator('option')).toHaveCount(1)
     await dialog.getByRole('button', { name: 'Close', exact: true }).click()
-    await page.getByRole('button', { name: mode === 'vwan' ? 'Redo' : 'Redo', exact: true }).click()
+    await runWorkspaceHistory(page, 'Redo')
     await page.reload()
     dialog = await openAssessment(page)
     await dialog.getByRole('combobox', { name: 'DNS target resource', exact: true }).selectOption({ label: 'app.example.internal' })

@@ -23,6 +23,21 @@ export async function openWorkspaceMenu(page: Page, name: 'File' | 'Edit' | 'Vie
   if (await group.getAttribute('open') === null) await group.locator(':scope > summary').click()
 }
 
+export async function openWorkspaceTools(page: Page, query = '') {
+  await openWorkspaceActions(page)
+  const opener = page.getByRole('button', { name: /^(Tools|ツール)$/ })
+  if (await opener.getAttribute('aria-expanded') !== 'true') await opener.click()
+  const panel = page.getByRole('complementary')
+  await panel.getByRole('searchbox').fill(query)
+  return panel
+}
+
+export async function runWorkspaceHistory(page: Page, action: 'Undo' | 'Redo') {
+  await openWorkspaceMenu(page, 'Edit')
+  const name = action === 'Undo' ? /^(Undo|元に戻す)$/ : /^(Redo|やり直し)$/
+  await page.locator('.presentation-group[open]').getByRole('button', { name }).click()
+}
+
 export async function downloadTopologyCopy(page: Page) {
   const japanese = await page.locator('html').getAttribute('lang') === 'ja'
   const button = page.getByRole('button', { name: japanese ? '名前を付けて保存' : 'Save As', exact: true, includeHidden: true })

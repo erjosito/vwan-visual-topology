@@ -1,4 +1,4 @@
-import { openWorkspaceMenu } from './document-action-helpers'
+import { openWorkspaceMenu, runWorkspaceHistory } from './document-action-helpers'
 import { expect, test } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -75,9 +75,9 @@ for (const mode of ['full']) {
     await page.getByTestId('aznet-run-trace-btn').click()
     await page.getByText('All route evidence', { exact: true }).click()
     await expect(page.getByTestId('aznet-forward-hops')).toContainText('both source and destination subnets participate')
-    await page.getByRole('button', { name: 'Undo', exact: true }).click()
+    await runWorkspaceHistory(page, 'Undo')
     await expect.poll(async () => (await saved()).vnetPeerings[0].scope).toBeUndefined()
-    await page.getByRole('button', { name: 'Redo', exact: true }).click()
+    await runWorkspaceHistory(page, 'Redo')
     await expect.poll(async () => (await saved()).vnetPeerings[0].scope).toEqual(selected.vnetPeerings[0].scope)
     await page.reload()
     expect((await saved()).vnetPeerings[0].scope).toEqual(selected.vnetPeerings[0].scope)

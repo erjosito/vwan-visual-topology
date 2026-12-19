@@ -10,7 +10,7 @@ import '../src/route-map-messages-ja'
 import { vpnNatFixture } from '../tests/fixtures/vpn-nat'
 import { ALL_KNOWN_AZURE_REGIONS } from '../src/er-locations-catalog'
 import { projectAzFailures, projectVwanFailures } from '../src/failures'
-import { openWorkspaceActions } from './document-action-helpers'
+import { openWorkspaceActions, runWorkspaceHistory } from './document-action-helpers'
 import '../src/ErRouteLearningSettings'
 
 for (const mode of ['full'] as const) for (const language of ['en', 'ja'] as const) {
@@ -425,7 +425,7 @@ for (const mode of ['full'] as const) for (const language of ['en', 'ja'] as con
     const removed = await saved(page, mode)
     expect(mode === 'vwan' ? removed.spokes[0].hubRouting.labels : removed.vnets[0].vwanHubAttachment.hubRouting.labels).toEqual(['default'])
     await page.setViewportSize({ width: 1440, height: 1100 })
-    await page.getByRole('button', { name: new RegExp(`Undo|${text('Undo')}`) }).click()
+    await runWorkspaceHistory(page, 'Undo')
     const undone = await saved(page, mode)
     expect(mode === 'vwan' ? undone.hubs[0].routingIntent.private : undone.vwanHubs[0].routingIntent.private).toBe(true)
     expect(mode === 'vwan' ? undone.spokes[0].hubRouting.propagatedTableIds : undone.vnets[0].vwanHubAttachment.hubRouting.propagatedTableIds).toEqual(['noneRouteTable'])
@@ -675,10 +675,10 @@ for (const mode of ['full'] as const) for (const language of ['en', 'ja'] as con
     expect((await new AxeBuilder({ page }).include('[data-testid="vwan-vnet-connection-panel"]').analyze()).violations).toEqual([])
     const flag = panel.getByLabel(text('Propagate default route (0.0.0.0/0)'), { exact: true })
     await flag.check()
-    await page.getByRole('button', { name: new RegExp(`Undo|${text('Undo')}`) }).click()
+    await runWorkspaceHistory(page, 'Undo')
     await expect(flag).not.toBeChecked()
     expect(await saved(page, mode)).toEqual(original)
-    await page.getByRole('button', { name: new RegExp(`Redo|${text('Redo')}`) }).click()
+    await runWorkspaceHistory(page, 'Redo')
     await expect(flag).toBeChecked()
     await panel.getByLabel(text('Associated table'), { exact: true }).selectOption('untrusted')
     await panel.getByLabel(text('Propagation labels'), { exact: true }).fill('trusted, CaseSensitive')

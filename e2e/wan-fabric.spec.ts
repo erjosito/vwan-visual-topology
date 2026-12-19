@@ -1,3 +1,4 @@
+import { runWorkspaceHistory } from './document-action-helpers'
 import { expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { createEmptyAzNetTopology } from '../src/azure-net/model'
@@ -146,7 +147,7 @@ for (const profile of [{ mode: 'full', preview: true, ja: false }, { mode: 'full
   await editor.getByLabel(text('Connectivity scope', '接続スコープ'), { exact: true }).selectOption('global')
   await expect(page.getByTestId('aznet-connected-group-direct')).toHaveCount(1)
   await page.keyboard.press('Escape')
-  await page.getByRole('button', { name: /Undo|元に戻す/ }).click()
+  await runWorkspaceHistory(page, 'Undo')
   await expect(page.getByTestId('aznet-connected-group-direct')).toHaveCount(0)
   const groupId = await page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.connectedGroups[0].id as string)
   const group = page.getByTestId(`aznet-connected-group-${groupId}`)
@@ -175,7 +176,7 @@ for (const profile of [{ mode: 'full', preview: true, ja: false }, { mode: 'full
   await editor.getByRole('checkbox', { name: /Application fabric/ }).uncheck()
   await expect(page.getByTestId('aznet-connected-group-membership')).toHaveCount(1)
   await page.keyboard.press('Escape')
-  await page.getByRole('button', { name: /Undo|元に戻す/ }).click()
+  await runWorkspaceHistory(page, 'Undo')
   await expect(page.getByTestId('aznet-connected-group-membership')).toHaveCount(2)
   await group.focus()
   await page.keyboard.press('Enter')

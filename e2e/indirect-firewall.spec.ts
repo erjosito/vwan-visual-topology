@@ -1,4 +1,4 @@
-import { openWorkspaceMenu } from './document-action-helpers'
+import { openWorkspaceMenu, runWorkspaceHistory } from './document-action-helpers'
 import { expect, test } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 
@@ -12,7 +12,7 @@ test('authors connection static routes, restores undo, and retains them after re
   await expect(panel).toContainText('10.2.0.0/16')
   await panel.getByRole('button', { name: 'Remove connection static route Indirect spoke', exact: true }).click()
   await expect(panel).toContainText('No connection static routes')
-  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await runWorkspaceHistory(page, 'Undo')
   await expect(panel).toContainText('10.2.0.0/16')
   await panel.getByLabel('Indirect spoke prefixes', { exact: true }).fill('10.3.0.0/16')
   await panel.getByLabel('Spoke Firewall/NVA next hop', { exact: true }).selectOption('10.0.0.4')

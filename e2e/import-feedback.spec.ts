@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import AxeBuilder from '@axe-core/playwright'
 import { mixedSpokeGroupingTopology, siteGroupingTopology } from '../tests/fixtures/spoke-grouping'
-import { downloadTopologyCopy, openWorkspaceActions } from './document-action-helpers'
+import { downloadTopologyCopy, openWorkspaceActions, runWorkspaceHistory } from './document-action-helpers'
 import type { AzNetTopology } from '../src/azure-net/model'
 
 for (const provider of ['classic', 'vwan', 'sites'] as const) for (const preview of [true]) {
@@ -67,9 +67,9 @@ for (const provider of ['classic', 'vwan', 'sites'] as const) for (const preview
     await expect.poll(stored).toEqual(expected)
 
     // One undo restores every member, not only the collapsed representative.
-    await page.getByRole('button', { name: preview ? 'Undo' : 'Undo', exact: true }).click()
+    await runWorkspaceHistory(page, 'Undo')
     await expect.poll(stored).toEqual(original)
-    await page.getByRole('button', { name: preview ? 'Redo' : 'Redo', exact: true }).click()
+    await runWorkspaceHistory(page, 'Redo')
     await expect.poll(stored).toEqual(expected)
     await page.reload()
     await expect(group).toHaveAttribute('transform', `translate(${100 + dx},${180 + dy})`)

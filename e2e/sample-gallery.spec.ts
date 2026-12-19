@@ -13,6 +13,7 @@ for (const entry of modes) {
     await page.goto(`/?mode=${entry.mode}`)
     await expect(page.getByTestId(entry.mode === 'vwan' ? 'vwan-app' : 'aznet-app')).toBeVisible()
     const opener = page.getByRole('button', { name: 'Sample topologies', exact: true })
+    await openWorkspaceMenu(page, 'Learn')
     await opener.click()
     const gallery = page.getByTestId(`${entry.prefix}-sample-gallery-modal`)
     const sharedFont = await page.locator('html').evaluate((element) => getComputedStyle(element).fontFamily)
@@ -28,6 +29,7 @@ for (const entry of modes) {
     await expect(gallery).toHaveCount(0)
     await expect(page.locator('.presentation-group > summary').filter({ hasText: /^Learn$/ })).toBeFocused()
 
+    await openWorkspaceMenu(page, 'Learn')
     await opener.click()
     if (entry.mode !== 'vwan') await gallery.getByRole('combobox', { name: 'Collection', exact: true }).selectOption('validation')
     await search.fill(entry.sample)
@@ -37,6 +39,7 @@ for (const entry of modes) {
     await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), entry.key)).not.toBeNull()
     const original = await page.evaluate((key) => localStorage.getItem(key), entry.key)
     const originalTab = await page.evaluate(() => JSON.parse(localStorage.getItem('network-simulator:workspace-tabs:v1')!).activeId)
+    await openWorkspaceMenu(page, 'Learn')
     await opener.click()
     await gallery.getByTestId(`${entry.prefix}-gallery-load-${entry.other}`).click()
     await expect(gallery).toHaveCount(0)
@@ -96,6 +99,7 @@ for (const entry of modes) {
     await expect(page.getByTestId(entry.mode === 'vwan' ? 'vwan-app' : 'aznet-app')).toBeVisible()
     const opener = page.getByRole('button', { name: 'Sample topologies', exact: true })
     const gallery = page.getByTestId(`${entry.prefix}-sample-gallery-modal`)
+    await openWorkspaceMenu(page, 'Learn')
     await opener.click()
     if (entry.mode !== 'vwan') await gallery.getByRole('combobox', { name: 'Collection', exact: true }).selectOption('validation')
     const started = page.waitForRequest((request) => new URL(request.url()).pathname === entry.file)
@@ -107,6 +111,7 @@ for (const entry of modes) {
     await aborted
     cancelled = true
     await expect(gallery).toHaveCount(0)
+    await openWorkspaceMenu(page, 'Learn')
     await opener.click()
     await gallery.getByTestId(`${entry.prefix}-gallery-load-${entry.other}`).click()
     await expect(gallery).toHaveCount(0)

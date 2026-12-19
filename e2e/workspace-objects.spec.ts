@@ -1,3 +1,4 @@
+import { runWorkspaceHistory } from './document-action-helpers'
 import { expect, test } from '@playwright/test'
 import { createEmptyAzNetTopology, type AzNetTopology } from '../src/azure-net/model'
 
@@ -129,7 +130,7 @@ test('object results mount lazily, cap rendering without hiding searchable later
   await page.getByRole('dialog').getByRole('button', { name: 'Confirm deletion', exact: true }).click()
   await search.fill('remote-159')
   await expect(tools.getByRole('button', { name: 'Select site: Research 159', exact: true })).toHaveCount(0)
-  await page.getByRole('button', { name: /Undo/, exact: false }).click()
+  await runWorkspaceHistory(page, 'Undo')
   await expect(tools.getByRole('button', { name: 'Select site: Research 159', exact: true })).toBeVisible()
 })
 
