@@ -104,6 +104,9 @@ TCP/UDP and both ports. These boundary addresses are separate from route query
 defaults and original workload inventory; an external alias does not rename a
 workload. The selected site must belong to the chosen connection, and a reachable
 translated Azure endpoint must match the selected original subnet/workload.
+Subnet-only selections retain the existing hypothetical-host safeguards:
+unknown allocations, reserved addresses and addresses owned by a declared
+workload cannot become successful implicit workload evidence.
 Unknown workload addresses do not permit a hypothetical replacement.
 
 Press the existing **Run**. The shared numbered Path shows the original endpoint

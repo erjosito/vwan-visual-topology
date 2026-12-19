@@ -248,7 +248,7 @@ export function PacketFlowPanel({ topology, topologyRevision = 0, simulation, on
           }
           const azureContext = context(vpnDirection === 'ingress' ? target : source, '')
           const azureSubnet = topology.vnets.find((vnet) => vnet.id === azureContext.owner?.id)?.subnets.find((subnet) => subnet.id === azureContext.subnetId)
-          if (!azureSubnet || azureContext.workloadId && !azureContext.address) {
+          if (azureContext.owner?.kind !== 'vnet' || !azureSubnet || azureContext.workloadId && !azureContext.address) {
             throw new Error(t('Select an original Azure subnet or a workload with a declared address for this VPN crossing.'))
           }
           const request: VpnNatPacketRequest = { connectionId: vpnConnectionId, direction: vpnDirection, tuple: {
@@ -257,9 +257,16 @@ export function PacketFlowPanel({ topology, topologyRevision = 0, simulation, on
           } }
           const assessed = traceVpnNatPacket(topology, request, 'subnetTables' in simulation ? simulation : undefined)
           const azureAddress = vpnDirection === 'ingress' ? assessed.forward.tuple?.destinationAddress : request.tuple.sourceAddress
-          if (assessed.forward.routing === 'reachable' && (!azureAddress || !contains(azureSubnet.prefix, ipv4(azureAddress)!)
-            || azureContext.workloadId && azureContext.address !== azureAddress)) {
-            throw new Error(t('The VPN tuple does not match the selected original Azure endpoint after translation.'))
+          if (assessed.forward.routing === 'reachable') {
+            if (!azureAddress || !contains(azureSubnet.prefix, ipv4(azureAddress)!)
+              || azureContext.workloadId && azureContext.address !== azureAddress) {
+              throw new Error(t('The VPN tuple does not match the selected original Azure endpoint after translation.'))
+            }
+            if (!azureContext.workloadId) {
+              const reason = subnetHostError(topology, { kind: 'subnet-host', owner: azureContext.owner,
+                subnetId: azureSubnet.id, address: azureAddress })
+              if (reason) throw new Error(t(reason))
+            }
           }
           setVpnSubmitted({ key: currentKey, request, result: assessed,
             originalSource: routing?.options.find((option) => option.key === source)?.label ?? source,
