@@ -10,6 +10,8 @@ Azure Network Simulator (**AzNetSim**) is a local-first topology designer and **
 
 Windows app downloads and MCP setup are available from **Help** in the web app, without promotional panels taking space from the canvas.
 
+The Windows app displays **Cloudtrooper Network Simulator** as its full name and **AzNetSim** as its compact brand, linking it to the web app without changing its package identity or saved-data compatibility.
+
 **One simulator:** Full Hybrid is now the only provider and entry point. It includes Virtual WAN hubs, P2S clients, WAN capture import, selected-WAN Bicep export and classic hub-and-spoke networks in native v2 documents. The standalone VWAN editor and separate hub-and-spoke mode are retired. Old mode URLs and legacy VWAN JSON are rejected explicitly, not converted; their saved original bytes are not deleted. Open native v2 designs or import Azure captures instead.
 
 An empty canvas offers compact **Add a resource**, **Open a design**, and **Load an example** shortcuts over the canvas, without reserving a separate row. Hide them at any time; they disappear when resources are added. Tools, File > Workspace, and Learn > Sample topologies remain available.
