@@ -3,6 +3,7 @@ import type { CloudAccount } from './microsoft'
 
 export const desktopCloudOperations = [
   'getProgress', 'saveProgress', 'listTopologies', 'getTopology', 'saveTopology', 'updateTopologyMetadata', 'deleteTopology',
+  'getLearningStatisticsConsent', 'enableLearningStatistics', 'disableLearningStatistics',
   'listShares', 'createShare', 'revokeShare',
 ] as const satisfies readonly (keyof CloudClient)[]
 export interface DesktopCloudState { configured: boolean; account?: CloudAccount; session?: string }

@@ -63,6 +63,19 @@ async function signIn(page: Page) {
   await expect(page.getByRole('button', { name: 'Refresh cloud topologies', exact: true })).toBeEnabled()
 }
 
+test('learning statistics require consent and can be withdrawn', async ({ page }) => {
+  const service = await setup(page)
+  await page.goto('/?mode=full')
+  await signIn(page)
+  await expect(page.getByText('Not included in learning statistics.', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Include my learning statistics', exact: true }).click()
+  await expect(page.getByText('Included in learning statistics.', { exact: true })).toBeVisible()
+  expect([...service.data.keys()].filter(key => key.startsWith('learning-statistics/'))).toHaveLength(1)
+  await page.getByRole('button', { name: 'Stop sharing learning statistics', exact: true }).click()
+  await expect(page.getByText('Not included in learning statistics.', { exact: true })).toBeVisible()
+  expect([...service.data.keys()].filter(key => key.startsWith('learning-statistics/'))).toHaveLength(0)
+})
+
 for (const language of ['en', 'ja'] as const) {
   test(`${language}: sign-in confirms practice discard and continues without reopening the account panel`, async ({ page }) => {
     await setup(page)

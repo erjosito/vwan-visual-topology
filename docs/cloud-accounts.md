@@ -21,6 +21,13 @@ automatically. **Cloud account > Import anonymous progress** requires confirmati
 and keeps the anonymous original. Import only history that belongs to you.
 Awards and belts remain self-reported learning records, not verified certification.
 
+The **Learning statistics** control is off by default. After explicit opt-in,
+the private statistics service counts this account's cloud-synced progress for
+the current curriculum. Local-only progress and topology data are not included.
+Withdrawal removes the account from future collections; an already running
+collection can finish and previous aggregate snapshots are retained indefinitely.
+Signing out or clearing a device does not withdraw consent.
+
 Starting a fresh lesson opens its protected practice workspace with one click;
 replacing an existing practice workspace still requires confirmation. Signing in
 or switching accounts from active practice asks permission to discard that

@@ -66,8 +66,22 @@ test('missing traffic is not zero; empty and foreign archives are rejected', asy
   assert.deepEqual(result.trafficDays, [])
   assert.deepEqual(result.web, { status: 'not_configured', days: [] })
   assert.deepEqual(result.cloud, { status: 'not_configured', days: [] })
+  assert.deepEqual(result.learning, { status: 'not_configured' })
   await assert.rejects(buildDashboardSummary([], { repository, now }), /No statistics/)
   await assert.rejects(buildDashboardSummary([{ ...data, repository: 'other/repository' }], { repository, now }), /Invalid/)
+})
+
+test('shows only the latest consented learning aggregates and does not expose extra fields', async () => {
+  const first = snapshot('2026-11-15T04:17:00Z', [])
+  const latest = snapshot('2026-11-16T04:17:00Z', [])
+  first.learning = { status: 'available', collectedAt: first.collectedAt, participants: 2, completedChallenge: 1, blackBelt: 0 }
+  latest.learning = { status: 'available', collectedAt: latest.collectedAt, participants: 1, completedChallenge: 1,
+    blackBelt: 1, owner: 'must-not-leak' }
+  const result = await buildDashboardSummary([latest, first], { repository, now })
+  assert.deepEqual(result.learning, { status: 'available', collectedAt: latest.collectedAt,
+    participants: 1, completedChallenge: 1, blackBelt: 1 })
+  latest.learning = { status: 'unavailable' }
+  assert.deepEqual((await buildDashboardSummary([latest, first], { repository, now })).learning, { status: 'unavailable' })
 })
 
 test('platform history deduplicates windows, keeps nulls and zeroes, and never mixes SWA resources', async () => {
