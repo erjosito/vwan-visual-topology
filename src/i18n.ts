@@ -1,15 +1,13 @@
 import { useSyncExternalStore } from 'react'
 import { ja, diagnosticJa, japaneseLoaded, loadLanguage, translate } from './messages'
 import type { Language } from './messages'
+import { appDocumentTitle } from './app-branding'
+export { documentTitles } from './app-branding'
 export { translate } from './messages'
 export { loadLanguage } from './messages'
 export type { Language } from './messages'
 
 export const languageStorageKey = 'vwan-visual-topology:language:v1'
-export const documentTitles: Record<Language, string> = {
-  en: 'Azure Network Simulator (AzNetSim)',
-  ja: 'Azure ネットワーク シミュレーター (AzNetSim)',
-}
 export function readLanguage(storage?: Pick<Storage, 'getItem'>): Language {
   try { return (storage ?? localStorage).getItem(languageStorageKey) === 'ja' ? 'ja' : 'en' }
   catch { return 'en' }
@@ -30,7 +28,7 @@ export async function setLanguage(next: Language) {
   language = next === 'ja' ? 'ja' : 'en'
   try { localStorage.setItem(languageStorageKey, language) } catch { /* In-memory switching still works. */ }
   document.documentElement.lang = language
-  document.title = documentTitles[language]
+  document.title = appDocumentTitle(language)
   listeners.forEach((listener) => listener())
 }
 export function useLanguage() {
