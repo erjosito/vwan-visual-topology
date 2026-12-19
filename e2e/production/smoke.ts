@@ -354,6 +354,7 @@ for (const mode of ['full']) {
 
     const sample = await readFile(mode === 'vwan' ? 'public/docs/samples/hub-routing-preferences.json' : 'public/docs/samples/azure-net/hub-spoke-firewall-udr.json')
     await page.locator('input[data-desktop-import]').setInputFiles({ name: 'native.json', mimeType: 'application/json', buffer: sample })
+    await openWorkspaceMenu(page, 'Checks')
     await page.getByRole('button', { name: 'Check routing', exact: true }).click()
     if (mode === 'vwan') {
       await expect(page.locator('.routing-check-status')).toContainText(/Checked|completed/)
