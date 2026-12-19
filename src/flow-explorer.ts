@@ -8,6 +8,15 @@ import { subnetHostCandidate, subnetHostError } from './subnet-host'
 
 export type FlowIntent = 'routing' | 'packet'
 export type FlowView = 'topology' | 'hops' | 'evidence'
+
+export function canonicalJson(value: unknown): string {
+  if (!value || typeof value !== 'object') return JSON.stringify(value) ?? 'null'
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`
+  return `{${Object.entries(value as Record<string, unknown>).filter(([, entry]) => entry !== undefined)
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([key, entry]) => `${JSON.stringify(key)}:${canonicalJson(entry)}`).join(',')}}`
+}
+
 export interface FlowEndpointContext {
   routeKey?: string
   owner?: InventoryOwner
@@ -27,12 +36,14 @@ export interface FlowRoutingDraft {
   sourceAddress: string
   targetAddress: string
   grouped: boolean
+  hasResult: boolean
   stale: boolean
   onInvalidate: () => void
   onChange: (source: FlowEndpointContext, target: FlowEndpointContext) => void
   onRun: () => string | undefined
 }
 export interface FlowLaunchContext extends FlowEndpointContext {
+  requestId?: string
   role?: 'source' | 'target'
   target?: FlowEndpointContext
   loadBalancerRule?: { loadBalancerId: string; ruleId: string }

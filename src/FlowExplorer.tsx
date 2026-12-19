@@ -25,7 +25,8 @@ export default function FlowExplorer({ intent, onIntent, request, routeContext, 
     if (!suspended) workspace.current?.focus({ preventScroll: true })
   }, [request, suspended])
   const launchContext: FlowLaunchContext = request ? {
-    ...routeContext, ...request, target: request.target ?? routeContext.target,
+    ...request,
+    ...(request.role === 'target' ? {} : { target: request.target ?? routeContext.target }),
   } : routeContext
   return <section ref={workspace} tabIndex={-1} aria-label={t('Flow explorer')} className={`flow-explorer${expanded ? ' flow-expanded' : ''}`} data-testid="flow-explorer"
     data-intent={intent}>
@@ -44,7 +45,7 @@ export default function FlowExplorer({ intent, onIntent, request, routeContext, 
         onResult={onPacketResult} onDraftChange={onPacketDraftChange} onHighlight={onHighlight}
         guidanceVnetId={launchContext.owner?.kind === 'vnet' ? launchContext.owner.id : undefined} />
       {routingControls}
-      {!routingDraft.stale && intent === 'routing' && <section data-testid="flow-routing-result">
+      {routingDraft.hasResult && !routingDraft.stale && intent === 'routing' && <section data-testid="flow-routing-result">
         <dl className="packet-assessment-summary">
           <div><dt>{t('Forward routing')}</dt><dd>{routingResult.kind === 'aznet' ? t(routingResult.forward?.status ?? 'Not assessed')
             : [...new Set(routingResult.paths.map((path) => t(path.status)))].join(', ') || t('Not assessed')}</dd></div>

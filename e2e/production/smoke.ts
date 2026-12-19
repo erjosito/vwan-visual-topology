@@ -132,8 +132,8 @@ for (const mode of ['full']) {
       'Optional belt styles must stay out of normal startup').toBe(false)
     expect(startupCss.some(css => /\.canvas-selection-actions\b/.test(css)),
       'Selection-only styles must stay out of normal startup').toBe(false)
-    expect(startupCss.some(css => /\.packet-trace-dialog\b/.test(css)),
-      'Packet troubleshooting styles must stay out of normal startup').toBe(false)
+    expect(startupCss.some(css => /\.flow-explorer\b/.test(css)),
+      'Flow explorer styles must stay out of normal startup').toBe(false)
     if (mode !== 'vwan') expect(startupCss.some(css => /\.route-map-preview\b/.test(css)),
       'Optional policy preview styles must stay out of normal Azure-net startup').toBe(false)
     // Allow measured core-growth headroom; optional-feature exclusions below remain independent.
@@ -367,7 +367,7 @@ for (const mode of ['full']) {
     await expect(detail).toHaveAccessibleName(`VNet detail: ${detailOwner.name}`)
     await expect(detail.getByTestId('packet-flow-panel')).toHaveCount(0)
     await detail.getByRole('button', { name: 'Packet tracing', exact: true }).click()
-    await expect(page.getByTestId('packet-trace-dialog').getByRole('heading', { name: 'Workload packet probe', exact: true })).toBeVisible()
+    await expect(page.getByTestId('flow-explorer').getByRole('heading', { name: 'Workload packet probe', exact: true })).toBeVisible()
     await page.keyboard.press('Escape')
     await page.keyboard.press('Escape')
     expect(await page.evaluate((key) => localStorage.getItem(key), storageKey)).toBe(beforeDetail)

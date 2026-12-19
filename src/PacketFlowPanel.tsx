@@ -11,7 +11,7 @@ import type { Simulation } from './routing'
 import type { AzSimulationResult } from './azure-net/engine'
 import { packetEndpointOptions, tracePacket, type FiveTuple, type PacketEndpoint, type PacketResult } from './packet-flow'
 import type { FlowLaunchContext as PacketTraceContext } from './flow-explorer'
-import { azEndpointContext, contextPacketEndpoints, exactContextPacketKey, flowPacketEndpoint, packetEndpointContext, type FlowLaunchContext, type FlowRoutingDraft, type FlowView } from './flow-explorer'
+import { azContextEndpointKey, azEndpointContext, canonicalJson, contextPacketEndpoints, exactContextPacketKey, flowPacketEndpoint, packetEndpointContext, type FlowLaunchContext, type FlowRoutingDraft, type FlowView } from './flow-explorer'
 import { haLessonPacket } from './ha-packet-preset'
 import { workloadEndpointKey } from './inventory'
 import { PacketAssessmentSummary, PacketFlowDiagram } from './PacketFlowDiagram'
@@ -54,6 +54,8 @@ export function PacketFlowPanel({ topology, simulation, onHighlight, guidanceVne
   })
   const endpointKey = (context: PacketTraceContext) => {
     if (context.routeKey && routing?.options.some((option) => option.key === context.routeKey)) return context.routeKey
+    const routeKey = routing && azContextEndpointKey(topology, routing.options, context)
+    if (routeKey) return routeKey
     const endpoint = context.packetEndpoint
     const key = endpoint?.kind === 'external' ? 'external' : endpoint?.kind === 'public-ip' ? `public:${endpoint.publicIpId}`
       : endpoint?.kind === 'load-balancer' ? JSON.stringify(['lb', endpoint.loadBalancerId, endpoint.frontendId])
@@ -88,7 +90,7 @@ export function PacketFlowPanel({ topology, simulation, onHighlight, guidanceVne
     }
   }
   const [consumedContextKey, setConsumedContextKey] = useWorkspaceEditorState('flow.packet.contextKey', '')
-  const launchContextKey = launchContext ? JSON.stringify(launchContext) : ''
+  const launchContextKey = launchContext ? launchContext.requestId ?? JSON.stringify(launchContext) : ''
   if (launchContext && consumedContextKey !== launchContextKey) {
     setConsumedContextKey(launchContextKey)
     const hasEndpointContext = (context?: PacketTraceContext) => !!context && (
@@ -108,10 +110,17 @@ export function PacketFlowPanel({ topology, simulation, onHighlight, guidanceVne
       setProvenance((previous) => ({ ...previous, protocol: 'Context-configured traffic', destinationPort: 'Context-configured traffic' }))
     }
   }
-  const [submitted, setSubmitted] = useWorkspaceEditorState<{ id: string; key: string; result: PacketResult; stale?: boolean; observation?: LearningObservation }>('flow.packet.submitted')
-  const currentKey = JSON.stringify([topology, source, target, externalAddress, sourceAddress, targetAddress, trafficDetails, protocol, sourcePort, destinationPort])
-  if (submitted && !submitted.stale && submitted.key !== currentKey) setSubmitted({ ...submitted, stale: true })
-  const result = trafficDetails && submitted?.key === currentKey && !submitted.stale ? submitted.result : undefined
+  const [submitted, setSubmitted] = useWorkspaceEditorState<{
+    id: string; key: string; result: PacketResult; invalidated?: boolean; observation?: LearningObservation
+  }>('flow.packet.submitted')
+  const invalidateSubmitted = () => {
+    setSubmitted(previous => previous ? { ...previous, invalidated: true } : previous)
+    onDraftChange?.()
+  }
+  const currentKeyParts = [topology, source, target, externalAddress, sourceAddress, targetAddress, trafficDetails, protocol, sourcePort, destinationPort]
+  const currentKey = canonicalJson(currentKeyParts)
+  const result = trafficDetails && submitted?.key === currentKey && !submitted.invalidated ? submitted.result : undefined
+  const stale = !!submitted && (submitted.key !== currentKey || !!submitted.invalidated)
   useEffect(() => { onResult?.(active ? result : undefined) }, [active, result, onResult])
   useEffect(() => {
     if (active && result && submitted?.observation) resultElement.current?.scrollIntoView({ block: 'start' })
@@ -164,7 +173,7 @@ export function PacketFlowPanel({ topology, simulation, onHighlight, guidanceVne
     <select value={value} data-testid={routing ? kind === 'source' ? 'aznet-trace-source-select' : 'aznet-trace-dest-select' : undefined}
       onChange={(event) => {
       change(event.target.value)
-      onDraftChange?.()
+      invalidateSubmitted()
       setError('')
       const subnet = subnetOptions.find((option) => option.key === event.target.value)
       ;(kind === 'source' ? setSourceAddress : setTargetAddress)(subnet?.address ?? '')
@@ -172,6 +181,7 @@ export function PacketFlowPanel({ topology, simulation, onHighlight, guidanceVne
       <option value="">{t('Select an IP configuration or hypothetical subnet host')}</option>
       {value && !resolve(value, kind === 'source' ? sourceAddress : targetAddress) && <option value={value}>{t('Unavailable')}: {value}</option>}
       {routing ? <>
+        {trafficDetails && <option value="external">{t('Explicit Internet endpoint')} ({t('Packet-only endpoint')})</option>}
         {routing.options.map((option) =>
           <option key={option.key} value={option.key}>{option.label} ({t('Route query')})</option>)}
         {packetOnlyWorkloads.map((option) =>
@@ -215,6 +225,8 @@ export function PacketFlowPanel({ topology, simulation, onHighlight, guidanceVne
             if (reason) throw new Error(t(reason))
           }
         }
+        const routeError = routing?.onRun()
+        if (routeError) throw new Error(t(routeError))
         const packet = {
           source: from, target: to, protocol, sourcePort: Number(sourcePort), destinationPort: Number(destinationPort),
         }
@@ -226,14 +238,14 @@ export function PacketFlowPanel({ topology, simulation, onHighlight, guidanceVne
     }}>
       {trafficDetails && <div className="flow-presets">
         <button type="button" onClick={() => {
-          onDraftChange?.()
+          invalidateSubmitted()
           setProtocol('tcp'); setSourcePort('49152'); setDestinationPort('443')
           setProvenance({ protocol: 'Representative preset', sourcePort: 'Representative preset', destinationPort: 'Representative preset' })
         }}>{t('Use representative TCP 49152 → 443')}</button>
         {options.some((option) => option.key === workloadEndpointKey(haLessonPacket.source))
           && options.some((option) => option.key === workloadEndpointKey(haLessonPacket.target))
           && <button type="button" onClick={() => {
-            onDraftChange?.()
+            invalidateSubmitted()
             setSource(workloadEndpointKey(haLessonPacket.source))
             setTarget(workloadEndpointKey(haLessonPacket.target))
             setProtocol(haLessonPacket.protocol); setSourcePort(String(haLessonPacket.sourcePort)); setDestinationPort(String(haLessonPacket.destinationPort))
@@ -259,7 +271,7 @@ export function PacketFlowPanel({ topology, simulation, onHighlight, guidanceVne
           <legend>{t(role === 'source' ? 'Assumed source host' : 'Assumed destination host')}</legend>
           <label>{t(role === 'source' ? 'Assumed source IPv4 address' : 'Assumed destination IPv4 address')}
             <input required inputMode="decimal" value={address || resolution.address || ''}
-              onChange={(event) => { onDraftChange?.(); (role === 'source' ? setSourceAddress : setTargetAddress)(event.target.value) }} />
+              onChange={(event) => { invalidateSubmitted(); (role === 'source' ? setSourceAddress : setTargetAddress)(event.target.value) }} />
           </label>
           <p>{t('Assumed test endpoint, not a VM or NIC. No inventory is created and address availability is not verified. Only modeled routing and declared subnet filtering are assessed; NIC policy, translation, guest state and application delivery remain unknown.')}</p>
           {resolution.reason && <p role="status">{t(resolution.reason)}</p>}
@@ -268,7 +280,7 @@ export function PacketFlowPanel({ topology, simulation, onHighlight, guidanceVne
           <input aria-label={t(role === 'source' ? 'Query source IPv4 address' : 'Lookup destination IPv4 address')}
             data-testid={role === 'source' ? 'aznet-trace-source-ip' : 'aznet-trace-custom-ip'}
             placeholder={option.defaultIp} value={address}
-            onChange={(event) => { onDraftChange?.(); (role === 'source' ? setSourceAddress : setTargetAddress)(event.target.value) }} />
+            onChange={(event) => { invalidateSubmitted(); (role === 'source' ? setSourceAddress : setTargetAddress)(event.target.value) }} />
           <small>{t(address ? 'Explicit traffic values' : 'Representative prefix address')}</small>
         </label>
       })}
@@ -285,16 +297,16 @@ export function PacketFlowPanel({ topology, simulation, onHighlight, guidanceVne
         </fieldset>
       })}
       {(source === 'external' || target === 'external') && <label>{t('External IPv4 address')}<input required value={externalAddress}
-        onChange={(event) => { onDraftChange?.(); setExternalAddress(event.target.value) }} /></label>}
+        onChange={(event) => { invalidateSubmitted(); setExternalAddress(event.target.value) }} /></label>}
       {onTrafficDetails && <label className="flow-provenance"><span><input type="checkbox" checked={trafficDetails}
-        onChange={(event) => { onDraftChange?.(); onTrafficDetails(event.target.checked); setError('') }} /> {t('Add traffic details')}</span>
+        onChange={(event) => { invalidateSubmitted(); onTrafficDetails(event.target.checked); setError('') }} /> {t('Add traffic details')}</span>
         <small>{t('Without traffic details: routing only. Exact checks require TCP/UDP and both ports; no implicit HTTPS tuple.')}</small></label>}
       {routing?.grouped && <p className="flow-provenance">{t('Group scope retains route analysis. Select an explicit pair before adding exact traffic details.')}</p>}
       {trafficDetails && <div className="flow-traffic-summary" aria-label={t('Traffic summary')}>
-        <label>{t('Protocol')}<select required aria-label={t('Protocol')} value={protocol} onChange={(event) => { onDraftChange?.(); setProtocol(event.target.value as '' | 'tcp' | 'udp'); setProvenance((previous) => ({ ...previous, protocol: 'Explicit traffic values' })) }}><option value="">{t('Choose protocol')}</option><option value="tcp">TCP</option><option value="udp">UDP</option></select><small>{t(provenance.protocol)}</small></label>
-        <label>{t('Destination port')}<input aria-label={t('Destination port')} type="number" min="1" max="65535" required value={destinationPort} onChange={(event) => { onDraftChange?.(); setDestinationPort(event.target.value); setProvenance((previous) => ({ ...previous, destinationPort: 'Explicit traffic values' })) }} /><small>{t(provenance.destinationPort)}</small></label>
+        <label>{t('Protocol')}<select required aria-label={t('Protocol')} value={protocol} onChange={(event) => { invalidateSubmitted(); setProtocol(event.target.value as '' | 'tcp' | 'udp'); setProvenance((previous) => ({ ...previous, protocol: 'Explicit traffic values' })) }}><option value="">{t('Choose protocol')}</option><option value="tcp">TCP</option><option value="udp">UDP</option></select><small>{t(provenance.protocol)}</small></label>
+        <label>{t('Destination port')}<input aria-label={t('Destination port')} type="number" min="1" max="65535" required value={destinationPort} onChange={(event) => { invalidateSubmitted(); setDestinationPort(event.target.value); setProvenance((previous) => ({ ...previous, destinationPort: 'Explicit traffic values' })) }} /><small>{t(provenance.destinationPort)}</small></label>
         <code>{protocol.toUpperCase()} {sourcePort} → {destinationPort}</code>
-        <label>{t('Source port')}<input aria-label={t('Source port')} type="number" min="1" max="65535" required value={sourcePort} onChange={(event) => { onDraftChange?.(); setSourcePort(event.target.value); setProvenance((previous) => ({ ...previous, sourcePort: 'Explicit traffic values' })) }} /><small>{t(provenance.sourcePort)}</small></label>
+        <label>{t('Source port')}<input aria-label={t('Source port')} type="number" min="1" max="65535" required value={sourcePort} onChange={(event) => { invalidateSubmitted(); setSourcePort(event.target.value); setProvenance((previous) => ({ ...previous, sourcePort: 'Explicit traffic values' })) }} /><small>{t(provenance.sourcePort)}</small></label>
       </div>}
       {trafficDetails && <p className="flow-provenance">{t('One probe is not proof for all ports, clients or ECMP paths.')}</p>}
       {trafficDetails && (['source', 'target'] as const).map((role) => {
@@ -317,7 +329,7 @@ export function PacketFlowPanel({ topology, simulation, onHighlight, guidanceVne
       </button>
     </form>
     {error && <p role="alert">{error}</p>}
-    {submitted && !result && <p role="status">{t('The topology or probe changed. Run the probe again for current evidence.')}</p>}
+    {stale && <p role="status">{t('The topology or probe changed. Run the probe again for current evidence.')}</p>}
     {!trafficDetails && routing?.stale && <p role="status">{t('The topology or flow changed. Run again for current routing evidence.')}</p>}
     {result && <div ref={resultElement} data-testid="packet-flow-result" data-result-id={submitted?.id}
       data-learning-anchor={submitted?.observation?.vnetId

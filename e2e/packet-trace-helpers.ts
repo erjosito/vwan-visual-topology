@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 import { loadLanguage, translate, type Language } from '../src/messages'
 import '../src/packet-messages-ja'
 import '../src/network-detail-messages-ja'
@@ -20,7 +20,7 @@ export async function closeNetworkConfiguration(page: Page, language: Language =
   if (await popup.isVisible()) await popup.getByRole('button', { name: translate(language, 'Close configuration'), exact: true }).click()
 }
 
-export async function openPacketTrace(page: Page, language: Language = 'en', fromDetails = true) {
+export async function openPacketTrace(page: Page, language: Language = 'en', fromDetails = true, trafficDetails = true) {
   await loadLanguage(language)
   const tracer = page.getByTestId('flow-explorer')
   if (!await tracer.isVisible()) {
@@ -39,7 +39,9 @@ export async function openPacketTrace(page: Page, language: Language = 'en', fro
     }
   }
   await expect(tracer).toBeVisible()
-  await tracer.getByRole('checkbox', { name: translate(language, 'Add traffic details') }).check()
+  const trafficDetailsToggle = tracer.getByRole('checkbox', { name: translate(language, 'Add traffic details') })
+  if (trafficDetails) await trafficDetailsToggle.check()
+  else await trafficDetailsToggle.uncheck()
   await expect(page.getByTestId('network-detail-dialog').getByTestId('packet-flow-panel')).toHaveCount(0)
   return tracer.getByTestId('packet-flow-panel')
 }
@@ -47,4 +49,13 @@ export async function openPacketTrace(page: Page, language: Language = 'en', fro
 export async function closePacketTrace(page: Page, language: Language = 'en') {
   await loadLanguage(language)
   await page.getByTestId('flow-explorer').getByRole('button', { name: translate(language, 'Back to topology'), exact: true }).click()
+}
+
+export async function setExactTraffic(panel: Locator, language: Language = 'en',
+  tuple: { protocol?: 'tcp' | 'udp'; sourcePort?: number; destinationPort?: number } = {}) {
+  const { protocol = 'tcp', sourcePort = 49152, destinationPort = 443 } = tuple
+  await panel.getByRole('checkbox', { name: translate(language, 'Add traffic details') }).check()
+  await panel.getByLabel(translate(language, 'Protocol'), { exact: true }).selectOption(protocol)
+  await panel.getByLabel(translate(language, 'Source port'), { exact: true }).fill(String(sourcePort))
+  await panel.getByLabel(translate(language, 'Destination port'), { exact: true }).fill(String(destinationPort))
 }

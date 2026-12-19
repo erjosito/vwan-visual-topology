@@ -7,6 +7,7 @@ import { azEndpointKey, getAzNetEndpoints } from './endpoints'
 import { AZ_NET_PAIR_LIMIT } from './diagnostics'
 import { azDisplayResult } from './routing-input'
 import { measureAzWork } from './performance'
+import { canonicalJson } from '../flow-explorer'
 
 export function useAzTraceSession(routingTopology: AzNetTopology, activeTopology: AzNetTopology, rawSimulation: AzSimulationResult, displayNames: string[]) {
   const rawEndpointOptions = useMemo(() => getAzNetEndpoints(routingTopology), [routingTopology])
@@ -28,7 +29,7 @@ export function useAzTraceSession(routingTopology: AzNetTopology, activeTopology
   const sourceIpNumber = customSourceIp.trim() ? ipv4(customSourceIp.trim()) : undefined
   const hasInvalidCustomIp = Boolean(customDestIp.trim()) && customIpNumber === undefined
     || Boolean(customSourceIp.trim()) && (sourceIpNumber === undefined || !rawSourceOpt || !contains(rawSourceOpt.prefix, sourceIpNumber))
-  const currentKey = JSON.stringify([activeTopology, traceSourceKey, traceDestKey, customSourceIp, customDestIp, groupTrace])
+  const currentKey = canonicalJson([activeTopology, traceSourceKey, traceDestKey, customSourceIp, customDestIp, groupTrace])
   if (runRevision && submission?.revision !== runRevision) setSubmission({ revision: runRevision, key: currentKey, stale: false })
   else if (submission && !submission.stale && submission.key !== currentKey) setSubmission({ ...submission, stale: true })
   const traceActive = !!submission && submission.revision === runRevision && submission.key === currentKey && !submission.stale

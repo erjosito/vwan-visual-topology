@@ -207,7 +207,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
     setPacketProjection(undefined)
     setFlowReturnDetail(detailOwner)
     setFlowDetailSuspended(true)
-    setPacketRequestState(request)
+    setPacketRequestState({ ...request, requestId: crypto.randomUUID() })
     setFlowIntent('packet')
     setActiveTab('tracer')
   }
@@ -318,7 +318,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
   const validationErrors = useMemo(() => validateAzNetTopology(topology), [topology])
 
   const {
-    endpointOptions, setTraceSourceKey, setTraceDestKey,
+    endpointOptions, traceActive, setTraceSourceKey, setTraceDestKey,
     customDestIp, setCustomDestIp, customSourceIp, setCustomSourceIp, setTraceActive, traceStale, groupTrace, setGroupTrace,
     resolvedSourceOpt, resolvedDestOpt, pairAnalysis, singleFlowForCustomIp, groupedPaths,
   } = useAzTraceSession(routingTopology, activeTopology, rawSimulation, displayNames)
@@ -329,6 +329,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
     sourceAddress: customSourceIp.trim() || resolvedSourceOpt?.defaultIp || '',
     targetAddress: customDestIp.trim() || resolvedDestOpt?.defaultIp || '',
     grouped: !!groupTrace,
+    hasResult: traceActive,
     stale: traceStale,
     onInvalidate: () => setTraceActive(false),
     onChange: (source: FlowEndpointContext, target: FlowEndpointContext) => {
@@ -2356,7 +2357,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
           </>}
           checks={<PresentationGroup label={t('Checks')} title={t('Routing checks')}>
           {limitsButton}
-          <button type="button" className="aznet-btn" data-testid="flow-explorer-open" onClick={() => { setFlowIntent('routing'); setActiveTab('tracer') }}>{t('Flow explorer')}</button>
+          <button type="button" className="aznet-btn" data-testid="flow-explorer-open" onClick={() => setActiveTab('tracer')}>{t('Flow explorer')}</button>
           <button
             type="button"
             className={`aznet-btn${workspaceSession?.presentationPreview ? '' : ' aznet-btn-primary'}`}
@@ -2735,7 +2736,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
               type="button"
               className={`aznet-tab ${activeTab === 'tracer' ? 'active' : ''}`}
               data-testid="aznet-tab-tracer"
-              onClick={() => { setFlowIntent('routing'); setActiveTab('tracer') }}
+              onClick={() => setActiveTab('tracer')}
             >
               {t('Flow explorer')}
             </button>
