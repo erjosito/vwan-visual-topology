@@ -365,7 +365,10 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
     currentAnalysisRun, rawAnalysis, analysisRunning, continueAnalysis, cancelAnalysis, analysis,
   } = useAzDiagnosisSession(activeTopology, activeRevision, displayNames)
   function onTopologyChange(next: AzNetTopology) {
-    setFlowTopologyRevision((revision) => revision + 1)
+    const reviewOnly = JSON.stringify(next.bestPracticeAcknowledgements) !== JSON.stringify(topology.bestPracticeAcknowledgements)
+      && JSON.stringify({ ...next, bestPracticeAcknowledgements: undefined })
+        === JSON.stringify({ ...topology, bestPracticeAcknowledgements: undefined })
+    if (!reviewOnly) setFlowTopologyRevision((revision) => revision + 1)
     if (analysisRequest && azRoutingInput(next).revision !== routingInput.revision) setAnalysisEnabled(true)
   }
   const [reviewFindingIds, setReviewFindingIds] = useWorkspaceEditorState<string[] | null>('aznet.reviewFindings', null)

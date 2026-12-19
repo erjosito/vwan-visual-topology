@@ -130,7 +130,8 @@ export function PacketFlowPanel({ topology, topologyRevision = 0, simulation, on
     setVpnSubmitted(previous => previous ? { ...previous, invalidated: true } : previous)
     onDraftChange?.()
   }
-  const currentKeyParts = [topologyRevision, topology, source, target, externalAddress, sourceAddress, targetAddress, trafficDetails, protocol, sourcePort, destinationPort,
+  const currentKeyParts = [topologyRevision, { ...topology, bestPracticeAcknowledgements: undefined },
+    source, target, externalAddress, sourceAddress, targetAddress, trafficDetails, protocol, sourcePort, destinationPort,
     vpnNat, vpnConnectionId, vpnDirection, vpnSourceAddress, vpnTargetAddress]
   const currentKey = canonicalJson(currentKeyParts)
   const result = trafficDetails && !vpnNat && submitted?.key === currentKey && !submitted.invalidated ? submitted.result : undefined
