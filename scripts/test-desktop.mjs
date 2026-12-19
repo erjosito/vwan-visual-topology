@@ -740,6 +740,7 @@ try {
   }
   await openScenario('app://simulator/?feedback=1')
   await page.getByTestId('aznet-app').waitFor()
+  await openMenu('Help')
   await expect(page.getByRole('button', { name: 'Feedback', exact: true })).toBeDisabled()
   expect(await page.locator('.feedback-modal').count()).toBe(0)
   const [documentation] = await Promise.all([
