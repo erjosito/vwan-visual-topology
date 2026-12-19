@@ -373,18 +373,14 @@ export function PacketFlowPanel({ topology, topologyRevision = 0, simulation, on
         <label>{t('Source port')}<input aria-label={t('Source port')} type="number" min="1" max="65535" required value={sourcePort} onChange={(event) => { invalidateSubmitted(); setSourcePort(event.target.value); setProvenance((previous) => ({ ...previous, sourcePort: 'Explicit traffic values' })) }} /><small>{t(provenance.sourcePort)}</small></label>
       </div>}
       {trafficDetails && <p className="flow-provenance">{t('One probe is not proof for all ports, clients or ECMP paths.')}</p>}
-      {trafficDetails && routing && topology.version === 2 && (vpnConnections.length > 0 || vpnNat) && <fieldset>
+      {trafficDetails && routing && topology.version === 2 && (vpnConnections.length > 0 || vpnNat) && <fieldset className="flow-traffic-details">
         <legend>{t('VPN NAT crossing')}</legend>
         <label><input type="checkbox" checked={vpnNat} onChange={(event) => { invalidateSubmitted(); setVpnNat(event.target.checked) }} />
           {t('Assess connection-owned VPN NAT')}</label>
         {vpnNat && <>
           <p>{t('Select the original connection and crossing direction explicitly. Endpoint addresses do not select a gateway.')}</p>
           <p>{t('Enter the initiator-visible destination, using the external mapping when required. Native route tables, UDRs, peering and hub association still decide the path; NAT does not create routes.')}</p>
-          <label>{t('VPN source IPv4')}<input aria-label={t('VPN source IPv4')} required value={vpnSourceAddress}
-            onChange={(event) => { invalidateSubmitted(); setVpnSourceAddress(event.target.value) }} /></label>
-          <label>{t('VPN destination IPv4')}<input aria-label={t('VPN destination IPv4')} required value={vpnTargetAddress}
-            onChange={(event) => { invalidateSubmitted(); setVpnTargetAddress(event.target.value) }} /></label>
-          <p>{t('These explicit boundary inputs do not replace the selected original endpoints or imply deployed workload addresses.')}</p>
+          <div>
           <label>{t('VPN NAT connection')}<select aria-label={t('VPN NAT connection')} required value={vpnConnectionId} onChange={(event) => { invalidateSubmitted(); setVpnConnectionId(event.target.value) }}>
             <option value="">{t('Select original VPN connection')}</option>
             {vpnConnectionId && !vpnConnections.some((connection) => connection.id === vpnConnectionId)
@@ -397,6 +393,12 @@ export function PacketFlowPanel({ topology, topologyRevision = 0, simulation, on
             <option value="">{t('Choose crossing direction')}</option>
             <option value="ingress">{t('Branch to Azure')}</option><option value="egress">{t('Azure to branch')}</option>
           </select></label>
+          <label>{t('VPN source IPv4')}<input aria-label={t('VPN source IPv4')} required value={vpnSourceAddress}
+            onChange={(event) => { invalidateSubmitted(); setVpnSourceAddress(event.target.value) }} /></label>
+          <label>{t('VPN destination IPv4')}<input aria-label={t('VPN destination IPv4')} required value={vpnTargetAddress}
+            onChange={(event) => { invalidateSubmitted(); setVpnTargetAddress(event.target.value) }} /></label>
+          </div>
+          <p>{t('These explicit boundary inputs do not replace the selected original endpoints or imply deployed workload addresses.')}</p>
           <p>{t('VPN routing and translation only; security and application delivery are not assessed.')}</p>
         </>}
       </fieldset>}

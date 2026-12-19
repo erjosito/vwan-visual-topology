@@ -107,8 +107,9 @@ translated Azure endpoint must match the selected original subnet/workload.
 Subnet-only selections retain the existing hypothetical-host safeguards:
 unknown allocations, reserved addresses and addresses owned by a declared
 workload cannot become successful implicit workload evidence.
-Review-only acknowledgements are not packet inputs; real topology edits,
-undo and redo still invalidate the submitted evidence.
+The evidence key excludes review-only acknowledgements for compatibility with
+the on-demand review integration. Real topology edits, undo and redo still
+invalidate the submitted evidence.
 Unknown workload addresses do not permit a hypothetical replacement.
 
 Press the existing **Run**. The shared numbered Path shows the original endpoint
