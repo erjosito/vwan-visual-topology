@@ -11,6 +11,7 @@ import { currentCurriculumStorageState, openLearning, learningOptions, seedCurre
 import { sidebarLabels } from '../src/learning/sidebar-content'
 import { practiceLabels } from '../src/learning/practice-content'
 import { hubFirewallTopology, azHubFirewallTopology } from '../tests/fixtures/hub-firewall'
+import { waitForEmptyWorkspace } from './workspace-storage-helpers'
 
 test.use({ storageState: currentCurriculumStorageState() })
 
@@ -473,7 +474,7 @@ test('resuming after opening a new design remembers the current return design ac
   await page.getByTestId('workspace-library-open').click()
   await page.getByRole('dialog', { name: 'Workspace', exact: true })
     .getByRole('button', { name: 'New topology', exact: true }).click()
-  await expect(page.getByTestId('aznet-app')).toBeVisible()
+  await waitForEmptyWorkspace(page)
   const originals = await stored(page)
   await bar(page).getByRole('button', { name: 'Resume practice', exact: true }).click()
   await expect.poll(async () => (await practice(page)).returnProvider).toBe('azure-net')
@@ -481,6 +482,7 @@ test('resuming after opening a new design remembers the current return design ac
   await expect(node(page, false)).toBeVisible()
   await bar(page).getByRole('button', { name: 'Return to my design', exact: true }).click()
   await expect(page.getByTestId('aznet-app')).toBeVisible()
+  await expect(page.getByRole('tab', { name: 'Empty Topology', exact: true })).toHaveAttribute('aria-selected', 'true')
   expect(await stored(page)).toEqual(originals)
 })
 

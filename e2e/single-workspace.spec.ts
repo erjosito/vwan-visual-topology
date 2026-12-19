@@ -6,6 +6,7 @@ import { observationFixture } from '../tests/azure-observation-fixture'
 import { importAzWanCapture } from '../src/azure-net/wan-files'
 import { exercises } from '../src/learning/exercises'
 import { createEmptyAzNetTopology } from '../src/azure-net/model'
+import { waitForEmptyWorkspace } from './workspace-storage-helpers'
 
 for (const preview of [true]) {
   test(`${preview ? 'compact' : 'legacy'} empty tabs close silently after creation and deleting the last resource, but populated Cancel preserves the tab`, async ({ page }) => {
@@ -122,7 +123,7 @@ for (const language of ['en', 'ja'] as const) for (const entry of ['menu', 'libr
     await create.focus()
     await page.keyboard.press('Enter')
     await expect(library).toHaveCount(0)
-    await expect(page.getByTestId('aznet-app')).toBeVisible()
+    await waitForEmptyWorkspace(page)
     await expect(page.getByRole('tab')).toHaveCount(2)
     const saved = await page.evaluate(id => ({
       original: localStorage.getItem(`network-simulator:workspace-tab:v1:${id}:topology`),
