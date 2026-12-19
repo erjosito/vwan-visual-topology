@@ -51,6 +51,12 @@ try {
     const group = page.locator('.presentation-group').filter({ has: page.locator('summary', { hasText: new RegExp(`^${name}$`) }) })
     if (await group.getAttribute('open') === null) await group.locator(':scope > summary').click()
   }
+  const revealInDisclosures = async (control) => {
+    await expect(control).toBeAttached()
+    for (const section of await control.locator('xpath=ancestor::details').all()) {
+      if (await section.getAttribute('open') === null) await section.locator(':scope > summary').click()
+    }
+  }
   page.on('request', (request) => { if (/^https?:/.test(request.url())) outbound.push(request.url()) })
   page.on('pageerror', (error) => failures.push(error.message))
   await page.locator('[data-testid="aznet-app"], dialog[aria-labelledby="workspace-library-title"]').waitFor()
@@ -334,9 +340,7 @@ try {
       await page.keyboard.press('Shift+F10')
       await page.getByRole('menuitem', { name: 'Configure VNet & Elements', exact: true }).click()
       const addVnra = page.getByRole('button', { name: 'Add Managed VNRA', exact: true, includeHidden: true })
-      for (const section of await addVnra.locator('xpath=ancestor::details').all()) {
-        if (await section.getAttribute('open') === null) await section.locator(':scope > summary').click()
-      }
+      await revealInDisclosures(addVnra)
       await addVnra.click()
       const vnraEditor = page.getByTestId('aznet-vnra-editor')
       const base = inventoryOwner.prefixes[0].split('.').slice(0, 2).join('.')
@@ -430,7 +434,9 @@ try {
     await page.getByRole('menuitem', { name: 'Configure Peering State & Flags', exact: true }).click()
     const editor = page.getByTestId('peering-scope-editor')
     await expect(editor.getByLabel('Peering scope', { exact: true })).toHaveValue('subnets')
-    await editor.getByRole('checkbox', { name: 'VNet A: Unselected A (a2)', exact: true }).check()
+    const unselectedSubnet = editor.getByRole('checkbox', { name: 'VNet A: Unselected A (a2)', exact: true, includeHidden: true })
+    await revealInDisclosures(unselectedSubnet)
+    await unselectedSubnet.check()
     await editor.getByRole('button', { name: 'Apply peering scope', exact: true }).click()
     await expect.poll(async () => (await saved()).vnetPeerings[0].scope.subnetAIds).toEqual(['a1', 'a2'])
   }
@@ -444,7 +450,8 @@ try {
     await page.getByTestId('aznet-chip-vpn').focus()
     await page.keyboard.press('Shift+F10')
     await page.getByRole('menuitem', { name: 'Configure Gateway & Peerings', exact: true }).click()
-    const vpnMode = page.getByTestId('vpn-gateway-settings-vpn').getByRole('combobox', { name: 'Standalone VPN gateway mode', exact: true })
+    const vpnMode = page.getByTestId('vpn-gateway-settings-vpn').getByRole('combobox', { name: 'Standalone VPN gateway mode', exact: true, includeHidden: true })
+    await revealInDisclosures(vpnMode)
     await expect(vpnMode).toHaveValue('unspecified')
     await vpnMode.selectOption('active-active')
     await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')).topology.vnets[0].gateways[0].activeActive)).toBe(true)
