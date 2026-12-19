@@ -79,18 +79,6 @@
       "sha256": "8a008841e61f1e08159caca1e7957c852092b3402ab56d6781ca82bdce71fe22"
     },
     {
-      "file": "07-trace-flow-canvas.png",
-      "language": "en",
-      "sample": "three-hub-all-features-asymmetric",
-      "sha256": "0845c50d8c90f0e4824c82fa5a1f1d9d9c45ee6a2153c067b80517586049bb63"
-    },
-    {
-      "file": "07-trace-flow-canvas.ja.png",
-      "language": "ja",
-      "sample": "three-hub-all-features-asymmetric",
-      "sha256": "066cf59aee4a89c82276f37141ab303f79f45fee8b556d3e1fc37b0438458a95"
-    },
-    {
       "file": "08-azure-files-export-import.png",
       "language": "en",
       "sample": "hub-routing-preferences",
