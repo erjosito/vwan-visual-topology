@@ -74,7 +74,7 @@ for (const provider of ['classic', 'vwan'] as const) {
         const toggle = page.getByRole('button', { name: 'Workspace controls', exact: true })
         if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click()
         await tools.getByRole('searchbox').fill('vpn')
-        await tools.locator('.workspace-tools-objects button').filter({ hasText: 'VPN link' }).click()
+        await tools.getByTitle('Object ID: vpn', { exact: true }).click()
         if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click()
         await tools.getByRole('button', { name: 'Configure VPN Connection', exact: true }).click()
         const editor = page.getByTestId('vpn-nat-connection-editor')
