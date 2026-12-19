@@ -168,8 +168,8 @@ const definitions = [
     after: { vnetId: 'remote', subnetId: 'remote-work', prefix: '10.81.0.0/16' },
     requirements: haLessonRequirements,
     guidance: [{ id: 'ha-return-path.packet', action: 'packet-probe.open', params: { vnetId: 'hub' },
-      instruction: l('In Checks > Packet tracing, choose Application client as source and Remote server as destination, TCP 49152 to 443. Run the trace and compare the visual forward/reply paths, tuples, backend identities and symmetry. Close packet tracing to return to the lesson. No configuration is applied for you.',
-        '確認 > パケット トレースで、送信元に Application client、宛先に Remote server、TCP 49152 から 443 を選びます。トレースを実行し、図で往復の経路、タプル、バックエンドの識別子、対称性を比較します。パケット トレースを閉じると課題に戻れます。構成は自動で変更されません。') }] satisfies CourseGuidance[],
+      instruction: l('Open Flow explorer, add traffic details, choose Application client as source and Remote server as destination, and enter TCP 49152 to 443. Choose Run and compare the shared Path’s forward/reply lanes, tuples, backend identities and inspection symmetry. Return to the topology to resume the lesson. No configuration is applied for you.',
+        'フロー エクスプローラーを開き、トラフィックの詳細を追加して、送信元に Application client、宛先に Remote server、TCP 49152 から 443 を入力します。「実行」を選び、共有 Path の往路・復路レーン、タプル、バックエンド識別子、検査対称性を比較します。トポロジに戻ると課題を再開できます。構成は自動で変更されません。') }] satisfies CourseGuidance[],
     diagnosis: {
       question: l('In the unchanged starter trace, what explains the reported asymmetry?', '変更していない初期構成のトレースで、非対称と報告される理由は何ですか。'),
       answers: [

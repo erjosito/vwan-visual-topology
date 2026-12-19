@@ -167,19 +167,18 @@ async function configure(page: Page, task: CourseTask, check: Extract<CourseChec
 }
 
 async function traceLearningPacket(page: Page, check: Extract<CourseCheck, { kind: 'packet.inspected' }>, language: Language) {
-  const panel = page.getByTestId('packet-trace-dialog').getByTestId('packet-flow-panel')
+  const panel = page.getByTestId('flow-explorer').getByTestId('packet-flow-panel')
+  const trafficDetails = panel.getByRole('checkbox', { name: translate(language, 'Add traffic details') })
+  if (!await trafficDetails.isChecked()) await trafficDetails.check()
   for (const [endpoint, label] of [[check.params.packet.source, 'Packet source'], [check.params.packet.target, 'Packet destination']] as const) {
     if (endpoint.kind !== 'workload') throw new Error('Original workload packet required')
     await panel.getByLabel(translate(language, label), { exact: true })
       .selectOption(JSON.stringify(['workload', endpoint.workloadId, endpoint.nicId, endpoint.ipConfigurationId]))
   }
   await panel.getByLabel(translate(language, 'Protocol'), { exact: true }).selectOption(check.params.packet.protocol)
-  if (!await panel.getByLabel(translate(language, 'Source port'), { exact: true }).isVisible()) {
-    await panel.getByText(translate(language, 'Traffic details'), { exact: true }).click()
-  }
   await panel.getByLabel(translate(language, 'Source port'), { exact: true }).fill(String(check.params.packet.sourcePort))
   await panel.getByLabel(translate(language, 'Destination port'), { exact: true }).fill(String(check.params.packet.destinationPort))
-  await panel.getByRole('button', { name: translate(language, 'Trace packet routing'), exact: true }).click()
+  await panel.getByRole('button', { name: translate(language, 'Run'), exact: true }).click()
   await expect(panel.getByTestId('packet-flow-result')).toBeVisible()
 }
 
@@ -412,7 +411,7 @@ for (const language of ['en', 'ja'] as const) {
     await page.getByTestId('aznet-vnet-remote').click()
     await page.getByRole('button', { name: translate(language, 'VNet detail'), exact: true }).click()
     await page.getByTestId('network-detail-dialog').getByRole('button', { name: translate(language, 'Packet tracing'), exact: true }).click()
-    const panel = page.getByTestId('packet-trace-dialog').getByTestId('packet-flow-panel')
+    const panel = page.getByTestId('flow-explorer').getByTestId('packet-flow-panel')
     const debrief = learningSidebar(page).getByTestId('learning-debrief')
     await traceLearningPacket(page, { ...check, params: { ...check.params,
       packet: { ...check.params.packet, destinationPort: 444 } } }, language)
@@ -533,17 +532,18 @@ for (const language of ['en', 'ja'] as const) {
     await expect(orientation).toContainText(curriculumV2Bundle.lessons[0].tasks[0].orientation![language])
     const progress = () => page.evaluate((key) => localStorage.getItem(key), guidedProgressKey)
     const before = await progress()
-    const explore = async (subnetId: string) => {
+    const explore = async (subnetId: string, address: RegExp) => {
       await page.getByTestId('aznet-subnet-app-work').focus()
       await page.keyboard.press('Shift+F10')
       await page.getByRole('menuitem', { name: 'Open path explorer', exact: true }).click()
       await page.getByTestId('aznet-trace-dest-select').selectOption(subnetId)
-      await expect(page.getByTestId('aznet-trace-custom-ip')).toHaveValue('')
+      await expect(page.getByTestId('flow-explorer').getByLabel(translate(language, 'Assumed destination IPv4 address'), { exact: true }))
+        .toHaveValue(address)
       await page.getByTestId('aznet-run-trace-btn').click()
-      await expect(page.getByTestId('aznet-symmetry-verdict')).toBeVisible()
+      await expect(page.getByTestId('flow-routing-result')).toContainText(translate(language, 'Inspection symmetry'))
     }
-    await explore('subnet:app:app-ops')
-    await expect(page.getByTestId('aznet-path-tracer-panel')).toContainText('10.21.2.')
+    await explore('subnet:app:app-ops', /^10\.21\.2\.\d+$/)
+    await expect(page.getByTestId('flow-routing-result')).toContainText('10.21.2.')
     await expect(sidebar.getByTestId('learning-debrief')).toHaveCount(0)
     expect(await progress()).toBe(before)
     await sidebar.getByRole('button', { name: sidebarLabels.show[language], exact: true }).click()
@@ -555,8 +555,8 @@ for (const language of ['en', 'ja'] as const) {
     const peering = (await topology(page)).vnetPeerings.find((item) =>
       [item.vnetAId, item.vnetBId].includes('app') && [item.vnetAId, item.vnetBId].includes('partner'))!
     const peeredProgress = await progress()
-    await explore('subnet:partner:partner-work')
-    await page.getByTestId('aznet-path-tracer-panel').press('Escape')
+    await explore('subnet:partner:partner-work', /^10\.22\.1\.\d+$/)
+    await page.getByTestId('flow-explorer').press('Escape')
     const path = page.getByTestId(`aznet-peering-${peering.id}`).locator('.aznet-edge-path')
     await expect(path).toBeVisible()
     await expect(path).toHaveAttribute('stroke', 'var(--forward)')

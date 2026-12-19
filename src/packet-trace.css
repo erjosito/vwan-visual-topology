@@ -19,3 +19,21 @@
 .packet-boundary { border-inline-start: 3px dashed var(--text-muted); padding-inline-start: .6rem; }
 .packet-translation { display: grid; gap: .35rem; }
 @media (max-width: 700px) { .packet-flow-lanes { grid-template-columns: 1fr; } }
+
+/* Shared Path presentation; evidence stays local to the original numbered hop. */
+.flow-path { min-width: 0; }
+.flow-path-lane { overflow-wrap: anywhere; }
+.flow-path-hop { background: var(--surface, var(--bg)); }
+.flow-path-tuples { margin-block: .65rem; }
+.flow-path-tuples > strong { font-size: .85em; }
+.flow-path-query dl { display: grid; gap: .45rem; margin-block: .65rem; }
+.flow-path-query dt { font-weight: 650; font-size: .85em; }
+.flow-path-query dd { margin-inline-start: 0; }
+.flow-path-query small { display: block; color: var(--text-muted); }
+.flow-path-query p { font-size: .85em; color: var(--text-muted); }
+.flow-path-evidence { border-top: 1px solid var(--border); padding-top: .5rem; }
+.flow-path-evidence > summary, .flow-path-nsg > summary { cursor: pointer; font-weight: 600; }
+.flow-path-evidence code, .flow-path-nsg code { overflow-wrap: anywhere; white-space: normal; }
+.flow-path-nsg { margin-block: .5rem; }
+.flow-path-nsg ul { padding-inline-start: 1.1rem; }
+.flow-path-nsg li { margin-block: .75rem; }

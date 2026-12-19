@@ -213,6 +213,7 @@ for (const mode of ['full']) {
     await openMenu(page, 'aznet-subnet-workload')
     await page.getByRole('menuitem', { name: 'Show path to', exact: true }).click()
     await page.getByRole('menuitem', { name: 'All workload endpoints', exact: true }).click()
+    await page.getByTestId('flow-group-pair').filter({ hasText: 'Hub workload' }).click()
     await expect(page.locator('.path-flow')).toHaveCount(2)
     expect(await forward.evaluate((node) => JSON.parse(node.getAttribute('data-segments')!))).toEqual([
       { id: 'peer', from: 'vnet:spoke', to: 'vnet:hub' },
@@ -260,6 +261,7 @@ test('flags a bad default next hop even when BGP bypasses it, and stops the trac
   await page.getByRole('menuitem', { name: 'Configure Subnet (Name, Prefix, Route Table, PE Policies)...', exact: true }).click()
   await page.getByTestId('aznet-rt-disable-bgp-bad-default').check()
   await page.getByTestId('aznet-tab-tracer').click()
+  await page.getByTestId('aznet-run-trace-btn').click()
   await expect(page.getByTestId('aznet-symmetry-verdict')).toContainText('Flow Blocked')
   await expect(page.locator('.path-flow[data-direction="forward"]')).toHaveCount(0)
   await expect(page.locator('.path-flow[data-direction="return"]')).toHaveCount(1)
