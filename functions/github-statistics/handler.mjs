@@ -12,7 +12,7 @@ export async function collectAndPersist({
 }) {
   if (!trafficToken) throw new Error('GH_STATS_TRAFFIC_TOKEN is required for scheduled traffic collection.')
   if (!/^[a-zA-Z0-9-]{1,128}$/.test(invocationId ?? '')) throw new Error('Invalid collection invocation ID.')
-  const github = await collect({ repository, trafficToken })
+  const github = await collect({ repository, token: trafficToken, trafficToken })
   const snapshot = {
     ...github,
     ...(collectWebMetrics ? { web: await collectWebMetrics() } : {}),
