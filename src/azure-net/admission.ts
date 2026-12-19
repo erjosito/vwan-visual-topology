@@ -11,6 +11,7 @@ import { validateVpnNat } from '../vpn-nat'
 import { validateSubnetPeeringScopes } from './subnet-peering'
 import { parseVnetBgpCommunities } from '../vnet-communities'
 import { parseWarningAcknowledgements } from '../warning-acknowledgements'
+import { parseBestPracticeAcknowledgements } from '../best-practice-acknowledgements'
 import { connectedGroupErrors } from './connected-groups'
 import { interWanVpnErrors } from '../inter-wan-vpn'
 import { parseAzP2s } from './p2s'
@@ -170,6 +171,7 @@ const schema = object({
   })),
   connectedGroups: array(object({ ...named, memberVnetIds: array(id) }, { scope: choice('regional', 'global') })),
   warningAcknowledgements: (value) => { parseWarningAcknowledgements(value) },
+  bestPracticeAcknowledgements: (value) => { parseBestPracticeAcknowledgements(value) },
   erGlobalReachLinks: array(object({ ...named, locationAId: id, locationBId: id, enabled: bool })),
   layout: object({ mode: choice('layered', 'constellation'), positions: (v, p) => {
     object({})(v, p)

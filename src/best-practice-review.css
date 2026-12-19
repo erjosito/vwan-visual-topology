@@ -1,0 +1,22 @@
+.best-practice-review {
+  width: min(900px, calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 32px);
+  box-sizing: border-box;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.best-practice-review .dialog-heading { justify-content: space-between; flex-wrap: wrap; }
+.best-practice-review summary { cursor: pointer; padding: 8px 0; }
+.best-practice-group { border-top: 1px solid var(--border); padding: 8px 0; }
+.best-practice-group > ul { padding-left: 20px; }
+.best-practice-finding { padding: 8px 0 16px; }
+.best-practice-finding h4 { margin: 8px 0; }
+.best-practice-finding dl { margin: 8px 0; }
+.best-practice-finding dt { font-weight: 600; }
+.best-practice-finding dd { margin: 4px 0 12px; }
+.best-practice-finding .row { flex-wrap: wrap; }
+.best-practice-triage { display: grid; gap: 8px; margin-top: 12px; }
+.best-practice-triage label { display: grid; gap: 4px; }
+.best-practice-triage textarea { min-height: 60px; width: 100%; box-sizing: border-box; }
+.best-practice-triage button { justify-self: start; }
