@@ -28,9 +28,13 @@ for (const language of ['en', 'ja'] as const) {
     const panel = await openPacketTrace(page, language, false)
     for (const role of ['Packet source', 'Packet destination']) {
       const select = panel.getByLabel(t(role), { exact: true })
-      const hypotheticalOptions = select.locator('option[value^=\'["subnet-host",\']')
-      await expect(hypotheticalOptions).toHaveCount(1)
-      await expect(hypotheticalOptions).toHaveAttribute('value', '["subnet-host","application","ops"]')
+      await select.selectOption('subnet:application:ops')
+      await expect(panel.getByTestId(role === 'Packet source' ? 'hypothetical-source' : 'hypothetical-target')).toBeVisible()
+      for (const key of ['subnet:hub:nva-subnet', 'subnet:application:work', 'subnet:remote:remote-work']) {
+        await select.selectOption(key)
+        await expect(panel.getByTestId(role === 'Packet source' ? 'hypothetical-source' : 'hypothetical-target')).toHaveCount(0)
+        await expect(select.locator('option').filter({ hasText: `${t('Unavailable')}: ${key}` })).toHaveCount(0)
+      }
       for (const [vm, nic, ip] of [['primary-vm', 'primary-nic', 'primary-ip'], ['standby-vm', 'standby-nic', 'standby-ip'],
         ['client', 'client-nic', 'client-ip'], ['server', 'server-nic', 'server-ip']]) {
         await select.selectOption(JSON.stringify(['workload', vm, nic, ip]))
@@ -88,7 +92,8 @@ for (const language of ['en', 'ja'] as const) {
     await source.focus()
     await page.keyboard.press('Home')
     await page.keyboard.press('End')
-    await expect(source).toHaveValue(JSON.stringify(['workload', 'vm-124', 'nic-124', 'ip-124']))
+    await expect(source).toHaveValue('internet:20.50.60.70')
+    await source.selectOption(JSON.stringify(['workload', 'vm-124', 'nic-124', 'ip-124']))
     await expect(panel.getByTestId('packet-flow-result')).toHaveCount(0)
     await closePacketTrace(page, language)
     await openPacketTrace(page, language, false)
@@ -1070,7 +1075,7 @@ for (const mode of ['full'] as const) {
     await nic.getByRole('button', { name: 'Save NSG rule', exact: true }).click()
     const packet = await openPacketTrace(page)
     await packet.getByLabel('Packet source', { exact: true }).selectOption(JSON.stringify(['workload', 'vm:a', 'nic-a', 'ip-a']))
-    await packet.getByLabel('Packet destination', { exact: true }).selectOption(JSON.stringify(['workload', 'vm:b', 'nic-b', 'ip-b']))
+    await packet.getByLabel('Packet destination', { exact: true }).selectOption(JSON.stringify(['workload', 'vm-b', 'nic-b', 'ip-b']))
     await setExactTraffic(packet, 'en', { destinationPort: 443 })
     const trace = packet.getByRole('button', { name: 'Run', exact: true })
     await trace.click()
@@ -1196,7 +1201,7 @@ for (const mode of ['full'] as const) {
       if (!narrow) await expect(dialog.getByText('20.50.60.80', { exact: true })).toBeVisible()
       const packet = await openPacketTrace(page)
       await packet.getByLabel('Packet source', { exact: true }).selectOption(JSON.stringify(['workload', 'vm:a', 'nic-a', 'ip-a']))
-      await packet.getByLabel('Packet destination', { exact: true }).selectOption(JSON.stringify(['workload', 'vm:b', 'nic-b', 'ip-b']))
+      await packet.getByLabel('Packet destination', { exact: true }).selectOption(JSON.stringify(['workload', 'vm-b', 'nic-b', 'ip-b']))
       await setExactTraffic(packet)
       await packet.getByRole('button', { name: 'Run', exact: true }).click()
       await packet.getByText('All evidence', { exact: true }).click()
@@ -1251,7 +1256,7 @@ for (const mode of ['full'] as const) {
         await openNetworkConfiguration(page, 'ja')
         await expect(dialog.getByRole('button', { name: 'Application', exact: true })).toBeVisible()
         const translatedPacket = await openPacketTrace(page, 'ja')
-        await expect(translatedPacket.getByRole('heading', { name: 'ワークロード パケット プローブ', exact: true })).toBeVisible()
+        await expect(translatedPacket.getByRole('heading', { name: translate('ja', 'Flow'), exact: true })).toBeVisible()
         await expect(translatedPacket.getByLabel('パケット送信元', { exact: true })).toBeVisible()
         await page.keyboard.press('Escape')
       }

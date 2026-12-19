@@ -532,17 +532,17 @@ for (const language of ['en', 'ja'] as const) {
     await expect(orientation).toContainText(curriculumV2Bundle.lessons[0].tasks[0].orientation![language])
     const progress = () => page.evaluate((key) => localStorage.getItem(key), guidedProgressKey)
     const before = await progress()
-    const explore = async (subnetId: string) => {
+    const explore = async (subnetId: string, address: RegExp) => {
       await page.getByTestId('aznet-subnet-app-work').focus()
       await page.keyboard.press('Shift+F10')
       await page.getByRole('menuitem', { name: 'Open path explorer', exact: true }).click()
       await page.getByTestId('aznet-trace-dest-select').selectOption(subnetId)
       await expect(page.getByTestId('flow-explorer').getByLabel(translate(language, 'Assumed destination IPv4 address'), { exact: true }))
-        .toHaveValue(/^10\.21\.2\.\d+$/)
+        .toHaveValue(address)
       await page.getByTestId('aznet-run-trace-btn').click()
       await expect(page.getByTestId('flow-routing-result')).toContainText(translate(language, 'Inspection symmetry'))
     }
-    await explore('subnet:app:app-ops')
+    await explore('subnet:app:app-ops', /^10\.21\.2\.\d+$/)
     await expect(page.getByTestId('flow-routing-result')).toContainText('10.21.2.')
     await expect(sidebar.getByTestId('learning-debrief')).toHaveCount(0)
     expect(await progress()).toBe(before)
@@ -555,8 +555,8 @@ for (const language of ['en', 'ja'] as const) {
     const peering = (await topology(page)).vnetPeerings.find((item) =>
       [item.vnetAId, item.vnetBId].includes('app') && [item.vnetAId, item.vnetBId].includes('partner'))!
     const peeredProgress = await progress()
-    await explore('subnet:partner:partner-work')
-    await page.getByTestId('aznet-path-tracer-panel').press('Escape')
+    await explore('subnet:partner:partner-work', /^10\.22\.1\.\d+$/)
+    await page.getByTestId('flow-explorer').press('Escape')
     const path = page.getByTestId(`aznet-peering-${peering.id}`).locator('.aznet-edge-path')
     await expect(path).toBeVisible()
     await expect(path).toHaveAttribute('stroke', 'var(--forward)')

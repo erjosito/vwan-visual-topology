@@ -245,6 +245,8 @@ test('connection focus never dims existing engine path highlights or changes the
   await page.getByRole('menuitem', { name: 'Open path explorer', exact: true }).click()
   await page.getByTestId('aznet-trace-source-select').selectOption('subnet:vnet-spoke-data:sub-data-db')
   await page.getByTestId('aznet-trace-dest-select').selectOption('site:site-munich-hq:172.16.10.0/24')
+  await page.getByTestId('aznet-run-trace-btn').click()
+  await page.getByText('All route evidence', { exact: true }).click()
   const forward = await page.getByTestId('aznet-forward-hops').textContent()
   const reverse = await page.getByTestId('aznet-reverse-hops').textContent()
   const svg = page.getByTestId('aznet-diagram-svg')

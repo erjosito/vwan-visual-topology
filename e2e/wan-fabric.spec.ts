@@ -283,6 +283,7 @@ test('Connected groups keep routing and the saved design usable when optional tr
     await page.getByRole('menuitem', { name: 'Open path explorer', exact: true }).click()
     await page.getByTestId('aznet-trace-dest-select').selectOption('subnet:b:b-work')
     await page.getByTestId('aznet-run-trace-btn').click()
+    await page.getByText('All route evidence', { exact: true }).click()
     await expect(page.getByTestId('aznet-symmetry-verdict')).toBeVisible()
   }
   await runTrace()

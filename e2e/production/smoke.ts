@@ -324,12 +324,13 @@ test('authentication bridge is standalone, same-origin frameable and does not re
 })
 
 for (const mode of ['full']) {
-  test(`${mode}: production workers, guided practice, native JSON/history and cached offline routes stay local`, async ({ page, context }) => {
+  test(`${mode}: production workers, guided practice, native JSON/history and cached offline routes stay local`, async ({ page, context, baseURL }) => {
+    const origin = new URL(baseURL!).origin
     const workers: string[] = []
     const external: string[] = []
     page.on('worker', (worker) => workers.push(worker.url()))
     page.on('request', (request) => {
-      if (new URL(request.url()).origin !== 'http://127.0.0.1:4174') external.push(request.url())
+      if (new URL(request.url()).origin !== origin) external.push(request.url())
     })
     await page.goto(`/?mode=${mode}`)
     await ready(page, mode)
@@ -355,7 +356,7 @@ for (const mode of ['full']) {
     }
     expect(workers.some((url) => /\/assets\/browser-worker-.*\.js$/.test(url))).toBe(true)
     expect(workers.some((url) => /\/assets\/diagnostics-worker-.*\.js$/.test(url))).toBe(true)
-    expect(workers.every((url) => new URL(url).origin === 'http://127.0.0.1:4174')).toBe(true)
+    expect(workers.every((url) => new URL(url).origin === origin)).toBe(true)
     const detailTopology = JSON.parse(sample.toString())
     const detailOwner = mode === 'vwan' ? detailTopology.spokes[0] : detailTopology.vnets[0]
     const detailNode = mode === 'vwan' ? page.locator(`.spoke-node[data-node-id="${detailOwner.id}"]`) : page.getByTestId(`aznet-select-vnet-${detailOwner.id}`)
@@ -466,9 +467,11 @@ for (const mode of ['full']) {
       await page.getByRole('menuitem', { name: 'Inspect Subnet Effective Routes', exact: true }).click()
       await expect(page.getByTestId('aznet-effective-route-table')).toContainText('InterfaceEndpoint')
       await page.getByTestId('aznet-tab-tracer').click()
+      await page.getByRole('checkbox', { name: 'Add traffic details' }).uncheck()
       await page.getByTestId('aznet-trace-source-select').selectOption('subnet:vnet-spoke-data:sub-data-db')
       await page.getByTestId('aznet-trace-dest-select').selectOption('site:site-munich-hq:172.16.10.0/24')
       await page.getByTestId('aznet-run-trace-btn').click()
+      await page.getByText('All route evidence', { exact: true }).click()
       await expect(page.getByTestId('aznet-symmetry-verdict')).toBeVisible()
       await page.getByRole('button', { name: 'Close Flow explorer', exact: true }).click()
     }

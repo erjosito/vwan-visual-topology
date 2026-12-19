@@ -60,5 +60,6 @@ registerJapaneseMessages({
   'Assumed source host': '仮定した送信元ホスト',
   'Assumed destination host': '仮定した宛先ホスト',
   'Packet-only endpoints retain their explicit service or workload identity. Separate route analysis is unavailable for this selection.': 'パケット専用エンドポイントの明示的なサービス ID またはワークロード ID は保持されます。この選択では個別のルート分析を利用できません。',
+  'The previously selected endpoint is unavailable. Choose another endpoint.': '以前に選択したエンドポイントは利用できません。別のエンドポイントを選択してください。',
   'Inputs or topology changed. Run Flow again for current evidence.': '入力またはトポロジが変更されました。現在の根拠を確認するには Flow を再実行してください。',
 })

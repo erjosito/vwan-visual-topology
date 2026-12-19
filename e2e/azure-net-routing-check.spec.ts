@@ -261,6 +261,7 @@ test('one-click checks expose stateful asymmetry and link its marker to independ
   await expect(page.getByTestId('aznet-review-finding-scope')).toBeVisible()
   await page.getByTestId('aznet-finding-asymmetric-firewall-bypass').first().getByRole('button', { name: /Trace Flow/ }).click()
   await expect(page.getByTestId('aznet-symmetry-verdict')).toContainText('Asymmetric')
+  await page.getByText('All route evidence', { exact: true }).click()
   await expect(page.getByTestId('aznet-forward-hops')).toBeVisible()
   await expect(page.getByTestId('aznet-reverse-hops')).toBeVisible()
 })

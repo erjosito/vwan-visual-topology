@@ -162,6 +162,7 @@ export function PacketFlowPanel({ topology, topologyRevision = 0, simulation, on
   const reportDraft = useEffectEvent(() => {
     const from = context(source, sourceAddress), to = context(target, targetAddress)
     onDraftEndpoints?.({ ...from, target: to })
+    if (routing?.grouped) return
     if (routing && (routing.sourceKey !== (from.routeKey ?? '') || routing.targetKey !== (to.routeKey ?? '')
       || routing.sourceAddress !== (from.address ?? '') || routing.targetAddress !== (to.address ?? ''))) {
       routing.onChange(from, to)
@@ -177,9 +178,13 @@ export function PacketFlowPanel({ topology, topologyRevision = 0, simulation, on
       setError('')
       const subnet = subnetOptions.find((option) => option.key === event.target.value)
       ;(kind === 'source' ? setSourceAddress : setTargetAddress)(subnet?.address ?? '')
+      if (routing?.grouped) routing.onChange(
+        kind === 'source' ? context(event.target.value, '') : context(source, sourceAddress),
+        kind === 'target' ? context(event.target.value, '') : context(target, targetAddress),
+      )
     }} aria-label={t(kind === 'source' ? 'Packet source' : 'Packet destination')}>
       <option value="">{t('Select an IP configuration or hypothetical subnet host')}</option>
-      {value && !resolve(value, kind === 'source' ? sourceAddress : targetAddress) && <option value={value}>{t('Unavailable')}: {value}</option>}
+      {value && !routeOptionKeys.has(value) && !resolve(value, kind === 'source' ? sourceAddress : targetAddress) && <option value={value}>{t('Unavailable')}: {value}</option>}
       {routing ? <>
         {trafficDetails && <option value="external">{t('Explicit Internet endpoint')} ({t('Packet-only endpoint')})</option>}
         {routing.options.map((option) =>
@@ -318,7 +323,10 @@ export function PacketFlowPanel({ topology, topologyRevision = 0, simulation, on
           {t(role === 'source' ? 'Source' : 'Destination')}: {t(reason)}
         </p>
       })}
-      {routing && [source, target].some((key) => key && !routeOptionKeys.has(key)) && <p role="status" className="flow-provenance">
+      {routing && [[source, sourceAddress], [target, targetAddress]].some(([key, address]) => key && !routeOptionKeys.has(key) && !resolve(key, address)) && <p role="status" className="flow-provenance">
+        {t('The previously selected endpoint is unavailable. Choose another endpoint.')}
+      </p>}
+      {routing && [[source, sourceAddress], [target, targetAddress]].some(([key, address]) => key && !routeOptionKeys.has(key) && resolve(key, address)) && <p role="status" className="flow-provenance">
         {t('Packet-only endpoints retain their explicit service or workload identity. Separate route analysis is unavailable for this selection.')}
       </p>}
       <button type="submit" data-testid={!trafficDetails ? 'aznet-run-trace-btn' : 'flow-run'}

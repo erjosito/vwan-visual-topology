@@ -409,6 +409,8 @@ test('authors Managed VNRA transit with original ownership, scoped inspection, h
   await page.getByRole('menuitem', { name: 'Open path explorer', exact: true }).click()
   await page.getByTestId('aznet-trace-source-select').selectOption('subnet:vnet-spoke-r1-a:sub-r1a-work')
   await page.getByTestId('aznet-trace-dest-select').selectOption('subnet:vnet-spoke-r2-b:sub-r2b-work')
+  await page.getByTestId('aznet-run-trace-btn').click()
+  await page.getByText('All route evidence', { exact: true }).click()
   await expect(page.getByTestId('aznet-forward-hops')).toContainText('Renamed transit')
   await expect(page.getByTestId('aznet-forward-hops')).toContainText('VNRA-Hub-NEU')
   await expect(page.getByTestId('aznet-reverse-hops')).toContainText('Renamed transit')
@@ -642,6 +644,8 @@ test.describe('AzNet bounded workspace and durable gestures', () => {
     await page.getByRole('menuitem', { name: 'Open path explorer', exact: true }).click()
     await page.getByTestId('aznet-trace-source-select').selectOption('subnet:vnet-spoke-data:sub-data-db')
     await page.getByTestId('aznet-trace-dest-select').selectOption('site:site-munich-hq:172.16.10.0/24')
+    await page.getByTestId('aznet-run-trace-btn').click()
+    await page.getByText('All route evidence', { exact: true }).click()
     await expect(page.getByTestId('aznet-forward-hops')).toContainText('VNet-Spoke-Data')
     await openNodeMenu(page, 'aznet-vnet-vnet-spoke-data')
     await page.getByRole('menuitem', { name: 'Configure VNet & Elements', exact: true }).click()
@@ -658,6 +662,8 @@ test.describe('AzNet bounded workspace and durable gestures', () => {
     await expect(page.getByTestId('resilience-results')).toBeVisible()
     expect((await counts(page)).resilience).toBe(before.resilience)
     await page.getByTestId('aznet-tab-tracer').click()
+    await page.getByTestId('aznet-run-trace-btn').click()
+    await page.getByText('All route evidence', { exact: true }).click()
     await expect(page.getByTestId('aznet-forward-hops')).toContainText('Renamed data workload')
     await expect(page.getByTestId('aznet-forward-hops')).not.toContainText('VNet-Spoke-Data')
     await page.getByTestId('aznet-tab-diagnostics').click()
@@ -901,6 +907,7 @@ test.describe('AzNetSim native workspace compatibility', () => {
     await page.getByTestId('aznet-tab-tracer').click()
     await page.getByTestId('aznet-trace-source-select').selectOption('subnet:vnet-spoke-data:sub-data-db')
     await page.getByTestId('aznet-trace-dest-select').selectOption('site:site-munich-hq:172.16.10.0/24')
+    await page.getByTestId('aznet-run-trace-btn').click()
     await expect(page.getByTestId('aznet-symmetry-verdict')).toContainText('Asymmetric')
 
     // Switch to Root-Cause Diagnostics and click Auto-Fix for GatewaySubnet missing UDR
@@ -912,6 +919,7 @@ test.describe('AzNetSim native workspace compatibility', () => {
     // Verify that after Auto-Fix, the GatewaySubnet missing UDR finding is gone and symmetry is restored
     await expect(gwFinding).toHaveCount(0)
     await page.getByTestId('aznet-tab-tracer').click()
+    await page.getByTestId('aznet-run-trace-btn').click()
     await expect(page.getByTestId('aznet-symmetry-verdict')).toContainText('Symmetric')
 
     // Switch to Sample 2 (Azure Route Server + SD-WAN NVA)
@@ -949,6 +957,8 @@ test.describe('AzNetSim native workspace compatibility', () => {
     await page.getByRole('menuitem', { name: 'Open path explorer', exact: true }).click()
     await page.getByTestId('aznet-trace-source-select').selectOption('subnet:vnet-spoke-app:sub-app-web')
     await page.getByTestId('aznet-trace-dest-select').selectOption('internet:20.50.60.70')
+    await page.getByTestId('aznet-run-trace-btn').click()
+    await page.getByText('All route evidence', { exact: true }).click()
     await expect(page.getByTestId('aznet-symmetry-verdict')).toBeVisible()
 
     // 3. Active trace route highlighting (FWD / RET badges) in Effective Route Table
@@ -1111,6 +1121,8 @@ test.describe('AzNetSim native workspace compatibility', () => {
     await page.getByRole('menuitem', { name: /On-Prem Site · Munich Core DC \(172\.20\.0\.0\/24\)/ }).click()
     await expect(page.getByTestId('aznet-trace-source-select')).toHaveValue('subnet:vnet-spoke-app:sub-app-web')
     await expect(page.getByTestId('aznet-trace-dest-select')).toHaveValue('site:site-munich-hq:172.20.0.0/24')
+    await page.getByTestId('aznet-run-trace-btn').click()
+    await page.getByText('All route evidence', { exact: true }).click()
     await expect(page.getByTestId('aznet-forward-hops')).toContainText('172.20.')
     await expect(page.getByTestId('aznet-reverse-hops')).toBeVisible()
     await page.getByRole('button', { name: 'Close Flow explorer', exact: true }).click()
@@ -1128,6 +1140,12 @@ test.describe('AzNetSim native workspace compatibility', () => {
     await page.getByRole('menuitem', { name: 'All on-premises sites', exact: true }).click()
     await expect(page.getByTestId('aznet-group-path-results')).toContainText('Paths to')
     await expect(page.getByTestId('aznet-group-path-results')).toContainText('Return')
+    await page.getByTestId('aznet-trace-source-select').selectOption('site:site-munich-hq:172.20.0.0/24')
+    await expect(page.getByTestId('aznet-group-path-results')).toHaveCount(0)
+    await openNodeMenu(page, 'aznet-subnet-sub-app-web')
+    await page.getByRole('menuitem', { name: 'Show path from', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'All on-premises sites', exact: true }).click()
+    await expect(page.getByTestId('aznet-group-path-results')).toContainText('Paths to')
     await page.getByTestId('aznet-group-path-results').getByRole('button').first().click()
     await expect(page.getByTestId('aznet-trace-source-select')).toHaveValue(/^site:/)
     await expect(page.getByTestId('aznet-trace-dest-select')).toHaveValue('subnet:vnet-spoke-app:sub-app-web')
@@ -1147,7 +1165,8 @@ test.describe('AzNetSim native workspace compatibility', () => {
     await openNodeMenu(page, 'aznet-site-site-munich-hq')
     await page.getByRole('menuitem', { name: 'Delete On-Premises Site', exact: true }).click()
     await expect(page.getByTestId('aznet-forward-hops')).toHaveCount(0)
-    await expect(page.getByTestId('aznet-path-tracer-panel')).toContainText('previously selected endpoint may have been removed')
+    await expect(page.getByTestId('flow-explorer').getByRole('status').filter({ hasText: 'The previously selected endpoint is unavailable.' })).toBeVisible()
+    await expect(page.getByTestId('aznet-run-trace-btn')).toBeDisabled()
   })
 
   test('shows neutral route suppression and analyzes expected connectivity with live repair and trace navigation', async ({ page }) => {
