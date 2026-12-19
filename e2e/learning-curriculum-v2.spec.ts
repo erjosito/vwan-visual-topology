@@ -354,11 +354,16 @@ for (const language of ['en', 'ja'] as const) {
     const record = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), guidedProgressKey)
     expect(record.completions.slice(0, earlier.length)).toEqual(earlier)
     expect(record.completions.filter((entry: { lessonId: string }) => entry.lessonId === lesson.id)).toHaveLength(9)
+    expect(record.completions.at(-1)).toMatchObject({ lessonVersion: lesson.contentVersion, lessonCompleted: true })
     expect(await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(normal)
     await expect(sidebar.getByTestId('learning-task')).toHaveAttribute('data-task-id', 'v2-handover.inspect-source')
     await page.reload()
     await openLearning(page)
     await expect(sidebar.getByTestId('learning-task')).toHaveAttribute('data-task-id', 'v2-handover.inspect-source')
+    await learningOptions(page, language)
+    const history = page.getByTestId(`learning-challenge-history-${lesson.id}`)
+    await expect(history).toContainText(language === 'ja' ? '第 2 版を完了' : 'Edition 2 completed')
+    await expect(history.locator('time')).toHaveAttribute('dateTime', record.completions.at(-1).completedAt)
   })
 
   test(`${language}: C10 combined HA starter qualifies both snapshots through native controls`, async ({ page }) => {

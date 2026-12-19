@@ -25,6 +25,21 @@ const start = (...args: Parameters<typeof createProgressSync>) => {
 }
 
 describe('account-only cloud progress synchronization', () => {
+  it('syncs new challenge-edition records alongside exact legacy history', async () => {
+    const local = store(), old = completion(0), edition = { ...old, lessonVersion: 2, lessonCompleted: true }
+    local.record(old, true)
+    const remote = { ...empty(), completions: [old, edition] }
+    const saveProgress = vi.fn(async (_value: ProgressLedger) => '"3"')
+    const sync = start({ getProgress: async () => ({ value: remote, etag: '"2"' }), saveProgress },
+      local, async value => local.replace(value, true))
+    await vi.waitFor(() => expect(sync.getSnapshot()).toBe('synced'))
+    expect(local.getSnapshot().ledger!.completions).toEqual([old, edition])
+    expect(saveProgress).not.toHaveBeenCalled()
+    local.record({ ...edition, lessonVersion: 3 }, true)
+    await vi.waitFor(() => expect(saveProgress).toHaveBeenCalledOnce())
+    expect(saveProgress.mock.calls[0][0].completions).toEqual([old, edition, { ...edition, lessonVersion: 3 }])
+  })
+
   it('loads remote history into the account cache without uploading anonymous or duplicate awards', async () => {
     const local = store(), remote = { ...empty(), completions: [completion()] }
     const saveProgress = vi.fn(async () => '"2"')
