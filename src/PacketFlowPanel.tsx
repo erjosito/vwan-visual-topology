@@ -201,11 +201,11 @@ export function PacketFlowPanel({ topology, simulation, onHighlight, guidanceVne
       event.preventDefault()
       try {
         if (!trafficDetails && routing) {
-          routing.onRun()
+          const routeError = routing.onRun()
+          if (routeError) throw new Error(t(routeError))
           setError('')
           return
         }
-        routing?.onRun()
         const from = resolve(source, sourceAddress), to = resolve(target, targetAddress)
         if (!from || !to) throw new Error(t('These route-only endpoints require explicit packet identities before exact traffic checks. No workload is selected automatically.'))
         if (!protocol || !sourcePort.trim() || !destinationPort.trim()) throw new Error(t('Choose TCP or UDP and both ports. The exact traffic draft is incomplete.'))

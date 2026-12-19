@@ -95,8 +95,9 @@ for (const mode of ['full'] as const) {
         await assertPalettes()
         if (mode !== 'vwan') await expect(controls.getByRole('button', { name: /Undo/ })).toBeDisabled()
       }
-      const trace = controls.getByTestId('packet-trace-open')
+      const trace = controls.getByTestId('flow-explorer-open')
       await expect(trace).toBeEnabled()
+      await expect(controls.getByTestId('packet-trace-open')).toHaveCount(0)
       const enabledColor = await controls.getByTestId('private-dns-assessment-open').evaluate(button => getComputedStyle(button).color)
       await expect(trace).toHaveCSS('color', enabledColor)
       if (preview) {

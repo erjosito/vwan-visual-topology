@@ -8,6 +8,7 @@ import '../src/flow-explorer-messages-ja'
 import '../src/flow-path-messages'
 import { privateLinkTopology } from '../tests/fixtures/private-link'
 import { openWorkspaceActions } from './document-action-helpers'
+import { readFile } from 'node:fs/promises'
 
 test('portless Flow submits the displayed empty-subnet query IP and keeps changed routing evidence stale', async ({ page }) => {
   await page.addInitScript((topology) => {
@@ -30,6 +31,16 @@ test('portless Flow submits the displayed empty-subnet query IP and keeps change
   await expect(output).toBeVisible()
   const sourceContexts = output.locator('.flow-path-lane').first().locator('.flow-path-query dl > div').filter({ has: page.locator('dt', { hasText: 'QUERY source context' }) })
   await expect(sourceContexts.first()).toContainText('10.81.2.4')
+  await querySource.fill('not-an-ip')
+  await expect(output).toHaveCount(0)
+  await expect(explorer.getByText('Inputs or topology changed. Run Flow again for current evidence.', { exact: true })).toBeVisible()
+  await panel.getByRole('button', { name: 'Run', exact: true }).click()
+  await expect(panel.getByRole('alert')).toHaveText('Enter a valid IPv4 address for the route source.')
+  await expect(output).toHaveCount(0)
+  await querySource.fill('192.0.2.1')
+  await panel.getByRole('button', { name: 'Run', exact: true }).click()
+  await expect(panel.getByRole('alert')).toHaveText('The route source address must fall inside the selected endpoint prefix.')
+  await expect(output).toHaveCount(0)
   await querySource.fill('10.81.2.20')
   await expect(output).toHaveCount(0)
   await querySource.fill('10.81.2.4')
@@ -38,6 +49,39 @@ test('portless Flow submits the displayed empty-subnet query IP and keeps change
   await expect(output).toBeVisible()
   await expect(sourceContexts.first()).toContainText('10.81.2.4')
 })
+
+for (const language of ['en', 'ja'] as const) {
+  test(`${language}: invalid route destination is rejected without replacing stale evidence`, async ({ page }) => {
+    await loadLanguage(language)
+    const t = (message: string) => translate(language, message)
+    const topology = JSON.parse(await readFile('public/docs/samples/azure-net/minimal-vnet-peering.json', 'utf8'))
+    await page.addInitScript(({ topology, language }) => {
+      localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
+      localStorage.setItem('vwan-visual-topology:language:v1', language)
+    }, { topology, language })
+    await page.goto('/?mode=full')
+    await openWorkspaceActions(page)
+    await page.getByTestId('flow-explorer-open').click()
+    const explorer = page.getByTestId('flow-explorer')
+    const panel = explorer.getByTestId('packet-flow-panel')
+    await page.getByTestId('aznet-trace-source-select').selectOption('subnet:vnet-a:sub-a')
+    await page.getByTestId('aznet-trace-dest-select').selectOption('internet:20.50.60.70')
+    const output = explorer.getByTestId('flow-routing-result')
+    const destination = panel.getByTestId('aznet-trace-custom-ip')
+    await panel.getByRole('button', { name: t('Run'), exact: true }).click()
+    await expect(output).toBeVisible()
+    await destination.fill('not-an-ip')
+    await expect(output).toHaveCount(0)
+    await expect(explorer.getByText(t('Inputs or topology changed. Run Flow again for current evidence.'), { exact: true })).toBeVisible()
+    await panel.getByRole('button', { name: t('Run'), exact: true }).click()
+    await expect(panel.getByRole('alert')).toHaveText(t('Enter a valid IPv4 address for the lookup destination.'))
+    await expect(output).toHaveCount(0)
+    await destination.fill('203.0.113.8')
+    await panel.getByRole('button', { name: t('Run'), exact: true }).click()
+    await expect(output).toBeVisible()
+    await expect(panel.getByRole('alert')).toHaveCount(0)
+  })
+}
 
 test('one Flow inventory retains route contexts, unknown workload identities and explicit service frontends', async ({ page }) => {
   const topology = privateLinkTopology()

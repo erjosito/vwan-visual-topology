@@ -33,7 +33,7 @@ export async function openPacketTrace(page: Page, language: Language = 'en', fro
     }
     else {
       await openWorkspaceActions(page)
-      const opener = page.getByTestId('packet-trace-open')
+      const opener = page.getByTestId('flow-explorer-open')
       if (!await opener.isVisible()) await page.locator('.presentation-group > summary').filter({ hasText: translate(language, 'Checks') }).click()
       await opener.click()
     }

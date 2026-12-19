@@ -30,7 +30,7 @@ export interface FlowRoutingDraft {
   stale: boolean
   onInvalidate: () => void
   onChange: (source: FlowEndpointContext, target: FlowEndpointContext) => void
-  onRun: () => void
+  onRun: () => string | undefined
 }
 export interface FlowLaunchContext extends FlowEndpointContext {
   role?: 'source' | 'target'

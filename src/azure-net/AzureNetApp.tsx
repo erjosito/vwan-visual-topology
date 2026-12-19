@@ -341,7 +341,21 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
       setGroupTrace(null)
       setTraceActive(false)
     },
-    onRun: () => { setGroupTrace(null); setTraceActive(true) },
+    onRun: () => {
+      if (customSourceIp.trim()) {
+        const sourceIp = ipv4(customSourceIp.trim())
+        if (sourceIp === undefined) return 'Enter a valid IPv4 address for the route source.'
+        if (!resolvedSourceOpt || !contains(resolvedSourceOpt.prefix, sourceIp)) {
+          return 'The route source address must fall inside the selected endpoint prefix.'
+        }
+      }
+      if (customDestIp.trim() && ipv4(customDestIp.trim()) === undefined) {
+        return 'Enter a valid IPv4 address for the lookup destination.'
+      }
+      setGroupTrace(null)
+      setTraceActive(true)
+      return undefined
+    },
   }
   const {
     analysisScope, setAnalysisScope, analysisRequest, setAnalysisRequest, setAnalysisEnabled,
@@ -2343,7 +2357,6 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
           checks={<PresentationGroup label={t('Checks')} title={t('Routing checks')}>
           {limitsButton}
           <button type="button" className="aznet-btn" data-testid="flow-explorer-open" onClick={() => { setFlowIntent('routing'); setActiveTab('tracer') }}>{t('Flow explorer')}</button>
-          <button type="button" className="aznet-btn" data-testid="packet-trace-open" onClick={() => setPacketRequest({})}>{t('Packet tracing')}</button>
           <button
             type="button"
             className={`aznet-btn${workspaceSession?.presentationPreview ? '' : ' aznet-btn-primary'}`}

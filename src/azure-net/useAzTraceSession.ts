@@ -69,7 +69,7 @@ export function useAzTraceSession(routingTopology: AzNetTopology, activeTopology
   return {
     endpointOptions, traceSourceKey, setTraceSourceKey, traceDestKey, setTraceDestKey,
     customDestIp, setCustomDestIp, customSourceIp, setCustomSourceIp, traceActive, setTraceActive, groupTrace, setGroupTrace,
-    traceStale: !!submission && !traceActive,
+    traceStale: hasInvalidCustomIp || !!submission && !traceActive,
     resolvedSourceOpt, resolvedDestOpt, hasInvalidCustomIp, pairAnalysis, singleFlowForCustomIp, groupedPaths,
   }
 }
