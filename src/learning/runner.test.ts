@@ -483,7 +483,7 @@ describe('evidence-gated course runner', () => {
   it.each([
     { vnetId: 'hybrid-hub', gatewayId: 'primary-er', prefix: '172.28.0.0/16' },
     { locationId: 'hybrid-location', prefix: '172.28.0.0/16' },
-  ])('requires the original native gateway/location and current revision for $prefix inspection', async (params) => {
+  ])('requires the original native gateway/location and current revision for $prefix inspection ($gatewayId / $locationId)', async (params) => {
     const h = checkHarness({ id: 'native-control-check', kind: 'control-routes.inspected', params },
       { mode: 'full', topology: hybridLessonTopology() })
     h.load()

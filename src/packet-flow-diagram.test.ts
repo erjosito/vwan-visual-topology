@@ -1,6 +1,8 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
+import * as i18n from './i18n'
+import subnetIcon from './assets/azure/subnet.svg'
 import { PacketFlowDiagram } from './PacketFlowDiagram'
 import { PacketFlowPanel } from './PacketFlowPanel'
 import { tracePacket, validatePacketRequest, type PacketRequest } from './packet-flow'
@@ -208,4 +210,129 @@ it('renders directional routing hops including original matched route/table evid
   const stopped = renderToStaticMarkup(createElement(FlowHopDiagram, { result: { kind: 'aznet', ...pair, pair } }))
   expect(stopped).toContain('Inspection symmetry: Not assessed')
   expect(stopped).not.toContain('Inspection symmetry: symmetric')
+})
+
+it('shows Before and After for every packet hop, including unchanged tuples and explicit null boundaries', () => {
+  const { topology, packet } = subnetProbe()
+  const result = tracePacket(topology, packet)
+  const first = result.forward.steps[0]
+  result.forward.steps = [{ ...first, before: first.before, after: first.before }, { ...first, after: null }]
+  result.reply.steps = []
+  const html = renderToStaticMarkup(createElement(PacketFlowDiagram, { topology, result, summary: false }))
+  expect(html.match(/<strong>Before<\/strong>/g)).toHaveLength(2)
+  expect(html.match(/<strong>After<\/strong>/g)).toHaveLength(2)
+  expect(html).toContain('Unknown (null)')
+  expect(html).toContain('Post-boundary tuple unknown')
+  expect(html).toContain('Hypothetical host input; no observed host or NIC is implied.')
+  expect(html).toContain('Model / representative values; not observed')
+  expect(html).toContain('<summary>Hop evidence</summary>')
+  expect(html).toContain('class="packet-hop-number">1</span>')
+  expect(html).toContain('class="packet-hop-number">2</span>')
+  expect(html).toContain(renderToStaticMarkup(createElement('img', { src: subnetIcon, alt: '' })))
+})
+
+it('prioritizes uncertainty ranges and unknowns over illustrative scalars in both hop and expandable NSG tuples', () => {
+  const { topology, packet } = subnetProbe()
+  const result = tracePacket(topology, packet)
+  const original = result.forward.steps[0]
+  const tuple = { ...original.before, sourceAddress: '192.0.2.199', sourcePort: 64321, destinationAddress: '198.51.100.199', destinationPort: 54321 }
+  const uncertainty = { sourceAddressPrefixes: ['192.0.2.0/24'], sourcePorts: [1024, 65535] as [number, number],
+    destinationAddressPrefixes: [], destinationPorts: [80, 443] as [number, number] }
+  result.forward.steps = [{ ...original, before: tuple, after: tuple, uncertainty }]
+  result.reply.steps = []
+  result.nsg!.forward.checks = [{ ...result.nsg!.forward.checks[0], tuple, uncertainty }]
+  result.nsg!.reply.checks = []
+  const html = renderToStaticMarkup(createElement(PacketFlowDiagram, { topology, result, summary: false }))
+  expect(html).not.toContain('192.0.2.199')
+  expect(html).not.toContain('64321')
+  expect(html).not.toContain('198.51.100.199')
+  expect(html).not.toContain('54321')
+  expect(html).toContain('192.0.2.0/24:1024–65535')
+  expect(html).toContain('Unknown range:80–443')
+  expect(html).toContain('Range / unknown takes precedence over illustrative values.')
+  expect(html).toContain('<summary>NSG checks (1)</summary>')
+  expect(html).toContain('No NSG is associated at this enforcement point')
+})
+
+it('keeps actual private-link translations and conditional-response provenance without claiming application proxy connections', () => {
+  const topology = privateLinkTopology()
+  const result = tracePacket(topology, privateLinkRequest('a'))
+  const original = JSON.stringify(result)
+  const translation = result.forward.steps.find((step) => step.entity.kind === 'private-link-service')!
+  const html = renderToStaticMarkup(createElement(PacketFlowDiagram, { topology, result }))
+  expect(html).toContain(translation.before.destinationAddress)
+  expect(html).toContain(translation.after!.destinationAddress)
+  expect(html).toContain(':0–65535')
+  expect(html).toContain('Conditional response path')
+  expect(html).toContain('Conditional response, not a new Internet initiation')
+  expect(html).toContain('Packet and routing evidence do not establish application proxy connections.')
+  expect(JSON.stringify(result)).toBe(original)
+})
+
+it('presents route lookups as per-hop query context in shared Azure-icon lanes, never as packet tuples', () => {
+  const { topology } = subnetProbe()
+  const pair = traceAzNetPair(topology, simulateAzNet(topology), { kind: 'subnet', vnetId: 'network', subnetId: 'a' }, '10.0.1.68',
+    { kind: 'subnet', vnetId: 'network', subnetId: 'b' }, '10.0.2.4')
+  const html = renderToStaticMarkup(createElement(FlowHopDiagram, { result: { kind: 'aznet', ...pair },
+    queryContext: { source: 'Assumed source · 10.0.1.68', destination: 'Target · 10.0.2.4', sourceIsRepresentative: true } }))
+  const [forward, reverse] = html.split('aria-label="Return routing"')
+  expect(html).toContain('aria-label="Path"')
+  expect(html).toContain(renderToStaticMarkup(createElement('img', { src: subnetIcon, alt: '' })))
+  expect(forward).toContain('QUERY source context</dt><dd><code>Assumed source · 10.0.1.68')
+  expect(reverse).toContain('QUERY source context</dt><dd><code>Target · 10.0.2.4')
+  expect(html).toContain('Representative query address')
+  expect(html).toContain('Translation unassessed; route lookup does not establish a packet tuple.')
+  expect(html).not.toContain('class="packet-tuple"')
+  expect(html).not.toContain('<strong>Before</strong>')
+  expect(html.match(/<summary>Hop evidence<\/summary>/g)).toHaveLength(pair.forward.hops.length + pair.reverse.hops.length)
+})
+
+it('bounds packet hops, route hops, and native route alternatives without collapsing or fabricating them', () => {
+  const { topology, packet } = subnetProbe()
+  const result = tracePacket(topology, packet)
+  result.forward.steps = Array.from({ length: 101 }, (_, index) => ({ ...result.forward.steps[0], evidence: `bounded-packet-${index}` }))
+  result.reply.steps = []
+  const packetHtml = renderToStaticMarkup(createElement(PacketFlowDiagram, { topology, result }))
+  expect(packetHtml).toContain('bounded-packet-99')
+  expect(packetHtml).not.toContain('bounded-packet-100')
+  expect(packetHtml).toContain('Only the first 100 steps are displayed.')
+
+  const pair = traceAzNetPair(topology, simulateAzNet(topology), { kind: 'subnet', vnetId: 'network', subnetId: 'a' }, '10.0.1.68',
+    { kind: 'subnet', vnetId: 'network', subnetId: 'b' }, '10.0.2.4')
+  pair.forward.hops = Array.from({ length: 101 }, (_, index) => ({ ...pair.forward.hops[0], detail: `bounded-route-${index}` }))
+  pair.reverse.hops = []
+  const routeHtml = renderToStaticMarkup(createElement(FlowHopDiagram, { result: { kind: 'aznet', ...pair } }))
+  expect(routeHtml).toContain('bounded-route-99')
+  expect(routeHtml).not.toContain('bounded-route-100')
+  expect(routeHtml).toContain('Only the first 100 steps are displayed.')
+  expect(routeHtml).toContain('QUERY source context</dt><dd><code>network / a')
+  const vwanHtml = renderToStaticMarkup(createElement(FlowHopDiagram, { result: { kind: 'vwan', reverse: [],
+    paths: Array.from({ length: 21 }, (_, index) => ({ hubs: [], steps: [`alternative-${index}`], status: 'unknown' as const })) } }))
+  expect(vwanHtml).toContain('alternative-19')
+  expect(vwanHtml).not.toContain('alternative-20')
+  expect(vwanHtml).toContain('Only the first 20 alternatives are displayed.')
+  expect(vwanHtml).toContain('ECMP alternatives are not a measured traffic path.')
+  expect(vwanHtml).toContain('Source context not supplied')
+  expect(vwanHtml).not.toContain('class="packet-tuple"')
+})
+
+it('localizes shared Path, uncertainty, and query labels using the feature-local Japanese catalog', () => {
+  const translator = vi.spyOn(i18n, 't').mockImplementation((message, ...values) => i18n.translate('ja', message, ...values))
+  try {
+    const { topology, packet } = subnetProbe()
+    const result = tracePacket(topology, packet)
+    result.forward.steps[0].after = null
+    const html = renderToStaticMarkup(createElement(PacketFlowDiagram, { topology, result }))
+    expect(html).toContain('aria-label="パス"')
+    expect(html).toContain('<strong>変更前</strong>')
+    expect(html).toContain('<strong>変更後</strong>')
+    expect(html).toContain('不明 (null)')
+    expect(html).toContain('<summary>ホップの根拠</summary>')
+    const pair = traceAzNetPair(topology, simulateAzNet(topology), { kind: 'subnet', vnetId: 'network', subnetId: 'a' }, '10.0.1.68',
+      { kind: 'subnet', vnetId: 'network', subnetId: 'b' }, '10.0.2.4')
+    const routeHtml = renderToStaticMarkup(createElement(FlowHopDiagram, { result: { kind: 'aznet', ...pair } }))
+    expect(routeHtml).toContain('クエリの送信元コンテキスト')
+    expect(routeHtml).toContain('クエリの検索先')
+    expect(routeHtml).toContain('変換は未評価です')
+  } finally { translator.mockRestore() }
 })

@@ -22,7 +22,7 @@ export async function closeNetworkConfiguration(page: Page, language: Language =
 
 export async function openPacketTrace(page: Page, language: Language = 'en', fromDetails = true) {
   await loadLanguage(language)
-  const tracer = page.getByTestId('packet-trace-dialog')
+  const tracer = page.getByTestId('flow-explorer')
   if (!await tracer.isVisible()) {
     const detail = page.getByTestId('network-detail-dialog')
     if (fromDetails) {
@@ -39,6 +39,7 @@ export async function openPacketTrace(page: Page, language: Language = 'en', fro
     }
   }
   await expect(tracer).toBeVisible()
+  await tracer.getByRole('checkbox', { name: translate(language, 'Add traffic details') }).check()
   await expect(page.getByTestId('network-detail-dialog').getByTestId('packet-flow-panel')).toHaveCount(0)
   return tracer.getByTestId('packet-flow-panel')
 }

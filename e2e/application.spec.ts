@@ -11,6 +11,7 @@ import { loadLanguage, translate } from '../src/messages'
 import '../src/application-messages-ja'
 import '../src/network-detail-messages-ja'
 import '../src/packet-messages-ja'
+import '../src/flow-path-messages'
 import { applicationTcpTopology } from '../tests/fixtures/application-tcp'
 import { applicationHttpRequest, applicationHttpTopology } from '../tests/fixtures/application-http'
 import { applicationHttpPathRequest, applicationHttpPathTopology } from '../tests/fixtures/application-http-path'
@@ -89,8 +90,16 @@ test(`ordered HTTP paths ${locale} authoring preserves order, default, health, o
     const connection = panel.getByTestId(`application-connection-${id}`)
     await connection.locator('summary').first().click()
     await expect(connection.getByTestId('application-connection-tuple').first()).toHaveText(id === 'client-to-proxy'
-      ? '100.64.1.4:49152 -> 10.92.1.10:443' : '10.92.1.4:49152 -> 10.93.1.5:8443')
+      ? '100.64.1.4:49152 -> 10.92.1.10:443' : '10.92.1.4:1024-65535 -> 10.93.1.5:8443')
   }
+  await expect(panel.getByRole('region', { name: t('Path'), exact: true })).toHaveCount(1)
+  await expect(panel.locator('.flow-path-lane')).toHaveCount(4)
+  const hop = panel.locator('.flow-path-evidence').first()
+  await hop.locator('summary').focus()
+  await page.keyboard.press('Enter')
+  await expect(hop).toContainText(t('Before'))
+  await expect(hop).toContainText(t('After'))
+  await expect(hop).toContainText(t('Original resource ID'))
   expect((await new AxeBuilder({ page }).include('[data-testid="http-proxy-editor"]').include('[data-testid="application-flow-panel"]').analyze()).violations).toEqual([])
   expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true)
   await page.reload()
@@ -193,7 +202,7 @@ test(`basic HTTP gateway authoring ${locale} preserves identities, independent t
     await connection.locator('summary').first().focus()
     await page.keyboard.press('Enter')
     await expect(connection.getByTestId('application-connection-tuple').first()).toHaveText(id === 'client-to-proxy'
-      ? '100.64.1.4:51001 -> 10.92.1.10:443' : '10.92.1.4:49152 -> 10.93.1.4:15433')
+      ? '100.64.1.4:51001 -> 10.92.1.10:443' : '10.92.1.4:1024-65535 -> 10.93.1.4:15433')
   }
   const availability = panel.getByTestId('application-decisions').getByRole('heading').first().locator('span').last()
   await availability.focus()
@@ -301,7 +310,7 @@ test(`composed HTTP Firewall ${stage} ${locale} keeps original ingress and nativ
       ? '198.51.100.10:49152 -> 203.0.113.20:8443' : '100.64.1.4:49152 -> 10.92.1.10:443')
     const backend = panel.getByTestId('application-connection-proxy-to-backend')
     await backend.locator('summary').first().click()
-    await expect(backend.getByTestId('application-connection-tuple').first()).toHaveText('10.92.1.4:49152 -> 10.93.1.4:15433')
+    await expect(backend.getByTestId('application-connection-tuple').first()).toHaveText('10.92.1.4:1024-65535 -> 10.93.1.4:15433')
     const metadata = panel.getByTestId('application-http-metadata')
     await expect(metadata).toContainText('HTTP:15433')
     if (stage === 'application') {
@@ -309,14 +318,14 @@ test(`composed HTTP Firewall ${stage} ${locale} keeps original ingress and nativ
       const nested = panel.getByTestId('application-connection-firewall-to-backend')
       await nested.locator('summary').first().focus()
       await page.keyboard.press('Enter')
-      await expect(nested.getByTestId('application-connection-tuple').first()).toHaveText('10.92.2.4:49152 -> 10.93.1.4:15433')
+      await expect(nested.getByTestId('application-connection-tuple').first()).toHaveText('10.92.2.0/26:1024-65535 -> 10.93.1.4:15433')
       await expect(metadata.locator('code').nth(2)).toHaveText('100.64.1.4')
     } else {
       await expect(panel.getByTestId('application-connection-firewall-to-backend')).toHaveCount(0)
       await expect(metadata.locator('code').nth(2)).toHaveText('10.92.2.4')
       await expect(metadata).toContainText(`${t('Transport peer uncertainty')}: 10.92.2.0/26`)
       await client.locator('summary').last().click()
-      await expect(client.getByTestId('application-connection-tuple').last()).toHaveText('10.92.1.10:443 -> 10.92.2.4:49152')
+      await expect(client.getByTestId('application-connection-tuple').last()).toHaveText('10.92.1.10:443 -> 10.92.2.0/26:49152')
     }
     return panel
   }
@@ -515,7 +524,7 @@ test(`private TCP authoring ${locale} exposes separate connection tuples and pre
       const connection = decisions.getByTestId(`application-connection-${id}`)
       await connection.locator('summary').first().click()
       await expect(connection.getByTestId('application-connection-tuple').first()).toHaveText(id === 'client-to-proxy'
-        ? '100.64.1.4:49152 -> 10.92.1.10:1433' : '10.92.1.4:49152 -> 10.93.1.4:15433')
+        ? '100.64.1.4:49152 -> 10.92.1.10:1433' : '10.92.1.4:1024-65535 -> 10.93.1.4:15433')
       await connection.locator('summary').last().click()
       await expect(connection.getByTestId('application-connection-tuple')).toHaveCount(2)
     }
@@ -723,7 +732,7 @@ test('offline Electron keeps unavailable contracts honest through UI and desktop
         await connection.locator('summary').first().click()
         await expect(connection.getByTestId('application-connection-tuple').first()).toHaveText(id === 'client-to-proxy'
           ? stage === 'dnat' ? '198.51.100.10:49152 -> 203.0.113.20:8443' : '100.64.1.4:49152 -> 10.92.1.10:443'
-          : id === 'firewall-to-backend' ? '10.92.2.4:49152 -> 10.93.1.4:15433' : stage === 'paths' ? '10.92.1.4:49152 -> 10.93.1.5:8443' : '10.92.1.4:49152 -> 10.93.1.4:15433')
+          : id === 'firewall-to-backend' ? '10.92.2.0/26:1024-65535 -> 10.93.1.4:15433' : stage === 'paths' ? '10.92.1.4:1024-65535 -> 10.93.1.5:8443' : '10.92.1.4:1024-65535 -> 10.93.1.4:15433')
       }
       const metadata = panel.getByTestId('application-http-metadata')
       await expect(metadata).toContainText(stage === 'paths' ? '/images/logo.png' : '/unchanged/path')

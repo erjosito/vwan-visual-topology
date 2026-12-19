@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { azContextEndpointKey, azEndpointContext, packetNativeTraces, type FlowIntent, type FlowLaunchContext } from '../flow-explorer'
+import { azContextEndpointKey, azEndpointContext, packetNativeTraces, type FlowEndpointContext, type FlowIntent, type FlowLaunchContext, type FlowRoutingDraft } from '../flow-explorer'
 import type { PacketResult } from '../packet-flow'
 import { flushSync } from 'react-dom'
 import { projectAzFailures, regionKey, failureKey, failureLabel, resilienceMarkers, type FailureDomain } from '../failures'
@@ -188,8 +188,23 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
   const [flowReturnDetail, setFlowReturnDetail] = useState<string>()
   const [flowDetailSuspended, setFlowDetailSuspended] = useState(false)
   const [packetProjection, setPacketProjection] = useState<{ topology: typeof topology; result: PacketResult }>()
-  const receivePacketResult = useCallback((result?: PacketResult) => setPacketProjection(result ? { topology, result } : undefined), [topology])
+  const [packetProjectionSeen, setPacketProjectionSeen] = useWorkspaceEditorState('flow.packet.projectionSeen', false)
+  const [packetProjectionInvalidated, setPacketProjectionInvalidated] = useWorkspaceEditorState('flow.packet.projectionInvalidated', false)
+  const receivePacketResult = useCallback((result?: PacketResult) => {
+    if (result) {
+      setPacketProjectionSeen(true)
+      setPacketProjectionInvalidated(false)
+      setPacketProjection({ topology, result })
+    } else setPacketProjection(undefined)
+  }, [topology, setPacketProjectionInvalidated, setPacketProjectionSeen])
+  const invalidatePacketProjection = useCallback(() => {
+    if (packetProjectionSeen) setPacketProjectionInvalidated(true)
+    setPacketProjection(undefined)
+  }, [packetProjectionSeen, setPacketProjectionInvalidated])
+  const showPacketProjection = flowIntent === 'packet' && packetProjection?.topology === topology
+  const showRouteProjection = flowIntent !== 'packet' || !packetProjectionInvalidated
   const setPacketRequest = (request: FlowLaunchContext) => {
+    setPacketProjection(undefined)
     setFlowReturnDetail(detailOwner)
     setFlowDetailSuspended(true)
     setPacketRequestState(request)
@@ -304,9 +319,30 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
 
   const {
     endpointOptions, setTraceSourceKey, setTraceDestKey,
-    customDestIp, setCustomDestIp, setTraceActive, groupTrace, setGroupTrace,
-    resolvedSourceOpt, resolvedDestOpt, hasInvalidCustomIp, pairAnalysis, singleFlowForCustomIp, groupedPaths,
+    customDestIp, setCustomDestIp, customSourceIp, setCustomSourceIp, setTraceActive, traceStale, groupTrace, setGroupTrace,
+    resolvedSourceOpt, resolvedDestOpt, pairAnalysis, singleFlowForCustomIp, groupedPaths,
   } = useAzTraceSession(routingTopology, activeTopology, rawSimulation, displayNames)
+  const routingDraft: FlowRoutingDraft = {
+    options: endpointOptions,
+    sourceKey: resolvedSourceOpt?.key ?? '',
+    targetKey: resolvedDestOpt?.key ?? '',
+    sourceAddress: customSourceIp.trim() || resolvedSourceOpt?.defaultIp || '',
+    targetAddress: customDestIp.trim() || resolvedDestOpt?.defaultIp || '',
+    grouped: !!groupTrace,
+    stale: traceStale,
+    onInvalidate: () => setTraceActive(false),
+    onChange: (source: FlowEndpointContext, target: FlowEndpointContext) => {
+      const sourceOption = endpointOptions.find((option) => option.key === source.routeKey)
+      const targetOption = endpointOptions.find((option) => option.key === target.routeKey)
+      setTraceSourceKey(sourceOption?.key ?? '')
+      setTraceDestKey(targetOption?.key ?? '')
+      setCustomSourceIp(source.address && source.address !== sourceOption?.defaultIp ? source.address : '')
+      setCustomDestIp(target.address && target.address !== targetOption?.defaultIp ? target.address : '')
+      setGroupTrace(null)
+      setTraceActive(false)
+    },
+    onRun: () => { setGroupTrace(null); setTraceActive(true) },
+  }
   const {
     analysisScope, setAnalysisScope, analysisRequest, setAnalysisRequest, setAnalysisEnabled,
     currentAnalysisRun, rawAnalysis, analysisRunning, continueAnalysis, cancelAnalysis, analysis,
@@ -443,6 +479,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
     setTraceActive(false)
     setTraceSourceKey(''); setTraceDestKey('')
     setPacketRequestState(undefined); setPacketProjection(undefined); setFlowIntent('routing'); setFlowReturnDetail(undefined)
+    setPacketProjectionSeen(false); setPacketProjectionInvalidated(false)
     setFlowDetailSuspended(false)
     for (const key of workspaceSession?.editorState?.keys() ?? []) if (key.startsWith('flow.packet.')) workspaceSession?.editorState?.delete(key)
     setActiveTab(null); setDetailOwner(undefined)
@@ -2535,10 +2572,12 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
               })
               else commitTopology(draft => moveAzNode(draft, nodeKind, nodeId, x, y))
             }}
-            forwardTrace={flowIntent === 'packet' ? packetNativeTraces(packetProjection?.topology === topology ? packetProjection.result : undefined).forward : singleFlowForCustomIp ?? pairAnalysis?.forward ?? null}
-            reverseTrace={flowIntent === 'packet' ? packetNativeTraces(packetProjection?.topology === topology ? packetProjection.result : undefined).reverse : singleFlowForCustomIp ? null : (pairAnalysis?.reverse ?? null)}
-            additionalForwardTraces={flowIntent === 'routing' ? groupedPaths?.paths.map((path) => path.pair.forward) : undefined}
-            additionalReverseTraces={flowIntent === 'routing' ? groupedPaths?.paths.map((path) => path.pair.reverse) : undefined}
+            forwardTrace={showPacketProjection ? packetNativeTraces(packetProjection?.result).forward
+              : showRouteProjection ? singleFlowForCustomIp ?? pairAnalysis?.forward ?? null : null}
+            reverseTrace={showPacketProjection ? packetNativeTraces(packetProjection?.result).reverse
+              : showRouteProjection ? singleFlowForCustomIp ? null : pairAnalysis?.reverse ?? null : null}
+            additionalForwardTraces={!showPacketProjection && showRouteProjection ? groupedPaths?.paths.map((path) => path.pair.forward) : undefined}
+            additionalReverseTraces={!showPacketProjection && showRouteProjection ? groupedPaths?.paths.map((path) => path.pair.reverse) : undefined}
             diagnostics={attentionDiagnostics}
             showDiagnosticBadges={showDiagnosticBadges}
             onShowIssues={(findings) => {
@@ -2589,7 +2628,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
             }}
             onOpenVnetConnection={openVnetConnection}
           />
-          {flowIntent === 'packet' && packetProjection?.topology === topology && <div className="flow-canvas-summary" role="status">
+          {showPacketProjection && packetProjection && <div className="flow-canvas-summary" role="status">
             <strong>{t('Packet')}: {t('Forward routing')} {t(packetProjection.result.forward.routing)} · {t(packetProjection.result.reply.session ? 'Conditional response, not a new Internet initiation' : 'Reply routing')} {t(packetProjection.result.reply.routing)}</strong>
             <p>{t('NSG filtering')}: {t(packetProjection.result.security)} · {t('Translation')}: {t(packetProjection.result.translation)} · {t('Application delivery')}: {t(packetProjection.result.delivery)}</p>
           </div>}
@@ -2938,21 +2977,19 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
               <Suspense fallback={<p role="status">{t('Loading workspace…')}</p>}><FlowExplorer intent={flowIntent} onIntent={setFlowIntent}
                 suspended={!!detailOwner && !flowDetailSuspended}
                 request={packetRequest} topology={topology} simulation={simulation}
-                routeContext={{ ...azEndpointContext(topology, resolvedSourceOpt), target: {
+                routeContext={{ ...azEndpointContext(topology, resolvedSourceOpt),
+                  address: customSourceIp.trim() || resolvedSourceOpt?.defaultIp,
+                  ...(customSourceIp.trim() ? { addressIsRepresentative: false } : {}),
+                  target: {
                   ...azEndpointContext(topology, resolvedDestOpt), address: customDestIp.trim() || resolvedDestOpt?.defaultIp,
                   ...(customDestIp.trim() ? { addressIsRepresentative: false } : {}),
                   ...(resolvedDestOpt?.ref.kind === 'internet' ? { packetEndpoint: { kind: 'external', address: customDestIp.trim() || resolvedDestOpt.defaultIp } } : {}),
                 } }}
+                routingDraft={routingDraft}
                 routingResult={{ kind: 'aznet', forward: singleFlowForCustomIp ?? pairAnalysis?.forward,
                   reverse: singleFlowForCustomIp ? null : pairAnalysis?.reverse, pair: pairAnalysis }}
                 onPacketResult={receivePacketResult}
-                onRefinePacket={setPacketRequest}
-                onPacketEndpoints={(context) => {
-                  setTraceSourceKey(azContextEndpointKey(topology, endpointOptions, context))
-                  setTraceDestKey(azContextEndpointKey(topology, endpointOptions, context.target ?? {}))
-                  setCustomDestIp(context.target?.packetEndpoint?.kind === 'subnet-host' ? context.target.address ?? '' : '')
-                  setGroupTrace(null); setTraceActive(false); setFlowIntent('routing')
-                }}
+                onPacketDraftChange={invalidatePacketProjection}
                 onHighlight={(id, nicId) => {
                   const workload = topology.inventory?.workloads.find((workload) => workload.id === id)
                   const nics = topology.inventory?.nics.filter((nic) => workload?.nicIds.includes(nic.id) && (!nicId || nic.id === nicId)) ?? []
@@ -2963,117 +3000,35 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
                 }}
                 onClose={() => { setActiveTab(null); setFlowDetailSuspended(false); if (flowReturnDetail) { setDetailOwner(flowReturnDetail); setFlowReturnDetail(undefined) } }}
                 routingControls={
-              <div className="aznet-card" data-testid="aznet-path-tracer-panel">
-                <h3>{t('Route tracing and symmetry')}</h3>
-                <p className="aznet-path-legend">{t('Forward: green. Return: amber. Moving markers and Forward/Return labels show direction; base-line patterns show configured state.')} Representative IP per prefix; firewall policy and exhaustive ECMP are not simulated.</p>
-                <p className="flow-provenance">
-                  {t('Source')}: <code>{resolvedSourceOpt?.defaultIp ?? t('Unavailable')}</code> ({t(resolvedSourceOpt?.group === 'named-workload' ? 'Context-configured traffic' : 'Representative prefix address')})
-                  <br />{t('Destination')}: <code>{customDestIp.trim() || resolvedDestOpt?.defaultIp || t('Unavailable')}</code> ({t(customDestIp.trim() ? 'Explicit traffic values' : resolvedDestOpt?.group === 'named-workload' ? 'Context-configured traffic' : 'Representative prefix address')})
-                </p>
+              <section className="flow-route-refinements" data-testid="aznet-path-tracer-panel">
                 {groupedPaths && (
-                  <div data-testid="aznet-group-path-results">
+                  <div data-testid="aznet-group-path-results" aria-label={t('Grouped routing results')}>
                     <strong>
-                      {groupTrace?.direction === 'to' ? 'Paths from' : 'Paths to'}{' '}
-                      {endpointOptions.find((e) => e.key === groupTrace?.anchorKey)?.label ?? 'Removed endpoint'}
+                      {t(groupTrace?.direction === 'to' ? 'Paths from' : 'Paths to')}{' '}
+                      {endpointOptions.find((endpoint) => endpoint.key === groupTrace?.anchorKey)?.label ?? t('Removed endpoint')}
                     </strong>
-                    <p>{groupedPaths.paths.length} of {groupedPaths.total} paths shown
-                      {groupedPaths.total > AZ_NET_PAIR_LIMIT ? ' — incomplete; choose an individual endpoint for remaining paths.' : '.'}
+                    <p>{t('{0} of {1} paths shown.', groupedPaths.paths.length, groupedPaths.total)}
+                      {groupedPaths.total > AZ_NET_PAIR_LIMIT && ` ${t('Results are incomplete; select an individual endpoint pair for exact traffic checks.')}`}
                     </p>
-                    {groupedPaths.paths.length === 0 && <p>No matching endpoints or prefixes configured.</p>}
+                    {groupedPaths.paths.length === 0 && <p>{t('No matching endpoints or prefixes configured.')}</p>}
                     {groupedPaths.paths.map(({ source, destination, pair }) => (
-                      <button key={`${source.key}:${destination.key}`} type="button" className="aznet-group-path aznet-btn"
+                      <button key={`${source.key}:${destination.key}`} type="button" className="aznet-group-path aznet-btn" data-testid="flow-group-pair"
                         onClick={() => startPath(source, destination)}>
-                        {source.label} → {destination.label}: Forward {pair.forward.status}, Return {pair.reverse.status}
+                        {source.label} → {destination.label}: {t('Forward routing')} {t(pair.forward.status)}, {t('Return routing')} {t(pair.reverse.status)}
                         {pair.representativePaths ? ` — ${t('Representative paths; real path symmetry is not assessed.')}`
-                          : !pair.symmetricInspection && pair.forward.status === 'delivered' && pair.reverse.status === 'delivered' ? ' — asymmetric inspection' : ''}
+                          : !pair.symmetricInspection && pair.forward.status === 'delivered' && pair.reverse.status === 'delivered'
+                            ? ` — ${t('asymmetric inspection')}` : ''}
                       </button>
                     ))}
                   </div>
                 )}
-                <div className="aznet-field-grid">
-                  <label className="aznet-field">
-                    <span>Source Endpoint</span>
-                    <select
-                      className="aznet-select"
-                      data-testid="aznet-trace-source-select"
-                      value={resolvedSourceOpt?.key ?? ''}
-                      onChange={(e) => {
-                        setTraceSourceKey(e.target.value)
-                        setGroupTrace(null)
-                        setTraceActive(true)
-                      }}
-                    >
-                      <option value="">{t('Select source')}</option>
-                      {endpointOptions.map((o) => (
-                        <option key={o.key} value={o.key}>
-                          {o.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label className="aznet-field">
-                    <span>Destination Endpoint</span>
-                    <select
-                      className="aznet-select"
-                      data-testid="aznet-trace-dest-select"
-                      value={resolvedDestOpt?.key ?? ''}
-                      onChange={(e) => {
-                        setTraceDestKey(e.target.value)
-                        setGroupTrace(null)
-                        setCustomDestIp('')
-                        setTraceActive(true)
-                      }}
-                    >
-                      <option value="">{t('Select destination')}</option>
-                      {endpointOptions.map((o) => (
-                        <option key={o.key} value={o.key}>
-                          {o.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-
-                <div
-                  style={{
-                    display: 'flex',
-                    gap: 8,
-                    alignItems: 'flex-end',
-                    marginTop: 8,
-                  }}
-                >
-                  <label className="aznet-field" style={{ flex: 1 }}>
-                    <span>Optional Override Destination IP (e.g. Private Endpoint /32)</span>
-                    <input
-                      type="text"
-                      className="aznet-input"
-                      data-testid="aznet-trace-custom-ip"
-                      placeholder="Leave blank to use selected endpoint IP"
-                      value={customDestIp}
-                      onChange={(e) => setCustomDestIp(e.target.value)}
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    className="aznet-btn aznet-btn-primary"
-                    data-testid="aznet-run-trace-btn"
-                    disabled={hasInvalidCustomIp || !resolvedSourceOpt || !resolvedDestOpt}
-                    onClick={() => { setGroupTrace(null); setTraceActive(true) }}
-                  >
-                    ▶ Trace Flow
-                  </button>
-                </div>
-                {hasInvalidCustomIp && <p role="alert">Enter a valid IPv4 destination address.</p>}
-                {(!resolvedSourceOpt || !resolvedDestOpt) && <p>Choose existing source and destination endpoints. A previously selected endpoint may have been removed.</p>}
-                {singleFlowForCustomIp && <p>Custom IP is outside the selected destination prefix. Only the forward route is known; select the owning endpoint to analyze the return path.</p>}
                 {pairAnalysis && !singleFlowForCustomIp && resolvedSourceOpt && resolvedDestOpt
                   && ['subnet', 'site'].includes(resolvedSourceOpt.ref.kind) && ['subnet', 'site'].includes(resolvedDestOpt.ref.kind) && <Suspense fallback={<p role="status">{t('Loading flow export controls…')}</p>}><FlowExportControls
                   document={{ mode: 'full', topology: azDisplayResult(activeTopology, displayNames) }}
                   flow={{ id: 'selected-flow', kind: 'flow', source: resolvedSourceOpt.ref, target: resolvedDestOpt.ref,
-                    sourceAddress: resolvedSourceOpt.defaultIp, destinationAddress: customDestIp.trim() || resolvedDestOpt.defaultIp, expectation: 'allow' }} /></Suspense>}
+                    sourceAddress: customSourceIp.trim() || resolvedSourceOpt.defaultIp, destinationAddress: customDestIp.trim() || resolvedDestOpt.defaultIp, expectation: 'allow' }} /></Suspense>}
 
-              </div>}>
+              </section>}>
                 {pairAnalysis && resolvedSourceOpt && (
                   <div className="flow-route-evidence" style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
                     {/* Symmetry Banner */}

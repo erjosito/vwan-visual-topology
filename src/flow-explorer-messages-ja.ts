@@ -37,4 +37,13 @@ registerJapaneseMessages({
   'The original subnet is unavailable. Choose an existing endpoint explicitly.': '元のサブネットを利用できません。既存のエンドポイントを明示的に選択してください。',
   'Representative prefix address': 'プレフィックスの代表アドレス',
   'No native packet inspection-symmetry assessment is available for this request.': 'この要求にはネイティブのパケット検査対称性評価がありません。',
+  'Choose a source and destination, then run one flow. Routing is assessed first; add explicit traffic details for supported packet checks.': '送信元と宛先を選択し、フローを実行します。まずルーティングを評価し、対応するパケット チェックにはトラフィックの詳細を明示的に追加します。',
+  'Choose endpoints, then Run. Add exact traffic details only when needed. Routing reachability does not establish application delivery.': 'エンドポイントを選択して実行します。必要な場合のみ正確なトラフィックの詳細を追加してください。ルーティング到達性はアプリケーション配信を証明しません。',
+  'Without traffic details: routing only. Exact checks require TCP/UDP and both ports; no implicit HTTPS tuple.': 'トラフィックの詳細がない場合はルーティングのみを評価します。正確なチェックには TCP/UDP と両方のポートが必要です。HTTPS タプルは自動設定されません。',
+  'Route query': 'ルート クエリ',
+  'Packet-only endpoint': 'パケット専用エンドポイント',
+  'Assumed source host': '仮定した送信元ホスト',
+  'Assumed destination host': '仮定した宛先ホスト',
+  'Packet-only endpoints retain their explicit service or workload identity. Separate route analysis is unavailable for this selection.': 'パケット専用エンドポイントの明示的なサービス ID またはワークロード ID は保持されます。この選択では個別のルート分析を利用できません。',
+  'Inputs or topology changed. Run Flow again for current evidence.': '入力またはトポロジが変更されました。現在の根拠を確認するには Flow を再実行してください。',
 })

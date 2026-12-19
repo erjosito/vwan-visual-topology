@@ -1,10 +1,56 @@
 import { describe, expect, it } from 'vitest'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { evaluateApplication } from './application'
+import { ApplicationFlowPanel } from './ApplicationFlowPanel'
 import { parseAzNetTopology } from './azure-net/admission'
 import { applicationHttpRequest } from '../tests/fixtures/application-http'
 import { applicationHttpFirewallRequest, applicationHttpFirewallTopology } from '../tests/fixtures/application-http-firewall'
 
 describe('bounded AppGW / Firewall compositions', () => {
+  it('presents separate proxy Path lanes with range-first evidence instead of an invented end-to-end tuple', () => {
+    const topology = applicationHttpFirewallTopology('application')
+    const result = evaluateApplication(topology, applicationHttpRequest())
+    const html = renderToStaticMarkup(createElement(ApplicationFlowPanel, {
+      topology, owner: { kind: 'vnet', id: 'proxy' }, result, onResult: () => {},
+    }))
+    expect(html.match(/class="flow-path"/g)).toHaveLength(1)
+    expect(html.match(/class="packet-flow-lane flow-path-lane"/g)).toHaveLength(6)
+    expect(html).toContain('data-testid="application-connection-firewall-to-backend"')
+    expect(html).toContain('10.92.1.4:1024-65535 -&gt; 10.93.1.4:15433')
+    expect(html).toContain('10.92.2.0/26:1024-65535 -&gt; 10.93.1.4:15433')
+    expect(html).toContain('Model / representative values; not observed')
+    expect(html).toContain('Conditional response path')
+    expect(html).toContain('Before')
+    expect(html).toContain('After')
+  })
+
+  it('keeps stopped proxy hops and null after-tuples visible without claiming translation or delivery', () => {
+    const topology = applicationHttpFirewallTopology()
+    topology.inventory!.networkSecurityGroups![0].rules[0].action = 'deny'
+    const result = evaluateApplication(topology, applicationHttpRequest())
+    const html = renderToStaticMarkup(createElement(ApplicationFlowPanel, {
+      topology, owner: { kind: 'vnet', id: 'proxy' }, result, onResult: () => {},
+    }))
+    expect(result.connections!.some((connection) => connection.forward.steps.some((step) => step.after === null))).toBe(true)
+    expect(html).toContain('Unknown (null)')
+    expect(html).toContain('Application availability')
+    expect(html).toContain('not-assessed')
+    expect(html).toContain('NSG checks')
+  })
+
+  it('does not apply post-DNAT source uncertainty to the original connection input', () => {
+    const topology = applicationHttpFirewallTopology('dnat')
+    const result = evaluateApplication(topology, applicationHttpFirewallRequest())
+    const html = renderToStaticMarkup(createElement(ApplicationFlowPanel, {
+      topology, owner: { kind: 'vnet', id: 'proxy' }, result, onResult: () => {},
+    }))
+    expect(html).toContain('data-testid="application-connection-tuple">198.51.100.10:49152 -&gt; 203.0.113.20:8443')
+    expect(html).toContain('10.92.2.0/26')
+    expect(html).toContain('Before')
+    expect(html).toContain('After')
+  })
+
   it('keeps parallel backend default-route egress out of the more-specific inbound HTTP connection', () => {
     const topology = applicationHttpFirewallTopology('parallel'), request = applicationHttpRequest()
     const result = evaluateApplication(topology, request)
