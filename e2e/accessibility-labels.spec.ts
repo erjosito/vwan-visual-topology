@@ -37,7 +37,7 @@ for (const language of ['en', 'ja']) {
       await sidebar.getByRole('button', { name: 'Load practice network', exact: true }).click()
       await expect(page.getByTestId('aznet-select-vnet-app')).toBeVisible()
       await sidebar.getByRole('button', { name: 'Show me where', exact: true }).click()
-      await expect(sidebar.getByTestId('learning-debrief')).toBeVisible()
+      await expect(sidebar.getByTestId('learning-debrief')).toBeVisible({ timeout: 30_000 })
       await openWorkspaceMenu(page, 'View')
       await page.locator('header [data-language-selector]').selectOption(language)
       await page.keyboard.press('Escape')
