@@ -308,8 +308,11 @@ function Workspace({ visible = true }: { visible?: boolean }) {
       : (await import('./learning/scenario-course')).scenarioBundle
     if (ticket !== request.current || current !== practiceRef.current?.current) throw new Error('The practice canvas changed before restart.')
     const scenario = bundle.scenarios.find((scenario) => scenario.id === current.scenarioId)
-    if (!scenario) throw new Error('Updated HA practice is unavailable.')
-    await openPractice({ courseId: current.courseId, scenarioId: current.scenarioId, document: structuredClone(scenario.document) }, undefined, true)
+    const lesson = bundle.lessons.find((lesson) => lesson.scenarioId === current.scenarioId)
+    if (!scenario || !lesson) throw new Error('Updated HA practice is unavailable.')
+    await openPractice({ courseId: current.courseId, scenarioId: current.scenarioId,
+      lessonVersion: lesson.contentVersion,
+      document: structuredClone(scenario.document) }, undefined, true)
   }
   const resumePractice = async () => {
     const ticket = ++request.current

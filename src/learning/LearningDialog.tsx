@@ -15,7 +15,7 @@ import { sidebarLabels as labels } from './sidebar-content'
 import { learningLabels, practiceLabels } from './practice-content'
 import { practiceConflict, practiceObsoleteFailure, practiceReadFailure, practiceSaveFailure } from './practice-workspace'
 import { practiceOwnershipFailure } from './practice-ownership'
-import { orderedTasks, taskCompleted } from './runner'
+import { lessonHistory, orderedTasks, taskAccessibleAsCompleted, taskCompleted } from './runner'
 import { requirementDescription, runnerLabels as runnerText } from './runner-content'
 import { TrackOverview } from './TrackOverview'
 import { prepareCourseScenario, scenarioTransitionConflict } from './course-transition'
@@ -54,6 +54,7 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
   const requirements = 'requirements' in check.params ? check.params.requirements ?? [] : []
   const [answerId, setAnswerId] = useState<string>()
   const [replayConfirm, setReplayConfirm] = useState(false)
+  const [replayTarget, setReplayTarget] = useState<string>()
   const [confirm, setConfirm] = useState(false)
   const [running, setRunning] = useState(false)
   const [error, setError] = useState('')
@@ -117,7 +118,8 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
       const admitted = await runBrowserSimulation({ contractVersion, engineVersion, operation: 'validate', document: prepared }, controller.signal)
       if (controller.signal.aborted) return
       if (admitted.status !== 'complete' || !admitted.document) throw new Error('Invalid scenario')
-      await session.openPractice({ courseId: bundle.course.id, scenarioId: lesson.scenarioId, document: admitted.document }, controller.signal, confirm)
+      await session.openPractice({ courseId: bundle.course.id, scenarioId: lesson.scenarioId, lessonVersion: lesson.contentVersion,
+        document: admitted.document }, controller.signal, confirm)
       if (!controller.signal.aborted) setConfirm(false)
     } catch (error) {
       if (!controller.signal.aborted) setError(text(error instanceof Error && error.message === practiceObsoleteFailure ? practiceLabels.obsoleteHa
@@ -130,14 +132,14 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
   }
   const loadAutomatically = useEffectEvent(() => { void load(true) })
   useEffect(() => {
-    if (foreground && !done && !reviewing && !state.awaitingNext && !inPractice && !session?.obsoletePractice
+    if (foreground && !done && !reviewing && !state.replayLessonId && !state.awaitingNext && !inPractice && !session?.obsoletePractice
       && (check.kind === 'scenario.loaded' || bundle.course.preparation === 'ungraded' && task.id === lesson.taskOrder[0])
       && session?.practice?.active && session.practice.courseId === bundle.course.id) {
       let controller: AbortController | undefined
       const timer = setTimeout(() => { loadAutomatically(); controller = job.current }, 0)
       return () => { clearTimeout(timer); controller?.abort() }
     }
-  }, [foreground, done, reviewing, state.awaitingNext, inPractice, check.kind, task.id, lesson.taskOrder, bundle.course.preparation,
+  }, [foreground, done, reviewing, state.replayLessonId, state.awaitingNext, inPractice, check.kind, task.id, lesson.taskOrder, bundle.course.preparation,
     session?.practice?.active, session?.practice?.courseId, session?.obsoletePractice, bundle.course.id])
   const guideButton = (id: string, primary = false) => {
     const guidance = resolvePeeringGuidance(workspace, bundle.guidance.find((item) => item.id === id)!)
@@ -277,25 +279,55 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
       </details>}
       <button type="button" onClick={() => session?.setLearningDetailsOpen?.(true)}>{language === 'ja' ? '学習の進捗とデータ' : 'Learning progress & data'}</button>
       <TrackOverview />
+      <section data-testid="learning-challenge-history" aria-label={language === 'ja' ? 'チャレンジの履歴と更新' : 'Challenge history and updates'}>
+        <h5>{language === 'ja' ? 'チャレンジの履歴と更新' : 'Challenge history and updates'}</h5>
+        <p>{language === 'ja' ? '完了済みのチャレンジは通常の更新後も次のチャレンジへのアクセスを保持します。再練習しても同じ報酬は重複しません。'
+          : 'Completed challenges keep access to later challenges after ordinary updates. Replay does not repeat earned awards.'}</p>
+        <p>{language === 'ja' ? 'タスク数は現在の評価の合格数であり、過去のチャレンジの完了数ではありません。'
+          : 'Task counts reflect current assessment passes, not historical challenge completion.'}</p>
+        {bundle.lessons.map((item) => {
+          const history = lessonHistory(bundle, state.completions, item)
+          if (!history.completed) return null
+          const firstUnmet = instructions.find(({ task }) => !taskAccessibleAsCompleted(bundle, state.completions, task))
+          const blocked = firstUnmet && bundle.course.lessonOrder.indexOf(item.id)
+            > bundle.course.lessonOrder.indexOf(firstUnmet.lesson.id)
+          return <div key={item.id} data-testid={`learning-challenge-history-${item.id}`}>
+            <strong>{text(item.title, language)}</strong>
+            <p>{history.status === 'legacy' ? (language === 'ja' ? '過去に完了 · 版の記録なし' : 'Previously completed · edition not recorded')
+              : history.status === 'updated' ? (language === 'ja' ? `第 ${history.version} 版を完了 · 第 ${item.contentVersion} 版が利用可能`
+                : `Edition ${history.version} completed · edition ${item.contentVersion} available`)
+                : (language === 'ja' ? `第 ${history.version} 版を完了` : `Edition ${history.version} completed`)}
+              {history.completedAt && <> · <time dateTime={history.completedAt}>
+                {new Date(history.completedAt).toLocaleDateString(language)}
+              </time></>}</p>
+            <button type="button" disabled={state.running || running || !!blocked} onClick={() => { setReplayTarget(item.id); setReplayConfirm(true) }}>
+              {language === 'ja' ? '現在の版を再練習' : 'Replay current edition'}
+            </button>
+          </div>
+        })}
+      </section>
       <div className="learning-actions">
         {cue && <button type="button" onClick={() => setCue(undefined)}>{text(labels.stop, language)}</button>}
         {inPractice && !reviewing && !done && <button type="button" disabled={running} onClick={() => {
           runner.cancel(); setConfirm(true); setError('')
           requestAnimationFrame(() => panel.current?.querySelector<HTMLButtonElement>('[data-learning-confirm] button')?.focus())
         }}>{text(labels.restart, language)}</button>}
-        <button type="button" disabled={state.running || running} onClick={() => setReplayConfirm(true)}>{text(runnerText.replay, language)}</button>
+        <button type="button" disabled={state.running || running} onClick={() => { setReplayTarget(lesson.id); setReplayConfirm(true) }}>{text(runnerText.replay, language)}</button>
         {state.replayLessonId && <button type="button" onClick={() => runner.resumeCurrent()}>{text(runnerText.return, language)}</button>}
       </div>
       {replayConfirm && <div className="learning-notice"><p>{text(runnerText.replayNotice, language)}</p>
-        <button type="button" onClick={() => { setReplayConfirm(false); runner.replayLesson(lesson.id) }}>{text(runnerText.replayConfirm, language)}</button>
+        <p>{text(bundle.lessons.find((item) => item.id === replayTarget)?.title ?? lesson.title, language)}</p>
+        <button type="button" onClick={() => { setReplayConfirm(false); runner.replayLesson(replayTarget ?? lesson.id) }}>{text(runnerText.replayConfirm, language)}</button>
         <button type="button" onClick={() => setReplayConfirm(false)}>{text(labels.cancel, language)}</button>
       </div>}
       <nav aria-label={text(runnerText.outline, language)}><details><summary>{text(runnerText.outline, language)}</summary><ol>{instructions.map((item) => {
         const completed = taskCompleted(bundle, state.completions, item.task)
+        const optional = !completed && taskAccessibleAsCompleted(bundle, state.completions, item.task)
         const current = item.task.id === state.taskId
         return <li key={item.task.id} aria-current={current ? 'step' : undefined}>
           {completed ? <button type="button" onClick={() => runner.review(item.task.id)}>{text(item.task.title, language)} — {text(runnerText.completed, language)}</button>
-            : <span>{text(item.task.title, language)} — {text(current ? runnerText.current : runnerText.locked, language)}</span>}
+            : <span>{text(item.task.title, language)} — {optional ? (language === 'ja' ? '任意の更新' : 'Optional update')
+              : text(current ? runnerText.current : runnerText.locked, language)}</span>}
         </li>
       })}</ol></details>
       </nav>
