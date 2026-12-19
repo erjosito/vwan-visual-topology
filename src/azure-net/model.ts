@@ -405,6 +405,7 @@ export interface AzNetTopology {
   kind: 'azure-network-topology'
   name: string
   warningAcknowledgements?: string[]
+  bestPracticeAcknowledgements?: import('../best-practice-acknowledgements').BestPracticeAcknowledgement[]
   subtitle?: string
   vnets: AzVNet[]
   vnetPeerings: AzVnetPeering[]
