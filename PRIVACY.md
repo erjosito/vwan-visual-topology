@@ -28,6 +28,11 @@ application. They can contain sensitive addresses, resource identifiers,
 configuration, and text you enter. Device permissions, disk encryption,
 browser settings, backups, and synchronization services are under your control.
 
+On-demand best-practice reviews run locally without uploading evidence or
+fetching guidance at runtime. Acknowledgements, accepted design exceptions and
+optional rationale are stored in the saved design, and travel with designs you
+export or share. Do not put secrets in rationale.
+
 ## Website visits and downloads
 
 Using the web application requires downloading its pages and assets from Azure

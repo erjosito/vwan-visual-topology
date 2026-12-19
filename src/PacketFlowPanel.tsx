@@ -117,7 +117,8 @@ export function PacketFlowPanel({ topology, topologyRevision = 0, simulation, on
     setSubmitted(previous => previous ? { ...previous, invalidated: true } : previous)
     onDraftChange?.()
   }
-  const currentKeyParts = [topologyRevision, topology, source, target, externalAddress, sourceAddress, targetAddress, trafficDetails, protocol, sourcePort, destinationPort]
+  const currentKeyParts = [topologyRevision, { ...topology, bestPracticeAcknowledgements: undefined },
+    source, target, externalAddress, sourceAddress, targetAddress, trafficDetails, protocol, sourcePort, destinationPort]
   const currentKey = canonicalJson(currentKeyParts)
   const result = trafficDetails && submitted?.key === currentKey && !submitted.invalidated ? submitted.result : undefined
   const stale = !!submitted && (submitted.key !== currentKey || !!submitted.invalidated)
