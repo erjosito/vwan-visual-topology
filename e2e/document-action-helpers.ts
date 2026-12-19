@@ -5,6 +5,10 @@ export async function openWorkspaceActions(page: Page) {
   await header.waitFor({ state: 'visible' })
   const overflow = header.locator('.workspace-header-toggle')
   if (await overflow.isVisible() && await overflow.getAttribute('aria-expanded') === 'false') await overflow.click()
+  const tools = page.locator('.workspace-tools-panel')
+  if ((page.viewportSize()?.width ?? Infinity) <= 900 && await tools.isVisible()) {
+    await tools.locator('.workspace-tools-heading button').click()
+  }
 }
 
 export async function openFileMenu(page: Page) {
@@ -34,7 +38,7 @@ export async function openWorkspaceTools(page: Page, query = '') {
 
 export async function runWorkspaceHistory(page: Page, action: 'Undo' | 'Redo') {
   await openWorkspaceMenu(page, 'Edit')
-  const name = action === 'Undo' ? /^(Undo|元に戻す)$/ : /^(Redo|やり直し)$/
+  const name = action === 'Undo' ? /^(Undo|元に戻す)$/ : /^(Redo|やり直す)$/
   await page.locator('.presentation-group[open]').getByRole('button', { name }).click()
 }
 

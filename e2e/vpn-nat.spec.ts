@@ -1,4 +1,4 @@
-import { openWorkspaceMenu } from './document-action-helpers'
+import { openWorkspaceMenu, revealInDisclosures } from './document-action-helpers'
 import { expect, test } from '@playwright/test'
 import { vpnNatFixture } from '../tests/fixtures/vpn-nat'
 import { executePlatform } from '../src/platform/service'
@@ -27,13 +27,14 @@ for (const provider of ['classic'] as const) {
         return [t('Workspace controls'), t('Configure VPN Connection')]
       })
       const tools = page.getByRole('complementary', { name: controls, exact: true })
-      const toggle = page.getByRole('button', { name: controls, exact: true })
+      const toggle = page.getByTitle(controls, { exact: true })
       await expect(toggle).toBeVisible()
       if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click()
       await tools.getByRole('searchbox').fill('vpn')
       await tools.locator('.workspace-tools-objects button').filter({ hasText: 'VPN link' }).click()
       if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click()
       await tools.getByRole('button', { name: configure, exact: true }).click()
+      await revealInDisclosures(page.getByTestId('vpn-nat-gateway-editor'))
     }
     await configure()
     await expect(page.getByLabel('Remote static VPN prefixes (BGP disabled)', { exact: true })).toBeVisible()

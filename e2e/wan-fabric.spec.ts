@@ -409,9 +409,11 @@ test('Full Hybrid creates the first WAN automatically and requires a choice once
   expect(requests.some((url) => url.includes('WanFabricScene'))).toBe(false)
   expect(requests.some((url) => url.includes('/wan-fabric.'))).toBe(false)
   expect(requests.some((url) => url.includes('/fabric-context-actions'))).toBe(false)
+  let menuY = 80
   const openCanvasMenu = async () => {
     await page.keyboard.press('Escape')
-    await canvas.click({ position: { x: 900, y: 80 }, button: 'right' })
+    await canvas.click({ position: { x: 900, y: menuY }, button: 'right' })
+    menuY += 160
   }
   await openCanvasMenu()
   await page.getByRole('menuitem', { name: 'Add Virtual WAN Hub here', exact: true }).click()

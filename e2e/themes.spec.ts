@@ -1,4 +1,4 @@
-import { openWorkspaceMenu } from './document-action-helpers'
+import { openWorkspaceMenu, openWorkspaceTools, revealInDisclosures } from './document-action-helpers'
 import { expect, test } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
 
@@ -68,9 +68,11 @@ for (const theme of ['light', 'dark']) {
       await expect(page.locator('html')).toHaveCSS('color-scheme', theme)
       await readable(page.locator('body'))
       const themeSelect = page.getByRole('combobox', { name: 'Theme', exact: true })
+      await openWorkspaceMenu(page, 'View')
       await themeSelect.focus()
       await expect(themeSelect).toHaveCSS('outline-style', 'solid')
       await expect(themeSelect).toHaveCSS('outline-width', '3px')
+      await page.keyboard.press('Escape')
 
       await menu(page, mode)
       await readable(page.getByRole('menu'))
@@ -118,7 +120,8 @@ for (const theme of ['light', 'dark']) {
         await page.getByTestId('aznet-select-vnet-vnet-hub-weu').focus()
         await page.keyboard.press('Shift+F10')
         await page.getByRole('menuitem', { name: 'Configure VNet & Elements', exact: true }).click()
-        const gatewayPrefixes = page.getByRole('textbox', { name: /^Advertised gateway prefixes / }).first()
+        const gatewayPrefixes = page.getByRole('textbox', { name: /^Advertised gateway prefixes /, includeHidden: true }).first()
+        await revealInDisclosures(gatewayPrefixes)
         await expect(gatewayPrefixes).toBeVisible()
         await gatewayPrefixes.fill('10.0.0.0/8')
         await readable(page.locator('.canvas-overlay').last())
@@ -131,6 +134,7 @@ for (const theme of ['light', 'dark']) {
         await page.locator('.canvas-overlay').last().locator('.overlay-heading button').filter({ hasText: 'Close' }).click()
       }
 
+      await openWorkspaceTools(page, 'ER Locations')
       await page.getByTestId(mode === 'vwan' ? 'vwan-topbar-er-locations-btn' : 'aznet-open-er-locations-btn').click()
       const catalog = page.getByTestId('er-location-info-modal')
       await catalog.getByTestId('er-catalog-search').fill('Amsterdam')
@@ -161,7 +165,9 @@ test('preference persists across reload/modes; system follows OS and storage upd
   await page.emulateMedia({ colorScheme: 'dark' })
   await page.goto('/')
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await openWorkspaceMenu(page, 'View')
   await expect(page.getByRole('combobox', { name: 'Theme', exact: true })).toHaveValue('system')
+  await page.keyboard.press('Escape')
   await page.emulateMedia({ colorScheme: 'light' })
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
   await openWorkspaceMenu(page, 'View')
@@ -171,7 +177,9 @@ test('preference persists across reload/modes; system follows OS and storage upd
   for (const mode of ['full']) {
     await page.goto(`/?mode=${mode}`)
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+    await openWorkspaceMenu(page, 'View')
     await expect(page.getByRole('combobox', { name: 'Theme', exact: true })).toHaveValue('dark')
+    await page.keyboard.press('Escape')
   }
   await openWorkspaceMenu(page, 'View')
   await page.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('system')
@@ -197,6 +205,7 @@ test('small screens retain legible themes, catalog details and light print outpu
       await page.getByRole('combobox', { name: 'Theme', exact: true }).selectOption(theme)
       await page.keyboard.press('Escape')
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+      await openWorkspaceTools(page, 'ER Locations')
       await page.getByTestId(mode === 'vwan' ? 'vwan-topbar-er-locations-btn' : 'aznet-open-er-locations-btn').click()
       const catalog = page.getByTestId('er-location-info-modal')
       await catalog.getByTestId('er-catalog-search').fill('Amsterdam')

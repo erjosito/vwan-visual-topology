@@ -231,6 +231,7 @@ for (const width of [1440, 390]) {
         expect(Math.abs(position.x - positions[0].x)).toBeLessThanOrEqual(1)
       }
     }
+    if (width === 390) await page.getByRole('button', { name: 'Fit view', exact: true }).click()
     await page.getByTestId('aznet-peering-pill-peer-hub-app').hover({ force: true })
     const peering = page.getByTestId('aznet-peering-hover-card')
     await expect(peering).toBeVisible()

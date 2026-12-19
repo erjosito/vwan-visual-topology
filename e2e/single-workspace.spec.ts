@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { openFileMenu, openWorkspaceMenu, runWorkspaceHistory } from './document-action-helpers'
+import { openFileMenu, openWorkspaceMenu, revealInDisclosures, runWorkspaceHistory } from './document-action-helpers'
 import AxeBuilder from '@axe-core/playwright'
 import { sampleHybridVwanAndHubSpoke as example } from '../src/azure-net/samples'
 import { observationFixture } from '../tests/azure-observation-fixture'
@@ -433,7 +433,9 @@ test('native WAN capture is not replayed over an edited topology when returning 
   await page.getByTestId(`aznet-select-vnet-${imported.vnets[0].id}`).focus()
   await page.keyboard.press('Shift+F10')
   await page.getByRole('menuitem', { name: 'Configure VNet & Elements', exact: true }).click()
-  await page.getByRole('textbox', { name: `VNet name ${imported.vnets[0].name}`, exact: true }).fill('Edited original VNet')
+  const name = page.getByRole('textbox', { name: `VNet name ${imported.vnets[0].name}`, exact: true, includeHidden: true })
+  await revealInDisclosures(name)
+  await name.fill('Edited original VNet')
   const tabs = page.getByRole('tablist', { name: 'Designs', exact: true })
   await tabs.getByRole('tab').first().click()
   await expect(page.getByTestId('aznet-app')).toBeVisible()
@@ -450,6 +452,7 @@ for (const vwan of [true, false]) {
     await page.getByLabel('Import topology file', { exact: true }).setInputFiles({
       name: 'checked.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(topology)),
     })
+    await openWorkspaceMenu(page, 'Checks')
     await page.getByRole('button', { name: 'Check routing', exact: true }).click()
     const status = page.locator('.routing-check-status')
     await expect(status).toBeVisible()
@@ -478,6 +481,7 @@ for (const vwan of [true, false]) {
       await page.getByLabel('Import topology file', { exact: true }).setInputFiles({
         name: 'pending.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(topology)),
       })
+      await openWorkspaceMenu(page, 'Checks')
       await page.getByRole('button', { name: 'Check routing', exact: true }).click()
       await expect.poll(() => requests).toBe(1)
       await page.getByRole('button', { name: 'New topology tab', exact: true }).click()
@@ -486,6 +490,7 @@ for (const vwan of [true, false]) {
       await page.getByRole('tablist', { name: 'Designs', exact: true }).getByRole('tab', { name: topology.name, exact: true }).click()
       await expect(page.locator('.routing-check-status')).toContainText('Analysis cancelled')
       release()
+      await openWorkspaceMenu(page, 'Checks')
       await expect(page.getByRole('button', { name: 'Check routing', exact: true })).toBeEnabled()
       await expect(page.locator('.routing-check-status')).not.toContainText('Checking all modeled networks')
       expect(requests).toBe(1)
@@ -559,6 +564,7 @@ test('workspace library fits narrow dark Japanese view and returns keyboard focu
   await page.getByLabel('Theme', { exact: true }).selectOption('dark')
   await page.keyboard.press('Escape')
   const opener = page.getByTestId('workspace-library-open')
+  await openFileMenu(page)
   await opener.click()
   const library = page.getByRole('dialog', { name: 'ワークスペース', exact: true })
   await expect(library.getByRole('button', { name: '新しいトポロジ', exact: true })).toBeVisible()
@@ -567,7 +573,7 @@ test('workspace library fits narrow dark Japanese view and returns keyboard focu
   expect(box!.x + box!.width).toBeLessThanOrEqual(391)
   await page.keyboard.press('Escape')
   await expect(library).toHaveCount(0)
-  await expect(opener).toBeFocused()
+  await expect(opener.locator('xpath=ancestor::details[1]').locator(':scope > summary')).toBeFocused()
 })
 
 

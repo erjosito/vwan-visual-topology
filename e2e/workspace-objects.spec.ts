@@ -1,4 +1,4 @@
-import { runWorkspaceHistory } from './document-action-helpers'
+import { openWorkspaceActions, runWorkspaceHistory } from './document-action-helpers'
 import { expect, test } from '@playwright/test'
 import { createEmptyAzNetTopology, type AzNetTopology } from '../src/azure-net/model'
 
@@ -69,6 +69,7 @@ for (const mode of ['full'] as const) {
     const saved = JSON.parse(original)
     const node = mode === 'vwan' ? (saved.topology ?? saved).hubs[0] : saved.topology.vnets[0]
     const opener = page.getByTitle(toolsName, { exact: true })
+    await openWorkspaceActions(page)
     await opener.click()
     const tools = page.getByRole('complementary', { name: toolsName, exact: true })
     await tools.getByRole('searchbox').fill(node.id)
@@ -158,6 +159,7 @@ test('compact desktop-height workspace keeps pointer discovery and focused conte
   await page.goto('/?mode=full')
   await expect(page.getByTestId('aznet-app')).toBeVisible()
   const original = await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))
+  await openWorkspaceActions(page)
   const tools = page.getByRole('complementary', { name: toolsName, exact: true })
   const bounds = (await tools.boundingBox())!
   expect(bounds.height).toBeGreaterThanOrEqual(239)

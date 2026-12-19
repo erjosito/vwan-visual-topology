@@ -1,4 +1,4 @@
-import { openWorkspaceMenu, runWorkspaceHistory } from './document-action-helpers'
+import { openWorkspaceMenu, revealInDisclosures, runWorkspaceHistory } from './document-action-helpers'
 import { expect, test } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { vpnGatewayModeTopology } from '../tests/fixtures/vpn-gateway-mode'
@@ -78,10 +78,12 @@ for (const mode of ['full']) {
     expect(saved.vnets[0].gateways[0].allowRemoteVnetTraffic).toBe(false)
     expect(saved.vnets[1].gateways[0].allowRemoteVnetTraffic).toBeUndefined()
     expect(saved.erLinks).toEqual(topology.erLinks)
+    await revealInDisclosures(page.getByTestId('aznet-remove-gw-a-gw'))
     await page.getByTestId('aznet-remove-gw-a-gw').click()
     await page.getByRole('button', { name: /^VNet VNet a / }).focus()
     await page.keyboard.press('Shift+F10')
     await page.getByRole('menuitem', { name: 'Configure VNet & Elements', exact: true }).click()
+    await revealInDisclosures(page.getByTestId('aznet-add-ergw-a'))
     await page.getByTestId('aznet-add-ergw-a').click()
     await expect.poll(() => page.evaluate(() =>
       JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.vnets[0].gateways[0]),
@@ -191,6 +193,7 @@ for (const mode of ['full']) {
     await page.locator('input[data-desktop-import]').setInputFiles({
       name: 'basic.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(topology)),
     })
+    await openWorkspaceMenu(page, 'Checks')
     await page.getByRole('button', { name: /^Advanced checks/ }).click()
     const finding = page.locator('[data-finding-id="coexistence:hub:sku:vpn"]')
     await expect(finding).toContainText('uses Basic')
@@ -213,6 +216,7 @@ for (const mode of ['full']) {
     await page.getByTestId('aznet-chip-er-gw').focus()
     await page.keyboard.press('Shift+F10')
     await page.getByRole('menuitem', { name: 'Configure Gateway & Peerings', exact: true }).click()
+    await revealInDisclosures(page.getByTestId('aznet-add-vpngw-hub'))
     await page.getByTestId('aznet-add-vpngw-hub').click()
     await expect.poll(async () => (await saved()).vnets[0].gateways.find((gateway: { kind: string }) => gateway.kind === 'Vpn')).toMatchObject({
       sku: 'VpnGw1AZ', vpnGatewayGeneration: 'Generation1',

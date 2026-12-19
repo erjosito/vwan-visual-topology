@@ -1,4 +1,4 @@
-import { openWorkspaceMenu, runWorkspaceHistory } from './document-action-helpers'
+import { openWorkspaceMenu, revealInDisclosures, runWorkspaceHistory } from './document-action-helpers'
 import { expect, test } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -46,6 +46,7 @@ for (const mode of ['full']) {
     await page.keyboard.press('Shift+F10')
     await page.getByRole('menuitem', { name: 'Configure Peering State & Flags', exact: true }).click()
     const editor = page.getByTestId('peering-scope-editor')
+    await revealInDisclosures(editor)
     await expect(editor.getByLabel('Peering scope', { exact: true })).toHaveValue('whole-vnet')
     await editor.getByLabel('Peering scope', { exact: true }).selectOption('subnets')
     await expect(editor.getByRole('button', { name: 'Apply peering scope', exact: true })).toBeDisabled()
@@ -84,6 +85,7 @@ for (const mode of ['full']) {
     await page.getByTestId('aznet-peering-peer-a-b').focus()
     await page.keyboard.press('Shift+F10')
     await page.getByRole('menuitem', { name: 'Configure Peering State & Flags', exact: true }).click()
+    await revealInDisclosures(editor)
     await expect(editor.getByRole('checkbox', { name: 'VNet A: Participating A (a1)', exact: true })).toBeChecked()
     await editor.getByRole('checkbox', { name: 'VNet A: Unselected A (a2)', exact: true }).check()
     await editor.getByRole('button', { name: 'Apply peering scope', exact: true }).click()
@@ -95,7 +97,9 @@ test('localizes subnet authoring in a narrow dark workspace without accessibilit
   const { default: AxeBuilder } = await import('@axe-core/playwright')
   await page.setViewportSize({ width: 700, height: 900 })
   await page.goto('/?mode=full')
+  await openWorkspaceMenu(page, 'Learn')
   await page.getByRole('combobox', { name: 'Sample Topology:', exact: true }).selectOption('subnet-peering')
+  await page.keyboard.press('Escape')
   await page.getByTestId('aznet-peering-peer-a-b').focus()
   await page.keyboard.press('Shift+F10')
   await page.getByRole('menuitem', { name: 'Configure Peering State & Flags', exact: true }).click()
@@ -106,6 +110,7 @@ test('localizes subnet authoring in a narrow dark workspace without accessibilit
   await page.getByRole('combobox', { name: 'Language / 言語', exact: true }).selectOption('ja')
   await page.keyboard.press('Escape')
   const editor = page.getByTestId('peering-scope-editor')
+  await revealInDisclosures(editor)
   await expect(editor.getByLabel('ピアリングの範囲', { exact: true })).toHaveValue('subnets')
   await expect(editor.getByRole('button', { name: 'ピアリングの範囲を適用', exact: true })).toBeVisible()
   expect((await new AxeBuilder({ page }).include('[data-testid="peering-scope-editor"]').analyze()).violations).toEqual([])

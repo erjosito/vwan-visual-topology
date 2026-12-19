@@ -264,7 +264,6 @@ for (const profile of [{ mode: 'full', language: 'en', preview: true }, { mode: 
       localStorage.setItem('aznet-ui-preview:v1', String(preview))
     }, profile)
     await page.goto(`/?mode=${profile.mode}`)
-    if (profile.preview) await page.locator('.presentation-group > summary').filter({ hasText: '学習' }).click()
     await openWorkspaceMenu(page, 'Learn')
     await page.getByTestId('aznet-open-sample-gallery-btn').click()
     const gallery = page.getByTestId('aznet-sample-gallery-modal')
