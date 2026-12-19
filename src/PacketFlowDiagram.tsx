@@ -1,5 +1,6 @@
 import { t } from './i18n'
 import type { FiveTuple, PacketLeg, PacketResult, PacketStep } from './packet-flow'
+import { packetStepBeforeUncertainty } from './packet-flow'
 import type { NsgCheck, TupleUncertainty } from './packet-security'
 import type { InventoryTopology } from './inventory'
 import { FlowPath, FlowPathEvidence, FlowPathHop, FlowPathLane, pathHopLimit } from './FlowPath'
@@ -99,7 +100,7 @@ export function PacketFlowDiagram({ topology, result, onHighlight, summary = tru
                   : endpoint?.kind === 'workload' ? endpoint.nicId : undefined)
               }}>{t('Inspect workload')}</button>}>
             <div className="packet-translation flow-path-tuples">
-              <strong>{t('Before')}</strong><Tuple tuple={step.before} uncertainty={step.uncertainty} />
+              <strong>{t('Before')}</strong><Tuple tuple={step.before} uncertainty={packetStepBeforeUncertainty(step)} />
               <strong>{t('After')}</strong>{step.after === null
                 ? <p className="packet-boundary">{t('Unknown (null)')} · {t('Post-boundary tuple unknown')}</p>
                 : <Tuple tuple={step.after} uncertainty={step.uncertainty} />}

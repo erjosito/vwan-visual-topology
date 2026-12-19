@@ -304,6 +304,11 @@ test(`composed HTTP Firewall ${stage} ${locale} keeps original ingress and nativ
       name: `${t('Configuration')}: ${t('satisfied')} · ${t('Application availability')}: ${t('not-assessed')}`, exact: true,
     })).toBeVisible()
     await expect(panel.getByText(t('Composed Firewall stage'), { exact: true })).toBeVisible()
+    const visibleStages = panel.locator('.flow-path-hop .flow-path-tuples')
+    await expect(visibleStages.first()).toBeVisible()
+    expect(await visibleStages.count()).toBeGreaterThan(2)
+    expect(await visibleStages.evaluateAll((stages) => stages.every((stage) =>
+      stage.checkVisibility({ checkVisibilityCSS: true }) && stage.querySelectorAll('strong').length === 2))).toBe(true)
     const client = panel.getByTestId('application-connection-client-to-proxy')
     await client.locator('summary').first().click()
     await expect(client.getByTestId('application-connection-tuple').first()).toHaveText(stage === 'dnat'

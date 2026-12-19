@@ -34,6 +34,19 @@ export interface PacketStep {
   tableId?: string
   uncertainty?: TupleUncertainty
 }
+
+export function packetStepBeforeUncertainty(step: PacketStep): TupleUncertainty | undefined {
+  if (!step.uncertainty || !step.after) return step.uncertainty
+  const sourceChanged = step.before.sourceAddress !== step.after.sourceAddress
+  const destinationChanged = step.before.destinationAddress !== step.after.destinationAddress
+  // A translated field's uncertainty is not evidence about the original input field.
+  return {
+    sourceAddressPrefixes: sourceChanged ? undefined : step.uncertainty.sourceAddressPrefixes,
+    sourcePorts: sourceChanged || step.before.sourcePort !== step.after.sourcePort ? undefined : step.uncertainty.sourcePorts,
+    destinationAddressPrefixes: destinationChanged ? undefined : step.uncertainty.destinationAddressPrefixes,
+    destinationPorts: destinationChanged || step.before.destinationPort !== step.after.destinationPort ? undefined : step.uncertainty.destinationPorts,
+  }
+}
 export interface PacketLeg {
   direction: 'forward' | 'reply'
   routing: 'reachable' | 'unreachable' | 'not-assessed'

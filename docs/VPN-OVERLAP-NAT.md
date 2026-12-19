@@ -95,6 +95,30 @@ rules.
 
 ## Inspect and assess
 
+**Flow > Add traffic details > Assess connection-owned VPN NAT** refines the
+existing Flow draft; there is no second launcher or automatic run. Select the
+original site and Azure subnet/workload, then explicitly choose the original
+VPN connection and **Branch to Azure / Azure to branch** direction. Enter the
+initiator-visible IPv4 source/destination in the boundary fields and complete
+TCP/UDP and both ports. These boundary addresses are separate from route query
+defaults and original workload inventory; an external alias does not rename a
+workload. The selected site must belong to the chosen connection, and a reachable
+translated Azure endpoint must match the selected original subnet/workload.
+Unknown workload addresses do not permit a hypothetical replacement.
+
+Press the existing **Run**. The shared numbered Path shows the original endpoint
+labels, connection ID, crossing direction, each original rule/instance and its
+before/after tuples. Dynamic address pools and unknown port ranges take
+precedence over the isolated illustrative binding, including the conditional
+reply's pre-inverse stages. Native route hops remain explicitly route-lookup
+context, not fabricated packet tuples. Missing rules, an unavailable/disabled or
+wrong connection, wrong direction and missing return routes never establish
+translation or delivery. Input/owner/direction changes invalidate the result
+even if reverted; document topology revision keeps it stale through edit,
+Undo/Redo and workspace remount until rerun. VPN results do not grant packet
+learning credit or claim NSG/application checks or general proxy composition.
+The connection configuration inspector uses the same result presentation.
+
 In Azure/Full Hybrid, configure the original VPN connection:
 
 1. Declare the original gateway capability, supported classic SKU if
@@ -167,7 +191,9 @@ a new verification/requirement kind or certify a security policy.
 
 ## Official sources
 
-Read on 2026-11-16 before implementing semantics:
+Read on 2026-11-16 before implementing semantics; Virtual WAN's static/dynamic,
+connection, direction and instance semantics rechecked on 2026-12-19 for the
+Flow evidence integration:
 
 * [VPN Gateway NAT overview, scope, routing, FAQ and limitations](https://learn.microsoft.com/azure/vpn-gateway/nat-overview)
 * [Virtual WAN NAT rules, instance behavior, peers, static routes and packet flow](https://learn.microsoft.com/azure/virtual-wan/nat-rules-vpn-gateway)

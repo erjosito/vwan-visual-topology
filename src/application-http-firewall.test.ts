@@ -23,6 +23,9 @@ describe('bounded AppGW / Firewall compositions', () => {
     expect(html).toContain('Conditional response path')
     expect(html).toContain('Before')
     expect(html).toContain('After')
+    const stages = html.match(/<div class="packet-translation flow-path-tuples">.*?<\/div>/g) ?? []
+    expect(stages).toHaveLength(result.connections!.reduce((count, connection) => count + connection.forward.steps.length + connection.reply.steps.length, 0))
+    expect(stages.some((stage) => stage.includes('10.92.1.4:1024-65535') && stage.includes('10.93.1.4:15433'))).toBe(true)
   })
 
   it('keeps stopped proxy hops and null after-tuples visible without claiming translation or delivery', () => {
@@ -49,6 +52,7 @@ describe('bounded AppGW / Firewall compositions', () => {
     expect(html).toContain('10.92.2.0/26')
     expect(html).toContain('Before')
     expect(html).toContain('After')
+    expect(html).toContain('<strong>Before (TCP)</strong><code>198.51.100.10:49152 -&gt; 203.0.113.20:8443</code>')
   })
 
   it('keeps parallel backend default-route egress out of the more-specific inbound HTTP connection', () => {

@@ -26,6 +26,21 @@ function subnetProbe() {
   return { topology, source, target, packet }
 }
 
+it('keeps original packet fields before a translated range, including unchanged stages', () => {
+  const { topology, packet } = subnetProbe()
+  const result = tracePacket(topology, packet)
+  const before = { sourceAddress: '10.0.1.68', destinationAddress: '20.40.1.5', protocol: 'tcp' as const, sourcePort: 12345, destinationPort: 443 }
+  const after = { ...before, sourceAddress: '20.40.2.4', sourcePort: 49152 }
+  result.forward.steps = [{ entity: { kind: 'nat-gateway', id: 'nat' }, before, after, evidence: 'Declared SNAT',
+    uncertainty: { sourceAddressPrefixes: ['20.40.2.0/24'], sourcePorts: [1024, 65535] } },
+    { entity: { kind: 'subnet', id: 'b' }, before: after, after, evidence: 'Unchanged stage',
+      uncertainty: { sourceAddressPrefixes: ['20.40.2.0/24'], sourcePorts: [1024, 65535] } }]
+  const html = renderToStaticMarkup(createElement(PacketFlowDiagram, { topology, result }))
+  expect(html).toContain('<code>10.0.1.68:12345</code>')
+  expect(html.match(/<code>20.40.2.0\/24:1024–65535<\/code>/g)).toHaveLength(3)
+  expect(html).toContain('Unchanged stage')
+})
+
 it.each(['known', 'unknown', 'invalid'] as const)('offers hypothetical hosts only outside original multi-NIC workload membership with %s addresses', (addressing) => {
   const { topology, source } = subnetProbe()
   topology.vnets.push({ ...structuredClone(topology.vnets[0]), id: 'overlapping-owner', name: 'Overlapping owner' })
