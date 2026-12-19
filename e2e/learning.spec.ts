@@ -178,7 +178,7 @@ test('sidebar is non-modal, has no JSON or picker, confirms loading and pauses w
   await expect(cue(page)).toHaveCount(0)
   await sidebar(page).getByRole('button', { name: sidebarLabels.pause.en, exact: true }).click()
   await expect(sidebar(page)).toHaveCount(0)
-  await expect(page.getByTestId('learning-open')).toBeFocused()
+  await expect(page.getByTestId('learning-open').locator('xpath=ancestor::details[1]').locator(':scope > summary')).toBeFocused()
   await openLearning(page)
   await expect(sidebar(page).getByTestId('learning-task')).toHaveAttribute('data-task-id', 'v2-peering.address')
   expect(await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(before)
@@ -372,7 +372,7 @@ test('Japanese dark reduced-motion narrow sidebar leaves the canvas usable and r
   await page.keyboard.press('Escape')
   await expect(sidebar(page)).toHaveCount(0)
   await expect(cue(page)).toHaveCount(0)
-  await expect(page.getByTestId('learning-open')).toBeFocused()
+  await expect(page.getByTestId('learning-open').locator('xpath=ancestor::details[1]').locator(':scope > summary')).toBeFocused()
 })
 
 test('guidance visibility respects fixed containing blocks, menu clipping and covering elements', async ({ page }) => {
@@ -405,11 +405,14 @@ test('guidance visibility respects fixed containing blocks, menu clipping and co
 for (const language of ['en', 'ja'] as const) test(`${language}: keyboard advance focuses the new task, without stealing focus on language updates`, async ({ page }) => {
   await open(page)
   const selector = page.locator('header [data-language-selector]')
+  await openWorkspaceMenu(page, 'View')
   await selector.selectOption(language)
+  await page.keyboard.press('Escape')
   await next(page, 1, language)
   const heading = sidebar(page).getByRole('heading', { name: bundle.lessons[0].tasks[1].title[language], exact: true })
   await expect(heading).toBeFocused()
   await expect(heading).toHaveAttribute('tabindex', '-1')
+  await openWorkspaceMenu(page, 'View')
   await selector.focus()
   await selector.selectOption(language === 'en' ? 'ja' : 'en')
   await expect(selector).toBeFocused()

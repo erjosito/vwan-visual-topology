@@ -30,9 +30,9 @@ for (const archived of [exampleCourse, scenarioBundle]) for (const mixed of [fal
     }, { key: guidedProgressKey, ledger })
     await page.goto('/?mode=full')
     const status = page.getByTestId('learning-status')
-    await expect(status).toContainText(mixed ? 'White belt · 25 points' : 'White belt · 0 points')
-    await expect(status).not.toContainText('Black belt')
-    await expect(status).not.toContainText('edition')
+    await expect.poll(() => status.getAttribute('aria-description')).toContain(mixed ? 'White belt · 25 points' : 'White belt · 0 points')
+    await expect.poll(() => status.getAttribute('aria-description')).not.toContain('Black belt')
+    await expect.poll(() => status.getAttribute('aria-description')).not.toContain('edition')
     await openLearning(page)
     await expect(learningSidebar(page).getByTestId('learning-active-track')).toContainText(curriculumV2Bundle.course.title.en)
     await expect(learningSidebar(page).getByTestId('learning-task')).toHaveAttribute('data-task-id',
@@ -50,7 +50,7 @@ for (const archived of [exampleCourse, scenarioBundle]) for (const mixed of [fal
     expect(backup.completions).toEqual([...history, ...current])
     expect(await page.evaluate(key => localStorage.getItem(key), guidedProgressKey)).toBe(ledger)
     await page.reload()
-    await expect(status).toContainText(mixed ? 'White belt · 25 points' : 'White belt · 0 points')
+    await expect.poll(() => status.getAttribute('aria-description')).toContain(mixed ? 'White belt · 25 points' : 'White belt · 0 points')
     await openLearning(page)
     await expect(learningSidebar(page).getByTestId('learning-task')).toHaveAttribute('data-task-id',
       curriculumV2Bundle.lessons[0].tasks[mixed ? 2 : 0].id)
