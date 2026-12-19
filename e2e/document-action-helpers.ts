@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 
 export async function openWorkspaceActions(page: Page) {
   const header = page.locator('header.unified-topbar, header.aznet-topbar')
@@ -36,6 +36,13 @@ export async function runWorkspaceHistory(page: Page, action: 'Undo' | 'Redo') {
   await openWorkspaceMenu(page, 'Edit')
   const name = action === 'Undo' ? /^(Undo|元に戻す)$/ : /^(Redo|やり直し)$/
   await page.locator('.presentation-group[open]').getByRole('button', { name }).click()
+}
+
+export async function revealInDisclosures(control: Locator) {
+  await control.waitFor({ state: 'attached' })
+  for (const section of await control.locator('xpath=ancestor::details').all()) {
+    if (await section.getAttribute('open') === null) await section.locator(':scope > summary').click()
+  }
 }
 
 export async function downloadTopologyCopy(page: Page) {

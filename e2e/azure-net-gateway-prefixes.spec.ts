@@ -1,4 +1,4 @@
-import { downloadTopologyCopy, openWorkspaceMenu } from './document-action-helpers'
+import { downloadTopologyCopy, openWorkspaceMenu, revealInDisclosures } from './document-action-helpers'
 import { expect, test, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { createEmptyAzNetTopology } from '../src/azure-net/model'
@@ -33,7 +33,10 @@ async function menu(page: Page, id: string, action: string) {
 }
 
 const inspect = (page: Page) => menu(page, 'aznet-site-dc', 'Inspect Site BGP Route Table')
-const configure = (page: Page) => menu(page, 'aznet-select-vnet-hub', 'Configure VNet & Elements')
+const configure = async (page: Page) => {
+  await menu(page, 'aznet-select-vnet-hub', 'Configure VNet & Elements')
+  await revealInDisclosures(page.getByRole('textbox', { name: 'Advertised gateway prefixes Hub', exact: true, includeHidden: true }))
+}
 
 for (const [mode, transport] of [['full', 'ExpressRoute'], ['full', 'Vpn']] as const) {
   test(`${mode} edits ${transport} gateway summaries, keeps uncovered spaces and round-trips persistence/JSON and legacy read-only snapshots`, async ({ page, browser }) => {

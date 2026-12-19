@@ -1,4 +1,4 @@
-import { openWorkspaceMenu, runWorkspaceHistory } from './document-action-helpers'
+import { openWorkspaceMenu, runWorkspaceHistory, revealInDisclosures } from './document-action-helpers'
 import { expect, test, type Page } from '@playwright/test'
 import { createEmptyAzNetTopology } from '../src/azure-net/model'
 import { dualExpressRouteTopology } from '../tests/fixtures/dual-expressroute'
@@ -292,6 +292,7 @@ for (const mode of ['full']) {
     await policy.getByRole('textbox', { name: 'Route map name', exact: true }).fill('Advanced ARS attributes')
     await policy.getByRole('button', { name: 'Add rule', exact: true }).click()
     await policy.getByRole('textbox', { name: 'Rule 1 prefixes', exact: true }).fill('192.168.10.0/24')
+    await revealInDisclosures(policy.getByRole('button', { name: 'Add match condition', exact: true, includeHidden: true }))
     for (let index = 0; index < 3; index++) await policy.getByRole('button', { name: 'Add match condition', exact: true }).click()
     await policy.getByRole('textbox', { name: 'Rule 1 condition 1 values', exact: true }).fill('65099')
     await policy.getByRole('textbox', { name: 'Rule 1 condition 2 values', exact: true }).fill('65010 65020')
@@ -323,6 +324,7 @@ for (const mode of ['full']) {
     await open()
     await expect(policy.getByRole('combobox', { name: 'Inbound route map', exact: true })).toHaveValue(mapId!)
     await policy.getByRole('button', { name: /Advanced ARS attributes/ }).click()
+    await revealInDisclosures(policy.getByRole('textbox', { name: 'Rule 1 condition 1 values', exact: true, includeHidden: true }))
     await expect(policy.getByRole('textbox', { name: 'Rule 1 condition 1 values', exact: true })).toHaveValue('65010 65020')
     await expect(policy.getByRole('textbox', { name: 'Rule 1 modification 4 values', exact: true })).toHaveValue('65001:300')
     await policy.getByRole('button', { name: 'Close Route maps · Route Server', exact: true }).click()
