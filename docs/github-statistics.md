@@ -33,7 +33,9 @@ views/clones and unique visitor/cloner estimates, plus GitHub's window totals.
 Without that token, `traffic.status` is `not_configured`, not zero. A configured
 token that fails, an API/rate-limit error, or a failed upload fails collection;
 no partial snapshot is uploaded. The Function requires this token so that
-scheduled collection cannot silently lose traffic coverage. Review failed
+scheduled collection cannot silently lose traffic coverage. It also uses the
+same token for release and asset requests: one request per release can exceed
+GitHub's unauthenticated hourly limit as the project grows. Review failed
 invocations and expired-token notices.
 
 These are distribution and repository-interest metrics, **not active users or
