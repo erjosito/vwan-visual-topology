@@ -15,6 +15,7 @@ import { simulateAzNet, traceAzNetPair } from './azure-net/engine'
 import { createEmptyAzNetTopology } from './azure-net/model'
 import { subnetHostCandidate, subnetHostError, type SubnetHostEndpoint } from './subnet-host'
 import { packetEndpointContext } from './flow-explorer'
+import { composedNat, composedNatRequest } from '../tests/fixtures/composed-nat'
 
 function subnetProbe() {
   const topology = createEmptyAzNetTopology()
@@ -39,6 +40,67 @@ it('keeps original packet fields before a translated range, including unchanged 
   expect(html).toContain('<code>10.0.1.68:12345</code>')
   expect(html.match(/<code>20.40.2.0\/24:1024–65535<\/code>/g)).toHaveLength(3)
   expect(html).toContain('Unchanged stage')
+})
+
+it('preserves the Firewall private handoff range before its consecutive NAT Gateway translation', () => {
+  const { topology, packet } = subnetProbe()
+  const owner = { kind: 'vnet' as const, id: 'network' }
+  topology.vnets[0].subnets[0].routeTableId = 'steering'
+  topology.vnets[0].subnets[1].name = 'AzureFirewallSubnet'
+  topology.vnets[0].appliances = [{ id: 'firewall', name: 'Firewall', kind: 'azure-firewall', subnetId: 'b',
+    privateIp: '10.0.2.4', enableIpForwarding: true, staticRoutes: [] }]
+  topology.udrTables = [{ id: 'steering', name: 'Steering', disableBgpRoutePropagation: false,
+    routes: [{ id: 'default', name: 'Default', prefix: '0.0.0.0/0', nextHopType: 'VirtualAppliance', nextHopIp: '10.0.2.4', enabled: true }] }]
+  topology.inventory = { workloads: [{ id: 'vm', name: 'VM', nicIds: ['nic'] }],
+    nics: [{ id: 'nic', name: 'NIC', owner, ipConfigurations: [{ id: 'ip', name: 'Primary', subnetId: 'a', privateIp: '10.0.1.68' }] }],
+    publicIps: [{ id: 'public', name: 'Public', address: '20.40.2.4', sku: 'Standard', allocation: 'Static' }],
+    natGateways: [{ id: 'nat', name: 'NAT', sku: 'Standard', owner, subnetIds: ['b'], publicIpIds: ['public'] }],
+    routerSnatPolicies: [{ owner: { kind: 'appliance', id: 'firewall' }, kind: 'firewall-network-rules', publicIpIds: [], zoneRedundant: false }] }
+  const result = tracePacket(topology, { ...packet, source: { kind: 'workload', workloadId: 'vm', nicId: 'nic', ipConfigurationId: 'ip' },
+    target: { kind: 'external', address: '8.8.8.8' }, sourcePort: 12345 })
+  expect(result.translation).toBe('snat')
+  const index = result.forward.steps.findIndex((step) => step.entity.kind === 'nat-gateway')
+  expect(index).toBeGreaterThan(0)
+  const html = renderToStaticMarkup(createElement(PacketFlowDiagram, { topology, result }))
+  const inputs = html.match(/<strong>Before<\/strong><div class="packet-tuple">.*?<\/div>/g) ?? []
+  expect(inputs[index]).toContain('<code>10.0.2.0/24:0–65535</code>')
+  expect(inputs[index - 1]).toContain('<code>10.0.1.68:12345</code>')
+  expect(inputs[index - 1]).not.toContain('10.0.2.0/24')
+})
+
+it('preserves private NVA handoff port uncertainty before the next real translating stage', () => {
+  const topology = composedNat()
+  const result = tracePacket(topology, composedNatRequest)
+  const index = result.forward.steps.findIndex((step) => step.entity.id === 'second' && step.after
+    && step.before.sourceAddress !== step.after.sourceAddress)
+  expect(index).toBeGreaterThan(0)
+  const html = renderToStaticMarkup(createElement(PacketFlowDiagram, { topology, result }))
+  const inputs = html.match(/<strong>Before<\/strong><div class="packet-tuple">.*?<\/div>/g) ?? []
+  expect(inputs[index]).toContain('<code>10.90.2.4:0–65535</code>')
+  expect(inputs[index]).not.toContain(`<code>10.90.2.4:${result.forward.steps[index].before.sourcePort}</code>`)
+})
+
+it.each(['forward', 'reply'] as const)('inherits consecutive %s translation uncertainty only inside that leg', (direction) => {
+  const { topology, packet } = subnetProbe()
+  const result = tracePacket(topology, packet)
+  const before = { sourceAddress: '10.0.1.68', destinationAddress: '20.40.2.4', protocol: 'tcp' as const, sourcePort: 12345, destinationPort: 443 }
+  const handoff = { ...before, sourceAddress: '10.0.2.4', sourcePort: 22222 }
+  const after = { ...before, sourceAddress: '20.40.3.4', sourcePort: 33333 }
+  result[direction].steps = [
+    { entity: { kind: 'appliance', id: 'first' }, before, after: handoff, evidence: 'First mapping',
+      uncertainty: { sourceAddressPrefixes: ['10.0.2.0/24'], sourcePorts: [0, 65535] } },
+    { entity: { kind: 'nat-gateway', id: 'second' }, before: handoff, after, evidence: 'Second mapping',
+      uncertainty: { sourceAddressPrefixes: ['20.40.3.0/24'], sourcePorts: [1024, 65535] } },
+  ]
+  result[direction === 'forward' ? 'reply' : 'forward'].steps = [
+    { ...result[direction].steps[1], entity: { kind: 'appliance', id: 'independent' } },
+  ]
+  const html = renderToStaticMarkup(createElement(PacketFlowDiagram, { topology, result }))
+  const inputs = html.match(/<strong>Before<\/strong><div class="packet-tuple">.*?<\/div>/g) ?? []
+  const offset = direction === 'forward' ? 0 : 1
+  expect(inputs[offset]).toContain('<code>10.0.1.68:12345</code>')
+  expect(inputs[offset + 1]).toContain('<code>10.0.2.0/24:0–65535</code>')
+  expect(inputs[direction === 'forward' ? 2 : 0]).toContain('<code>10.0.2.4:22222</code>')
 })
 
 it.each(['known', 'unknown', 'invalid'] as const)('offers hypothetical hosts only outside original multi-NIC workload membership with %s addresses', (addressing) => {

@@ -138,7 +138,7 @@ export function PacketFlowPanel({ topology, topologyRevision = 0, simulation, on
   const stale = !!submitted && (submitted.key !== currentKey || !!submitted.invalidated)
   const vpnResult = trafficDetails && vpnNat && vpnSubmitted?.key === currentKey && !vpnSubmitted.invalidated ? vpnSubmitted.result : undefined
   const vpnResultConnection = vpnSubmitted && vpnConnections.find((connection) => connection.id === vpnSubmitted.request.connectionId)
-  const vpnStale = !!vpnSubmitted && (vpnSubmitted.key !== currentKey || !!vpnSubmitted.invalidated)
+  const vpnStale = trafficDetails && vpnNat && !!vpnSubmitted && (vpnSubmitted.key !== currentKey || !!vpnSubmitted.invalidated)
   useEffect(() => { onResult?.(active ? result : undefined) }, [active, result, onResult])
   useEffect(() => {
     if (active && result && submitted?.observation) resultElement.current?.scrollIntoView({ block: 'start' })

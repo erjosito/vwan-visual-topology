@@ -55,6 +55,36 @@ describe('bounded AppGW / Firewall compositions', () => {
     expect(html).toContain('<strong>Before (TCP)</strong><code>198.51.100.10:49152 -&gt; 203.0.113.20:8443</code>')
   })
 
+  it.each(['forward', 'reply'] as const)('preserves consecutive %s handoff uncertainty independently for each proxy connection', (direction) => {
+    const topology = applicationHttpFirewallTopology('application')
+    const result = evaluateApplication(topology, applicationHttpRequest())
+    for (const [index, connection] of result.connections!.entries()) {
+      const before = { sourceAddress: `10.10.${index}.4`, destinationAddress: '10.93.1.4',
+        protocol: 'tcp' as const, sourcePort: 12345, destinationPort: 15433 }
+      const handoff = { ...before, sourceAddress: `172.20.${index}.4`, sourcePort: 22222 }
+      const after = { ...before, sourceAddress: `172.21.${index}.4`, sourcePort: 33333 }
+      connection[direction].steps = [
+        { entity: { kind: 'appliance', id: 'first' }, before, after: handoff, evidence: 'First mapping',
+          uncertainty: { sourceAddressPrefixes: [`172.20.${index}.0/24`], sourcePorts: [0, 65535] } },
+        { entity: { kind: 'nat-gateway', id: 'second' }, before: handoff, after, evidence: 'Second mapping',
+          uncertainty: { sourceAddressPrefixes: [`172.21.${index}.0/24`], sourcePorts: [1024, 65535] } },
+      ]
+      connection[direction === 'forward' ? 'reply' : 'forward'].steps = [
+        { ...connection[direction].steps[1], entity: { kind: 'appliance', id: 'independent' } },
+      ]
+    }
+    const html = renderToStaticMarkup(createElement(ApplicationFlowPanel, {
+      topology, owner: { kind: 'vnet', id: 'proxy' }, result, onResult: () => {},
+    }))
+    const inputs = html.match(/<strong>Before \(TCP\)<\/strong><code>.*?<\/code>/g) ?? []
+    for (const index of result.connections!.keys()) {
+      const offset = index * 3 + (direction === 'forward' ? 0 : 1)
+      expect(inputs[offset]).toContain(`10.10.${index}.4:12345`)
+      expect(inputs[offset + 1]).toContain(`172.20.${index}.0/24:0-65535`)
+      expect(inputs[index * 3 + (direction === 'forward' ? 2 : 0)]).toContain(`172.20.${index}.4:22222`)
+    }
+  })
+
   it('keeps parallel backend default-route egress out of the more-specific inbound HTTP connection', () => {
     const topology = applicationHttpFirewallTopology('parallel'), request = applicationHttpRequest()
     const result = evaluateApplication(topology, request)

@@ -190,7 +190,7 @@ export function ApplicationFlowPanel({ topology, owner, result, onResult }: {
               <p>{t(step.uncertainty ? 'Model / representative values; not observed' : 'Model / input; not observed')}</p>
               <div className="packet-translation flow-path-tuples">
                 <strong>{t('Before')} ({step.before.protocol.toUpperCase()})</strong><ConnectionTuple tuple={step.before}
-                  uncertainty={connectionInputUncertainty(step.before, connection.nsg[leg.direction].checks) ?? packetStepBeforeUncertainty(step)} />
+                  uncertainty={packetStepBeforeUncertainty(step, leg.steps[index - 1], connection.nsg[leg.direction].checks)} />
                 <strong>{t('After')}</strong>{step.after === null ? <p>{t('Unknown (null)')}</p> : <ConnectionTuple tuple={step.after} uncertainty={step.uncertainty} />}
               </div>
               {step.uncertainty && <p>{t('Range / unknown takes precedence over illustrative values.')}</p>}

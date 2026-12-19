@@ -111,6 +111,15 @@ for (const provider of ['classic', 'vwan'] as const) {
         await expect(output().getByTestId('vpn-nat-forward').locator('.packet-outcome')).toHaveText(t('unreachable'))
         await expect(output().getByTestId('vpn-nat-reply').locator('.flow-path-hop')).toHaveCount(0)
       }
+      await panel.getByRole('checkbox', { name: t('Assess connection-owned VPN NAT'), exact: true }).uncheck()
+      await panel.getByLabel(t('Packet source'), { exact: true }).selectOption('subnet:azure:work')
+      await panel.getByLabel(t('Packet destination'), { exact: true }).selectOption('subnet:azure:work')
+      await panel.getByLabel(t('Assumed source IPv4 address'), { exact: true }).fill('10.0.0.4')
+      await panel.getByLabel(t('Assumed destination IPv4 address'), { exact: true }).fill('10.0.0.5')
+      await run().click()
+      await expect(panel.getByTestId('packet-flow-result')).toBeVisible()
+      await expect(output()).toHaveCount(0)
+      await expect(panel.getByText(t('Inputs or topology changed. Run Flow again for current evidence.'), { exact: true })).toHaveCount(0)
     })
   }
 }

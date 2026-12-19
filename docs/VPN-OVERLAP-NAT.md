@@ -117,7 +117,11 @@ labels, connection ID, crossing direction, each original rule/instance and its
 before/after tuples. Dynamic address pools and unknown port ranges take
 precedence over the isolated illustrative binding, including the conditional
 reply's pre-inverse stages. Native route hops remain explicitly route-lookup
-context, not fabricated packet tuples. Missing rules, an unavailable/disabled or
+context, not fabricated packet tuples.
+The shared Packet/Application presentation retains a preceding stage's known
+handoff uncertainty only within that same leg; translated ranges are not
+substituted for the first original input.
+Missing rules, an unavailable/disabled or
 wrong connection, wrong direction and missing return routes never establish
 translation or delivery. Input/owner/direction changes invalidate the result
 even if reverted; document topology revision keeps it stale through edit,

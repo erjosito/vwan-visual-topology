@@ -100,7 +100,8 @@ export function PacketFlowDiagram({ topology, result, onHighlight, summary = tru
                   : endpoint?.kind === 'workload' ? endpoint.nicId : undefined)
               }}>{t('Inspect workload')}</button>}>
             <div className="packet-translation flow-path-tuples">
-              <strong>{t('Before')}</strong><Tuple tuple={step.before} uncertainty={packetStepBeforeUncertainty(step)} />
+              <strong>{t('Before')}</strong><Tuple tuple={step.before}
+                uncertainty={packetStepBeforeUncertainty(step, leg.steps[index - 1], result.nsg?.[leg.direction].checks)} />
               <strong>{t('After')}</strong>{step.after === null
                 ? <p className="packet-boundary">{t('Unknown (null)')} · {t('Post-boundary tuple unknown')}</p>
                 : <Tuple tuple={step.after} uncertainty={step.uncertainty} />}
