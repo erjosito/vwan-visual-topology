@@ -4,7 +4,7 @@ import type { ApplicationReference, ApplicationRequest, ApplicationResult } from
 import type { InventoryOwner } from './inventory'
 import type { AzNetTopology } from './azure-net/model'
 import { sameInventoryOwner } from './inventory'
-import { packetEndpointOptions } from './packet-flow'
+import { packetEndpointOptions, packetStepBeforeUncertainty } from './packet-flow'
 import { runBrowserSimulation } from './platform/browser'
 import { createPlatformRequest } from './platform/request'
 import { t } from './i18n'
@@ -187,12 +187,15 @@ export function ApplicationFlowPanel({ topology, owner, result, onResult }: {
               identity={{ kind: step.entity.kind === 'appliance' && applianceKinds.get(step.entity.id) === 'azure-firewall' ? 'firewall' : step.entity.kind,
                 id: step.entity.id, name: step.entity.id }}>
               <p>{t(step.evidence)}</p>
+              <p>{t(step.uncertainty ? 'Model / representative values; not observed' : 'Model / input; not observed')}</p>
+              <div className="packet-translation flow-path-tuples">
+                <strong>{t('Before')} ({step.before.protocol.toUpperCase()})</strong><ConnectionTuple tuple={step.before}
+                  uncertainty={packetStepBeforeUncertainty(step, leg.steps[index - 1], connection.nsg[leg.direction].checks)} />
+                <strong>{t('After')}</strong>{step.after === null ? <p>{t('Unknown (null)')}</p> : <ConnectionTuple tuple={step.after} uncertainty={step.uncertainty} />}
+              </div>
+              {step.uncertainty && <p>{t('Range / unknown takes precedence over illustrative values.')}</p>}
               <FlowPathEvidence>
                 <p>{t('Original resource ID')}: <code>{step.entity.kind} / {step.entity.id}</code></p>
-                <p>{t(step.uncertainty ? 'Model / representative values; not observed' : 'Model / input; not observed')}</p>
-                <p>{t('Before')} ({step.before.protocol.toUpperCase()}): <ConnectionTuple tuple={step.before} uncertainty={step.uncertainty} /></p>
-                <p>{t('After')}: {step.after === null ? t('Unknown (null)') : <ConnectionTuple tuple={step.after} uncertainty={step.uncertainty} />}</p>
-                {step.uncertainty && <p>{t('Range / unknown takes precedence over illustrative values.')}</p>}
               </FlowPathEvidence>
             </FlowPathHop>)}
           </ol>

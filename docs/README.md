@@ -454,6 +454,14 @@ Private Application Gateway TCP and Standard/Premium Firewall explicit or
 intercepted application proxies model separate client/upstream connections using
 original declarations. HTTP Host and non-inspected HTTPS SNI have different
 destination semantics. These contracts do not promise UI editors for every field.
+Packet and Application Paths show before/after addresses at every modeled
+stage, including unchanged stages; translated ranges do not overwrite original
+input fields. In **Flow > Add traffic details**, **Assess connection-owned VPN
+NAT** uses the same Run with an explicit original connection, crossing direction
+and initiator-visible tuple. Original site/subnet/workload identity remains
+separate from aliases; dynamic ranges are not observed allocations and native
+VPN route hops are not packet tuples. See [VPN overlap NAT](VPN-OVERLAP-NAT.md)
+for supported crossings and negative controls.
 Basic v2 HTTP(S) additionally supports an explicitly selected public/private AppGW
 frontend, one original private backend and independently routed responses.
 Optional ordered URL-path rules select additional original private pools, each

@@ -31,6 +31,12 @@ Group routing retains its bounds and pair drill-down. Hypothetical hosts are
 limited to subnets with no declared workload/NIC membership, including when a
 workload address is unknown. Export remains route-only. Service/FQDN
 investigations and an internal VNet forwarding schematic are not implemented.
+VPN NAT is an explicit refinement inside the same traffic form and Run:
+original connection, crossing direction and boundary tuple are required.
+Original endpoint identity, per-rule mappings and dynamic ranges stay separate
+from route-query defaults. Application stage tuples are visible without opening
+hop evidence, including unchanged stages; translated uncertainty does not
+overwrite original packet inputs. See [VPN overlap NAT](VPN-OVERLAP-NAT.md).
 
 | Capability / status | Provider and authoring / assessment | Capture, persistence and export boundary | User documentation | Implementation and focused evidence |
 | --- | --- | --- | --- | --- |
