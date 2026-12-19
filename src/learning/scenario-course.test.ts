@@ -200,7 +200,7 @@ describe('scenario edition routing qualification', () => {
     if (change === 'changed-owner') expect(result.assessments[0].outcome).toBe('not assessed')
   })
 
-  it('retains historical black belts and rechecks revised loading without announcing or awarding duplicate XP', async () => {
+  it('retains historical black belts and later access while optionally replaying revised loading without duplicate XP', async () => {
     const inserted = new Set(['private-link.address-range', 'private-link.default-route', 'private-link.predict-default',
       'inspection-bypass.predict', 'inspection-bypass.predict-subnet', 'inspection-bypass.forward', 'tiered-incident.entry'])
     const completions = orderedTasks(scenarioBundle).filter(({ lesson, task }) => lesson.id !== 'routing-handover' && !inserted.has(task.id))
@@ -218,6 +218,8 @@ describe('scenario edition routing qualification', () => {
     const runner = createCourseRunner(scenarioBundle, { workspace: () => live, completions,
       changed: () => {}, evaluate: async (request) => executePlatform(request),
       completed: (completion) => { ledger = recordCompletion(ledger, completion); return true } })
+    expect(runner.getSnapshot().taskId).toBe('routing-handover.load')
+    runner.replayLesson('private-link')
     expect(runner.getSnapshot().taskId).toBe('private-link.load')
     expect(ledger).toEqual(before)
     runner.observe(runner.getSnapshot().observation!)

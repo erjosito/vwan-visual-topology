@@ -29,6 +29,41 @@ test('conceptual learning help retains status and practice guidance outside diag
 })
 
 for (const language of ['en', 'ja'] as const) {
+  for (const edition of [undefined, 1]) test(`${language}: completed C11 keeps C12 open and offers non-destructive edition replay (${edition ?? 'legacy'})`, async ({ page }) => {
+    test.setTimeout(60_000)
+    const c12 = bundle.lessons.find((lesson) => lesson.id === 'v2-handover')!
+    await seedCurrentTask(page, c12.taskOrder[0], language)
+    const c11 = bundle.lessons.find((lesson) => lesson.id === 'v2-segmentation')!
+    if (edition) await page.addInitScript(({ key, lessonId, finalTask, edition }) => {
+      const ledger = JSON.parse(localStorage.getItem(key)!)
+      for (const entry of ledger.completions) if (entry.lessonId === lessonId) {
+        entry.lessonVersion = edition
+        entry.lessonCompleted = entry.taskId === finalTask
+      }
+      localStorage.setItem(key, JSON.stringify(ledger))
+    }, { key: guidedProgressKey, lessonId: c11.id, finalTask: c11.taskOrder.at(-1)!, edition })
+    await page.goto('/')
+    const original = await page.evaluate((key) => localStorage.getItem(key), guidedProgressKey)
+    const originalPractice = await page.evaluate((key) => localStorage.getItem(key), practiceWorkspaceKey)
+    await openLearning(page)
+    await expect(sidebar(page).getByTestId('learning-task')).toHaveAttribute('data-task-id', c12.taskOrder[0])
+    await learningOptions(page, language)
+    const history = page.getByTestId(`learning-challenge-history-${c11.id}`)
+    await expect(history).toContainText(edition
+      ? (language === 'ja' ? '第 1 版を完了 · 第 2 版が利用可能' : 'Edition 1 completed · edition 2 available')
+      : (language === 'ja' ? '版の記録なし' : 'edition not recorded'))
+    await expect(history.locator('time')).toHaveAttribute('dateTime', '2026-11-18T12:00:00.000Z')
+    await history.getByRole('button').click()
+    await sidebar(page).getByRole('button', { name: runnerLabels.replayConfirm[language], exact: true }).click()
+    await expect(sidebar(page).getByTestId('learning-task')).toHaveAttribute('data-task-id', c11.taskOrder[0])
+    expect(await page.evaluate((key) => localStorage.getItem(key), guidedProgressKey)).toBe(original)
+    await expect(sidebar(page).getByRole('button', { name: sidebarLabels.load[language], exact: true })).toBeVisible()
+    expect(await page.evaluate((key) => localStorage.getItem(key), practiceWorkspaceKey)).toBe(originalPractice)
+    await load(page, language)
+    expect((await saved(page)).lessonVersion).toBe(c11.contentVersion)
+    expect(await page.evaluate((key) => localStorage.getItem(key), guidedProgressKey)).toBe(original)
+  })
+
   test(`${language}: exact hub-table guidance recovers its prefix without editing or granting evidence`, async ({ page }) => {
     await loadLanguage(language)
     const { task } = await seedCurrentTask(page, 'v2-segmentation.inspect-regional-reply', language)

@@ -10,7 +10,7 @@ export type LedgerState = { ledger?: ProgressLedger; status: ProgressStatus; leg
 type StorageAccess = () => Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 const emptyLedger = (): ProgressLedger => ({ version: 1, policyVersion: 1, completions: [] })
 const enrollmentCourses = ['azure-networking-preview', 'azure-routing-scenarios', 'azure-routing-v2']
-const identity = (entry: TaskCompletion) => JSON.stringify([entry.courseId, entry.taskId, entry.assessmentVersion])
+const identity = (entry: TaskCompletion) => JSON.stringify([entry.courseId, entry.taskId, entry.assessmentVersion, entry.lessonVersion ?? null])
 const keys = ['courseId', 'contentVersion', 'lessonId', 'taskId', 'assessmentVersion', 'checkId', 'awardId',
   'points', 'title', 'sessionId', 'revision', 'scope', 'engineVersion', 'completedAt']
 const integer = (value: unknown, min = 0, max = Number.MAX_SAFE_INTEGER) =>
@@ -20,7 +20,8 @@ const objectKeys = (value: object, allowed: string[]) =>
   Object.keys(value).length === allowed.length && Object.keys(value).every((key) => allowed.includes(key))
 
 function validCompletion(value: TaskCompletion): boolean {
-  return !!value && objectKeys(value, keys)
+  return !!value && objectKeys(value, [...keys, ...('lessonVersion' in value ? ['lessonVersion', 'lessonCompleted'] : [])])
+    && (!('lessonVersion' in value) || integer(value.lessonVersion, 1) && typeof value.lessonCompleted === 'boolean')
     && [value.courseId, value.lessonId, value.taskId, value.checkId, value.awardId].every((id) =>
       typeof id === 'string' && /^[a-z][a-z0-9.-]{0,119}$/.test(id))
     && integer(value.contentVersion, 1) && integer(value.assessmentVersion, 1)
@@ -65,13 +66,13 @@ export function earnedAwards(ledger: ProgressLedger, courseId: string) {
 export function beltProgress(
   ledger: ProgressLedger,
   course: CourseBundle['course'],
-  assessments: { taskId: string; assessmentVersion: number; checkId: string }[],
+  assessments: { taskId: string; assessmentVersion: number; checkId: string; required?: boolean }[],
 ) {
   const points = earnedAwards(ledger, course.id).reduce((total, entry) => total + entry.points, 0)
   const checkpointPassed = (id: string) => {
     const assessment = assessments.find((entry) => entry.taskId === id)
     return !!assessment && ledger.completions.some((entry) => entry.courseId === course.id && entry.taskId === id
-      && entry.assessmentVersion === assessment.assessmentVersion && entry.checkId === assessment.checkId)
+      && (!assessment.required || entry.assessmentVersion === assessment.assessmentVersion) && entry.checkId === assessment.checkId)
   }
   let index = 0
   while (index + 1 < course.belts.length) {
