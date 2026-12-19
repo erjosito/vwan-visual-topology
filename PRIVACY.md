@@ -1,6 +1,6 @@
 # Privacy policy
 
-Last updated: 17 November 2026
+Last updated: 19 December 2026
 
 ## Scope and maintainer
 
@@ -14,8 +14,9 @@ This is an independent project, not an official Microsoft product or service.
 Topology editing, routing simulation, diagnostics, explanations, and practice
 assessment run on your device. These features do not require a project account
 or send your topology, imported captures, simulation results, or practice
-progress to the maintainer. The application does not include advertising,
-behavioral analytics, telemetry, or automatic crash-report uploads.
+progress to the maintainer, except when you choose the optional cloud features
+described below. The application does not include advertising or automatic
+crash-report uploads.
 
 The application uses local browser storage for saved designs, recovery copies,
 preferences, and practice progress. Web storage is separate for each website
@@ -45,6 +46,17 @@ and [GitHub Privacy Statement](https://docs.github.com/en/site-policy/privacy-po
 
 ## Optional actions that share information
 
+- **Learning statistics:** Signed-in users can explicitly opt in from Cloud
+  account. The service uses their cloud-synced progress to calculate private
+  aggregate counts of consenting accounts that completed a challenge or reached
+  Black Belt in the current curriculum. It does not collect topology data for
+  these statistics. Accounts are not necessarily unique people; local-only and
+  non-consenting learners are excluded. Withdraw consent in the same panel.
+  Future collections exclude the account, although an in-flight collection may
+  finish first and previously collected aggregate snapshots are retained
+  indefinitely.
+  The consent record is stored separately from your learning progress. Clearing
+  device storage or signing out does not withdraw it.
 - **Feedback and issues:** The web feedback feature opens a pre-filled issue
   form on GitHub after you choose to continue. The URL includes your entered
   category, title and description, the application revision, and a generated
@@ -78,9 +90,10 @@ and [GitHub Privacy Statement](https://docs.github.com/en/site-policy/privacy-po
 
 The packaged desktop application loads bundled assets and blocks external
 renderer requests and navigation. It has no automatic updater, background
-release check, telemetry, or crash uploads. Web feedback and share-link features
-are disabled. Explicit Azure CLI collection is a separate, user-initiated network
-operation as described above.
+release check, or crash uploads. Optional account-synced learning statistics
+use the authenticated desktop cloud broker only after explicit consent.
+Web feedback and share-link features are disabled. Explicit Azure CLI
+collection is a separate, user-initiated network operation as described above.
 
 Windows, browsers, antivirus software, and certificate validation services may
 independently contact their providers when downloading, checking, installing,
