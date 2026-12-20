@@ -1,6 +1,6 @@
 import { openWorkspaceMenu } from './document-action-helpers'
 import { expect, test } from '@playwright/test'
-import { openLearning } from './learning-helpers'
+import { openLearning, traceNativeLearningPath } from './learning-helpers'
 import AxeBuilder from '@axe-core/playwright'
 
 
@@ -36,6 +36,8 @@ for (const language of ['en', 'ja']) {
       const sidebar = page.getByTestId('learning-sidebar')
       await sidebar.getByRole('button', { name: 'Load practice network', exact: true }).click()
       await expect(page.getByTestId('aznet-select-vnet-app')).toBeVisible()
+      await traceNativeLearningPath(page, { sourceKey: 'subnet:app:app-work', destinationKey: 'subnet:app:app-ops',
+        sourceAddress: '10.21.1.10', destinationAddress: '10.21.2.10' }, 'en')
       await sidebar.getByRole('button', { name: 'Show me where', exact: true }).click()
       await expect(sidebar.getByTestId('learning-debrief')).toBeVisible({ timeout: 30_000 })
       await openWorkspaceMenu(page, 'View')

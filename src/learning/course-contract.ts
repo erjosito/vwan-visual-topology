@@ -20,15 +20,22 @@ const selectedRouteScope = routeScope.extend({ nextHopResourceId: entityId, dest
 const peering = z.strictObject({ vnetAId: entityId, vnetBId: entityId })
 const inspectedRequirements = z.array(z.custom<Requirement>()).min(1).max(64).optional()
 const expectedConfiguration = z.record(z.string(), z.unknown()).refine((value) => Object.keys(value).length > 0)
+const nativeEvidence = {
+  failures: z.array(z.strictObject({ kind: z.literal('er-location'), id: entityId })).max(16).optional(),
+  path: z.strictObject({ sourceKey: entityId, destinationKey: entityId, sourceAddress: z.string(), destinationAddress: z.string() }).optional(),
+  diagnostic: z.strictObject({ findingId: entityId, state: z.enum(['present', 'cleared']) }).optional(),
+  returnRoute: z.strictObject({ siteId: entityId, prefix: z.string() }).optional(),
+  baseline: expectedConfiguration.optional(),
+}
 const hubTarget = z.union([z.strictObject({ hubId: entityId }), z.strictObject({ hubName: entityId })])
 const hubConnections = z.array(z.strictObject({
   hubName: entityId, wanId: entityId, vnetIds: z.array(entityId).min(1).max(16),
 })).min(1).max(16).optional()
 const controlRouteScope = z.union([
-  z.strictObject({ siteId: entityId, prefix: z.string(), requirements: inspectedRequirements }),
-  z.strictObject({ hubId: entityId, tableId: entityId, prefix: z.string(), requirements: inspectedRequirements }),
-  z.strictObject({ vnetId: entityId, gatewayId: entityId, prefix: z.string(), requirements: inspectedRequirements }),
-  z.strictObject({ locationId: entityId, prefix: z.string(), requirements: inspectedRequirements }),
+  z.strictObject({ siteId: entityId, prefix: z.string(), requirements: inspectedRequirements, ...nativeEvidence }),
+  z.strictObject({ hubId: entityId, tableId: entityId, prefix: z.string(), requirements: inspectedRequirements, ...nativeEvidence }),
+  z.strictObject({ vnetId: entityId, gatewayId: entityId, prefix: z.string(), requirements: inspectedRequirements, ...nativeEvidence }),
+  z.strictObject({ locationId: entityId, prefix: z.string(), requirements: inspectedRequirements, ...nativeEvidence }),
 ])
 const connectionState = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('er-link'), connectionId: entityId, enabled: z.boolean() }),
@@ -41,6 +48,7 @@ export const courseCheckSchema = z.discriminatedUnion('kind', [
     requirements: inspectedRequirements, expected: expectedConfiguration.optional(),
     selectedRoutes: z.array(selectedRouteScope).min(1).max(16).optional(),
     hubConnections,
+    ...nativeEvidence,
   }) }),
   z.strictObject({ id, kind: z.literal('configuration.inspected'), params: z.strictObject({
     hubId: entityId, vnetId: entityId, expected: expectedConfiguration,
@@ -57,6 +65,7 @@ export const courseCheckSchema = z.discriminatedUnion('kind', [
     peerings: z.array(peering).min(1).max(16).optional(),
     selectedRoutes: z.array(selectedRouteScope).min(1).max(16).optional(),
     requirements: z.array(z.custom<Requirement>()).min(1).max(64),
+    ...nativeEvidence,
   }) }),
   z.strictObject({ id, kind: z.literal('hub-associations.configured'), params: z.strictObject({
     associations: z.array(z.strictObject({ vnetId: entityId, hubId: entityId, tableId: entityId })).min(1).max(16),
@@ -95,6 +104,12 @@ export const courseCheckSchema = z.discriminatedUnion('kind', [
 ])
 
 export const courseGuidanceSchema = z.discriminatedUnion('action', [
+  z.strictObject({ id, action: z.literal('failure.open'),
+    params: z.strictObject({ locationId: entityId }), instruction: localized }),
+  z.strictObject({ id, action: z.literal('path.open'),
+    params: z.strictObject({ vnetId: entityId, subnetId: entityId }), instruction: localized }),
+  z.strictObject({ id, action: z.literal('diagnostics.open'),
+    params: z.strictObject({ findingId: entityId }), instruction: localized }),
   z.strictObject({ id, action: z.literal('connection.configure'),
     params: z.strictObject({ kind: z.enum(['er-link', 'vpn-connection']), connectionId: entityId }), instruction: localized }),
   z.strictObject({ id, action: z.literal('site-routes.open'),
