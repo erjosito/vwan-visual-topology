@@ -1024,6 +1024,26 @@ guidance target must be used so its scenario scope is actually validated.
 The policy is exported as `courseCompatibilityPolicy` for downstream stages.
 The runner and persistent ledger consume these stable identities.
 
+### Live learning telemetry preflight
+
+Before each challenge or curriculum compatibility decision, check the private
+[Learning progress dashboard](https://telemetry.aznet-simulator.com/). Record
+the snapshot's UTC timestamp, opted-in account count, and count of accounts that
+completed at least one challenge in the review decision. For belt changes, also
+record the Black Belt account count. Check the dashboard's freshness and coverage;
+do not reuse a previous review's counts as current evidence.
+
+These aggregates cover only opted-in, cloud-synced accounts in the current
+curriculum, not local-only or non-consenting learners or archived curricula.
+A fresh zero lowers observed impact within that coverage; it does not establish
+that no learners are affected and does not authorize silently discarding earned
+progress. Keep the compatibility and migration decision explicit.
+
+If the dashboard or relevant metrics are unavailable, stale, or inaccessible,
+record the affected counts as **unknown** and default to preserving compatibility.
+Do not change access controls or telemetry consent to obtain a count. Record
+telemetry evidence in the specific review, not as enduring counts in this guide.
+
 | Change | Required action |
 | --- | --- |
 | Typo, translation, presentational wording or reorder | Keep task ID, assessment version and award ID; increment content version for publication |
