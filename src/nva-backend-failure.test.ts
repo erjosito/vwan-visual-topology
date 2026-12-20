@@ -5,7 +5,7 @@ import { nvaBackendFailureScopes, setNvaBackendFailure, setNvaVmFailure } from '
 import { networkDetailProjection } from './network-detail-projection'
 import { haPacket, haPortsTopology } from '../tests/fixtures/ha-ports'
 import { tracePacket } from './packet-flow'
-import { simulateAzNet, traceAzNetFlow } from './azure-net/engine'
+import { simulateAzNet, traceAzNetFlow, traceAzNetPair } from './azure-net/engine'
 import { parseAzNetJson } from './azure-net/admission'
 import { nvaBgpTopology } from '../tests/fixtures/nva-bgp'
 import { bgpResourceKey, inspectAzBgp } from './bgp-neighbors'
@@ -14,6 +14,21 @@ import { arsNvaHaPacket, arsNvaHaTopology } from '../tests/fixtures/ars-nva-ha'
 const owner = { kind: 'vnet' as const, id: 'hub' }
 
 describe('whole NVA VM failure', () => {
+  it('keeps equal-ranked active/active ARS paths unresolved even when representatives use the same NVA', () => {
+    const topology = parseAzNetJson(JSON.stringify(arsNvaHaTopology()))
+    const simulation = simulateAzNet(topology)
+    for (const [table, prefix] of [['work', '10.82.0.0/16'], ['remote-work', '10.81.0.0/16']]) {
+      const rows = simulation.subnetTables[table].routes.filter(route => route.prefix === prefix && route.active)
+      expect(rows).toHaveLength(2)
+      expect(rows.every(route => route.bgpTie === 'unresolved')).toBe(true)
+    }
+    const pair = traceAzNetPair(topology, simulation, { kind: 'subnet', vnetId: 'application', subnetId: 'work' }, '10.81.1.10',
+      { kind: 'subnet', vnetId: 'remote', subnetId: 'remote-work' }, '10.82.1.10')
+    expect(pair.forward.traversedApplianceIds).toEqual(pair.reverse.traversedApplianceIds)
+    expect(pair.representativePaths).toBe(true)
+    expect(pair.symmetricInspection).toBe(false)
+  })
+
   it('qualifies explicit interface SNAT and inverse conditional reply for the preferred-path draft, not ECMP or existing sessions', () => {
     const topology = parseAzNetJson(JSON.stringify(arsNvaHaTopology('active-standby', true)))
     for (const failed of [false, true]) {
