@@ -906,6 +906,71 @@ describe('AzNetSim VNet Engine & Diagnostics', () => {
     return topology
   }
 
+  it.each(['local', 'remote'] as const)('preserves unresolved %s ARS ties without certifying representative symmetry', (scope) => {
+    const topology = arsTopology()
+    for (const app of topology.vnets[0].appliances) {
+      app.advertisedPrefixes = ['172.16.0.0/25']
+      app.inspectsTraffic = true
+      topology.vpnConnections.push({
+        id: `overlay-${app.id}`, name: `Overlay ${app.id}`, siteId: 'site',
+        targetKind: 'appliance', targetId: app.id, enabled: true, bgpEnabled: false,
+      })
+    }
+    const source = scope === 'local'
+      ? { kind: 'subnet', vnetId: 'hub', subnetId: 'nvas' } as const
+      : { kind: 'subnet', vnetId: 'spoke', subnetId: 'work' } as const
+    const sourceIp = scope === 'local' ? '10.0.2.10' : '10.1.1.4'
+    const destination = { kind: 'site', siteId: 'site' } as const
+    const simulation = simulateAzNet(topology)
+    const routes = simulation.subnetTables[source.subnetId].routes
+      .filter((route) => route.active && route.prefix === '172.16.0.0/25')
+    expect(routes).toHaveLength(2)
+    expect(routes.every((route) => route.bgpTie === 'unresolved')).toBe(true)
+    expect(lookupSubnetEffectiveRoute(simulation.subnetTables[source.subnetId], '172.16.0.4')?.bgpTie).toBe('unresolved')
+    // A representative reply through the same NVA must not certify all tied selections.
+    simulation.siteRibs.site = simulation.siteRibs.site.map((route) => route.preferred && route.prefix.startsWith('10.')
+      ? { ...route, nextHopKind: 'appliance', nextHopId: 'one', nextHopName: 'NVA one', connectionId: 'overlay-one',
+        tieSelection: undefined }
+      : route)
+    const pair = traceAzNetPair(topology, simulation, source, sourceIp, destination, '172.16.0.4')
+    expect(pair.forward.status).toBe('delivered')
+    expect(pair.reverse.status).toBe('delivered')
+    expect(pair.forward.traversedApplianceIds).toEqual(['one'])
+    expect(pair.reverse.traversedApplianceIds).toEqual(['one'])
+    expect(pair.forward.hops).toContainEqual(expect.objectContaining({ bgpTie: 'unresolved' }))
+    expect(pair.forward.summaryReason).toContain('real selected path and return-path symmetry are not assessed')
+    expect(pair.representativePaths).toBe(true)
+    expect(pair.symmetricInspection).toBe(false)
+    const reversed = traceAzNetPair(topology, simulation, destination, '172.16.0.4', source, sourceIp)
+    expect(reversed.reverse.hops).toContainEqual(expect.objectContaining({ bgpTie: 'unresolved' }))
+    expect(reversed.representativePaths).toBe(true)
+    expect(reversed.symmetricInspection).toBe(false)
+    expect(analyzeAzNetConnectivity(topology, simulation, {
+      scope: 'pair', sourceKey: `subnet:${source.vnetId}:${source.subnetId}`, destinationKey: expectedPair.destinationKey,
+    }).findings).toContainEqual(expect.objectContaining({
+      category: 'routing-not-assessed', summary: expect.stringContaining('Equal-ranked BGP candidates'),
+    }))
+
+    topology.vnets[0].appliances[1].advertisedRouteAttributes = [{ prefix: '172.16.0.0/25', asPath: [65011] }]
+    const preferred = simulateAzNet(topology)
+    const selected = lookupSubnetEffectiveRoute(preferred.subnetTables[source.subnetId], '172.16.0.4')
+    expect(selected).toMatchObject({ nextHopResourceId: 'one' })
+    expect(selected?.bgpTie).toBeUndefined()
+    expect(traceAzNetPair(topology, preferred, source, sourceIp, destination, '172.16.0.4').representativePaths).toBeUndefined()
+
+    topology.udrTables.push({
+      id: 'explicit', name: 'Explicit path', disableBgpRoutePropagation: false,
+      routes: [{ id: 'route', name: 'Choose NVA', prefix: '172.16.0.0/25', enabled: true,
+        nextHopType: 'VirtualAppliance', nextHopIp: '10.0.2.4' }],
+    })
+    topology.vnets.find((vnet) => vnet.id === source.vnetId)!.subnets
+      .find((subnet) => subnet.id === source.subnetId)!.routeTableId = 'explicit'
+    topology.vnets[0].appliances[1].advertisedRouteAttributes = []
+    const overridden = simulateAzNet(topology)
+    expect(lookupSubnetEffectiveRoute(overridden.subnetTables[source.subnetId], '172.16.0.4')?.source).toBe('User')
+    expect(traceAzNetPair(topology, overridden, source, sourceIp, destination, '172.16.0.4').representativePaths).toBeUndefined()
+  })
+
   it.each(['ExpressRoute', 'Vpn', 'RouteServer'] as const)(
     'protects local and directly peered system routes from equal and more-specific %s BGP routes',
     (source) => {
@@ -2242,7 +2307,7 @@ describe('AzNetSim VNet Engine & Diagnostics', () => {
     const simulation = simulateAzNet(harmless)
     // Model an independent on-premises preference for the VPN return route.
     simulation.siteRibs.site = simulation.siteRibs.site.map((route) => ({
-      ...route, preferred: route.originProtocol === 'VPN' || route.originProtocol === 'VNet',
+      ...route, preferred: route.originProtocol === 'VPN' || route.originProtocol === 'VNet', tieSelection: undefined,
     }))
     const pair = traceAzNetPair(harmless, simulation,
       { kind: 'subnet', vnetId: 'spoke', subnetId: 'work' }, '10.1.1.4',
