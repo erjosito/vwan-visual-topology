@@ -9,10 +9,31 @@ import { simulateAzNet, traceAzNetFlow } from './azure-net/engine'
 import { parseAzNetJson } from './azure-net/admission'
 import { nvaBgpTopology } from '../tests/fixtures/nva-bgp'
 import { bgpResourceKey, inspectAzBgp } from './bgp-neighbors'
+import { arsNvaHaPacket, arsNvaHaTopology } from '../tests/fixtures/ars-nva-ha'
 
 const owner = { kind: 'vnet' as const, id: 'hub' }
 
 describe('whole NVA VM failure', () => {
+  it('supports the ARS draft original conversation across preferred, failed and restored snapshots without LB health', () => {
+    const topology = parseAzNetJson(JSON.stringify(arsNvaHaTopology('active-standby')))
+    const original = structuredClone(topology)
+    const check = (id: string) => {
+      const result = tracePacket(topology, arsNvaHaPacket)
+      expect(result.forward.routing).toBe('reachable')
+      expect(result.reply.routing).toBe('reachable')
+      expect(result.forward.steps.filter(step => step.entity.kind === 'appliance').map(step => step.entity.id)).toContain(id)
+      expect(result.reply.steps.filter(step => step.entity.kind === 'appliance').map(step => step.entity.id)).toContain(id)
+    }
+    check('primary')
+    setNvaVmFailure(topology, owner, 'primary', true)
+    check('standby')
+    expect(topology.inventory!.loadBalancers).toEqual([])
+    expect(simulateAzNet(topology).routeServerRibs.ars.some(route => route.nextHopId === 'primary')).toBe(false)
+    setNvaVmFailure(topology, owner, 'primary', false)
+    expect(topology).toEqual(original)
+    check('primary')
+  })
+
   it('excludes HA-ports backends without changing probes and blocks an independent direct NVA pin', () => {
     const topology = haPortsTopology()
     topology.inventory!.loadBalancers![0].probes[0].health[1].status = 'healthy'
