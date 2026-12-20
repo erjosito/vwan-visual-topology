@@ -84,6 +84,13 @@ opening, total count, unrelated repair or historical completion is not proof.
 The cause observation is session-local; after reloading repaired practice,
 explicitly replay/restart C06 to collect cause and clearance again.
 
+Native path roots expose read-only `data-learning-observation` status for the
+current matching observation: `pending` or `accepted`. Acceptance comes from the
+runner's current-binding acknowledgement, not observer emission or elapsed time.
+Browser helpers wait for acceptance with existing assertion timeouts before
+closing the path explorer; never set this metadata or inject acknowledgement.
+The continuous-visible dwell and revision/failure guards remain unchanged.
+
 C08 and C09 use native **Simulate failure of ER location Amsterdam** and
 **Restore ER location Amsterdam**, not disabled baseline attachments. The runner
 matches exact active failure keys and a monotonic session revision, applies

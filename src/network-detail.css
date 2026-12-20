@@ -110,6 +110,11 @@
 .detail-lb-edges { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .detail-lb-edges path { fill: none; stroke: var(--accent); stroke-width: 1.75; stroke-linejoin: round; }
 .detail-lb-edges [data-lb-relationship="backend"] { stroke-dasharray: 5 4; }
+.detail-relationship-graph { position: relative; }
+.detail-lb-edges .detail-bgp-edge { stroke-dasharray: 10 5; }
+.detail-lb-edges [data-bgp-availability="unavailable"] .detail-bgp-edge { stroke: var(--error); }
+.detail-lb-edges [data-bgp-availability="unknown"] .detail-bgp-edge { stroke: var(--muted); }
+.detail-bgp-label { font-size: 11px; fill: var(--text); stroke: var(--surface); stroke-width: 4px; paint-order: stroke; }
 .detail-resource-icon { position: relative; background: var(--surface); }
 .detail-configuration { padding: 16px; }
 .detail-configuration:not([open]) { display: none; }

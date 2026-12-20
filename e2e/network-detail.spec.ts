@@ -13,8 +13,107 @@ import { openPacketTrace, closePacketTrace, openNetworkConfiguration, closeNetwo
 import { loadLanguage, translate } from '../src/messages'
 import { haLessonTopology } from '../src/learning/ha-scenario'
 import { readFile } from 'node:fs/promises'
+import { arsNvaHaTopology } from '../tests/fixtures/ars-nva-ha'
+import { simulateAzNet } from '../src/azure-net/engine'
+import '../src/route-map-messages-ja'
 
 for (const language of ['en', 'ja'] as const) {
+  test(`${language}: BGP detail links retain failed peers and AS-path editing selects the preferred NVA`, async ({ page }) => {
+    test.setTimeout(90_000)
+    await loadLanguage(language)
+    const t = (message: string, ...values: unknown[]) => translate(language, message, ...values)
+    const topology = arsNvaHaTopology()
+    await page.addInitScript(({ topology, language }) => {
+      if (!localStorage.getItem('aznet-visual-topology:v1')) localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
+      localStorage.setItem('vwan-visual-topology:language:v1', language)
+    }, { topology, language })
+    await page.setViewportSize({ width: language === 'ja' ? 390 : 1440, height: 1100 })
+    await page.goto('/?mode=full')
+    const dialog = page.getByTestId('network-detail-dialog')
+    const open = async () => {
+      await page.getByTestId('aznet-select-vnet-hub').focus()
+      await page.getByTestId('aznet-select-vnet-hub').press('Shift+F10')
+      await page.getByRole('menuitem', { name: t('Open VNet detail'), exact: true }).click()
+      await expect(dialog).toBeVisible()
+    }
+    const action = async (name: string, label: string) => {
+      const nva = dialog.getByRole('button', { name: `NVA: ${name}`, exact: true })
+      await nva.focus()
+      await nva.press('Shift+F10')
+      await dialog.getByRole('menuitem', { name: label, exact: true }).click()
+    }
+    const links = dialog.locator('[data-bgp-appliance-id]')
+    const primary = dialog.locator('[data-bgp-appliance-id="primary"][data-bgp-route-server-id="ars"]')
+    await open()
+    await expect(links).toHaveCount(2)
+    await expect(primary).toHaveAttribute('data-bgp-availability', 'available')
+    await expect(primary.locator('text')).toHaveText('BGP')
+    expect(await primary.locator('path').evaluate(path => getComputedStyle(path).strokeDasharray)).toBe('10px, 5px')
+    const disclosure = dialog.locator('[data-subnet-id="ars-subnet"] > details > summary')
+    await disclosure.click()
+    await expect(links).toHaveCount(0)
+    await disclosure.click()
+    await expect(links).toHaveCount(2)
+    await action('NVA 1', t('Simulate VM failure of {0}', 'NVA 1'))
+    await expect(primary).toHaveAttribute('data-bgp-availability', 'unavailable')
+    await expect(primary.locator('title')).toContainText('vm-failed')
+    await action('NVA 1', t('Restore VM {0}', 'NVA 1'))
+    await expect(primary).toHaveAttribute('data-bgp-availability', 'available')
+    await page.setViewportSize({ width: 700, height: 1100 })
+    await expect(links).toHaveCount(2)
+    await action('NVA 2', t('Configure Appliance'))
+    await expect(dialog).toHaveCount(0)
+    const editor = page.getByTestId('aznet-hybrid-nva-editor')
+    await editor.getByText(t('Advertised route attributes · {0}', 'NVA 2'), { exact: true }).click()
+    for (const prefix of ['10.81.0.0/16', '10.82.0.0/16']) {
+      await editor.getByRole('textbox', { name: `NVA 2 ${prefix} ${t('AS-path suffix')}`, exact: true }).fill('65080 65080')
+    }
+    await editor.getByRole('button', { name: t('Save peer route attributes'), exact: true }).click()
+    const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology as AzNetTopology)
+    await expect.poll(async () => (await read()).vnets[0].appliances[1].advertisedRouteAttributes?.[0].asPath).toEqual([65080, 65080])
+    const result = simulateAzNet(await read())
+    for (const prefix of ['10.81.0.0/16', '10.82.0.0/16']) {
+      const candidates = result.routeServerRibs.ars.filter(route => route.prefix === prefix && ['primary', 'standby'].includes(route.nextHopId))
+      expect(candidates.find(route => route.nextHopId === 'primary')).toMatchObject({ preferred: true, asPath: [65080] })
+      expect(candidates.find(route => route.nextHopId === 'standby')).toMatchObject({ preferred: false, asPath: [65080, 65080, 65080] })
+    }
+    await page.reload()
+    await open()
+    await expect(links).toHaveCount(2)
+    await expect(primary).toHaveAttribute('data-bgp-availability', 'available')
+    expect((await read()).vnets[0].appliances[1].advertisedRouteAttributes?.[0].asPath).toEqual([65080, 65080])
+    await page.setViewportSize({ width: language === 'ja' ? 390 : 1440, height: 1500 })
+    await expect.poll(() => links.locator('text').evaluateAll(labels => labels.every(label => {
+      const bounds = label.getBoundingClientRect()
+      return [...document.querySelectorAll('.detail-subnet-target')].every(pipe => {
+        const target = pipe.getBoundingClientRect()
+        return bounds.bottom <= target.top || bounds.top >= target.bottom || bounds.right <= target.left || bounds.left >= target.right
+      })
+    }))).toBe(true)
+    await dialog.screenshot({ path: test.info().outputPath('ars-bgp-detail.png') })
+  })
+
+  test(`${language}: BGP detail links use shared original NVAs rather than NIC attachment references`, async ({ page }) => {
+    const topology = arsNvaHaTopology()
+    const nic = topology.inventory!.nics.find(nic => nic.id === 'primary-nic')!
+    topology.inventory!.nics.push({ ...structuredClone(nic), id: 'extra-nic', name: 'Extra NIC',
+      ipConfigurations: [{ ...nic.ipConfigurations[0], id: 'extra-ip', privateIp: '10.80.1.6' }] })
+    topology.inventory!.workloads.find(workload => workload.backingDeviceId === 'primary')!.nicIds.push('extra-nic')
+    await loadLanguage(language)
+    await page.addInitScript(({ topology, language }) => {
+      localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
+      localStorage.setItem('vwan-visual-topology:language:v1', language)
+    }, { topology, language })
+    await page.goto('/?mode=full')
+    await page.getByTestId('aznet-select-vnet-hub').focus()
+    await page.getByTestId('aznet-select-vnet-hub').press('Shift+F10')
+    await page.getByRole('menuitem', { name: translate(language, 'Open VNet detail'), exact: true }).click()
+    const dialog = page.getByTestId('network-detail-dialog')
+    await expect(dialog.locator('.detail-shared-devices [data-original-entity="appliance:primary"]')).toHaveCount(1)
+    await expect(dialog.locator('[data-bgp-appliance-id="primary"]')).toHaveCount(1)
+    await expect(dialog.locator('[data-bgp-appliance-id="standby"]')).toHaveCount(1)
+  })
+
   test(`${language}: hypothetical choices exclude populated NVA and unknown-address workload subnets`, async ({ page }) => {
     const topology = haLessonTopology(true)
     delete topology.inventory!.nics.find((nic) => nic.id === 'server-nic')!.ipConfigurations[0].privateIp

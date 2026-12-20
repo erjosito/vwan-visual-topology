@@ -1,11 +1,29 @@
 import { describe, expect, it } from 'vitest'
 import { createEmptyAzNetTopology } from './azure-net/model'
 import type { Topology } from './model'
-import { networkDetailProjection } from './network-detail-projection'
+import { networkDetailBgpRelationships, networkDetailProjection } from './network-detail-projection'
 import type { ApplicationReference, ApplicationService } from './application'
 import { haLessonTopology } from './learning/ha-scenario'
+import { arsNvaHaTopology } from '../tests/fixtures/ars-nva-ha'
+import { simulateAzNet } from './azure-net/engine'
 
 describe('network detail identity projection', () => {
+  it('keeps configured BGP relationships during VM failure, without inventing availability or remote endpoints', () => {
+    const topology = arsNvaHaTopology(), owner = { kind: 'vnet' as const, id: 'hub' }
+    const relationships = () => networkDetailBgpRelationships(topology, owner, simulateAzNet(topology).nvaBgpPeers)
+    expect(relationships()).toMatchObject([
+      { applianceId: 'primary', routeServerId: 'ars', availability: 'available', peerState: 'available' },
+      { applianceId: 'standby', routeServerId: 'ars', availability: 'available', peerState: 'available' },
+    ])
+    topology.vnets[0].appliances[0].simulatedVmFailure = true
+    expect(relationships()[0]).toMatchObject({ applianceId: 'primary', availability: 'unavailable', peerState: 'vm-failed' })
+    expect(networkDetailBgpRelationships(topology, owner)[0]).toMatchObject({ availability: 'unknown', peerState: undefined })
+    delete topology.vnets[0].appliances[0].simulatedVmFailure
+    topology.vnets[0].routeServer!.peerApplianceIds = ['standby', 'missing', 'remote-nva']
+    expect(relationships().map(link => link.applianceId)).toEqual(['standby'])
+    expect(networkDetailBgpRelationships(topology, { kind: 'vnet', id: 'remote' })).toEqual([])
+  })
+
   it('projects declared probe health only through original NVA backend identities without mutating them', () => {
     const topology = haLessonTopology(true), lb = topology.inventory!.loadBalancers![0]
     lb.probes[0].health[0].status = 'unhealthy'
