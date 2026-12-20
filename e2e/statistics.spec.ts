@@ -5,19 +5,51 @@ import AxeBuilder from '@axe-core/playwright'
 const html = readFileSync(new URL('../functions/github-statistics/dashboard.html', import.meta.url), 'utf8')
 const script = readFileSync(new URL('../functions/github-statistics/dashboard-client.js', import.meta.url), 'utf8')
 const collectedAt = '2026-11-26T04:17:00Z'
-async function dashboard(page: Page, { cloud, web }: { cloud?: object; web?: object } = {}) {
+async function dashboard(page: Page, { cloud, web, releases = [] }: {
+  cloud?: object; web?: object
+  releases?: { tag: string; prerelease?: boolean; assets: { name: string; downloads: number }[] }[]
+} = {}) {
   await page.clock.setFixedTime(new Date('2026-11-26T12:00:00Z'))
   await page.route('**/statistics-preview', route => route.fulfill({ contentType: 'text/html', body: html }))
   await page.route('**/api/statistics/dashboard.js', route => route.fulfill({ contentType: 'application/javascript', body: script }))
   await page.route('**/api/statistics/summary', route => route.fulfill({ json: {
     schemaVersion: 1, repository: 'owner/project', collectedAt, historyStart: collectedAt,
     repositoryCounters: { stars: 4, forks: 2 }, downloads: 0,
-    releases: [], traffic: { status: 'not_configured' }, trafficDays: [], series: [],
+    releases, traffic: { status: 'not_configured' }, trafficDays: [], series: [],
     ...(cloud ? { cloud } : {}),
     ...(web ? { web } : {}),
   } }))
   await page.goto('/statistics-preview')
 }
+
+test('release counters show only Windows installers', async ({ page }) => {
+  await dashboard(page, { releases: [
+    { tag: 'v0.20.13', assets: [
+      { name: 'Azure-Network-Simulator-0.20.13-x64.exe', downloads: 42 },
+      { name: 'record.json', downloads: 1 },
+      { name: 'Azure-Network-Simulator-0.20.13-x64.exe.blockmap', downloads: 3 },
+    ] },
+    { tag: 'v0.21.0-beta', prerelease: true, assets: [
+      { name: 'Cloudtrooper-Network-Simulator-0.21.0-Store-x64.msix', downloads: 0 },
+    ] },
+    { tag: 'mcp-v0.20.13', assets: [
+      { name: 'Azure-Network-Simulator-MCP-0.20.13.zip', downloads: 5 },
+      { name: 'unrelated.exe', downloads: 6 },
+    ] },
+  ] })
+  const panel = page.getByRole('region', { name: 'GitHub Windows installer downloads' })
+  await expect(panel).toBeVisible()
+  await expect(panel.locator('tbody tr')).toHaveText([
+    'v0.20.13Azure-Network-Simulator-0.20.13-x64.exe42',
+    'v0.21.0-beta (prerelease)Cloudtrooper-Network-Simulator-0.21.0-Store-x64.msix0',
+  ])
+})
+
+test('installer counters are hidden when no installer assets are available', async ({ page }) => {
+  await dashboard(page, { releases: [{ tag: 'v0.20.13', assets: [{ name: 'record.json', downloads: 1 }] }] })
+  await expect(page.locator('#dashboard')).toBeVisible()
+  await expect(page.locator('#installer-counters')).toBeHidden()
+})
 
 for (const { locale, decimal, integer } of [
   { locale: 'en-US', decimal: '1.38', integer: '1,234' },

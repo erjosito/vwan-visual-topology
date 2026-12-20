@@ -185,9 +185,11 @@ async function load() {
     element('coverage').textContent = `Archive coverage shown since ${summary.historyStart.slice(0, 10)} (up to 366 days). Traffic can include GitHub's preceding 14 days.`
     for (const release of summary.releases) {
       for (const asset of release.assets) {
+        if (!/^(?:Azure-Network-Simulator|Cloudtrooper-Network-Simulator)-.+\.(?:exe|msix)$/i.test(asset.name)) continue
         row('release-rows', [`${release.tag}${release.prerelease ? ' (prerelease)' : ''}`, asset.name, number(asset.downloads)])
       }
     }
+    element('installer-counters').hidden = !element('release-rows').childElementCount
     element('dashboard').hidden = false
     renderHistory()
     element('range').addEventListener('change', renderHistory)
