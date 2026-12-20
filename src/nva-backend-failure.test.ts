@@ -14,6 +14,28 @@ import { arsNvaHaPacket, arsNvaHaTopology } from '../tests/fixtures/ars-nva-ha'
 const owner = { kind: 'vnet' as const, id: 'hub' }
 
 describe('whole NVA VM failure', () => {
+  it('qualifies explicit interface SNAT and inverse conditional reply for the preferred-path draft, not ECMP or existing sessions', () => {
+    const topology = parseAzNetJson(JSON.stringify(arsNvaHaTopology('active-standby', true)))
+    for (const failed of [false, true]) {
+      setNvaVmFailure(topology, owner, 'primary', failed)
+      const id = failed ? 'standby' : 'primary', address = failed ? '10.80.2.4' : '10.80.1.4'
+      const result = tracePacket(topology, arsNvaHaPacket)
+      expect(result.translation).toBe('snat')
+      expect(result.forward.routing).toBe('reachable')
+      expect(result.reply.routing).toBe('reachable')
+      expect(result.forward.steps).toEqual(expect.arrayContaining([expect.objectContaining({
+        entity: { kind: 'appliance', id },
+        before: expect.objectContaining({ sourceAddress: '10.81.1.10' }),
+        after: expect.objectContaining({ sourceAddress: address, destinationAddress: '10.82.1.10' }),
+      })]))
+      expect(result.reply.steps).toEqual(expect.arrayContaining([expect.objectContaining({
+        entity: { kind: 'appliance', id },
+        before: expect.objectContaining({ destinationAddress: address }),
+        after: expect.objectContaining({ destinationAddress: '10.81.1.10' }),
+      })]))
+    }
+  })
+
   it('supports the ARS draft original conversation across preferred, failed and restored snapshots without LB health', () => {
     const topology = parseAzNetJson(JSON.stringify(arsNvaHaTopology('active-standby')))
     const original = structuredClone(topology)

@@ -18,6 +18,8 @@ or expose authoring JSON in the learner flow.
 `tests/fixtures/ars-nva-ha.ts` supplies both `active-active` and
 `active-standby` snapshots. Import a snapshot into a separate design for this
 draft; it is not an enabled learning chapter.
+Its optional interface-SNAT variant uses the preferred/standby snapshot and
+explicit matching `nva-snat` declarations on both original NVAs.
 
 | Resource | Native identity / address |
 |---|---|
@@ -190,6 +192,25 @@ not certify symmetric service processing or replicated state.
 SNAT and stateless alternatives remain interpretation tasks unless packet-level
 translation and vendor-relevant evidence are explicitly qualified. Do not
 award practical translation credit from route selection or an explanation.
+
+**Optional native SNAT demonstration:** The preferred/standby interface-SNAT
+variant has a verified packet-level witness: the original client
+`10.81.1.10` is translated to NVA 1's `10.80.1.4`, the reply reaches that
+translator, and inverse conditional mapping returns to the original client.
+With NVA 1 failed, a fresh flow uses NVA 2's `10.80.2.4` instead. Both
+onward and conditional-return routing are independently assessed. This
+demonstrates explicit translation of fresh modeled flows, not ARS ECMP
+hashing, preservation of client identity at the server, migration of
+existing translations, or vendor session survival.
+
+**任意のネイティブ SNAT デモ:** 優先／待機のインターフェイス SNAT 構成では、
+元クライアント `10.81.1.10` を NVA 1 の `10.80.1.4` に変換し、
+応答がその変換装置へ到達して、条件付きの逆変換で元クライアントへ戻ることを
+パケットの証跡で確認しています。NVA 1 障害後の新しいフローは NVA 2 の
+`10.80.2.4` を使います。往路と条件付き復路は別々に評価されます。
+新しいモデル化フローの明示的な変換のデモであり、ARS の ECMP ハッシュ、
+サーバー側でのクライアント識別、既存変換の移行、ベンダー セッション継続を
+証明するものではありません。
 
 ## Evidence and unknown-result contract
 
