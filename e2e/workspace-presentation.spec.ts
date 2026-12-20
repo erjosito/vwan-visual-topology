@@ -991,13 +991,13 @@ async function openVnetConfiguration(page: Page, mode: string, topology: AzNetTo
   await page.getByTestId('aznet-diagram-svg').getByRole('button', { name: /^VNet / }).first().focus()
   await page.keyboard.press('Shift+F10')
   await page.getByRole('menuitem', { name: 'Configure VNet & Elements', exact: true }).click()
-  if (section) await page.getByTestId(section === 'vnet' ? 'aznet-vnet-elements-editor' : 'aznet-subnet-security-editor')
+  if (section === 'subnet') await page.getByTestId('aznet-subnet-security-editor')
     .locator('..').locator(':scope > summary').click()
 }
 
 for (const mode of ['full']) {
   for (const language of ['en', 'ja']) {
-    test(`${mode}: ${language} detailed configuration starts collapsed with basic settings first`, async ({ page }, info) => {
+    test(`${mode}: ${language} configuration exposes basics before collapsed advanced sections`, async ({ page }, info) => {
       await page.setViewportSize({ width: language === 'ja' ? 390 : 1440, height: 1000 })
       await page.addInitScript(language => {
         localStorage.setItem('vwan-visual-topology:language:v1', language)
@@ -1014,10 +1014,11 @@ for (const mode of ['full']) {
       topology.vnetPeerings = [{ id: 'peer-link', name: 'Partner link', vnetAId: 'app', vnetBId: 'peer', enabled: true, aToB: { ...flags }, bToA: { ...flags } }]
       await openVnetConfiguration(page, mode, topology, false)
       const panel = page.getByTestId('aznet-editor-scope-banner').locator('..')
-      const sections = panel.locator(':scope > .presentation-inspector-section')
+      const sections = panel.locator(':scope > details.presentation-inspector-section')
       const titles = language === 'ja'
-        ? ['VNet の構成', 'サブネットの構成', 'VNet ピアリング', 'ルート テーブル', 'ノードのラベルと注釈']
-        : ['VNet configuration', 'Subnet configuration', 'VNet peerings', 'Route tables', 'Node labels and annotations']
+        ? ['サブネットの構成', 'VNet ピアリング', 'ルート テーブル', 'ノードのラベルと注釈']
+        : ['Subnet configuration', 'VNet peerings', 'Route tables', 'Node labels and annotations']
+      await expect(panel.getByRole('region', { name: language === 'ja' ? 'VNet の構成' : 'VNet configuration', exact: true })).toBeVisible()
       await expect(sections.locator(':scope > summary')).toHaveText(titles.map(title => new RegExp(title)))
       await expect(panel.locator(':scope > .presentation-inspector-section[open]')).toHaveCount(0)
       const before = await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))
@@ -1120,7 +1121,7 @@ for (const mode of ['full']) {
       const before = await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))
       await expect(card.locator('.presentation-inspector-section[open]')).toHaveCount(2)
       await expect(card.getByRole('textbox', { name: 'Advertised gateway prefixes VPN mode hub', exact: true })).toHaveValue('10.0.0.0/8')
-      for (const summary of await card.locator('.presentation-inspector-section > summary').all()) await summary.click()
+      for (const summary of (await card.locator('.presentation-inspector-section[open] > summary').all()).reverse()) await summary.click()
       await expect(card.locator('.presentation-inspector-section[open]')).toHaveCount(0)
       const vpn = page.getByTestId('vpn-gateway-settings-vpn')
       await expect(vpn.getByRole('combobox', {

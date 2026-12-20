@@ -3770,6 +3770,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
               )
               const vnetEditor = showVnetEditor && (
                 <InspectorSection key={`vnet-${selectedVnetId}`} title={t('VNet configuration')}
+                  basic={selected.kind === 'vnet'}
                   summary={filteredVnets.map(vnet => `${vnet.name} · ${vnet.prefixes.join(', ')}`).join('; ')}
                   initialOpen={guidanceNavigation && selected.kind === 'vnet' || selected.kind === 'gateway' || selected.kind === 'route-server'}>
                 <div className="aznet-card" data-testid="aznet-vnet-elements-editor">
@@ -3790,6 +3791,11 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
                       >
                         <Suspense fallback={null}>
                           <VnetRoutingSettings topology={topology} vnet={vnet}
+                            onSubnet={(subnetId) => {
+                              if (subnetId) {
+                                if (setSelected({ kind: 'subnet', vnetId: vnet.id, subnetId })) setActiveTab('editor')
+                              } else void addSubnetToVnet(vnet.id)
+                            }}
                             usesRemoteGateways={usesRemoteGw} onTopologyChange={commitTopology}
                             onDeleteVnet={() => deleteVnetById(vnet.id)}
                             onAddGateway={(kind) => addGatewayToVnet(vnet.id, kind)}
@@ -3822,7 +3828,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
                   anchor={selected.kind === 'subnet' ? { vnetId: selected.vnetId, subnetId: selected.subnetId } : undefined} /></Suspense>
               )
               const subnetEditor = showVnetEditor && (
-                <InspectorSection key={`subnets-${selectedVnetId}`} title={t('Subnet configuration')}
+                <InspectorSection key={`subnets-${selectedVnetId}-${selected.kind === 'subnet' ? selected.subnetId : ''}`} title={t('Subnet configuration')}
                   summary={t('{0} subnets', selected.kind === 'subnet' ? 1 : filteredVnets.reduce((count, vnet) => count + vnet.subnets.length, 0))}
                   initialOpen={!routeTableConfiguration && !guidanceNavigation && selected.kind === 'subnet'}>
                 <div className="aznet-card" data-testid="aznet-subnet-security-editor">
