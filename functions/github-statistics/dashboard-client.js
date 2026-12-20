@@ -166,6 +166,16 @@ async function load() {
     card('Unique visitors', traffic.views?.uniques, 'Unique only within that API window')
     card('Repository clones', traffic.clones?.count, 'GitHub API window, up to 14 days')
     card('Unique cloners', traffic.clones?.uniques, 'Unique only within that API window')
+    const learning = summary.learning
+    element('learning-status').textContent = learning?.status === 'available'
+      ? `Last collection: ${utc(learning.collectedAt)}. Counts are point-in-time, not additive.`
+      : learning?.status === 'unavailable' ? 'Learning statistics collection failed; check the collector configuration and user-cloud health.'
+        : 'Learning statistics have not been configured or collected.'
+    element('learning-status').classList.toggle('warning', learning?.status === 'unavailable'
+      || learning?.status === 'available' && Date.now() - Date.parse(learning.collectedAt) > 36 * 3_600_000)
+    card('Opted-in accounts', learning?.participants, 'Accounts consenting to learning statistics', 'learning-cards', webNumber)
+    card('Completed a challenge', learning?.completedChallenge, 'Accounts with at least one completed challenge', 'learning-cards', webNumber)
+    card('Reached Black Belt', learning?.blackBelt, 'Accounts that reached Black Belt', 'learning-cards', webNumber)
     element('coverage').textContent = `Archive coverage shown since ${summary.historyStart.slice(0, 10)} (up to 366 days). Traffic can include GitHub's preceding 14 days.`
     for (const release of summary.releases) {
       for (const asset of release.assets) {

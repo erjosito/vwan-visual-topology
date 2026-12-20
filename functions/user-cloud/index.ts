@@ -5,6 +5,7 @@ import { BlobServiceClient, type ContainerClient } from '@azure/storage-blob'
 import { cloudLimits } from '../../src/cloud/contracts'
 import { createAuthenticator } from './authentication'
 import { CloudError, createCloudHandler, type CloudStore } from './handler'
+import { collectLearningStatistics, learningConsentPrefix } from './learning-statistics'
 
 function storageError(error: unknown): never {
   const status = (error as { statusCode?: number }).statusCode
@@ -65,22 +66,39 @@ export function blobStore(container: ContainerClient): CloudStore {
 }
 
 let handler: ReturnType<typeof createCloudHandler> | undefined
+function cloudContainer(): ContainerClient {
+  const url = process.env.CLOUD_STORAGE_ACCOUNT_URL
+  if (!url || !/^https:\/\/[a-z0-9]+\.blob\.core\.windows\.net\/?$/.test(url)) throw new Error('Cloud configuration required.')
+  const service = new BlobServiceClient(url, new ManagedIdentityCredential(process.env.CLOUD_RUNTIME_CLIENT_ID
+    ? { clientId: process.env.CLOUD_RUNTIME_CLIENT_ID } : {}), { retryOptions: { maxTries: 3, tryTimeoutInMs: 10000 } })
+  return service.getContainerClient('user-cloud')
+}
+
+app.http('learningStatisticsSummary', {
+  methods: ['GET'], authLevel: 'function', route: 'internal/learning-statistics',
+  handler: async () => {
+    const container = cloudContainer()
+    async function* names() {
+      for await (const item of container.listBlobsFlat({ prefix: learningConsentPrefix })) yield item.name
+    }
+    return { headers: { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' },
+      jsonBody: await collectLearningStatistics(blobStore(container), names()) }
+  },
+})
+
 app.http('userCloud', {
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'], authLevel: 'anonymous', route: 'cloud/{resource}/{id?}',
   handler: async request => {
     try {
       if (!handler) {
-        const url = process.env.CLOUD_STORAGE_ACCOUNT_URL
         const origins = (process.env.CLOUD_ALLOWED_ORIGINS ?? '').split(',').map(value => value.trim()).filter(Boolean)
-        if (!url || !/^https:\/\/[a-z0-9]+\.blob\.core\.windows\.net\/?$/.test(url) || !origins.length) throw new Error('Cloud configuration required.')
-        const service = new BlobServiceClient(url, new ManagedIdentityCredential(process.env.CLOUD_RUNTIME_CLIENT_ID
-          ? { clientId: process.env.CLOUD_RUNTIME_CLIENT_ID } : {}), { retryOptions: { maxTries: 3, tryTimeoutInMs: 10000 } })
+        if (!origins.length) throw new Error('Cloud configuration required.')
         handler = createCloudHandler({
           authenticate: createAuthenticator(process.env.CLOUD_API_AUDIENCE ?? '', [
             process.env.CLOUD_CLIENT_ID ?? '',
             ...(process.env.CLOUD_DESKTOP_CLIENT_ID ? [process.env.CLOUD_DESKTOP_CLIENT_ID] : []),
           ]),
-          store: blobStore(service.getContainerClient('user-cloud')), origins,
+          store: blobStore(cloudContainer()), origins,
         })
       }
       return await handler(request)
