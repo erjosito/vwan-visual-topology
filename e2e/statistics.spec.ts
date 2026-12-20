@@ -43,6 +43,50 @@ for (const { locale, decimal, integer } of [
   })
 }
 
+test('reported site errors appear only in ranges with a measured sample, including zero', async ({ page }) => {
+  await dashboard(page, { web: {
+    status: 'available', resourceName: 'web-app', collectedAt,
+    days: [
+      { date: '2026-07-01', hits: 4, bytesSent: 0, errors: 3 },
+      { date: '2026-10-10', hits: 3, bytesSent: 0, errors: 0 },
+      { date: '2026-11-24', hits: 2, bytesSent: 0, errors: null },
+      { date: '2026-11-25', hits: 1, bytesSent: 1_048_576 },
+    ],
+  } })
+  const range = page.getByRole('combobox', { name: /^History/ })
+  const cards = page.locator('#web-cards article')
+  const errorCard = cards.filter({ hasText: 'Reported site errors' })
+  const headers = page.locator('table').filter({ has: page.locator('#web-rows') }).getByRole('columnheader')
+  const rows = page.locator('#web-rows tr')
+  const checkNoErrors = async () => {
+    await expect(cards.locator('strong')).toHaveText(['3', '1 MiB'])
+    await expect(errorCard).toHaveCount(0)
+    await expect(headers).toHaveText(['UTC date', 'Site hits', 'Data out'])
+    await expect(rows).toHaveCount(2)
+    await expect(rows.nth(0).getByRole('cell')).toHaveText(['2026-11-25', '1', '1 MiB'])
+    await expect(rows.nth(1).getByRole('cell')).toHaveText(['2026-11-24', '2', '0 MiB'])
+  }
+  await checkNoErrors()
+
+  await range.selectOption('90')
+  await expect(errorCard.locator('strong')).toHaveText('0')
+  await expect(errorCard).toContainText('1/90 UTC days measured')
+  await expect(headers).toHaveText(['UTC date', 'Site hits', 'Data out', 'Reported site errors'])
+  await expect(headers.last()).toHaveAttribute('scope', 'col')
+  await expect(rows).toHaveCount(3)
+  await expect(rows.nth(0).getByRole('cell')).toHaveText(['2026-11-25', '1', '1 MiB', 'Unavailable'])
+  await expect(rows.nth(1).getByRole('cell')).toHaveText(['2026-11-24', '2', '0 MiB', 'Unavailable'])
+  await expect(rows.nth(2).getByRole('cell')).toHaveText(['2026-10-10', '3', '0 MiB', '0'])
+
+  await range.selectOption('365')
+  await expect(errorCard.locator('strong')).toHaveText('3')
+  await expect(errorCard).toContainText('2/365 UTC days measured')
+  await expect(rows.last().getByRole('cell')).toHaveText(['2026-07-01', '4', '0 MiB', '3'])
+
+  await range.selectOption('30')
+  await checkNoErrors()
+})
+
 test('cloud operations shows range-scoped aggregates, unavailable status coverage and an accessible narrow layout', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 900 })
   await dashboard(page, { cloud: {
