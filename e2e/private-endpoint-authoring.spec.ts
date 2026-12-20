@@ -1,4 +1,4 @@
-import { openWorkspaceMenu, runWorkspaceHistory } from './document-action-helpers'
+import { openWorkspaceActions, openWorkspaceMenu, runWorkspaceHistory } from './document-action-helpers'
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { applicationFixture } from '../tests/fixtures/application'
@@ -129,7 +129,8 @@ for (const language of ['en', 'ja']) {
     await page.setViewportSize({ width: 390, height: 600 })
     await page.addInitScript((language) => localStorage.setItem('vwan-visual-topology:language:v1', language), language)
     await seed(page)
-    await page.getByRole('button', { name: language === 'ja' ? 'ワークスペースの操作' : 'Workspace controls', exact: true }).click()
+    await openWorkspaceActions(page)
+    await page.getByRole('button', { name: language === 'ja' ? 'ツール' : 'Tools', exact: true }).click()
     await page.getByRole('searchbox').fill(language === 'ja' ? 'エンドポイント' : 'Private endpoint')
     await page.getByTestId('aznet-add-private-endpoint-btn').click()
     const dialog = page.getByTestId('private-endpoint-dialog')
@@ -271,7 +272,8 @@ test('narrow Japanese assisted DNS review stays within the viewport and discards
   await page.addInitScript(() => localStorage.setItem('vwan-visual-topology:language:v1', 'ja'))
   await seed(page, false)
   const before = await saved(page)
-  await page.getByRole('button', { name: 'ワークスペースの操作', exact: true }).click()
+  await openWorkspaceActions(page)
+  await page.getByRole('button', { name: 'ツール', exact: true }).click()
   await page.getByRole('searchbox', { name: 'ワークスペースの操作を検索', exact: true }).fill('エンドポイント')
   await page.getByTestId('aznet-add-private-endpoint-btn').click()
   const dialog = page.getByTestId('private-endpoint-dialog')

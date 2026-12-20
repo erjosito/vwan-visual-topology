@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
+import { openWorkspaceMenu } from './document-action-helpers'
 
 const storageKey = 'vwan-feedback-draft:v1'
 const publicFeedbackRepoUrl = 'https://github.com/erjosito/vwan-visual-topology'
@@ -20,21 +21,27 @@ async function fill(page: Page) {
   await page.getByLabel('Description', { exact: true }).fill('A sufficiently detailed controlled report without any network information.')
   await page.getByLabel('I agree to open this report in the public GitHub feedback repository without confidential data.').check()
 }
+async function openFeedback(page: Page) {
+  await openWorkspaceMenu(page, 'Help')
+  await page.getByRole('button', { name: 'Feedback', exact: true }).click()
+}
 test('feedback makes no startup or dialog network requests and keeps drafts without changing the topology', async ({ page }) => {
   let optionalCalls = 0
   page.on('request', (request) => { if (request.url().includes('/api/') || request.url().includes('/.auth/')) optionalCalls++ })
   await page.goto('/')
   const topology = await page.evaluate(() => localStorage.getItem('vwan-visual-topology:v1'))
+  await openWorkspaceMenu(page, 'Help')
   await expect(page.getByRole('button', { name: 'Feedback', exact: true })).toBeVisible()
   expect(optionalCalls).toBe(0)
-  await page.getByRole('button', { name: 'Feedback', exact: true }).click()
+  await openFeedback(page)
   expect(optionalCalls).toBe(0)
   await fill(page)
   await expect(page.getByRole('button', { name: 'Open issue on GitHub', exact: true })).toBeEnabled()
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Feedback', exact: true })).toBeFocused()
-  await page.getByRole('button', { name: 'Feedback', exact: true }).click()
+  await expect(page.locator('.presentation-group').filter({ has: page.getByRole('button', { name: 'Feedback', exact: true, includeHidden: true }) })
+    .locator(':scope > summary')).toBeFocused()
+  await openFeedback(page)
   await expect(page.getByLabel('Summary', { exact: true })).toHaveValue('Improve route table display')
   expect(await page.evaluate(() => localStorage.getItem('vwan-visual-topology:v1'))).toBe(topology)
   await page.getByRole('button', { name: 'Discard draft' }).click()
@@ -49,7 +56,7 @@ test('submission prepares a pre-filled public GitHub issue URL without OAuth con
     }) as typeof window.open
   })
   await page.goto('/')
-  await page.getByRole('button', { name: 'Feedback', exact: true }).click()
+  await openFeedback(page)
   await page.getByLabel('Category').selectOption('feature')
   await fill(page)
   await page.getByText('Review what will be sent', { exact: true }).click()
@@ -71,7 +78,7 @@ test('submission prepares a pre-filled public GitHub issue URL without OAuth con
 })
 test('oversized feedback preserves the draft and displays an actionable alert', async ({ page }) => {
   await page.goto('/')
-  await page.getByRole('button', { name: 'Feedback', exact: true }).click()
+  await openFeedback(page)
   await page.getByLabel('Summary', { exact: true }).fill('Oversized feedback check')
   await page.getByLabel('Description', { exact: true }).fill('日本語'.repeat(1200))
   await page.getByLabel('I agree to open this report in the public GitHub feedback repository without confidential data.').check()
@@ -83,7 +90,7 @@ test('oversized feedback preserves the draft and displays an actionable alert', 
 test('feedback dialog fits mobile and retains keyboard dismissal', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/')
-  await page.getByRole('button', { name: 'Feedback', exact: true }).click()
+  await openFeedback(page)
   const box = await page.getByRole('dialog', { name: 'Send feedback', exact: true }).boundingBox()
   expect(box!.x).toBeGreaterThanOrEqual(0)
   expect(box!.width).toBeLessThanOrEqual(390)

@@ -5,8 +5,9 @@ import '../src/network-detail-messages-ja'
 import '../src/flow-explorer-messages-ja'
 import { openWorkspaceActions } from './document-action-helpers'
 
-export async function openSelectedVnetDetail(page: Page) {
-  const selected = page.locator('[data-testid^="aznet-select-vnet-"][aria-pressed="true"]')
+export async function openSelectedVnetDetail(page: Page, vnetId?: string) {
+  const selected = vnetId ? page.getByTestId(`aznet-select-vnet-${vnetId}`)
+    : page.locator('[data-testid^="aznet-select-vnet-"][aria-pressed="true"]')
   await expect(selected).toHaveCount(1)
   await selected.focus()
   await page.keyboard.press('Shift+F10')

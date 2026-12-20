@@ -486,7 +486,9 @@ for (const mode of ['full']) {
     expect(bounds.x).toBe(0)
     expect(bounds.width).toBe(1440)
     await expect(controls).toBeVisible()
-    await expect(controls.getByLabel('Canvas style', { exact: true })).toBeVisible()
+    await openWorkspaceMenu(page, 'View')
+    await expect(page.getByLabel('Canvas style', { exact: true })).toBeVisible()
+    await page.keyboard.press('Escape')
     const initialViewport = (await diagramViewport.boundingBox())!
     expect(initialViewport.y + initialViewport.height).toBeLessThanOrEqual((await controls.boundingBox())!.y)
 
@@ -564,12 +566,15 @@ for (const mode of ['full']) {
     expect(controlBounds.x + controlBounds.width).toBeLessThanOrEqual(maximizeBounds.x)
     const compactViewport = (await diagramViewport.boundingBox())!
     expect(compactViewport.y + compactViewport.height).toBeLessThanOrEqual(controlBounds.y)
+    await page.getByRole('button', { name: 'Restore panels', exact: true }).click()
     await openWorkspaceMenu(page, 'View')
     await page.getByLabel('Canvas style', { exact: true }).selectOption('grid')
     await page.keyboard.press('Escape')
     await expect(shell).toHaveAttribute('data-canvas-style', 'grid')
+    await page.getByRole('button', { name: 'Maximize canvas', exact: true }).click()
     await page.getByRole('button', { name: 'Restore panels', exact: true }).click()
     await expect(page.getByRole('banner')).toBeVisible()
+    await openWorkspaceMenu(page, 'View')
     await expect(page.getByLabel('Canvas style', { exact: true })).toBeVisible()
   })
 }

@@ -1,4 +1,4 @@
-import { openWorkspaceMenu } from './document-action-helpers'
+import { openWorkspaceMenu, revealInDisclosures } from './document-action-helpers'
 import { expect, test } from '@playwright/test'
 import { azHubFirewallTopology, hubFirewallTopology } from '../tests/fixtures/hub-firewall'
 import { executePlatform } from '../src/platform/service'
@@ -72,6 +72,7 @@ for (const mode of ['full'] as const) {
       await page.getByRole('menuitem', { name: 'Configure virtual hub', exact: true }).click()
     }
     const editor = page.getByRole('region', { name: 'Static hub Firewall routing', exact: true })
+    await revealInDisclosures(page.getByRole('region', { name: 'Static hub Firewall routing', exact: true, includeHidden: true }))
     await expect(editor.getByRole('checkbox', { name: 'Declare local Azure Firewall', exact: true })).toBeChecked()
     await expect(editor.getByRole('textbox', { name: 'Local Firewall ID', exact: true })).toHaveValue('fw-local')
     await editor.getByRole('textbox', { name: 'Destination prefixes defaultRouteTable 1', exact: true }).fill('10.1.0.1/8')
@@ -122,7 +123,9 @@ for (const mode of ['full'] as const) {
     await openWorkspaceMenu(page, 'View')
     await page.getByRole('combobox', { name: 'Language / 言語', exact: true }).selectOption('ja')
     await page.keyboard.press('Escape')
+    await openWorkspaceMenu(page, 'View')
     await expect(page.getByRole('combobox', { name: '言語 / Language', exact: true })).toBeVisible()
+    await page.keyboard.press('Escape')
     if (mode === 'vwan') {
       await page.locator('[data-node-id="hub-local"]').focus()
       await page.keyboard.press('Shift+F10')
@@ -134,6 +137,7 @@ for (const mode of ['full'] as const) {
       const label = await page.evaluate(async () => (await import('/src/i18n.ts')).t('Configure virtual hub'))
       await page.getByRole('menuitem', { name: label, exact: true }).click()
     }
+    await revealInDisclosures(page.getByRole('region', { name: '静的ハブ Firewall ルーティング', exact: true, includeHidden: true }))
     await expect(page.getByRole('region', { name: '静的ハブ Firewall ルーティング', exact: true })).toContainText('配信を保証しません')
     expect(errors).toEqual([])
   })

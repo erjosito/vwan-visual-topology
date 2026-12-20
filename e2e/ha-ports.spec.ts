@@ -296,7 +296,7 @@ for (const language of ['en', 'ja'] as const) {
     await page.setViewportSize({ width: 390, height: 1000 })
     await page.goto('/?mode=full')
     await page.evaluate(async (language) => { const { setLanguage } = await import('/src/i18n.ts'); await setLanguage(language) }, language)
-    await page.getByTestId('aznet-vnet-hub').click()
+    await page.getByTestId('aznet-select-vnet-hub').locator('rect').nth(1).click()
     await openSelectedVnetDetail(page)
     const dialog = page.getByTestId('network-detail-dialog'), editor = dialog.getByTestId('load-balancer-editor')
     await openNetworkConfiguration(page, language)

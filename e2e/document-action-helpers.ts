@@ -55,7 +55,7 @@ export async function downloadTopologyCopy(page: Page) {
   await button.waitFor({ state: 'attached' })
   const group = button.locator('xpath=ancestor::details[1]')
   if (!await button.isVisible()) await openWorkspaceActions(page)
-  if (await group.count() && !await button.isVisible()) await group.locator('summary').click()
+  if (await group.count() && !await button.isVisible()) await group.locator(':scope > summary').click()
   await button.click()
   const chooser = page.getByRole('dialog', { name: japanese ? '名前を付けて保存' : 'Save As', exact: true })
   await chooser.getByRole('combobox', { name: japanese ? '保存先' : 'Destination', exact: true }).selectOption('download')

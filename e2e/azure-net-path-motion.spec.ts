@@ -1,4 +1,4 @@
-import { openWorkspaceMenu } from './document-action-helpers'
+import { openWorkspaceMenu, revealInDisclosures } from './document-action-helpers'
 import { openSelectedVnetDetail } from './packet-trace-helpers'
 import { expect, test, type Page } from '@playwright/test'
 import { createEmptyAzNetTopology } from '../src/azure-net/model'
@@ -263,6 +263,7 @@ test('flags a bad default next hop even when BGP bypasses it, and stops the trac
   await expect(page.getByTestId('aznet-autofix-udr-next-hop-unresolved')).toHaveCount(0)
   await openMenu(page, 'aznet-subnet-workload')
   await page.getByRole('menuitem', { name: 'Configure Subnet (Name, Prefix, Route Table, PE Policies)...', exact: true }).click()
+  await revealInDisclosures(page.getByTestId('aznet-rt-disable-bgp-bad-default'))
   await page.getByTestId('aznet-rt-disable-bgp-bad-default').check()
   await page.getByTestId('aznet-tab-tracer').click()
   await page.getByTestId('aznet-run-trace-btn').click()

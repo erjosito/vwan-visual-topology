@@ -10,7 +10,7 @@ import '../src/route-map-messages-ja'
 import { vpnNatFixture } from '../tests/fixtures/vpn-nat'
 import { ALL_KNOWN_AZURE_REGIONS } from '../src/er-locations-catalog'
 import { projectAzFailures, projectVwanFailures } from '../src/failures'
-import { openWorkspaceActions, runWorkspaceHistory } from './document-action-helpers'
+import { openWorkspaceActions, openWorkspaceMenu, runWorkspaceHistory } from './document-action-helpers'
 import '../src/ErRouteLearningSettings'
 
 for (const mode of ['full'] as const) for (const language of ['en', 'ja'] as const) {
@@ -787,6 +787,7 @@ for (const mode of ['full']) for (const language of ['en', 'ja'] as const) {
     const trigger = mode === 'vwan' ? page.getByRole('button', { name: text('Clear topology'), exact: true }) : page.getByTestId('aznet-clear-topology-btn')
     const dialog = page.getByRole('dialog', { name: text('Clear topology'), exact: true })
     for (const method of ['cancel', 'escape', 'close']) {
+      await openWorkspaceMenu(page, 'Edit')
       await trigger.click()
       await expect(dialog).toBeVisible()
       await expect(dialog.getByRole('button', { name: text('Cancel clearing'), exact: true })).toBeFocused()
@@ -795,14 +796,16 @@ for (const mode of ['full']) for (const language of ['en', 'ja'] as const) {
       else if (method === 'cancel') await page.keyboard.press('Enter')
       else await dialog.getByRole('button', { name: translate(language, 'Close {0}', text('Clear topology')), exact: true }).click()
       await expect(dialog).toHaveCount(0)
-      await expect(trigger).toBeFocused()
+      await expect(trigger.locator('xpath=ancestor::details[1]').locator(':scope > summary')).toBeFocused()
       expect(await saved(page, mode)).toEqual(original)
     }
+    await openWorkspaceMenu(page, 'Edit')
     await trigger.click()
     await dialog.getByRole('button', { name: text('Clear all objects'), exact: true }).click()
     await expect(dialog).toHaveCount(0)
     await page.getByRole('dialog', { name: language === 'ja' ? '閉じる前に変更を保存しますか?' : 'Save changes before closing?', exact: true })
       .getByRole('button', { name: language === 'ja' ? '破棄して閉じる' : 'Discard and close', exact: true }).click()
+    await openWorkspaceMenu(page, 'Edit')
     await expect(trigger).toBeVisible()
     const empty = await saved(page, mode)
     expect(mode === 'vwan' ? empty.hubs : empty.vwanHubs).toHaveLength(0)

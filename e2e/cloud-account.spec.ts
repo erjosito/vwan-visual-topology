@@ -14,7 +14,7 @@ import { graphicalDetailTopology } from '../tests/fixtures/network-detail'
 import { sampleHybridVwanAndHubSpoke as example } from '../src/azure-net/samples'
 import AxeBuilder from '@axe-core/playwright'
 import { languageStorageKey } from '../src/i18n'
-import { openWorkspaceActions, openWorkspaceMenu, runWorkspaceHistory } from './document-action-helpers'
+import { openWorkspaceActions, openWorkspaceMenu, openWorkspaceTools, runWorkspaceHistory } from './document-action-helpers'
 
 async function documentCloudMetadata(page: Page, documentId?: string) {
   return page.evaluate(documentId => {
@@ -91,7 +91,7 @@ for (const language of ['en', 'ja'] as const) {
     page.once('dialog', dialog => { void dialog.accept() })
     await button.click()
     await expect.poll(() => page.evaluate(() => sessionStorage.getItem('mock-sign-in-count'))).toBe('1')
-    await expect(page.getByTestId('cloud-account-open')).toContainText(text('Cloud account', 'クラウド アカウント'))
+    await expect(page.getByTestId('cloud-account-open')).toHaveAccessibleName(`${text('Cloud account', 'クラウド アカウント')}: Test Alice`)
     await expect.poll(() => page.getByTestId('learning-status').getAttribute('aria-description')).toContain('Test Alice')
     await expect.poll(() => page.evaluate(key => localStorage.getItem(key), practiceWorkspaceKey)).toBeNull()
     expect(await page.evaluate(key => localStorage.getItem(key), guidedProgressKey)).toBe(anonymous)
@@ -390,10 +390,13 @@ for (const mode of ['full'] as const) {
       await page.goto(`/?mode=${mode}`)
       const edit = async (target: Page, name: string) => {
         if (mode === 'vwan') await target.getByLabel('Topology name', { exact: true }).fill(name)
-        else await target.getByTestId('aznet-add-vnet-btn').click()
+        else {
+          await openWorkspaceTools(target, '+ VNet')
+          await target.getByTestId('aznet-add-vnet-btn').click()
+        }
       }
       await edit(page, 'Owned design')
-      await expect(page.getByTestId('document-cloud-state')).toHaveText('Locally saved')
+      await expect(page.locator('.document-artifact-details > summary')).toHaveText('Locally saved')
       const key = workspaceStorageKeys[mode === 'vwan' ? 'vwan' : 'azure-net']
       const original = await page.evaluate(key => localStorage.getItem(key), key)
       const target = failure === 'other-window' ? await context.newPage() : page
@@ -416,7 +419,7 @@ for (const mode of ['full'] as const) {
           })
         }
         await edit(target, 'Cloud-only design')
-        const status = target.getByTestId('document-save-state')
+        const status = target.locator('.document-artifact-details > summary')
         await expect(status).toHaveText('Not saved')
         await expect(target.getByTestId('aznet-save-error')).toHaveCount(0)
         await expect(target.getByText('Browser storage is unavailable or full. Use Save As to preserve your topology.', { exact: true })).toHaveCount(0)
@@ -831,6 +834,7 @@ for (const desktop of [false, true]) test(`${desktop ? 'desktop never resolves e
   else { expect(requests.length).toBeGreaterThan(0); expect(requests.every(url => new URL(url).pathname === '/api/cloud/shared')).toBe(true) }
   const count = requests.length
   await page.getByRole('button', { name: 'Return to workspace', exact: true }).click()
+  await openWorkspaceMenu(page, 'File')
   await expect(page.getByRole('button', { name: 'Save As', exact: true })).toBeEnabled()
   if (desktop) await expect(page.getByTestId('aznet-share-url-btn')).toBeDisabled()
   expect(requests).toHaveLength(count)
@@ -932,7 +936,7 @@ for (const language of ['en', 'ja'] as const) {
     await page.addInitScript(({ key, language }) => localStorage.setItem(key, language), { key: languageStorageKey, language })
     await page.goto('/?mode=full')
     const accountName = language === 'ja' ? 'クラウド アカウント' : 'Cloud account'
-    const account = page.getByRole('button', { name: accountName, exact: true })
+    const account = page.getByTestId('cloud-account-open')
     await account.click()
     const dialog = page.getByRole('dialog', { name: accountName, exact: true })
     await dialog.getByRole('button', { name: language === 'ja' ? 'Microsoft でサインイン' : 'Sign in with Microsoft', exact: true }).click()
@@ -1108,7 +1112,7 @@ test('anonymous history requires import consent; reload, switching and sign-out 
   await page.reload()
   await expect.poll(() => page.getByTestId('learning-status').getAttribute('aria-description')).toContain('Test Alice')
   await expect.poll(() => page.getByTestId('learning-status').getAttribute('aria-description')).toContain(`${task.points} points`)
-  await page.getByRole('button', { name: 'Cloud account', exact: true }).click()
+  await page.getByTestId('cloud-account-open').click()
   await expect(page.getByTestId('cloud-progress-status')).toContainText('Synced')
   await page.evaluate(() => sessionStorage.setItem('mock-cloud-user', 'bob'))
   await page.getByRole('button', { name: 'Sign in again / switch account', exact: true }).click()
@@ -1326,7 +1330,7 @@ test('switching accounts preserves session-only history when both local and clou
   await completeLearningTasks(page, 2)
   await expect.poll(() => page.getByTestId('learning-status').getAttribute('aria-description')).toContain(`${points} points`)
   await page.getByTestId('practice-workspace-bar').getByRole('button', { name: 'Return to my design', exact: true }).click()
-  await page.getByRole('button', { name: 'Cloud account', exact: true }).click()
+  await page.getByTestId('cloud-account-open').click()
   await expect(page.getByTestId('cloud-progress-status')).toContainText('Not synced')
   await page.getByRole('dialog', { name: 'Cloud account', exact: true }).getByRole('button', { name: 'Close', exact: true }).click()
   await page.getByTestId('learning-status').click()
@@ -1340,7 +1344,7 @@ test('switching accounts preserves session-only history when both local and clou
   await expect(details.getByRole('status').first()).toContainText('Session only')
   await expect(details.getByRole('button', { name: 'Retry saving progress', exact: true })).toBeVisible()
   await details.getByRole('button', { name: 'Close learning status', exact: true }).click()
-  await page.getByRole('button', { name: 'Cloud account', exact: true }).click()
+  await page.getByTestId('cloud-account-open').click()
   await page.evaluate(() => sessionStorage.setItem('mock-cloud-user', 'bob'))
   await page.getByRole('button', { name: 'Sign in again / switch account', exact: true }).click()
   await expect.poll(() => page.getByTestId('learning-status').getAttribute('aria-description')).toContain('Test Bob')
@@ -1376,7 +1380,7 @@ test('real curriculum completions, offline resets and fresh current progress syn
   await page.getByRole('button', { name: 'Delete guided history & points', exact: true }).click()
   await expect.poll(() => page.getByTestId('learning-status').getAttribute('aria-description')).toContain('0 points')
   await page.getByRole('button', { name: 'Close learning status', exact: true }).click()
-  await page.getByRole('button', { name: 'Cloud account', exact: true }).click()
+  await page.getByTestId('cloud-account-open').click()
   await expect(page.getByTestId('cloud-progress-status')).toContainText('Not synced')
   expect(JSON.parse(service.data.get(key)!.raw).completions).toHaveLength(2)
   await page.unroute('**/api/cloud/progress', offline)
@@ -1414,7 +1418,7 @@ test('a missing API is not an empty library and a confirmed save survives a fail
   await expect(page.getByRole('alert')).toHaveCount(0)
   await page.getByRole('dialog', { name: 'Cloud account', exact: true }).getByRole('button', { name: 'Close', exact: true }).click()
   await page.reload()
-  await page.getByRole('button', { name: 'Cloud account', exact: true }).click()
+  await page.getByTestId('cloud-account-open').click()
   await expect(page.getByRole('heading', { name: 'Confirmed save', exact: true })).toBeVisible()
   expect(await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(local)
   await page.getByRole('button', { name: /^Load in new tab Confirmed save / }).click()
@@ -1436,7 +1440,7 @@ test('retrying a lost save acknowledgement confirms the original record without 
   await page.getByRole('button', { name: 'Save as new cloud copy', exact: true }).click()
   await expect(page.getByRole('status').filter({ hasText: 'cloud operation did not complete' })).toBeVisible()
   await expect(page.getByText('Topology saved to your cloud library.', { exact: true })).toHaveCount(0)
-  await expect(page.getByTestId('document-cloud-state')).toHaveAttribute('title', /Cloud operation not confirmed/)
+  await expect(page.locator('.document-artifact-details > summary')).toHaveAttribute('title', /Cloud operation not confirmed/)
   const originalId = await page.evaluate(() => JSON.parse(localStorage.getItem('network-simulator:workspace-tabs:v1')!).activeId)
   await page.getByRole('dialog', { name: 'Cloud account', exact: true }).getByRole('button', { name: 'Close', exact: true }).click()
   await page.getByRole('button', { name: 'New topology tab', exact: true }).click()
@@ -1475,7 +1479,7 @@ test('a cloud upload stays busy and confirms only its original live tab after sw
     await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('network-simulator:workspace-tabs:v1')!).activeId)).not.toBe(originalId)
     const otherId = await page.evaluate(() => JSON.parse(localStorage.getItem('network-simulator:workspace-tabs:v1')!).activeId)
     await page.locator(`#workspace-tab-${originalId}`).click()
-    await expect(page.getByTestId('document-cloud-state')).toHaveAttribute('title', /Uploading a snapshot…/)
+    await expect(page.locator('.document-artifact-details > summary')).toHaveAttribute('title', /Uploading a snapshot…/)
     await page.locator(`#workspace-tab-close-${originalId}`).click()
     await expect(page.getByText('Wait for the save to finish before closing its tab.', { exact: true })).toBeVisible()
     await page.getByTestId('cloud-account-open').click()
@@ -1485,10 +1489,10 @@ test('a cloud upload stays busy and confirms only its original live tab after sw
     release()
     await expect.poll(() => documentCloudMetadata(page, originalId)).not.toBeNull()
     expect(await documentCloudMetadata(page, otherId)).toBeNull()
-    await expect(page.getByTestId('document-cloud-state')).toHaveAttribute('title', /No cloud save linked in this tab/)
+    await expect(page.locator('.document-artifact-details > summary')).toHaveAttribute('title', /No cloud save linked in this tab/)
     await page.locator(`#workspace-tab-${originalId}`).click()
-    await expect(page.getByTestId('document-cloud-state')).toHaveText('Cloud saved')
-    await expect(page.getByTestId('document-cloud-state')).toHaveAttribute('title', /Matches last confirmed cloud save/)
+    await expect(page.locator('.document-artifact-details > summary')).toHaveText('Cloud saved')
+    await expect(page.locator('.document-artifact-details > summary')).toHaveAttribute('title', /Matches last confirmed cloud save/)
     expect([...service.data.keys()].filter(key => key.includes('/topologies/'))).toHaveLength(1)
   } finally { release() }
 })
@@ -1514,8 +1518,8 @@ for (const theme of ['light', 'dark']) {
     const local = await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))
     await page.getByRole('button', { name: /^Overwrite cloud save Saved cloud design / }).click()
     await expect(page.getByRole('status').filter({ hasText: 'cloud operation did not complete' })).toBeVisible()
-    await expect(page.getByTestId('document-cloud-state')).toHaveAttribute('title', /Cloud save changed: review first/)
-    await expect(page.getByTestId('document-cloud-state')).toHaveText('Locally saved')
+    await expect(page.locator('.document-artifact-details > summary')).toHaveAttribute('title', /Cloud save changed: review first/)
+    await expect(page.locator('.document-artifact-details > summary')).toHaveText('Locally saved')
     expect(JSON.parse(service.data.get(key)!.raw).topology.name).toBe('Remote topology')
     expect(await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(local)
     await page.getByRole('button', { name: 'Refresh cloud topologies', exact: true }).click()
@@ -1527,11 +1531,11 @@ for (const theme of ['light', 'dark']) {
     await page.getByRole('button', { name: /^Load in new tab Remote changed / }).click()
     await expect(page.getByRole('dialog', { name: 'Cloud account', exact: true })).toHaveCount(0)
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.name)).toBe('Remote topology')
-    await page.getByRole('button', { name: 'Cloud account', exact: true }).click()
+    await page.getByTestId('cloud-account-open').click()
     await page.getByRole('button', { name: /^Delete Remote changed / }).click()
     await expect(page.getByText('No saved cloud topologies.', { exact: true })).toBeVisible()
-    await expect(page.getByTestId('document-cloud-state')).toHaveAttribute('title', /Linked cloud save unavailable/)
-    await expect(page.getByTestId('document-cloud-state')).toHaveText('Locally saved')
+    await expect(page.locator('.document-artifact-details > summary')).toHaveAttribute('title', /Linked cloud save unavailable/)
+    await expect(page.locator('.document-artifact-details > summary')).toHaveText('Locally saved')
     expect(service.data.has(key)).toBe(false)
     expect(errors).toEqual([])
   })

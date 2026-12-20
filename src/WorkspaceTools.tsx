@@ -85,12 +85,29 @@ export function WorkspaceTools<Selection>({ creationActions, resourceActions = [
     if (!header) return
     const update = () => setTop(Math.max(0, header.getBoundingClientRect().bottom))
     const observer = new ResizeObserver(update)
-    observer.observe(header)
+    const shell = header.closest('.simulator-shell')
+    const observeLayout = () => {
+      observer.disconnect()
+      observer.observe(header)
+      for (let element: Element | null = header; element && element !== shell; element = element.parentElement) {
+        for (let preceding = element.previousElementSibling; preceding; preceding = preceding.previousElementSibling) {
+          observer.observe(preceding)
+        }
+      }
+      update()
+    }
+    const mutations = new MutationObserver(observeLayout)
+    for (let element = header.parentElement; element; element = element.parentElement) {
+      mutations.observe(element, { childList: true })
+      if (element === shell) break
+    }
+    observeLayout()
     window.addEventListener('resize', update)
     window.addEventListener('scroll', update, true)
     update()
     return () => {
       observer.disconnect()
+      mutations.disconnect()
       window.removeEventListener('resize', update)
       window.removeEventListener('scroll', update, true)
     }

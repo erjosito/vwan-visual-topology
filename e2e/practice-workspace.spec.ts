@@ -500,7 +500,7 @@ test('returning to an unsaved normal design retains its edit and storage warning
   })
   await move(page, false)
   const editedPosition = await position(page, false)
-  const warning = page.getByTestId('document-save-state')
+  const warning = page.locator('.document-artifact-details > summary')
   await expect(warning).toHaveText('Not saved')
   await expect(warning).toHaveAttribute('title', /Profile recovery unavailable/)
   await confirmStart(page, 'azure-net')

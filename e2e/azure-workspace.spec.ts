@@ -138,6 +138,7 @@ for (const mode of ['full']) {
     await page.goto(`/?mode=${mode}`)
     await expect(page.getByTestId(mode === 'vwan' ? 'vwan-app' : 'aznet-app')).toBeVisible()
     const opener = page.getByTestId('workspace-azure-button')
+    await openWorkspaceMenu(page, 'File')
     await opener.click()
     const panel = page.getByRole('dialog', { name: mode === 'vwan' ? 'Azure files' : 'Azure & Bicep', exact: true })
     await expect(panel).toBeVisible()
@@ -151,7 +152,7 @@ for (const mode of ['full']) {
     await panel.focus()
     await page.keyboard.press('Escape')
     await expect(panel).toHaveCount(0)
-    await expect(opener).toBeFocused()
+    await expect(opener.locator('xpath=ancestor::details[1]').locator(':scope > summary')).toBeFocused()
   })
 }
 
@@ -164,6 +165,7 @@ for (const mode of ['full']) {
       await page.goto(`/?mode=${mode}`)
       await expect(page.getByTestId(mode === 'vwan' ? 'vwan-app' : 'aznet-app')).toBeVisible()
       await expect(page.locator('.desktop-tools')).toHaveCount(0)
+      await openWorkspaceMenu(page, 'File')
       await page.getByRole('button', { name: language === 'ja' ? '読み込み' : 'Load', exact: true }).click()
       await page.getByRole('button', { name: language === 'ja' ? 'ファイルを読み込み' : 'Load file', exact: true }).click()
       await expect.poll(() => page.evaluate(() => Reflect.get(window, 'azureCalls'))).toEqual([

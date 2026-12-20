@@ -46,6 +46,7 @@ async function createPeering(page: Page) {
   await page.keyboard.press('Shift+F10')
   await page.getByRole('menuitem', { name: 'Peer with VNet', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Spoke (West Europe)', exact: true }).click()
+  await page.getByRole('button', { name: 'Fit view', exact: true }).click()
   await page.getByTestId('aznet-peering-pill-peer-hub-spoke').hover({ force: true })
   return page.getByTestId('aznet-peering-hover-card')
 }
@@ -116,6 +117,7 @@ test('a second gateway peering cannot select remote gateways until the original 
   await page.getByRole('menuitem', { name: 'Spoke (West Europe)', exact: true }).click()
   const hover = page.getByTestId('aznet-peering-hover-card')
   const remote = hover.getByLabel('Use Remote GW', { exact: true }).last()
+  await page.getByRole('button', { name: 'Fit view', exact: true }).click()
   await page.getByTestId('aznet-peering-pill-peer-second-spoke').hover({ force: true })
   await expect(remote).not.toBeChecked()
   await expect(remote).toBeDisabled()
@@ -155,12 +157,14 @@ test('Auto-Fix clears unshareable remote use rather than enabling transit on a r
   topology.vnetPeerings[0].aToB.allowGatewayTransit = false
   topology.vnetPeerings[0].bToA.useRemoteGateways = true
   await load(page, topology)
+  await openWorkspaceMenu(page, 'Checks')
   await page.getByRole('button', { name: 'Check routing', exact: true }).click()
   await page.getByTestId('aznet-review-routing-issues').click()
   const finding = page.getByTestId('aznet-finding-remote-gateway-transit-mismatch')
   await finding.getByTestId('aznet-autofix-remote-gateway-transit-mismatch').click()
   await page.getByRole('button', { name: 'Close Topology analysis', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Close Topology analysis', exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Fit view', exact: true }).click()
   await page.getByTestId('aznet-peering-pill-peer').hover({ force: true })
   const hover = page.getByTestId('aznet-peering-hover-card')
   await hover.hover()
@@ -219,6 +223,7 @@ for (const mode of ['full']) {
   test(`${mode} checks the landscape in one click, navigates endpoint badges and refreshes repaired routing`, async ({ page }) => {
     await load(page, missingTransitTopology(), mode)
     await expect(page.getByRole('dialog')).toHaveCount(0)
+    await openWorkspaceMenu(page, 'Checks')
     await page.getByRole('button', { name: 'Check routing', exact: true }).click()
     const status = page.getByTestId('aznet-routing-check-status')
     await expect(status).toContainText('1 connectivity failures')

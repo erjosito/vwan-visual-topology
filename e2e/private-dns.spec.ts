@@ -2,10 +2,11 @@ import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { applicationFixture } from '../tests/fixtures/application'
 import { blobPrivateZone, emptyPrivateDnsWorkspace } from '../src/private-dns-workspace'
-import { openWorkspaceActions, openWorkspaceMenu, runWorkspaceHistory } from './document-action-helpers'
+import { openWorkspaceActions, openWorkspaceMenu, openWorkspaceTools, runWorkspaceHistory } from './document-action-helpers'
 
-async function openDns(page: Page, preview = false) {
-  const tools = page.getByRole('button', { name: preview ? 'Tools' : 'Workspace controls', exact: true })
+async function openDns(page: Page) {
+  await openWorkspaceActions(page)
+  const tools = page.getByRole('button', { name: 'Tools', exact: true })
   if (await tools.getAttribute('aria-expanded') === 'false') await tools.click()
   await page.getByRole('searchbox', { name: 'Search workspace controls', exact: true }).fill('DNS')
   await page.getByTestId('private-dns-open').click()
@@ -13,9 +14,6 @@ async function openDns(page: Page, preview = false) {
 }
 async function openAssessment(page: Page) {
   await expect(page.getByTestId('private-dns-assessment-open')).toBeAttached()
-  await openWorkspaceActions(page)
-  const checks = page.locator('.presentation-group').filter({ has: page.locator('summary', { hasText: /^Checks$/ }) })
-  if (await checks.count()) await checks.locator('summary').click()
   await openWorkspaceMenu(page, 'Checks')
   await page.getByTestId('private-dns-assessment-open').click()
   return page.getByTestId('private-dns-assessment-dialog')
@@ -58,7 +56,8 @@ for (const mode of ['full'] as const) for (const preview of [true]) {
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
     await expect(subnet).toBeFocused()
     expect(await saved()).toEqual(before)
-    const tools = page.getByRole('button', { name: preview ? 'Tools' : 'Workspace controls', exact: true })
+    await openWorkspaceActions(page)
+    const tools = page.getByRole('button', { name: 'Tools', exact: true })
     if (await tools.getAttribute('aria-expanded') === 'false') await tools.click()
     await page.getByRole('searchbox', { name: 'Search workspace controls', exact: true }).fill('Private Endpoint')
     await page.getByTestId('aznet-add-private-endpoint-btn').click()
@@ -145,7 +144,7 @@ for (const mode of ['full'] as const) {
 
 test('Blob target uses typed identity and a missing private link fails only the private-resolution requirement', async ({ page }) => {
   await seed(page, 'full', { preview: true, blob: true })
-  let dialog = await openDns(page, true)
+  let dialog = await openDns(page)
   await dialog.getByLabel('New private zone name', { exact: true }).fill(blobPrivateZone)
   await dialog.getByRole('button', { name: 'Add zone', exact: true }).click()
   await dialog.getByRole('checkbox', { name: 'Original network', exact: true }).check()
@@ -160,7 +159,7 @@ test('Blob target uses typed identity and a missing private link fails only the 
   await expect(dialog.getByTestId('dns-result')).toContainText('10.1.1.8')
   await expect(dialog.getByTestId('dns-result')).toContainText('catalogstorage.privatelink.blob.core.windows.net')
   await dialog.getByRole('button', { name: 'Close', exact: true }).click()
-  dialog = await openDns(page, true)
+  dialog = await openDns(page)
   await dialog.getByRole('checkbox', { name: 'Original network', exact: true }).uncheck()
   await page.keyboard.press('Escape')
   await expect(dialog.getByRole('button', { name: 'Discard changes', exact: true })).toBeVisible()
@@ -223,7 +222,7 @@ test('narrow Japanese DNS dialog protects an unfinished draft on Escape and rema
   await expect(page.getByRole('button', { name: 'Tools', exact: true })).toBeFocused()
   await page.evaluate(() => localStorage.setItem('vwan-visual-topology:language:v1', 'ja'))
   await page.reload()
-  await page.getByRole('button', { name: 'ワークスペースの操作', exact: true }).click()
+  await openWorkspaceTools(page, 'DNS')
   await page.getByTestId('private-dns-open').click()
   const localized = page.getByRole('dialog', { name: 'DNS 設定', exact: true })
   await expect(localized.getByRole('button', { name: '選択したリソースを名前解決', exact: true })).toHaveCount(0)

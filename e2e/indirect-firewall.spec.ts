@@ -1,4 +1,4 @@
-import { openWorkspaceMenu, runWorkspaceHistory } from './document-action-helpers'
+import { openWorkspaceMenu, revealInDisclosures, runWorkspaceHistory } from './document-action-helpers'
 import { expect, test } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 
@@ -9,6 +9,7 @@ test('authors connection static routes, restores undo, and retains them after re
   await tools.getByRole('button', { name: 'Select Virtual WAN hub: Virtual hub', exact: true }).click()
   await tools.getByRole('button', { name: 'Configure virtual hub', exact: true }).click()
   const panel = page.getByTestId('connection-static-security')
+  await revealInDisclosures(panel)
   await expect(panel).toContainText('10.2.0.0/16')
   await panel.getByRole('button', { name: 'Remove connection static route Indirect spoke', exact: true }).click()
   await expect(panel).toContainText('No connection static routes')
@@ -43,6 +44,7 @@ test('keeps the indirect route editor keyboard-accessible in narrow Japanese dar
   await page.keyboard.press('Escape')
   await page.setViewportSize({ width: 700, height: 1000 })
   const panel = page.getByTestId('connection-static-security')
+  await revealInDisclosures(panel)
   await expect(panel.getByRole('heading', { name: '接続の静的ルート', exact: true })).toBeVisible()
   const propagate = panel.getByLabel('接続の静的ルートを BGP に伝達', { exact: true })
   await propagate.focus()
