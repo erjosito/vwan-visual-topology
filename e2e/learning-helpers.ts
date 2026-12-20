@@ -119,6 +119,8 @@ export async function traceNativeLearningPath(page: Page, path: {
   sourceKey: string; destinationKey: string; sourceAddress: string; destinationAddress: string
 }, language: 'en' | 'ja') {
   await page.bringToFront()
+  const task = learningSidebar(page).getByTestId('learning-task')
+  const taskId = await task.count() ? await task.getAttribute('data-task-id') : null
   await page.getByTestId('aznet-subnet-app-work').focus()
   await page.keyboard.press('Shift+F10')
   await page.getByRole('menuitem', { name: 'Open path explorer', exact: true }).click()
@@ -135,8 +137,11 @@ export async function traceNativeLearningPath(page: Page, path: {
     const direction = page.getByTestId(id)
     await direction.scrollIntoViewIfNeeded()
     await expect(direction).toBeVisible()
-    // The native evidence observer requires a continuous 750 ms visible dwell for each direction.
-    await page.waitForTimeout(950)
+    if (await direction.getAttribute('data-learning-observation') !== null) {
+      await expect.poll(async () => await direction.getAttribute('data-learning-observation') === 'accepted'
+        || taskId !== null && await task.getAttribute('data-task-id') === taskId
+          && await task.getByTestId('learning-debrief').count() > 0).toBe(true)
+    } else await page.waitForTimeout(950)
   }
   await explorer.getByRole('button', { name: translate(language, 'Back to topology'), exact: true }).click()
 }

@@ -1,6 +1,9 @@
 import { registerJapaneseMessages } from './messages'
 
 registerJapaneseMessages({
+  'Network resource relationships': 'ネットワーク リソースの関連付け',
+  'BGP control-plane link': 'BGP コントロール プレーンのリンク',
+  'Long dashed lines labeled BGP: configured NVA to ARS control-plane relationships, not packet paths or live sessions. Unavailable relationships are red. Only visible original endpoints are linked; inspect BGP neighbors for peers in other VNets.': 'BGP と表示した長い破線は、構成済みの NVA と ARS のコントロール プレーンの関連付けです。パケット経路や実際のセッションではありません。利用不可の関連付けは赤色です。表示中の元のエンドポイントのみを接続します。他の VNet のピアは BGP ネイバーで確認してください。',
   'Flow explorer': 'フロー エクスプローラー',
   'Explore flows from this subnet': 'このサブネットからのフローを調査',
   'Explore flows to this subnet': 'このサブネットへのフローを調査',
