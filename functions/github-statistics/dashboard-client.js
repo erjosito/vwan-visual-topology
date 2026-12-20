@@ -1,10 +1,11 @@
 const element = (id) => document.getElementById(id)
-const number = (value) => value === null || value === undefined ? 'Not measured' : new Intl.NumberFormat().format(value)
+const numberFormatter = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 })
+const number = (value) => value === null || value === undefined ? 'Not measured' : numberFormatter.format(value)
 const utc = (value) => value ? new Date(value).toISOString().replace('T', ' ').replace(/\.\d{3}Z$/, ' UTC') : 'Baseline'
 const dayMs = 86_400_000
 const webNumber = (value) => value === null || value === undefined ? 'Unavailable' : number(value)
 const bytes = (value) => value === null || value === undefined ? 'Unavailable'
-  : `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(value / 1_048_576)} MiB`
+  : `${numberFormatter.format(value / 1_048_576)} MiB`
 let summary
 
 function row(target, cells) {
