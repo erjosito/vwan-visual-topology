@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLanguage } from './i18n'
 import { vwanRoutingMatrix, type MatrixIssue, type MatrixRow, type MatrixTopology, type PropagationMarker } from './vwan-routing-matrix'
 import './vwan-routing-matrix.css'
+import { hubRouteTableLabel } from './hub-routing'
 
 export default function VwanRoutingMatrix({ topology, wanId, onClose }: {
   topology: MatrixTopology; wanId: string; onClose: () => void
@@ -68,13 +69,17 @@ function RoutingMatrixContent({ topology, wanId }: { topology: MatrixTopology; w
       : state === 'managed' ? row.managed : row.config.propagatedTableIds.includes('noneRouteTable') || row.config.labels.includes('none')))
     && contains([row.name, row.id, row.kind, row.hubId, matrix.hubs.find(hub => hub.id === row.hubId)?.name,
       row.config.associatedTableId, row.association?.name, ...row.prefixes, ...row.config.propagatedTableIds, ...row.config.labels, ...row.sourceIds], query))
+  const associationLabel = (row: MatrixRow) => {
+    const owner = matrix.hubs.find(hub => hub.id === row.association?.hubId)
+    return owner && row.association ? hubRouteTableLabel(owner.name, row.association) : l('Unresolved', '未解決')
+  }
   const rowDescription = (row: MatrixRow) => [
     `${row.name} (${row.id})`,
     ...(row.kind === 'VNet' ? [`${l('VNet prefixes', 'VNet プレフィックス')}: ${row.prefixes.length ? row.prefixes.join(', ') : l('Unknown / not captured', '不明 / 未取得')}`] : []),
     `${matrix.hubs.find(hub => hub.id === row.hubId)?.name} (${row.hubId}) / ${row.kind}`,
     l(row.enabled ? 'Enabled' : 'Disabled', row.enabled ? '有効' : '無効'),
     row.legacy ? l('Model defaults (not captured)', 'モデルの既定値 (未取得)') : row.config.status,
-    `${l('Associated table', '関連付け先テーブル')}: ${row.association?.name ?? l('Unresolved', '未解決')} (${row.config.associatedTableId ?? (row.legacy ? 'defaultRouteTable' : 'null')})`,
+    `${l('Associated table', '関連付け先テーブル')}: ${associationLabel(row)} (${row.config.associatedTableId ?? (row.legacy ? 'defaultRouteTable' : 'null')})`,
     ...row.sourceIds,
     ...(row.routingOwnerId ? [`${l('Routing controls inherited from hosting VNet', 'ルーティング設定の継承元 VNet')}: ${row.routingOwnerId}`] : []),
     ...row.issues.map(issue => issues[issue]),

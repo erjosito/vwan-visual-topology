@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { DEFAULT_HUB_TABLE, NONE_HUB_TABLE, hubRouteTables } from '../hub-routing'
+import { DEFAULT_HUB_TABLE, NONE_HUB_TABLE, hubRouteTables, hubRouteTableLabel } from '../hub-routing'
 import type { HubRoutingConfiguration } from '../model'
 import { t } from '../i18n'
 import { registerJapaneseMessages } from '../messages'
@@ -146,12 +146,12 @@ export function HubTablesEditor({ hub, topology, commit, onAttach, focusFirewall
           value={config.associatedTableId ?? ''} onChange={(event) => change({ associatedTableId: event.target.value })}>
           <option value="" disabled>{t('Unknown')}</option>
           {tables.filter((table) => !attachment.branch || table.id === DEFAULT_HUB_TABLE)
-            .map((table) => <option key={table.id} value={table.id}>{table.name} · {table.id}</option>)}
+            .map((table) => <option key={table.id} value={table.id}>{hubRouteTableLabel(hub.name, table)} · {table.id}</option>)}
         </select></label>
-        <div data-learning-evidence>{t('Propagated tables')}{tables.map((table) => <label key={table.id} className="aznet-toggle-row">
-          <input type="checkbox" checked={config.propagatedTableIds.includes(table.id)} onChange={(event) => change({
+        <div data-learning-evidence>{t('Propagated tables')}{tables.map((table) => <label key={table.id} className="aznet-toggle-row" title={table.id}>
+          <input type="checkbox" aria-description={table.id} checked={config.propagatedTableIds.includes(table.id)} onChange={(event) => change({
             propagatedTableIds: event.target.checked ? [...config.propagatedTableIds, table.id] : config.propagatedTableIds.filter((id) => id !== table.id),
-          })} />{table.name}
+          })} />{hubRouteTableLabel(hub.name, table)}
         </label>)}</div>
         <label>{t('Propagation labels')}<input key={JSON.stringify(config.labels)} className="aznet-input"
           defaultValue={config.labels.join(', ')} data-configuration-saved={config.labels.join(', ')} onBlur={(event) => {
