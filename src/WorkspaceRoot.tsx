@@ -160,6 +160,7 @@ function Workspace({ visible = true }: { visible?: boolean }) {
   const learningRef = useRef<CourseRunner | undefined>(undefined)
   const learningLoading = useRef<Promise<CourseRunner> | undefined>(undefined)
   const learningRevision = useRef(0)
+  const learningFailures = useRef({ domains: [] as import('./failures').FailureDomain[], revision: 0 })
   const practiceRef = useRef<PracticeSession | undefined>(undefined)
   const practiceLoading = useRef<Promise<PracticeSession> | undefined>(undefined)
   const practiceHistory = useRef<WorkspaceEditorHistory | undefined>(undefined)
@@ -203,7 +204,8 @@ function Workspace({ visible = true }: { visible?: boolean }) {
           const cached = practiceHistory.current
           const document = cached ? { mode: 'full' as const, topology: cached.topology } : current.document
           if (practiceRef.current?.isObsolete(document)) return undefined
-          return { practice: { ...current, document }, revision: learningRevision.current, scope: request.current }
+          return { practice: { ...current, document }, revision: learningRevision.current, scope: request.current,
+            failures: learningFailures.current }
         },
       })
       learningRef.current = runner
@@ -764,6 +766,12 @@ function Workspace({ visible = true }: { visible?: boolean }) {
     },
     loadLearning, learning, learningState,
     reportLearningObservation: (event) => learningRef.current?.observe(event),
+    reportLearningFailures: (domains) => {
+      const keys = (values: import('./failures').FailureDomain[]) => JSON.stringify(values.map((value) => `${value.kind}:${value.id}`).sort())
+      if (keys(domains) === keys(learningFailures.current.domains)) return
+      learningFailures.current = { domains: structuredClone(domains), revision: learningFailures.current.revision + 1 }
+      learningRef.current?.workspaceChanged()
+    },
     learningProgress, resetLearningProgress: (expected) => writeProgress(true, expected),
     retryLearningProgress: () => writeProgress(),
     backupLearningProgress: progress.backup,

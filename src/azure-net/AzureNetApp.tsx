@@ -295,6 +295,9 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
   const compareFileInputRef = useRef<HTMLInputElement | null>(null)
 
   const [faults, setFaults] = useWorkspaceEditorState<FailureDomain[]>('aznet.faults', [])
+  useLayoutEffect(() => {
+    if (workspaceSession?.practice) workspaceSession.reportLearningFailures?.(faults)
+  }, [faults, workspaceSession])
   const [resilience, setResilience] = useWorkspaceEditorState<{ revision: string; report: ResilienceReport }>('aznet.resilience')
   const [resilienceEndpoint, setResilienceEndpoint] = useWorkspaceEditorState<string>('aznet.resilienceEndpoint')
   const routingInput = useMemo(() => measureAzWork('routing-projection', () => azRoutingInput(topology)), [topology])
@@ -363,6 +366,8 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
       return undefined
     },
   }
+  const learningPathKey = JSON.stringify({ sourceKey: routingDraft.sourceKey, destinationKey: routingDraft.targetKey,
+    sourceAddress: routingDraft.sourceAddress, destinationAddress: routingDraft.targetAddress })
   const {
     analysisScope, setAnalysisScope, analysisRequest, setAnalysisRequest, setAnalysisEnabled,
     currentAnalysisRun, rawAnalysis, analysisRunning, continueAnalysis, cancelAnalysis, analysis,
@@ -2036,6 +2041,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
     const applicable = scenario.affected[id] ?? []
     if (applicable.length) return { title: 'Simulated failure — restore only', actions: applicable.map((fault) => ({
       label: `Restore ${failureLabel(fault)}`, onSelect: () => restoreFault(fault),
+      guidanceAnchor: guidanceAnchor('failure-action', fault.id),
     })) }
     const ordinary = getOrdinaryContextMenuSpec(target, deferred)
     let presented = ordinary ? [
@@ -2062,7 +2068,8 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
       (f.kind === 'site' && target.kind === 'site' || f.kind === 'er-location' && target.kind === 'er-location') && f.id === id ||
       f.kind === 'region' && ['vnet', 'subnet', 'gateway', 'route-server', 'appliance', 'vwan-hub'].includes(target.kind) &&
         f.id === regionKey([...topology.vnets, ...topology.vwanHubs].find((n) => n.id === id)?.region))
-    return ordinary && { ...ordinary, actions: [...presented, ...(domain ? [{ label: `Simulate failure of ${failureLabel(domain)}`, menuGroup: 'troubleshoot' as const, onSelect: () => addFault(domain) }]
+    return ordinary && { ...ordinary, actions: [...presented, ...(domain ? [{ label: `Simulate failure of ${failureLabel(domain)}`, menuGroup: 'troubleshoot' as const,
+      guidanceAnchor: guidanceAnchor('failure-action', domain.id), onSelect: () => addFault(domain) }]
       : ['vnet', 'subnet', 'gateway', 'route-server', 'appliance', 'vwan-hub'].includes(target.kind) ? [{ label: 'Azure region failure unassessed — set an explicit recognized region', menuGroup: 'troubleshoot' as const, disabled: true }] : [])] }
   }
   const openRouteMapRules = (selection: AzRouteMapSelection) => {
@@ -2258,7 +2265,20 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
               }
               setRouteTableConfiguration(false)
               setContextMenu(null)
-              if (cue.action === 'connection.configure') {
+              if (cue.action === 'failure.open') {
+                const entity = { kind: 'er-location' as const, locationId: cue.params.locationId }
+                if (!setSelected(entity)) return
+                setActiveTab(null)
+                setContextReturnFocus(null)
+                const bounds = guidanceRoot.current?.querySelector('[data-learning-canvas]')?.getBoundingClientRect()
+                setContextMenu({ kind: 'entity', entity, x: (bounds?.left ?? 0) + 60, y: (bounds?.top ?? 0) + 60 })
+              } else if (cue.action === 'path.open') {
+                setTraceSourceKey(`subnet:${cue.params.vnetId}:${cue.params.subnetId}`)
+                setActiveTab('tracer')
+              } else if (cue.action === 'diagnostics.open') {
+                setReviewFindingIds(null)
+                setActiveTab('diagnostics')
+              } else if (cue.action === 'connection.configure') {
                 if (!setSelected(cue.params.kind === 'er-link' ? { kind: 'er-link', linkId: cue.params.connectionId }
                   : { kind: 'vpn-connection', connectionId: cue.params.connectionId })) return
                 setActiveTab('editor')
@@ -2958,6 +2978,12 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
                       </select></label>{!coverage?.complete && <p role="status">{t('Routing not assessed')}: {coverage?.limitations.join(' ')}</p>}
                         <Suspense fallback={null}><HubRoutingReference key={hub.id} topology={topology} wanId={resolvedWanId(hub)} /></Suspense></>
                     })()}
+                    {workspaceSession?.learningView?.open && workspaceSession.learningState?.automatic && inspectedControlRib.available
+                      && workspaceSession.learningState.nativeObservations?.filter((event) =>
+                        event.siteId && routeSelection.kind === 'site' && event.siteId === routeSelection.siteId).map((event) =>
+                        <LearningInspection key={event.token} observation={event}
+                          prefixPresent={inspectedControlRib.entries.some((route) => route.prefix === event.prefix)}
+                          onObserve={workspaceSession.reportLearningObservation} />)}
                     <Suspense fallback={null}><BgpRouteTable key={JSON.stringify([routeSelection, hubTableInspection, guidanceRevision])}
                       entries={inspectedControlRib.entries} available={inspectedControlRib.available}
                       staticRouting={inspectedControlRib.staticRouting}
@@ -3026,7 +3052,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
                 }}
                 onClose={() => { setActiveTab(null); setFlowDetailSuspended(false); if (flowReturnDetail) { setDetailOwner(flowReturnDetail); setFlowReturnDetail(undefined) } }}
                 routingControls={
-              <section className="flow-route-refinements" data-testid="aznet-path-tracer-panel">
+              <section className="flow-route-refinements" data-testid="aznet-path-tracer-panel" data-learning-anchor={guidanceAnchor('path-controls')}>
                 {groupedPaths && (
                   <div data-testid="aznet-group-path-results" aria-label={t('Grouped routing results')}>
                     <strong>
@@ -3103,7 +3129,8 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
                         Forward Path ({resolvedSourceOpt.defaultIp} →{' '}
                         { (singleFlowForCustomIp ?? pairAnalysis.forward).destinationIp })
                       </h4>
-                      <div className="aznet-hop-list" data-testid="aznet-forward-hops">
+                      <div className="aznet-hop-list" data-testid="aznet-forward-hops"
+                        data-learning-anchor={!traceStale && !groupTrace && !singleFlowForCustomIp ? guidanceAnchor('path-forward', learningPathKey) : undefined}>
                         {(singleFlowForCustomIp ?? pairAnalysis.forward).hops.map((hop) => (
                           <div
                             key={hop.index}
@@ -3138,7 +3165,8 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
                           Return Path ({pairAnalysis.forward.destinationIp} →{' '}
                           {resolvedSourceOpt.defaultIp})
                         </h4>
-                        <div className="aznet-hop-list" data-testid="aznet-reverse-hops">
+                        <div className="aznet-hop-list" data-testid="aznet-reverse-hops"
+                          data-learning-anchor={!traceStale && !groupTrace ? guidanceAnchor('path-return', learningPathKey) : undefined}>
                           {pairAnalysis.reverse.hops.map((hop) => (
                             <div
                               key={hop.index}
@@ -3168,6 +3196,10 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
                     )}
                   </div>
                 )}
+                {workspaceSession?.learningView?.open && workspaceSession.learningState?.automatic && !traceStale && !groupTrace
+                  && !singleFlowForCustomIp && pairAnalysis && workspaceSession.learningState.nativeObservations?.filter((event) =>
+                    event.view?.startsWith('path-') && event.prefix === learningPathKey).map((event) =>
+                    <LearningInspection key={event.token} observation={event} prefixPresent={false} onObserve={workspaceSession.reportLearningObservation} />)}
               </FlowExplorer></Suspense>
             )}
 
@@ -3176,6 +3208,16 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
               <div className="aznet-card" data-testid="aznet-diagnostics-panel">
                 <h3>Root-Cause Azure Networking Diagnostics ({actionableCount} actionable)</h3>
                 <p>Use Check routing above the canvas for the whole landscape, or choose the flows that are expected to communicate below. Results update when the topology changes.</p>
+                {workspaceSession?.learningView?.open && workspaceSession.learningState?.automatic && !reviewFindingIds
+                  && workspaceSession.learningState.nativeObservations?.filter((event) => event.view === 'diagnostic').map((event) =>
+                    <div key={event.token}>
+                      {!diagnostics.some((finding) => finding.id === event.prefix) && <p role="status"
+                        data-learning-anchor={guidanceAnchor('diagnostic', event.prefix)}>
+                        {language === 'ja' ? `対象の指摘 ${event.prefix} は現在の設定で解消しました。他の指摘は下に表示されます。`
+                          : `Finding ${event.prefix} is clear in the current configuration. Other findings remain listed below.`}
+                      </p>}
+                      <LearningInspection observation={event} prefixPresent={false} onObserve={workspaceSession.reportLearningObservation} />
+                    </div>)}
                 {reviewFindingIds && <div data-testid="aznet-review-finding-scope">
                   Showing {visibleDiagnostics.length} current findings for the selected canvas marker.
                   <button type="button" className="aznet-btn" onClick={() => setReviewFindingIds(null)}>Show all findings</button>
@@ -3275,6 +3317,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
                       <div
                         className={`aznet-card${isAcknowledged(finding) ? ' acknowledged-warning' : ''}`}
                         data-finding-id={finding.id}
+                        data-learning-anchor={guidanceAnchor('diagnostic', finding.id)}
                         data-testid={`aznet-finding-${finding.category}`}
                         style={{ background: 'var(--surface)' }}
                       >
