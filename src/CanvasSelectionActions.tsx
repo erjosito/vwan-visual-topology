@@ -29,37 +29,82 @@ export function CanvasSelectionActions({ title, actions, onAll, onRun }: {
   const { headerActionsOpen, toggleHeaderActions, selectionActionsVisible, setSelectionActionsVisible,
     getSelectionActionsPosition, rememberSelectionActionsPosition } = useCanvasPresentation()
   const [position, setPosition] = useState(getSelectionActionsPosition)
+  const [placement, setPlacement] = useState<{ position?: CanvasPanelPosition; dockHeight: number }>({ dockHeight: 0 })
+  const parked = useRef<CanvasPanelPosition | undefined>(undefined)
   const panel = useRef<HTMLElement>(null)
   const drag = useRef<{ pointerId: number; x: number; y: number; left: number; top: number } | undefined>(undefined)
   const enabled = !!session && !session.practice && selectionActionsVisible
   useLayoutEffect(() => {
     const element = panel.current
     if (!element || !enabled || !element.offsetParent) return
-    const observer = new ResizeObserver(() => setPosition(current => {
-      if (!current) return current
-      const next = boundedPosition(element, current)
-      rememberSelectionActionsPosition(next)
-      return next.x === current.x && next.y === current.y ? current : next
-    }))
+    const parent = element.offsetParent
+    if (!(parent instanceof HTMLElement)) return
+    let dockedAt: string | undefined
+    const update = () => {
+      if (drag.current) return
+      const dimensions = `${parent.clientWidth}:${parent.clientHeight}:${element.offsetWidth}:${element.offsetHeight}`
+      if (dockedAt === dimensions) return
+      const bounds = parent.getBoundingClientRect()
+      const obstacles = [...new Set([...parent.querySelectorAll('svg [aria-pressed="true"], .canvas-controls-stack, .canvas-overlay')]
+        .map(node => node.closest('g[role="group"]') ?? node))]
+        .map(node => node.getBoundingClientRect()).filter(box => box.width > 0 && box.height > 0)
+      const safe = (point: CanvasPanelPosition) => !obstacles.some(box =>
+        bounds.left + point.x < box.right + 8 && bounds.left + point.x + element.offsetWidth > box.left - 8
+        && bounds.top + point.y < box.bottom + 8 && bounds.top + point.y + element.offsetHeight > box.top - 8)
+      const edge = boundedPosition(element, { x: parent.clientWidth - element.offsetWidth - 12, y: parent.clientHeight })
+      const xs = [12, edge.x, ...obstacles.flatMap(box => [box.right - bounds.left + 8, box.left - bounds.left - element.offsetWidth - 8])]
+      const ys = [12, edge.y, ...obstacles.flatMap(box => [box.bottom - bounds.top + 8, box.top - bounds.top - element.offsetHeight - 8])]
+      const candidates = [
+        ...(position ? [position] : []),
+        ...(parked.current ? [parked.current] : []),
+        ...ys.flatMap(y => xs.map(x => ({ x, y }))),
+      ].map(point => boundedPosition(element, point))
+      const next = candidates.find(safe)
+      if (next) parked.current = next
+      // Reserving a dock changes SVG bounds; do not alternate back into the space it creates.
+      dockedAt = next ? undefined : dimensions
+      const dockHeight = next ? 0 : element.offsetHeight + 12
+      setPlacement(current => current.position?.x === next?.x && current.position?.y === next?.y && current.dockHeight === dockHeight
+        ? current : { position: next, dockHeight })
+    }
+    const observer = new ResizeObserver(update)
     observer.observe(element)
-    observer.observe(element.offsetParent)
-    const controls = element.offsetParent.querySelector(':scope > .canvas-controls-stack')
+    observer.observe(parent)
+    const controls = parent.querySelector(':scope > .canvas-controls-stack')
     if (controls) observer.observe(controls)
-    return () => observer.disconnect()
-  }, [enabled, rememberSelectionActionsPosition])
+    const mutation = new MutationObserver(() => { dockedAt = undefined; update() })
+    const svg = parent.querySelector('svg[tabindex]')
+    if (svg) {
+      observer.observe(svg)
+      mutation.observe(svg, { attributes: true, attributeFilter: ['viewBox'] })
+      for (const selected of svg.querySelectorAll('[aria-pressed="true"]')) {
+        mutation.observe(selected.closest('g[role="group"]') ?? selected,
+          { subtree: true, attributes: true, attributeFilter: ['x', 'y', 'transform', 'aria-pressed'] })
+      }
+    }
+    update()
+    return () => { observer.disconnect(); mutation.disconnect() }
+  }, [enabled, position, expanded])
   const moveTo = (next: CanvasPanelPosition) => {
     if (!panel.current) return
     const bounded = boundedPosition(panel.current, next)
     rememberSelectionActionsPosition(bounded)
     setPosition(bounded)
+    setPlacement({ position: bounded, dockHeight: 0 })
   }
   if (!enabled) return null
   const closeMenu = () => { menu?.button.focus(); setMenu(undefined) }
   const primary = actions.filter(action => action.selectionAction && !action.danger)
   const menuAction = primary.find(action => action.label === menu?.label)
   if (!primary.length) return null
-  return <nav ref={panel} className="canvas-selection-actions" aria-label={t('Selected object actions')}
-    style={position ? { left: position.x, top: position.y } : undefined}>
+  const endDrag = () => {
+    if (!drag.current) return
+    drag.current = undefined
+    setPosition(current => current && { ...current })
+  }
+  return <div className="canvas-selection-slot" style={{ height: placement.dockHeight }}><nav ref={panel} className="canvas-selection-actions" aria-label={t('Selected object actions')}
+    data-docked={!placement.position || undefined}
+    style={placement.position ? { left: placement.position.x, top: placement.position.y } : undefined}>
     <div className="canvas-selection-heading">
     <button type="button" className="canvas-selection-move" aria-label={`${t('Move selection actions')}: ${title}`}
       title={`${title}. ${t('Drag to move. Arrow keys move the panel; Home resets its position.')}`}
@@ -73,8 +118,8 @@ export function CanvasSelectionActions({ title, actions, onAll, onRun }: {
         const start = drag.current
         if (start?.pointerId !== event.pointerId) return
         moveTo({ x: start.left + event.clientX - start.x, y: start.top + event.clientY - start.y })
-      }} onPointerUp={() => { drag.current = undefined }} onLostPointerCapture={() => { drag.current = undefined }}
-      onPointerCancel={() => { drag.current = undefined }}
+      }} onPointerUp={endDrag} onLostPointerCapture={endDrag}
+      onPointerCancel={endDrag}
       onKeyDown={event => {
         const delta = { ArrowLeft: [-16, 0], ArrowRight: [16, 0], ArrowUp: [0, -16], ArrowDown: [0, 16] }[event.key]
         if (!delta && event.key !== 'Home') return
@@ -107,5 +152,5 @@ export function CanvasSelectionActions({ title, actions, onAll, onRun }: {
     {menu && menuAction?.children && !contextActionDisabled(menuAction) && <Suspense fallback={null}><TopologyContextMenu x={menu.button.getBoundingClientRect().left}
       y={menu.button.getBoundingClientRect().bottom + 4} title={t(menuAction.label)}
       actions={menuAction.children} onClose={closeMenu} /></Suspense>}
-  </nav>
+  </nav></div>
 }

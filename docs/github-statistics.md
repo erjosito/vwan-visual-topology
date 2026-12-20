@@ -24,7 +24,9 @@ with no additional hosting plan, database or monitoring workspace.
 Each schema-v1 snapshot records collection start/end times, repository star,
 fork and subscriber counters, and all published releases (including
 prereleases). Assets have stable release/asset IDs, filenames, sizes, timestamps
-and cumulative download counts. Draft releases, release descriptions,
+and cumulative download counts. The dashboard's per-asset table only shows
+Windows installers (`.exe` and `.msix`); collection and historical aggregates
+still cover all release assets. Draft releases, release descriptions,
 identities of visitors/stargazers, referrers and visited paths are not retained.
 
 An optional separate GitHub token enables the last 14 days of daily repository

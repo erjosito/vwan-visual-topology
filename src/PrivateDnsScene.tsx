@@ -31,10 +31,10 @@ export default function PrivateDnsScene({ workspace, boxes, owners, layer, onOpe
     return <g key={link.id} data-testid={`private-dns-link-${link.id}`} data-zone-id={link.zoneId}
       data-owner-id={link.owner.id} data-link-state={link.state} role="img" aria-label={description}>
       <title>{description} {t('Resolution policy')}: {link.resolutionPolicy}. {t('Autoregistration')}: {t(workspace.registrationLinkIds.includes(link.id) ? 'Enabled' : 'Disabled')}.</title>
-      <path d={curve.d} fill="none" stroke={link.state === 'unknown' ? 'var(--warning)' : 'var(--purple)'}
+      <path d={curve.d} fill="none" stroke="var(--dns-link)"
         strokeWidth={1.5} strokeDasharray={link.state === 'unknown' ? '2 7' : '6 5'} />
       <rect x={curve.label.x - 75} y={curve.label.y - 12} width={150} height={24} rx={6}
-        fill="var(--surface)" stroke="var(--purple)" />
+        fill="var(--surface)" stroke="var(--dns-link)" />
       <DiagramNodeText text={label} x={curve.label.x} y={curve.label.y + 4} width={140} fontSize={10} anchor="middle" />
     </g>
   })
