@@ -85,10 +85,13 @@ function renderHistory() {
   const traffic = summary.trafficDays.filter(({ date }) => date >= cutoff)
   const downloads = summary.series.filter(({ date }) => date >= cutoff)
   const web = (summary.web?.days ?? []).filter(({ date }) => date >= cutoff)
+  const showSiteErrors = web.some(({ errors }) => errors !== null && errors !== undefined)
+  element('web-errors-header').hidden = !showSiteErrors
   for (const id of ['web-cards', 'web-rows']) element(id).replaceChildren()
   for (const [key, title, format] of [
     ['hits', 'Web site hits', webNumber], ['bytesSent', 'Web data out', bytes], ['errors', 'Reported site errors', webNumber],
   ]) {
+    if (key === 'errors' && !showSiteErrors) continue
     const measured = web.filter((entry) => entry[key] !== null && entry[key] !== undefined)
     card(title, measured.length ? measured.reduce((sum, entry) => sum + entry[key], 0) : null,
       `${measured.length}/${element('range').value} UTC days measured; total of available samples`, 'web-cards', format)
@@ -103,7 +106,9 @@ function renderHistory() {
     date: entry.date, mib: entry.bytesSent === null || entry.bytesSent === undefined ? null : entry.bytesSent / 1_048_576,
   })), [{ key: 'mib', color: '#8de0c2' }], 'Daily Static Web App outgoing data in MiB.')
   for (const entry of [...web].reverse()) {
-    row('web-rows', [entry.date, webNumber(entry.hits), bytes(entry.bytesSent), webNumber(entry.errors)])
+    const cells = [entry.date, webNumber(entry.hits), bytes(entry.bytesSent)]
+    if (showSiteErrors) cells.push(webNumber(entry.errors))
+    row('web-rows', cells)
   }
   const cloud = (summary.cloud?.days ?? []).filter(({ date }) => date >= cutoff)
   for (const id of ['cloud-cards', 'cloud-rows']) element(id).replaceChildren()
