@@ -136,6 +136,13 @@ empty canvas, and leave the current design unchanged.
    - **On-Premises Sites**: Connect to hubs via **ExpressRoute**, **VPN** (BGP or Static), or **SD-WAN**; add site-to-site WAN links; or configure site route maps and static routing tables.
 5. **Save, Share, or Load JSON Topologies**: Use **Load**, **Save** and **Save As** for explicit artifact operations; recovery storage is not a JSON backup. See the [document lifecycle](./document-lifecycle.md) for destination and close behavior. Web users can explicitly save a cloud copy and enable a revocable read-only link through [Cloud account](./cloud-accounts.md#read-only-sharing). Old `#s=...` links remain read-only embedded snapshots; new full-topology links are no longer generated. Desktop users can share local JSON files.
 
+Virtual WAN connection association and explicit propagation targets use
+`<hub name>/<table name>`, including `hub1/default` and `hub1/none`.
+Original table IDs remain in association options and propagation tooltips and
+accessible descriptions. Propagation labels remain separate, case-sensitive
+subscriptions. This naming change does not add remote-table target support;
+invalid or unresolved saved references retain the existing admission errors.
+
 ---
 
 ## 2. Downloadable Sample JSON Topologies

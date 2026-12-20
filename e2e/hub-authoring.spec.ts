@@ -10,8 +10,81 @@ import '../src/route-map-messages-ja'
 import { vpnNatFixture } from '../tests/fixtures/vpn-nat'
 import { ALL_KNOWN_AZURE_REGIONS } from '../src/er-locations-catalog'
 import { projectAzFailures, projectVwanFailures } from '../src/failures'
-import { openWorkspaceActions, openWorkspaceMenu, runWorkspaceHistory } from './document-action-helpers'
+import { openWorkspaceActions, openWorkspaceMenu, revealInDisclosures, runWorkspaceHistory } from './document-action-helpers'
 import '../src/ErRouteLearningSettings'
+
+for (const language of ['en', 'ja'] as const) for (const managed of [false, true]) {
+  test(`${language} ${managed ? 'managed' : 'editable'}: connection tables identify their actual hub and retain local scope`, async ({ page }) => {
+    await loadLanguage(language)
+    const text = (value: string) => translate(language, value)
+    const topology = azHubFirewallTopology()
+    topology.vwanHubs[0].name = 'hub1'
+    topology.vwanHubs[0].routingIntent.private = managed
+    topology.vwanHubs[0].routeTables!.filter(table => table.id !== 'defaultRouteTable').forEach(table => { table.name = 'Custom' })
+    topology.vwanHubs.push(...['hub2'].map(name => ({
+      id: name, name, region: 'westeurope', preference: 'ExpressRoute' as const,
+      routingIntent: { private: false, internet: false },
+      routeTables: [
+        { id: `${name}-custom`, name: 'Custom', labels: [] },
+      ],
+    })))
+    topology.vnets[0].vwanHubAttachment!.hubRouting = {
+      status: 'configured', associatedTableId: 'defaultRouteTable',
+      propagatedTableIds: ['trusted', 'noneRouteTable'],
+      labels: ['CaseSensitive'],
+    }
+    topology.vnets[1].vwanHubAttachment = {
+      hubId: 'hub2', enabled: true, hubRouting: {
+        status: 'configured', associatedTableId: 'defaultRouteTable', propagatedTableIds: ['hub2-custom'], labels: ['CaseSensitive'],
+      },
+    }
+    topology.vwanHubs[1].routingIntent.private = managed
+    await page.addInitScript(({ topology, language }) => {
+      localStorage.setItem('vwan-visual-topology:language:v1', language)
+      if (!localStorage.getItem('aznet-visual-topology:v1')) {
+        localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
+      }
+    }, { topology, language })
+    await page.setViewportSize({ width: language === 'ja' ? 390 : 1440, height: 1100 })
+    await page.goto('/?mode=full')
+    const edge = page.getByTestId('aznet-vnet-connection-trusted-a')
+    await edge.focus()
+    await edge.press('Enter')
+    const original = await saved(page, 'full')
+    const panel = page.getByTestId('vwan-vnet-connection-panel')
+    const check = async (surface: typeof panel, hubName = 'hub1') => {
+      const associated = surface.getByRole('combobox', { name: new RegExp(`^${text('Associated table')}`), includeHidden: true }).first()
+      await revealInDisclosures(associated)
+      await expect(associated.locator('option:checked')).toHaveText(`${hubName}/default · defaultRouteTable`)
+      if (managed) await expect(associated).toBeDisabled()
+      else await expect(associated).toBeEnabled()
+      await expect(surface.getByRole('checkbox', { name: `${hubName}/none`, exact: true }).first()).toBeVisible()
+      const duplicates = surface.getByRole('checkbox', { name: `${hubName}/Custom`, exact: true })
+      expect(await duplicates.evaluateAll((inputs, count) => inputs.slice(0, count).map(input => input.getAttribute('aria-description')), hubName === 'hub1' ? 2 : 1))
+        .toEqual(hubName === 'hub1' ? ['trusted', 'untrusted'] : ['hub2-custom'])
+      if (!managed) await duplicates.first().focus()
+      await expect(surface.getByRole('checkbox', { name: new RegExp(`^${hubName === 'hub1' ? 'hub2' : 'hub1'}/`) })).toHaveCount(0)
+      expect(await saved(page, 'full')).toEqual(original)
+    }
+    await check(panel)
+    await page.keyboard.press('Escape')
+    await openRegionEditor(page, 'full', text)
+    const hubEditor = page.getByTestId('aznet-hub-tables-editor')
+    await check(hubEditor)
+    await page.reload()
+    await edge.focus()
+    await edge.press('Enter')
+    await check(panel)
+    await page.keyboard.press('Escape')
+    const remoteEdge = page.getByTestId('aznet-vnet-connection-trusted-b')
+    await remoteEdge.focus()
+    await remoteEdge.press('Enter')
+    await check(panel, 'hub2')
+    await page.keyboard.press('Escape')
+    await openRegionEditor(page, 'full', text, 'hub2')
+    await check(hubEditor, 'hub2')
+  })
+}
 
 for (const mode of ['full'] as const) for (const language of ['en', 'ja'] as const) {
   test(`${mode} ${language}: retains gateway-scoped ER controls and advanced source upgrade evidence without changing attachments`, async ({ page }) => {
@@ -52,12 +125,12 @@ for (const mode of ['full'] as const) for (const language of ['en', 'ja'] as con
   })
 }
 
-async function openRegionEditor(page: Page, mode: string, text: (value: string) => string) {
-  const node = mode === 'vwan' ? page.locator('[data-node-id="hub-local"]') : page.getByTestId('aznet-vwanhub-hub-local')
+async function openRegionEditor(page: Page, mode: string, text: (value: string) => string, hubId = 'hub-local') {
+  const node = mode === 'vwan' ? page.locator(`[data-node-id="${hubId}"]`) : page.getByTestId(`aznet-vwanhub-${hubId}`)
   await (await node.getAttribute('role') === 'group' ? node.locator(':scope > .network-node') : node).focus()
   await page.keyboard.press('Shift+F10')
   await page.getByRole('menuitem', { name: text(mode === 'vwan' ? 'Edit configuration' : 'Configure virtual hub'), exact: true }).click()
-  return mode === 'vwan' ? page.locator('.object-editor') : page.getByTestId('aznet-vwanhub-config-hub-local')
+  return mode === 'vwan' ? page.locator('.object-editor') : page.getByTestId(`aznet-vwanhub-config-${hubId}`)
 }
 
 for (const mode of ['full'] as const) {
