@@ -44,7 +44,11 @@ export async function auditAccessibility({ baseURL, artifacts }) {
             await expect(sidebar).toBeVisible()
             if (sample.state !== 'learning-sidebar') {
               await sidebar.getByRole('button', { name: 'Load practice network', exact: true }).click()
+              await expect(page.getByTestId('practice-workspace-bar')).toBeVisible()
+              await expect(sidebar.getByRole('button', { name: 'Pause learning', exact: true })).toBeVisible()
               if (sample.state === 'learning-prediction') {
+                await page.bringToFront()
+                await page.getByTestId('aznet-subnet-app-work').scrollIntoViewIfNeeded()
                 await page.getByTestId('aznet-subnet-app-work').focus()
                 await page.keyboard.press('Shift+F10')
                 await page.getByRole('menuitem', { name: 'Open path explorer', exact: true }).click()
