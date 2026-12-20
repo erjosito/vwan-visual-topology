@@ -13,8 +13,93 @@ import { analyzeAzNetConnectivity } from './diagnostics'
 import { applyAzRoutingIntentEdit } from './routing-intent'
 import { applyRoutingIntentEdit } from '../native-routing-intent'
 import { analyzeAzResilience } from '../failure-analysis'
+import { validateAzNetTopology } from './model'
+import { parseAzNetJson } from './admission'
+import { vnetAddressError } from './addressing'
+import { groupAzNetSpokes } from '../spoke-groups'
+import { generateAzNetBicep } from './bicep-export'
+import { bicepDefaults, generateBicep } from '../bicep-export'
+import { wanFileProjection } from './wan-files'
 
 describe('subnet-free VNet address-space parity', () => {
+  it('retains explicit unknown inventory without certifying addresses, routes, flows or deployment', () => {
+    const { native } = addressSpaceParity()
+    const placeholder = native.vnets[1]
+    placeholder.prefixes = []
+    placeholder.addressSpaceStatus = 'unknown'
+    const input = { ...native, syntheticProvenance: { source: 'Reviewed synthetic inventory' } }
+    const before = structuredClone(input)
+    const admitted = parseAzNetJson(JSON.stringify(input))
+    expect(admitted).toEqual(before)
+    expect(parseAzNetTopology(admitted)).toEqual(before)
+    expect(vnetAddressError(placeholder)).toBe('Enter valid IPv4 network CIDRs.')
+    expect(validateAzNetTopology(admitted)).toContain(`VNet "${placeholder.name}" must have at least one CIDR prefix.`)
+    expect(validateAzNetTopology(admitted, { allowUnknownAddressInventory: true })).toEqual([])
+    expect(groupAzNetSpokes(admitted).flatMap(group => group.members.map(vnet => vnet.id))).not.toContain(placeholder.id)
+    const simulation = simulateAzNet(admitted)
+    expect(simulation.controlPlaneComplete).toBe(false)
+    expect(simulation.routingLimitations).toContainEqual(expect.objectContaining({
+      code: 'VNET_ADDRESS_SPACE_UNKNOWN', completeness: 'not-assessed',
+    }))
+    expect(simulation.vwanHubTableCoverage.regional.defaultRouteTable.complete).toBe(false)
+    expect(traceAzNetFlow(admitted, simulation, { kind: 'vnet', vnetId: 'local' }, '10.3.0.4').status).toBe('not-assessed')
+    expect(getAzNetEndpoints(admitted).some(endpoint => endpoint.ref.kind === 'vnet' && endpoint.ref.vnetId === placeholder.id)).toBe(false)
+    expect(analyzeAzNetConnectivity(admitted, simulation, { scope: 'all' })).toMatchObject({
+      complete: false, limitsReached: ['VNet address space is unknown; routing coverage is incomplete.'],
+    })
+    const request: PlatformRequest = { contractVersion: 1, operation: 'evaluate', document: { mode: 'full', topology: admitted },
+      requirements: [
+        { id: 'route', kind: 'route', table: 'regional', hubTableId: 'defaultRouteTable', prefix: '192.0.2.0/24', expectation: 'absent' },
+        { id: 'allow', kind: 'flow', source: { kind: 'vnet', vnetId: 'local' }, target: { kind: 'vnet', vnetId: 'remote-work' },
+          sourceAddress: '10.1.0.4', destinationAddress: '10.3.0.4', expectation: 'allow' },
+        { id: 'isolate', kind: 'flow', source: { kind: 'vnet', vnetId: 'local' }, target: { kind: 'vnet', vnetId: 'regional-work' },
+          sourceAddress: '10.1.0.4', destinationAddress: '192.0.2.4', expectation: 'deny' },
+      ] }
+    const result = executePlatform(request)
+    expect(result.errors).toEqual([])
+    expect(result.status).toBe('not assessed')
+    expect(result.assessments.map(assessment => assessment.outcome)).toEqual(['not assessed', 'not assessed', 'not assessed'])
+    expect(result.document?.topology).toEqual(before)
+    expect(executePlatform({ ...request, operation: 'validate' }).errors).toContainEqual(expect.objectContaining({
+      message: `VNet "${placeholder.name}" must have at least one CIDR prefix.`,
+    }))
+    const settings = bicepDefaults(wanFileProjection(admitted))
+    expect(() => generateAzNetBicep(admitted)).toThrow(/address spaces are unknown/)
+    expect(() => generateAzNetBicep(admitted, { vwan: settings })).toThrow(/address spaces are unknown/)
+    expect(() => generateBicep(admitted, settings)).toThrow(/address spaces are unknown/)
+    expect(input).toEqual(before)
+  })
+
+  it('keeps unknown inventory admission narrow and resumes modeled coverage after addresses are supplied', () => {
+    const { native } = addressSpaceParity()
+    native.vnets[1].prefixes = []
+    expect(validateAzNetTopology(native, { allowUnknownAddressInventory: true })).toContain(
+      `VNet "${native.vnets[1].name}" must have at least one CIDR prefix.`)
+    expect(executePlatform({ contractVersion: 1, operation: 'simulate', document: { mode: 'full', topology: native } }).status).toBe('invalid')
+    expect(() => parseAzNetTopology({ ...native, vnets: [{ ...native.vnets[1], addressSpaceStatus: 'unreviewed' }] })).toThrow(/expected unknown/)
+    native.vnets[1].addressSpaceStatus = 'unknown'
+    native.vnets[1].prefixes = ['not-a-cidr']
+    expect(validateAzNetTopology(native, { allowUnknownAddressInventory: true })).toContain(
+      `VNet "${native.vnets[1].name}" has invalid CIDR "not-a-cidr".`)
+    expect(simulateAzNet(native).controlPlaneComplete).toBe(false)
+    expect(() => generateAzNetBicep(native)).toThrow(/address spaces are unknown/)
+    const grouped = structuredClone(native)
+    delete grouped.p2sGateways
+    delete grouped.p2sClients
+    delete grouped.interWanVpns
+    grouped.vnets = [structuredClone(native.vnets[1]), { ...structuredClone(native.vnets[1]), id: 'other-unknown', name: 'Other unknown' }]
+    grouped.vnets.forEach(vnet => { vnet.prefixes = ['10.2.0.0/24'] })
+    expect(groupAzNetSpokes(grouped)).toEqual([])
+    grouped.vnets.forEach(vnet => { delete vnet.addressSpaceStatus })
+    expect(groupAzNetSpokes(grouped)).toHaveLength(1)
+    native.vnets[1].prefixes = ['10.2.0.0/24']
+    delete native.vnets[1].addressSpaceStatus
+    expect(validateAzNetTopology(native)).toEqual([])
+    const simulation = simulateAzNet(native)
+    expect(simulation.controlPlaneComplete).toBe(true)
+    expect(traceAzNetFlow(native, simulation, { kind: 'vnet', vnetId: 'local' }, '10.2.0.4').status).toBe('delivered')
+  })
+
   it('qualifies legacy local, intra-WAN, inter-WAN and P2S flows with original identities and independent replies', () => {
     const { native, legacy } = addressSpaceParity()
     const before = structuredClone(native)

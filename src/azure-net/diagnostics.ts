@@ -1064,6 +1064,7 @@ export function createAzNetConnectivityAnalysis(
   input: AzNetTopology, inputSimulation: AzSimulationResult, inputScope: AzConnectivityScope,
 ) {
   const { topology, simulation, scope } = structuredClone({ topology: input, simulation: inputSimulation, scope: inputScope })
+  const unknownAddresses = topology.vnets.some(vnet => vnet.addressSpaceStatus === 'unknown')
   const endpoints = getAzNetEndpoints(topology)
   const workloads = endpoints.filter((e) => e.group === 'workload')
   const sites = endpoints.filter((e) => e.group === 'site' || scope.scope === 'landscape' && e.group === 'p2s-client')
@@ -1199,8 +1200,8 @@ export function createAzNetConnectivityAnalysis(
   let pending = iterator.next()
   let cancelled = false
   const snapshot = (limitsReached: string[] = []): AzConnectivityReport => ({
-    findings: structuredClone(findings), checked, total, complete: checked === total && !cancelled,
-    limitsReached,
+    findings: structuredClone(findings), checked, total, complete: checked === total && !cancelled && !unknownAddresses,
+    limitsReached: [...limitsReached, ...(unknownAddresses ? ['VNet address space is unknown; routing coverage is incomplete.'] : [])],
     continuation: {
       status: cancelled ? 'cancelled' : limitsReached.includes('maxStoredFindings') ? 'capacity'
         : !pending.done ? 'paused' : checked === total ? 'complete' : 'unavailable',

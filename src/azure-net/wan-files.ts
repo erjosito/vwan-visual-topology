@@ -15,6 +15,7 @@ export function wanFileProjection(topology: AzNetTopology): Topology {
       routingIntent: { ...hub.routingIntent, privatePrefixes: hub.routingIntent.privatePrefixes ?? [] } })),
     spokes: topology.vnets.map(vnet => ({
       id: vnet.id, name: vnet.name, region: vnet.region, prefixes: vnet.prefixes,
+      ...(vnet.addressSpaceStatus === undefined ? {} : { addressSpaceStatus: vnet.addressSpaceStatus }),
       hubId: vnet.vwanHubAttachment?.enabled ? vnet.vwanHubAttachment.hubId : undefined,
       hubRouting: vnet.vwanHubAttachment?.hubRouting,
       propagateDefaultRoute: vnet.vwanHubAttachment?.propagateDefaultRoute,
