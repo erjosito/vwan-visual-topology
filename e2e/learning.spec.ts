@@ -50,9 +50,11 @@ for (const language of ['en', 'ja'] as const) {
     await expect(sidebar(page).getByTestId('learning-task')).toHaveAttribute('data-task-id', c12.taskOrder[0])
     await learningOptions(page, language)
     const history = page.getByTestId(`learning-challenge-history-${c11.id}`)
-    await expect(history).toContainText(edition
-      ? (language === 'ja' ? '第 1 版を完了 · 第 2 版が利用可能' : 'Edition 1 completed · edition 2 available')
+    await expect(history.locator('td').nth(0)).toContainText(edition
+      ? (language === 'ja' ? '第 1 版を完了' : 'Edition 1 completed')
       : (language === 'ja' ? '版の記録なし' : 'edition not recorded'))
+    await expect(history.locator('td').nth(1)).toHaveText(language === 'ja' ? '第 2 版' : 'Edition 2')
+    if (edition) await expect(history.locator('td').nth(2)).toHaveText(language === 'ja' ? '新版が利用可能' : 'New edition available')
     await expect(history.locator('time')).toHaveAttribute('dateTime', '2026-11-18T12:00:00.000Z')
     await history.getByRole('button').click()
     await sidebar(page).getByRole('button', { name: runnerLabels.replayConfirm[language], exact: true }).click()
