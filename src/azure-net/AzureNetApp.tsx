@@ -2153,6 +2153,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
         name={topology.vwanHubs.find((hub) => hub.id === snatHubId)?.name ?? snatHubId}
         commit={(mutate) => commitTopology((next) => mutate(next))} onClose={() => setSnatHubId(undefined)} /></Suspense>}
       {detailOwner && <Suspense fallback={null}><NetworkDetail topology={topology} owner={{ kind: 'vnet', id: detailOwner }} returnFocus={detailReturnFocus}
+        nvaBgpPeers={simulation.nvaBgpPeers}
         suspended={flowDetailSuspended}
         onTracePacket={setPacketRequest}
         onExploreFlow={exploreFlow}

@@ -367,6 +367,21 @@ Evidence: [native gallery experiment](../src/gallery-aznet-evidence.test.ts) and
 
 ## 9. Current Workspace and Modeling Workflows
 
+**VNet detail** connects visible original NVA and ARS icons with long dashed,
+**BGP**-labeled control-plane links. A configured link remains red when its
+modeled peer is unavailable, including whole-VM failure; it disappears when
+either endpoint is hidden. These are not packet paths or live adjacencies.
+Use **BGP neighbors** for the exact peer evidence and peers in other VNets.
+
+To configure active/standby advertisements, right-click the NVA and choose
+**Configure Appliance**, then expand **Advertised route attributes**. Set the
+**AS-path suffix** for each advertised prefix: with ASN `65080`, leave the
+primary suffix empty and enter `65080 65080` on the standby, then **Save peer
+route attributes**. The engine adds the NVA ASN first, yielding `[65080]`
+versus `[65080, 65080, 65080]`. With other ranking inputs equal, the shorter
+path wins. These source attributes apply to the original NVA's advertisements,
+not to one specific ARS peer; inspect ARS routes to confirm the result.
+
 Equal-ranked Route Server NVA advertisements remain unresolved candidates, not
 qualified ECMP. Effective subnet routes and traces retain that uncertainty.
 Forward and reply traces are independent deterministic representatives: even

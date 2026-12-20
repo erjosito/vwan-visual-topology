@@ -12,6 +12,7 @@ import type { AzBgpRibEntry } from './engine'
 import { registerJapaneseMessages } from '../messages'
 
 registerJapaneseMessages({
+  'For active/standby, repeat the standby NVA ASN in each advertised prefix AS-path suffix. The engine adds the peer ASN first; two extra copies make a three-AS path. With other ranking inputs equal, the shorter path is preferred. This applies to the original NVA advertisements, not to one specific ARS peer.': 'アクティブ／スタンバイでは、各広告プレフィックスの AS パス サフィックスにスタンバイ NVA の ASN を繰り返し入力します。エンジンは先頭にピア ASN を追加するため、2 回追加すると 3 AS のパスになります。他の選択条件が等しい場合、短いパスが優先されます。これは元の NVA の広告に適用され、特定の ARS ピアだけには限定されません。',
   'Source-side policy / SDN candidates, not NVA receiver wire attributes. Inspect NVA learned BGP routes or BGP neighbors for ARS-to-NVA exports.': '送信元側のポリシー / SDN 候補であり、NVA 受信側のワイヤ属性ではありません。ARS から NVA への広告は NVA 学習 BGP ルートまたは BGP ネイバーで確認します。',
 })
 
@@ -20,6 +21,7 @@ export function PeerRouteAttributes({ app, onSave }: { app: AzAppliance; onSave:
   if (!app.advertisedPrefixes?.length) return null
   return <details><summary>{t('Advertised route attributes · {0}', app.name)}</summary>
     <p className="muted">{t('AS-path suffixes follow the peer ASN. These are source advertisements, before inbound ARS policies.')}</p>
+    <p className="muted">{t('For active/standby, repeat the standby NVA ASN in each advertised prefix AS-path suffix. The engine adds the peer ASN first; two extra copies make a three-AS path. With other ranking inputs equal, the shorter path is preferred. This applies to the original NVA advertisements, not to one specific ARS peer.')}</p>
     <form onSubmit={(event) => {
       event.preventDefault()
       try {

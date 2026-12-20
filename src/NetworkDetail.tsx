@@ -20,7 +20,8 @@ import { ApplicationFlowPanel } from './ApplicationFlowPanel'
 import { applicationProjection, validateApplicationInventory, type ApplicationResult } from './application'
 import { revisionOf } from './platform/service'
 import { TopologyContextMenu, type ContextAction } from './TopologyContextMenu'
-import { networkDetailProjection, type DetailEntity, type DetailTarget } from './network-detail-projection'
+import { networkDetailBgpRelationships, networkDetailProjection, type DetailEntity, type DetailTarget } from './network-detail-projection'
+import type { AzNvaBgpPeer } from './azure-net/engine'
 import { NetworkDetailAttachments } from './NetworkDetailAttachments'
 import { NetworkDetailRelationships } from './NetworkDetailRelationships'
 import subnetIcon from './assets/azure/subnet.svg'
@@ -31,9 +32,10 @@ import { nvaBackendFailureAction } from './nva-backend-failure'
 
 export interface DetailBoundary { direction: 'forward' | 'reply'; destination: string; evidence: string; subnetIds: string[] }
 
-export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, initialLoadBalancerId, initialWorkloadSubnetId, boundaries = [], returnFocus, suspended = false, onSelect, onSelectTarget, onApplianceAction, onTracePacket, onExploreFlow, getContextActions, commit, onClose }: {
+export function NetworkDetail({ topology, owner, nvaBgpPeers, selectedId, selectedTargetId, initialLoadBalancerId, initialWorkloadSubnetId, boundaries = [], returnFocus, suspended = false, onSelect, onSelectTarget, onApplianceAction, onTracePacket, onExploreFlow, getContextActions, commit, onClose }: {
   topology: InventoryTopology
   owner: InventoryOwner
+  nvaBgpPeers?: Record<string, AzNvaBgpPeer[]>
   selectedId?: string
   selectedTargetId?: string
   initialLoadBalancerId?: string
@@ -119,6 +121,7 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
     visible.push(selected)
   }
   const entities = networkDetailProjection(topology, owner)
+  const bgpRelationships = networkDetailBgpRelationships(topology, owner, nvaBgpPeers)
   const loadBalancers = entities.filter((entity) => entity.kind === 'load-balancer')
   const attachedEntities = entities.filter((entity) => entity.kind !== 'load-balancer')
   const sharedEntities = attachedEntities.filter((entity) => entity.subnetIds.length > 1 || (entity.nicIds?.length ?? 0) > 1)
@@ -326,8 +329,9 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
         <section aria-label={t('Subnets and NIC attachments')}>
           <label className="detail-subnet-search">{t('Search subnets')}<input type="search" value={subnetQuery} onChange={(event) => { setSubnetQuery(event.target.value); setSubnetPage(0) }} /></label>
           {!network.subnets.length && <p>{t('No detailed subnets have been declared. No workload addressing is inferred from VNet prefixes.')}</p>}
-          <div className={`detail-subnet-layout${loadBalancers.some(publicLb) ? ' has-public-lb' : ''}`} ref={graph}>
-          <NetworkDetailRelationships graph={graph} loadBalancers={loadBalancers} />
+          <div className="detail-relationship-graph" ref={graph}>
+          <NetworkDetailRelationships graph={graph} loadBalancers={loadBalancers} bgpRelationships={bgpRelationships} />
+          <div className={`detail-subnet-layout${loadBalancers.some(publicLb) ? ' has-public-lb' : ''}`}>
           <div className="detail-subnet-list">
           {visibleSubnets.map((subnet) => {
             const addressError = subnetAddressError(network.prefixes, subnet.prefix)
@@ -390,9 +394,11 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
             <NetworkDetailAttachments entities={attachedEntities.filter((entity) => !entity.subnetIds.length)}
               workloads={workloads} selectedId={selectedId} selectedTargetId={selectedTargetId} onSelect={selectWorkload} onActions={entityActions} />
           </section>}
+          </div>
         </section>
         <p className="detail-diagram-help">{t('Subnet pipes and branches show declared attachments, not forwarding links. Right-click or press Shift+F10 on a resource for actions.')}</p>
         {loadBalancers.length > 0 && <p className="detail-diagram-help">{t('Solid lines: frontend placement. Dashed lines: NIC backend membership. The Internet bar is a public frontend boundary, not a subnet or a forwarding path.')}</p>}
+        {bgpRelationships.length > 0 && <p className="detail-diagram-help">{t('Long dashed lines labeled BGP: configured NVA to ARS control-plane relationships, not packet paths or live sessions. Unavailable relationships are red. Only visible original endpoints are linked; inspect BGP neighbors for peers in other VNets.')}</p>}
       </div>
       {error && !configuration && <p role="alert" className="notice error">{error}</p>}
       {boundaries.length > 0 && <section aria-label={t('Selected flow boundaries')}>

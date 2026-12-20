@@ -1,5 +1,31 @@
 import { failedWorkloadVm, sameInventoryOwner, workloadEndpointKey, type InventoryOwner, type InventoryTopology } from './inventory'
 import type { ApplicationReference } from './application'
+import type { AzNvaBgpPeer } from './azure-net/engine'
+
+export interface DetailBgpRelationship {
+  applianceId: string
+  routeServerId: string
+  label: string
+  availability: 'available' | 'unavailable' | 'unknown'
+  peerState?: AzNvaBgpPeer['state']
+}
+
+export function networkDetailBgpRelationships(topology: InventoryTopology, owner: InventoryOwner,
+  peers?: Record<string, AzNvaBgpPeer[]>): DetailBgpRelationship[] {
+  if (topology.version !== 2 || owner.kind !== 'vnet') return []
+  const vnet = topology.vnets.find(vnet => vnet.id === owner.id)
+  const ars = vnet?.routeServer
+  if (!ars) return []
+  return (vnet.appliances ?? []).filter(app => app.kind === 'nva-vm' && ars.peerApplianceIds.includes(app.id)).map(app => {
+    const peer = peers?.[app.id]?.find(peer => peer.routeServerId === ars.id
+      && peer.routeServerVnetId === vnet.id && peer.applianceVnetId === vnet.id)
+    return {
+      applianceId: app.id, routeServerId: ars.id, label: `${app.name} (${app.id}) - ${ars.name} (${ars.id})`,
+      availability: peer ? peer.state === 'available' ? 'available' : 'unavailable' : 'unknown',
+      peerState: peer?.state,
+    }
+  })
+}
 
 export type DetailTarget =
   | { kind: 'network' | 'subnet' | 'appliance' | 'gateway' | 'route-server' | 'site'; id: string }
