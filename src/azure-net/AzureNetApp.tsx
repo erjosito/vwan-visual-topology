@@ -37,6 +37,7 @@ import { ConfigurationEditStatus, InspectorSection, PresentationGroup } from '..
 import { previewSubnetActions, previewVnetActions } from '../context-actions'
 import { useWorkspaceEditorState, useWorkspaceSession } from '../workspace-context'
 import { DocumentActions } from '../DocumentActions'
+import { ReportProblem } from '../FeedbackEntry'
 import { WorkspaceCanvasTabs, WorkspaceTabPanel } from '../WorkspaceTabs'
 import type { ContextAction } from '../TopologyContextMenu'
 import type { DetailTarget } from '../network-detail-projection'
@@ -2526,6 +2527,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
             {t(analysisRunning ? 'Checking all modeled networks…' : currentAnalysisRun?.status === 'cancelled'
               ? 'Analysis cancelled; unassessed cases remain unverified.' : 'Routing check failed. No complete result is available.')}
             {analysisRunning && <button type="button" className="aznet-btn" onClick={cancelAnalysis}>{t('Cancel analysis')}</button>}
+            {currentAnalysisRun?.status === 'failed' && <ReportProblem failure="routing-check-failed" />}
           </div>}
           {analysis && <div className="routing-check-status" data-testid="aznet-routing-check-status" role="status">
             <span>{analysisRunning ? t('Checking all modeled networks…') : analysis.continuation.status === 'cancelled'

@@ -2,7 +2,7 @@ import { ThemeSelector } from './ThemeSelector'
 import { LanguageSelector } from './LanguageSelector'
 import { useWorkspaceSession } from './workspace-context'
 import { t, useLanguage } from './i18n'
-import { lazy, Suspense, useState } from 'react'
+import { useState } from 'react'
 import { LearningStatus } from './learning/LearningStatus'
 import { CloudMenu } from './cloud/CloudMenu'
 import { PresentationGroup } from './WorkspacePresentation'
@@ -10,7 +10,7 @@ import { CanvasStyleSettings, WorkspaceActionsToggle } from './CanvasPresentatio
 import { DocumentArtifactStatus } from './DocumentActions'
 import { PlatformLinks } from './PlatformLinks'
 
-const FeedbackDialog = lazy(() => import('./FeedbackDialog').then(module => ({ default: module.FeedbackDialog })))
+import { FeedbackEntry } from './FeedbackEntry'
 
 export function WorkspaceMenu() {
   return <>
@@ -47,7 +47,7 @@ export function WorkspaceHelpMenu() {
       <PlatformLinks />
       <small className="muted" data-testid="app-version">AzNetSim {import.meta.env.VITE_APP_VERSION}</small>
     </PresentationGroup>
-    {feedbackOpen && <Suspense fallback={null}><FeedbackDialog onClose={() => setFeedbackOpen(false)} /></Suspense>}
+    {feedbackOpen && <FeedbackEntry onClose={() => setFeedbackOpen(false)} />}
   </>
 }
 
