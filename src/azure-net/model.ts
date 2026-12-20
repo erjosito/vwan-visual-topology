@@ -199,6 +199,7 @@ export interface AzVwanHubAttachment {
 }
 
 export interface AzVNet {
+  addressSpaceStatus?: 'unknown'
   bgpCommunities?: VnetBgpCommunities
   id: string
   name: string
@@ -563,7 +564,7 @@ export function coexistenceChecks(topology: AzNetTopology) {
   })
 }
 
-export function validateAzNetTopology(input: unknown): string[] {
+export function validateAzNetTopology(input: unknown, options: { allowUnknownAddressInventory?: boolean } = {}): string[] {
   let topology: AzNetTopology
   try { topology = parseAzNetTopology(input) }
   catch (error) { return [error instanceof Error ? error.message : 'Invalid topology.'] }
@@ -594,7 +595,8 @@ export function validateAzNetTopology(input: unknown): string[] {
     if (vnet.label !== undefined && (typeof vnet.label !== 'string' || vnet.label.length > 120)) {
       errors.push(`VNet "${vnet.name}" label must be a string of at most 120 characters.`)
     }
-    if (!Array.isArray(vnet.prefixes) || !vnet.prefixes.length) {
+    if ((!Array.isArray(vnet.prefixes) || !vnet.prefixes.length)
+      && !(options.allowUnknownAddressInventory && vnet.addressSpaceStatus === 'unknown' && vnet.prefixes.length === 0)) {
       errors.push(`VNet "${vnet.name}" must have at least one CIDR prefix.`)
     }
     for (const prefix of vnet.prefixes ?? []) {

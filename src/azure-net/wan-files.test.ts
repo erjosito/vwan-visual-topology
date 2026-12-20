@@ -13,6 +13,25 @@ import { createDiscrepancyBundle, readDiscrepancyBundle } from '../discrepancy-b
 import { importAzureCapture } from '../azure-import'
 
 describe('Full Hybrid WAN file workflows', () => {
+  it('round-trips explicitly reviewed unknown VNet addresses with captured identity and provenance', () => {
+    const { topology } = importAzNetCapture(contextObservationFixture())
+    topology.vnets[0].prefixes = []
+    topology.vnets[0].addressSpaceStatus = 'unknown'
+    const before = structuredClone(topology)
+    const admitted = parseAzNetJson(JSON.stringify(topology))
+    expect(admitted).toEqual(before)
+    expect(admitted.azureImport).toEqual(before.azureImport)
+    expect(admitted.vnets[0].vwanHubAttachment).toEqual(before.vnets[0].vwanHubAttachment)
+    expect(wanFileProjection(admitted).spokes[0]).toMatchObject({
+      id: topology.vnets[0].id, prefixes: [], addressSpaceStatus: 'unknown',
+    })
+    expect(() => generateAzNetBicep(admitted, { vwan: bicepDefaults(wanFileProjection(admitted)) })).toThrow(/address spaces are unknown/)
+    const unmarked = structuredClone(topology)
+    delete unmarked.vnets[0].addressSpaceStatus
+    expect(() => parseAzNetTopology(unmarked)).toThrow(/needs at least one prefix/)
+    expect(topology).toEqual(before)
+  })
+
   it('qualifies the untouched ARM-shaped live captures without requiring a non-returned transit flag', () => {
     for (const filename of ['baseline-v1', 'baseline-v2', 'isolated-v2']) {
       const capture = JSON.parse(readFileSync(resolve('verification/2026-12-vwan/evidence', `${filename}.json`), 'utf8'))

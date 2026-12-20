@@ -56,7 +56,7 @@ export function groupAzNetSpokes(topology: AzNetTopology, excluded: ReadonlySet<
   const groupedMembers = new Set(topology.connectedGroups?.flatMap(group => group.memberVnetIds))
   return collectGroups(topology.vnets, vnet => {
     if (excluded.has(vnet.id) || groupedMembers.has(vnet.id) || isHubVnetRole(vnet.role)
-      || !vnet.prefixes.length || vnet.gateways.length || vnet.appliances.length || vnet.routeServer
+      || vnet.addressSpaceStatus === 'unknown' || !vnet.prefixes.length || vnet.gateways.length || vnet.appliances.length || vnet.routeServer
       || vnet.subnets.some(subnet => subnet.privateEndpoints?.length || subnet.internetEgressStatus === 'unknown')) return
     const peerings = topology.vnetPeerings.filter(link => link.vnetAId === vnet.id || link.vnetBId === vnet.id)
     let hubId: string

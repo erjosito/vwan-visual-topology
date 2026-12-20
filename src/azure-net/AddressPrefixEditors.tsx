@@ -43,7 +43,10 @@ export function VnetPrefixEditor({ vnet, onChange }: EditorProps) {
       validate={(raw) => vnetAddressError({ ...vnet, prefixes: prefixes(raw) })}
       onCommit={(raw) => onChange((draft) => {
         const target = draft.vnets.find((entry) => entry.id === vnet.id)
-        if (target) target.prefixes = prefixes(raw)
+        if (target) {
+          target.prefixes = prefixes(raw)
+          if (target.prefixes.length && !vnetAddressError(target)) delete target.addressSpaceStatus
+        }
       })}
       style={{ width: 130, fontSize: 11.5 }} />
   </label>
