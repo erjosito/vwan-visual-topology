@@ -3,10 +3,14 @@ import { t } from './i18n'
 
 export const ConfigurationEditStatus = lazy(() => import('./ConfigurationEditStatus'))
 
-export function InspectorSection({ title, summary, initialOpen, children }: {
-  title: string; summary: string; initialOpen: boolean; children: ReactNode
+export function InspectorSection({ title, summary, initialOpen, basic = false, children }: {
+  title: string; summary: string; initialOpen: boolean; basic?: boolean; children: ReactNode
 }) {
   const [expanded, setExpanded] = useState(initialOpen)
+  if (basic) return <section className="presentation-inspector-section presentation-basic-section" aria-label={title}>
+    <h3>{title}<Suspense fallback={null}><ConfigurationEditStatus section /></Suspense></h3>
+    {children}
+  </section>
   return <details className="presentation-inspector-section" data-grouped
     open={expanded} onToggle={event => setExpanded(event.currentTarget.open)}>
     <summary>{title}<span>{summary}</span><Suspense fallback={null}><ConfigurationEditStatus section /></Suspense></summary>
