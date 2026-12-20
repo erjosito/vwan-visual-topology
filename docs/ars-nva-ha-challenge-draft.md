@@ -206,6 +206,12 @@ author. It lowers observed impact within the measured population, not the
 need to retain earned progress. These are point-in-time aggregates, not
 active-user counts or a count of all users.
 
+Subsequent user-provided evidence, relayed by Stats on 2026-12-20, confirms
+cloud-saved learning progress exists outside what the zero opt-in snapshot
+establishes. Treat zero as measured opt-in participation only, not zero existing
+progress or no affected learners. Preserve existing progress; do not use this
+snapshot to justify removing compatibility.
+
 Before any promoted curriculum/belt change, check Learning progress at
 <https://telemetry.aznet-simulator.com/>, record the snapshot UTC timestamp and
 relevant counts, and apply the authoring telemetry preflight. Coverage is only
