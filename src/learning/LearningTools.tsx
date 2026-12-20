@@ -30,6 +30,14 @@ export function LearningTools(props: {
   useEffect(() => {
     if (view.open && ready) document.getElementById('learning-title')?.focus({ preventScroll: true })
   }, [view.open, ready])
+  useEffect(() => {
+    if (!failed) return
+    const menu = trigger.current?.closest<HTMLDetailsElement>('.presentation-group')
+    if (menu) {
+      menu.open = true
+      menu.querySelector('summary')?.focus({ preventScroll: true })
+    }
+  }, [failed])
   return <>
     <button ref={trigger} type="button" data-testid="learning-open"
       aria-label={t('Learn & practice')} title={t('Learn & practice')}
@@ -39,7 +47,11 @@ export function LearningTools(props: {
         ? session.setLearningDetailsOpen(!session.learningDetailsOpen)
         : setView({ ...view, open: !view.open })}>{t('Learn & practice')}</button>
     {view.open && Panel && <Panel document={props.document} onGuide={props.onGuide}
-      onPause={() => { setView({ ...view, open: false }); trigger.current?.focus({ preventScroll: true }) }} />}
+      onPause={() => {
+        setView({ ...view, open: false })
+        const returnFocus = trigger.current?.closest('.presentation-group')?.querySelector('summary') ?? trigger.current
+        returnFocus?.focus({ preventScroll: true })
+      }} />}
     {loading && <span role="status">{t('Loading learning status...')}</span>}
     {failed && <p role="status">{t('Learning tools could not load. Your workspace is unchanged; reload to retry.')}
       <button type="button" onClick={() => window.location.reload()}>{t('Reload')}</button></p>}

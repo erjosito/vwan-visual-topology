@@ -6,7 +6,7 @@ It accepts an already-admitted native v1/v2 document as read-only identity conte
 and a separate, strictly validated version-1 DNS request/configuration.
 
 The native web and Electron editors separate **Checks > DNS assessment** from
-**Tools / Workspace controls > DNS configuration**. Assessment is read-only and
+**Tools > DNS configuration**. Assessment is read-only and
 uses saved configuration. Choose a client VNet and a modeled target from
 dropdowns; lookup never requires typing an FQDN. **Configure DNS** opens the
 configuration view for deliberate edits. Missing client DNS settings, including

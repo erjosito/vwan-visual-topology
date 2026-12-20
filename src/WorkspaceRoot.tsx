@@ -97,9 +97,6 @@ function Workspace({ visible = true }: { visible?: boolean }) {
   const visibleRef = useRef(visible)
   const language = useLanguage()
   const text = (en: string, ja: string) => language === 'ja' ? ja : en
-  const [presentationPreview, setPresentationPreview] = useState(() => {
-    try { return localStorage.getItem('aznet-ui-preview:v1') !== 'false' } catch { return true }
-  })
   const cloud = useCloudSession()
   const accountId = cloud?.account?.id
   const accountRef = useRef(accountId)
@@ -701,10 +698,6 @@ function Workspace({ visible = true }: { visible?: boolean }) {
   }, [active, activeSave])
   return <WorkspaceSessionContext value={{
     tabId: !practicing ? active?.id : undefined,
-    presentationPreview, setPresentationPreview: (value) => {
-      setPresentationPreview(value)
-      try { localStorage.setItem('aznet-ui-preview:v1', String(value)) } catch { /* Keep the choice in this tab. */ }
-    },
     openLibrary: () => { leavePractice(); request.current++; setLibraryOpen(true) },
     newDocument: () => { void newWorkspace() },
     openDocument, reportImportError, getRequestVersion: () => request.current,
@@ -800,7 +793,7 @@ function Workspace({ visible = true }: { visible?: boolean }) {
         getCommands={tab => documents.get(tab).commands}
         onActivate={tab => { if (tab.id !== active?.id && activateTab(tab)) tabFocusRequest.current = tab.id }}
         onClose={tab => closeTabs([tab])} onNew={() => { void newWorkspace() }} /> : null }}>
-    <div className={`simulator-shell${maximized ? ' canvas-maximized' : ''}`} data-canvas-style={style} data-ui-preview={presentationPreview || undefined}
+    <div className={`simulator-shell${maximized ? ' canvas-maximized' : ''}`} data-canvas-style={style} data-ui-preview
       data-header-actions={headerActionsOpen || undefined}>
       {notice && !libraryOpen && <div role="alert" className="notice error workspace-import-notice"><span>{localizeDiagnostic(notice)}</span>
         <button type="button" onClick={() => setNotice('')}>{t('Dismiss')}</button>

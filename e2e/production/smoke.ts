@@ -1,6 +1,6 @@
 import { expect, test as base, type Page } from '@playwright/test'
 import { openLearning } from '../learning-helpers'
-import { downloadTopologyCopy, togglePresentation } from '../document-action-helpers'
+import { downloadTopologyCopy, openWorkspaceMenu, runWorkspaceHistory } from '../document-action-helpers'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { assetGraph } from '../../scripts/production-assets.mjs'
@@ -34,12 +34,10 @@ async function ready(page: Page, mode: string) {
 test.describe('default presentation', () => {
   test.use({ storageState: { cookies: [], origins: [] } })
   for (const mode of ['full']) {
-    test(`${mode}: new UI starts by default and legacy remains available`, async ({ page }) => {
+    test(`${mode}: compact UI stays available across reload without a legacy switch`, async ({ page }) => {
       await page.goto(`/?mode=${mode}`)
       await ready(page, mode)
-      const toggle = page.getByTestId('ui-preview-toggle')
-      await expect(toggle).toHaveText('Use legacy UI')
-      await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+      await expect(page.getByTestId('ui-preview-toggle')).toHaveCount(0)
       await expect(page.locator('.presentation-group > summary').filter({ hasText: /^File$/ })).toBeVisible()
       const settings = page.locator('.presentation-group:has([data-language-selector])')
       await settings.locator('summary').click()
@@ -57,12 +55,13 @@ test.describe('default presentation', () => {
       const docs = await pendingDocs
       await expect(docs.getByRole('heading', { level: 1 })).toBeVisible()
       await docs.close()
-      await togglePresentation(page)
-      await expect(toggle).toHaveText('Use new UI')
+
+      await page.evaluate(() => localStorage.setItem('aznet-ui-preview:v1', 'false'))
       await page.reload()
-      await expect(toggle).toHaveAttribute('aria-pressed', 'false')
-      await expect(page.getByRole('combobox', { name: 'Canvas style', exact: true })).toHaveValue('dots')
-      await expect(page.getByRole('combobox', { name: 'Connection style', exact: true })).toHaveValue('curved')
+      await expect(page.getByTestId('ui-preview-toggle')).toHaveCount(0)
+      await settings.locator('summary').click()
+      await expect(settings.getByRole('combobox', { name: 'Canvas style', exact: true })).toHaveValue('dots')
+      await expect(settings.getByRole('combobox', { name: 'Connection style', exact: true })).toHaveValue('curved')
     })
   }
 })
@@ -78,7 +77,7 @@ test('AzNetSim documentation branding and language switching work under producti
   await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', /VNets.*hub-and-spoke.*Virtual WAN.*hybrid/)
   await page.getByRole('link', { name: 'classic hub-and-spoke', exact: true }).click()
   await ready(page, 'full')
-  await expect(page.getByRole('heading', { name: 'Azure Network Simulator', exact: true })).toBeVisible()
+  await expect(page.locator('.aznet-brand-icon')).toHaveText('AzNetSim')
   await expect(page).toHaveTitle('Azure Network Simulator (AzNetSim)')
 })
 
@@ -158,12 +157,12 @@ for (const mode of ['full']) {
     expect(graph.files.some(({ path }: { path: string }) => /\/(?:progress-sync|FlowExportControls|CloneVnetDialog|AddressPrefixEditors|subnet-allocation|VnetRoutingSettings)-/.test(path))).toBe(false)
     if (mode !== 'vwan') expect(graph.files.some(({ path }: { path: string }) => /\/(?:VnetCommunityEditor|LearningInspection)-/.test(path))).toBe(false)
     if (mode !== 'vwan') expect(graph.files.some(({ path }: { path: string }) => /\/(?:warning-triage|warning-evidence|WarningAcknowledgement|Explain)-/.test(path))).toBe(false)
-    if (!await page.getByTestId('document-cloud-state').count()) {
+    if (!await page.getByTestId('cloud-account-open').count()) {
       expect(graph.files.some(({ path }: { path: string }) => /\/CloudDocumentSaveStatus-/.test(path))).toBe(false)
     }
     expect(graph.files.some(({ path }: { path: string }) => /\/(?:LearningDialog|task-guidance|LearningStatusDetails|TrackOverview|tracks|concept-bodies|belt-stages)-/.test(path))).toBe(false)
     expect(graph.files.some(({ path }: { path: string }) => mode === 'vwan' ? /\/(?:AzureNetApp|azure-net-schema)-/.test(path) : /\/App-/.test(path))).toBe(false)
-    const toolsButton = page.getByRole('button', { name: 'Workspace controls', exact: true })
+    const toolsButton = page.getByRole('button', { name: 'Tools', exact: true })
     if (await toolsButton.getAttribute('aria-expanded') === 'false') await toolsButton.click()
     await page.getByTestId('private-dns-open').click()
     await expect(page.getByTestId('private-dns-dialog')).toBeVisible()
@@ -197,10 +196,14 @@ for (const mode of ['full']) {
     if (mode !== 'vwan') {
       expect(graph.files.some(({ path }: { path: string }) => /\/ErLocationInfoModal-/.test(path))).toBe(false)
       const locationOpener = page.getByTestId('aznet-open-er-locations-btn')
+      if (!await locationOpener.isVisible()) await toolsOpener.click()
+      await tools.getByRole('searchbox').fill('ER Locations')
       await locationOpener.click()
       const locations = page.getByTestId('er-location-info-modal')
       await locations.getByRole('searchbox').fill('Frankfurt')
       await locations.getByTestId('close-er-location-info-modal').click()
+      if (!await locationOpener.isVisible()) await toolsOpener.click()
+      await tools.getByRole('searchbox').fill('ER Locations')
       await locationOpener.click()
       await expect(locations.getByRole('searchbox')).toHaveValue('Frankfurt')
       await locations.getByTestId('close-er-location-info-modal').click()
@@ -212,6 +215,7 @@ for (const mode of ['full']) {
       await page.getByRole('button', { name: 'Close Azure files', exact: true }).click()
     }
     const galleryOpener = page.getByRole('button', { name: 'Sample topologies', exact: true })
+    await openWorkspaceMenu(page, 'Learn')
     await galleryOpener.click()
     const gallery = page.getByTestId(`${mode === 'vwan' ? 'vwan' : 'aznet'}-sample-gallery-modal`)
     await expect(gallery).toBeVisible()
@@ -221,7 +225,7 @@ for (const mode of ['full']) {
     await expect(gallery).toContainText('No samples match your search.')
     await page.keyboard.press('Escape')
     await expect(gallery).toHaveCount(0)
-    await expect(galleryOpener).toBeFocused()
+    await expect(page.locator('.presentation-group > summary').filter({ hasText: /^Learn$/ })).toBeFocused()
     const firstOptionalPanelMs = performance.now() - panelStart
     const originalTab = await page.evaluate(() => JSON.parse(localStorage.getItem('network-simulator:workspace-tabs:v1')!).activeId)
     const switchStart = performance.now()
@@ -254,6 +258,7 @@ for (const language of ['en', 'ja']) {
     await page.waitForLoadState('networkidle')
     expect([...requested].some(path => /\/samples-[\w-]+\.js$/.test(path))).toBe(false)
     for (const sample of AZURE_NET_SAMPLES) {
+      await openWorkspaceMenu(page, 'Learn')
       await page.getByTestId('aznet-sample-select').selectOption(sample.id)
       await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.name))
         .toBe(sample.topology.name)
@@ -290,6 +295,7 @@ test('closing a gallery selection while the embedded sample bundle loads preserv
   const key = 'aznet-visual-topology:v1'
   await expect.poll(() => page.evaluate(key => localStorage.getItem(key), key)).not.toBeNull()
   const original = await page.evaluate(key => localStorage.getItem(key), key)
+  await openWorkspaceMenu(page, 'Learn')
   await page.getByRole('button', { name: 'Sample topologies', exact: true }).click()
   const gallery = page.getByTestId('aznet-sample-gallery-modal')
   const started = page.waitForRequest(request => /\/assets\/samples-[\w-]+\.js$/.test(new URL(request.url()).pathname))
@@ -348,6 +354,7 @@ for (const mode of ['full']) {
 
     const sample = await readFile(mode === 'vwan' ? 'public/docs/samples/hub-routing-preferences.json' : 'public/docs/samples/azure-net/hub-spoke-firewall-udr.json')
     await page.locator('input[data-desktop-import]').setInputFiles({ name: 'native.json', mimeType: 'application/json', buffer: sample })
+    await openWorkspaceMenu(page, 'Checks')
     await page.getByRole('button', { name: 'Check routing', exact: true }).click()
     if (mode === 'vwan') {
       await expect(page.locator('.routing-check-status')).toContainText(/Checked|completed/)
@@ -444,9 +451,9 @@ for (const mode of ['full']) {
       const name = page.getByLabel('Topology name', { exact: true })
       const before = await name.inputValue()
       await name.fill('Offline design')
-      await page.getByRole('button', { name: 'Undo', exact: true }).click()
+      await runWorkspaceHistory(page, 'Undo')
       await expect(name).toHaveValue(before)
-      await page.getByRole('button', { name: 'Redo', exact: true }).click()
+      await runWorkspaceHistory(page, 'Redo')
       await expect(name).toHaveValue('Offline design')
       await page.getByRole('button', { name: /^Select hub / }).first().focus()
       await page.keyboard.press('Shift+F10')
@@ -456,11 +463,12 @@ for (const mode of ['full']) {
     } else {
       const vnets = page.getByRole('button', { name: /^VNet / })
       const count = await vnets.count()
+      await offlineTools.getByRole('searchbox').fill('+ VNet')
       await page.getByTestId('aznet-add-vnet-btn').click()
       await expect(vnets).toHaveCount(count + 1)
-      await page.getByRole('button', { name: '↶ Undo', exact: true }).click()
+      await runWorkspaceHistory(page, 'Undo')
       await expect(vnets).toHaveCount(count)
-      await page.getByRole('button', { name: '↷ Redo', exact: true }).click()
+      await runWorkspaceHistory(page, 'Redo')
       await expect(vnets).toHaveCount(count + 1)
       await page.getByTestId('aznet-subnet-sub-data-db').focus()
       await page.keyboard.press('Shift+F10')

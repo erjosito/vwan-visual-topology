@@ -6,7 +6,6 @@ import { workspaceIdentityKey } from './workspace-objects'
 import type { WorkspaceIdentity, WorkspaceObject } from './workspace-objects'
 import './workspace-tools.css'
 import { workspaceCapabilities, workspaceCapabilityLimits } from './workspace-capabilities'
-import { useWorkspaceSession } from './workspace-context'
 
 type WorkspaceAction = ContextAction & { testId?: string }
 const storageKey = 'aznet-workspace-tools:v1'
@@ -64,7 +63,6 @@ export function WorkspaceTools<Selection>({ creationActions, resourceActions = [
 }) {
   const id = useId()
   useLanguage()
-  const preview = useWorkspaceSession()?.presentationPreview
   const capabilityText = t
   const [visibility, setVisibility] = useState(() => ({ open: initialOpen(), request: dismissRequest, openRequest }))
   const requested = visibility.openRequest !== openRequest
@@ -87,12 +85,29 @@ export function WorkspaceTools<Selection>({ creationActions, resourceActions = [
     if (!header) return
     const update = () => setTop(Math.max(0, header.getBoundingClientRect().bottom))
     const observer = new ResizeObserver(update)
-    observer.observe(header)
+    const shell = header.closest('.simulator-shell')
+    const observeLayout = () => {
+      observer.disconnect()
+      observer.observe(header)
+      for (let element: Element | null = header; element && element !== shell; element = element.parentElement) {
+        for (let preceding = element.previousElementSibling; preceding; preceding = preceding.previousElementSibling) {
+          observer.observe(preceding)
+        }
+      }
+      update()
+    }
+    const mutations = new MutationObserver(observeLayout)
+    for (let element = header.parentElement; element; element = element.parentElement) {
+      mutations.observe(element, { childList: true })
+      if (element === shell) break
+    }
+    observeLayout()
     window.addEventListener('resize', update)
     window.addEventListener('scroll', update, true)
     update()
     return () => {
       observer.disconnect()
+      mutations.disconnect()
       window.removeEventListener('resize', update)
       window.removeEventListener('scroll', update, true)
     }
@@ -136,7 +151,7 @@ export function WorkspaceTools<Selection>({ creationActions, resourceActions = [
     ...(resourceActions.length ? [{ title: t('Manage workspace resources'), actions: resourceActions, selection: false }] : []),
     ...(selection ? [{ title: selection.title, actions: selection.actions, selection: true }] : []),
   ].filter((group) => visibleActions(group.actions, query).length)
-  if (preview) groups.sort((a, b) => Number(b.selection) - Number(a.selection))
+  groups.sort((a, b) => Number(b.selection) - Number(a.selection))
   const run = (action: WorkspaceAction) => {
     if (!window.matchMedia('(min-width: 901px)').matches) changeOpen(false, true)
     const handler = action.run ?? action.onSelect
@@ -154,7 +169,7 @@ export function WorkspaceTools<Selection>({ creationActions, resourceActions = [
     inventory?.onSelect(object.selection)
   }
   const actionSections = groups.map((group) => <section key={group.title} aria-label={group.title}>
-    {preview && !group.selection && selection && !query ? <details>
+    {!group.selection && selection && !query ? <details>
       <summary>{group.title}</summary>
       <ActionList actions={group.actions} query={query} onRun={run} />
     </details> : <>
@@ -164,8 +179,8 @@ export function WorkspaceTools<Selection>({ creationActions, resourceActions = [
   </section>)
   return <>
     <button type="button" ref={opener} aria-expanded={open} aria-controls={id}
-      aria-label={t(preview ? 'Tools' : 'Workspace controls')} title={t('Workspace controls')}
-      onClick={() => changeOpen(!open)}>{t(preview ? 'Tools' : 'Workspace controls')}</button>
+      aria-label={t('Tools')} title={t('Workspace controls')}
+      onClick={() => changeOpen(!open)}>{t('Tools')}</button>
     {open && <>
       <button type="button" className="workspace-tools-backdrop" aria-label={t('Close workspace controls')}
         onClick={() => changeOpen(false, true)} />
@@ -185,7 +200,7 @@ export function WorkspaceTools<Selection>({ creationActions, resourceActions = [
             setSearch(event.target.value)
           }} />
         </label>
-        {preview && actionSections}
+        {actionSections}
         {(!query || capabilityMatches.length > 0) && <details className="workspace-tools-objects" data-testid="workspace-capabilities" open={query ? true : undefined}>
           <summary>{t('Capability coverage')}</summary>
           <div style={{ overflowX: 'auto' }}>
@@ -217,7 +232,6 @@ export function WorkspaceTools<Selection>({ creationActions, resourceActions = [
             {matches.length > 100 && <p role="status">{t('Showing {0} of {1} objects. Refine your search to find others.', 100, matches.length)}</p>}
           </>}
         </details>}
-        {!preview && actionSections}
         {!groups.length && !matches.length && !capabilityMatches.length && <p role="status">{t('No commands match your search.')}</p>}
         {!selection && <p className="muted">{t('Select an object on the canvas or find it here for its configuration, routes and connection actions.')}</p>}
       </aside>

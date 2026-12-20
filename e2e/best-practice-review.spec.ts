@@ -4,39 +4,34 @@ import { dualExpressRouteTopology } from '../tests/fixtures/dual-expressroute'
 import type { AzNetTopology } from '../src/azure-net/model'
 import { readFile } from 'node:fs/promises'
 import { openPacketTrace, closePacketTrace, setExactTraffic } from './packet-trace-helpers'
+import { openWorkspaceMenu, runWorkspaceHistory } from './document-action-helpers'
 
 const storageKey = 'aznet-visual-topology:v1'
 const saved = (page: Page) => page.evaluate(key => JSON.parse(localStorage.getItem(key)!).topology as AzNetTopology, storageKey)
-async function open(page: Page, language: 'en' | 'ja', preview: boolean) {
+async function open(page: Page) {
   const launch = page.getByTestId('best-practice-open')
   await page.getByTestId('aznet-app').waitFor({ state: 'visible' })
   await expect(launch).toBeAttached()
-  if (preview && !await launch.isVisible()) {
-    const header = page.locator('.workspace-header-toggle')
-    if (page.viewportSize()!.width < 600) await expect(header).toBeVisible()
-    if (await header.isVisible() && await header.getAttribute('aria-expanded') === 'false') await header.click()
-    await page.locator('.presentation-group > summary').filter({ hasText: language === 'ja' ? /^確認$/ : /^Checks$/ }).click()
-  }
+  await openWorkspaceMenu(page, 'Checks')
   await launch.click()
   await expect(page.getByTestId('best-practice-review')).toBeVisible()
 }
 
-for (const language of ['en', 'ja'] as const) for (const preview of [false, true]) {
-  test(`${language}, preview=${preview}: review is lazy, grouped, accessible and persists independent decisions`, async ({ page }) => {
+for (const language of ['en', 'ja'] as const) {
+  test(`${language}: compact review is lazy, grouped, accessible and persists independent decisions`, async ({ page }) => {
     const topology = dualExpressRouteTopology()
     Object.assign(topology.vnets[0].gateways[0], {
       allowRemoteVnetTraffic: true, allowVirtualWanTraffic: false, erRouteLearningStatus: 'captured',
     })
     topology.vnets[0].subnets[0].prefix = '10.254.255.0/28'
     await page.setViewportSize({ width: language === 'ja' ? 390 : 1440, height: 1000 })
-    await page.addInitScript(({ topology, language, preview }) => {
+    await page.addInitScript(({ topology, language }) => {
       localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ topology, sampleId: '' }))
-      localStorage.setItem('aznet-ui-preview:v1', String(preview))
       localStorage.setItem('vwan-visual-topology:language:v1', language)
       localStorage.setItem('aznet-workspace-tools:v1', 'closed')
       localStorage.setItem('aznet-theme', language === 'ja' ? 'dark' : 'light')
       window.__AZNET_METRICS__ = { counts: {}, durations: {} }
-    }, { topology, language, preview })
+    }, { topology, language })
     const reviewRequests: string[] = []
     page.on('request', request => {
       if (/BestPracticeReview|best-practice-review/.test(request.url())) reviewRequests.push(request.url())
@@ -46,7 +41,7 @@ for (const language of ['en', 'ja'] as const) for (const preview of [false, true
     expect(reviewRequests).toEqual([])
     const before = await saved(page)
     const metrics = await page.evaluate(() => ({ ...window.__AZNET_METRICS__!.counts }))
-    await open(page, language, preview)
+    await open(page)
     expect(reviewRequests.length).toBeGreaterThan(0)
     const dialog = page.getByTestId('best-practice-review')
     const close = () => dialog.getByRole('button', { name: language === 'ja' ? '閉じる' : 'Close', exact: true })
@@ -77,10 +72,9 @@ for (const language of ['en', 'ja'] as const) for (const preview of [false, true
     for (const kind of ['simulation', 'diagnostics', 'connectivity', 'trace']) expect(after[kind]).toBe(metrics[kind])
     await page.keyboard.press('Escape')
     await expect(dialog).toHaveCount(0)
-    if (preview) await expect(page.locator('.presentation-group > summary').filter({ hasText: language === 'ja' ? /^確認$/ : /^Checks$/ })).toBeFocused()
-    else await expect(page.getByTestId('best-practice-open')).toBeFocused()
+    await expect(page.locator('.presentation-group > summary').filter({ hasText: language === 'ja' ? /^確認$/ : /^Checks$/ })).toBeFocused()
     await page.reload()
-    await open(page, language, preview)
+    await open(page)
     await expect(dialog.locator('[data-review-state="acknowledged"] [data-review-rule="er-transit"]')).toHaveCount(1)
     await close().click()
     const persisted = await saved(page)
@@ -89,14 +83,14 @@ for (const language of ['en', 'ja'] as const) for (const preview of [false, true
     await page.locator('input[type=file]').first().setInputFiles({
       name: 'review-reopen.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(persisted)),
     })
-    await open(page, language, preview)
+    await open(page)
     await expect(dialog.locator('[data-review-state="acknowledged"] [data-review-rule="er-transit"]')).toHaveCount(1)
     await close().click()
     persisted.vnets[0].gateways[0].allowVirtualWanTraffic = true
     await page.locator('input[type=file]').first().setInputFiles({
       name: 'review-change.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(persisted)),
     })
-    await open(page, language, preview)
+    await open(page)
     await expect(dialog.locator('[data-review-state="acknowledged"]')).toHaveCount(0)
     await expect(dialog.getByTestId('best-practice-stale')).toBeVisible()
     const current = dialog.locator('[data-review-state="review"] [data-review-rule="er-transit"]')
@@ -115,11 +109,10 @@ test('large repeated review is bounded and unknowns cannot be acknowledged', asy
   }
   await page.addInitScript(topology => {
     localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
-    localStorage.setItem('aznet-ui-preview:v1', 'false')
     localStorage.setItem('vwan-visual-topology:language:v1', 'en')
   }, topology)
   await page.goto('/?mode=full')
-  await open(page, 'en', false)
+  await open(page)
   const dialog = page.getByTestId('best-practice-review')
   await expect(dialog.locator('[data-review-rule]')).toHaveCount(4)
   const unknown = dialog.locator('[data-review-state="not-assessed"] [data-review-rule="er-transit"]')
@@ -141,7 +134,6 @@ test('review-only decisions and history preserve submitted packet evidence; real
   topology.erLinks = er.erLinks.filter(link => link.targetKind === 'vnet-gateway')
   await page.addInitScript(topology => {
     localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
-    localStorage.setItem('aznet-ui-preview:v1', 'false')
     localStorage.setItem('vwan-visual-topology:language:v1', 'en')
   }, topology)
   await page.goto('/?mode=full')
@@ -159,11 +151,11 @@ test('review-only decisions and history preserve submitted packet evidence; real
     await expect(result).toHaveText(evidence!)
   }
   const history = async (direction: 'Undo' | 'Redo') => {
-    await page.getByTitle(direction, { exact: true }).click()
+    await runWorkspaceHistory(page, direction)
   }
   const decide = async (remove: boolean) => {
     await closePacketTrace(page)
-    await open(page, 'en', false)
+    await open(page)
     const dialog = page.getByTestId('best-practice-review')
     const group = dialog.locator(`[data-review-state="${remove ? 'acknowledged' : 'review'}"] [data-review-rule="er-transit"]`)
     await group.locator('summary').click()

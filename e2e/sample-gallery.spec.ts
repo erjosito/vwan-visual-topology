@@ -1,3 +1,4 @@
+import { openWorkspaceMenu } from './document-action-helpers'
 import { expect, test } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
@@ -12,6 +13,7 @@ for (const entry of modes) {
     await page.goto(`/?mode=${entry.mode}`)
     await expect(page.getByTestId(entry.mode === 'vwan' ? 'vwan-app' : 'aznet-app')).toBeVisible()
     const opener = page.getByRole('button', { name: 'Sample topologies', exact: true })
+    await openWorkspaceMenu(page, 'Learn')
     await opener.click()
     const gallery = page.getByTestId(`${entry.prefix}-sample-gallery-modal`)
     const sharedFont = await page.locator('html').evaluate((element) => getComputedStyle(element).fontFamily)
@@ -25,8 +27,9 @@ for (const entry of modes) {
     await expect(gallery).toContainText('No samples match your search.')
     await page.keyboard.press('Escape')
     await expect(gallery).toHaveCount(0)
-    await expect(opener).toBeFocused()
+    await expect(page.locator('.presentation-group > summary').filter({ hasText: /^Learn$/ })).toBeFocused()
 
+    await openWorkspaceMenu(page, 'Learn')
     await opener.click()
     if (entry.mode !== 'vwan') await gallery.getByRole('combobox', { name: 'Collection', exact: true }).selectOption('validation')
     await search.fill(entry.sample)
@@ -36,6 +39,7 @@ for (const entry of modes) {
     await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), entry.key)).not.toBeNull()
     const original = await page.evaluate((key) => localStorage.getItem(key), entry.key)
     const originalTab = await page.evaluate(() => JSON.parse(localStorage.getItem('network-simulator:workspace-tabs:v1')!).activeId)
+    await openWorkspaceMenu(page, 'Learn')
     await opener.click()
     await gallery.getByTestId(`${entry.prefix}-gallery-load-${entry.other}`).click()
     await expect(gallery).toHaveCount(0)
@@ -54,10 +58,13 @@ for (const entry of modes) {
     await page.setViewportSize({ width: 390, height: 800 })
     await page.goto(`/?mode=${entry.mode}`)
     await expect(page.getByTestId(entry.mode === 'vwan' ? 'vwan-app' : 'aznet-app')).toBeVisible()
+    await openWorkspaceMenu(page, 'View')
     await page.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('dark')
+    await page.keyboard.press('Escape')
     if (entry.mode !== 'vwan') await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), entry.key)).not.toBeNull()
     const original = await page.evaluate((key) => localStorage.getItem(key), entry.key)
     await page.route(`**${entry.file}`, (route) => route.fulfill({ status: 503, body: 'Unavailable' }))
+    await openWorkspaceMenu(page, 'Learn')
     await page.getByRole('button', { name: 'Sample topologies', exact: true }).click()
     const gallery = page.getByTestId(`${entry.prefix}-sample-gallery-modal`)
     if (entry.mode !== 'vwan') await gallery.getByRole('combobox', { name: 'Collection', exact: true }).selectOption('validation')
@@ -92,6 +99,7 @@ for (const entry of modes) {
     await expect(page.getByTestId(entry.mode === 'vwan' ? 'vwan-app' : 'aznet-app')).toBeVisible()
     const opener = page.getByRole('button', { name: 'Sample topologies', exact: true })
     const gallery = page.getByTestId(`${entry.prefix}-sample-gallery-modal`)
+    await openWorkspaceMenu(page, 'Learn')
     await opener.click()
     if (entry.mode !== 'vwan') await gallery.getByRole('combobox', { name: 'Collection', exact: true }).selectOption('validation')
     const started = page.waitForRequest((request) => new URL(request.url()).pathname === entry.file)
@@ -103,6 +111,7 @@ for (const entry of modes) {
     await aborted
     cancelled = true
     await expect(gallery).toHaveCount(0)
+    await openWorkspaceMenu(page, 'Learn')
     await opener.click()
     await gallery.getByTestId(`${entry.prefix}-gallery-load-${entry.other}`).click()
     await expect(gallery).toHaveCount(0)
@@ -120,6 +129,7 @@ for (const mode of ['full']) {
   test(`${mode}: curated collections, combined filters, study guide and unassessed curriculum navigation`, async ({ page }) => {
     const prefix = mode === 'vwan' ? 'vwan' : 'aznet'
     await page.goto(`/?mode=${mode}`)
+    await openWorkspaceMenu(page, 'Learn')
     await page.getByRole('button', { name: 'Sample topologies', exact: true }).click()
     const gallery = page.getByTestId(`${prefix}-sample-gallery-modal`)
     const collection = gallery.getByRole('combobox', { name: 'Collection', exact: true })
@@ -157,6 +167,7 @@ for (const mode of ['full']) {
 test('Japanese gallery localizes filters, metadata and expanded limitations', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('vwan-visual-topology:language:v1', 'ja'))
   await page.goto('/?mode=full')
+  await openWorkspaceMenu(page, 'Learn')
   await page.getByTestId('aznet-open-sample-gallery-btn').click()
   const gallery = page.getByTestId('aznet-sample-gallery-modal')
   await expect(gallery.getByRole('combobox', { name: '学習テーマ', exact: true })).toBeVisible()
@@ -177,6 +188,7 @@ for (const language of ['en', 'ja']) {
       ['minimal-bgp-lpm', language === 'en' ? 'Why does BGP bypass a broader inspection route?' : 'BGP が広い検査ルートを迂回する理由は？', 1],
       ['minimal-udr-next-hops', language === 'en' ? 'What does each configured UDR next hop do?' : '設定された各 UDR ネクストホップの動作は？', 1],
     ] as const) {
+      await openWorkspaceMenu(page, 'Learn')
       await page.getByTestId('aznet-open-sample-gallery-btn').click()
       const gallery = page.getByTestId('aznet-sample-gallery-modal')
       if (id === 'minimal-peering-route-override') {
@@ -203,6 +215,7 @@ for (const language of ['en', 'ja']) {
   test(`${language}: gallery distinguishes qualification from collection and exposes bounded UC1/UC2 source evidence`, async ({ page }) => {
     await page.addInitScript((language) => localStorage.setItem('vwan-visual-topology:language:v1', language), language)
     await page.goto('/?mode=full')
+    await openWorkspaceMenu(page, 'Learn')
     await page.getByTestId('aznet-open-sample-gallery-btn').click()
     const gallery = page.getByTestId('aznet-sample-gallery-modal')
     const candidate = gallery.getByTestId('aznet-gallery-card-minimal-vnet-peering')
@@ -244,14 +257,14 @@ for (const language of ['en', 'ja']) {
   })
 }
 
-for (const profile of [{ mode: 'full', language: 'en', preview: false }, { mode: 'full', language: 'ja', preview: true }]) {
+for (const profile of [{ mode: 'full', language: 'en', preview: true }, { mode: 'full', language: 'ja', preview: true }]) {
   test(`${profile.language}: connected VNet groups gallery localizes its non-transitive study guide and loads the native example`, async ({ page }) => {
     await page.addInitScript(({ language, preview }) => {
       localStorage.setItem('vwan-visual-topology:language:v1', language)
       localStorage.setItem('aznet-ui-preview:v1', String(preview))
     }, profile)
     await page.goto(`/?mode=${profile.mode}`)
-    if (profile.preview) await page.locator('.presentation-group > summary').filter({ hasText: '学習' }).click()
+    await openWorkspaceMenu(page, 'Learn')
     await page.getByTestId('aznet-open-sample-gallery-btn').click()
     const gallery = page.getByTestId('aznet-sample-gallery-modal')
     await gallery.getByRole('searchbox').fill('connected-vnet-groups')
@@ -291,6 +304,7 @@ for (const theme of ['light', 'dark']) {
         localStorage.setItem('aznet-theme', theme)
       }, { language, theme })
       await page.goto('/?mode=full')
+      await openWorkspaceMenu(page, 'Learn')
       await page.getByTestId('aznet-open-sample-gallery-btn').click()
       const gallery = page.getByTestId('aznet-sample-gallery-modal')
       await gallery.getByRole('combobox', { name: language === 'en' ? 'Collection' : 'コレクション', exact: true }).selectOption('validation')

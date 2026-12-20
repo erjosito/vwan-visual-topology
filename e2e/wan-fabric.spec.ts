@@ -1,3 +1,4 @@
+import { runWorkspaceHistory } from './document-action-helpers'
 import { expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { createEmptyAzNetTopology } from '../src/azure-net/model'
@@ -25,7 +26,7 @@ function connectedGroupTopology() {
 }
 
 for (const mode of ['full']) for (const profile of [
-  { width: 1440, theme: 'light', ja: false, preview: false },
+  { width: 1440, theme: 'light', ja: false, preview: true },
   { width: 390, theme: 'dark', ja: true, preview: true },
 ]) test(`Connected group selection emphasizes declared members, not route eligibility (${mode}, ${profile.theme})`, async ({ page }) => {
   const topology = connectedGroupTopology()
@@ -119,7 +120,7 @@ for (const mode of ['full']) for (const profile of [
   await members(['a', 'b', 'unknown'])
 })
 
-for (const profile of [{ mode: 'full', preview: false, ja: false }, { mode: 'full', preview: true, ja: true }]) test(`Connected groups author membership, scope, history and safe deletion (${profile.ja ? 'ja' : 'en'})`, async ({ page }) => {
+for (const profile of [{ mode: 'full', preview: true, ja: false }, { mode: 'full', preview: true, ja: true }]) test(`Connected groups author membership, scope, history and safe deletion (${profile.ja ? 'ja' : 'en'})`, async ({ page }) => {
   const text = (en: string, ja: string) => profile.ja ? ja : en
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.addInitScript(({ topology, profile }) => {
@@ -146,7 +147,7 @@ for (const profile of [{ mode: 'full', preview: false, ja: false }, { mode: 'ful
   await editor.getByLabel(text('Connectivity scope', '接続スコープ'), { exact: true }).selectOption('global')
   await expect(page.getByTestId('aznet-connected-group-direct')).toHaveCount(1)
   await page.keyboard.press('Escape')
-  await page.getByRole('button', { name: /Undo|元に戻す/ }).click()
+  await runWorkspaceHistory(page, 'Undo')
   await expect(page.getByTestId('aznet-connected-group-direct')).toHaveCount(0)
   const groupId = await page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.connectedGroups[0].id as string)
   const group = page.getByTestId(`aznet-connected-group-${groupId}`)
@@ -175,7 +176,7 @@ for (const profile of [{ mode: 'full', preview: false, ja: false }, { mode: 'ful
   await editor.getByRole('checkbox', { name: /Application fabric/ }).uncheck()
   await expect(page.getByTestId('aznet-connected-group-membership')).toHaveCount(1)
   await page.keyboard.press('Escape')
-  await page.getByRole('button', { name: /Undo|元に戻す/ }).click()
+  await runWorkspaceHistory(page, 'Undo')
   await expect(page.getByTestId('aznet-connected-group-membership')).toHaveCount(2)
   await group.focus()
   await page.keyboard.press('Enter')
@@ -408,9 +409,11 @@ test('Full Hybrid creates the first WAN automatically and requires a choice once
   expect(requests.some((url) => url.includes('WanFabricScene'))).toBe(false)
   expect(requests.some((url) => url.includes('/wan-fabric.'))).toBe(false)
   expect(requests.some((url) => url.includes('/fabric-context-actions'))).toBe(false)
+  let menuY = 80
   const openCanvasMenu = async () => {
     await page.keyboard.press('Escape')
-    await canvas.click({ position: { x: 900, y: 80 }, button: 'right' })
+    await canvas.click({ position: { x: 900, y: menuY }, button: 'right' })
+    menuY += 160
   }
   await openCanvasMenu()
   await page.getByRole('menuitem', { name: 'Add Virtual WAN Hub here', exact: true }).click()

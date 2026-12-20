@@ -1,3 +1,5 @@
+import { openWorkspaceMenu } from './document-action-helpers'
+import { openSelectedVnetDetail } from './packet-trace-helpers'
 import { expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import type { AzNetTopology } from '../src/azure-net/model'
@@ -435,7 +437,7 @@ for (const language of ['en', 'ja'] as const) {
     await page.goto('/')
     await openLearning(page)
     await page.getByTestId('aznet-vnet-remote').click()
-    await page.getByRole('button', { name: translate(language, 'VNet detail'), exact: true }).click()
+    await openSelectedVnetDetail(page)
     await page.getByTestId('network-detail-dialog').getByRole('button', { name: translate(language, 'Packet tracing'), exact: true }).click()
     const panel = page.getByTestId('flow-explorer').getByTestId('packet-flow-panel')
     const debrief = learningSidebar(page).getByTestId('learning-debrief')
@@ -696,7 +698,9 @@ for (const language of ['en', 'ja'] as const) for (const firstChapterOnly of [tr
 
     await page.goto('/?mode=full')
     await expect(page.getByTestId('aznet-diagram-svg')).toBeVisible()
+    await openWorkspaceMenu(page, 'View')
     if (language === 'en') await page.locator('header [data-language-selector]').selectOption(language)
+    await page.keyboard.press('Escape')
     const normal = await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))
     await openLearning(page)
     const sidebar = learningSidebar(page)

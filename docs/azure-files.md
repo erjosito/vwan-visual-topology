@@ -399,8 +399,7 @@ once addresses are supplied. Headless callers must supply that marker explicitly
 ordinary empty-prefix input is still rejected. Do not confuse placeholders with
 captured address evidence. Files saved with this marker require an updated simulator.
 
-For large designs, enable **View > Group equivalent spokes and sites** (the legacy
-presentation exposes the same setting beside Theme and Language). Eligible
+For large designs, enable **View > Group equivalent spokes and sites**. Eligible
 spokes with the same hub and configuration are drawn as one normal VNet card
 with two partially obscured rectangles behind it, without
 combining their address arrays or changing network semantics or saved positions.
