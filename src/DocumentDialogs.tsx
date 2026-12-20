@@ -5,6 +5,7 @@ import { useCloudSession } from './cloud/useCloudSession'
 import { cloudLimits } from './cloud/contracts'
 import type { CloudSaveSelection } from './cloud/CloudSavePicker'
 import type { createDocumentCommands, CommandResult } from './document-commands'
+import { ReportProblem } from './FeedbackEntry'
 
 const CloudSavePicker = lazy(() => import('./cloud/CloudSavePicker'))
 
@@ -87,9 +88,10 @@ export function DestinationDialog({ commands, name: initialName, onClose, onResu
         '新しい保存または既存のクラウドの保存先を選択します。保存とアップロードの同意を確認するまで書き込みません。')
         : text('Choose a file. Unsupported browsers download a copy; its final location and overwrite cannot be confirmed.',
           'ファイルを選択します。未対応のブラウザーではコピーをダウンロードします。保存先と上書きは確認できません。')}</p>
-      {state.error && <p role="alert">{target === 'cloud' && /Cloud data changed/.test(state.error)
+      {state.error && <><p role="alert">{target === 'cloud' && /Cloud data changed/.test(state.error)
         ? text('The selected cloud save changed. Refresh and select it again before overwriting. Your local design is unchanged.',
-          '選択したクラウドの保存が変更されました。更新して再選択してから上書きしてください。ローカルのデザインは変更していません。') : state.error}</p>}
+          '選択したクラウドの保存が変更されました。更新して再選択してから上書きしてください。ローカルのデザインは変更していません。') : state.error}</p>
+        {state.operation === 'failed' && <ReportProblem failure="document-save-failed" />}</>}
       <button type="submit" disabled={busy || target === 'cloud' && !validCloud || !existing && !name.trim()}>{text('Save', '保存')}</button>
       <button type="button" disabled={state.operation === 'saving'} onClick={onClose}>{text('Cancel', 'キャンセル')}</button>
     </form>

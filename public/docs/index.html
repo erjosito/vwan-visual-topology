@@ -355,7 +355,7 @@
         <li><a href="#example-2">5. Example 2: Secured Hub &amp; Routing Intent</a></li>
         <li><a href="#example-3">6. Example 3: Spoke BGP NVA Transit</a></li>
         <li><a href="#example-4">7. Example 4: 3-Hub All-Features &amp; Asymmetric Routing</a></li>
-        <li><a href="#diagnostics-and-trace">8. Effective Routes, Path Explorer &amp; Diagnostics</a></li>
+        <li><a href="#diagnostics-and-trace">8. Effective Routes, Flow Explorer &amp; Diagnostics</a></li>
         <li><a href="#azure-import-export">9. Azure Bicep Export &amp; Live Snapshot Comparison</a></li>
       </ul>
       <ul data-i18n-lang="ja">
@@ -385,7 +385,7 @@
         <li><a href="#example-2">5. サンプル 2: セキュリティで保護された仮想ハブとルーティング インテント</a></li>
         <li><a href="#example-3">6. サンプル 3: スポーク BGP NVA トランジット</a></li>
         <li><a href="#example-4">7. サンプル 4: 3 ハブ全機能ショーケースと非対称ルーティング</a></li>
-        <li><a href="#diagnostics-and-trace">8. 有効なルート、パス エクスプローラー、自動ルーティング診断</a></li>
+        <li><a href="#diagnostics-and-trace">8. 有効なルート、フロー エクスプローラー、自動ルーティング診断</a></li>
         <li><a href="#azure-import-export">9. Azure Bicep エクスポートと実環境スナップショット比較</a></li>
       </ul>
     </nav>
@@ -463,7 +463,7 @@
       <section class="card" id="instructions">
         <div data-i18n-lang="en">
           <h2>2. Step-by-Step Instructions</h2>
-          <p>The compact UI orders commands as <strong>File</strong>, <strong>Edit</strong>, <strong>View</strong>, <strong>Tools</strong>, <strong>Checks</strong>, <strong>Learn</strong> and <strong>Help</strong>. File contains New topology, Workspace, Load, Save, Save As and Azure files, plus sharing where available. Edit contains Undo, Redo, selected-resource configuration/deletion and Clear. View contains theme, language, canvas styles and <strong>Use legacy UI</strong>. Tools contains resource creation, search, specialized actions and ER locations. Learn groups sample topologies and learning/practice. Account and belt controls have their own targets. On smaller windows, <strong>Workspace actions</strong> reveals secondary commands; tabs and save status remain separate. Zoom and layout stay beside the canvas. Help opens Docs and Feedback, plus Windows app and MCP setup links on the web. Desktop Docs opens this bundled offline guide; feedback and cloud sharing are unavailable there.</p>
+          <p>The compact UI is the only presentation and orders commands as <strong>File</strong>, <strong>Edit</strong>, <strong>View</strong>, <strong>Tools</strong>, <strong>Checks</strong>, <strong>Learn</strong> and <strong>Help</strong>. Old presentation preferences are ignored without changing saved designs. File contains New topology, Workspace, Load, Save, Save As and Azure files, plus sharing where available. Edit contains Undo, Redo, selected-resource configuration/deletion and Clear. View contains theme, language and canvas styles. Tools contains resource creation, search, specialized actions and ER locations. Learn groups sample topologies and learning/practice. Account and belt controls have their own targets. On smaller windows, <strong>Workspace actions</strong> reveals secondary commands; tabs and save status remain separate. Zoom and layout stay beside the canvas. Help opens Docs and Feedback, plus Windows app and MCP setup links on the web. Desktop Docs opens this bundled offline guide; feedback and cloud sharing are unavailable there.</p>
           <p>The empty canvas has dismissible <strong>Add a resource</strong>, <strong>Open a design</strong> and <strong>Load an example</strong> shortcuts, not Windows/MCP promotional links. Selection shortcuts expose applicable configuration, route inspection, tracing and connections. Minimize them without losing selection. Drag the selection panel's title to move it, or focus the title and use arrow keys (Home resets its position). The panel stays inside the canvas and keeps its position when selection changes during the session. Its <strong>x</strong> button hides it; <strong>View &gt; Show selection actions</strong> restores it. Visibility is remembered locally across reloads without changing the saved design. <strong>All actions</strong> opens the searchable Tools drawer. Right-click remains available.</p>
           <h3>Building or Editing a Topology</h3>
           <ol>
@@ -484,7 +484,7 @@
         </div>
         <div data-i18n-lang="ja">
           <h2>2. 基本的な使い方（ステップバイステップ）</h2>
-          <p>コンパクト UI の主な操作は <strong>File（ファイル）</strong>、<strong>Edit（編集）</strong>、<strong>View（表示）</strong>、<strong>Tools（ツール）</strong>、<strong>Checks（診断）</strong>、<strong>Learn（学習）</strong>、<strong>Help（ヘルプ）</strong>の順です。ファイルには新規作成、ワークスペース、読み込み、保存、名前を付けて保存、Azure ファイル（利用可能な環境では共有）をまとめています。編集には元に戻す、やり直し、選択リソースの構成・削除、クリアがあります。表示にはテーマ、言語、キャンバスのスタイル、従来の UI 切り替えがあります。ツールにはリソース追加、検索、詳細操作、ER の場所があり、学習にはサンプルと練習をまとめています。アカウントと帯は独立した操作です。狭いウィンドウでは<strong>ワークスペースの操作</strong>から補助コマンドを表示します。タブと保存状態は別に表示し、ズームとレイアウトはキャンバスのそばに残しています。ヘルプはドキュメントとフィードバック、Web 版では Windows アプリと MCP 設定を開きます。デスクトップ版は同梱オフライン ガイドを開き、フィードバックとクラウド共有は利用できません。</p>
+          <p>コンパクト UI のみを使用します。以前の表示設定は無視し、保存した設計は変更しません。主な操作は <strong>File（ファイル）</strong>、<strong>Edit（編集）</strong>、<strong>View（表示）</strong>、<strong>Tools（ツール）</strong>、<strong>Checks（診断）</strong>、<strong>Learn（学習）</strong>、<strong>Help（ヘルプ）</strong>の順です。ファイルには新規作成、ワークスペース、読み込み、保存、名前を付けて保存、Azure ファイル（利用可能な環境では共有）をまとめています。編集には元に戻す、やり直し、選択リソースの構成・削除、クリアがあります。表示にはテーマ、言語、キャンバスのスタイルがあります。ツールにはリソース追加、検索、詳細操作、ER の場所があり、学習にはサンプルと練習をまとめています。アカウントと帯は独立した操作です。狭いウィンドウでは<strong>ワークスペースの操作</strong>から補助コマンドを表示します。タブと保存状態は別に表示し、ズームとレイアウトはキャンバスのそばに残しています。ヘルプはドキュメントとフィードバック、Web 版では Windows アプリと MCP 設定を開きます。デスクトップ版は同梱オフライン ガイドを開き、フィードバックとクラウド共有は利用できません。</p>
           <p>空のキャンバスには非表示にできるリソース追加、設計を開く、サンプル読み込みの操作があり、Windows/MCP の宣伝リンクはありません。選択時の構成、ルート確認、パス追跡、接続操作は選択を保持して最小化できます。パネルのタイトルをドラッグするか、タイトルにフォーカスして矢印キーを押すとキャンバス内で移動でき、Home キーで位置をリセットします。位置は同じセッションの選択変更後も保持されます。<strong>x</strong> で非表示にし、<strong>表示 &gt; 選択アクションを表示</strong>で戻せます。表示設定はローカルに保存され、再読み込み後も保持されます。保存済みの設計は変更しません。すべての操作は検索可能なツール ドロワーを開きます。右クリックも利用できます。</p>
           <h3>トポロジの作成と編集</h3>
           <ol>
@@ -597,7 +597,7 @@
         <div data-i18n-lang="ja">
           <h2>従来型と混在ネットワークの実践サンプル</h2>
           <p>設計を保存してから<strong>学習 &gt; サンプル トポロジ</strong>または以下のリンクで開きます。デスクトップでは同梱 JSON を<strong>ファイル &gt; 読み込み</strong>で使用できます。既存のモデル検証済みルーティング実験であり、採点付き練習、運用テンプレート、新しい Azure 実機検証ではありません。リソース名と ID は英語のままです。</p>
-          <p>元のサブネットを選び、ルート確認またはコンテキスト メニューを使用します。パス エクスプローラーで以下の所有済みエンドポイントを選び、選択プレフィックス、経路ソース、次ホップ、元のアプライアンス ID、往路と復路を記録します。VNet 構成のサブネット/UDR で指定ルートの有効状態だけを変更し、対照を確認後に復元するか<strong>編集 &gt; 元に戻す</strong>を使用します。</p>
+          <p>元のサブネットを選び、ルート確認またはコンテキスト メニューを使用します。フロー エクスプローラーで所有済みの送信元／宛先を選び、クエリ アドレスを観測済みのパケット タプルと混同せず、プレフィックス、経路ソース、次ホップ、元のアプライアンス ID、往路と復路を記録します。VNet 構成のサブネット/UDR で指定ルートの有効状態だけを変更し、対照を確認後に復元するか<strong>編集 &gt; 元に戻す</strong>を使用します。</p>
         </div>
       </section>
 
@@ -722,7 +722,7 @@
         </div>
         <div data-i18n-lang="ja">
           <h2>サブネット情報のない VNet のアドレス空間追跡</h2>
-          <p>Full Hybrid では、IPv4 プレフィックスと空のサブネット情報を持つ VNet に、プレフィックスごとのルーティング エンドポイントを用意します。元の VNet を右クリックして<strong>パス エクスプローラーを開く</strong>を選び、送信元と宛先、往路と復路を別々に確認します。既知のサブネットのエンドポイントは変更しません。</p>
+          <p>Full Hybrid では、IPv4 プレフィックスと空のサブネット情報を持つ VNet に、プレフィックスごとのルーティング エンドポイントを用意します。元の VNet を右クリックして既存の<strong>パス エクスプローラーを開く</strong>操作を選ぶと共通のフロー エクスプローラーが開きます。送信元と宛先を選び、クエリ コンテキストとして往路と復路を別々に確認します。既知のサブネットのエンドポイントは変更しません。</p>
           <p>宣言済みアドレス空間への到達性であり、サブネット、NIC、ワークロードは推測しません。ローカル、接続された仮想ハブ、明示 WAN 間 VPN、P2S、通常の VNet 全体ピアリングを限定評価します。サブネット範囲ピアリング、接続グループ、Classic ゲートウェイ、アプライアンス、インターネットへの引き渡しは未評価です。ハブの Routing Intent は元の Firewall を経由できます。パケット、アプリケーション、追加のルート テーブルや実通信は推測しません。JSON の空のサブネット情報を保持します。</p>
           <p>v2 フローは <code>{kind:"vnet",vnetId:"元の ID"}</code> と明示 IPv4 アドレスを使います。古いビルドとの互換性は <code>capabilities.vnetAddressSpaceEndpoints</code> で確認してください。従来設計の自動変換や旧プロバイダー削除ではありません。</p>
         </div>
@@ -806,8 +806,10 @@
       <section class="card" id="packet-application-scope">
         <div data-i18n-lang="en">
           <h2>Packet &amp; Application Scope</h2>
-          <p>Open <strong>Checks &gt; Flow explorer</strong>. <strong>Routing</strong> stays inventory-free and needs no ports; <strong>Packet</strong> requires an explicit run using original endpoint identities. Existing path/packet shortcuts open this same workspace. Subnet from/to actions preserve direction without selecting a workload; multiple NIC/IP choices remain explicit. Group routing retains coverage counts and pair drill-down. Resize or expand beside the desktop canvas; narrow screens offer <strong>Back to topology</strong>.</p>
-          <p><strong>Topology</strong>, <strong>Hop diagram</strong> and <strong>Evidence</strong> share one selected native result without rerunning. Packet protocol and destination port stay visible; <strong>Traffic details</strong> exposes source port, with explicit/configured/representative provenance. <strong>Exact curriculum probe</strong> supplies the original HA exercise tuple without typing, but still requires <strong>Trace packet routing</strong>. One preset is not all-ports proof. Ordinary LB rule shortcuts supply their configured protocol/frontend port. Directional hops retain tuples, NSGs, translation and conditional/unknown boundaries separately. Drafts survive closing; topology or tuple edits invalidate evidence and canvas highlights. Export remains route-only. This is not live capture or proof of application delivery. Service/FQDN investigations are not part of this workspace; existing application/DNS tools are unchanged.</p>
+          <p><strong>Flow &gt; Add traffic details &gt; Assess connection-owned VPN NAT</strong> uses the existing Run. Select an original site and Azure subnet/workload, original VPN connection and crossing direction; enter the initiator-visible IPv4 tuple explicitly. Original endpoint identities remain separate from aliases and route-query defaults. The numbered Path exposes each rule's before/after mapping and original connection/instance. Dynamic pools and unknown port ranges are not observed allocations. Conditional replies are paired with the request, not new reverse initiation; wrong ownership/direction, missing mapping or return route remains failed or unassessed. Native routing hops do not imply packet tuples. <a href="https://github.com/erjosito/vwan-visual-topology/blob/main/docs/VPN-OVERLAP-NAT.md">VPN NAT scope</a>.</p>
+          <p>Packet and Application Paths expose addresses at every modeled stage, including unchanged stages, without opening hop evidence. Before/after fields preserve original inputs separately from translated ranges; proxy client and backend legs remain independent.</p>
+          <p>Open <strong>Checks &gt; Flow explorer</strong>. Choose the source and destination once. Routing runs without ports; its displayed query addresses are lookup context, not an observed packet tuple. Existing path/packet shortcuts open this same workspace. Subnet from/to actions preserve direction without selecting a workload; multiple NIC/IP choices remain explicit. Group routing retains coverage counts and pair drill-down. Enable <strong>Add traffic details</strong> and complete the protocol and both ports for a supported packet check; presets do not execute. Select <strong>Run</strong> explicitly. Resize or expand beside the desktop canvas; narrow screens offer <strong>Back to topology</strong>.</p>
+          <p>One numbered <strong>Path</strong> presents the result and projects it on the main canvas. Expand each hop or all evidence to inspect directional tuples, provenance, ranges and unknown boundaries. Input or topology edits invalidate evidence and the canvas projection until the next explicit <strong>Run</strong>; opening details does not rerun the analysis. Existing proxy client/backend connections remain separate, with forward and conditional-response lanes; they are not flattened into an inferred end-to-end session. Exact curriculum presets still require a Run and do not prove all ports. Ordinary LB rule shortcuts use their configured protocol/frontend port. Route-only export remains route-only; this is not live capture or proof of application delivery. Service/FQDN investigations remain outside this workspace.</p>
           <p>VNet detail shows each LB once under <strong>Load Balancer relationships</strong>, with internal/public frontends, known IPs and frontend placement separate from backend workload/NIC membership. Subnet relationship buttons locate the same resource, not extra LBs or forwarding links. Missing addresses remain unknown.</p>
           <p>Routes alone do not establish permission, NAT, DNS or availability. Packet requests use original workload/NIC/IP-configuration identities. Inspect before/after tuples, both subnet/NIC NSG layers and independent returns. NSG allow creates neither a route nor NAT; deny does not remove effective routes. A <strong>conditional response</strong> is not a new reverse initiation or live session.</p>
           <ul>
@@ -816,15 +818,17 @@
             <li><strong>Composed private NVA SNAT:</strong> native v2 workload-to-workload TCP/UDP through up to four original NVA interfaces with explicit guest rules. Later rules see translated tuples; inverse mappings require independently reaching each original translator. Managed hubs, gateways, VPN NAT, HA-port steering and arbitrary multi-router composition are outside this slice.</li>
             <li><strong>Approved Private Link Service:</strong> native v2 original consumer Private Endpoint bound to a provider Standard internal NIC-backed LB, one NAT configuration and ordinary TCP/UDP rules. Approval, policy and both return sides are required. Not VNet transit, generic PaaS delivery, Proxy Protocol v2 or intermediate-router composition.</li>
             <li><strong>Private Application Gateway TCP:</strong> native v2 Standard_v2/WAF_v2 private passthrough, one declared instance and original healthy workload backend. Client/proxy and proxy/backend are separate connections with separate returns. No HTTP/WAF inspection, TLS termination, public frontend, autoscale, extra routers or Private Link composition.</li>
-            <li><strong>Basic AppGW HTTP(S) and bounded Firewall compositions:</strong> native v2 Standard_v2/WAF_v2, explicit public/private frontend, provisioned traditional/enhanced capability, one exact optional host/basic rule and original private backend. Forward/return routes, NSGs, health and unknown WAF policy are independent gates. At most one original Firewall stage on one selected leg: network rules with declared private SNAT ranges, application-rule interception with a third connection, or public Firewall DNAT to the chosen private AppGW frontend. The frontend owns its client reply; the instance sources the backend connection. X-Forwarded-For is separate metadata, not an NSG identity. No path routing, real TLS/WAF inspection, arbitrary chains, collector/Bicep equivalence or availability guarantee.</li>
+            <li><strong>AppGW HTTP(S) and bounded Firewall compositions:</strong> native v2 Standard_v2/WAF_v2, explicit public/private frontend, provisioned traditional/enhanced capability, one exact optional host/request rule and original default private backend. Optional ordered URL-path rules select original pools with separate protocol/port/declared health. Exact or terminal-<code>*</code> ASCII patterns match case-insensitively in array order, not longest-prefix or outer rule priority. No match selects default; unknown/unhealthy health never falls through. Supply path components without query/fragment; encoded, non-ASCII and normalization-dependent matching remains unassessed. Forward/return routes, NSGs, health and unknown WAF policy are independent gates. At most one original Firewall stage on one selected leg: network rules with declared private SNAT ranges, application-rule interception with a third connection, or public Firewall DNAT to the chosen private AppGW frontend. The frontend owns its client reply; the instance sources the backend connection. X-Forwarded-For is separate metadata, not an NSG identity. No rewrites/redirects, real TLS/WAF inspection, arbitrary chains, collector/Bicep equivalence or availability guarantee.</li>
             <li><strong>Firewall explicit/application proxy:</strong> original native v2 Standard/Premium policy and declared DNS-bound private workload. Explicit HTTP/HTTPS CONNECT or natively intercepted HTTP/non-inspected HTTPS. Network rules precede application rules. HTTP Host can retarget through a declared binding; HTTPS SNI retains the original destination. No live DNS, TLS inspection, inherited policy, IDPS, public upstream or extra-router/Private Link composition.</li>
           </ul>
           <p>Application declarations/requests are a bounded platform contract, not a promise of an editor for every field. Use installed MCP schema/examples for application evaluation. Retained unknown JSON fields do not implement new semantics. Missing allocation, approval, policy or capture completeness remains failed or unassessed as appropriate. Translated ports/instance addresses may be illustrative. Generic HTTP delivery, Front Door and Traffic Manager/DNS execution remain unavailable. No live health, authentication, capacity, convergence or end-to-end availability is certified. Secondary references: <a href="https://github.com/erjosito/vwan-visual-topology/blob/main/src/application-capabilities.ts">application contract</a> and <a href="https://github.com/erjosito/vwan-visual-topology/blob/main/PLATFORM.md">platform boundaries</a>.</p>
         </div>
         <div data-i18n-lang="ja">
           <h2>パケットとアプリケーションの対応範囲</h2>
-          <p><strong>確認 &gt; フロー エクスプローラー</strong>でルーティングとパケットを調査します。ルーティングは VM やポートが不要です。サブネットの送信元／宛先操作とグループの方向、件数、個別ペアを保持し、複数 NIC／IP は明示的に選びます。従来の操作も同じ画面に移動します。デスクトップは幅変更／拡大、狭い画面はトポロジに戻る操作に対応します。</p>
-          <p><strong>トポロジ</strong>、<strong>ホップ図</strong>、<strong>根拠</strong>は同じ結果を表示し、切り替えても再実行しません。プロトコル／宛先ポートを常に表示し、トラフィックの詳細で送信元ポートを編集します。明示指定、構成由来、代表値を区別します。HA 演習の正確なプリセットも実行操作が必要で、全ポートの証明ではありません。LB 規則の操作は構成済みプロトコル／ポートを使用します。往復、NSG、変換、条件付き／不明な境界を個別に示します。下書きは再表示時も保持しますが、編集で根拠と強調表示を無効にします。エクスポートはルート専用です。実キャプチャや配信の証明ではありません。Service／FQDN 調査は未実装で、既存アプリケーション／DNS 操作は変わりません。</p>
+          <p><strong>フロー &gt; トラフィックの詳細を追加 &gt; 接続所有の VPN NAT を評価</strong>で同じ実行ボタンを使用します。元のサイトと Azure サブネット／ワークロード、VPN 接続と通過方向を選び、開始側から見える IPv4 タプルを明示します。元の識別情報、別名アドレス、ルート検索の既定値を区別します。番号付きパスにルール別の変換前後と元の接続／インスタンスを表示します。動的プールと不明なポート範囲は観測済み割り当てではありません。条件付き応答は要求と対になり、新たな逆方向開始ではありません。所有者／方向の不一致、マッピングや復路の不足は失敗または未評価です。既存のルート ホップからパケット タプルを推測しません。<a href="https://github.com/erjosito/vwan-visual-topology/blob/main/docs/VPN-OVERLAP-NAT.md">VPN NAT の範囲（英語）</a>。</p>
+          <p>パケットとアプリケーションのパスは、変更のないステージも含めて、ホップの根拠を開かずに各モデル境界のアドレスを表示します。元の入力と変換後範囲を区別し、プロキシのクライアント側とバックエンド側を独立して表示します。</p>
+          <p><strong>確認 &gt; フロー エクスプローラー</strong>で送信元と宛先を一度選択します。ルーティングはポートなしで実行できます。表示されるクエリ アドレスは検索コンテキストであり、観測済みパケット タプルではありません。従来の操作も同じ画面に移動し、サブネットの方向、グループ件数と個別ペア、複数 NIC／IP の明示選択を保持します。対応するパケット チェックでは<strong>トラフィックの詳細を追加</strong>を有効にし、プロトコルと両方のポートを入力して明示的に<strong>実行</strong>します。デスクトップは幅変更／拡大、狭い画面はトポロジに戻る操作に対応します。</p>
+          <p>番号付きの<strong>Path</strong>に結果を表示し、メイン キャンバスにも投影します。ホップごと、またはすべての根拠を展開し、方向別タプル、由来、範囲、不明な境界を確認できます。入力／トポロジの編集で根拠とキャンバス表示は無効になり、再度<strong>実行</strong>するまで結果は更新されません。詳細を開いても再実行しません。既存のプロキシ クライアント／バックエンド接続は分けて表示し、往路と条件付き応答を区別します。推測したエンドツーエンド セッションにはまとめません。正確なプリセットも明示的な実行が必要で、全ポートの証明ではありません。LB の操作は構成済みプロトコル／フロントエンド ポートを使用します。エクスポートはルート専用で、実キャプチャやアプリケーション配信の証明ではありません。Service／FQDN 調査はこのワークスペースの対象外です。</p>
           <p>VNet の詳細では各 LB を <strong>ロード バランサーの関連付け</strong> に一度だけ表示し、内部／パブリック フロントエンド、既知の IP、配置とバックエンドのワークロード／NIC の所属を区別します。サブネットのボタンは同じ LB への関連付けであり、追加 LB や転送リンクではありません。不明なアドレスは推定しません。</p>
           <p>ルートだけでは許可、NAT、DNS、可用性は成立しません。要求は元のワークロード／NIC／IP 構成 ID を使用します。変換前後タプル、サブネット／NIC NSG、独立復路を確認します。NSG 許可はルート／NAT を作らず、拒否でもルートは残ります。<strong>条件付き応答</strong>は新しい逆方向開始や実測セッションではありません。</p>
           <ul>
@@ -832,8 +836,8 @@
             <li><strong>限定 HA ポート転送:</strong> ネイティブ v2 は内部 Floating HA ポート LB 1 つと明示的なタプル保持の仮定で元 NVA へ UDR 転送できます。<a href="#ha-ports-steering">構成と根拠</a>を確認してください。VIP 直接宛先や任意の Floating IP 構成の対応を意味しません。</li>
             <li><strong>複数 NVA SNAT:</strong> v2 ワークロード間 TCP／UDP、最大 4 個の元の NVA と明示的ゲスト ルール。後続は変換後タプルを参照し、逆変換には各元インターフェイスへ独立到達が必要です。管理ハブ、ゲートウェイ、VPN NAT、HA ports、任意複数ルーターは対象外です。</li>
             <li><strong>承認済み Private Link Service:</strong> 元の v2 Private Endpoint、プロバイダー Standard 内部 NIC ベース LB、1 NAT 構成、通常 TCP／UDP。承認、ポリシー、両側復路が必要です。VNet トランジット、汎用 PaaS 配信、Proxy Protocol v2、中間ルーターは対象外です。</li>
-            <li><strong>プライベート Application Gateway TCP:</strong> v2 Standard_v2／WAF_v2、1 宣言インスタンスと正常な元ワークロード。クライアント側／バックエンド側は別接続で復路も別です。HTTP／WAF 検査、TLS 終端、パブリック、自動スケール、追加ルーター、Private Link 合成は対象外です。</li>
-            <li><strong>基本 AppGW HTTP(S) と限定 Firewall 合成:</strong> v2 Standard_v2／WAF_v2、明示的なパブリック／プライベート フロントエンド、プロビジョニング時の従来型／拡張機能、一つの完全一致ホスト（省略可）／基本ルールと元のプライベート バックエンド。往路、復路、NSG、正常性、不明な WAF ポリシーを個別に判定します。一つの区間に一つの元の Firewall のみを合成し、宣言されたプライベート SNAT 範囲のネットワーク ルール、第三の接続を作るアプリケーション ルール捕捉、または選択した AppGW プライベート フロントエンドへのパブリック Firewall DNAT を扱います。クライアント応答はフロントエンド、バックエンド接続はインスタンスが所有します。X-Forwarded-For は別メタデータで、NSG の IP ではありません。パス ルーティング、実 TLS／WAF 検査、任意チェーン、収集／Bicep 等価性、可用性保証は対象外です。</li>
+            <li><strong>プライベート Application Gateway TCP:</strong> v2 Standard_v2／WAF_v2、1 宣言インスタンスと正常な元ワークロード。フローのパスではクライアント側／バックエンド側を別接続として表示し、復路も分けます。HTTP／WAF 検査、TLS 終端、パブリック、自動スケール、追加ルーター、Private Link 合成は対象外です。</li>
+            <li><strong>AppGW HTTP(S) と限定 Firewall 合成:</strong> v2 Standard_v2／WAF_v2、明示的なパブリック／プライベート フロントエンド、プロビジョニング時の従来型／拡張機能、一つの完全一致ホスト（省略可）／要求ルールと元の既定プライベート バックエンド。省略可能な順序付き URL パス ルールで元プール別のプロトコル／ポート／正常性を選びます。完全一致または末尾 <code>*</code> の ASCII パスを大文字小文字を区別せず配列順に評価します。最長一致や外側ルールの優先度ではありません。不一致だけが既定を選び、不明／異常な正常性では後続に進みません。クエリ／フラグメントなしのパスを指定し、エンコード済み、非 ASCII、正規化依存の照合は未評価です。往路、復路、NSG、正常性、不明な WAF ポリシーを個別に判定します。一つの区間に一つの元の Firewall のみを合成し、宣言されたプライベート SNAT 範囲のネットワーク ルール、第三の接続を作るアプリケーション ルール捕捉、または選択した AppGW プライベート フロントエンドへのパブリック Firewall DNAT を扱います。クライアント応答はフロントエンド、バックエンド接続はインスタンスが所有します。X-Forwarded-For は別メタデータで、NSG の IP ではありません。書き換え／リダイレクト、実 TLS／WAF 検査、任意チェーン、収集／Bicep 等価性、可用性保証は対象外です。</li>
             <li><strong>Firewall プロキシ:</strong> 元の v2 Standard／Premium ポリシーと宣言済み DNS に対応するプライベート ワークロード。明示 HTTP／HTTPS CONNECT またはネイティブ捕捉 HTTP／非検査 HTTPS。ネットワーク ルールが先です。HTTP Host は宣言先へ変更できますが HTTPS SNI は元宛先を保持します。実 DNS、TLS 検査、継承ポリシー、IDPS、パブリック上流、追加ルーター／Private Link 合成は対象外です。</li>
           </ul>
           <p>アプリケーション宣言／要求は限定契約で、全フィールドの画面エディターを保証しません。MCP スキーマ／例を使用します。未知 JSON の保持だけでは新機能は成立しません。割り当て、承認、ポリシー、キャプチャが不完全なら失敗または未評価です。変換ポート／インスタンス値は例示の場合があります。汎用 HTTP、Front Door、Traffic Manager／DNS 実行は未対応です。実正常性、認証、容量、収束、全体可用性は保証しません。<a href="https://github.com/erjosito/vwan-visual-topology/blob/main/src/application-capabilities.ts">アプリケーション契約（英語）</a>と<a href="https://github.com/erjosito/vwan-visual-topology/blob/main/PLATFORM.md">制限（英語）</a>。</p>
@@ -843,7 +847,7 @@
       <section class="card" id="private-dns">
         <div data-i18n-lang="en">
           <h2>Resource-selected Private DNS</h2>
-          <p>Open <strong>Tools &gt; DNS</strong> (legacy: <strong>Workspace controls &gt; DNS</strong>). Configure private zones, exact A/CNAME records and VNet links, and explicitly select the client VNet's DNS setting. Choose a modeled target from the dropdown and select <strong>Resolve selected resource</strong>; no lookup FQDN needs typing.</p>
+          <p>Open <strong>Tools &gt; DNS</strong>. Configure private zones, exact A/CNAME records and VNet links, and explicitly select the client VNet's DNS setting. Choose a modeled target from the dropdown and select <strong>Resolve selected resource</strong>; no lookup FQDN needs typing.</p>
           <p>Blob identities bind a storage account name to an original private endpoint and optionally a private-zone group. VM identities bind a host label to an original workload; enable <strong>VM autoregistration</strong> on its VNet link. On-premises server/site/hosted-zone identities create selectable names, but forwarding and DNS-server transport remain unassessed. Unknown client settings are not assumed to be Azure-provided.</p>
           <p><strong>Apply DNS changes</strong> retains normal native save/Undo behavior; closing an unfinished draft requires an explicit discard. DNS answers do not establish packet or application availability. There is no live DNS, public recursive lookup, DNS deployment or new graded provider. See <a href="https://github.com/erjosito/vwan-visual-topology/blob/main/docs/private-dns.md">the exact supported subset</a>.</p>
         </div>
@@ -864,7 +868,7 @@
             <li>Open the owner's <strong>VNet detail &gt; Standard Load Balancers</strong>, choose <strong>Select original LB</strong> and expand <strong>Ordinary LB rules</strong>. Name the rule, enable <strong>Internal HA ports with Floating IP</strong> and <strong>Declare tuple-preserving NVA forwarding (unverified)</strong>, bind the original frontend/pool/probe and choose <strong>Save LB rule</strong>.</li>
             <li>Review <strong>Independent LB health probes</strong> and original backends. Declare health explicitly; unknown eligibility is not healthy. Probe NSGs and client-data NSGs are separate checks.</li>
             <li>Associate a source-subnet UDR with next-hop type <code>VirtualAppliance</code> and the internal frontend's private IP. Configure the selected NVA's forwarding/onward route and an independent return path through the same required backend.</li>
-            <li>Open <strong>Checks &gt; Flow explorer &gt; Packet</strong>, choose <strong>Exact curriculum probe</strong> for the exercise or original source/destination workloads, then <strong>Trace packet routing</strong>. Inspect both visual paths, selected backend, probe evidence and symmetry. <strong>Highlight original backend</strong> locates the actual workload. The route next hop stays the VIP and the tuple is preserved, not DNATed.</li>
+            <li>Open <strong>Checks &gt; Flow explorer</strong>, choose <strong>Exact curriculum probe</strong> for the exercise or the original source/destination workloads, enable <strong>Add traffic details</strong> if needed, then select <strong>Run</strong>. Inspect the numbered Path, selected backend, probe evidence and symmetry. <strong>Highlight original backend</strong> locates the actual workload. The route next hop stays the VIP and the tuple is preserved, not DNATed.</li>
           </ol>
           <p>Native JSON retains the rule/guest assumption. Capturing/importing an HA rule alone does not establish that assumption or deployment support. No proprietary hashing, live probes, failover timing, state replication or session continuity is simulated. Direct VIP destinations, nonfloating/public HA ports, multi-NIC, chained steering and extra backend NAT remain unsupported/unassessed. <a href="https://github.com/erjosito/vwan-visual-topology/blob/main/PLATFORM.md#bounded-internal-ha-ports-nva-forwarding-245">Bounded contract</a>.</p>
         </div>
@@ -876,7 +880,7 @@
             <li>所有 VNet の <strong>VNet の詳細 &gt; Standard Load Balancer</strong> で <strong>元の LB を選択</strong>し、<strong>通常の LB ルール</strong>を開いてルール名を入力します。<strong>Floating IP を使用する内部 HA ポート</strong>と <strong>NVA がタプルを保持して転送すると宣言する（未検証）</strong>を有効にし、元フロントエンド／プール／プローブを指定して LB ルールを保存します。</li>
             <li><strong>独立した LB 正常性プローブ</strong>と元バックエンドを確認します。正常性を明示し、不明を正常と見なしません。プローブ NSG とクライアント データ NSG は別に評価します。</li>
             <li>送信元サブネットの UDR で <code>VirtualAppliance</code> と内部フロントエンドのプライベート IP を指定します。選択 NVA の転送と次のルート、および同じ必要バックエンドを通る独立復路を構成します。</li>
-            <li><strong>確認 &gt; フロー エクスプローラー &gt; パケット</strong>で、演習の正確なプローブまたは元の送信元／宛先を選び、明示的に<strong>パケット ルーティングを追跡</strong>します。往復の経路図、選択バックエンド、プローブ根拠、対称性を確認し、<strong>元のバックエンドを強調表示</strong>で場所を確認します。次ホップは VIP のまま、タプルは保持され DNAT されません。</li>
+            <li><strong>確認 &gt; フロー エクスプローラー</strong>で演習の正確なプローブまたは元の送信元／宛先を選びます。必要に応じて<strong>トラフィックの詳細を追加</strong>を有効にしてから<strong>実行</strong>し、往復の経路、選択バックエンド、プローブ根拠、対称性を確認します。<strong>元のバックエンドを強調表示</strong>で場所を確認できます。次ホップは VIP のまま、タプルは保持され DNAT されません。</li>
           </ol>
           <p>ネイティブ JSON はルールとゲスト仮定を保持します。HA ルールの取得／インポートだけでは仮定やデプロイ対応は成立しません。独自ハッシュ、実プローブ、切替時間、状態複製、セッション継続はシミュレーションしません。VIP 直接宛先、非 Floating／パブリック HA ポート、複数 NIC、連鎖転送、追加バックエンド NAT は未対応／未評価です。<a href="https://github.com/erjosito/vwan-visual-topology/blob/main/PLATFORM.md#bounded-internal-ha-ports-nva-forwarding-245">限定契約（英語）</a>。</p>
         </div>
@@ -1163,9 +1167,9 @@ npm run mcp</code></pre>
         <figure>
           <img src="./images/03-spoke-bgp-nva-transit.png"
                data-src-en="./images/03-spoke-bgp-nva-transit.png" data-src-ja="./images/03-spoke-bgp-nva-transit.ja.png"
-               alt="Example 3 showing Path Explorer tracing through a Spoke BGP NVA"
-               data-alt-en="Example 3 showing Path Explorer tracing through a Spoke BGP NVA"
-               data-alt-ja="サンプル 3: スポーク BGP NVA を経由するパス エクスプローラーのフロー追跡" />
+               alt="Example 3 showing Flow Explorer tracing through a Spoke BGP NVA"
+               data-alt-en="Example 3 showing Flow Explorer tracing through a Spoke BGP NVA"
+               data-alt-ja="サンプル 3: スポーク BGP NVA を経由するフロー エクスプローラーの追跡" />
           <figcaption data-i18n-lang="en">Tracing a flow from <strong>AI Shared Services VNet (Downstream)</strong> to <strong>Chicago Partner Enclave</strong> through the Spoke BGP NVA.</figcaption>
           <figcaption data-i18n-lang="ja">スポーク BGP NVA を経由して <strong>AI Shared Services VNet (Downstream)</strong> から <strong>Chicago Partner Enclave</strong> へ至るフローを追跡している様子。</figcaption>
         </figure>
@@ -1213,20 +1217,20 @@ npm run mcp</code></pre>
 
       <section class="card" id="diagnostics-and-trace">
         <div data-i18n-lang="en">
-          <h2>8. Effective Routes, Path Explorer &amp; Automated Routing Diagnostics</h2>
+          <h2>8. Effective Routes, Flow Explorer &amp; Automated Routing Diagnostics</h2>
           <p>Use selection <strong>Inspect routes</strong>, right-click inspection or <strong>Explore</strong> for the applicable resource. Mixed designs expose subnet-effective routes and original-resource BGP neighbors; candidates, advertised routes and selected forwarding are distinct views. Neighbor evidence is modeled, not live BGP session state. Use <strong>Checks</strong> for <strong>Check routing</strong> and <strong>Advanced checks</strong>, and inspect scope/completion before drawing conclusions. Interrupted or unassessed runs are not clean results.</p>
           <p><strong>Acknowledge warning</strong> removes eligible attention decoration, not severity, routes, grading or evidence. Acknowledged warnings remain readable; <strong>Restore attention</strong> reverses the decision. Decisions belong to the saved design, and changed structural evidence can require review again. Errors, connectivity failures and model-limit/unassessed results cannot be acknowledged. Clearing canvas highlights only changes presentation.</p>
-          <p>Path Explorer supports independent forward/return explanations. <strong>Export flow diagram</strong> exports an illustrative PNG, animated SVG or GIF from the logical scene, not live traffic or a UI screenshot. Supported packet/application assertions require their own declared configuration; route success alone does not assess them.</p>
+          <p>Flow Explorer provides a shared progressive investigation: run routing without ports, or add explicit traffic details and Run a supported packet check. One numbered Path presents the result and main-canvas projection; expandable evidence retains independent forward/return explanations, provenance, ranges and unknown boundaries. Input or topology changes invalidate results until rerun. <strong>Export flow diagram</strong> exports an illustrative PNG, animated SVG or GIF from the logical scene, not live traffic or a UI screenshot. Supported packet/application assertions require their own declared configuration; route success alone does not assess them.</p>
           <h3>Inspecting BGP, Learned, and Advertised Routes</h3>
           <p>
             Right-click any Virtual Hub, Site, or ExpressRoute Location and choose <strong>BGP table</strong>, <strong>Learned routes</strong>, or <strong>Advertised routes</strong>. Clicking any prefix row highlights its winning path on the canvas and explains why it won over competing candidates.
           </p>
         </div>
         <div data-i18n-lang="ja">
-          <h2>8. 有効なルート、パス エクスプローラー、自動ルーティング診断</h2>
+          <h2>8. 有効なルート、フロー エクスプローラー、自動ルーティング診断</h2>
           <p>選択時のルート確認、右クリック、Explore を使用します。混在設計ではサブネット有効ルートや元リソースの BGP 隣接を確認し、候補、広告、転送選択を区別します。隣接情報は実測セッションではありません。Checks からルーティング診断／詳細診断を実行し、範囲と完了を確認します。中断や未評価は問題なしを意味しません。</p>
           <p>警告の確認済み操作は注意表示のみを消し、重大度、ルート、採点、証拠は変更しません。確認済み警告は読め、注意表示を復元できます。判断は設計に保存し、構造的証拠の変化で再確認する場合があります。エラー、接続失敗、モデル制限／未評価は確認済みにできません。キャンバス強調表示クリアは表示だけを変更します。</p>
-          <p>パス エクスプローラーは往路／復路を個別説明します。フロー図は論理シーンから PNG、アニメーション SVG、GIF を出力し、実際の通信や UI キャプチャではありません。パケット／アプリケーション評価には独自の宣言構成が必要で、ルート成功だけでは成立しません。</p>
+          <p>フロー エクスプローラーでは、まずポートなしでルーティングを実行し、必要な場合は正確なトラフィックの詳細を追加して対応するパケット チェックを実行します。番号付きパスに結果とメイン キャンバスへの投影を表示し、展開可能な根拠に往路／復路、由来、範囲、不明な境界を保持します。入力やトポロジを変更すると再実行まで結果は無効です。フロー図の PNG、アニメーション SVG、GIF は論理シーンからの例示で、実通信や UI キャプチャではありません。パケット／アプリケーション評価には独自の宣言構成が必要で、ルート成功だけでは成立しません。</p>
           <h3>BGP テーブル、学習したルート、アドバタイズしたルートの確認</h3>
           <p>
             任意の仮想ハブ、サイト、または ExpressRoute ピアリングの場所を右クリックし、<strong>BGP テーブル (BGP table)</strong>、<strong>学習したルート (Learned routes)</strong>、または <strong>アドバタイズしたルート (Advertised routes)</strong> を選択します。任意のプレフィックス行をクリックすると、採用された優先経路がキャンバス上で強調表示され、他の候補ルートより優先された理由が表示されます。
@@ -1265,26 +1269,17 @@ npm run mcp</code></pre>
         </figure>
 
         <div data-i18n-lang="en">
-          <h3>Interactive Path Explorer</h3>
+          <h3>Interactive Flow Explorer</h3>
           <p>
-            Right-click any node and select <strong>Open path explorer</strong> (or use <strong>Show path to / from</strong>) to trace forwarding hop-by-hop between any source and destination prefix, complete with a step-by-step <em>"Why this path?"</em> explanation.
+            Right-click any node and select the existing <strong>Open path explorer</strong> action (or use <strong>Show path to / from</strong>) to open the shared Flow Explorer with that route context. Choose endpoints and select <strong>Run</strong> for routing. Add explicit protocol and both ports before running a supported packet check. The single numbered Path and expandable evidence explain forwarding hop-by-hop; query addresses are not claimed as observed packet tuples.
           </p>
         </div>
         <div data-i18n-lang="ja">
-          <h3>インタラクティブなパス エクスプローラー</h3>
+          <h3>インタラクティブなフロー エクスプローラー</h3>
           <p>
-            任意のノードを右クリックして <strong>パス エクスプローラーを開く (Open path explorer)</strong>（または <strong>次へのパスを表示 / 次からのパスを表示</strong>）を選択すると、任意の送信元と宛先プレフィックス間の転送経路をホップごとに追跡し、各ホップでの選択理由を確認できます。
+            ノードを右クリックして既存の <strong>Open path explorer</strong> 操作（または <strong>次へのパスを表示 / 次からのパスを表示</strong>）を選ぶと、ルート コンテキストを引き継いだ共通の Flow エクスプローラーが開きます。エンドポイントを選び<strong>実行</strong>するとルーティングを評価します。対応するパケット チェックにはプロトコルと両方のポートを明示して再実行します。番号付きのパスと展開可能な根拠でホップごとの転送を確認できます。クエリ アドレスは観測済みのパケット タプルとして扱いません。
           </p>
         </div>
-        <figure>
-          <img src="./images/07-trace-flow-canvas.png"
-               data-src-en="./images/07-trace-flow-canvas.png" data-src-ja="./images/07-trace-flow-canvas.ja.png"
-               alt="Path Explorer tracing EMEA ERP Spoke to Amsterdam Core DC"
-               data-alt-en="Path Explorer tracing EMEA ERP Spoke to Amsterdam Core DC"
-               data-alt-ja="EMEA ERP Spoke から Amsterdam Core DC への経路を追跡するパス エクスプローラー" />
-          <figcaption data-i18n-lang="en">Tracing <strong>EMEA ERP Spoke</strong> → <strong>Amsterdam Core DC</strong> in the Path Explorer with hop-by-hop forwarding explanations.</figcaption>
-          <figcaption data-i18n-lang="ja">パス エクスプローラーで <strong>EMEA ERP Spoke</strong> → <strong>Amsterdam Core DC</strong> の転送経路とホップごとの説明を表示している様子。</figcaption>
-        </figure>
       </section>
 
       <section class="card" id="azure-import-export">

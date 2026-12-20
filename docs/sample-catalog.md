@@ -65,6 +65,13 @@ unchanged historical Azure captures.
 Each native card declares its current qualification and bounded experiment.
 Historical VWAN fixture qualification does not make a retired provider runnable.
 
+Embedded native topologies live in `src/azure-net/samples.ts`, separate from
+model and validation primitives. Normal empty or restored-workspace startup
+does not load that local bundle. An explicit `?sample=` URL loads it before the
+editor mounts; later sample selection loads it on demand. Embedded samples keep
+precedence over their downloadable JSON mirrors, including existing aliases.
+No remote service is required for these bundled samples in the desktop app.
+
 Roles and dispositions were reviewed on **2026-12-02**, including the connected
 VNet groups entry added after #509's 21-entry baseline audit. **Pending** means
 not yet qualified, even where individual engine tests already exist.

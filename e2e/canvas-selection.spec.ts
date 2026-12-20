@@ -1,6 +1,7 @@
+import { openWorkspaceMenu } from './document-action-helpers'
 import { expect, test, type Locator } from '@playwright/test'
 import { example } from '../src/model'
-import { sampleArsSdwanNvaCoexistence, sampleHybridVwanAndHubSpoke } from '../src/azure-net/model'
+import { sampleArsSdwanNvaCoexistence, sampleHybridVwanAndHubSpoke } from '../src/azure-net/samples'
 
 async function blankPoint(svg: Locator) {
   return svg.evaluate((element) => {
@@ -140,7 +141,9 @@ for (const theme of ['light', 'dark']) {
         localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
       }, edgeTopology())
       await page.goto(`/?mode=${mode}`)
+      await openWorkspaceMenu(page, 'View')
       await page.getByLabel('Theme', { exact: true }).selectOption(theme)
+      await page.keyboard.press('Escape')
       await page.getByRole('button', { name: 'Fit view', exact: true }).click()
       const svg = page.getByTestId('aznet-diagram-svg')
       const er = page.getByTestId('aznet-erlink-erlink-leghub-fra')

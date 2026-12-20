@@ -80,6 +80,11 @@ export async function buildDashboardSummary(snapshots, { repository, now = new D
     }
   }
   const cloudDays = new Map()
+  const latestLearning = latest.learning
+  const learning = latestLearning?.status === 'available' ? {
+    status: 'available', collectedAt: latestLearning.collectedAt, participants: latestLearning.participants,
+    completedChallenge: latestLearning.completedChallenge, blackBelt: latestLearning.blackBelt,
+  } : { status: latestLearning?.status === 'unavailable' ? 'unavailable' : 'not_configured' }
   let cloud = { status: 'not_configured', days: [] }
   cloudObservations.sort((a, b) => a.collectedAt.localeCompare(b.collectedAt))
   const latestCloud = cloudObservations.at(-1)
@@ -125,6 +130,7 @@ export async function buildDashboardSummary(snapshots, { repository, now = new D
       .map((row) => ({ ...row, partial: row.date >= latest.collectedAt.slice(0, 10) })),
     web,
     cloud,
+    learning,
   }
 }
 

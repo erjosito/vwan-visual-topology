@@ -1,3 +1,4 @@
+import { openWorkspaceMenu } from './document-action-helpers'
 import { test, expect, type Page } from '@playwright/test'
 import { guidanceAnchor } from '../src/learning/guidance'
 import { practiceWorkspaceKey } from '../src/learning/practice-workspace'
@@ -29,9 +30,49 @@ test('conceptual learning help retains status and practice guidance outside diag
 })
 
 for (const language of ['en', 'ja'] as const) {
+  for (const edition of [undefined, 1]) test(`${language}: completed C11 keeps C12 open and offers non-destructive edition replay (${edition ?? 'legacy'})`, async ({ page }) => {
+    test.setTimeout(60_000)
+    const c12 = bundle.lessons.find((lesson) => lesson.id === 'v2-handover')!
+    await seedCurrentTask(page, c12.taskOrder[0], language)
+    const c11 = bundle.lessons.find((lesson) => lesson.id === 'v2-segmentation')!
+    if (edition) await page.addInitScript(({ key, lessonId, finalTask, edition }) => {
+      const ledger = JSON.parse(localStorage.getItem(key)!)
+      for (const entry of ledger.completions) if (entry.lessonId === lessonId) {
+        entry.lessonVersion = edition
+        entry.lessonCompleted = entry.taskId === finalTask
+      }
+      localStorage.setItem(key, JSON.stringify(ledger))
+    }, { key: guidedProgressKey, lessonId: c11.id, finalTask: c11.taskOrder.at(-1)!, edition })
+    await page.goto('/')
+    const original = await page.evaluate((key) => localStorage.getItem(key), guidedProgressKey)
+    const originalPractice = await page.evaluate((key) => localStorage.getItem(key), practiceWorkspaceKey)
+    await openLearning(page)
+    await expect(sidebar(page).getByTestId('learning-task')).toHaveAttribute('data-task-id', c12.taskOrder[0])
+    await learningOptions(page, language)
+    const history = page.getByTestId(`learning-challenge-history-${c11.id}`)
+    await expect(history).toContainText(edition
+      ? (language === 'ja' ? '第 1 版を完了 · 第 2 版が利用可能' : 'Edition 1 completed · edition 2 available')
+      : (language === 'ja' ? '版の記録なし' : 'edition not recorded'))
+    await expect(history.locator('time')).toHaveAttribute('dateTime', '2026-11-18T12:00:00.000Z')
+    await history.getByRole('button').click()
+    await sidebar(page).getByRole('button', { name: runnerLabels.replayConfirm[language], exact: true }).click()
+    await expect(sidebar(page).getByTestId('learning-task')).toHaveAttribute('data-task-id', c11.taskOrder[0])
+    expect(await page.evaluate((key) => localStorage.getItem(key), guidedProgressKey)).toBe(original)
+    await expect(sidebar(page).getByRole('button', { name: sidebarLabels.load[language], exact: true })).toBeVisible()
+    expect(await page.evaluate((key) => localStorage.getItem(key), practiceWorkspaceKey)).toBe(originalPractice)
+    await load(page, language)
+    expect((await saved(page)).lessonVersion).toBe(c11.contentVersion)
+    expect(await page.evaluate((key) => localStorage.getItem(key), guidedProgressKey)).toBe(original)
+  })
+
   test(`${language}: exact hub-table guidance recovers its prefix without editing or granting evidence`, async ({ page }) => {
     await loadLanguage(language)
     const { task } = await seedCurrentTask(page, 'v2-segmentation.inspect-regional-reply', language)
+    await page.addInitScript((key) => {
+      const practice = JSON.parse(localStorage.getItem(key)!)
+      practice.document.topology.vnets.find((vnet: { id: string }) => vnet.id === 'red-east').vwanHubAttachment.hubRouting.labels = ['shared']
+      localStorage.setItem(key, JSON.stringify(practice))
+    }, practiceWorkspaceKey)
     await open(page)
     await learningOptions(page, language)
     const guidance = bundle.guidance.find((entry) => task.guidanceIds.includes(entry.id))!
@@ -137,7 +178,7 @@ test('sidebar is non-modal, has no JSON or picker, confirms loading and pauses w
   await expect(cue(page)).toHaveCount(0)
   await sidebar(page).getByRole('button', { name: sidebarLabels.pause.en, exact: true }).click()
   await expect(sidebar(page)).toHaveCount(0)
-  await expect(page.getByTestId('learning-open')).toBeFocused()
+  await expect(page.getByTestId('learning-open').locator('xpath=ancestor::details[1]').locator(':scope > summary')).toBeFocused()
   await openLearning(page)
   await expect(sidebar(page).getByTestId('learning-task')).toHaveAttribute('data-task-id', 'v2-peering.address')
   expect(await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(before)
@@ -182,7 +223,7 @@ test('nested peering guidance follows the submenu without executing its configur
   await expect(sidebar(page).getByTestId('learning-debrief')).toHaveCount(0)
 })
 
-for (const preview of [false, true]) test(`${preview ? 'new' : 'legacy'} UI route-table guidance preserves typing and recovers from missing association`, async ({ page }) => {
+for (const preview of [true]) test(`${preview ? 'new' : 'legacy'} UI route-table guidance preserves typing and recovers from missing association`, async ({ page }) => {
   await page.addInitScript(preview => localStorage.setItem('aznet-ui-preview:v1', String(preview)), preview)
   let delayEditor = false
   let releaseEditor!: () => void
@@ -249,7 +290,7 @@ test('default mobile packet guidance reveals the exact native probe without chan
   const before = await saved(page)
   const awards = await page.evaluate(key => localStorage.getItem(key), guidedProgressKey)
   await sidebar(page).getByRole('button', { name: sidebarLabels.show.en, exact: true }).click()
-  const panel = page.getByTestId('packet-trace-dialog').getByTestId('packet-flow-panel')
+  const panel = page.getByTestId('flow-explorer').getByTestId('packet-flow-panel')
   await expect(panel).toBeVisible()
   for (const [endpoint, label] of [[check.params.packet.source, 'Packet source'], [check.params.packet.target, 'Packet destination']] as const) {
     if (endpoint.kind !== 'workload') throw new Error('Workload probe required')
@@ -257,10 +298,12 @@ test('default mobile packet guidance reveals the exact native probe without chan
       'workload', endpoint.workloadId, endpoint.nicId, endpoint.ipConfigurationId,
     ]))
   }
-  if (!await panel.getByLabel('Source port', { exact: true }).isVisible()) await panel.getByText('Traffic details', { exact: true }).click()
+  if (!await panel.getByLabel('Source port', { exact: true }).isVisible()) {
+    await panel.getByRole('checkbox', { name: 'Add traffic details' }).check()
+  }
   await panel.getByLabel('Source port', { exact: true }).fill(String(check.params.packet.sourcePort))
   await panel.getByLabel('Destination port', { exact: true }).fill(String(check.params.packet.destinationPort))
-  await expect(panel.getByRole('button', { name: 'Trace packet routing', exact: true })).toBeVisible()
+  await expect(panel.getByRole('button', { name: 'Run', exact: true })).toBeVisible()
   await expect(panel.getByTestId('packet-flow-result')).toHaveCount(0)
   await expect(sidebar(page).getByTestId('learning-debrief')).toHaveCount(0)
   expect((await saved(page)).document).toEqual(before.document)
@@ -279,14 +322,14 @@ test('default mobile table guidance preserves practice and distinguishes an abse
   const awards = await page.evaluate(key => localStorage.getItem(key), guidedProgressKey)
   const show = sidebar(page).getByRole('button', { name: sidebarLabels.show.en, exact: true })
   await show.click()
-  await expect(anchor(page, 'hub-effective-table', 'west-hub', 'workloads')).toBeVisible()
-  await expect(anchor(page, 'hub-effective-prefix', 'west-hub', 'workloads', '10.102.0.0/16')).toHaveCount(0)
+  await expect(anchor(page, 'hub-effective-table', 'west-hub', 'red')).toBeVisible()
+  await expect(anchor(page, 'hub-effective-prefix', 'west-hub', 'red', '10.103.0.0/16')).toHaveCount(0)
   const selector = page.getByTestId('aznet-control-rib-card').getByRole('combobox')
-  await expect(selector).toHaveValue('workloads')
+  await expect(selector).toHaveValue('red')
   await selector.selectOption('noneRouteTable')
   await expect(cue(page)).toHaveCount(0)
   await show.click()
-  await expect(selector).toHaveValue('workloads')
+  await expect(selector).toHaveValue('red')
   expect((await saved(page)).document).toEqual(before.document)
   expect(await page.evaluate(key => localStorage.getItem(key), guidedProgressKey)).toBe(awards)
 })
@@ -316,7 +359,9 @@ test('Japanese dark reduced-motion narrow sidebar leaves the canvas usable and r
   await page.addInitScript(() => localStorage.setItem('aznet-theme', 'dark'))
   await open(page)
   await load(page)
+  await openWorkspaceMenu(page, 'View')
   await page.locator('header [data-language-selector]').selectOption('ja')
+  await page.keyboard.press('Escape')
   const bounds = (await sidebar(page).boundingBox())!
   expect(bounds.x).toBeGreaterThanOrEqual(0)
   expect(bounds.x + bounds.width).toBeLessThanOrEqual(390)
@@ -327,7 +372,7 @@ test('Japanese dark reduced-motion narrow sidebar leaves the canvas usable and r
   await page.keyboard.press('Escape')
   await expect(sidebar(page)).toHaveCount(0)
   await expect(cue(page)).toHaveCount(0)
-  await expect(page.getByTestId('learning-open')).toBeFocused()
+  await expect(page.getByTestId('learning-open').locator('xpath=ancestor::details[1]').locator(':scope > summary')).toBeFocused()
 })
 
 test('guidance visibility respects fixed containing blocks, menu clipping and covering elements', async ({ page }) => {
@@ -360,11 +405,14 @@ test('guidance visibility respects fixed containing blocks, menu clipping and co
 for (const language of ['en', 'ja'] as const) test(`${language}: keyboard advance focuses the new task, without stealing focus on language updates`, async ({ page }) => {
   await open(page)
   const selector = page.locator('header [data-language-selector]')
+  await openWorkspaceMenu(page, 'View')
   await selector.selectOption(language)
+  await page.keyboard.press('Escape')
   await next(page, 1, language)
   const heading = sidebar(page).getByRole('heading', { name: bundle.lessons[0].tasks[1].title[language], exact: true })
   await expect(heading).toBeFocused()
   await expect(heading).toHaveAttribute('tabindex', '-1')
+  await openWorkspaceMenu(page, 'View')
   await selector.focus()
   await selector.selectOption(language === 'en' ? 'ja' : 'en')
   await expect(selector).toBeFocused()

@@ -1,3 +1,4 @@
+import { openWorkspaceMenu } from './document-action-helpers'
 import { expect, test, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { exercises } from '../src/learning/exercises'
@@ -10,6 +11,7 @@ import { currentCurriculumStorageState, openLearning, learningOptions, seedCurre
 import { sidebarLabels } from '../src/learning/sidebar-content'
 import { practiceLabels } from '../src/learning/practice-content'
 import { hubFirewallTopology, azHubFirewallTopology } from '../tests/fixtures/hub-firewall'
+import { waitForEmptyWorkspace } from './workspace-storage-helpers'
 
 test.use({ storageState: currentCurriculumStorageState() })
 
@@ -144,7 +146,9 @@ for (const language of ['en', 'ja'] as const) {
 for (const language of ['en', 'ja'] as const) {
   test(`${language}: first practice load is one click but replacing saved practice still asks`, async ({ page }) => {
     await seed(page, false)
+    await openWorkspaceMenu(page, 'View')
     await page.locator('header [data-language-selector]').selectOption(language)
+    await page.keyboard.press('Escape')
     const originals = await stored(page)
     await openLearning(page)
     const sidebar = page.getByTestId('learning-sidebar')
@@ -438,8 +442,12 @@ test('practice status and scoped discard remain accessible in narrow Japanese da
   await page.setViewportSize({ width: 390, height: 760 })
   await seed(page, false)
   await confirmStart(page, 'azure-net')
+  await openWorkspaceMenu(page, 'View')
   await page.locator('header [data-language-selector]').selectOption('ja')
+  await page.keyboard.press('Escape')
+  await openWorkspaceMenu(page, 'View')
   await page.getByLabel('Theme', { exact: true }).selectOption('dark')
+  await page.keyboard.press('Escape')
   await expect(bar(page)).toContainText('通常の設計は別に保持')
   for (const button of await bar(page).getByRole('button').all()) {
     const box = (await button.boundingBox())!
@@ -462,10 +470,11 @@ test('resuming after opening a new design remembers the current return design ac
   await seed(page, false)
   await confirmStart(page, 'azure-net')
   await bar(page).getByRole('button', { name: 'Return to my design', exact: true }).click()
+  await openWorkspaceMenu(page, 'File')
   await page.getByTestId('workspace-library-open').click()
   await page.getByRole('dialog', { name: 'Workspace', exact: true })
     .getByRole('button', { name: 'New topology', exact: true }).click()
-  await expect(page.getByTestId('aznet-app')).toBeVisible()
+  await waitForEmptyWorkspace(page)
   const originals = await stored(page)
   await bar(page).getByRole('button', { name: 'Resume practice', exact: true }).click()
   await expect.poll(async () => (await practice(page)).returnProvider).toBe('azure-net')
@@ -473,6 +482,7 @@ test('resuming after opening a new design remembers the current return design ac
   await expect(node(page, false)).toBeVisible()
   await bar(page).getByRole('button', { name: 'Return to my design', exact: true }).click()
   await expect(page.getByTestId('aznet-app')).toBeVisible()
+  await expect(page.getByRole('tab', { name: 'Empty Topology', exact: true })).toHaveAttribute('aria-selected', 'true')
   expect(await stored(page)).toEqual(originals)
 })
 
@@ -490,7 +500,7 @@ test('returning to an unsaved normal design retains its edit and storage warning
   })
   await move(page, false)
   const editedPosition = await position(page, false)
-  const warning = page.getByTestId('document-save-state')
+  const warning = page.locator('.document-artifact-details > summary')
   await expect(warning).toHaveText('Not saved')
   await expect(warning).toHaveAttribute('title', /Profile recovery unavailable/)
   await confirmStart(page, 'azure-net')

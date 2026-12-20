@@ -3,7 +3,7 @@ import AxeBuilder from '@axe-core/playwright'
 import { matrixFixture, mixedMatrixFixture } from '../tests/fixtures/vwan-routing-matrix'
 
 for (const mode of ['full'] as const) for (const profile of [
-  { width: 1440, theme: 'light', ja: false, preview: false },
+  { width: 1440, theme: 'light', ja: false, preview: true },
   { width: 390, theme: 'dark', ja: true, preview: true },
 ]) test(`${mode} WAN matrix is scoped, explainable, keyboard accessible and read-only (${profile.theme})`, async ({ page }) => {
   const topology = mode === 'vwan' ? matrixFixture() : mixedMatrixFixture()
@@ -45,6 +45,8 @@ for (const mode of ['full'] as const) for (const profile of [
   await expect(localMarker).toHaveAttribute('title', profile.ja ? /明示的/ : /explicit/)
   await expect(localMarker).toHaveAttribute('title', /\["wan","a","red"\]/)
   await expect(localRow.locator('th span')).toHaveAttribute('title', /"propagatedTableIds"/)
+  await expect(localRow.locator('th span')).toHaveAttribute('title', /10\.1\.0\.0\/16/)
+  await expect(localRow.locator('th span')).toHaveAccessibleName(/10\.1\.0\.0\/16/)
   await expect(dialog.locator('.matrix-detail, .matrix-association')).toHaveCount(0)
   await expect(dialog).not.toContainText(profile.ja ? '既定の規則' : 'Default rule')
   const legacyRow = dialog.locator('tbody tr').filter({ has: page.getByLabel(/^Repeated connection \(legacy\)\n/) })
@@ -61,6 +63,9 @@ for (const mode of ['full'] as const) for (const profile of [
   await expect(dialog.locator('tbody th span')).toHaveAttribute('title', profile.ja ? /インテント管理/ : /Intent managed/)
   await expect(dialog.locator('tbody th span')).toHaveAttribute('title', /noneRouteTable/)
   await expect(dialog.locator('tbody .matrix-marker').filter({ hasText: 'P' })).toHaveCount(0)
+  await query.fill('')
+  await query.fill('10.1.0.0/16')
+  await expect(dialog.locator('tbody tr')).toHaveCount(1)
   await query.fill('')
   await dialog.getByRole('combobox', { name: profile.ja ? '設定の状態' : 'Configuration state', exact: true }).selectOption('disabled')
   await expect(dialog.locator('tbody tr')).toHaveCount(1)
@@ -98,5 +103,29 @@ for (const mode of ['full'] as const) for (const profile of [
   await dialog.getByRole('button', { name: profile.ja ? '閉じる' : 'Close', exact: true }).click()
   await expect(dialog).toHaveCount(0)
   await expect(node).toBeFocused()
+  expect(await read()).toBe(before)
+
+  const hub = page.getByTestId('aznet-vwanhub-a')
+  await hub.focus()
+  await hub.press('Shift+F10')
+  await page.getByRole('menuitem', { name: profile.ja ? 'Virtual WAN ハブ BGP テーブルを検査' : 'Inspect Virtual WAN Hub BGP table', exact: true }).click()
+  const routes = page.getByTestId('aznet-control-rib-card')
+  const reference = routes.getByTestId('hub-routing-reference')
+  await expect(reference).toBeVisible()
+  await expect(reference).not.toHaveAttribute('open', '')
+  await expect(reference.locator('table')).toHaveCount(0)
+  const routeRows = await routes.locator('tr[data-prefix]').count()
+  await reference.locator('summary').click()
+  await expect(reference.locator('tbody tr')).toHaveCount(12)
+  await expect(page.getByTestId('vwan-routing-matrix')).toHaveCount(0)
+  await expect(reference).not.toContainText('outside-row')
+  const prefixQuery = reference.getByRole('searchbox').first()
+  await prefixQuery.fill('10.1.0.0/16')
+  await expect(reference.locator('tbody tr')).toHaveCount(1)
+  await expect(reference.locator('tbody th span')).toHaveAttribute('title', /10\.1\.0\.0\/16/)
+  expect((await new AxeBuilder({ page }).include('[data-testid="hub-routing-reference"]').analyze()).violations).toEqual([])
+  await reference.locator('summary').click()
+  await expect(reference.locator('table')).toHaveCount(0)
+  expect(await routes.locator('tr[data-prefix]').count()).toBe(routeRows)
   expect(await read()).toBe(before)
 })

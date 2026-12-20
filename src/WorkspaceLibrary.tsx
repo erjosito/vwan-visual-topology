@@ -3,6 +3,7 @@ import { t, useLanguage } from './i18n'
 import { workspaceOriginals, workspaceStorageKeys, type WorkspaceProvider } from './workspace-session'
 import { readWorkspaceTabs, workspaceTabsKey, workspaceTabKey, type WorkspaceTab } from './workspace-tabs'
 import { MAX_DOCUMENT_BYTES } from './json-limits'
+import { ReportProblem, type FeedbackFailure } from './FeedbackEntry'
 
 function download(raw: string, name: string) {
   const url = URL.createObjectURL(new Blob([raw], { type: 'application/json' }))
@@ -11,9 +12,10 @@ function download(raw: string, name: string) {
   URL.revokeObjectURL(url)
 }
 
-export function WorkspaceLibrary({ required, notice, onOpen, onNew, onClose, onResumePractice, onReopen, onCloseAll, onResetTabs }: {
+export function WorkspaceLibrary({ required, notice, noticeFailure, onOpen, onNew, onClose, onResumePractice, onReopen, onCloseAll, onResetTabs }: {
   required: boolean
   notice?: string
+  noticeFailure?: FeedbackFailure
   onOpen: (provider: WorkspaceProvider) => void
   onNew: () => void
   onClose: () => void
@@ -72,7 +74,7 @@ export function WorkspaceLibrary({ required, notice, onOpen, onNew, onClose, onR
     <header className="row dialog-heading"><h2 id="workspace-library-title">{text('Workspace', 'ワークスペース')}</h2>
       {!required && <button type="button" onClick={onClose}>{text('Close', '閉じる')}</button>}</header>
     <p>{text('Open topologies in separate tabs; your existing topologies stay open. New topologies can combine Virtual WAN and VNet-based networking. Saved topologies keep their original data format and routing behavior.', 'トポロジは別々のタブで開き、既存のトポロジはそのまま保持します。新しいトポロジでは Virtual WAN と VNet ベースのネットワークを組み合わせられます。保存済みトポロジの元のデータ形式とルーティング動作は維持されます。')}</p>
-    {notice && <p role="alert">{t(notice)}</p>}
+    {notice && <><p role="alert">{t(notice)}</p>{noticeFailure && <ReportProblem failure={noticeFailure} />}</>}
     {required && <p role="status">{text('Open a saved topology or create a new one. Saved topologies are not opened or overwritten automatically.', '保存済みトポロジを開くか、新しいトポロジを作成してください。保存済みトポロジは自動で開いたり上書きしたりしません。')}</p>}
     <button type="button" onClick={onNew}>{text('New topology', '新しいトポロジ')}</button>
     {onCloseAll && <button type="button" onClick={onCloseAll}>{text('Close all topology tabs', 'すべてのトポロジ タブを閉じる')}</button>}

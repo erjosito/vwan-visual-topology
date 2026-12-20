@@ -1,21 +1,24 @@
 import { t } from './i18n'
-import type { FiveTuple, PacketResult, PacketStep } from './packet-flow'
+import type { FiveTuple, PacketLeg, PacketResult, PacketStep } from './packet-flow'
+import { packetStepBeforeUncertainty } from './packet-flow'
+import type { NsgCheck, TupleUncertainty } from './packet-security'
 import type { InventoryTopology } from './inventory'
-import virtualMachine from './assets/azure/virtual-machine.svg'
-import loadBalancer from './assets/azure/load-balancer.svg'
-import virtualNetwork from './assets/azure/virtual-network.svg'
-import gateway from './assets/azure/virtual-network-gateway.svg'
+import { FlowPath, FlowPathEvidence, FlowPathHop, FlowPathLane, pathHopLimit } from './FlowPath'
 
-function Tuple({ tuple }: { tuple: FiveTuple }) {
+function Tuple({ tuple, uncertainty }: { tuple: FiveTuple; uncertainty?: TupleUncertainty }) {
+  const address = (prefixes: string[] | undefined, scalar: string) => prefixes === undefined ? scalar : prefixes.join(', ') || t('Unknown range')
+  const port = (range: [number, number] | undefined, scalar: number) => range ? `${range[0]}–${range[1]}` : scalar
   return <div className="packet-tuple"><strong>{tuple.protocol.toUpperCase()}</strong>
-    <code>{tuple.sourceAddress}:{tuple.sourcePort}</code><span aria-hidden="true">→</span>
-    <code>{tuple.destinationAddress}:{tuple.destinationPort}</code></div>
+    <code>{address(uncertainty?.sourceAddressPrefixes, tuple.sourceAddress)}:{port(uncertainty?.sourcePorts, tuple.sourcePort)}</code><span aria-hidden="true">→</span>
+    <code>{address(uncertainty?.destinationAddressPrefixes, tuple.destinationAddress)}:{port(uncertainty?.destinationPorts, tuple.destinationPort)}</code></div>
 }
 
 function resourceName(topology: InventoryTopology, entity: PacketStep['entity']) {
   const inventory = topology.inventory
   const vnets = topology.version === 2 ? topology.vnets.filter((vnet) => !entity.vnetId || vnet.id === entity.vnetId) : []
-  const resources: { id: string; name: string }[] = entity.kind === 'subnet' ? vnets.flatMap((vnet) => vnet.subnets)
+  const subnets = topology.version === 1 ? topology.spokes.filter((spoke) => !entity.vnetId || spoke.id === entity.vnetId).flatMap((spoke) => spoke.subnets ?? [])
+    : vnets.flatMap((vnet) => vnet.subnets)
+  const resources: { id: string; name: string }[] = entity.kind === 'subnet' || entity.kind === 'subnet-host' ? subnets
     : entity.kind === 'workload' ? inventory?.workloads ?? []
     : entity.kind === 'nic' ? inventory?.nics ?? []
     : entity.kind === 'load-balancer' ? inventory?.loadBalancers ?? []
@@ -32,6 +35,33 @@ function resourceName(topology: InventoryTopology, entity: PacketStep['entity'])
     : entity.kind === 'er-location' && topology.version === 2 ? topology.erLocations : []
   const matches = resources.filter((resource) => resource.id === entity.id)
   return matches.length === 1 && matches[0].name ? matches[0].name : entity.id
+}
+
+function NsgChecks({ checks }: { checks: NsgCheck[] }) {
+  return checks.length > 0 && <details className="flow-path-nsg"><summary>{t('NSG checks')} ({checks.length})</summary>
+    <ul>{checks.map((check, index) => <li key={index}>
+      <strong data-outcome={check.outcome}>{t(check.direction)} · {t(check.outcome)}</strong>
+      <p><code>{check.owner.kind}: {check.owner.id} · {check.target.kind}: {check.target.id}</code></p>
+      {(check.nsgId || check.ruleId) && <p><code>{check.nsgId} {check.ruleId} {check.priority}</code></p>}
+      <small>{t('Model / representative values; not observed')}</small>
+      <Tuple tuple={check.tuple} uncertainty={check.uncertainty} />
+      {check.uncertainty && <p>{t('Range / unknown takes precedence over illustrative values.')}</p>}
+      <p>{t(check.reason)}</p>
+    </li>)}</ul>
+  </details>
+}
+
+function stepChecks(topology: InventoryTopology, leg: PacketLeg, checks: NsgCheck[], step: PacketStep, index: number) {
+  const matches = (candidate: PacketStep, check: NsgCheck) => {
+    if (candidate.entity.vnetId && candidate.entity.vnetId !== check.owner.id) return false
+    if (check.waypointId) return candidate.entity.id === check.waypointId
+    return candidate.entity.id === check.target.id
+      && (candidate.entity.kind === check.target.kind || check.target.kind === 'interface-unknown')
+      || candidate.entity.kind === 'workload' && check.target.kind === 'nic'
+        && !!topology.inventory?.workloads.find((workload) => workload.id === candidate.entity.id)?.nicIds.includes(check.target.id)
+  }
+  // Associate each original check once, including repeated route/translation waypoints.
+  return checks.filter((check) => matches(step, check) && leg.steps.findIndex((candidate) => matches(candidate, check)) === index)
 }
 
 export function PacketAssessmentSummary({ result }: { result: PacketResult }) {
@@ -52,44 +82,51 @@ export function PacketFlowDiagram({ topology, result, onHighlight, summary = tru
   return <section className="packet-visual" aria-label={t('Packet assessment diagram')} data-testid="packet-flow-diagram">
     <p>{t('Modeled evidence, not live traffic. Routing reachability does not establish delivery. Unknown and conditional boundaries remain explicit.')}</p>
     {summary && <PacketAssessmentSummary result={result} />}
-    <div className="packet-flow-lanes">
-      {[result.forward, result.reply].map((leg) => <section key={leg.direction} className="packet-flow-lane"
-        aria-label={t(leg.direction === 'forward' ? 'Forward packet path' : 'Reply packet path')} data-testid={`packet-diagram-${leg.direction}`}>
-        <h4>{t(leg.direction === 'forward' ? 'Forward routing' : 'Reply routing')}
-          <span className="packet-outcome" data-outcome={leg.routing}>{t(leg.routing)}</span></h4>
-        {leg.tuple && <Tuple tuple={leg.tuple} />}
+    {[result.source, result.target].some((endpoint) => endpoint.kind === 'subnet-host')
+      && <p className="packet-boundary">{t('Hypothetical host input; no observed host or NIC is implied.')}</p>}
+    <FlowPath>
+      {[result.forward, result.reply].map((leg) => <FlowPathLane key={leg.direction}
+        title={t(leg.direction === 'forward' ? 'Forward packet path' : leg.session ? 'Conditional response path' : 'Reply packet path')}
+        outcome={leg.routing} testId={`packet-diagram-${leg.direction}`}>
+        <p>{t('Model / representative values; not observed')}</p>
         {leg.session && <p className="packet-boundary">{t('Conditional response, not a new Internet initiation')}</p>}
         {result.nsg && <p>{t('NSG filtering')}: <strong>{t(result.nsg[leg.direction].outcome)}</strong></p>}
         <ol className="packet-hop-chain">
-          {leg.steps.slice(0, 100).map((step, index) => <li key={index} className="packet-hop" data-boundary={step.after === null}>
-            <div className="packet-hop-heading"><span className="packet-hop-number">{index + 1}</span>
-              <img src={step.entity.kind === 'workload' || step.entity.kind === 'appliance' ? virtualMachine
-                : step.entity.kind === 'load-balancer' ? loadBalancer : step.entity.kind.includes('gateway') ? gateway : virtualNetwork} alt="" />
-              <span><small>{t(step.entity.kind)}</small><span title={step.entity.id}>{resourceName(topology, step.entity)}</span></span>
-              {step.entity.kind === 'workload' && onHighlight && <button type="button" onClick={() => {
+          {leg.steps.slice(0, pathHopLimit).map((step, index) => <FlowPathHop key={index} index={index}
+            identity={{ kind: step.entity.kind, id: step.entity.id, name: resourceName(topology, step.entity) }} boundary={step.after === null}
+            action={step.entity.kind === 'workload' && onHighlight && <button type="button" onClick={() => {
                 const endpoint = [result.source, result.target].find((endpoint) => endpoint.kind === 'workload' && endpoint.workloadId === step.entity.id)
                 onHighlight(step.entity.id, result.loadBalancer?.selected?.workloadId === step.entity.id ? result.loadBalancer.selected.nicId
                   : endpoint?.kind === 'workload' ? endpoint.nicId : undefined)
-              }}>{t('Inspect workload')}</button>}
+              }}>{t('Inspect workload')}</button>}>
+            <div className="packet-translation flow-path-tuples">
+              <strong>{t('Before')}</strong><Tuple tuple={step.before}
+                uncertainty={packetStepBeforeUncertainty(step, leg.steps[index - 1], result.nsg?.[leg.direction].checks)} />
+              <strong>{t('After')}</strong>{step.after === null
+                ? <p className="packet-boundary">{t('Unknown (null)')} · {t('Post-boundary tuple unknown')}</p>
+                : <Tuple tuple={step.after} uncertainty={step.uncertainty} />}
             </div>
+            {step.uncertainty && <p>{t('Range / unknown takes precedence over illustrative values.')}</p>}
+            <FlowPathEvidence>
+            <p>{t('Original resource ID')}: <code>{step.entity.id}</code></p>
             <p>{t(step.evidence)}</p>
-            {step.after === null ? <p className="packet-boundary">{t('Post-boundary tuple unknown')}</p>
-              : JSON.stringify(step.before) !== JSON.stringify(step.after) && <div className="packet-translation">
-                <strong>{t('Before translation')}</strong><Tuple tuple={step.before} />
-                <strong>{t('After translation')}</strong><Tuple tuple={step.after} />
-              </div>}
             {(step.routeId || step.tableId) && <small>{t('Routing evidence')}: <code>{step.tableId} {step.routeId}</code></small>}
             {!Array.isArray(leg.native) && leg.native?.hops.filter((hop) => hop.nodeId === step.entity.id
               && hop.matchedRoute?.id === step.routeId).slice(0, 1).map((hop) => <p key={hop.index}>
                 <code>{hop.matchedRoute?.prefix} · {hop.matchedRoute?.nextHopType} · {hop.matchedRoute?.source}</code>
               </p>)}
-          </li>)}
+            <NsgChecks checks={stepChecks(topology, leg, result.nsg?.[leg.direction].checks ?? [], step, index)} />
+            </FlowPathEvidence>
+          </FlowPathHop>)}
         </ol>
-        {leg.steps.length > 100 && <p>{t('Only the first 100 steps are displayed.')}</p>}
+        {leg.steps.length > pathHopLimit && <p>{t('Only the first 100 steps are displayed.')}</p>}
         {!leg.steps.length && <p className="packet-boundary">{t('No modeled packet steps')}</p>}
+        <NsgChecks checks={(result.nsg?.[leg.direction].checks ?? []).filter((check) =>
+          !leg.steps.slice(0, pathHopLimit).some((step, index) => stepChecks(topology, leg, [check], step, index).length))} />
         {leg.reasons.map((reason) => <p className="packet-boundary" key={reason}>{t(reason)}</p>)}
-      </section>)}
-    </div>
+      </FlowPathLane>)}
+    </FlowPath>
+    <p className="packet-boundary">{t('Packet and routing evidence do not establish application proxy connections.')}</p>
     {result.limitations.length > 0 && <details><summary>{t('Assessment boundaries')}</summary>
       <ul>{result.limitations.map((limitation) => <li key={limitation}>{t(limitation)}</li>)}</ul>
     </details>}

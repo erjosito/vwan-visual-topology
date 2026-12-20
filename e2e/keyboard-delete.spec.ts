@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { revealInDisclosures } from './document-action-helpers'
 import type { Page } from '@playwright/test'
 import { createEmptyAzNetTopology, type AzNetTopology } from '../src/azure-net/model'
 
@@ -59,6 +60,7 @@ for (const mode of ['full']) {
     await page.keyboard.press('Shift+F10')
     await page.getByRole('menuitem', { name: 'Configure VNet & Elements', exact: true }).click()
     const label = page.getByTestId('aznet-node-label-input-hub')
+    await revealInDisclosures(label)
     await label.fill('Label')
     await label.press('Home')
     await label.press('Delete')

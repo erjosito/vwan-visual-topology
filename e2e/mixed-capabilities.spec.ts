@@ -1,3 +1,4 @@
+import { openWorkspaceMenu } from './document-action-helpers'
 import { expect, test } from '@playwright/test'
 import { createEmptyAzNetTopology } from '../src/azure-net/model'
 import { executePlatform } from '../src/platform/service'
@@ -120,7 +121,9 @@ for (const narrow of [false, true]) {
     }, design())
     await page.goto('/?mode=full')
     await expect(page.getByTestId('aznet-app')).toBeVisible()
+    await openWorkspaceMenu(page, 'View')
     await page.getByLabel('Theme', { exact: true }).selectOption(narrow ? 'dark' : 'light')
+    await page.keyboard.press('Escape')
     const marker = page.locator('.policy-marker[data-router-id="wan"][data-connection-id="branch-link"]')
     await expect(marker).toHaveCount(1)
     await marker.focus()

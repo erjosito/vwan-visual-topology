@@ -20,12 +20,8 @@ import {
   type AzBgpRibEntry,
 } from './engine'
 import { chooseBgpWinners, chooseHubWinners, BGP_TIE_LIMIT } from './route-selection'
-import {
-  AZURE_NET_SAMPLES,
-  createEmptyAzNetTopology,
-  validateAzNetTopology,
-  type AzNetTopology,
-} from './model'
+import { createEmptyAzNetTopology, validateAzNetTopology, type AzNetTopology } from './model'
+import { AZURE_NET_SAMPLES } from './samples'
 import {
   ER_PEERING_LOCATIONS_CATALOG,
   evaluateErSkuRegionalCompatibility,

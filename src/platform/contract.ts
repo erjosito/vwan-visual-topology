@@ -19,7 +19,7 @@ export const latestContractVersion = 2 as const
 export const supportedContractVersions = [contractVersion, latestContractVersion] as const
 export const platformModes = ['full'] as const
 export const platformOperations = ['validate', 'simulate', 'evaluate', 'application'] as const
-export const engineVersion = '2026.12.13.3'
+export const engineVersion = '2026.12.16.1'
 export type PlatformMode = typeof platformModes[number]
 export type PlatformDocument = { mode: 'full'; topology: AzNetTopology }
 export type Endpoint = AzEndpointRef
@@ -216,10 +216,10 @@ export const capabilities = {
   subnetPeering: {
     modes: ['full'], topologyVersion: 2,
     field: 'vnetPeerings[].scope: {type:whole-vnet} or {type:subnets,subnetAIds:originalIds[],subnetBIds:originalIds[]}; omitted scope preserves legacy whole-VNet peering.',
-    scope: 'Direct IPv4 owned-subnet forwarding. Current documented preview exposes remote participating-subnet routes even in unselected local subnets; forwarding still requires participation on both ends. Not NSG enforcement or peering-route suppression.',
+    scope: 'Direct IPv4 owned-subnet forwarding and classical ExpressRoute gateway transit with the original GatewaySubnet selected. Preview peering and remote-gateway BGP routes are visible even in unselected local subnets; forwarding requires participation on both ends. Gateway transit requires the ordinary transit/remote-gateway flags. ER exports the original gateway VNet address spaces and only participating spoke prefixes. Not NSG enforcement or peering-route suppression.',
     constraints: 'One link per VNet pair; 1-200 unique owned subnet IDs per side; at most 1,000 remote participating subnets per VNet; participating address spaces must be unique across peerings.',
     export: 'Mirrored peerCompleteVnets=false/localSubnetNames/remoteSubnetNames on API 2024-05-01. Type changes require Azure deletion/recreation; membership edits require update/sync. Capture requires matching explicit scopes on both directions.',
-    excluded: ['IPv6', 'gateway/ARS/VWAN/appliance transit composition', 'private endpoints', 'delegated-subnet over-advertisement',
+    excluded: ['IPv6', 'VPN gateway/ARS/VWAN/appliance transit composition', 'gateway composition without a uniquely owned selected GatewaySubnet', 'private endpoints', 'delegated-subnet over-advertisement',
       'verified subscription allowlisting or VM SKU readiness', 'AVNM connected-group orchestration', 'live Azure enablement'],
   },
   nvaBgp: {
@@ -281,7 +281,8 @@ export const capabilities = {
     'regional Standard Load Balancer frontends, original NIC pools, probes/declared health, ordinary/inbound-NAT/outbound rules and explicit IPv4 primary association'],
   packet: { operation: 'simulate', addressFamily: 'IPv4', protocols: ['tcp', 'udp'], ports: '1-65535',
     endpoints: ['owned workload/NIC/IP-configuration tuple', 'explicit external public address', 'original Standard static public-IP ingress frontend',
-      'destination-only original Load Balancer/frontend identity'],
+      'destination-only original Load Balancer/frontend identity', 'explicit assumed subnet-host with original VNet/subnet IDs and usable IPv4; no inventory is created'],
+    hypotheticalHosts: 'Ordinary native-v2 VNet subnets only, excluding infrastructure/delegated/service scopes and declared allocations. Native private routing and known subnet NSGs only; NIC policy, translation, service membership, guest/application readiness and live address availability remain unassessed. No exact real-inventory curriculum credit.',
     outcomes: ['reachable', 'unreachable', 'not-assessed'], readiness: 'NSG denial assessed separately; delivery and guest/firewall readiness not assessed',
     nsg: ['ordered subnet/NIC new-flow intersection and first-priority/default-rule evidence',
       'original NVA backing subnet/NIC checks at private pre/post-guest-SNAT tuples',

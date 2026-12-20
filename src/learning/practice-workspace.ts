@@ -12,11 +12,12 @@ export type PracticeWorkspace = {
   version: 1
   courseId: string
   scenarioId: string
+  lessonVersion?: number
   active: boolean
   returnProvider: WorkspaceProvider
   document: PlatformDocument
 }
-export type PracticeRequest = Pick<PracticeWorkspace, 'courseId' | 'scenarioId' | 'document'>
+export type PracticeRequest = Pick<PracticeWorkspace, 'courseId' | 'scenarioId' | 'document' | 'lessonVersion'>
 export type PracticeStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 
 export function isObsoleteHaPractice(practice: Pick<PracticeWorkspace, 'courseId' | 'scenarioId' | 'document'>): boolean {
@@ -48,9 +49,10 @@ export async function admitPracticeDocument(document: PlatformDocument): Promise
 
 function checkEnvelope(value: PracticeWorkspace) {
   if (!value || value.version !== 1 || typeof value.active !== 'boolean'
+    || ('lessonVersion' in value && (!Number.isSafeInteger(value.lessonVersion) || value.lessonVersion! < 1))
     || value.returnProvider !== 'azure-net'
     || [value.courseId, value.scenarioId].some((id) => typeof id !== 'string' || !/^[a-z][a-z0-9.-]{0,119}$/.test(id))
-    || Object.keys(value).some((key) => !['version', 'courseId', 'scenarioId', 'active', 'returnProvider', 'document'].includes(key))) {
+    || Object.keys(value).some((key) => !['version', 'courseId', 'scenarioId', 'lessonVersion', 'active', 'returnProvider', 'document'].includes(key))) {
     throw new Error(practiceReadFailure)
   }
 }

@@ -8,7 +8,7 @@ import type { AzSimulationResult } from '../azure-net/engine'
 import { applyAzWanAction } from '../azure-net/wan-fabric'
 import { applyAzRoutingIntentEdit } from '../azure-net/routing-intent'
 import { requirementDescription } from './runner-content'
-import { createCourseRunner, orderedTasks, type LearningWorkspace, type RunnerOptions, type TaskCompletion } from './runner'
+import { createCourseRunner, lessonHistory, orderedTasks, type LearningWorkspace, type RunnerOptions, type TaskCompletion } from './runner'
 import { createProgressLedger, guidedProgressKey } from './progress-ledger'
 import { newBeltAchievement } from './belt-achievement'
 import { achievedStages } from './belt-stages'
@@ -80,6 +80,63 @@ function checkHarness(check: CourseCheck, document: PlatformDocument, count = 1)
 }
 
 describe('evidence-gated course runner', () => {
+  it('records a newer challenge edition only after replaying all its tasks, then resumes the later challenge', async () => {
+    const h = harness()
+    await h.finishPeering()
+    const original = structuredClone(h.state().completions)
+    const lesson = h.bundle.lessons[0]
+    expect(lessonHistory(h.bundle, original, lesson)).toMatchObject({ status: 'current', version: 1 })
+    lesson.contentVersion = 2
+    expect(lessonHistory(h.bundle, original, lesson)).toMatchObject({ status: 'updated', version: 1 })
+    h.runner.replaceProgress(original)
+    expect(h.state().taskId).toBe('override.load')
+    h.runner.replayLesson(lesson.id)
+    await h.toPeering()
+    expect(lessonHistory(h.bundle, h.state().completions, lesson).status).toBe('updated')
+    h.peer(); await h.pass(); await h.inspect(); await h.pass(); await h.pass('not-transitive')
+    expect(h.state().taskId).toBe('override.load')
+    expect(h.state().celebration?.points).toBe(0)
+    expect(lessonHistory(h.bundle, h.state().completions, lesson)).toMatchObject({ status: 'current', version: 2 })
+    expect(h.state().completions.slice(0, original.length)).toEqual(original)
+    expect(earnedAwards({ version: 1, policyVersion: 1, completions: [...h.state().completions] }, h.bundle.course.id))
+      .toEqual(original)
+    h.runner.replayLesson(lesson.id)
+    await h.finishPeering()
+    expect(h.state().completions).toHaveLength(original.length * 2)
+  })
+
+  it('keeps C12 accessible after a historical C11 pass and offers optional updated replay without rewriting history', async () => {
+    const added = new Set(['v2-segmentation.add-shared-service', 'v2-segmentation.inspect-shared-blue'])
+    const completions = orderedTasks(curriculumV2Bundle).filter(({ task }) => !added.has(task.id)).map(({ task, lesson }) => ({
+      courseId: curriculumV2Bundle.course.id, contentVersion: 9, lessonId: lesson.id, taskId: task.id,
+      assessmentVersion: lesson.id === 'v2-segmentation' ? 1 : task.assessmentVersion,
+      checkId: task.checkId, awardId: task.awardId, points: task.points, title: task.title,
+      sessionId: 'earlier', revision: 1, scope: 1, engineVersion: 'earlier', completedAt: '2026-12-17T12:00:00Z',
+    }))
+    const history = structuredClone(completions), ledger = { version: 1 as const, policyVersion: 1 as const, completions }
+    expect(completions).toHaveLength(79)
+    expect(beltProgress(ledger, curriculumV2Bundle.course, curriculumV2Assessments))
+      .toMatchObject({ points: 1445, belt: { id: 'black' } })
+    const h = harness({ completions: completions.filter((entry) => entry.lessonId !== 'v2-handover') }, curriculumV2Bundle)
+    h.load(h.bundle.scenarios.findIndex((scenario) => scenario.id === 'v2-segmentation'))
+    h.edit((document) => { document.topology.vnets[0].name = 'Retained practice edit' })
+    const saved = structuredClone(h.live()!.practice)
+    expect(h.state().taskId).toBe('v2-handover.inspect-source')
+    expect(lessonHistory(h.bundle, completions, h.bundle.lessons[10])).toMatchObject({ completed: true, status: 'legacy' })
+    h.runner.replayLesson('v2-segmentation')
+    expect(h.state().taskId).toBe('v2-segmentation.inspect-source')
+    await h.inspect()
+    expect(h.state().taskId).toBe('v2-segmentation.lookup-export')
+    expect(h.state().celebration?.points).toBe(0)
+    const revised = h.completed.mock.calls[0][0] as TaskCompletion
+    expect(revised).toMatchObject({ taskId: 'v2-segmentation.inspect-source', assessmentVersion: 2,
+      awardId: 'v2-segmentation.inspect-source.award', points: 10, lessonVersion: 2, lessonCompleted: false })
+    expect(earnedAwards({ ...ledger, completions: [...completions, revised] }, curriculumV2Bundle.course.id)
+      .reduce((sum, entry) => sum + entry.points, 0)).toBe(1445)
+    expect(h.live()!.practice).toEqual(saved)
+    expect(completions).toEqual(history)
+  })
+
   it('identifies unexpected saved UDR tables only after a genuine current C04 inspection', async () => {
     const taskId = 'v2-secured-wan.inspect-unsecured'
     const h = harness({ completions: beforeTask(curriculumV2Bundle, taskId) }, curriculumV2Bundle)
@@ -205,8 +262,10 @@ describe('evidence-gated course runner', () => {
     }))
     const history = structuredClone(completions)
     expect(beltProgress({ version: 1, policyVersion: 1, completions }, curriculumV2Bundle.course, curriculumV2Assessments))
-      .toMatchObject({ points: 1445, belt: { id: 'black' } })
+      .toMatchObject({ points: 1480, belt: { id: 'black' } })
     const h = harness({ completions }, curriculumV2Bundle)
+    h.bundle.lessons.find((lesson) => lesson.id === scenarioId)!.reassessmentPolicy = 'required'
+    h.runner.replaceProgress(completions)
     h.load(h.bundle.scenarios.findIndex((scenario) => scenario.id === scenarioId))
     expect(h.state().taskId).toBe(taskId)
     await h.runner.assess()
@@ -238,6 +297,8 @@ describe('evidence-gated course runner', () => {
     }))
     const before = beltProgress({ version: 1, policyVersion: 1, completions }, course.course, assessments)
     const h = harness({ completions }, course)
+    h.bundle.lessons.find((lesson) => lesson.id === scenarioId)!.reassessmentPolicy = 'required'
+    h.runner.replaceProgress(completions)
     h.load(h.bundle.scenarios.findIndex((scenario) => scenario.id === scenarioId))
     expect(h.state().taskId).toBe(taskId)
     await h.runner.assess()
@@ -263,6 +324,8 @@ describe('evidence-gated course runner', () => {
     }))
     const historical = structuredClone(completions)
     const h = harness({ completions }, curriculumV2Bundle)
+    h.bundle.lessons.find((lesson) => lesson.id === 'v2-firewall')!.reassessmentPolicy = 'required'
+    h.runner.replaceProgress(completions)
     h.load(h.bundle.scenarios.findIndex((scenario) => scenario.id === 'v2-firewall'))
     await h.runner.assess()
     expect(h.state()).toMatchObject({ taskId: steps[0], feedback: 'peering', canContinue: false })
@@ -280,7 +343,7 @@ describe('evidence-gated course runner', () => {
     const revised = h.completed.mock.calls.map(([completion]) => completion as TaskCompletion)
     expect(revised.map((completion) => completion.taskId)).toEqual(steps)
     expect(earnedAwards({ version: 1, policyVersion: 1, completions: [...completions, ...revised] }, curriculumV2Bundle.course.id)
-      .reduce((sum, entry) => sum + entry.points, 0)).toBe(1445)
+      .reduce((sum, entry) => sum + entry.points, 0)).toBe(1480)
     expect(completions).toEqual(historical)
   })
 
@@ -370,9 +433,10 @@ describe('evidence-gated course runner', () => {
     expect(completions).toEqual(history)
   })
 
-  it('retains the historical black belt and 1345 XP while reopening only the new evidence work', () => {
+  it('retains the historical black belt and 1345 XP while leaving new tasks in completed lessons optional', () => {
     const newTasks = new Set(['inspect-local-spoke', 'create-regional-hub', 'connect-regional-spokes', 'inspect-regional-local',
-      'inspect-cross-hub'].map((step) => `v2-wan.${step}`).concat(['v2-secured-wan.inspect-unsecured', 'v2-secured-wan.inspect-publication']))
+      'inspect-cross-hub'].map((step) => `v2-wan.${step}`).concat(['v2-secured-wan.inspect-unsecured', 'v2-secured-wan.inspect-publication',
+        'v2-segmentation.add-shared-service', 'v2-segmentation.inspect-shared-blue']))
     const completions = orderedTasks(curriculumV2Bundle).filter(({ task }) => !newTasks.has(task.id)).map(({ task, lesson }) => ({
       courseId: curriculumV2Bundle.course.id, contentVersion: 4, lessonId: lesson.id, taskId: task.id,
       assessmentVersion: task.id === 'v2-secured-wan.verify-original' ? 1 : task.assessmentVersion,
@@ -380,7 +444,7 @@ describe('evidence-gated course runner', () => {
       title: task.title, sessionId: 'earlier', revision: 1, scope: 1, engineVersion: 'earlier', completedAt: '2026-11-18T12:00:00Z',
     }))
     const history = structuredClone(completions), h = harness({ completions }, curriculumV2Bundle)
-    expect(h.state().taskId).toBe('v2-wan.inspect-local-spoke')
+    expect(h.state().taskId).toBeUndefined()
     expect(h.state().completions).toHaveLength(72)
     expect(beltProgress({ version: 1, policyVersion: 1, completions }, h.bundle.course, curriculumV2Assessments))
       .toMatchObject({ points: 1345, belt: { id: 'black' } })
@@ -397,8 +461,10 @@ describe('evidence-gated course runner', () => {
     const historical = structuredClone(completions)
     const ledger = { version: 1 as const, policyVersion: 1 as const, completions }
     expect(beltProgress(ledger, curriculumV2Bundle.course, curriculumV2Assessments))
-      .toMatchObject({ points: 1445, belt: { id: 'black' } })
+      .toMatchObject({ points: 1480, belt: { id: 'black' } })
     const h = harness({ completions }, curriculumV2Bundle)
+    h.bundle.lessons[0].reassessmentPolicy = 'required'
+    h.runner.replaceProgress(completions)
     h.load()
     expect(h.state().taskId).toBe('v2-peering.connect')
     const flags = { allowVirtualNetworkAccess: true, allowForwardedTraffic: true, allowGatewayTransit: false, useRemoteGateways: false }
@@ -426,7 +492,7 @@ describe('evidence-gated course runner', () => {
     const revised = h.completed.mock.calls[0][0] as TaskCompletion
     expect(revised).toMatchObject({ taskId: 'v2-peering.connect', assessmentVersion: 2, awardId: 'v2-peering.connect.award' })
     expect(earnedAwards({ ...ledger, completions: [...completions, revised] }, curriculumV2Bundle.course.id)
-      .reduce((sum, entry) => sum + entry.points, 0)).toBe(1445)
+      .reduce((sum, entry) => sum + entry.points, 0)).toBe(1480)
     expect(completions).toEqual(historical)
   })
   it('requires fresh native inspection and satisfied model requirements for a verification task', async () => {
@@ -453,7 +519,7 @@ describe('evidence-gated course runner', () => {
   it.each([
     { vnetId: 'hybrid-hub', gatewayId: 'primary-er', prefix: '172.28.0.0/16' },
     { locationId: 'hybrid-location', prefix: '172.28.0.0/16' },
-  ])('requires the original native gateway/location and current revision for $prefix inspection', async (params) => {
+  ])('requires the original native gateway/location and current revision for $prefix inspection ($gatewayId / $locationId)', async (params) => {
     const h = checkHarness({ id: 'native-control-check', kind: 'control-routes.inspected', params },
       { mode: 'full', topology: hybridLessonTopology() })
     h.load()
@@ -512,7 +578,7 @@ describe('evidence-gated course runner', () => {
     await h.pass()
   })
 
-  it.each(['protocol', 'sourcePort', 'destinationPort', 'target'] as const)('rejects a native packet observation with the wrong %s and cannot reuse a prior trace', async (field) => {
+  it.each(['protocol', 'sourcePort', 'destinationPort', 'target', 'hypothetical-source'] as const)('rejects a native packet observation with the wrong %s and cannot reuse a prior trace', async (field) => {
     const topology = haLessonTopology()
     topology.udrTables[1].routes[0].nextHopIp = '10.80.1.10'
     const h = checkHarness({ id: 'native-packet-check', kind: 'packet.inspected', params: {
@@ -520,8 +586,9 @@ describe('evidence-gated course runner', () => {
     } }, { mode: 'full', topology }, 2)
     h.load()
     const first = h.state().observation!
-    const wrong = { ...haLessonPacket }
+    const wrong: import('../packet-flow').PacketRequest = { ...haLessonPacket }
     if (field === 'protocol') wrong.protocol = 'udp'
+    else if (field === 'hypothetical-source') wrong.source = { kind: 'subnet-host', owner: { kind: 'vnet', id: 'application' }, subnetId: 'work', address: '10.81.1.10' }
     else if (field === 'target') wrong.target = haLessonPacket.source
     else wrong[field]++
     h.runner.observe({ ...first, prefix: packetObservationKey(wrong) })
@@ -589,9 +656,11 @@ describe('evidence-gated course runner', () => {
     expect(h.state().celebration).toBeUndefined()
     h.runner.replayLesson('direct-peering')
     await h.finishPeering()
-    expect(h.completed).not.toHaveBeenCalled()
+    expect(h.completed).toHaveBeenCalledTimes(7)
     expect(h.state().celebration?.belt).toBeUndefined()
-    expect(h.state().completions).toEqual(historical)
+    expect(h.state().celebration?.points).toBe(0)
+    expect(h.state().completions.slice(0, historical.length)).toEqual(historical)
+    expect(lessonHistory(h.bundle, h.state().completions, h.bundle.lessons[0])).toMatchObject({ status: 'current', version: 1 })
   })
 
   it('summarizes every newly crossed stage when one missing checkpoint unlocks several historical XP thresholds', () => {

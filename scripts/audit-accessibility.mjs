@@ -77,7 +77,7 @@ export async function auditAccessibility({ baseURL, artifacts }) {
               if (await palette.isVisible()) await palette.getByRole('searchbox').press('Escape')
               await controls.click()
               await palette.getByRole('searchbox').fill(sample.language === 'ja' ? 'VNet の詳細' : 'VNet detail')
-              await page.getByRole('button', { name: sample.language === 'ja' ? 'VNet の詳細' : 'VNet detail', exact: true }).click()
+              await palette.getByRole('button', { name: sample.language === 'ja' ? /VNet の詳細を開く$/ : /Open VNet detail$/ }).click()
               await expect(page.getByTestId('network-detail-dialog')).toBeVisible()
             } else {
               await expect(palette.getByRole('searchbox')).toBeFocused()

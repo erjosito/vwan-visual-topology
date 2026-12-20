@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { sampleHybridVwanAndHubSpoke } from '../src/azure-net/model'
+import { sampleHybridVwanAndHubSpoke } from '../src/azure-net/samples'
 import { example } from '../src/model'
 
 test('only Full Hybrid starts, retaining WAN and classic networking commands', async ({ page }) => {

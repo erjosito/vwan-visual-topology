@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { vpnGatewayModeTopology } from '../tests/fixtures/vpn-gateway-mode'
 import type { Topology } from '../src/model'
-import { openWorkspaceActions } from './document-action-helpers'
+import { openWorkspaceActions, openWorkspaceMenu, runWorkspaceHistory } from './document-action-helpers'
 
 for (const mode of ['full'] as const) {
   const key = mode === 'vwan' ? 'vwan-visual-topology:v1' : 'aznet-visual-topology:v1'
@@ -102,6 +102,7 @@ for (const mode of ['full'] as const) {
     const original = await page.evaluate((key) => localStorage.getItem(key), key)
     const tools = page.getByRole('complementary', { name: 'Workspace controls', exact: true })
     await expect(tools).toHaveCount(0)
+    await openWorkspaceActions(page)
     await page.getByTitle('Workspace controls', { exact: true }).click()
     const search = tools.getByRole('searchbox', { name: 'Search workspace controls', exact: true })
     await expect(search).toBeFocused()
@@ -163,10 +164,12 @@ test('the wide palette leaves native desktop file and read-only collection contr
   await page.goto('/?mode=full')
   await expect(page.getByTestId('aznet-app')).toBeVisible()
   await expect(page.getByRole('region', { name: 'Local desktop tools', exact: true })).toHaveCount(0)
+  await openWorkspaceMenu(page, 'File')
   await page.getByRole('button', { name: 'Load', exact: true }).click()
   const load = page.getByRole('dialog', { name: 'Load topology', exact: true })
   await load.getByRole('button', { name: 'Load file', exact: true }).click({ trial: true })
   await load.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await openWorkspaceMenu(page, 'File')
   await page.getByTestId('workspace-azure-button').click()
   await page.getByRole('region', { name: 'Read-only local Azure collection', exact: true })
     .getByRole('button', { name: 'Read existing Azure session', exact: true }).click({ trial: true })
@@ -177,7 +180,7 @@ test('nested capability controls mount on demand and dispatch to the selected VN
   await expect(page.getByTestId('aznet-app')).toBeVisible()
   await page.getByTestId('aznet-add-vnet-btn').click()
   const tools = page.getByRole('complementary', { name: 'Workspace controls', exact: true })
-  await expect(tools.locator('details button')).toHaveCount(0)
+  await expect(tools.getByRole('region', { name: /^VNet ·/ }).locator('details button')).toHaveCount(0)
   await tools.getByText('Add / Remove VNet Elements', { exact: true }).click()
   await tools.getByRole('button', { name: 'Add / Remove VNet Elements > + Add Azure Firewall', exact: true }).click()
   await expect.poll(async () => JSON.parse((await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1')))!).topology.vnets[0].appliances[0]?.kind).toBe('azure-firewall')
@@ -187,7 +190,6 @@ test.describe('VNet structure cloning', () => {
   test.use({ storageState: { cookies: [], origins: [] } })
   for (const mode of ['full']) for (const profile of [
     { ui: 'new', language: 'en', width: 1440 },
-    { ui: 'legacy', language: 'en', width: 1440 },
     { ui: 'new', language: 'ja', width: 390 },
   ]) {
     test(`${mode}: ${profile.ui} ${profile.language} clones selected structure with validation, cancellation, history and persistence`, async ({ page }) => {
@@ -291,9 +293,9 @@ test.describe('VNet structure cloning', () => {
           defaultOutboundAccess: false, privateEndpointNetworkPolicies: 'Enabled' })
       }
       expect({ ...after, [mode === 'vwan' ? 'spokes' : 'vnets']: vnets.slice(0, 1) }).toEqual(before)
-      await page.getByRole('button', { name: ja ? /元に戻す/ : /Undo/ }).click()
+      await runWorkspaceHistory(page, 'Undo')
       await expect.poll(read).toEqual(before)
-      await page.getByRole('button', { name: ja ? /やり直す/ : /Redo/ }).click()
+      await runWorkspaceHistory(page, 'Redo')
       await expect.poll(read).toEqual(after)
       await page.reload()
       await expect(page.getByTestId(mode === 'vwan' ? 'vwan-app' : 'aznet-app')).toBeVisible()

@@ -1,6 +1,6 @@
 import { cidr, contains, ipv4 } from '../validation'
 import { sameWan } from '../wan-scopes'
-import { interWanExportIncludes, interWanVpnErrors } from '../inter-wan-vpn'
+import { interWanExportRoutes, interWanVpnErrors } from '../inter-wan-vpn'
 import { azP2sClientRoutes, parseAzP2s } from './p2s'
 import { p2sLimitation } from '../p2s'
 import { p2sAttachments } from '../hub-routing'
@@ -14,7 +14,7 @@ import { RFC1918_PREFIXES } from '../hub-route-selection'
 import { chooseBgpWinners, chooseHubWinners, ER_ECMP_LIMIT, BGP_TIE_LIMIT, BGP_REPRESENTATIVE_LIMIT, type AzBgpRibEntry } from './route-selection'
 import { evaluateErSkuRegionalCompatibility, type ErSkuCompatibilityResult } from '../er-locations-catalog'
 import { applyAzHubRouteMap, applyAzSiteRouteMap } from './route-maps'
-import { peeringPrefixes, peeringSubnetIds, subnetPeeringLimitations, validateSubnetPeeringScopes } from './subnet-peering'
+import { peeringPrefixes, peeringSubnetIds, subnetPeeringLimitations, supportsSubnetPeeringExpressRoute, validateSubnetPeeringScopes } from './subnet-peering'
 import { ARS_MAX_BGP_PEERS, applyAzArsRouteMap, azArsPeers, azArsPolicyLinks, azArsSpokes, gatewayArsExchange } from './ars-route-maps'
 import { DEFAULT_HUB_TABLE, hubRouteTables, hubStaticPrefixes, propagatesLocally, propagatesRemotely } from '../hub-routing'
 import { routingIntentForwarding } from '../routing-intent'
@@ -657,7 +657,7 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
       if (other.id === vnet.id) continue
       const rel = getActivePeeringBetween(topology, vnet.id, other.id)
       if (!rel) continue
-      if (rel.peering.scope?.type === 'subnets') continue
+      if (rel.peering.scope?.type === 'subnets' && !supportsSubnetPeeringExpressRoute(topology, rel.peering)) continue
       if (
         rel.forwardFlags.allowVirtualNetworkAccess &&
         rel.reverseFlags.allowVirtualNetworkAccess &&
@@ -681,7 +681,7 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
         if (vnet.routeServer?.enabled && processSpokes) {
           result.push(...(receivedPeerRoutes(vnet)[`vnet:${other.id}`] ?? []).filter((route) => route.originProtocol === 'VNet')
             .map((route) => ({ ...route, sourceName: `${other.name} (via Gateway Transit)` })))
-        } else for (const p of other.prefixes) result.push({ prefix: p, asPath: [65515], sourceVnetId: other.id, sourceName: `${other.name} (via Gateway Transit)` })
+        } else for (const p of peeringPrefixes(rel.peering, other)) result.push({ prefix: p, asPath: [65515], sourceVnetId: other.id, sourceName: `${other.name} (via Gateway Transit)` })
       }
     }
     return result
@@ -1131,11 +1131,12 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
   for (const hub of topology.vwanHubs) {
     const entries: AzBgpRibEntry[] = []
     for (const config of p2sAttachments(topology).filter(config => config.hubId === hub.id && config.enabled && config.hubRouting.status !== 'unknown')) {
-      for (const prefix of config.pools) entries.push({
+      for (const { prefix, pool } of config.poolRoutes) entries.push({
         id: JSON.stringify(['p2s-pool', hub.id, config.id, prefix]), prefix, asPath: [],
         nextHopName: config.name, nextHopKind: 'p2s-gateway', nextHopId: config.gatewayId,
         originProtocol: 'P2S', hubTransport: 'P2S', preferred: true, connectionId: config.id,
-        explanation: 'Declared P2S client pool; not an observed gateway advertisement.',
+        p2sPool: pool, p2sGatewayId: config.gatewayId, p2sConfigurationId: config.id,
+        explanation: `Derived HA-pair allocation half of configured P2S pool ${pool}; one-pair model (scale units 1-20, assumed when unspecified). Not observed instance or session evidence.`,
       })
     }
     for (const vnet of topology.vnets) {
@@ -1265,10 +1266,10 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
       if (!vpn.enabled || vpn.status !== 'configured' || ![vpn.aHubId, vpn.bHubId].includes(hub.id)) return []
       const from = hub.id === vpn.bHubId ? vpn.aHubId : vpn.bHubId
       const exported = hub.id === vpn.bHubId ? vpn.aToB : vpn.bToA
-      return (previous?.vwanHubTables[from]?.[DEFAULT_HUB_TABLE] ?? [])
+      return interWanExportRoutes(exported, (previous?.vwanHubTables[from]?.[DEFAULT_HUB_TABLE] ?? [])
         .filter((route) => route.preferred && !route.interWanVpnId && route.nextHopKind !== 'hub-firewall'
-          && (route.originProtocol === 'VNet' || route.hubTransport === 'VNet' || azWanBranchTransit(topology, from))
-          && interWanExportIncludes(exported, route.prefix))
+          && (route.originProtocol === 'VNet' || route.hubTransport === 'VNet' || azWanBranchTransit(topology, from))),
+        vwanHubTableCoverage[from]?.[DEFAULT_HUB_TABLE]?.complete === true && previous?.controlPlaneComplete !== false)
         .map((route) => ({
           ...route, id: JSON.stringify(['inter-wan', vpn.id, hub.id, route.id]),
           connectionId: vpn.id, interWanVpnId: vpn.id, originHubTableId: undefined, originHubRouteId: undefined,
@@ -1733,7 +1734,7 @@ function compileVnetEffectiveRoutes(
       if (peerVnet.id === vnet.id) continue
       const rel = getActivePeeringBetween(topology, vnet.id, peerVnet.id)
       if (!rel) continue
-      if (rel.peering.scope?.type === 'subnets') continue
+      if (rel.peering.scope?.type === 'subnets' && !supportsSubnetPeeringExpressRoute(topology, rel.peering)) continue
       if (
         rel.forwardFlags.allowVirtualNetworkAccess &&
         rel.reverseFlags.allowVirtualNetworkAccess &&
@@ -2280,7 +2281,7 @@ function traceAzNetFlowCore(
   }
 
   type Cursor =
-    | { kind: 'subnet'; vnetId: string; subnetId: string; fromExternalVnet: boolean; viaVnra: boolean }
+    | { kind: 'subnet'; vnetId: string; subnetId: string; fromExternalVnet: boolean; viaVnra: boolean; ingressGatewayId?: string }
     | { kind: 'vnet'; vnetId: string }
     | { kind: 'appliance'; vnetId: string; applianceId: string }
     | { kind: 'vnet-gateway'; vnetId: string; gatewayId: string; direction: 'egress' | 'ingress' }
@@ -2429,6 +2430,7 @@ function traceAzNetFlowCore(
     involvesVnra: boolean,
     fromSubnetId?: string,
     toSubnetId?: string,
+    gatewayId?: string,
   ): { ok: true; peering: AzVnetPeering } | { ok: false; status: AzTraceStatus; reason: string; peeringId?: string } => {
     const rel = getActivePeeringBetween(topology, fromVnet.id, toVnet.id)
     if (!rel) {
@@ -2439,14 +2441,25 @@ function traceAzNetFlowCore(
       }
     }
     if (rel.peering.scope?.type === 'subnets') {
-      if (!fromSubnetId || !toSubnetId || isForwardedPacket || involvesVnra) {
+      const gatewayOwner = [fromVnet, toVnet].find((vnet) => vnet.gateways.some((gateway) => gateway.id === gatewayId && gateway.enabled && gateway.kind === 'ExpressRoute'))
+      const erTransit = gatewayOwner && supportsSubnetPeeringExpressRoute(topology, rel.peering) &&
+        (gatewayOwner.id === fromVnet.id
+          ? fromVnet.subnets.some((subnet) => subnet.id === fromSubnetId && subnet.name === 'GatewaySubnet')
+          : toVnet.subnets.some((subnet) => subnet.id === toSubnetId && subnet.name === 'GatewaySubnet'))
+      if (!fromSubnetId || !toSubnetId || isForwardedPacket && !erTransit || involvesVnra) {
         return { ok: false, status: 'not-assessed', peeringId: rel.peering.id,
-          reason: `Subnet peering "${rel.peering.name}": only direct owned-subnet forwarding is assessed; transit and ambiguous subnet handoffs are not assessed.` }
+          reason: `Subnet peering "${rel.peering.name}": only direct owned-subnet forwarding and explicit ExpressRoute gateway transit are assessed; other transit and ambiguous subnet handoffs are not assessed.` }
       }
       if (!peeringSubnetIds(rel.peering, fromVnet.id)!.includes(fromSubnetId) ||
         !peeringSubnetIds(rel.peering, toVnet.id)!.includes(toSubnetId)) {
         return { ok: false, status: 'dropped-peering-access', peeringId: rel.peering.id,
           reason: `Subnet peering "${rel.peering.name}" drops traffic unless both source and destination subnets participate. Effective-route visibility alone does not grant forwarding.` }
+      }
+      if (erTransit && !(gatewayOwner.id === fromVnet.id
+        ? rel.forwardFlags.allowGatewayTransit && rel.reverseFlags.useRemoteGateways
+        : rel.reverseFlags.allowGatewayTransit && rel.forwardFlags.useRemoteGateways)) {
+        return { ok: false, status: 'dropped-peering-access', peeringId: rel.peering.id,
+          reason: `Subnet peering "${rel.peering.name}": ExpressRoute gateway transit requires allowGatewayTransit on the gateway VNet and useRemoteGateways on its peer.` }
       }
     }
     if (!rel.forwardFlags.allowVirtualNetworkAccess || !rel.reverseFlags.allowVirtualNetworkAccess) {
@@ -2902,7 +2915,7 @@ function traceAzNetFlowCore(
           }
         }
         const targetSubnet = peerVnet.subnets.find((s) => cidr(s.prefix) && contains(s.prefix, ipNum))
-        const check = validatePeeringTransition(vnet, peerVnet, stepCursor.fromExternalVnet, stepCursor.viaVnra, subnet.id, targetSubnet?.id)
+        const check = validatePeeringTransition(vnet, peerVnet, stepCursor.fromExternalVnet, stepCursor.viaVnra, subnet.id, targetSubnet?.id, stepCursor.ingressGatewayId)
         if (!check.ok) {
           pushHop({
             nodeKind: 'subnet',
@@ -3093,7 +3106,8 @@ function traceAzNetFlowCore(
           }
         }
         if (gwOwnerVnet.id !== vnet.id) {
-          const check = validatePeeringTransition(vnet, gwOwnerVnet, true, stepCursor.viaVnra)
+          const check = validatePeeringTransition(vnet, gwOwnerVnet, true, stepCursor.viaVnra,
+            subnet.id, gwOwnerVnet.subnets.find((subnet) => subnet.name === 'GatewaySubnet')?.id, gw.id)
           if (!check.ok) {
             pushHop({
               nodeKind: 'subnet',
@@ -3807,6 +3821,7 @@ function traceAzNetFlowCore(
             subnetId: gwSubnet.id,
             fromExternalVnet: true,
             viaVnra: false,
+            ingressGatewayId: gw.id,
           }
           continue
         }

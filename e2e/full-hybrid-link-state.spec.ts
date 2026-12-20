@@ -1,3 +1,4 @@
+import { openWorkspaceMenu, runWorkspaceHistory } from './document-action-helpers'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { createEmptyAzNetTopology, type AzNetTopology } from '../src/azure-net/model'
@@ -45,7 +46,9 @@ async function load(page: Page, value: AzNetTopology, theme = 'light') {
   }, value)
   await page.goto('/?mode=full')
   await expect(page.getByTestId('aznet-app')).toBeVisible()
+  await openWorkspaceMenu(page, 'View')
   await page.getByRole('combobox', { name: 'Theme', exact: true }).selectOption(theme)
+  await page.keyboard.press('Escape')
   await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
 }
 
@@ -93,9 +96,9 @@ for (const theme of ['light', 'dark']) {
       await menu(page, edge)
       await page.getByRole('menuitem', { name: `Disable ${label}`, exact: true }).click()
       await state(edge, false)
-      await page.getByRole('button', { name: /^(↶ )?Undo$/ }).click()
+      await runWorkspaceHistory(page, 'Undo')
       await state(edge, true)
-      await page.getByRole('button', { name: /^(↷ )?Redo$/ }).click()
+      await runWorkspaceHistory(page, 'Redo')
       await state(edge, false)
       await page.reload()
       await state(edge, false)
@@ -118,9 +121,9 @@ for (const theme of ['light', 'dark']) {
     const panel = page.getByTestId('vwan-vnet-connection-panel')
     await panel.getByRole('checkbox', { name: 'Enabled', exact: true }).uncheck()
     await state(edge, false)
-    await page.getByRole('button', { name: /^(↶ )?Undo$/ }).click()
+    await runWorkspaceHistory(page, 'Undo')
     await state(edge, true)
-    await page.getByRole('button', { name: /^(↷ )?Redo$/ }).click()
+    await runWorkspaceHistory(page, 'Redo')
     await state(edge, false)
     await page.reload()
     await state(edge, false)

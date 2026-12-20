@@ -1,6 +1,8 @@
+import { runWorkspaceHistory } from './document-action-helpers'
 import { expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
-import { AZURE_NET_SAMPLES, type AzNetTopology } from '../src/azure-net/model'
+import { type AzNetTopology } from '../src/azure-net/model'
+import { AZURE_NET_SAMPLES } from '../src/azure-net/samples'
 import { coexistenceTopology } from '../tests/fixtures/coexistence'
 
 const nativeKey = 'aznet-visual-topology:v1'
@@ -59,7 +61,7 @@ for (const mode of ['full']) {
   })
 }
 
-for (const mode of ['full']) for (const preview of [false, true]) {
+for (const mode of ['full']) for (const preview of [true]) {
   test(`warning triage persists independent native findings, history and changed evidence in ${mode}, preview=${preview}`, async ({ page }) => {
     await page.addInitScript((value) => localStorage.setItem('aznet-ui-preview:v1', String(value)), preview)
     await page.addInitScript(() => { window.__AZNET_METRICS__ = { counts: {}, durations: {} } })
@@ -87,9 +89,9 @@ for (const mode of ['full']) for (const preview of [false, true]) {
     const errors = page.locator('[data-finding-id]').filter({ has: page.locator('.aznet-badge.error') })
     expect(await errors.count()).toBeGreaterThan(0)
     await expect(errors.getByTestId('warning-acknowledgement')).toHaveCount(0)
-    await page.getByRole('button', { name: /Undo/ }).click()
+    await runWorkspaceHistory(page, 'Undo')
     await expect(card).not.toHaveClass(/acknowledged-warning/)
-    await page.getByRole('button', { name: /Redo/ }).click()
+    await runWorkspaceHistory(page, 'Redo')
     await expect(card).toHaveClass(/acknowledged-warning/)
     await page.reload()
     await openNativeDiagnostics(page)

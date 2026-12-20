@@ -6,6 +6,7 @@ import { collectAndPersist } from './handler.mjs'
 import { dashboardResponse, persistDashboardSummary } from './dashboard.mjs'
 import { collectStaticWebAppMetrics } from './swa.mjs'
 import { collectUserCloudMetrics } from './cloud.mjs'
+import { collectOptionalLearningMetrics } from './learning.mjs'
 
 const html = await readFile(new URL('./dashboard.html', import.meta.url), 'utf8')
 const script = await readFile(new URL('./dashboard-client.js', import.meta.url), 'utf8')
@@ -23,6 +24,8 @@ function containerClient() {
 }
 
 async function run(context) {
+  const learningUrl = process.env.AZURE_STATS_LEARNING_URL
+  const learningKey = process.env.AZURE_STATS_LEARNING_KEY
   const container = containerClient()
   const repository = process.env.GITHUB_STATS_REPOSITORY
   const summary = await collectAndPersist({
@@ -38,6 +41,8 @@ async function run(context) {
       resourceId: process.env.AZURE_STATS_USER_CLOUD_INSIGHTS_RESOURCE_ID,
       credential: new ManagedIdentityCredential({ clientId: process.env.AZURE_STATS_RUNTIME_CLIENT_ID }),
     }) : undefined,
+    collectLearningMetrics: learningUrl || learningKey ? () => collectOptionalLearningMetrics(
+      { url: learningUrl, key: learningKey }, (message) => context.error(message)) : undefined,
     refreshSummary: () => persistDashboardSummary({ container, repository }),
   })
   context.log(JSON.stringify(summary))

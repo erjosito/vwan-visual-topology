@@ -19,6 +19,7 @@ const files = [
   ['functions/github-statistics/dashboard.mjs', 'functions/github-statistics/dashboard.mjs'],
   ['functions/github-statistics/swa.mjs', 'functions/github-statistics/swa.mjs'],
   ['functions/github-statistics/cloud.mjs', 'functions/github-statistics/cloud.mjs'],
+  ['functions/github-statistics/learning.mjs', 'functions/github-statistics/learning.mjs'],
   ['functions/github-statistics/dashboard.html', 'functions/github-statistics/dashboard.html'],
   ['functions/github-statistics/dashboard-client.js', 'functions/github-statistics/dashboard-client.js'],
   ['scripts/collect-github-statistics.mjs', 'scripts/collect-github-statistics.mjs'],

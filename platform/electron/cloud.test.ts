@@ -206,6 +206,8 @@ describe('main-process cloud operation broker', () => {
       { operation: 'getTopology', args: ['../progress'] },
       { operation: 'deleteTopology', args: [topologyId, '*'] },
       { operation: 'getProgress', args: ['extra'] },
+      { operation: 'enableLearningStatistics', args: [true] },
+      { operation: 'disableLearningStatistics', args: ['*'] },
       { operation: 'saveProgress', args: [{ version: 999 }, null] },
       { operation: 'saveTopology', args: [topologyId, { version: 1, name: 'x', topology: {} }, null] },
       { operation: 'updateTopologyMetadata', args: [topologyId, { name: 'x' }, null] },
@@ -215,6 +217,26 @@ describe('main-process cloud operation broker', () => {
     ]) await expect(broker.request({ session, ...request })).rejects.toThrow()
     expect(auth.token).not.toHaveBeenCalled()
     expect(fetcher).not.toHaveBeenCalled()
+  })
+  it('confines learning consent to the native API and exact conditions', async () => {
+    const fetcher = vi.fn(async (_input, init: RequestInit) => {
+      if (init.method === 'GET') return new Response(null, { status: 404 })
+      if (init.method === 'PUT') {
+        expect(init.headers).toMatchObject({ 'If-None-Match': '*' })
+        expect(JSON.parse(init.body as string)).toEqual({ version: 1, consent: true })
+        return new Response('{}', { headers: { ETag: '"consent"' } })
+      }
+      expect(init.headers).toMatchObject({ 'If-Match': '"consent"' })
+      return new Response(null, { status: 204 })
+    }) as unknown as typeof fetch
+    const broker = new DesktopCloudBroker(config, nativeAuth(), fetcher)
+    cleanup.push(() => broker.close())
+    const { session } = await broker.signIn()
+    expect(await broker.request({ session, operation: 'getLearningStatisticsConsent', args: [] })).toBeUndefined()
+    expect(await broker.request({ session, operation: 'enableLearningStatistics', args: [] })).toBe('"consent"')
+    await broker.request({ session, operation: 'disableLearningStatistics', args: ['"consent"'] })
+    expect(fetcher).toHaveBeenCalledTimes(3)
+    expect(fetcher).toHaveBeenCalledWith(`${config.base}/learning-statistics`, expect.any(Object))
   })
   it('preserves conditional writes and HTTP conflict statuses', async () => {
     const fetcher = vi.fn(async (_input, init: RequestInit) => {

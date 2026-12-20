@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Topology } from './model'
-import { createEmptyAzNetTopology, sampleHubSpokeFirewallUdr } from './azure-net/model'
+import { createEmptyAzNetTopology } from './azure-net/model'
+import { sampleHubSpokeFirewallUdr } from './azure-net/samples'
 import { simulate } from './routing'
 import { traceNodePath } from './paths'
 import { simulateAzNet, traceAzNetPair } from './azure-net/engine'

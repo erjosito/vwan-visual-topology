@@ -29,6 +29,10 @@ export function parseP2s(input: Record<string, unknown>, topology: { hubs: { id:
     const gateway = object(value), hubId = text(gateway.hubId)
     if (!topology.hubs.some(hub => hub.id === hubId)) throw new Error('P2S gateway references a missing hub.')
     if (!['configured', 'captured', 'unknown'].includes(String(gateway.status))) throw new Error('Invalid P2S gateway provenance.')
+    if (gateway.scaleUnit !== undefined && (typeof gateway.scaleUnit !== 'number' || !Number.isInteger(gateway.scaleUnit)
+      || !(gateway.scaleUnit >= 1 && gateway.scaleUnit <= 20 || gateway.scaleUnit >= 40 && gateway.scaleUnit <= 200 && gateway.scaleUnit % 20 === 0))) {
+      throw new Error('P2S scaleUnit must be 1-20 or a multiple of 20 from 40-200.')
+    }
     const configurations = array(gateway.configurations, 8).map(value => {
       const config = object(value)
       const hubRouting = routing(config.hubRouting, hubId)
@@ -38,7 +42,8 @@ export function parseP2s(input: Record<string, unknown>, topology: { hubs: { id:
     if (!configurations.length && gateway.status !== 'unknown') throw new Error('Known P2S gateways require a connection configuration.')
     if (configurations.some(config => !config.pools.length && gateway.status !== 'unknown')) throw new Error('Known P2S configurations require address pools.')
     return { ...gateway, id: id(gateway.id), name: text(gateway.name), hubId, enabled: boolean(gateway.enabled),
-      status: gateway.status as P2sGateway['status'], configurations }
+      status: gateway.status as P2sGateway['status'],
+      ...(gateway.scaleUnit === undefined ? {} : { scaleUnit: gateway.scaleUnit as number }), configurations }
   })
   if (new Set(gateways.map(gateway => gateway.hubId)).size !== gateways.length) throw new Error('Only one P2S gateway is supported per hub.')
   const pools = gateways.flatMap(gateway => gateway.configurations.flatMap(config => config.pools))

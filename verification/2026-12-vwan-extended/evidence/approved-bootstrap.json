@@ -1,0 +1,64 @@
+{
+  "schema": 1,
+  "status": "independently-rechecked-quoted-and-cleaned",
+  "scope": "approved-private-access-bootstrap-and-quotes-only",
+  "sourceRevision": "838d3a32786c9610c3a9ed227a6fb44990130138",
+  "executedWorkingTreeSha256": {
+    "bootstrap_helper.py": "4958ade26852d33a19c67a559ceee9d427c95998a284612b381a530e7bb9c302",
+    "bootstrap_guest.py": "0c14f1670c08172980f9ac64dfb47caa65a2924adbd0f5ebaecac76d500ea3a0"
+  },
+  "startedAt": "2026-12-15T15:27:10.809111+00:00",
+  "quoteCompletedAt": "2026-12-15T15:32:25.575718+00:00",
+  "cleanupCompletedAt": "2026-12-15T15:36:19.077678+00:00",
+  "independentCleanupRecheckedAt": "2026-12-15T15:36:59.735388+00:00",
+  "elapsedSeconds": 548.269,
+  "approvedBoundary": {
+    "hours": 2,
+    "usd": 5,
+    "enforcement": "agent-not-provider-hard-cap",
+    "actualBillingVerified": false
+  },
+  "region": "swedencentral",
+  "vmSize": "Standard_B2ts_v2",
+  "capacityGate": "provider-template-validation-passed-not-allocation-guarantee",
+  "actualVmAllocation": "passed",
+  "privateSecretAccess": "passed",
+  "providerAuthentication": "passed",
+  "commercialQuote": {
+    "amounts": "private-external-ledger-only",
+    "currency": "EUR",
+    "privatePriceReceiptCount": 2,
+    "mcr": {
+      "speedMbps": 1000,
+      "requestedTerm": 1,
+      "requestedAutoRenewTerm": false,
+      "nonPurchasingOrderValidation": "response-received-with-expected-product-type",
+      "termEchoStatus": "not-confirmed",
+      "autoRenewEchoStatus": "not-confirmed"
+    },
+    "azureVxc": {
+      "speedMbps": 50,
+      "prospectiveMultiplicity": 2,
+      "scope": "location-based-not-service-key-specific"
+    }
+  },
+  "roleAssignmentsCreated": 0,
+  "providerProductsCreated": 0,
+  "googleResourcesCreated": 0,
+  "managedCommandReplaced": true,
+  "cleanup": {
+    "groupAbsent": true,
+    "ownedVaultConnectionsAbsent": true,
+    "sharedVaultConfigurationUnchanged": true,
+    "preexistingConnectionsPreserved": true,
+    "withinTwoHours": true
+  },
+  "limitations": [
+    "This bootstrap did not qualify ER, VPN, routing intent, firewall enforcement or competing-route HRP.",
+    "No provider purchase endpoint was called; product count is the executor ledger, not an account-wide inventory audit.",
+    "Term/no-renewal response enforcement and service-key-specific two-path VXC order validation remain unverified.",
+    "The ER source advertiser and full priced deployment need separate approval.",
+    "Command replacement is not proof of secure erasure.",
+    "The frozen historical evidence inventory excludes this subsequent receipt and remains unchanged."
+  ]
+}

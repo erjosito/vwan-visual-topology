@@ -38,6 +38,7 @@ for (const mode of ['full'] as const) {
       await page.getByRole('button', { name: 'Show preferred path', exact: true }).click()
     } else {
       await page.getByTestId('aznet-trace-dest-select').selectOption('subnet:untrusted-a:sub-untrusted-a')
+      await page.getByTestId('aznet-run-trace-btn').click()
     }
     await page.getByLabel('Flow export format', { exact: true }).selectOption('svg')
     const second = page.waitForEvent('download')

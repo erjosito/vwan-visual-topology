@@ -55,7 +55,7 @@ export function appendMultihubLesson(bundle: CourseBundle) {
         { id: 'local-table-seed', text: l('Local table IDs select corresponding remote tables, completing propagation across both hubs.', 'ローカル テーブル ID が対応するリモート テーブルを選び、ハブ間の伝達を完成させます。'),
           feedback: l('An explicit local table can seed the export, but remote imports still depend on matching destination labels in this modeled case.',
             '明示的なローカル テーブルはエクスポート元になりますが、このモデルではリモートへの取り込みには伝達先ラベルの一致が必要です。') },
-        { id: 'destination-labels', text: l('Matching labels restore import; separate propagation keeps tenant routes out.', 'ラベルの一致で取り込みを復旧し、別の伝達先でテナントのルートを分離します。'),
+        { id: 'destination-labels', text: l('Matching labels restore service import; separate tenant propagation keeps its routes outside West workloads.', '一致するラベルでサービスを取り込み、テナントの伝達先を分けて、そのルートを West workloads の外に保ちます。'),
           feedback: l('The checks retain four original attachments, assess both service directions and Operations, and test both tenant initiations in exact table scopes. This is modeled routing, not firewall enforcement or live Azure delivery.',
             '評価は元の 4 接続を維持し、サービスの両方向、Operations、テナントとの両方向の新規通信を正確なテーブル範囲で確認します。これはモデル上のルーティングであり、ファイアウォールの強制や実 Azure での配送ではありません。') },
       ],

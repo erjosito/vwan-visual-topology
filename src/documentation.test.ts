@@ -3,7 +3,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs'
 import { dirname, extname, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { AZURE_NET_SAMPLE_GALLERY } from './sample-catalog'
-import { AZURE_NET_SAMPLES } from './azure-net/model'
+import { AZURE_NET_SAMPLES } from './azure-net/samples'
 import { parseAzNetTopology } from './azure-net/admission'
 
 const read = (file: string) => readFileSync(resolve(file), 'utf8')

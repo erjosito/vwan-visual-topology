@@ -165,6 +165,21 @@ fixtures and checkout-backed assertions. It separates intentional Bicep exclusio
 misleading export diagnostics and unsupported/historical outcomes; it is not a
 full corpus review or a new Azure traffic qualification.
 
+The subsequent [full corpus inventory](../verification/blog-qualification/corpus.md)
+screens all 193 dated public sitemap posts and links a complete per-post ledger.
+It distinguishes capability-compatible routing slices, bounded enhancement
+investigations, larger unsupported experiments and articles without qualifying
+results. These are discovery dispositions, not additional reproduction passes.
+
+The [subnet-peering/ER qualification](../verification/blog-qualification/subnet-er.md)
+first exposed an unsupported composition despite both features existing
+independently. App 0.20.4 implements its bounded classical ER case: both NIC
+route sets and logical ER exports now match before/after selected-subnet scope.
+Separate model-only forwarding controls preserve unselected-subnet denial;
+VPN and unselected-GatewaySubnet compositions still return not assessed.
+Neither passing uncertainty controls nor route matches establish live traffic
+or physical BGP-session fidelity.
+
 For each candidate, record:
 
 | Field | Required information |

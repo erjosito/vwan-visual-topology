@@ -150,6 +150,7 @@ describe('isolated practice persistence', () => {
     const saved = record(index)
     saved.document.topology.vnets[0].x = 120
     saved.document.topology.vnets[0].y = 240
+    saved.lessonVersion = 2
     saved.document = await admitPracticeDocument(saved.document)
     const store = storage()
     const originals = [...store.entries]
@@ -168,6 +169,9 @@ describe('isolated practice persistence', () => {
     for (const raw of [
       '', 'broken', 'null', '[]', '{}', 'x'.repeat(4_010_001),
       JSON.stringify({ ...record(), version: 2 }),
+      JSON.stringify({ ...record(), lessonVersion: 0 }),
+      JSON.stringify({ ...record(), lessonVersion: 1.5 }),
+      JSON.stringify({ ...record(), lessonVersion: '2' }),
       JSON.stringify({ ...record(), active: 'true' }),
       JSON.stringify({ ...record(), courseId: 'bad identity' }),
       JSON.stringify({ ...record(), scenarioId: '' }),

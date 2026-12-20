@@ -32,6 +32,69 @@ async function seed(page: Page, mode: 'vwan' | 'hub-spoke' | 'full', japanese = 
 }
 
 for (const mode of ['full'] as const) {
+  test(`${mode}: DNS zones drag with attached links, history, persisted positions and the Azure icon`, async ({ page }) => {
+    await seed(page, mode)
+    const zone = page.getByTestId('private-dns-zone-completed-zone')
+    const rect = zone.locator('rect').first()
+    const path = page.getByTestId('private-dns-link-completed-link').locator('path')
+    await expect(zone).toBeVisible()
+    await page.getByRole('button', { name: 'Fit view', exact: true }).click()
+    const original = { x: Number(await rect.getAttribute('x')), y: Number(await rect.getAttribute('y')) }
+    const originalPath = await path.getAttribute('d')
+    const icon = zone.locator('image')
+    await expect(icon).toHaveAttribute('href', /.+/)
+    expect(await icon.evaluate(async element => {
+      const image = new Image()
+      image.src = element.getAttribute('href')!
+      await image.decode()
+      return image.naturalWidth > 0 && element.getBoundingClientRect().width > 0
+    })).toBe(true)
+    const box = (await rect.boundingBox())!
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(box.x + box.width / 2 + 65, box.y + box.height / 2 - 45, { steps: 6 })
+    await expect(path).not.toHaveAttribute('d', originalPath!)
+    await page.mouse.up()
+    await expect(page.getByTestId('private-dns-dialog')).toHaveCount(0)
+    const moved = { x: Number(await rect.getAttribute('x')), y: Number(await rect.getAttribute('y')) }
+    expect(moved.x).toBeGreaterThan(original.x)
+    expect(moved.y).toBeLessThan(original.y)
+    const screenshot = test.info().outputPath('private-dns-zone.png')
+    await zone.screenshot({ path: screenshot })
+    await test.info().attach('Private DNS zone with Azure DNS icon', { path: screenshot, contentType: 'image/png' })
+    await zone.focus()
+    const movedBox = (await rect.boundingBox())!
+    await page.mouse.move(movedBox.x + movedBox.width / 2, movedBox.y + movedBox.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(movedBox.x + movedBox.width / 2 + 40, movedBox.y + movedBox.height / 2, { steps: 4 })
+    await expect(rect).not.toHaveAttribute('x', String(moved.x))
+    await page.keyboard.press('Escape')
+    await page.mouse.up()
+    await expect(rect).toHaveAttribute('x', String(moved.x))
+    await expect(page.getByTestId('private-dns-dialog')).toHaveCount(0)
+    await zone.press('Enter')
+    await expect(page.getByTestId('private-dns-dialog')).toBeVisible()
+    await page.getByTestId('private-dns-dialog').getByRole('button', { name: 'Close', exact: true }).click()
+    const edit = page.locator('.presentation-group').filter({ has: page.locator('summary', { hasText: /^Edit$/ }) })
+    await edit.locator('summary').click()
+    await edit.getByRole('button', { name: 'Undo', exact: true }).click()
+    await expect(rect).toHaveAttribute('x', String(original.x))
+    await expect(rect).toHaveAttribute('y', String(original.y))
+    await edit.locator('summary').click()
+    await edit.getByRole('button', { name: 'Redo', exact: true }).click()
+    await expect(rect).toHaveAttribute('x', String(moved.x))
+    await page.reload()
+    await expect(rect).toHaveAttribute('x', String(moved.x))
+    await expect(rect).toHaveAttribute('y', String(moved.y))
+    await zone.focus()
+    await zone.press('Shift+ArrowRight')
+    await expect(rect).toHaveAttribute('x', String(moved.x + 20))
+    await zone.press('Enter')
+    await expect(page.getByTestId('private-dns-dialog')).toBeVisible()
+  })
+}
+
+for (const mode of ['full'] as const) {
   test(`${mode}: global zones and declared DNS links follow atomic edits, history and reload`, async ({ page }) => {
     await seed(page, mode)
     const zones = page.locator('[data-testid^="private-dns-zone-"]')

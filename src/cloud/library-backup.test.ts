@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createEmptyAzNetTopology, sampleHubSpokeFirewallUdr } from '../azure-net/model'
+import { createEmptyAzNetTopology } from '../azure-net/model'
+import { sampleHubSpokeFirewallUdr } from '../azure-net/samples'
 import { CloudHttpError } from './client'
 import { parseCloudTopology, type CloudValue, type CloudTopology } from './contracts'
 import {

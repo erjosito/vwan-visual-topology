@@ -4,7 +4,8 @@ import type { Requirement } from '../platform/contract'
 import { curriculumV2Course } from './curriculum-v2-profile'
 import {
   curriculumV2LessonIds, curriculumV2Topologies, curriculumV2Requirements, curriculumV2HaRequirements,
-  curriculumV2Packet, curriculumV2RegionalRequirements, type CurriculumV2LessonId,
+  curriculumV2Packet, curriculumV2RegionalRequirements, curriculumV2Segments,
+  curriculumV2IsolationRequirements, curriculumV2SharedForwardRequirements, type CurriculumV2LessonId,
 } from './curriculum-v2-topologies'
 
 const l = (en: string, ja: string): Localized => ({ en, ja })
@@ -28,7 +29,9 @@ const references: Record<CurriculumV2LessonId, Reference[]> = {
   'v2-vpn-backup': [ref('VPN and ExpressRoute coexistence', 'VPN と ExpressRoute の共存', 'expressroute/expressroute-howto-coexist-resource-manager#limits-and-limitations')],
   'v2-nva-ha': [ref('HA ports flow symmetry', 'HA ポートのフロー対称性', 'load-balancer/load-balancer-ha-ports-overview#flow-symmetry'),
     ref('Route Server overview', 'Route Server の概要', 'route-server/overview#how-azure-route-server-works')],
-  'v2-segmentation': [ref('Association and propagation', '関連付けと伝達', 'virtual-wan/about-virtual-hub-routing#concepts')],
+  'v2-segmentation': [ref('Association and propagation', '関連付けと伝達', 'virtual-wan/about-virtual-hub-routing#concepts'),
+    ref('Red/Blue isolation across hubs', 'ハブ間の Red/Blue 分離', 'virtual-wan/scenario-isolate-vnets-custom#design'),
+    ref('Isolated VNets and shared services', '分離 VNet と共有サービス', 'virtual-wan/scenario-shared-services-vnet#design')],
   'v2-handover': [ref('Hub route propagation', 'ハブ ルートの伝達', 'virtual-wan/about-virtual-hub-routing#propagation'),
     ref('Route selection and troubleshooting', 'ルート選択とトラブルシューティング', 'virtual-network/virtual-networks-udr-overview#how-azure-selects-routes-for-traffic-routing')],
 }
@@ -348,8 +351,8 @@ const conceptualHints: Partial<Record<string, Localized>> = {
     '最初に合格したバックエンドだけでなく、両ヘルス状態で変えていないルートの次ホップを比較します。'),
   'v2-segmentation.lookup-export': l('Association chooses a lookup table for incoming traffic; propagation decides where this connection’s prefixes are published.',
     '関連付けは接続から入るトラフィックのルックアップ テーブルを選び、伝達は接続のプレフィックスの公開先を決めます。'),
-  'v2-segmentation.regional-label': l('Compare the remote publication label with the destination table’s labels, preserving its local label and tenant boundaries.',
-    'ローカル ラベルとテナント境界を維持し、リモート公開ラベルと宛先テーブルのラベルを比較します。'),
+  'v2-segmentation.regional-label': l('Shared services uses its own lookup table. Publish each color’s prefixes to that table, not to the other color.',
+    'Shared services は専用のルックアップ テーブルを使います。各色のプレフィックスは他方の色ではなく、そのテーブルへ公開します。'),
   'v2-segmentation.checkpoint': l('A connection’s lookup association does not by itself prevent other tables from learning its prefixes.',
     '接続のルックアップ関連付けだけで、他のテーブルがそのプレフィックスを学習することを防げるわけではありません。'),
   'v2-handover.diagnose': l('Use working Inventory, Operations and Warehouse as controls, then distinguish the source import from the reply publication.',
@@ -402,6 +405,9 @@ const assessmentVersions: Record<string, number> = {
   'v2-secured-wan.verify-original': 2,
   'v2-nva-ha.inspect-packet': 3, 'v2-nva-ha.predict-reply': 3,
   'v2-nva-ha.repair-return': 3, 'v2-nva-ha.standby-snapshot': 3, 'v2-nva-ha.inspect-standby': 3,
+  'v2-segmentation.inspect-source': 2, 'v2-segmentation.lookup-export': 2,
+  'v2-segmentation.publish-local': 2, 'v2-segmentation.inspect-local': 2,
+  'v2-segmentation.inspect-regional-reply': 2, 'v2-segmentation.regional-label': 2,
 }
 const pathOrientations: Partial<Record<string, Localized>> = {
   'v2-peering.inspect-local': l('Optional, no points: right-click Application’s Workload subnet (or focus it and press Shift+F10). Choose Open path explorer, set Destination Endpoint to Application’s Operations subnet, leave the destination-IP override empty, and choose Trace Flow. Read Forward and Return: this local path stays inside Application, with no connection line to animate. These modeled routes do not prove firewall permissions or live delivery. Use Show me where below to inspect the effective route that explains the local next hop.',
@@ -430,7 +436,7 @@ function task(lessonId: CurriculumV2LessonId, suffix: string, points: number, ti
 }
 function chapter(id: CurriculumV2LessonId, title: Localized, objective: Localized, context: Localized, tasks: CourseTask[]) {
   const index = curriculumV2LessonIds.indexOf(id)
-  lessons.push({ id, contentVersion: id === 'v2-nva-ha' ? 3 : 1, title, objective, context, scenarioId: id,
+  lessons.push({ id, contentVersion: id === 'v2-nva-ha' ? 4 : id === 'v2-segmentation' ? 2 : 1, title, objective, context, scenarioId: id,
     prerequisites: index ? [curriculumV2LessonIds[index - 1]] : [], taskOrder: tasks.map((t) => t.id), tasks })
 }
 
@@ -458,7 +464,7 @@ function chapter(id: CurriculumV2LessonId, title: Localized, objective: Localize
         l('Separate VNets require an explicit connectivity design. A common Azure region does not join their private routing domains.', '別々の VNet には明示的な接続設計が必要です。同一 Azure リージョンでもプライベート ルーティング ドメインは結合されません。'),
         quiz(l('What provides the missing private connection?', '不足しているプライベート接続を提供するものは？'),
           l('An explicit connection between the two VNet address spaces', '2 つの VNet アドレス空間を結ぶ明示的な接続'), l('Same-region placement with different VNet address spaces', '異なる VNet アドレス空間を同じリージョンに配置'),
-          l('Non-overlapping address spaces avoid conflicts but do not create a connection.', '重複しないアドレス空間は競合を避けますが、接続を作成するものではありません。'), l('Region placement does not create routes between VNets.', 'リージョンへの配置だけでは VNet 間のルートは作成されません。'), { id: 'choice-b', position: 'first' })),
+          l('An explicit connecting path is needed. Non-overlapping address spaces avoid conflicts but do not create that path.', '明示的な接続経路が必要です。重複しないアドレス空間は競合を避けますが、その経路を作成するものではありません。'), l('Region placement does not create routes between VNets.', 'リージョンへの配置だけでは VNet 間のルートは作成されません。'), { id: 'choice-b', position: 'first' })),
       t('connect', 25, l('Build a peering chain and inspect its limit', 'ピアリングの連鎖を作成し限界を確認'),
         l('First peer VNet Application with VNet Partner. Then peer Partner with Restricted tenant, without peering Application directly to Restricted tenant. Finally open effective routes for subnet Workload in Application and look for 10.23.0.0/16. Does connecting both VNets to Partner give Application a route to Restricted tenant? Show me where guides each action in order.',
           'まず VNet Application と VNet Partner をピアリングし、次に Partner と Restricted tenant をピアリングしてください。Application と Restricted tenant は直接接続しないでください。最後に Application の Workload サブネットの実効ルートを開き、10.23.0.0/16 を探します。両方を Partner に接続すると Application に Restricted tenant へのルートは追加されますか？「場所を表示」が各操作を順に案内します。'),
@@ -501,9 +507,9 @@ function chapter(id: CurriculumV2LessonId, title: Localized, objective: Localize
         l('Find Azure Firewall 10.20.1.4 in AzureFirewallSubnet. Distinguish its routing role from a rule allowing HTTPS.', 'AzureFirewallSubnet の Azure Firewall 10.20.1.4 を確認し、ルーティング上の役割と HTTPS の許可規則を区別してください。'),
         l('Azure Firewall is a managed appliance here, not a vendor VM whose NIC forwarding or instance HA you must configure. Steering toward it does not demonstrate security-rule permission.', 'ここでは Azure Firewall はマネージド アプライアンスです。NIC 転送やインスタンス HA を設定するベンダー VM ではありません。そこへ誘導してもセキュリティ規則の許可は証明されません。'),
         quiz(l('What does a UDR toward Azure Firewall establish?', 'Azure Firewall への UDR が確立するものは？'),
-          l('A next hop to the firewall; a network rule must separately permit HTTPS.', 'ファイアウォールへの次ホップです。HTTPS の許可には別途ネットワーク規則が必要です。'),
-          l('A next hop to the firewall plus a network rule that implicitly permits HTTPS.', 'ファイアウォールへの次ホップと、HTTPS を暗黙に許可するネットワーク規則です。'),
-          l('Routing and security authorization are different checks.', 'ルーティングとセキュリティの許可は別々に確認します。'), l('A next hop is not an allow rule.', '次ホップは許可規則ではありません。'), { id: 'choice-b', position: 'second' }), [network('hub')]),
+          l('A next hop to the firewall; HTTPS permission still depends on firewall rules.', 'ファイアウォールへの次ホップです。HTTPS の許可はファイアウォール規則で別に決まります。'),
+          l('A next hop to the firewall; HTTPS permission is supplied by the route itself.', 'ファイアウォールへの次ホップです。HTTPS の許可はそのルート自体によって与えられます。'),
+          l('Routing and authorization are separate. HTTPS can be permitted by an applicable network or application rule; the UDR creates neither.', 'ルーティングと許可は別です。HTTPS は適切なネットワーク規則またはアプリケーション規則で許可できますが、UDR はどちらも作成しません。'), l('A next hop is not an allow rule.', '次ホップは許可規則ではありません。'), { id: 'choice-b', position: 'second' }), [network('hub')]),
       t('connect-hub', 25, l('Connect Application to the hub', 'Application をハブへ接続'),
         l('Create a direct whole-VNet peering between Application and Customer-owned inspection hub, allowing VNet access in both directions. Application–Partner–hub is not transit. Keep the existing Application–Partner and Partner–hub peerings; later UDR steps require all three.', 'Application と Customer-owned inspection hub の直接 VNet 全体ピアリングを作成し、両方向の VNet アクセスを許可してください。Application–Partner–hub の連鎖は転送を提供しません。既存の Application–Partner と Partner–hub も維持します。後続の UDR ステップには 3 つとも必要です。'),
         l('The firewall is now reachable as a next hop, but the original direct service route remains. Reaching the firewall does not steer workload traffic through it.', 'ファイアウォールへ次ホップとして到達できますが、元の直接サービス ルートは残っています。ファイアウォールに到達できるだけでは、ワークロードの通信はそこへ誘導されません。'),
@@ -699,7 +705,7 @@ hybridChapters()
 
 {
   const id = 'v2-nva-ha', t = (s: string, p: number, title: Localized, instruction: Localized, debrief: Localized, check: CheckSpec, anchors: NativeGuidance[] = []) => task(id, s, p, title, instruction, debrief, check, anchors)
-  const packetGuide = g('packet-probe.open', { vnetId: 'application' }, 'Open Checks > Flow explorer > Packet and choose Exact curriculum probe. This supplies Application client 10.81.1.10 → Remote server 10.82.1.10, TCP source port 49152 and destination port 443. Choose Trace packet routing and inspect the visual forward/reply paths and completed evidence. Traffic details allows source-port editing; a preset alone does not run or complete the task.', '確認 > フロー エクスプローラー > パケットでカリキュラムの正確なプローブを選択します。Application client 10.81.1.10 → Remote server 10.82.1.10、TCP 送信元ポート 49152、宛先ポート 443 が設定されます。「パケット ルーティングを追跡」で往復と完了結果を確認します。トラフィックの詳細で送信元ポートを編集できます。プリセットの選択だけでは実行や完了になりません。')
+  const packetGuide = g('packet-probe.open', { vnetId: 'application' }, 'Open Flow explorer and add traffic details. Choose Exact curriculum probe for Application client 10.81.1.10 → Remote server 10.82.1.10, TCP source port 49152 and destination port 443. Choose Run explicitly and inspect the shared Path, including its forward and reply lanes and per-hop evidence. Adding traffic details allows source-port editing; choosing a preset alone does not run or complete the task.', 'フロー エクスプローラーを開き、トラフィックの詳細を追加します。正確なカリキュラム プローブを選ぶと、Application client 10.81.1.10 → Remote server 10.82.1.10、TCP 送信元ポート 49152、宛先ポート 443 が設定されます。「実行」を明示的に選び、往路と復路のレーン、ホップごとの証拠を含む共有 Path を確認します。トラフィックの詳細で送信元ポートを編集できます。プリセットの選択だけでは実行や課題完了になりません。')
   const steering = {
     vnets: [{ id: 'hub', appliances: [
       { id: 'primary', subnetId: 'nva-subnet', privateIp: '10.80.1.4' },
@@ -735,10 +741,10 @@ hybridChapters()
         l('NVA instances, health eligibility, forwarding, steering and vendor state compatibility need customer design. Routine NIC forwarding and peering permissions are already prepared; two VMs alone do not create stateful resilience.', 'NVA インスタンス、ヘルス適格性、転送、誘導、ベンダー状態互換性は顧客設計が必要です。通常 NIC 転送とピアリング許可は準備済みで、2 VM だけではステートフル回復性は成立しません。'),
         quiz(l('What changes with customer-managed NVAs?', '顧客管理 NVA で変わるものは？'),
           l('The customer designs health and steering; NVA session continuity depends on vendor capabilities.', '顧客がヘルスと誘導を設計し、NVA のセッション継続はベンダー機能に依存します。'),
-          l('The load balancer designs health and session continuity; the customer only configures NVA addressing.', 'ロード バランサーがヘルスとセッション継続を設計し、顧客は NVA のアドレスだけを設定します。'),
+          l('The customer designs steering; the load balancer supplies health coordination and NVA session state.', '顧客が誘導を設計し、ロード バランサーがヘルスの調整と NVA のセッション状態を提供します。'),
           l('The customer configures health and steering; session continuity needs appropriate vendor support.', '顧客がヘルスと誘導を設定し、セッション継続には適切なベンダー対応が必要です。'), l('Backend selection does not design customer health checks or replicate NVA session state.', 'バックエンド選択で顧客のヘルス チェックが設計されたり、NVA セッション状態が複製されたりするわけではありません。'), { id: 'choice-b', position: 'second' }), [network('hub')]),
       t('inspect-packet', 10, l('Inspect the original selected backend', '元の選択バックエンドを確認'),
-        l('Open Checks > Flow explorer > Packet. Choose Exact curriculum probe, then explicitly Trace packet routing: Application client 10.81.1.10 to Remote server 10.82.1.10, TCP source port 49152 and destination port 443. Inspect the visual paths and selected request backend without changing health or return policy.', '確認 > フロー エクスプローラー > パケットでカリキュラムの正確なプローブを選び、明示的に「パケット ルーティングを追跡」を実行します。Application client 10.81.1.10 から Remote server 10.82.1.10 へ、TCP 送信元ポート 49152、宛先ポート 443 です。ヘルスや応答ポリシーを変えず、経路図と選択バックエンドを確認します。'),
+        l('Open Flow explorer, add traffic details, choose Exact curriculum probe, then choose Run: Application client 10.81.1.10 to Remote server 10.82.1.10, TCP source port 49152 and destination port 443. Inspect the shared Path and selected request backend without changing health or return policy.', 'フロー エクスプローラーを開き、トラフィックの詳細を追加して正確なカリキュラム プローブを選び、「実行」を選択します。Application client 10.81.1.10 から Remote server 10.82.1.10 へ、TCP 送信元ポート 49152、宛先ポート 443 です。ヘルスや応答ポリシーを変えず、共有 Path と選択された要求バックエンドを確認します。'),
         l('Both backends are eligible. The simulator’s stable-ID selection chooses NVA 1 for this request, not an active-only role. This observation is not yet a symmetric HA qualification or evidence of Azure load distribution.', '両バックエンドが適格です。この要求ではシミュレーターの安定 ID 選択が NVA 1 を選びますが、アクティブ専用の役割ではありません。対称 HA や Azure の負荷分散の証明ではありません。'),
         { kind: 'packet.inspected', params: { vnetId: 'application', packet: curriculumV2Packet, requirements: invariantRequirements(id) } }, [packetGuide]),
       t('predict-reply', 15, l('Predict the independent reply backend', '独立した応答バックエンドを予測'),
@@ -755,10 +761,11 @@ hybridChapters()
         quiz(l('Which routing mechanism explains the two different NVA selections?', '要求と応答で異なる NVA が選ばれるのは、どのルーティング方式によるものですか？'),
           l('Partner’s reply UDR names a backend IP, bypassing shared frontend selection.', 'Partner の応答 UDR がバックエンド IP を指定し、共有フロントエンドの選択を迂回しています。'),
           l('Partner’s reply UDR must name a backend IP because the HA-ports frontend only handles requests.', 'HA ポート フロントエンドは要求だけを扱うため、Partner の応答 UDR はバックエンド IP を指定する必要があります。'),
-          l('The return UDR bypasses the shared frontend and selects a backend independently.', '応答 UDR が共有フロントエンドを迂回し、独立してバックエンドを選びます。'), l('The prepared HA-ports mechanism supports both directions. A direct backend next hop bypasses that selection.', '準備済み HA ポート方式は両方向に対応します。バックエンドを直接次ホップにすると、その選択を迂回します。'), { id: 'choice-b', position: 'first' })),
+          l('The return UDR bypasses the shared frontend’s flow-symmetric selection by naming a backend directly.', '応答 UDR はバックエンドを直接指定し、共有フロントエンドのフロー対称な選択を迂回します。'), l('The prepared HA-ports layout supports flow-symmetric selection for both directions through the shared VIP. A direct backend next hop bypasses that selection.', '準備済み HA ポート構成は、共有 VIP を通る両方向でフロー対称な選択に対応します。バックエンドを直接次ホップにすると、その選択を迂回します。'), { id: 'choice-b', position: 'first' })),
       t('repair-return', 25, l('Repair reply through the shared frontend', '共有フロントエンド経由の応答を修復'),
         l('In VNet Partner, edit Independent remote return, the route table attached to subnet Remote workload. Set the existing Application return UDR (10.81.0.0/16) to next hop VirtualAppliance, IP 10.80.1.10 (Transit VIP), not NVA 1’s IP. Keep Application transit, LB identities and both backends healthy. Verify the exact packet, NVA 1 on both legs, Operations and tenant boundaries.', 'VNet Partner の Remote workload サブネットに関連付いた Independent remote return を編集し、既存 Application return UDR (10.81.0.0/16) の次ホップを VirtualAppliance、IP を Transit VIP 10.80.1.10 に設定します。NVA 1 の IP は使いません。Application transit、LB ID、両バックエンド healthy を維持し、正確なパケット、両方向 NVA 1、Operations、テナント境界を検証してください。'),
-        l('Both routing legs now use the same preserved-tuple HA-ports mechanism with both NVAs eligible. Stable-ID selection chooses NVA 1 in this model; this does not model Azure’s hash, live health transitions or replicated vendor sessions.', '両 NVA が適格なまま、両方向が同じタプル維持 HA ポート方式を使用します。このモデルは安定 ID で NVA 1 を選択し、Azure ハッシュ、実ヘルス移行、ベンダー セッション複製はモデル化しません。'),
+        l('Both UDRs now steer through the shared VIP. In Azure, this single internal Standard LB with one frontend, one backend pool and single-NIC/single-IP NVAs supports HA-ports flow-symmetric hashing: a TCP five-tuple and its reverse select the same healthy NVA while configuration and backend eligibility remain stable. The separate public LB handles only NVA-originated outbound traffic, not this private flow. Symmetry is not guaranteed across different LBs, backend pools or frontend IP configurations. This model instead uses stable-ID selection, choosing NVA 1 here; it does not reproduce Azure’s hash, live health transitions or vendor session replication.',
+          '両 UDR が共有 VIP を経由するようになりました。Azure では、この単一の内部 Standard LB、1 フロントエンド、1 バックエンド プール、各 NVA が単一 NIC・単一 IP 構成という配置で、HA ポートのフロー対称ハッシュがサポートされます。設定とバックエンド適格性が一定なら、TCP の 5 タプルとその逆方向は同じ正常な NVA を選びます。別のパブリック LB は NVA 自身の送信通信だけを扱い、このプライベート フローには関与しません。異なる LB、バックエンド プール、フロントエンド IP 構成をまたぐ対称性は保証されません。このモデルは代わりに安定 ID で NVA 1 を選び、Azure のハッシュ、実ヘルス移行、ベンダー セッション複製は再現しません。'),
         configured(id, { ...steering, inventory: { ...steering.inventory, loadBalancers: [{ ...steering.inventory.loadBalancers[0], probes: [{ id: 'transit-probe', health: [
           { target: { workloadId: 'primary-vm', nicId: 'primary-nic', ipConfigurationId: 'primary-ip' }, status: 'healthy' },
           { target: { workloadId: 'standby-vm', nicId: 'standby-nic', ipConfigurationId: 'standby-ip' }, status: 'healthy' },
@@ -776,62 +783,83 @@ hybridChapters()
         { kind: 'packet.inspected', params: { vnetId: 'application', packet: curriculumV2Packet, requirements: curriculumV2HaRequirements('standby') } }, [packetGuide]),
       t('checkpoint', 15, l('Explain two-state steering, not hard pins', '固定ではなく 2 状態誘導を説明'),
         l('Explain why pinning the reply to NVA 1 could pass this model’s first snapshot but not the degraded snapshot.', '応答を NVA 1 に固定すると、このモデルの最初の状態では通っても縮退状態には合格できない理由を説明してください。'),
-        l('Both directions retain shared VIP steering as eligibility changes from two healthy NVAs to one. A direct NVA 1 pin fails in the degraded snapshot. Active/standby can also use an LB, but needs role-aware probe coordination. Stable-ID selection is not Azure hashing; load distribution, live convergence and vendor session survival remain untested.', '適格性が正常 2 台から 1 台へ変わっても、両方向は共有 VIP 誘導を保持します。NVA 1 への直接固定は縮退状態で失敗します。アクティブ/スタンバイも LB を使用できますが、役割連動プローブ調整が必要です。安定 ID 選択は Azure ハッシュではなく、負荷分散、実収束、ベンダー セッション継続は未検証です。'),
-        quiz(l('What makes the repaired mechanism qualify both snapshots?', '修復方式が両スナップショットに合格する理由は？'),
-          l('Both directions keep the shared VIP next hop; declared health selects the eligible NVA.', '両方向が共有 VIP を次ホップとして維持し、宣言したヘルスが適格 NVA を選びます。'),
+        l('Both directions keep the shared VIP. Azure’s flow-symmetric HA-ports hashing in this supported single internal LB layout maps a TCP five-tuple and its reverse to the same healthy NVA within each stable configuration/eligible set. Health determines eligibility; it does not alone ensure symmetry. The model uses declared health and stable-ID selection, not Azure’s hash, as eligibility changes from two NVAs to one. A direct NVA 1 pin fails in the degraded snapshot. This is not a symmetry guarantee across LBs, pools or frontend IP configurations. Active/standby needs role-aware probes; load distribution, live convergence and vendor session survival remain untested.',
+          '両方向は共有 VIP を維持します。このサポート対象の単一内部 LB 構成では、Azure の HA ポートのフロー対称ハッシュにより、設定と適格集合が一定の間、TCP の 5 タプルとその逆方向は同じ正常な NVA を選びます。ヘルスは適格性を決めるもので、それだけで対称性を保証しません。モデルは Azure のハッシュではなく、宣言ヘルスと安定 ID 選択で適格 NVA が 2 台から 1 台になる状態を比較します。NVA 1 への直接固定は縮退状態で失敗します。LB、プール、フロントエンド IP 構成をまたぐ対称性の保証ではありません。アクティブ/スタンバイには役割連動プローブが必要で、負荷分散、実収束、ベンダー セッション継続は未検証です。'),
+        quiz(l('Why does shared-VIP steering support flow symmetry in this Azure layout and qualify both modeled snapshots?', 'この Azure 構成で共有 VIP 誘導がフロー対称性を支え、両モデル状態に合格する理由は？'),
+          l('Both directions use the shared HA-ports VIP; flow-symmetric hashing selects the same healthy NVA for a TCP flow and its reverse.', '両方向が共有 HA ポート VIP を使い、フロー対称ハッシュが TCP フローとその逆方向に同じ正常な NVA を選びます。'),
           l('The reply keeps the preferred backend IP next hop; declared health moves that IP to standby.', '応答は主系バックエンド IP を次ホップとして維持し、宣言したヘルスがその IP を待機系へ移します。'),
-          l('The steering mechanism, not a first-state backend pin, survives this comparison.', '最初の状態の固定ではなく、誘導方式がこの比較に対応します。'), l('Health changes eligibility, not backend IP ownership. Both UDRs still target the unchanged shared VIP.', 'ヘルスは適格性を変えますが、バックエンド IP の所有は変えません。両 UDR は変更していない共有 VIP を指定します。'), { id: 'choice-a', position: 'first' })),
+          l('Correct: both UDRs use the same HA-ports VIP. In this supported Azure layout, flow-symmetric hashing maps the TCP tuple and its reverse to one healthy NVA while configuration and eligibility are stable. Declared health filters eligibility in the model, whose stable-ID selection is not Azure’s hash.', '正解です。両 UDR は同じ HA ポート VIP を使います。このサポート対象の Azure 構成では、設定と適格性が一定なら、フロー対称ハッシュが TCP タプルとその逆方向を同じ正常な NVA に対応付けます。モデルでは宣言ヘルスが適格性を絞り込み、安定 ID 選択は Azure のハッシュではありません。'), l('Health changes eligibility, not backend IP ownership. Both UDRs must use the shared HA-ports VIP so this supported Azure layout can select the same healthy NVA for the TCP tuple and its reverse, rather than pinning a backend IP.', 'ヘルスは適格性を変えますが、バックエンド IP の所有は変えません。バックエンド IP に固定せず、両 UDR が共有 HA ポート VIP を使うことで、このサポート対象の Azure 構成は TCP タプルとその逆方向に同じ正常な NVA を選べます。'), { id: 'choice-a', position: 'first' })),
     ])
 }
 
 {
   const id = 'v2-segmentation', t = (s: string, p: number, title: Localized, instruction: Localized, debrief: Localized, check: CheckSpec, anchors: NativeGuidance[] = []) => task(id, s, p, title, instruction, debrief, check, anchors)
-  const local = curriculumV2Requirements[id].filter((r) => !['original-regional-service', 'source-regional-route', 'independent-reply-route'].includes(r.id))
-  chapter(id, l('C11 · Publish services, not the tenant', 'C11 · テナントでなくサービスを公開'),
-    l('Separate lookup association, local propagation and regional label imports.', 'ルックアップ関連付け、ローカル伝達、リージョン間ラベル インポートを区別します。'),
-    l('Use a separate two-hub custom-table comparison with routing intent off, independent of the earlier managed private-inspection design. Association selects the lookup table for traffic entering from a connection; propagation publishes that connection’s prefixes into other tables or label scopes. West Application uses Workloads; Local shared service uses Local services; Operations works; the tenant uses a separate Restricted tenant table. Local-service and regional-service routes are incomplete in Workloads. East Regional services already has Application’s return prefix. Solve local publication before regional import, preserving the tenant boundary. This is routing isolation, not enforced security policy.',
-      '前のマネージド プライベート検査設計と独立した別の 2 ハブ カスタム テーブル比較を行い、ルーティング意図は無効にします。関連付けは接続から入るトラフィックのルックアップ テーブルを選び、伝達はその接続のプレフィックスを他のテーブルやラベル対象へ公開します。West Application は Workloads、Local shared service は Local services を使い、Operations は正常で、テナントは独立した Restricted tenant テーブルを使います。Workloads のローカル/リージョン サービス ルートは未完成です。East の Regional services には Application の応答プレフィックスが既にあります。テナント境界を維持し、先にローカル公開、次にリージョン インポートを解決します。これはルーティング分離であり、セキュリティ強制ではありません。'), [
-      t('inspect-source', 10, l('Inspect the source lookup context', '送信元ルックアップを確認'),
-        l('Inspect the Workloads table in West managed hub for Local shared service 10.102.0.0/16. Also note whether Regional shared service 10.103.0.0/16 appears in this same table, for the later regional comparison. Keep Application’s lookup association unchanged.', 'West managed hub の Workloads テーブルで Local shared service 10.102.0.0/16 を確認します。後のリージョン間比較のため、同じテーブルに Regional shared service 10.103.0.0/16 があるかも確認してください。Application のルックアップ関連付けは維持します。'),
-        l('You inspected Application’s exact associated lookup table. Local service publication is missing there even though its VNet connection is enabled.', 'Application の正確な関連付けルックアップを確認しました。VNet 接続が有効でも、そこにはローカル サービス公開が不足しています。'),
-        control({ hubId: 'west-hub', tableId: 'workloads', prefix: '10.102.0.0/16' }), [hubRoutes('west-hub', 'workloads', '10.102.0.0/16')]),
+  const keep = { vwanHubs: curriculumV2Topologies[id].vwanHubs.map((hub) => ({
+    id: hub.id, wanId: 'segmented-wan', routingIntent: { private: false, internet: false }, routeTables: hub.routeTables,
+  })), vnetPeerings: [], udrTables: [], vnets: curriculumV2Segments.map((segment) => ({
+    id: segment.id, vwanHubAttachment: { hubId: segment.hubId, enabled: true, hubRouting: { associatedTableId: segment.color } },
+  })) }
+  const service = { id: 'shared-service', vwanHubAttachment: { hubId: 'west-hub', enabled: true,
+    hubRouting: { associatedTableId: 'shared-services', propagatedTableIds: ['shared-services', 'red', 'blue'], labels: ['red', 'blue'] } } }
+  chapter(id, l('C11 · Red/Blue isolation, then shared services', 'C11 · Red/Blue 分離から共有サービスへ'),
+    l('Establish same-color routing across two hubs, then add shared services without joining the colors.', '2 ハブで同じ色のルーティングを確立し、色を相互接続せず共有サービスを追加します。'),
+    l('Two teams share one Standard Virtual WAN with West and East managed hubs, routing intent off. Each hub has Red and Blue tables with matching case-sensitive red and blue labels. Connectivity goal: Red↔Red and Blue↔Blue work locally and across hubs; Red↔Blue has no route. West has two VNets per color; East has one per color. Each connection looks up its own color table and publishes locally to that table. Matching labels publish across hubs, but Red East is missing its red propagation label. First establish this simple isolation. The unconnected Shared services VNet and unused West Shared services table are reserved for the later extension; leave them alone for now. This is routing isolation, not firewall/NSG enforcement. If your saved practice still shows Workloads/Operations instead of Red/Blue, export any practice edits first, then use Progress, review & options → Restart practice network and confirm replacement. Your normal design, historical XP and awards are kept.',
+      '2 チームが West と East のマネージド ハブを持つ 1 つの Standard Virtual WAN を共有し、ルーティング意図は無効です。各ハブに Red と Blue テーブルがあり、大文字小文字を区別する red と blue ラベルが一致します。目標はローカルとハブ間の Red↔Red、Blue↔Blue 通信、Red↔Blue のルートなしです。West は各色 2 VNet、East は各色 1 VNet です。各接続は自分の色のテーブルを参照し、同じローカル テーブルへ公開します。一致ラベルがハブ間へ公開しますが、Red East の伝達ラベル red が不足しています。まずこの単純な分離を確立します。未接続の Shared services VNet と未使用の West Shared services テーブルは後半用なので、今は変更しません。これはファイアウォール/NSG 強制ではなくルーティング分離です。保存済みの練習が Red/Blue ではなく Workloads/Operations の旧構成なら、先に練習の編集内容をエクスポートし、「進み具合・復習・設定」→「練習ネットワークを最初からやり直す」で置換を確認してください。通常の設計、過去の XP、獲得済みの報酬は保持されます。'), [
+      t('inspect-source', 10, l('Compare Red lookup and publication', 'Red の参照と公開を比較'),
+        l('Open BGP table for West managed hub, select Red, and look for Red East 10.103.0.0/16. Red West data 10.102.0.0/16 is present locally; Red East is missing. Blue prefixes 10.104.0.0/16–10.106.0.0/16 must be absent. Expand Association and propagation to compare the Red East connection with Blue East. Do not change any configuration yet.', 'West managed hub の「BGP テーブル」を開いて Red を選び、Red East 10.103.0.0/16 を探します。ローカルの Red West data 10.102.0.0/16 はありますが、Red East は不足しています。Blue の 10.104.0.0/16～10.106.0.0/16 はないことが目標です。「関連付けと伝達」を展開し、Red East 接続と Blue East を比較します。まだ設定は変更しません。'),
+        l('The Red lookup contains local Red routes, not Blue routes. An enabled remote connection is not enough: its prefixes still need publication to the matching remote color table. The reference shows configuration; the BGP table shows modeled routes.', 'Red のルックアップにはローカル Red があり、Blue はありません。リモート接続が有効でも、一致するリモートの色テーブルへの公開が必要です。参照表は設定、BGP table はモデル化ルートを示します。'),
+        control({ hubId: 'west-hub', tableId: 'red', prefix: '10.103.0.0/16' }), [hubRoutes('west-hub', 'red', '10.103.0.0/16')]),
       t('lookup-export', 15, l('Explain lookup versus publication', 'ルックアップと公開を説明'),
-        l('Explain the different effects of a connection’s association and propagation fields before editing the local service.', 'ローカル サービスを編集する前に、接続の関連付けと伝達フィールドの異なる効果を説明してください。'),
-        l('Association chooses the table used by traffic entering from a connection. Propagation publishes that connection’s owned prefixes into destination tables or labeled contexts. Changing lookup alone does not publish the missing service.', '関連付けは接続から入るトラフィックが使用するテーブルを選びます。伝達は接続の所有プレフィックスを宛先テーブルやラベル対象へ公開します。ルックアップ変更だけでは不足サービスを公開できません。'),
-        quiz(l('Which control publishes the local service without moving tenant lookup?', 'テナントのルックアップを移さずローカル サービスを公開する制御は？'),
-          l('Add Workloads to Local shared service propagation; keep its Local services association.', 'Local shared service の伝達先に Workloads を追加し、関連付けは Local services のままにします。'),
-          l('Change Local shared service association to Workloads; keep its Local services propagation.', 'Local shared service の関連付けを Workloads に変更し、伝達先は Local services のままにします。'),
-          l('Publish selected prefixes rather than widening every lookup.', 'すべてのルックアップを広げるのではなく、選択プレフィックスを公開します。'), l('Changing Local shared service’s lookup association does not publish its prefix into Application’s Workloads table.', 'Local shared service のルックアップ関連付けを変えても、Application の Workloads テーブルへそのプレフィックスが公開されるわけではありません。'), { id: 'choice-b', position: 'second' })),
-      t('publish-local', 25, l('Publish only the local shared service', 'ローカル共有サービスだけを公開'),
-        l('In West managed hub, edit the Local shared service VNet connection’s propagation targets. Add the Workloads hub route table while retaining Local services propagation and association. This is a hub connection setting, not a subnet UDR. Leave the Restricted tenant table and connection unchanged; do not repair the regional label yet.', 'West managed hub で Local shared service VNet 接続の伝達先を編集します。Workloads ハブ ルート テーブルを追加し、Local services への伝達と関連付けを維持します。これはサブネット UDR ではなくハブ接続の設定です。Restricted tenant のテーブルと接続は変更せず、リージョン ラベルもまだ修復しません。'),
-        l('Local service now appears in the source Workloads context and has an independent return via Local services. Operations and both tenant initiation boundaries remain unchanged.', 'ローカル サービスが送信元 Workloads に現れ、Local services 経由の独立応答を持ちます。Operations と両テナント開始境界は変わりません。'),
-        configured(id, { vnets: [
-          { id: 'west-local', vwanHubAttachment: { hubId: 'west-hub', enabled: true, hubRouting: { associatedTableId: 'local-services', propagatedTableIds: ['local-services', 'workloads'] } } },
-          { id: 'west-tenant', vwanHubAttachment: { hubRouting: { associatedTableId: 'tenant-only', propagatedTableIds: ['tenant-only'], labels: ['tenant'] } } },
-        ] }, local), [g('hub.configure', { hubId: 'west-hub' }, 'Open the original local service connection propagation controls.', '元のローカル サービス接続の伝達設定を開きます。')]),
-      t('inspect-local', 10, l('Inspect the repaired local table', '修復済みローカル テーブルを確認'),
-        l('Freshly inspect Workloads table in West managed hub for 10.102.0.0/16. Review the local conversation, Operations, and both tenant initiation directions before progressing regionally.', 'West managed hub の Workloads テーブルで 10.102.0.0/16 を新たに確認し、リージョン間へ進む前にローカル通信、Operations、両テナント開始方向を確認してください。'),
-        l('You inspected the repaired local publication in its exact context. This does not claim the regional service fault is already fixed.', '正確なコンテキストで修復済みローカル公開を確認しました。リージョン サービス障害が既に修復されたとは主張しません。'),
-        control({ hubId: 'west-hub', tableId: 'workloads', prefix: '10.102.0.0/16' }), [hubRoutes('west-hub', 'workloads', '10.102.0.0/16')]),
-      t('inspect-regional-reply', 10, l('Inspect independent regional return', '独立したリージョン応答を確認'),
-        l('Inspect the Regional services table in East managed hub for Application 10.101.0.0/16. Compare this reply route with the regional-service absence you noted earlier in the West Workloads table.', 'East managed hub の Regional services テーブルで Application 10.101.0.0/16 を確認し、West の Workloads テーブルで先ほど確認したリージョン サービスの不足と比較してください。'),
-        l('You inspected the remote return table. It can already contain Application’s prefix while the source table still lacks the regional service. The two table observations are not interchangeable.', 'リモート応答テーブルを確認しました。そこに Application が存在しても送信元テーブルにはリージョン サービスが不足する場合があります。2 つの観測を代用することはできません。'),
-        control({ hubId: 'east-hub', tableId: 'regional-services', prefix: '10.101.0.0/16' }), [hubRoutes('east-hub', 'regional-services', '10.101.0.0/16')]),
-      t('regional-label', 25, l('Correct the regional destination label', 'リージョン宛先ラベルを修正'),
-        l('Add shared to the labels of the Workloads table in West managed hub, retaining workloads-local. Keep the current associations and Restricted tenant boundary; do not switch to Default or enable routing intent.', 'West managed hub の Workloads テーブルのラベルに shared を追加し、workloads-local は残してください。現在の関連付けと Restricted tenant の境界を維持し、Default への変更やルーティング意図の有効化は行いません。'),
-        l('The original regional service and independent reply now have routes in their exact custom contexts. Local service, Operations and both tenant initiation boundaries remain qualified.', '元のリージョン サービスと独立応答が正確なカスタム コンテキストにルートを持ちます。ローカル サービス、Operations、両テナント開始境界も合格のままです。'),
-        configured(id, { vwanHubs: [{ id: 'west-hub', routingIntent: { private: false, internet: false }, routeTables: [{ id: 'workloads', labels: ['shared'] }] }],
-          vnets: [{ id: 'west-app', vwanHubAttachment: { hubRouting: { associatedTableId: 'workloads' } } },
-            { id: 'east-service', vwanHubAttachment: { hubRouting: { associatedTableId: 'regional-services' } } },
-            { id: 'west-tenant', vwanHubAttachment: { hubRouting: { associatedTableId: 'tenant-only', propagatedTableIds: ['tenant-only'], labels: ['tenant'] } } }] }, curriculumV2Requirements[id]),
-        [g('hub.configure', { hubId: 'west-hub' }, 'Compare the destination workload-table label with the regional publication.', '宛先ワークロード テーブルのラベルとリージョン公開を比較します。')]),
-      t('checkpoint', 15, l('Explain scoped publication and isolation', '限定公開と分離を説明'),
-        l('Explain why local table IDs and regional labels are different propagation scopes, and why the tenant remains isolated.', 'ローカル テーブル ID とリージョン ラベルが異なる伝達範囲である理由と、テナント分離を維持できる理由を説明してください。'),
-        l('Local propagation targets tables in the same hub; matching destination labels enable the regional publication. Tenant prefixes are not published into Workloads and the Restricted tenant table lacks Application’s initiation route. These are routing boundaries, not firewall/NSG enforcement.', 'ローカル伝達は同じハブのテーブルを対象にし、宛先ラベル一致がリージョン公開を可能にします。テナントは Workloads に公開されず、Restricted tenant テーブルに Application 開始ルートがありません。これはルーティング境界であり、ファイアウォール/NSG 強制ではありません。'),
-        quiz(l('Which design preserves the declared boundaries?', '宣言した境界を維持する設計は？'),
-          l('Keep tenant prefixes out of Workloads, preserving the tenant’s separate lookup and export scope.', 'テナントのプレフィックスを Workloads に公開せず、テナントのルックアップとエクスポート範囲を分離します。'),
-          l('Publish tenant prefixes into Workloads; the tenant’s separate lookup scope will block incoming traffic.', 'テナントのプレフィックスを Workloads に公開しても、テナントの独立したルックアップが入る通信を遮断します。'),
-          l('Export controls affect real modeled lookup reachability.', 'エクスポート制御はモデル化ルックアップの到達性に影響します。'), l('Tenant association chooses lookup for traffic from the tenant; it does not prevent Application from using a tenant prefix published into Workloads.', 'テナント関連付けはテナントからの通信のルックアップを選びます。Workloads に公開されたテナント プレフィックスを Application が使うことは防ぎません。'), { id: 'choice-a', position: 'second' })),
+        l('Use the missing remote Red prefix and working local Red route to distinguish association, local table targets and cross-hub labels.', '不足したリモート Red と正常なローカル Red を使い、関連付け、ローカル テーブル宛先、ハブ間ラベルを区別してください。'),
+        l('Association selects lookup for traffic entering from Red East. Propagated table IDs refer to its own hub; the red propagation label publishes to Red-labeled tables across the WAN. Moving association does not repair export.', '関連付けは Red East から入るトラフィックの参照先です。伝達先テーブル ID は自ハブを指し、伝達ラベル red は WAN 内の red ラベル付きテーブルへ公開します。関連付けを移してもエクスポートは修復されません。'),
+        quiz(l('Red East is connected to its local Red table, but West Red lacks its prefix. Which change addresses that gap?', 'Red East はローカル Red テーブルに接続していますが、West Red にそのプレフィックスがありません。どの変更が適切ですか？'),
+          l('Add red to Red East’s propagation labels, retaining its Red association and local Red propagation.', 'Red East の伝達ラベルに red を追加し、Red への関連付けとローカル Red 伝達を維持します。'),
+          l('Move Red East’s association to Default, retaining only its local Red propagation.', 'Red East の関連付けを Default に移し、ローカル Red 伝達だけを維持します。'),
+          l('The missing evidence is remote publication, not the source connection’s lookup selection.', '不足しているのはリモート公開であり、接続のルックアップ選択ではありません。'), l('Association controls traffic from Red East; it does not publish Red East into West Red. Keep the color lookup and correct propagation.', '関連付けは Red East 発のルックアップを制御し、West Red へ Red East を公開するものではありません。色の参照先を維持して伝達を修復します。'), { id: 'choice-b', position: 'second' })),
+      t('publish-local', 25, l('Complete same-color cross-hub publication', '同じ色のハブ間公開を完成'),
+        l('In East managed hub → VNet connections → Red East, set Propagation labels to red and leave the field to save. Keep Associated table Red and Propagated tables Red. Leave all table labels, Blue connections and routing intent unchanged. This edits a hub connection, not a subnet UDR.', 'East managed hub → VNet 接続 → Red East で「経路伝達のラベル」を red にし、フィールドから移動して保存します。「関連付けテーブル」は Red、「伝達先テーブル」は Red を維持します。テーブルのラベル、Blue 接続、ルーティング意図は変更しません。サブネット UDR ではなくハブ接続の編集です。'),
+        l('Both colors now have same-color request and independent reply routes locally and across hubs. Red and Blue prefixes remain absent from the other color’s lookup tables. A local table ID and a WAN-wide matching label have different scopes.', '両色でローカルとハブ間の同じ色の要求・独立した応答が成立しました。他方の色のルックアップには互いのプレフィックスがありません。ローカル テーブル ID と WAN 内の一致ラベルは異なる範囲です。'),
+        configured(id, { ...keep, vnets: keep.vnets.map((vnet) => vnet.id === 'red-east'
+          ? { ...vnet, vwanHubAttachment: { ...vnet.vwanHubAttachment, hubRouting: { associatedTableId: 'red', propagatedTableIds: ['red'], labels: ['red'] } } } : vnet) },
+        curriculumV2IsolationRequirements),
+        [g('connection-routing.open', { hubId: 'east-hub', vnetId: 'red-east' }, 'Edit Red East propagation labels.', 'Red East の伝達ラベルを編集します。')]),
+      t('inspect-local', 10, l('Verify isolation before adding services', 'サービス追加前に分離を検証'),
+        l('Freshly inspect West managed hub → Red for Red East 10.103.0.0/16. Compare the local Red West data route and the absence of Blue prefixes. Expand Association and propagation to confirm each color keeps its own lookup. Optional: use Open path explorer on Red West’s Workload subnet to trace Red East, then Blue East; compare request and return.', 'West managed hub → Red で Red East 10.103.0.0/16 を新たに確認します。ローカル Red West data のルートと、Blue プレフィックスの不在を比較してください。「関連付けと伝達」で各色の参照先を確認します。任意で Red West の Workload サブネットの Open path explorer を使い、Red East、次に Blue East への要求と応答を比較できます。'),
+        l('The fresh Red table observation is backed by checks of every same-color pair and both cross-color initiation directions. Shared services has not been connected yet. Routing isolation does not assess firewall permissions.', '新しい Red テーブル観測を、全同色ペアと異色の両開始方向の検証が裏付けます。Shared services はまだ未接続です。ルーティング分離はファイアウォール許可の評価ではありません。'),
+        control({ hubId: 'west-hub', tableId: 'red', prefix: '10.103.0.0/16', requirements: curriculumV2IsolationRequirements }),
+        [hubRoutes('west-hub', 'red', '10.103.0.0/16')]),
+      t('add-shared-service', 25, l('Now introduce the shared service', 'ここで共有サービスを導入'),
+        l('Both teams now need Shared services 10.107.0.0/16, but must remain isolated from one another. In West managed hub → VNet connections, choose Connect Shared services. In its connection controls select Associated table Shared services; select only Shared services, Red and Blue under Propagated tables, and replace Propagation labels default with red, blue. Leave the label field to save. Do not change either color’s association. The unused Shared services table (label shared) will provide the service’s separate return lookup.', '両チームに Shared services 10.107.0.0/16 が必要になりましたが、相互分離は維持します。West managed hub → VNet 接続で「Shared services を接続」を選びます。その接続の「関連付けテーブル」を Shared services にし、「伝達先テーブル」は Shared services、Red、Blue のみを選択、「経路伝達のラベル」の default を red, blue に置き換えてフィールドから移動し保存します。各色の関連付けは変えません。未使用だった Shared services テーブル（ラベル shared）が独立した応答ルックアップを担います。'),
+        l('The service prefix is published into both colors’ local and remote tables. Its association remains separate. These forward routes alone do not install the color prefixes in the service’s return table; that is the next step.', 'サービスのプレフィックスが両色のローカル・リモート テーブルに公開されました。関連付けは独立しています。この往路だけではサービスの応答テーブルに各色のプレフィックスは入らず、次の操作で扱います。'),
+        configured(id, { ...keep, vnets: [...keep.vnets, service] },
+          [...curriculumV2IsolationRequirements, ...curriculumV2SharedForwardRequirements]),
+        [g('hub.configure', { hubId: 'west-hub' }, 'Connect Shared services and configure its publication.', 'Shared services を接続し公開を設定します。')]),
+      t('regional-label', 25, l('Publish independent service return routes', '独立したサービス応答ルートを公開'),
+        l('In VNet connections in both hubs, add shared to Propagation labels on all six Red/Blue connections. Keep red or blue already present and each connection’s own-color Associated table and Propagated tables. Leave each label field to save. Do not add shared to the Red/Blue TABLE labels: only the West Shared services table has that label. Keep the Shared services connection from the previous step. This publishes replies without publishing Red into Blue or Blue into Red.', '両ハブの VNet 接続で Red/Blue の全 6 接続の「経路伝達のラベル」に shared を追加します。既存の red または blue、および自色の「関連付けテーブル」「伝達先テーブル」を維持し、各フィールドから移動して保存します。Red/Blue「テーブル」のラベルには shared を追加しません。そのラベルは West の Shared services テーブル専用です。前の Shared services 接続も維持します。これで Red を Blue へ、Blue を Red へ公開せずに応答を公開できます。'),
+        l('Shared services can independently look up all six client prefixes, including those from East. Every color-to-service request and reply qualifies while all Red↔Blue route boundaries remain intact. Shared services is an endpoint, not a transit router between teams.', 'Shared services が East を含む全 6 クライアントのプレフィックスを独立して参照できます。各色とサービスの要求・応答が成立し、Red↔Blue の境界は維持されます。Shared services はエンドポイントであり、チーム間の中継ルーターではありません。'),
+        configured(id, { ...keep, vnets: [...curriculumV2Segments.map((segment) => ({
+          id: segment.id, vwanHubAttachment: { hubId: segment.hubId, enabled: true,
+            hubRouting: { associatedTableId: segment.color, propagatedTableIds: [segment.color], labels: [segment.color, 'shared'] } },
+        })), service] }, curriculumV2Requirements[id]),
+        [g('hub.configure', { hubId: 'west-hub' }, 'Publish West client prefixes to shared.', 'West クライアントを shared へ公開します。'),
+          g('hub.configure', { hubId: 'east-hub' }, 'Publish East client prefixes to shared.', 'East クライアントを shared へ公開します。')]),
+      t('inspect-regional-reply', 10, l('Inspect the service’s independent reply', 'サービスの独立した応答を確認'),
+        l('Inspect West managed hub → Shared services for Red East 10.103.0.0/16. Also find Blue East 10.106.0.0/16. This is the table used by service replies, not the Red/Blue client lookup. Compare the expanded association/propagation reference.', 'West managed hub → Shared services で Red East 10.103.0.0/16 を確認し、Blue East 10.106.0.0/16 も探します。これは Red/Blue クライアントではなくサービス応答の参照テーブルです。展開した関連付け/伝達の参照も比較します。'),
+        l('You inspected the return lookup separately from the service’s publication into client tables. Both colors can appear here without appearing in each other’s lookup tables.', 'クライアント向けのサービス公開とは別に、応答ルックアップを確認しました。両色がここに存在しても、互いのルックアップに存在する必要はありません。'),
+        control({ hubId: 'west-hub', tableId: 'shared-services', prefix: '10.103.0.0/16', requirements: curriculumV2Requirements[id] }),
+        [hubRoutes('west-hub', 'shared-services', '10.103.0.0/16')]),
+      t('inspect-shared-blue', 10, l('Verify remote Blue access without Red routes', 'Red ルートなしのリモート Blue 接続を検証'),
+        l('Freshly inspect East managed hub → Blue for Shared services 10.107.0.0/16. Red prefixes 10.101.0.0/16–10.103.0.0/16 must still be absent. Compare this client lookup with the separate service reply table you just inspected.', 'East managed hub → Blue で Shared services 10.107.0.0/16 を新たに確認します。Red の 10.101.0.0/16～10.103.0.0/16 は引き続きないことを確認し、このクライアント参照と先ほどの独立したサービス応答テーブルを比較してください。'),
+        l('Remote Blue learns the service prefix, not Red’s prefixes. Fresh forward and independent return observations are backed by all same-color, shared-service and cross-color isolation checks. This staged design adapts the documented isolation and shared-service patterns; it is not a verbatim copy of either example.', 'リモート Blue が学習するのはサービスであり Red のプレフィックスではありません。新しい往路・独立応答の観測を、全同色・共有サービス・異色分離の検証が裏付けます。文書の分離と共有サービスのパターンを段階的学習へ応用しており、いずれかの例の完全な複製ではありません。'),
+        control({ hubId: 'east-hub', tableId: 'blue', prefix: '10.107.0.0/16', requirements: curriculumV2Requirements[id] }),
+        [hubRoutes('east-hub', 'blue', '10.107.0.0/16')]),
+      t('checkpoint', 15, l('Explain shared access without joining teams', 'チームを結合しない共有接続を説明'),
+        l('Explain why both teams can use the shared service while Red↔Blue still has no route.', '両チームが共有サービスを使えても Red↔Blue にルートがない理由を説明してください。'),
+        l('Each color keeps its own lookup. Both learn the service prefix; the separate Shared services lookup learns both colors for replies. Publishing client prefixes into the other color would break routing isolation. Route presence does not establish firewall/NSG permission or live application delivery.', '各色は独自の参照先を維持し、サービスだけを学習します。独立した Shared services の参照先は応答用に両色を学習します。クライアントを他方の色に公開すると分離が壊れます。ルートの存在はファイアウォール/NSG 許可や実アプリケーション通信の証明ではありません。'),
+        quiz(l('Which design preserves the declared routing boundaries?', '宣言したルーティング境界を維持する設計は？'),
+          l('Keep each color’s prefixes out of the other color’s lookup; publish both to the separate service lookup for replies.', '各色を他方の色の参照先に公開せず、応答用の独立したサービス参照先に両色を公開します。'),
+          l('Publish each color’s prefixes into the other color’s lookup; their separate associations will block incoming traffic.', '各色を他方の色の参照先にも公開し、独立した関連付けで入る通信を遮断します。'),
+          l('Scoped publication preserves isolation. The separate service lookup needs both colors for replies, but each client lookup must exclude the other color.', '限定した公開が分離を維持します。サービスの独立した参照先には応答用に両色が必要ですが、各クライアントの参照先は他方の色を含めません。'), l('Association chooses lookup for traffic from a connection; it does not block incoming traffic to prefixes published into another connection’s lookup.', '関連付けは接続発の参照先を選びます。他の接続の参照先に公開されたプレフィックスへの入る通信を遮断するものではありません。'), { id: 'choice-a', position: 'second' })),
     ])
 }
 

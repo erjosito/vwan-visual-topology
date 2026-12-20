@@ -3,6 +3,8 @@ import { loadLanguage, localizeDiagnostic, readLanguage, translate } from './i18
 import { example } from './model'
 import { simulate, traceFlow } from './routing'
 import { validateTopology } from './validation'
+import './flow-explorer-messages-ja'
+import './flow-path-messages'
 
 const earlyDiagnostic = localizeDiagnostic('Forwarding loop at Before catalog.', 'ja')
 beforeAll(() => loadLanguage('ja'))
@@ -34,6 +36,19 @@ describe('localization boundaries', () => {
     expect(readLanguage({ getItem: () => { throw new Error('denied') } })).toBe('en')
   })
 
+  it('localizes progressive Flow controls and shared Path evidence', () => {
+    expect(translate('ja', 'Flow')).toBe('フロー')
+    expect(translate('ja', 'Add traffic details')).toBe('トラフィックの詳細を追加')
+    expect(translate('ja', 'Run')).toBe('実行')
+    expect(translate('ja', 'Query source IPv4 address')).toBe('クエリ送信元 IPv4 アドレス')
+    expect(translate('ja', 'Lookup destination IPv4 address')).toBe('参照先 IPv4 アドレス')
+    expect(translate('ja', 'Enter a valid IPv4 address for the route source.')).toBe('ルート送信元に有効な IPv4 アドレスを入力してください。')
+    expect(translate('ja', 'The route source address must fall inside the selected endpoint prefix.')).toBe('ルート送信元アドレスは、選択したエンドポイントのプレフィックス内である必要があります。')
+    expect(translate('ja', 'Enter a valid IPv4 address for the lookup destination.')).toBe('参照先に有効な IPv4 アドレスを入力してください。')
+    expect(translate('ja', 'Path')).toBe('パス')
+    expect(translate('ja', 'Hop evidence')).toBe('ホップの根拠')
+  })
+
   it('preserves opaque names, addresses, acronyms and placeholder-looking user text', () => {
     const name = 'BGP table {1} 10.20.0.0/16 <日本語>'
     expect(translate('ja', 'Delete {0}', name)).toBe(`${name} を削除`)
@@ -61,6 +76,11 @@ describe('localization boundaries', () => {
     expect(localizeDiagnostic('Invalid IPv4 network CIDR: 10.20.0.1/16. Use the network address, not a host address.', 'ja'))
       .toContain('10.20.0.1/16。ホスト アドレスではなく')
     expect(localizeDiagnostic('Hubs must be an array with at most 20 entries.', 'ja')).toContain('ハブ は最大 20 件')
+  })
+
+  it('localizes native WAN omission counts with their ER-link and VPN/SD-WAN meanings', () => {
+    expect(localizeDiagnostic('Omitted simulator objects: 0 VNets not attached by this starter, 2 sites, 1 VPN/SD-WAN connections, 0 site links, 1 ER locations, 2 ER links, 3 route maps.', 'ja'))
+      .toBe('省略するシミュレーター オブジェクト: このスターターで接続しない VNet 0、サイト 2、VPN/SD-WAN 接続 1、サイト リンク 0、ER ピアリングの場所 1、ER リンク 2、ルート マップ 3。')
   })
 
   it('localizes nested path explanations but preserves router names verbatim', () => {

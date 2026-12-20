@@ -3,6 +3,8 @@ import { azureObjectId } from '../azure-identity'
 import type { HubRoutingConfiguration, Topology } from '../model'
 import type { AzNetTopology } from './model'
 import { parseAzNetTopology } from './admission'
+import { importWanBranches } from './wan-branches'
+import { importStaticInterWanEvidence } from './wan-static-evidence'
 
 // A structural boundary for the shared WAN capture parser and deployment starter,
 // never a legacy-file converter or a replacement routing engine.
@@ -63,5 +65,7 @@ export function importAzWanCapture(input: unknown): AzNetTopology {
     ...(captured.interWanVpns ? { interWanVpns: captured.interWanVpns } : {}),
     azureImport: info,
   }
+  importWanBranches(topology, input)
+  importStaticInterWanEvidence(topology, input)
   return parseAzNetTopology(topology)
 }

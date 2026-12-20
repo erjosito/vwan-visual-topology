@@ -8,7 +8,7 @@ import { pruneDeletedPrivateDns } from '../dns-workspace-admission'
 import { validateApplicationInventory } from '../application-inventory'
 import { parseAzNetTopology } from './admission'
 import { AZNET_STORAGE_KEY, consumeAzSnapshotUrl, loadAzWorkspace, workspaceError } from './workspace'
-import { AZURE_NET_SAMPLES, cloneAzNetTopology, type AzNetTopology } from './model'
+import { cloneAzNetTopology, type AzNetTopology, type AzSampleMetadata } from './model'
 import { validateUdrRegionEdit } from './udr-regions'
 import { pruneAzSiteRouteMaps } from './route-maps'
 import { pruneAzArsRouteMaps } from './ars-route-maps'
@@ -16,14 +16,15 @@ import { measureAzWork } from './performance'
 import { applyAzRoutingIntentEdit } from './routing-intent'
 import { parseAzP2s, pruneDeletedAzP2s } from './p2s'
 
-function resolveInitialUrlSample() {
+function resolveInitialUrlSample(samples: readonly AzSampleMetadata[]) {
   if (typeof window === 'undefined') return null
   const requested = resolveSampleIdAlias(new URLSearchParams(window.location.search).get('sample') ?? '')
   if (!requested) return null
-  return AZURE_NET_SAMPLES.find((sample) => sample.id === requested) ?? null
+  return samples.find((sample) => sample.id === requested) ?? null
 }
 
-export function useAzDocument(onError: (message: string) => void, onChange: (next: AzNetTopology) => void) {
+export function useAzDocument(onError: (message: string) => void, onChange: (next: AzNetTopology) => void,
+  initialSamples: readonly AzSampleMetadata[]) {
   const workspaceSession = useWorkspaceSession()
   const workspaceStorage = useWorkspaceStorage()
   const [cachedHistory] = useState(() => workspaceSession?.getEditorHistory?.())
@@ -37,7 +38,7 @@ export function useAzDocument(onError: (message: string) => void, onChange: (nex
     }
     const stored = loadAzWorkspace(workspaceStorage, window.location.hash)
     if (stored.snapshotImported) return stored
-    const urlSample = resolveInitialUrlSample()
+    const urlSample = resolveInitialUrlSample(initialSamples)
     if (urlSample) return { ...stored, sampleId: urlSample.id, topology: parseAzNetTopology(urlSample.topology) }
     return stored
   })
@@ -53,7 +54,7 @@ export function useAzDocument(onError: (message: string) => void, onChange: (nex
     if (workspaceSession?.practice) return ''
     if (cachedHistory?.provider === 'azure-net') return cachedHistory.pendingUrlSample
     const requested = resolveSampleIdAlias(new URLSearchParams(window.location.search).get('sample') ?? '')
-    return !initialResolved.snapshotImported && /^[a-z0-9-]+$/.test(requested) && !resolveInitialUrlSample() ? requested : ''
+    return !initialResolved.snapshotImported && /^[a-z0-9-]+$/.test(requested) && !resolveInitialUrlSample(initialSamples) ? requested : ''
   })
   useLayoutEffect(() => {
     workspaceSession?.rememberEditorHistory?.({

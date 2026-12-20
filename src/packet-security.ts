@@ -5,6 +5,7 @@ import type { Simulation } from './routing'
 import type { AzSimulationResult } from './azure-net/engine'
 import type { FiveTuple, PacketEndpoint, PacketLeg } from './packet-flow'
 import type { ServiceConnectionPoint } from './packet-service-point'
+import { subnetHostError } from './subnet-host'
 
 export interface TupleUncertainty {
   sourceAddressPrefixes?: string[]
@@ -191,6 +192,15 @@ export function nsgScope(topology: InventoryTopology, owner: InventoryOwner, sub
 
 export function endpointNsg(topology: InventoryTopology, endpoint: PacketEndpoint, direction: NsgCheck['direction'],
   tuple: FiveTuple, simulation: Simulation | AzSimulationResult, uncertainty?: TupleUncertainty, standardPublicIngress = false): NsgAssessment {
+  if (endpoint.kind === 'subnet-host') {
+    if (subnetHostError(topology, endpoint)) return { outcome: 'not-assessed', checks: [] }
+    const check = assessNsgPoint(topology, endpoint.owner, { kind: 'subnet', id: endpoint.subnetId }, direction, tuple,
+      { ...nsgScope(topology, endpoint.owner, endpoint.subnetId, simulation), ...(uncertainty ? { uncertainty } : {}) })
+    return { outcome: check.outcome === 'denied' ? 'denied' : 'not-assessed', checks: [check, {
+      owner: endpoint.owner, target: { kind: 'interface-unknown', id: endpoint.subnetId }, direction, tuple,
+      outcome: 'not-assessed', reason: 'Hypothetical host: no NIC exists in inventory, so NIC filtering and host readiness are not assessed.',
+    }] }
+  }
   if (endpoint.kind !== 'workload') return { outcome: 'not-assessed', checks: [] }
   const original = namedEndpoints(topology).find(({ workload, nic, config }) => workload.id === endpoint.workloadId
     && nic.id === endpoint.nicId && config.id === endpoint.ipConfigurationId)
@@ -274,7 +284,8 @@ export function completePacketNsg(topology: InventoryTopology, target: PacketEnd
     : forward.native?.hops.some((hop) => hop.nodeKind === 'appliance' || hop.nodeKind === 'vnet-gateway'
       || hop.nodeKind === 'vwan-hub' && hop.action === 'inspect-firewall')
   if (source.outcome !== 'denied') checks.push(...transitNsg(topology, forward, simulation, translation, publicIngressApplianceId))
-  if (!checks.some((check) => check.outcome === 'denied') && forward.routing === 'reachable' && target.kind === 'workload' && forward.tuple) {
+  if (!checks.some((check) => check.outcome === 'denied') && forward.routing === 'reachable'
+    && (target.kind === 'workload' || target.kind === 'subnet-host') && forward.tuple) {
     const last = forward.steps.at(-1)
     const translated = forward.steps.some((step) => step.after && step.before.sourceAddress !== step.after.sourceAddress)
     const uncertainty = last?.uncertainty ?? (translation !== 'none' && !translated && unknownRouter
@@ -288,7 +299,7 @@ export function completePacketNsg(topology: InventoryTopology, target: PacketEnd
   }
   const outcome = checks.some((check) => check.outcome === 'denied') ? 'denied' as const
     : source.outcome === 'not-assessed' || checks.some((check) => check.outcome === 'not-assessed')
-      || target.kind === 'workload' && forward.routing !== 'reachable' ? 'not-assessed' as const : 'allowed' as const
+      || (target.kind === 'workload' || target.kind === 'subnet-host') && forward.routing !== 'reachable' ? 'not-assessed' as const : 'allowed' as const
   const established = outcome === 'allowed' && forward.routing === 'reachable'
     && !reply.steps.some((step) => step.after === null)
     && (reply.session === 'conditional-response' || target.kind === 'workload' && (!unknownRouter || translation === 'none'))
