@@ -91,6 +91,7 @@ function addInterHubRelationships(result: BgpInspection, hubs: { id: string; wan
 const peerReasons: Record<Exclude<AzNvaBgpPeer['state'], 'available'>, string> = {
   'ars-disabled': 'ARS disabled',
   'bgp-disabled': 'NVA BGP disabled',
+  'vm-failed': 'NVA VM unavailable in the simulated VM failure',
   'unsupported-asn': 'Unsupported Azure-reserved peer ASN',
   'unsupported-appliance': 'Unsupported appliance kind',
   unreachable: 'No active direct VNet peering with bidirectional VNet access',

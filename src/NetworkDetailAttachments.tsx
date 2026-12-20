@@ -125,6 +125,7 @@ export function NetworkDetailAttachments({ entities, workloads, selectedId, sele
         const backing = backingDevices.get(entity.backingDeviceId ?? '')
         const health = entity.backendHealth ?? []
         const simulatedFailure = health.some(entry => entry.simulated)
+        const vmFailure = entity.simulatedVmFailure || backing?.simulatedVmFailure
         const declaredHealth = health.some(entry => entry.status === 'unhealthy')
           ? health.every(entry => entry.status === 'unhealthy') ? 'unhealthy' : 'mixed' : undefined
         const healthDescription = declaredHealth ? health.map(entry =>
@@ -134,6 +135,7 @@ export function NetworkDetailAttachments({ entities, workloads, selectedId, sele
         className="detail-device" data-entity-id={entity.id} data-entity-kind={entity.kind}
         data-declared-health={declaredHealth}
         data-simulated-nva-failure={simulatedFailure || undefined}
+        data-simulated-vm-failure={vmFailure || undefined}
         data-original-entity={!reference && (!entity.loadBalancer || compactLoadBalancers) ? `${entity.kind}:${entity.id}` : undefined}
         data-attachment-reference={reference ? `${entity.kind}:${entity.id}` : undefined}
         onContextMenu={(event) => menu(event, entity)}
@@ -152,8 +154,8 @@ export function NetworkDetailAttachments({ entities, workloads, selectedId, sele
           <img className="detail-resource-icon" src={resourceIcon(entity)} alt="" />
           <span><small>{t(entity.label)}:</small><strong>{entity.name}</strong></span>
         </button>
-        {declaredHealth && <span className="detail-backend-health" title={healthDescription}>
-          <span aria-hidden="true">&times; </span>{t(simulatedFailure ? 'Simulated failure (LB health only)'
+        {(vmFailure || declaredHealth) && <span className="detail-backend-health" title={healthDescription}>
+          <span aria-hidden="true">&times; </span>{t(vmFailure ? 'Simulated VM failure' : simulatedFailure ? 'Simulated failure (LB health only)'
             : declaredHealth === 'unhealthy' ? 'LB probes declared unhealthy' : 'Some LB probes declared unhealthy')}
         </span>}
         {(subnetId && entity.subnetAddresses ? entity.subnetAddresses.filter((entry) => entry.subnetId === subnetId).map((entry) => entry.address) : entity.addresses)

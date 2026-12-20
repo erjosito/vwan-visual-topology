@@ -15,7 +15,7 @@ export interface HaPortsAssessment {
   selected?: WorkloadIpReference
   applianceId?: string
   backendAddress?: string
-  probes: { target: WorkloadIpReference; declared: 'healthy' | 'unhealthy' | 'unknown'; eligibility: 'eligible' | 'ineligible' | 'unknown'; checks: NsgCheck[] }[]
+  probes: { target: WorkloadIpReference; declared: 'healthy' | 'unhealthy' | 'unknown'; eligibility: 'eligible' | 'ineligible' | 'unknown'; checks: NsgCheck[]; vmFailure?: boolean }[]
   status: 'selected' | 'blocked' | 'not-assessed'
   reason: string
 }
@@ -98,9 +98,9 @@ export function resolveHaPortsNextHop(topology: AzNetTopology, simulation: AzSim
       { sourceAddress: '168.63.129.16', destinationAddress: entry.config.privateIp, protocol: 'tcp', sourcePort: 49152, destinationPort: probe.port },
       { ...nsgScope(topology, entry.nic.owner, entry.config.subnetId, simulation), purpose: 'health-probe',
         uncertainty: { sourcePorts: [1, 65535] } })
-    const eligibility = declared === 'unhealthy' || permission.outcome === 'denied' ? 'ineligible'
+    const eligibility = device.simulatedVmFailure || declared === 'unhealthy' || permission.outcome === 'denied' ? 'ineligible'
       : declared === 'healthy' && permission.outcome === 'allowed' ? 'eligible' : 'unknown'
-    result.probes.push({ target, declared, eligibility, checks: permission.checks })
+    result.probes.push({ target, declared, eligibility, checks: permission.checks, ...(device.simulatedVmFailure ? { vmFailure: true } : {}) })
     if (eligibility === 'eligible') result.eligible.push(target)
   }
   if (result.probes.some((probe) => probe.eligibility === 'unknown')) return stop('HA ports backend eligibility is unknown; no passing selection is inferred.')

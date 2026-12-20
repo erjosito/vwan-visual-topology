@@ -204,7 +204,7 @@ for (const language of ['en', 'ja'] as const) {
 }
 
 for (const language of ['en', 'ja'] as const) {
-  test(`${language}: NVA fault menu reverses only original LB health with history and reload`, async ({ page }) => {
+  test(`${language}: NVA VM fault preserves probe declarations with history and reload`, async ({ page }) => {
     test.setTimeout(60_000)
     await loadLanguage(language)
     const t = (message: string, ...values: unknown[]) => translate(language, message, ...values)
@@ -244,23 +244,19 @@ for (const language of ['en', 'ja'] as const) {
     const action = async (restore: boolean) => {
       await nva.focus()
       await nva.press('Shift+F10')
-      const item = dialog.getByRole('menuitem', { name: t(restore ? 'Restore {0} (LB health only)' : 'Simulate failure of {0} (LB health only)', 'NVA 1'), exact: true })
-      await expect(item).toHaveAccessibleDescription(/Transit LB \[transit-lb\].*Second transit LB \[second-transit-lb\]/)
+      const item = dialog.getByRole('menuitem', { name: t(restore ? 'Restore VM {0}' : 'Simulate VM failure of {0}', 'NVA 1'), exact: true })
+      await expect(item).toHaveAccessibleDescription(t('Makes all VM NICs unavailable, excludes its LB backends and withdraws its BGP advertisements. Configuration is preserved; live detection, convergence and session continuity are not assessed.'))
       await item.focus()
       await item.press('Enter')
       await expect(page.getByTestId('network-configuration-dialog')).not.toBeVisible()
     }
     await action(false)
     const failed = await read()
-    expect(failed.inventory.loadBalancers[0].probes[0].health).toMatchObject([
-      { status: 'unhealthy', simulatedNvaFailure: { applianceId: 'primary', previousStatus: 'healthy' } }, { status: 'healthy' },
-    ])
-    expect(failed.inventory.loadBalancers[2].probes[0].health).toMatchObject([
-      { status: 'healthy' }, { status: 'unhealthy', simulatedNvaFailure: { previousStatus: 'absent' } },
-    ])
-    await expect(dialog.locator('[data-original-entity="appliance:primary"]')).toHaveAttribute('data-simulated-nva-failure', 'true')
+    expect(failed.vnets[0].appliances[0].simulatedVmFailure).toBe(true)
+    expect(failed.inventory).toEqual(topology.inventory)
+    await expect(dialog.locator('[data-original-entity="appliance:primary"]')).toHaveAttribute('data-simulated-vm-failure', 'true')
     await expect(dialog.locator('[data-original-entity="appliance:primary"] .detail-backend-health'))
-      .toContainText(t('Simulated failure (LB health only)'))
+      .toContainText(t('Simulated VM failure'))
     await page.screenshot({ path: test.info().outputPath('nva-failed-backend.png') })
     await dialog.getByRole('button', { name: t('Close VNet detail'), exact: true }).click()
     packets = await openPacketTrace(page, language, false)
@@ -280,7 +276,7 @@ for (const language of ['en', 'ja'] as const) {
     for (const restore of [false, true]) {
       await overviewNva.focus()
       await overviewNva.press('Shift+F10')
-      await page.getByRole('menuitem', { name: t(restore ? 'Restore {0} (LB health only)' : 'Simulate failure of {0} (LB health only)', 'NVA 1'), exact: true }).click()
+      await page.getByRole('menuitem', { name: t(restore ? 'Restore VM {0}' : 'Simulate VM failure of {0}', 'NVA 1'), exact: true }).click()
       await expect.poll(read).toEqual(restore ? topology : failed)
     }
   })

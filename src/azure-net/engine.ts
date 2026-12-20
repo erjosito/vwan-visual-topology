@@ -8,7 +8,7 @@ import { azWanBranchTransit } from './wan-ownership'
 import { vnetCommunityHelp, vnetCommunityValues } from '../vnet-communities'
 import { routingLimitation, unscopedRoutingLimitations, type RoutingLimitation } from '../routing-evidence'
 import { mappedVpnAddress, translateVpnRoutes, validateVpnNat } from '../vpn-nat'
-import { loadBalancerOutboundCandidates, namedEndpoints, natGatewayForSubnet } from '../inventory'
+import { failedWorkloadVm, loadBalancerOutboundCandidates, namedEndpoints, natGatewayForSubnet } from '../inventory'
 import { resolveHaPortsNextHop, type HaPortsAssessment } from '../ha-ports'
 import { RFC1918_PREFIXES } from '../hub-route-selection'
 import { chooseBgpWinners, chooseHubWinners, ER_ECMP_LIMIT, BGP_TIE_LIMIT, BGP_REPRESENTATIVE_LIMIT, type AzBgpRibEntry } from './route-selection'
@@ -129,7 +129,7 @@ export interface AzNvaBgpPeer {
   connectionId: string
   policyConnectionId?: string
   state: 'available' | 'ars-disabled' | 'bgp-disabled' | 'unsupported-asn' | 'unsupported-appliance'
-    | 'unreachable' | 'subnet-peering-not-assessed'
+    | 'unreachable' | 'subnet-peering-not-assessed' | 'vm-failed'
   routes: AzNvaReceivedRoute[]
 }
 
@@ -206,6 +206,7 @@ export type AzTraceStatus =
   | 'dropped-peering-forwarded-traffic'
   | 'dropped-peering-non-transitive'
   | 'dropped-ip-forwarding-disabled'
+  | 'dropped-vm-failed'
   | 'loop'
   | 'not-assessed'
 
@@ -604,6 +605,10 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
       }))
     }
     for (const { host, peer: app, connectionId } of azArsPeers(vnet, topology)) {
+      if (app.simulatedVmFailure) {
+        groups[connectionId] ??= []
+        continue
+      }
       if (!app.bgpEnabled || !app.enableIpForwarding) continue
       const appAsn = app.asn ?? 65501
       if (appAsn === 65515 || appAsn === 12076) continue
@@ -984,6 +989,7 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
       if (!owner || !app) continue
       const connectionId = owner.id === vnet.id ? `nva:${id}` : `vnet:${owner.id}`
       const state: AzNvaBgpPeer['state'] = !ars.enabled ? 'ars-disabled'
+        : app.simulatedVmFailure ? 'vm-failed'
         : app.kind !== 'nva-vm' ? 'unsupported-appliance'
           : !app.bgpEnabled ? 'bgp-disabled'
             : app.asn === 65515 || app.asn === 12076 ? 'unsupported-asn'
@@ -1094,7 +1100,7 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
       const peer = azArsPeers(vnet, topology).find(({ peer }) => peer.id === link.targetId)?.peer
       const targetGateway = isGateway ? vnet.gateways.find((gateway) => gateway.id === link.targetId && gatewayArsExchange(gateway)) : undefined
       if (isGateway && (!ars.branchToBranchTraffic || !targetGateway)) continue
-      if (isSpoke ? !link.bgp : !isGateway && (!peer?.bgpEnabled || !peer.enableIpForwarding || peer.asn === 65515 || peer.asn === 12076)) continue
+      if (isSpoke ? !link.bgp : !isGateway && (!peer?.bgpEnabled || peer.simulatedVmFailure || !peer.enableIpForwarding || peer.asn === 65515 || peer.asn === 12076)) continue
       const candidates = routeServerRibs[ars.id].filter((route) => route.preferred && route.originProtocol !== 'VNet' && route.nextHopId !== link.targetId && (!isSpoke || route.sourceVnetId !== link.targetId) &&
         (isSpoke || isGateway || route.originProtocol !== 'BGP-NVA' || route.sourceVnetId === vnet.id || ars.branchToBranchTraffic) &&
         (!isGateway || route.nextHopKind === 'appliance' || route.nextHopKind === 'vnet-gateway' &&
@@ -1234,7 +1240,7 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
       }
     }
     for (const vnet of topology.vnets.filter((vnet) => vnet.vwanHubAttachment?.enabled && vnet.vwanHubAttachment.hubId === hub.id)) {
-      for (const app of vnet.appliances.filter((app) => app.vwanBgpEnabled && app.bgpEnabled && app.enableIpForwarding)) {
+      for (const app of vnet.appliances.filter((app) => !app.simulatedVmFailure && app.vwanBgpEnabled && app.bgpEnabled && app.enableIpForwarding)) {
         const asn = app.asn ?? 65501
         const originate = (prefix: string, asPath: number[], communities?: string[]): AzBgpRibEntry => ({
           id: `vhub:${hub.id}:nva:${app.id}:${prefix}`, prefix, asPath: [asn, ...asPath], communities,
@@ -1413,7 +1419,7 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
         }
       } else if (conn.bgpEnabled && conn.targetKind === 'appliance') {
         const ownerVnet = topology.vnets.find((vnet) => vnet.appliances.some((app) => app.id === conn.targetId))
-        const app = ownerVnet?.appliances.find((app) => app.id === conn.targetId && app.bgpEnabled && app.enableIpForwarding)
+        const app = ownerVnet?.appliances.find((app) => app.id === conn.targetId && !app.simulatedVmFailure && app.bgpEnabled && app.enableIpForwarding)
         if (!ownerVnet || !app) continue
         const originated = (app.advertisedPrefixes ?? []).map((prefix): VnetAdvertisement => {
           const attributes = app.advertisedRouteAttributes?.find((route) => route.prefix === prefix)
@@ -2204,6 +2210,22 @@ function traceAzNetFlowCore(
     }
   }
 
+  const vmFailureTrace = (vnet: AzVNet, app: AzAppliance): AzFlowTrace => {
+    const reason = `VM ${app.name} is unavailable in the simulated VM failure; all of its NICs are unavailable.`
+    pushHop({ nodeKind: 'appliance', nodeId: app.id, vnetId: vnet.id, nodeName: app.name,
+      subnetId: app.subnetId, action: 'dropped', detail: reason })
+    return { source, destinationIp, destinationLabel: targetInfo.label, status: 'dropped-vm-failed',
+      hops, traversedApplianceIds, traversedEdgeIds, traversedVnetIds, summaryReason: reason }
+  }
+  const failedAddress = (vnet: AzVNet, address?: string) => {
+    if (!address) return
+    const app = vnet.appliances.find(app => app.privateIp === address && app.simulatedVmFailure)
+    if (app) return app
+    const endpoint = namedEndpoints(topology).find(entry => entry.nic.owner.kind === 'vnet'
+      && entry.nic.owner.id === vnet.id && entry.config.privateIp === address && failedWorkloadVm(topology, entry.workload.id))
+    return endpoint && failedWorkloadVm(topology, endpoint.workload.id)
+  }
+
   const unsupportedNvaHaHop = (vnet: AzVNet, app: AzAppliance, address?: string): AzFlowTrace | undefined => {
     const haPorts = resolveHaPortsNextHop(topology, simulation, address)
     if (!haPorts) return
@@ -2240,6 +2262,13 @@ function traceAzNetFlowCore(
   }
 
   const sourceVnet = source.kind === 'subnet' || source.kind === 'vnet' ? topology.vnets.find((vnet) => vnet.id === source.vnetId) : undefined
+  const failedSource = sourceVnet && (sourceVnet.appliances.find(app => app.id === options?.sourceApplianceId && app.simulatedVmFailure)
+    ?? failedAddress(sourceVnet, options?.sourceAddress))
+  if (sourceVnet && failedSource) return vmFailureTrace(sourceVnet, failedSource)
+  const targetEndpoint = options?.destinationEndpoint ?? targetInfo.endpoint
+  const targetVnet = targetEndpoint && 'vnetId' in targetEndpoint ? topology.vnets.find(vnet => vnet.id === targetEndpoint.vnetId) : undefined
+  const failedTarget = targetVnet && failedAddress(targetVnet, destinationIp)
+  if (targetVnet && failedTarget) return vmFailureTrace(targetVnet, failedTarget)
   const erUnknown = simulation.erRouteLearningDecisions?.find((decision) => !decision.complete && contains(decision.prefix, ipNum)
     && (decision.owner.kind === 'vwan-hub'
       ? source.kind === 'vwanHub' && source.hubId === decision.owner.id || sourceVnet?.vwanHubAttachment?.hubId === decision.owner.id
@@ -3265,6 +3294,7 @@ function traceAzNetFlowCore(
     if (stepCursor.kind === 'appliance') {
       const vnet = topology.vnets.find((v) => v.id === stepCursor.vnetId)!
       const app = vnet.appliances.find((a) => a.id === stepCursor.applianceId)!
+      if (app.simulatedVmFailure) return vmFailureTrace(vnet, app)
       if (!app.enableIpForwarding) {
         pushHop({
           nodeKind: 'appliance',

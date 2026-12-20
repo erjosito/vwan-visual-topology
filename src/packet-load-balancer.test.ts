@@ -7,6 +7,7 @@ import { tracePacket, type PacketRequest } from './packet-flow'
 import { validateTopology } from './validation'
 import { privateLinkTopology, privateLinkRequest } from '../tests/fixtures/private-link'
 import { generateAzNetBicep } from './azure-net/bicep-export'
+import { setNvaVmFailure } from './nva-backend-failure'
 
 const owner = { kind: 'vnet' as const, id: 'network' }
 const backend = { workloadId: 'server', nicId: 'server-nic', ipConfigurationId: 'server-ip' }
@@ -38,6 +39,29 @@ function network(internal = false) {
 }
 const privateRequest: PacketRequest = { ...request, source: { kind: 'workload', ...client },
   target: { kind: 'load-balancer', loadBalancerId: 'lb', frontendId: 'lb-front' } }
+
+it.each([false, true])('excludes a failed NVA VM from ordinary %s LB rules and blocks its inbound NAT target without probes', (internal) => {
+  const topology = network(internal), lb = topology.inventory!.loadBalancers![0]
+  topology.vnets[0].appliances.push({ id: 'nva', name: 'NVA', kind: 'nva-vm', subnetId: 'app',
+    privateIp: '10.1.1.4', enableIpForwarding: true, staticRoutes: [] })
+  topology.inventory!.workloads[0].backingDeviceId = 'nva'
+  const packet = internal ? privateRequest : request
+  const baseline = structuredClone(topology)
+  expect(tracePacket(topology, packet).loadBalancer?.selected).toEqual(backend)
+  setNvaVmFailure(topology, owner, 'nva', true)
+  const failed = tracePacket(topology, packet)
+  expect(failed.ingress).toBe('blocked')
+  expect(failed.loadBalancer?.probes[0]).toMatchObject({ declared: 'healthy', eligibility: 'ineligible', vmFailure: true })
+  expect(topology.inventory).toEqual(baseline.inventory)
+  setNvaVmFailure(topology, owner, 'nva', false)
+  expect(topology).toEqual(baseline)
+  lb.rules = []; lb.probes = []
+  lb.inboundNatRules = [{ id: 'admin', name: 'Direct admin mapping', frontendId: 'lb-front', poolId: 'lb-pool',
+    target: backend, protocol: 'tcp', frontendPort: 443, backendPort: 8443 }]
+  expect(tracePacket(topology, packet).loadBalancer?.selected).toEqual(backend)
+  setNvaVmFailure(topology, owner, 'nva', true)
+  expect(tracePacket(topology, packet)).toMatchObject({ ingress: 'blocked', forward: { routing: 'unreachable' } })
+})
 
 describe('original Private Endpoint to provider service forwarding', () => {
   it.each(['tcp', 'udp'] as const)('maps overlapping %s consumers through separate approved connections without peering', (protocol) => {

@@ -3,6 +3,10 @@ import { workspaceCapabilitiesJa } from './workspace-capabilities-ja'
 
 // English source messages are stable catalog keys. Numbered slots contain opaque user data.
 export const ja: Record<string, string> = {
+  'Simulate VM failure of {0}': '{0} の VM 障害をシミュレート',
+  'Restore VM {0}': '{0} の VM を復旧',
+  'Simulated VM failure': 'シミュレートした VM 障害',
+  'Makes all VM NICs unavailable, excludes its LB backends and withdraws its BGP advertisements. Configuration is preserved; live detection, convergence and session continuity are not assessed.': 'VM の全 NIC を利用不可にし、LB バックエンドから除外して BGP 広告を撤回します。設定は維持されます。実際の障害検出、収束、セッション継続は評価しません。',
   'Simulate failure of {0} (LB health only)': '{0} の障害をシミュレート（LB 正常性のみ）',
   'Restore {0} (LB health only)': '{0} の障害を解除（LB 正常性のみ）',
   'Simulated failure (LB health only)': 'シミュレートした障害（LB 正常性のみ）',

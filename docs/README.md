@@ -708,6 +708,15 @@ remain separate. These are inventory relationships, not forwarding paths.
    The NVA shows a crossed, red warning and dimmed icon when all its declared LB
    probes are unhealthy. Mixed probe declarations use an amber warning instead.
    Restoring health removes the warning; unknown health is not treated as failure.
+   For a whole-instance outage, choose **Simulate VM failure of …** instead.
+   This retains the NVA VM and all configuration, but makes every attached NIC
+   unavailable, excludes its load-balancer backends independently of declared
+   probe health, and withdraws its ARS/Virtual WAN BGP advertisements.
+   **Restore VM …** removes only that VM's fault; manual probe failures and other
+   failed VMs remain unchanged. This works without a load balancer or probe.
+   The saved topology carries `simulatedVmFailure: true` on the original NVA
+   appliance. Failure and restoration recalculate steady-state routing; they do
+   not model detection timers, convergence or existing-session continuity.
 
 VNet detail is diagram-first: subnet configuration, workload/NIC edits and
 application contracts open in separate dialogs through resource context menus.
