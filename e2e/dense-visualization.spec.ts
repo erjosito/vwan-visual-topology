@@ -28,7 +28,7 @@ for (const theme of ['light', 'dark']) {
       localStorage.setItem('aznet-theme', theme)
     }, { topology: denseVisualizationTopology(), theme })
     await page.goto('/?mode=full')
-    await expect(page.getByTestId('ui-preview-toggle')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByTestId('ui-preview-toggle')).toHaveCount(0)
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
     const svg = page.getByTestId('aznet-diagram-svg')
     await expect(svg.locator('[data-canvas-connection-id]')).toHaveCount(52)

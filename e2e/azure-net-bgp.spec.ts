@@ -1,3 +1,4 @@
+import { openWorkspaceMenu, runWorkspaceHistory, revealInDisclosures } from './document-action-helpers'
 import { expect, test, type Page } from '@playwright/test'
 import { createEmptyAzNetTopology } from '../src/azure-net/model'
 import { dualExpressRouteTopology } from '../tests/fixtures/dual-expressroute'
@@ -291,6 +292,7 @@ for (const mode of ['full']) {
     await policy.getByRole('textbox', { name: 'Route map name', exact: true }).fill('Advanced ARS attributes')
     await policy.getByRole('button', { name: 'Add rule', exact: true }).click()
     await policy.getByRole('textbox', { name: 'Rule 1 prefixes', exact: true }).fill('192.168.10.0/24')
+    await revealInDisclosures(policy.getByRole('button', { name: 'Add match condition', exact: true, includeHidden: true }))
     for (let index = 0; index < 3; index++) await policy.getByRole('button', { name: 'Add match condition', exact: true }).click()
     await policy.getByRole('textbox', { name: 'Rule 1 condition 1 values', exact: true }).fill('65099')
     await policy.getByRole('textbox', { name: 'Rule 1 condition 2 values', exact: true }).fill('65010 65020')
@@ -322,6 +324,7 @@ for (const mode of ['full']) {
     await open()
     await expect(policy.getByRole('combobox', { name: 'Inbound route map', exact: true })).toHaveValue(mapId!)
     await policy.getByRole('button', { name: /Advanced ARS attributes/ }).click()
+    await revealInDisclosures(policy.getByRole('textbox', { name: 'Rule 1 condition 1 values', exact: true, includeHidden: true }))
     await expect(policy.getByRole('textbox', { name: 'Rule 1 condition 1 values', exact: true })).toHaveValue('65010 65020')
     await expect(policy.getByRole('textbox', { name: 'Rule 1 modification 4 values', exact: true })).toHaveValue('65001:300')
     await policy.getByRole('button', { name: 'Close Route maps · Route Server', exact: true }).click()
@@ -453,7 +456,9 @@ for (const mode of ['full']) {
     const marker = (owner: string, connection: string, direction: string) => page.locator(`.policy-marker[data-router-id="${owner}"][data-connection-id="${connection}"][data-direction="${direction}"]`)
     await expect(markers).toHaveCount(10)
     for (const style of ['default', 'curved', 'straight']) {
+      await openWorkspaceMenu(page, 'View')
       await page.getByLabel('Connection style', { exact: true }).selectOption(style)
+      await page.keyboard.press('Escape')
       const primary = page.getByTestId('aznet-vpnconn-primary').locator('.aznet-edge-path')
       const backup = page.getByTestId('aznet-vpnconn-backup').locator('.aznet-edge-path')
       expect(await primary.getAttribute('d')).not.toBe(await backup.getAttribute('d'))
@@ -622,7 +627,7 @@ for (const mode of ['full']) {
     await policy.getByRole('button', { name: 'Confirm route map deletion', exact: true }).click()
     await expect(policy.getByRole('combobox', { name: 'Outbound route map', exact: true })).toHaveValue('')
     await policy.getByRole('button', { name: 'Close Route maps · Site A', exact: true }).click()
-    await page.getByRole('button', { name: /Undo/ }).click()
+    await runWorkspaceHistory(page, 'Undo')
     await page.getByTestId('aznet-site-a').focus()
     await page.keyboard.press('Shift+F10')
     await page.getByRole('menuitem', { name: 'Manage Site Route Maps', exact: true }).click()
@@ -813,7 +818,7 @@ for (const mode of ['full']) {
     await page.getByRole('button', { name: 'Confirm deletion', exact: true }).click()
     await expect(page.getByTestId('aznet-rib-unavailable')).toBeVisible()
     await expect(page.getByTestId('aznet-subnet-routes-card')).toHaveCount(0)
-    await page.getByRole('button', { name: /Undo/ }).click()
+    await runWorkspaceHistory(page, 'Undo')
     await expect(rib.getByRole('heading')).toContainText('Empty site')
     await expect(page.getByTestId('aznet-rib-empty')).toBeVisible()
     await expect(page.getByTestId('aznet-rib-unavailable')).toHaveCount(0)
@@ -837,10 +842,14 @@ test('all full-mode router inspectors use the same grouped table without a subne
     await expect(page.getByRole('dialog', { name: 'BGP table', exact: true })).toBeVisible()
     await expect(rib.getByRole('heading')).toContainText(heading)
     if (id === 'aznet-chip-gw') {
+      await openWorkspaceMenu(page, 'View')
       await page.getByRole('combobox', { name: 'Language / 言語', exact: true }).selectOption('ja')
+      await page.keyboard.press('Escape')
       await expect(page.getByRole('dialog', { name: 'BGP テーブル', exact: true })).toBeVisible()
       await expect(rib.getByRole('heading')).toContainText('仮想ネットワーク ゲートウェイ BGP テーブル')
+      await openWorkspaceMenu(page, 'View')
       await page.getByRole('combobox', { name: '言語 / Language', exact: true }).selectOption('en')
+      await page.keyboard.press('Escape')
       await expect(rib.getByRole('heading')).toContainText('Virtual Network Gateway BGP table')
     }
     await expect(rib.locator('thead th')).toHaveText(['Status', 'Network', 'Next hop', 'AS path', 'Route details'])

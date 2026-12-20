@@ -1,3 +1,4 @@
+import { openWorkspaceMenu } from './document-action-helpers'
 import { expect, test, type Page } from '@playwright/test'
 import { contextObservationFixture, azureBase } from '../tests/azure-observation-fixture'
 import { readDiscrepancyBundle } from '../src/discrepancy-bundle'
@@ -50,6 +51,7 @@ test('independent hybrid capture import compares original evidence, preserves di
   const { externalAdvertisements: supplement, ...original } = structuredClone(augmented)
   const originalBefore = structuredClone(original)
   await page.goto('/?mode=full')
+  await openWorkspaceMenu(page, 'File')
   await page.getByTestId('workspace-azure-button').click()
   const chooser = page.waitForEvent('filechooser')
   await page.getByRole('button', { name: 'Import Azure as a new design', exact: true }).click()
@@ -120,6 +122,7 @@ test('independent hybrid capture import compares original evidence, preserves di
   empty.name = 'Replacement before explicit issue replay'
   await page.locator('input[data-desktop-import]').setInputFiles(jsonFile('replacement-native.json', empty))
   await expect.poll(async () => JSON.parse((await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1')))!).topology.name).toBe(empty.name)
+  await openWorkspaceMenu(page, 'File')
   await page.getByTestId('workspace-azure-button').click()
   await page.getByText('Report a discrepancy', { exact: true }).click()
   await page.getByLabel('Issue bundle ZIP file', { exact: true }).setInputFiles({

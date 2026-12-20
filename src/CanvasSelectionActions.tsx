@@ -31,7 +31,7 @@ export function CanvasSelectionActions({ title, actions, onAll, onRun }: {
   const [position, setPosition] = useState(getSelectionActionsPosition)
   const panel = useRef<HTMLElement>(null)
   const drag = useRef<{ pointerId: number; x: number; y: number; left: number; top: number } | undefined>(undefined)
-  const enabled = !!session?.presentationPreview && !session.practice && selectionActionsVisible
+  const enabled = !!session && !session.practice && selectionActionsVisible
   useLayoutEffect(() => {
     const element = panel.current
     if (!element || !enabled || !element.offsetParent) return

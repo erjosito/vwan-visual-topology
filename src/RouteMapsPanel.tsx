@@ -7,7 +7,6 @@ import { parseAsPath, parseHubPrependAsPath, validateTopology } from './validati
 import { CanvasOverlay } from './CanvasOverlay'
 import { AdvancedRouteMapFields } from './AdvancedRouteMapFields'
 import { ConfigurationEditStatus, InspectorSection } from './WorkspacePresentation'
-import { useWorkspaceSession } from './workspace-context'
 import './route-map-messages-ja'
 
 const prefixes = (text: string) => text.trim() === '*' ? [] : text.split(/[,\s]+/).filter(Boolean)
@@ -15,7 +14,6 @@ const prefixes = (text: string) => text.trim() === '*' ? [] : text.split(/[,\s]+
 export function MapDefinition({ map, onSave, parsePrepend, advanced = false, asPathMatching = false, siteLocalPreference = false, isNew = false }: {
   map: RouteMap; onSave: (map: RouteMap) => void; parsePrepend?: (value: string) => number[]; advanced?: boolean; asPathMatching?: boolean; siteLocalPreference?: boolean; isNew?: boolean
 }) {
-  const preview = useWorkspaceSession()?.presentationPreview
   const [rules, setRules] = useState<RouteMapRule[]>(() => advanced || asPathMatching ? map.rules.map((rule) => ({
     ...rule,
     ...(rule.matchConditions ? { matchConditions: rule.matchConditions.map((condition) => ({ ...condition, id: condition.id ?? crypto.randomUUID() })) } : {}),
@@ -72,11 +70,11 @@ export function MapDefinition({ map, onSave, parsePrepend, advanced = false, asP
       const hasLocalPreference = siteLocalPreference && map.siteId && r.action !== 'drop' && localPreference !== ''
       const actions = { permit: advanced ? 'Permit / modify' : 'Permit unchanged', drop: 'Block / drop', summarize: 'Summarize', prepend: 'Prepend ASNs' }
       const attributes = t('{0} additional conditions; {1} attribute modifications', r.matchConditions?.length ?? 0, r.action === 'drop' ? 0 : r.modifications?.length ?? 0)
-      return <details key={r.id} className="map-rule-disclosure" data-grouped={!!preview} data-rule-id={r.id}
-        open={!preview || !!expanded[r.id]} onToggle={(event) => {
-          if (preview) { const open = event.currentTarget.open; setExpanded((current) => current[r.id] === open ? current : { ...current, [r.id]: open }) }
+      return <details key={r.id} className="map-rule-disclosure" data-grouped data-rule-id={r.id}
+        open={!!expanded[r.id]} onToggle={(event) => {
+          const open = event.currentTarget.open; setExpanded((current) => current[r.id] === open ? current : { ...current, [r.id]: open })
         }}>
-      <summary hidden={!preview}><strong>{t("Rule")} {index + 1}</strong>
+      <summary><strong>{t("Rule")} {index + 1}</strong>
         <span>{t(match === 'contains' ? 'Contains' : 'Equals')}: {compact(matched) || t('All prefixes')}</span>
         <span>{t(actions[r.action])}{r.action === 'prepend' && `: ${compact(value(r, 'prepend', r.prepend.join(' ')).split(/\s+/).filter(Boolean), ' ') || t('Not set')}`}
           {r.action === 'summarize' && `: ${compact(prefixes(value(r, 'summary', r.summaryPrefixes.join(', ')))) || t('Not set')}`}
@@ -90,7 +88,7 @@ export function MapDefinition({ map, onSave, parsePrepend, advanced = false, asP
         <label className="field"><span>{t("Action")}</span><select aria-label={t("Rule {0} action", index + 1)} value={r.action} onChange={(e) => updateRules(rules.map((rule) => rule.id === r.id ? { ...rule, action: e.target.value as RouteMapRule['action'] } : rule))}>        <option value="permit">{t(advanced ? 'Permit / modify' : 'Permit unchanged')}</option><option value="drop">{t("Block / drop")}</option><option value="summarize">{t("Summarize")}</option><option value="prepend">{t("Prepend ASNs")}</option></select></label></div>
       {r.action === 'summarize' && <label className="field"><span>{t("Summary prefixes")}</span><textarea aria-label={t("Rule {0} summary prefixes", index + 1)} name={`${r.id}-summary`} rows={2} value={value(r, 'summary', r.summaryPrefixes.join('\n'))} onChange={(event) => change(event.target.name, event.target.value)} placeholder="10.0.0.0/8" /></label>}
       {r.action === 'prepend' && <><label className="field"><span>{t("Prepend ASNs")}</span><input aria-label={t("Rule {0} prepend ASNs", index + 1)} aria-describedby={map.hubId ? `${r.id}-asn-help` : undefined} name={`${r.id}-prepend`} required={!!map.hubId} value={value(r, 'prepend', r.prepend.join(' '))} onChange={(event) => change(event.target.name, event.target.value)} placeholder={map.hubId ? t('Your public ASN, repeated as needed') : '65001 65001'} /></label>
-        {map.hubId && <details open={!preview}><summary>{t('Hub ASN restrictions and references')}</summary><p id={`${r.id}-asn-help`} className="muted">{t('Use your own public 2-byte ASN in production. Private ASNs (64512-65534), Azure-reserved 8074, 8075 and 12076, 65535 and 4-byte ASNs are not allowed. The app also excludes AS_TRANS 23456. Documentation ASNs (64496-64511) are accepted for lab simulation; Microsoft does not explicitly ban that range in its route-map documentation, and Azure acceptance has not been verified. Repeating a valid ASN is allowed.')}
+        {map.hubId && <details><summary>{t('Hub ASN restrictions and references')}</summary><p id={`${r.id}-asn-help`} className="muted">{t('Use your own public 2-byte ASN in production. Private ASNs (64512-65534), Azure-reserved 8074, 8075 and 12076, 65535 and 4-byte ASNs are not allowed. The app also excludes AS_TRANS 23456. Documentation ASNs (64496-64511) are accepted for lab simulation; Microsoft does not explicitly ban that range in its route-map documentation, and Azure acceptance has not been verified. Repeating a valid ASN is allowed.')}
           {' '}<a href="https://learn.microsoft.com/azure/virtual-wan/route-maps-about#considerations-and-limitations" target="_blank" rel="noreferrer">{t('Microsoft hub route-map ASN restrictions')}</a>
           {' '}<a href="https://www.iana.org/assignments/iana-as-numbers-special-registry/" target="_blank" rel="noreferrer">{t('IANA special-purpose ASN registry')}</a></p></details>}
       </>}
@@ -115,7 +113,6 @@ export function MapDefinition({ map, onSave, parsePrepend, advanced = false, asP
 export function RouteMapsPanel({ topology, simulation, router, connectionId, onRouter, onSave, onClose }: {
   topology: Topology; simulation: Simulation; router?: RouterSelection; connectionId?: string; onRouter: (router: RouterSelection) => void; onSave: (topology: Topology) => void; onClose: () => void
 }) {
-  const preview = useWorkspaceSession()?.presentationPreview
   const owner: RouterSelection = router ?? (topology.hubs[0] ? { kind: 'hub', id: topology.hubs[0].id } : { kind: 'site', id: topology.sites[0]?.id ?? '' })
   const routerKey = owner.id ? `${owner.kind}:${owner.id}` : ''
   const node = (owner.kind === 'hub' ? topology.hubs : topology.sites).find((n) => n.id === owner.id)
@@ -199,6 +196,6 @@ export function RouteMapsPanel({ topology, simulation, router, connectionId, onR
     {!map && <p className="empty">{t("Select a route map or create a reusable policy.")}</p>}
     {error && <p role="alert" className="notice error">{localizeDiagnostic(error)}</p>}
     <p className="muted">{t('Policies change route advertisements, not packet ACLs. Summaries do not make aggregate holes reachable.')}</p>
-    <details open={!preview}><summary>{t('Route-map behavior and limits')}</summary><p className="muted">{owner.kind === 'hub' ? t("Hub prepend rules use non-private 2-byte ASNs, excluding Azure-reserved ASNs and AS_TRANS. Documentation ASNs are available for simulation, not production ASN guidance. VNet connection policies include spoke NVA advertisements; inter-hub policies are not simulated.") : t("Site policies accept private and 32-bit ASNs, and apply to hub connections and on-premises links. They are independent of Azure-side policies.")}  {t("Summaries retain known forwarding destinations; aggregate holes are not treated as reachable. Static VPN entries bypass BGP policies.")}</p></details>
+    <details><summary>{t('Route-map behavior and limits')}</summary><p className="muted">{owner.kind === 'hub' ? t("Hub prepend rules use non-private 2-byte ASNs, excluding Azure-reserved ASNs and AS_TRANS. Documentation ASNs are available for simulation, not production ASN guidance. VNet connection policies include spoke NVA advertisements; inter-hub policies are not simulated.") : t("Site policies accept private and 32-bit ASNs, and apply to hub connections and on-premises links. They are independent of Azure-side policies.")}  {t("Summaries retain known forwarding destinations; aggregate holes are not treated as reachable. Static VPN entries bypass BGP policies.")}</p></details>
   </CanvasOverlay>
 }

@@ -1,3 +1,4 @@
+import { openWorkspaceMenu } from './document-action-helpers'
 import { expect, test } from '@playwright/test'
 import { contextObservationFixture, azureBase } from '../tests/azure-observation-fixture'
 import { createEmptyAzNetTopology } from '../src/azure-net/model'
@@ -27,6 +28,7 @@ for (const language of ['en', 'ja']) test(`Full Hybrid ${language} imports WAN c
   if (language === 'ja') expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
   await page.getByRole('dialog').press('Escape')
   await page.reload()
+  await openWorkspaceMenu(page, 'File')
   await page.getByTestId('workspace-azure-button').click()
   await expect(page.getByTestId('aznet-wan-capture-report')).toContainText('10.250.0.0/23')
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology)).toEqual(state.topology)
@@ -56,6 +58,7 @@ test('Full Hybrid reviews secured WAN Bicep with explicit target IDs and blocks 
   await page.locator('input[data-desktop-import]').setInputFiles({
     name: 'native.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(topology)),
   })
+  await openWorkspaceMenu(page, 'File')
   await page.getByTestId('workspace-azure-button').click()
   await page.getByLabel('Bicep export scope').selectOption('wan')
   const exportPanel = page.getByTestId('aznet-wan-bicep-export')

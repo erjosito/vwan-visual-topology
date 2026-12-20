@@ -1,4 +1,4 @@
-import { downloadTopologyCopy } from './document-action-helpers'
+import { downloadTopologyCopy, openWorkspaceMenu, revealInDisclosures } from './document-action-helpers'
 import { expect, test, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { createEmptyAzNetTopology } from '../src/azure-net/model'
@@ -33,7 +33,10 @@ async function menu(page: Page, id: string, action: string) {
 }
 
 const inspect = (page: Page) => menu(page, 'aznet-site-dc', 'Inspect Site BGP Route Table')
-const configure = (page: Page) => menu(page, 'aznet-select-vnet-hub', 'Configure VNet & Elements')
+const configure = async (page: Page) => {
+  await menu(page, 'aznet-select-vnet-hub', 'Configure VNet & Elements')
+  await revealInDisclosures(page.getByRole('textbox', { name: 'Advertised gateway prefixes Hub', exact: true, includeHidden: true }))
+}
 
 for (const [mode, transport] of [['full', 'ExpressRoute'], ['full', 'Vpn']] as const) {
   test(`${mode} edits ${transport} gateway summaries, keeps uncovered spaces and round-trips persistence/JSON and legacy read-only snapshots`, async ({ page, browser }) => {
@@ -66,6 +69,7 @@ for (const [mode, transport] of [['full', 'ExpressRoute'], ['full', 'Vpn']] as c
     const exported = JSON.parse(readFileSync((await download.path())!, 'utf8'))
     expect(exported.vnets[0].summarizedGatewayPrefixes).toEqual(['10.0.0.0/15', '198.18.0.0/15'])
     expect(exported.vnets[0].prefixes).toEqual(['10.0.0.0/16', '192.168.0.0/16'])
+    await openWorkspaceMenu(page, 'File')
     await page.getByTestId('aznet-share-url-btn').click()
     await expect(page.getByTestId('aznet-workspace-notice')).toContainText('Unsaved edits are not shared')
     const sharedUrl = new URL(page.url())
@@ -97,6 +101,7 @@ test('gateway-prefix editing rejects overlapping, noncanonical and unsupported-f
     await prefixes.fill(value)
     await prefixes.press('Tab')
     await expect(page.getByRole('alert')).toContainText(error)
+    await openWorkspaceMenu(page, 'Checks')
     await page.getByTestId('aznet-check-routing-btn').click()
     await expect(page.getByTestId('aznet-routing-check-status')).toContainText('fix topology validation errors')
     await configure(page)
@@ -104,6 +109,7 @@ test('gateway-prefix editing rejects overlapping, noncanonical and unsupported-f
   await prefixes.fill('198.18.0.0/15')
   await prefixes.press('Tab')
   await expect(page.getByRole('alert')).toHaveCount(0)
+  await openWorkspaceMenu(page, 'Checks')
   await page.getByTestId('aznet-check-routing-btn').click()
   await expect(page.getByTestId('aznet-routing-check-status')).toContainText('No routing issues found')
 })

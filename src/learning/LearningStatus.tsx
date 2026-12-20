@@ -28,37 +28,33 @@ export function LearningStatus({ showIdentity = true }: { showIdentity?: boolean
   const identity = cloud?.account?.name ?? t('Not signed in')
   const syncStatus = session?.cloudProgress && progressStatusLabel(session.cloudProgress.status, language, true)
   const beltLabel = progress?.belt.name[language] ?? unknown
-  const compact = !!session?.presentationPreview && !showIdentity
+  const compact = !showIdentity
   const localWarning = progress && state?.status !== 'saved'
     ? state?.status === 'session' ? t('Session only') : unknown : undefined
   const pointsUnit = t('points')
-  const progressLabel = progress ? `${session?.presentationPreview ? `${progress.points} ${pointsUnit} · ` : ''}${nextBeltLabel(progress, language)}` : ''
+  const progressLabel = progress ? `${progress.points} ${pointsUnit} · ${nextBeltLabel(progress, language)}` : ''
   const description = `${identity} · ${course.title[language]} · ${progress ? `${progress.belt.name[language]} · ${progress.points} ${pointsUnit} · ${nextBeltLabel(progress, language)}` : unknown}${syncStatus ? ` · ${syncStatus}` : ''}`
   const warning = localWarning || session?.cloudProgress?.status === 'conflict' || session?.cloudProgress?.status === 'offline'
   return <>
     <button ref={trigger} type="button" className="learning-status-trigger" data-testid="learning-status"
-      title={session?.presentationPreview ? `${t('Learning status')}: ${description}${localWarning ? ` · ${localWarning}` : ''}` : undefined}
+      title={`${t('Learning status')}: ${description}${localWarning ? ` · ${localWarning}` : ''}`}
       aria-label={!showIdentity ? `${t('Learning status')}: ${beltLabel}${localWarning ? ` · ${localWarning}` : ''}${progressLabel ? ` ${progressLabel}` : ''}${syncStatus ? ` · ${syncStatus}` : ''}` : undefined}
-      aria-description={session?.presentationPreview ? `${t('Learning status')}: ${description}` : syncStatus}
+      aria-description={`${t('Learning status')}: ${description}`}
       onKeyDown={(event) => { if (open && event.key === 'Escape') { event.stopPropagation(); setOpen(false) } }}
       aria-haspopup="dialog" aria-expanded={open} aria-controls={open && Panel ? 'local-learning-status' : undefined} onClick={() => setOpen(!open)}>
       {compact ? <>
         {progress ? <BeltIcon belt={progress.belt} width={30} height={25} /> : '?'}
         {warning && <span className="learning-status-warning" aria-hidden="true">!</span>}
-      </> : <>{session?.presentationPreview ? <>
+      </> : <>
         {showIdentity && <span className="learning-status-identity">{identity}</span>}
         {progress ? <span className="learning-status-belt">
           <BeltIcon belt={progress.belt} />
           {beltLabel}
         </span> : unknown}
-      </> : <>{identity} · {course.title[language]} - </>}{progress ? <>
-        {!session?.presentationPreview && <>
-        <BeltIcon belt={progress.belt} />
-        {progress.belt.name[language]} · {progress.points} {pointsUnit}
-        </>}
+      {progress && <>
         {localWarning && <> · {localWarning}</>}
         {' '}<span className="learning-status-next" data-testid="learning-next-belt">{progressLabel}</span>
-      </> : !session?.presentationPreview && unknown}
+      </>}
       {syncStatus && <span data-testid="learning-sync-summary"> · {syncStatus}</span>}</>}
     </button>
     {open && Panel && <Panel onClose={() => setOpen(false)} />}

@@ -33,7 +33,7 @@ import type { SampleGalleryEntry } from '../sample-catalog'
 import { guidanceAnchor } from '../learning/guidance'
 import { WorkspaceAccountStatus, WorkspaceMenu } from '../WorkspaceSession'
 import { SelectionEditActions, WorkspaceCommandBar } from '../WorkspaceCommandBar'
-import { ConfigurationEditStatus, InspectorSection, PresentationGroup, PresentationToggle } from '../WorkspacePresentation'
+import { ConfigurationEditStatus, InspectorSection, PresentationGroup } from '../WorkspacePresentation'
 import { previewSubnetActions, previewVnetActions } from '../context-actions'
 import { useWorkspaceEditorState, useWorkspaceSession } from '../workspace-context'
 import { DocumentActions } from '../DocumentActions'
@@ -1791,7 +1791,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
               inspectRoutes({ kind: 'gateway', vnetId: vnet.id, gatewayId: gw.id })
             },
           },
-          ...(workspaceSession?.presentationPreview ? [{ label: t('Open VNet detail'), menuGroup: 'inspect' as const, onSelect: () => openDetail(vnet.id) }] : []),
+          { label: t('Open VNet detail'), menuGroup: 'inspect' as const, onSelect: () => openDetail(vnet.id) },
           {
             label: 'Configure Gateway & Peerings',
             onSelect: () => {
@@ -2041,7 +2041,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
       ...ordinary.actions,
       ...(bgpResourceFor(target) ? [{ label: t('BGP neighbors'), menuGroup: 'inspect' as const, onSelect: () => openBgpNeighbors(target) }] : []),
     ] : []
-    if (ordinary && workspaceSession?.presentationPreview && !fullActions) {
+    if (ordinary && !fullActions) {
       if (target.kind === 'vnet') presented = previewVnetActions(ordinary.actions, () => setToolsOpenRequest((request) => request + 1))
       if (target.kind === 'subnet') presented = previewSubnetActions(ordinary.actions)
     }
@@ -2208,15 +2208,14 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
           </div>
 
           <WorkspaceMenu />
-          {!workspaceSession?.presentationPreview && <button type="button" className="aznet-btn" data-testid="workspace-azure-button" onClick={() => setActiveTab('azure')}>{t('Azure')}</button>}
         </div>
 
         <div className="aznet-topbar-controls">
           <WorkspaceCommandBar tools={<WorkspaceTools openRequest={toolsOpenRequest} dismissRequest={guidanceRevision + toolsDismissRequest}
             resourceActions={[
             { label: t('DNS configuration'), testId: 'private-dns-open', run: openDns },
-            ...(workspaceSession?.presentationPreview ? [{ label: t('ER Locations'), testId: 'aznet-open-er-locations-btn', run: openErLocations }] : []),
-            ...(workspaceSession?.presentationPreview && canvasSelection && 'vnetId' in canvasSelection ? [{ label: t('VNet detail'), run: () => {
+            { label: t('ER Locations'), testId: 'aznet-open-er-locations-btn', run: openErLocations },
+            ...(canvasSelection && 'vnetId' in canvasSelection ? [{ label: t('VNet detail'), run: () => {
               if (canvasSelection && 'vnetId' in canvasSelection) openDetail(canvasSelection.vnetId)
             } }] : []),
             { label: t('Route-table library'), testId: 'aznet-route-table-library-btn', run: () => {
@@ -2248,13 +2247,6 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
             onSelect: selectCanvasObject,
           }} />} onLearnOpen={() => setCatalogRequested(true)}
           learn={<>
-          {!workspaceSession?.presentationPreview && <>
-            {canvasSelection && 'vnetId' in canvasSelection && <button type="button" className="aznet-btn"
-              onClick={() => openDetail(canvasSelection.vnetId)}>{t('VNet detail')}</button>}
-            <button type="button" className="aznet-btn" data-testid="aznet-open-er-locations-btn"
-              title="Inspect Microsoft ExpressRoute Peering Locations, Providers & SKU Regional Reachability"
-              onClick={openErLocations}>🌍 ER Locations</button>
-          </>}
           <LearningTools document={{ mode: 'full', topology }}
             onGuide={async (cue) => {
               const { resolveGuidance } = await import('../learning/task-guidance')
@@ -2356,20 +2348,20 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
             onClick={handleUndo}
             disabled={!history.length}
             title={t('Undo')}
-            aria-label={workspaceSession?.presentationPreview ? t('Undo') : '↶ Undo'}
+            aria-label={t('Undo')}
             className="aznet-btn workspace-history-action"
           >
-            <span aria-hidden="true">↶</span><span className="workspace-history-label"> {workspaceSession?.presentationPreview ? t('Undo') : 'Undo'}</span>
+            <span aria-hidden="true">↶</span><span className="workspace-history-label"> {t('Undo')}</span>
           </button>
           <button
             type="button"
             onClick={handleRedo}
             disabled={!future.length}
             title={t('Redo')}
-            aria-label={workspaceSession?.presentationPreview ? t('Redo') : '↷ Redo'}
+            aria-label={t('Redo')}
             className="aznet-btn workspace-history-action"
           >
-            <span aria-hidden="true">↷</span><span className="workspace-history-label"> {workspaceSession?.presentationPreview ? t('Redo') : 'Redo'}</span>
+            <span aria-hidden="true">↷</span><span className="workspace-history-label"> {t('Redo')}</span>
           </button>
           </>}
           checks={<PresentationGroup label={t('Checks')} title={t('Routing checks')}>
@@ -2380,7 +2372,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
           <button type="button" className="aznet-btn" data-testid="flow-explorer-open" onClick={() => setActiveTab('tracer')}>{t('Flow explorer')}</button>
           <button
             type="button"
-            className={`aznet-btn${workspaceSession?.presentationPreview ? '' : ' aznet-btn-primary'}`}
+            className="aznet-btn"
             data-testid="aznet-check-routing-btn"
             onClick={checkRouting}
             title={t('Check connectivity across the modeled landscape')}
@@ -2407,7 +2399,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
           <button
             type="button"
             className="aznet-btn"
-            data-testid={workspaceSession?.presentationPreview ? 'workspace-azure-button' : 'aznet-open-azure-tab-btn'}
+            data-testid="workspace-azure-button"
             onClick={() => setActiveTab('azure')}
           >
             ☁ Azure & Bicep
@@ -2426,10 +2418,8 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
 
           </>}
           edit={<>
-          {workspaceSession?.presentationPreview && <>
             <button type="button" disabled={!history.length} onClick={handleUndo}>{t('Undo')}</button>
             <button type="button" disabled={!future.length} onClick={handleRedo}>{t('Redo')}</button>
-          </>}
           <SelectionEditActions actions={canvasSelection ? (getContextMenuSpec(canvasSelection, true)?.actions ?? []).map(action =>
             action.danger ? { ...action, onSelect: () => setDeleteTarget(canvasSelection) } : action) : []}
             onRun={() => setContextMenu(null)} />
@@ -2437,7 +2427,6 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
             onClick={() => setClearRequested(true)} title={t('Clear canvas to an empty topology')}>{t('Clear')}</button>
           </>}
           />
-          {!workspaceSession?.presentationPreview && <PresentationToggle />}
           <input
             data-desktop-import
             ref={fileInputRef}
@@ -3495,7 +3484,6 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
                       marginBottom: 8,
                     }}
                   >
-                    <h3 hidden={workspaceSession?.presentationPreview} style={{ margin: 0 }}>VNet Peerings & Hybrid Connections</h3>
                     {topology.vnets.length >= 2 && (
                       <button
                         type="button"
@@ -3740,7 +3728,6 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
                   summary={filteredVnets.map(vnet => `${vnet.name} · ${vnet.prefixes.join(', ')}`).join('; ')}
                   initialOpen={guidanceNavigation && selected.kind === 'vnet' || selected.kind === 'gateway' || selected.kind === 'route-server'}>
                 <div className="aznet-card" data-testid="aznet-vnet-elements-editor">
-                  <h3 hidden={workspaceSession?.presentationPreview}>VNets & VNet Elements (Region, Gateways, ARS, Firewall/NVA, Subnets)</h3>
                   {filteredVnets.map((vnet) => {
                     const usesRemoteGw = vnetUsesRemoteGateways(vnet.id)
                     return (
@@ -3757,7 +3744,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
                         }}
                       >
                         <Suspense fallback={null}>
-                          <VnetRoutingSettings topology={topology} vnet={vnet} preview={workspaceSession?.presentationPreview}
+                          <VnetRoutingSettings topology={topology} vnet={vnet}
                             usesRemoteGateways={usesRemoteGw} onTopologyChange={commitTopology}
                             onDeleteVnet={() => deleteVnetById(vnet.id)}
                             onAddGateway={(kind) => addGatewayToVnet(vnet.id, kind)}
@@ -3794,7 +3781,6 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
                   summary={t('{0} subnets', selected.kind === 'subnet' ? 1 : filteredVnets.reduce((count, vnet) => count + vnet.subnets.length, 0))}
                   initialOpen={!routeTableConfiguration && !guidanceNavigation && selected.kind === 'subnet'}>
                 <div className="aznet-card" data-testid="aznet-subnet-security-editor">
-                  <h3 hidden={workspaceSession?.presentationPreview}>Subnets: Create, Rename, Route Table, Private Endpoint & Outbound Policies</h3>
                   <p className="aznet-muted" style={{ fontSize: 11.5 }}>{t('These settings do not prove Internet or private-service reachability.')}</p>
                   {filteredVnets.map((vnet) => {
                     const subnetsToShow =
@@ -3867,7 +3853,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
                             }}
                           >
                             <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-                              <label className="presentation-vnet-field"><span hidden={!workspaceSession?.presentationPreview}>{t('Subnet name')}</span>
+                              <label className="presentation-vnet-field"><span>{t('Subnet name')}</span>
                               <input
                                 type="text"
                                 className="aznet-input"
@@ -3886,7 +3872,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
                               />
                               </label>
                               <Suspense fallback={null}><SubnetPrefixEditor topology={topology} vnet={vnet} subnet={subnet}
-                                preview={workspaceSession?.presentationPreview} onChange={commitTopology} /></Suspense>
+                                onChange={commitTopology} /></Suspense>
                               <label
                                 style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11.5 }}
                               >
@@ -4117,11 +4103,6 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
                       marginBottom: 8,
                     }}
                   >
-                    <h3 hidden={workspaceSession?.presentationPreview} style={{ margin: 0 }}>
-                      {showSiteEditor
-                        ? 'On-Premises Site Configuration'
-                        : 'ExpressRoute Peering Location Configuration'}
-                    </h3>
                     <div style={{ display: 'flex', gap: 6 }}>
                       {showSiteEditor && (
                         <button
@@ -4440,7 +4421,6 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
                 {/* Node Labels & Annotations (scoped to selected node #47) */}
                 <InspectorSection title={t('Node labels and annotations')} summary={t('Optional diagram labels')} initialOpen={false}>
                 <div className="aznet-card" data-testid="aznet-node-labels-editor">
-                  <h3 hidden={workspaceSession?.presentationPreview}>Node Label & Annotation</h3>
                   <p style={{ margin: '0 0 8px 0', fontSize: 12, color: 'var(--text)' }}>
                     Optional text label displayed as an annotation badge below the selected node.
                   </p>

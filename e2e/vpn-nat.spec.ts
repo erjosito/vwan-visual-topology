@@ -1,3 +1,4 @@
+import { openWorkspaceMenu, openWorkspaceTools, revealInDisclosures, runWorkspaceHistory } from './document-action-helpers'
 import { expect, test } from '@playwright/test'
 import { vpnNatFixture } from '../tests/fixtures/vpn-nat'
 import { executePlatform } from '../src/platform/service'
@@ -70,12 +71,9 @@ for (const provider of ['classic', 'vwan'] as const) {
       await expect(output()).toBeVisible()
       if (provider === 'classic' && locale === 'en') {
         await closePacketTrace(page, locale)
-        const tools = page.getByRole('complementary', { name: 'Workspace controls', exact: true })
-        const toggle = page.getByRole('button', { name: 'Workspace controls', exact: true })
-        if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click()
-        await tools.getByRole('searchbox').fill('vpn')
+        const tools = await openWorkspaceTools(page, 'vpn')
         await tools.getByTitle('Object ID: vpn', { exact: true }).click()
-        if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click()
+        await openWorkspaceTools(page)
         await tools.getByRole('button', { name: 'Configure VPN Connection', exact: true }).click()
         const editor = page.getByTestId('aznet-hybrid-connection-editor')
         await editor.getByLabel('Connection name', { exact: true }).fill('Edited original connection')
@@ -84,7 +82,7 @@ for (const provider of ['classic', 'vwan'] as const) {
         await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.vpnConnections[0].name))
           .toBe('Edited original connection')
         await page.keyboard.press('Escape')
-        await page.getByRole('button', { name: '↶ Undo', exact: true }).click()
+        await runWorkspaceHistory(page, 'Undo')
         panel = await openPacketTrace(page, locale, false)
         await expect(output()).toHaveCount(0)
         await run().click()
@@ -173,7 +171,9 @@ for (const provider of ['classic'] as const) {
     }, topology)
     await page.setViewportSize({ width: provider === 'classic' ? 1440 : 390, height: 1000 })
     await page.goto('/?mode=full')
+    await openWorkspaceMenu(page, 'View')
     await page.getByLabel('Theme', { exact: true }).selectOption(provider === 'classic' ? 'light' : 'dark')
+    await page.keyboard.press('Escape')
     const configure = async () => {
       const [controls, configure] = await page.evaluate(async () => {
         const { t, loadLanguage, readLanguage } = await import('/src/i18n.ts')
@@ -181,13 +181,14 @@ for (const provider of ['classic'] as const) {
         return [t('Workspace controls'), t('Configure VPN Connection')]
       })
       const tools = page.getByRole('complementary', { name: controls, exact: true })
-      const toggle = page.getByRole('button', { name: controls, exact: true })
+      const toggle = page.getByTitle(controls, { exact: true })
       await expect(toggle).toBeVisible()
       if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click()
       await tools.getByRole('searchbox').fill('vpn')
       await tools.locator('.workspace-tools-objects button').filter({ hasText: 'VPN link' }).click()
       if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click()
       await tools.getByRole('button', { name: configure, exact: true }).click()
+      await revealInDisclosures(page.getByTestId('vpn-nat-gateway-editor'))
     }
     await configure()
     await expect(page.getByLabel('Remote static VPN prefixes (BGP disabled)', { exact: true })).toBeVisible()

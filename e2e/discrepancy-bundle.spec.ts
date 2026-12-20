@@ -1,3 +1,4 @@
+import { openWorkspaceMenu } from './document-action-helpers'
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { createDiscrepancyBundle, readDiscrepancyBundle } from '../src/discrepancy-bundle'
@@ -32,6 +33,7 @@ async function describeBundle(page: Page) {
 }
 
 async function open(page: Page) {
+  await openWorkspaceMenu(page, 'File')
   await page.getByTestId('workspace-azure-button').click()
   await page.getByText('Report a discrepancy', { exact: true }).click()
 }
@@ -92,7 +94,9 @@ test('full-network bundles restore denied NIC and BGP evidence without treating 
   const reloaded = await readDiscrepancyBundle(await download(page))
   expect(reloaded.source.observations).toEqual(observations)
   expect(reloaded.manifest.comparisonAt).toBe(exported.manifest.comparisonAt)
+  await openWorkspaceMenu(page, 'View')
   await page.locator('header [data-language-selector]').selectOption('ja')
+  await page.keyboard.press('Escape')
   await expect(page.getByRole('button', { name: 'Issue 用バンドルを読み込む', exact: true })).toBeVisible()
   await page.setViewportSize({ width: 390, height: 844 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
