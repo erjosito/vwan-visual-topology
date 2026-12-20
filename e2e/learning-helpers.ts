@@ -116,6 +116,7 @@ export async function createLessonPeering(page: Page, language: 'en' | 'ja' = 'e
 export async function traceNativeLearningPath(page: Page, path: {
   sourceKey: string; destinationKey: string; sourceAddress: string; destinationAddress: string
 }, language: 'en' | 'ja') {
+  await page.bringToFront()
   await page.getByTestId('aznet-subnet-app-work').focus()
   await page.keyboard.press('Shift+F10')
   await page.getByRole('menuitem', { name: 'Open path explorer', exact: true }).click()

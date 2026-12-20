@@ -29,6 +29,7 @@ const topology = (page: Page): Promise<AzNetTopology> => page.evaluate((key) =>
   JSON.parse(localStorage.getItem(key)!).document.topology, practiceWorkspaceKey)
 
 async function show(page: Page, task: CourseTask, language: Language, accepts: (cue: CourseGuidance) => boolean) {
+  await page.bringToFront()
   const cue = task.guidanceIds.map((id) => curriculumV2Bundle.guidance.find((cue) => cue.id === id)!).find(accepts)
   if (!cue) throw new Error(`No native guidance for ${task.id}`)
   const panel = learningSidebar(page), button = panel.getByTestId(`learning-guide-${cue.id}`)
