@@ -10,8 +10,9 @@ function ListField({ title, values, onChange }: { title: string; values: string[
     onBlur={() => setDraft(values.join(', '))} /></label>
 }
 
-export default function P2sGatewayEditor({ hubId, gateway, onChange }: {
-  hubId: string; gateway?: P2sGateway; onChange: (gateway: P2sGateway | undefined) => void
+export default function P2sGatewayEditor({ hubId, gateway, onChange,
+  clientHelp = 'Save the hub first, then add a representative P2S client from its context menu. Removing configurations also removes their clients.' }: {
+  hubId: string; gateway?: P2sGateway; onChange: (gateway: P2sGateway | undefined) => void; clientHelp?: string
 }) {
   const addConfig = () => {
     const config = { id: crypto.randomUUID(), name: 'Remote users', pools: [`172.30.${240 + (gateway?.configurations.length ?? 0)}.0/24`],
@@ -42,7 +43,7 @@ export default function P2sGatewayEditor({ hubId, gateway, onChange }: {
       })}
       <button type="button" disabled={gateway.configurations.length >= 8} onClick={addConfig}>{t('Add P2S configuration')}</button>
       <button type="button" onClick={() => onChange(undefined)}>{t('Remove P2S gateway')}</button>
-      <p className="muted">{t('Save the hub first, then add a representative P2S client from its context menu. Removing configurations also removes their clients.')}</p>
+      <p className="muted">{t(clientHelp)}</p>
     </>}
   </fieldset>
 }

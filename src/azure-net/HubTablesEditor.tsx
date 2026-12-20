@@ -36,6 +36,12 @@ export function HubTablesEditor({ hub, topology, commit, onAttach, focusFirewall
         id: link.id, name: link.name, config: link.hubRouting, branch: true,
         update: (draft: AzNetTopology, config: HubRoutingConfiguration) => { draft[kind].find((entry) => entry.id === link.id)!.hubRouting = config },
       }))),
+    ...(topology.p2sGateways ?? []).filter(gateway => gateway.hubId === hub.id).flatMap(gateway => gateway.configurations.map(config => ({
+      id: config.id, name: `${gateway.name} / ${config.name}`, config: config.hubRouting, branch: true,
+      update: (draft: AzNetTopology, routing: HubRoutingConfiguration) => {
+        draft.p2sGateways!.find(value => value.id === gateway.id)!.configurations.find(value => value.id === config.id)!.hubRouting = routing
+      },
+    }))),
   ]
   return <div data-testid="aznet-hub-tables-editor">
     <InspectorSection title={t('Hub routing tables')} summary={hub.name} initialOpen={initialOpen || !!focusFirewall}>
@@ -118,6 +124,11 @@ export function HubTablesEditor({ hub, topology, commit, onAttach, focusFirewall
           for (const branch of [...draft.erLinks, ...draft.vpnConnections].filter((link) =>
             link.targetKind === 'vwan-hub' && link.targetId === hub.id && link.id !== attachment.id)) {
             branch.hubRouting = { ...structuredClone(azHubRouting(branch.hubRouting)), ...patch }
+          }
+          for (const gateway of (draft.p2sGateways ?? []).filter(gateway => gateway.hubId === hub.id)) {
+            for (const config of gateway.configurations.filter(config => config.id !== attachment.id)) {
+              config.hubRouting = { ...structuredClone(config.hubRouting), ...patch }
+            }
           }
         }
       })

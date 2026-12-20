@@ -5,14 +5,15 @@ import { simulate, type Simulation } from './routing'
 import { traceNodePath, type NodePath, type PathNode } from './paths'
 import { simulateAzNet, traceAzNetFlow, type AzEndpointRef, type AzFlowTrace, type AzSimulationResult } from './azure-net/engine'
 import { applyInternetEgress } from './packet-egress'
-import { completePacketNsg, endpointNsg, type NsgAssessment, type TupleUncertainty } from './packet-security'
+import { completePacketNsg, endpointNsg, type NsgAssessment, type NsgCheck, type TupleUncertainty } from './packet-security'
 import { tracePublicIngress } from './packet-ingress'
 import { traceLoadBalancer, type LoadBalancerPacketAssessment } from './packet-load-balancer'
 import type { HaPortsAssessment } from './ha-ports'
 import { tracePrivateLink } from './packet-private-link'
+import { subnetHostError, type SubnetHostEndpoint } from './subnet-host'
 
 export interface WorkloadEndpoint { kind: 'workload'; workloadId: string; nicId: string; ipConfigurationId: string }
-export type PacketEndpoint = WorkloadEndpoint | { kind: 'external'; address: string } | { kind: 'public-ip'; publicIpId: string }
+export type PacketEndpoint = WorkloadEndpoint | SubnetHostEndpoint | { kind: 'external'; address: string } | { kind: 'public-ip'; publicIpId: string }
   | { kind: 'load-balancer'; loadBalancerId: string; frontendId: string }
   | { kind: 'private-endpoint'; privateEndpointId: string }
 export interface FiveTuple {
@@ -24,7 +25,7 @@ export interface FiveTuple {
 }
 export interface PacketRequest { source: PacketEndpoint; target: PacketEndpoint; protocol: 'tcp' | 'udp'; sourcePort: number; destinationPort: number }
 export interface PacketStep {
-  entity: { kind: string; id: string }
+  entity: { kind: string; id: string; vnetId?: string }
   before: FiveTuple
   after: FiveTuple | null
   evidence: string
@@ -32,6 +33,27 @@ export interface PacketStep {
   routeId?: string
   tableId?: string
   uncertainty?: TupleUncertainty
+}
+
+export function packetStepBeforeUncertainty(step: PacketStep, previous?: PacketStep, checks: readonly NsgCheck[] = []): TupleUncertainty | undefined {
+  const matches = (tuple: FiveTuple) => tuple.sourceAddress === step.before.sourceAddress
+    && tuple.destinationAddress === step.before.destinationAddress && tuple.protocol === step.before.protocol
+    && tuple.sourcePort === step.before.sourcePort && tuple.destinationPort === step.before.destinationPort
+  const input = checks.find((check) => matches(check.tuple))
+  if (previous?.after && matches(previous.after)) {
+    return previous.uncertainty ? { ...input?.uncertainty, ...previous.uncertainty } : input?.uncertainty
+  }
+  if (input) return input.uncertainty
+  if (!step.uncertainty || !step.after) return step.uncertainty
+  const sourceChanged = step.before.sourceAddress !== step.after.sourceAddress
+  const destinationChanged = step.before.destinationAddress !== step.after.destinationAddress
+  // A translated field's uncertainty is not evidence about the original input field.
+  return {
+    sourceAddressPrefixes: sourceChanged ? undefined : step.uncertainty.sourceAddressPrefixes,
+    sourcePorts: sourceChanged || step.before.sourcePort !== step.after.sourcePort ? undefined : step.uncertainty.sourcePorts,
+    destinationAddressPrefixes: destinationChanged ? undefined : step.uncertainty.destinationAddressPrefixes,
+    destinationPorts: destinationChanged || step.before.destinationPort !== step.after.destinationPort ? undefined : step.uncertainty.destinationPorts,
+  }
 }
 export interface PacketLeg {
   direction: 'forward' | 'reply'
@@ -87,6 +109,14 @@ export function validatePacketRequest(input: unknown): asserts input is PacketRe
         || [endpoint.loadBalancerId, endpoint.frontendId].some((id) => typeof id !== 'string' || !id || id.length > 120)) {
         throw new Error('Load Balancer endpoints are destination-only and require original service/frontend identities.')
       }
+    } else if (endpoint.kind === 'subnet-host') {
+      if (Object.keys(endpoint).some((key) => !['kind', 'owner', 'subnetId', 'address'].includes(key))
+        || !object(endpoint.owner) || Object.keys(endpoint.owner).some((key) => !['kind', 'id'].includes(key))
+        || !['vnet', 'spoke'].includes(endpoint.owner.kind)
+        || [endpoint.owner.id, endpoint.subnetId].some((id) => typeof id !== 'string' || !id || id.length > 120)
+        || typeof endpoint.address !== 'string' || ipv4(endpoint.address) === undefined) {
+        throw new Error('Hypothetical hosts require an original owner/subnet identity and explicit IPv4 address.')
+      }
     } else if (endpoint.kind === 'workload') {
       if (Object.keys(endpoint).some((key) => !['kind', 'workloadId', 'nicId', 'ipConfigurationId'].includes(key))
         || [endpoint.workloadId, endpoint.nicId, endpoint.ipConfigurationId].some((id) => typeof id !== 'string' || !id || id.length > 120)) {
@@ -119,6 +149,13 @@ export function tracePacket(topology: InventoryTopology, request: PacketRequest,
       delivery: 'not-assessed', security: 'not-assessed', translation: 'not-assessed',
       limitations: ['Configuration observation only; no live connectivity, probe health or guest policy is certified.'] }
   }
+  const hypothetical = request.source.kind === 'subnet-host' || request.target.kind === 'subnet-host'
+  if (hypothetical && (![request.source.kind, request.target.kind].every((kind) => kind === 'workload' || kind === 'subnet-host'))) {
+    const reason = 'Hypothetical subnet hosts support private subnet/workload routing and declared subnet filtering only; Internet and service mappings are not assessed.'
+    return { source: request.source, target: request.target, forward: { direction: 'forward', routing: 'not-assessed', steps: [], reasons: [reason] },
+      reply: { direction: 'reply', routing: 'not-assessed', steps: [], reasons: [reason] },
+      delivery: 'not-assessed', security: 'not-assessed', translation: 'not-assessed', limitations: [reason] }
+  }
   if (request.target.kind === 'private-endpoint') return tracePrivateLink(topology, request, topology.version === 2 ? simulation as AzSimulationResult | undefined : undefined)
   if (request.target.kind === 'load-balancer' || request.target.kind === 'public-ip' && topology.inventory?.loadBalancers?.some((lb) =>
     lb.frontends.some((frontend) => frontend.kind === 'public' && frontend.publicIpId === (request.target as Extract<PacketEndpoint, { kind: 'public-ip' }>).publicIpId))) {
@@ -137,6 +174,11 @@ export function tracePacket(topology: InventoryTopology, request: PacketRequest,
       connected.push(...(topology.inventory?.publicIpPrefixes?.flatMap((entry) => entry.prefix ? [entry.prefix] : []) ?? []))
       if (connected.some((prefix) => cidr(prefix) && contains(prefix, ip))) return { reason: 'A connected destination cannot be classified as Internet.' }
       return { address: ref.address, native: { kind: 'internet', ip: ref.address } as AzEndpointRef }
+    }
+    if (ref.kind === 'subnet-host') {
+      const reason = subnetHostError(topology, ref)
+      return reason ? { reason } : { address: ref.address,
+        native: { kind: 'subnet', vnetId: ref.owner.id, subnetId: ref.subnetId } as AzEndpointRef }
     }
     const entry = namedEndpoints(topology).find(({ workload, nic, config }) =>
       workload.id === ref.workloadId && nic.id === ref.nicId && config.id === ref.ipConfigurationId)
@@ -197,7 +239,7 @@ export function tracePacket(topology: InventoryTopology, request: PacketRequest,
         ? 'Routing reaches a different network than the selected endpoint; the endpoint identity does not override forwarding.'
         : trace.summaryReason],
       steps: trace.hops.flatMap((hop) => [{
-        entity: { kind: hop.nodeKind, id: hop.nodeId }, before: packet,
+        entity: { kind: hop.nodeKind, id: hop.nodeId, vnetId: hop.vnetId }, before: packet,
         after: to.native!.kind === 'internet' && hop.action === 'delivered' ? null : packet, evidence: hop.detail,
         ...(hop.edgeId ? { edgeId: hop.edgeId } : {}), ...(hop.matchedRoute ? { routeId: hop.matchedRoute.id } : {}),
         ...(hop.hubTableId ? { tableId: hop.hubTableId } : {}),
@@ -230,6 +272,10 @@ export function tracePacket(topology: InventoryTopology, request: PacketRequest,
       entity: { kind: 'workload', id: from.workloadId }, before: result.tuple, after: result.tuple,
       evidence: `Routing origin at NIC ${from.nicId}, IP configuration ${from.ipConfigurationId}.`,
     })
+    if (from.kind === 'subnet-host') result.steps.unshift({
+      entity: { kind: 'subnet-host', id: from.subnetId, vnetId: from.owner.id }, before: result.tuple, after: result.tuple,
+      evidence: 'Assumed test host in the original subnet; no VM, NIC, allocated address or running guest is declared.',
+    })
     if (to.kind === 'workload' && result.routing === 'reachable') result.steps.push({
       entity: { kind: 'workload', id: to.workloadId }, before: result.tuple, after: result.tuple,
       evidence: `Routing reaches the subnet of NIC ${to.nicId}, IP configuration ${to.ipConfigurationId}; workload delivery is not assessed.`,
@@ -241,7 +287,7 @@ export function tracePacket(topology: InventoryTopology, request: PacketRequest,
     && forward.native?.traversedApplianceIds.length === 1 && forward.native.traversedApplianceIds[0] === forwardHa[0].applianceId
     && request.source.kind === 'workload' && request.target.kind === 'workload'
   const egress: Pick<PacketResult, 'translation' | 'egress'> = sourceNsg.outcome === 'denied' ? { translation: 'not-assessed' as const }
-    : haPreserved ? { translation: 'none' } : applyInternetEgress(topology, request, forward, reply, nativeSimulation)
+    : hypothetical ? { translation: 'not-assessed' } : haPreserved ? { translation: 'none' } : applyInternetEgress(topology, request, forward, reply, nativeSimulation)
   const nsg = completePacketNsg(topology, request.target, forward, reply, sourceNsg, nativeSimulation,
     egress.translation === 'snat' ? 'snat' : egress.translation === 'none' ? 'none' : 'not-assessed')
   if (haPorts && (haPorts.symmetry !== 'symmetric' || reply.routing !== 'reachable')) {
@@ -255,7 +301,8 @@ export function tracePacket(topology: InventoryTopology, request: PacketRequest,
   return {
     source: request.source, target: request.target, forward, reply, ...(haPorts ? { haPorts } : {}),
     delivery: 'not-assessed', security: nsg.forward.outcome === 'denied' ? 'denied' : 'not-assessed', ...egress, nsg,
-    limitations: ['Supported NSG checks and route/egress modeling do not prove guest/firewall policy, a listener, backend health or application delivery.',
+    limitations: [...(hypothetical ? ['Hypothetical hosts are assumed test endpoints, not allocated IP configurations. Address availability, NIC policy, guest state, service membership, translation and application delivery are not assessed.'] : []),
+      'Supported NSG checks and route/egress modeling do not prove guest/firewall policy, a listener, backend health or application delivery.',
       reply.session ? 'The response is conditional on this modeled outbound flow; it does not permit a new Internet-initiated connection.'
         : 'The reply is a separate routing probe, not proof that the destination generates a response or that a stateful session exists.'],
   }

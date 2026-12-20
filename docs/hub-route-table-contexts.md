@@ -17,6 +17,13 @@ Each cell shows **A** for association, **P** for propagation, or both; **?** mea
 propagation is unknown and a dash means neither is selected. Table identity
 includes WAN, hub and table IDs, so repeated names remain separate.
 
+In Full Hybrid, the hub BGP route inspector also includes a collapsed
+**Association and propagation** section with the same WAN-scoped matrix.
+Expand it to compare saved configuration with the selected table's learned
+routes without opening another dialog. VNet row-header tooltips and accessible
+descriptions include the VNet address prefixes; the connection search also
+matches those prefixes.
+
 Search connections or filter by origin hub, connection type, configuration state,
 or propagation table name/ID/label. Counts identify hidden rows and columns.
 Hover over row/column headers or cells for raw IDs, case-sensitive labels,

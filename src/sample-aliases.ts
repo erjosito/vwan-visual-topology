@@ -1,17 +1,17 @@
 import type { SampleGalleryEntry } from './sample-catalog'
 
-export const AZURE_NET_SAMPLE_OPTIONS: readonly Pick<SampleGalleryEntry, 'id' | 'title' | 'category' | 'fullHybridOnly'>[] = [
+export const AZURE_NET_SAMPLE_OPTIONS: readonly Pick<SampleGalleryEntry, 'id' | 'title' | 'category'>[] = [
   { id: 'minimal-vnet-peering', title: 'Can two peered VNets communicate directly?', category: 'flagship' },
   { id: 'minimal-peering-route-override', title: 'Why does one address fail across healthy peering?', category: 'validation' },
   { id: 'minimal-bgp-lpm', title: 'Why does BGP bypass a broader inspection route?', category: 'flagship' },
   { id: 'minimal-udr-next-hops', title: 'What does each configured UDR next hop do?', category: 'flagship' },
-  { id: 'azure-vnet-indirect-firewall', title: 'Virtual WAN indirect spoke through Azure Firewall', category: 'flagship', fullHybridOnly: true },
+  { id: 'azure-vnet-indirect-firewall', title: 'Virtual WAN indirect spoke through Azure Firewall', category: 'flagship' },
   { id: 'subnet-peering', title: 'Selected subnet peering', category: 'validation' },
   { id: 'connected-vnet-groups', title: 'Regional and global connected VNet groups', category: 'flagship' },
   { id: 'hub-spoke-firewall-udr', title: 'Hub-and-Spoke + AzFW + GatewaySubnet UDR', category: 'flagship' },
   { id: 'ars-sdwan-nva-coexistence', title: 'Azure Route Server + SD-WAN BGP NVA + ER/VPN B2B', category: 'flagship' },
   { id: 'dual-hub-vnra-global-peering', title: 'Dual-Region Managed VNRA + Chained Global Peering UDRs', category: 'flagship' },
-  { id: 'hybrid-vwan-and-hub-spoke', title: 'Hybrid Virtual WAN Secured Hub + Classic Hub-and-Spoke', category: 'flagship', fullHybridOnly: true },
+  { id: 'hybrid-vwan-and-hub-spoke', title: 'Hybrid Virtual WAN Secured Hub + Classic Hub-and-Spoke', category: 'flagship' },
   { id: 'enterprise-vnet-all-features-showcase', title: 'Multi-region VNet diagnostic stress case', category: 'validation' },
   { id: 'uc1-hub-spoke-nva-ars-baseline', title: 'UC1 · Hub & Spoke + NVA + Route Server Baseline', category: 'validation' },
   { id: 'uc2-gateway-subnet-missing-udr-asymmetry', title: 'UC2 · GatewaySubnet Missing Return UDR Asymmetry', category: 'validation' },
@@ -25,11 +25,6 @@ export const AZURE_NET_SAMPLE_OPTIONS: readonly Pick<SampleGalleryEntry, 'id' | 
 ]
 
 const aliases: Record<string, readonly string[]> = {
-  'hub-routing-preferences': ['hrp', 'vwan-hrp', 'routing-preferences'],
-  'secured-hub-routing-intent': ['routing-intent', 'secured-vwan-hub'],
-  'spoke-bgp-nva-transit': ['bgp-nva-spoke', 'spoke-nva'],
-  'default-example': ['default', 'dual-hub-vwan', 'enterprise-vwan'],
-  'three-hub-all-features-asymmetric': ['three-hub-showcase', 'vwan-asymmetric'],
   'azure-vnet-indirect-firewall': [],
   'subnet-peering': [],
   'connected-vnet-groups': [],

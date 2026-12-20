@@ -6,14 +6,19 @@ import type { HubRoutingConfiguration } from '../model'
 import { validateInventory } from '../inventory'
 import { validateApplicationInventory } from '../application-inventory'
 import { azHubPolicyLinks } from './route-maps'
-import { cidr, ipv4, isVwanNvaAsn } from '../validation'
+import { cidr, ipv4, isVwanNvaAsn, validateTopology } from '../validation'
 import { validateVpnNat } from '../vpn-nat'
 import { validateSubnetPeeringScopes } from './subnet-peering'
 import { parseVnetBgpCommunities } from '../vnet-communities'
 import { parseWarningAcknowledgements } from '../warning-acknowledgements'
+import { parseBestPracticeAcknowledgements } from '../best-practice-acknowledgements'
 import { connectedGroupErrors } from './connected-groups'
+import { interWanVpnErrors } from '../inter-wan-vpn'
+import { parseAzP2s } from './p2s'
+import { p2sAttachments } from '../hub-routing'
+import { MAX_DOCUMENT_BYTES } from '../json-limits'
 
-export const AZNET_MAX_JSON_LENGTH = 4_000_000
+export const AZNET_MAX_JSON_LENGTH = MAX_DOCUMENT_BYTES
 const MAX_ITEMS = 4096
 type Shape = (value: unknown, path: string) => void
 const fail = (path: string, reason: string): never => { throw new Error(`${path}: ${reason}`) }
@@ -160,8 +165,13 @@ const schema = object({
 }, {
   subtitle: text, routeMaps: maps, allowBranchToBranchTraffic: bool,
   wans: array(object(named, { allowBranchToBranchTraffic: bool })),
+  interWanVpns: array(object({
+    ...named, aHubId: id, bHubId: id, enabled: bool, status: choice('configured', 'unknown'),
+    aToB: array(prefix), bToA: array(prefix),
+  })),
   connectedGroups: array(object({ ...named, memberVnetIds: array(id) }, { scope: choice('regional', 'global') })),
   warningAcknowledgements: (value) => { parseWarningAcknowledgements(value) },
+  bestPracticeAcknowledgements: (value) => { parseBestPracticeAcknowledgements(value) },
   erGlobalReachLinks: array(object({ ...named, locationAId: id, locationBId: id, enabled: bool })),
   layout: object({ mode: choice('layered', 'constellation'), positions: (v, p) => {
     object({})(v, p)
@@ -208,15 +218,34 @@ function boundedJson(input: unknown): unknown {
 }
 
 export function parseAzNetJson(text: string): AzNetTopology {
-  if (text.length > AZNET_MAX_JSON_LENGTH) fail('Topology', 'JSON exceeds 4 MB limit')
+  if (text.length > AZNET_MAX_JSON_LENGTH || new TextEncoder().encode(text).length > MAX_DOCUMENT_BYTES) fail('Topology', 'JSON exceeds 8 MB limit')
   return parseAzNetTopology(JSON.parse(text))
 }
 
 /** Structural admission, not a requirement that an editable design already routes successfully. */
 export function parseAzNetTopology(input: unknown): AzNetTopology {
-  const clean = boundedJson(input)
+  // Observed tables have their own typed 10,000/table, 20,000/total row and tuple bounds.
+  // Keep the tighter generic extension limits for every other field.
+  const source = input && typeof input === 'object' && !Array.isArray(input) ? input as Record<string, unknown> : undefined
+  const info = source?.azureImport && typeof source.azureImport === 'object' && !Array.isArray(source.azureImport)
+    ? source.azureImport as Record<string, unknown> : undefined
+  const tables = info?.tables
+  const clean = boundedJson(tables === undefined ? input : { ...source, azureImport: { ...info, tables: [] } })
   schema(clean, 'Topology')
   const topology = clean as AzNetTopology
+  if (topology.azureImport !== undefined) {
+    topology.azureImport = validateTopology({
+      version: 1, name: topology.name,
+      wans: topology.wans,
+      interWanVpns: topology.interWanVpns,
+      hubs: topology.vwanHubs.map(hub => ({ ...hub, routingIntent: { ...hub.routingIntent,
+        privatePrefixes: hub.routingIntent.privatePrefixes ?? [] } })),
+      spokes: topology.vnets.map(vnet => ({ id: vnet.id, name: vnet.name, prefixes: vnet.prefixes })),
+      sites: [], connections: [], siteLinks: [], azureImport: { ...topology.azureImport,
+        ...(tables === undefined ? {} : { tables }) },
+    }).azureImport
+    if (new TextEncoder().encode(JSON.stringify(topology)).length > MAX_DOCUMENT_BYTES) fail('Topology', 'JSON exceeds 8 MB limit')
+  }
   validateVpnNat(topology)
   const ids = new Set<string>()
   const unique = (items: { id: string }[], scope = ids) => {
@@ -240,8 +269,14 @@ export function parseAzNetTopology(input: unknown): AzNetTopology {
   const allAppliances = topology.vnets.flatMap((vnet) => vnet.appliances)
   const gateways = topology.vnets.flatMap((vnet) => vnet.gateways)
   unique([...(topology.connectedGroups ?? []), ...(topology.wans ?? []), ...topology.vnets, ...topology.vwanHubs, ...topology.erLocations, ...topology.sites, ...topology.udrTables,
-    ...topology.vnetPeerings, ...topology.erLinks, ...(topology.erGlobalReachLinks ?? []), ...topology.vpnConnections, ...topology.siteLinks,
+    ...topology.vnetPeerings, ...topology.erLinks, ...(topology.erGlobalReachLinks ?? []), ...topology.vpnConnections, ...topology.siteLinks, ...(topology.interWanVpns ?? []),
     ...topology.vwanHubs.flatMap((hub) => hub.firewall ? [hub.firewall] : [])])
+  Object.assign(topology, parseAzP2s(topology, value => {
+    id(value, 'P2S ID')
+    const key = value as string
+    unique([{ id: key }])
+    return key
+  }))
   for (const hub of topology.vwanHubs) unique(hub.routeTables ?? [], new Set())
   if ((topology.wans?.length ?? 0) > 2) fail('wans', 'A maximum of two Virtual WANs is supported.')
   for (const hub of topology.vwanHubs) {
@@ -250,6 +285,8 @@ export function parseAzNetTopology(input: unknown): AzNetTopology {
       ref(hub.wanId, topology.wans, 'Virtual WAN ownership')
     } else if (hub.wanId !== undefined) fail(hub.id, 'Scoped hubs require an explicit wans collection.')
   }
+  const interWanErrors = interWanVpnErrors(topology.wans, topology.vwanHubs, topology.interWanVpns)
+  if (interWanErrors.length) fail('Inter-WAN VPN', interWanErrors.join(' '))
   const policies = (owner: { routeMaps?: AzNetTopology['routeMaps']; routeMapAssignments?: { connectionId: string; inboundMapId?: string; outboundMapId?: string }[] }, links: { id: string }[]) => {
     unique(owner.routeMaps ?? [])
     for (const map of owner.routeMaps ?? []) {
@@ -394,8 +431,9 @@ export function parseAzNetTopology(input: unknown): AzNetTopology {
     }
   }
   for (const hub of topology.vwanHubs) {
-    const branches = [...topology.erLinks, ...topology.vpnConnections].filter((link) =>
-      link.targetKind === 'vwan-hub' && link.targetId === hub.id)
+    const branches = [...[...topology.erLinks, ...topology.vpnConnections].filter((link) =>
+      link.targetKind === 'vwan-hub' && link.targetId === hub.id),
+    ...p2sAttachments(topology).filter(config => config.hubId === hub.id)]
     if (branches.some((branch) => branch.hubRouting && branch.hubRouting.status !== 'unknown'
       && branch.hubRouting.associatedTableId !== DEFAULT_HUB_TABLE)) {
       fail(hub.id, 'Branch connections must associate with the Default route table')

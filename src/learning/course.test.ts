@@ -7,6 +7,7 @@ import { curriculumV2Bundle } from './curriculum-v2'
 import { teachCourse } from './course-teaching'
 import { courseOutline } from './course-outline'
 import { validateCourse } from './course-validation'
+import { renderQuizReview } from './quiz-review'
 
 function outcome(bundle: CourseBundle, lessonIndex: number) {
   const lesson = bundle.lessons[lessonIndex]
@@ -18,6 +19,47 @@ function outcome(bundle: CourseBundle, lessonIndex: number) {
 }
 
 describe('declarative guided course content', () => {
+  it('exports every shipped EN/JA quiz with scenario facts and answer-separated feedback without mutating courses', () => {
+    const bundles = [exampleCourse, scenarioBundle, curriculumV2Bundle]
+    const before = structuredClone(bundles)
+    const html = renderQuizReview(bundles, 'review-revision')
+    let count = 0
+    for (const bundle of bundles) for (const lesson of bundle.lessons) {
+      expect(html).toContain(lesson.context!.en.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;'))
+      for (const task of lesson.tasks) {
+        const check = bundle.checks.find((entry) => entry.id === task.checkId)!
+        if (check.kind !== 'quiz.answered') continue
+        count += 2
+        for (const language of ['en', 'ja']) {
+          expect(html).toContain(`id="${bundle.course.id}-${language}-${task.id}"`)
+        }
+      }
+    }
+    expect(html.match(/data-quiz=/g)).toHaveLength(count)
+    expect(html.match(/<details class="answer">/g)).toHaveLength(count)
+    expect(html).not.toMatch(/<script|<form|<iframe|<details[^>]*\bopen\b|localStorage|sessionStorage/)
+    expect(bundles).toEqual(before)
+  })
+
+  it('keeps mnemonic answer IDs and explanations inside the closed reveal and escapes authored HTML', () => {
+    const bundle = structuredClone(exampleCourse)
+    const check = bundle.checks.find((entry) => entry.kind === 'quiz.answered')!
+    if (check.kind !== 'quiz.answered') throw new Error('Expected quiz')
+    check.params.question.en = '<script>alert("review")</script>'
+    if (check.params.correctChoiceId === check.params.choices[0].id) check.params.correctChoiceId = 'mnemonic-answer'
+    check.params.choices[0].id = 'mnemonic-answer'
+    check.params.choices[0].feedback.en = 'Answer-specific explanation'
+    const html = renderQuizReview([bundle], 'revision')
+    const quiz = html.split('data-quiz=')[1].split('</details>')[0]
+    const [blind, reveal] = quiz.split('<details class="answer">')
+    expect(blind).not.toContain('mnemonic-answer')
+    expect(blind).not.toContain('Answer-specific explanation')
+    expect(reveal).toContain('mnemonic-answer')
+    expect(reveal).toContain('Answer-specific explanation')
+    expect(html).toContain('&lt;script&gt;alert(&quot;review&quot;)&lt;/script&gt;')
+    expect(html).not.toContain('<script>')
+  })
+
   it('requires explicit connection saving only for connection-editing tasks, not quizzes or immediate edits', () => {
     for (const lesson of curriculumV2Bundle.lessons) for (const task of lesson.tasks) {
       const check = curriculumV2Bundle.checks.find((check) => check.id === task.checkId)!
@@ -45,7 +87,6 @@ describe('declarative guided course content', () => {
         expect(line).toContain(language === 'en' ? 'route table' : 'ルート テーブル')
       }
       for (const { document } of bundle.scenarios) {
-        if (document.mode === 'vwan') continue
         for (const vnet of document.topology.vnets) for (const subnet of vnet.subnets) {
           for (const owner of [vnet.name, vnet.id]) for (const child of [subnet.name, subnet.id]) {
             for (const scope of [`${owner} / ${child}`, `${owner}/${child}`]) {
@@ -83,7 +124,6 @@ describe('declarative guided course content', () => {
   it('grounds the peering lesson in exact-route and bidirectional shared-engine evidence', () => {
     const bundle = structuredClone(exampleCourse)
     const document = bundle.scenarios[0].document
-    if (document.mode === 'vwan') throw new Error('Mixed-network fixture required')
     document.topology.vnetPeerings.push({
       id: 'learner-peering', name: 'Learner connection', vnetAId: 'a', vnetBId: 'b', enabled: true,
       aToB: { allowVirtualNetworkAccess: true, allowForwardedTraffic: true, allowGatewayTransit: false, useRemoteGateways: false },
@@ -99,7 +139,6 @@ describe('declarative guided course content', () => {
   it.each(['disable-route', 'remove-association'])('accepts supported advanced repair: %s', (repair) => {
     const bundle = structuredClone(exampleCourse)
     const document = bundle.scenarios[1].document
-    if (document.mode === 'vwan') throw new Error('Mixed-network fixture required')
     if (repair === 'disable-route') document.topology.udrTables[0].routes[0].enabled = false
     else delete document.topology.vnets[0].subnets[0].routeTableId
     expect(outcome(bundle, 1).assessments.map((assessment) => assessment.outcome)).toEqual(['satisfied'])

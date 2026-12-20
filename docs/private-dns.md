@@ -6,7 +6,7 @@ It accepts an already-admitted native v1/v2 document as read-only identity conte
 and a separate, strictly validated version-1 DNS request/configuration.
 
 The native web and Electron editors separate **Checks > DNS assessment** from
-**Tools / Workspace controls > DNS configuration**. Assessment is read-only and
+**Tools > DNS configuration**. Assessment is read-only and
 uses saved configuration. Choose a client VNet and a modeled target from
 dropdowns; lookup never requires typing an FQDN. **Configure DNS** opens the
 configuration view for deliberate edits. Missing client DNS settings, including
@@ -23,6 +23,10 @@ the entire DNS band. Click a zone, or focus it and press Enter or Space, to open
 its records and VNet links in the existing DNS manager. Changes reach the canvas
 only after **Apply DNS changes**, with the usual Undo, Redo and reload behavior.
 Documents without saved zones do not load the optional DNS canvas scene.
+Zones display the official Azure DNS Zones icon. Drag a zone to reposition it,
+or focus it and use the arrow keys (Shift for a larger step). Positions are saved
+per layout with Undo, Redo and reload support; resetting the layout restores
+automatic placement. Moving a zone keeps its declared VNet links attached.
 An answer does not establish DNS transport, packet reachability or application
 availability. Results invalidate when their configuration or original resources
 change. Apply saves one normal, undoable configuration edit.

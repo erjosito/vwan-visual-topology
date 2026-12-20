@@ -14,7 +14,7 @@ await build({ entryPoints: [resolve('tests', 'fixtures', 'network-detail.ts')], 
 const { graphicalDetailTopology } = createRequire(import.meta.url)(fixture)
 const bgpFixture = join(artifacts, 'bgp-neighbors.cjs')
 await build({ entryPoints: [resolve('tests', 'fixtures', 'bgp-neighbors.ts')], bundle: true, platform: 'node', format: 'cjs', outfile: bgpFixture })
-const { bgpNeighborTopology, bgpNeighborVwanTopology } = createRequire(import.meta.url)(bgpFixture)
+const { bgpNeighborTopology } = createRequire(import.meta.url)(bgpFixture)
 const vpnFixture = join(artifacts, 'vpn-instance.cjs')
 await build({ entryPoints: [resolve('tests', 'fixtures', 'vpn-instance.ts')], bundle: true, platform: 'node', format: 'cjs', outfile: vpnFixture })
 const { vpnInstanceTopology, vpnMigrationSnapshots } = createRequire(import.meta.url)(vpnFixture)
@@ -27,26 +27,23 @@ try {
   const page = await application.firstWindow(), errors = []
   await page.setViewportSize({ width: 1200, height: 900 })
   page.on('pageerror', (error) => errors.push(error.message))
-  for (const mode of ['vwan', 'hub-spoke', 'full']) {
+  for (const mode of ['full']) {
     await page.goto(`app://simulator/?mode=${mode}`)
-    await page.getByTestId(mode === 'vwan' ? 'vwan-app' : 'aznet-app').waitFor()
-    await page.evaluate(({ mode, topology }) => {
+    await page.getByTestId('aznet-app').waitFor()
+    await page.evaluate(({ topology }) => {
       localStorage.setItem('aznet-ui-preview:v1', 'true')
-      const raw = JSON.stringify(mode === 'vwan' ? topology : { sampleId: '', topology })
+      const raw = JSON.stringify({ sampleId: '', topology })
       const id = JSON.parse(localStorage.getItem('network-simulator:workspace-tabs:v1')).activeId
       localStorage.setItem(`network-simulator:workspace-tab:v1:${id}:topology`, raw)
-      localStorage.setItem(mode === 'vwan' ? 'vwan-visual-topology:v1' : 'aznet-visual-topology:v1', raw)
+      localStorage.setItem('aznet-visual-topology:v1', raw)
     }, { mode, topology: graphicalDetailTopology(mode, 145) })
     await page.reload()
-    const node = page.locator(mode === 'vwan' ? '.spoke-node[data-node-id="detail-network"]' : '[data-testid="aznet-select-vnet-detail-network"]')
+    const node = page.getByTestId('aznet-select-vnet-detail-network')
     await node.focus()
     await page.keyboard.press('Shift+F10')
     await page.getByRole('menuitem', { name: 'Open VNet detail', exact: true }).click()
     const detail = page.getByTestId('network-detail-dialog'), first = detail.locator('[data-subnet-id="first"]')
-    const read = () => page.evaluate((mode) => {
-      const saved = JSON.parse(localStorage.getItem(mode === 'vwan' ? 'vwan-visual-topology:v1' : 'aznet-visual-topology:v1'))
-      return saved.topology ?? saved
-    }, mode)
+    const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')).topology)
     const before = await read()
     await expect(detail.locator(':scope > header + [data-testid="vnet-detail-diagram"]')).toBeVisible()
     await expect.poll(() => detail.getByTestId('vnet-detail-diagram').locator('img').evaluateAll((images) =>
@@ -92,39 +89,26 @@ try {
     await page.keyboard.press('Escape')
     results.push({ mode, preview: true, diagramFirst: true, azureIcons: true, attachments: 145, originalIdentity: true, editUndoRedo: true, keyboardFocus: true })
   }
-  for (const mode of ['hub-spoke', 'full', 'vwan']) {
-    const topology = mode === 'vwan' ? bgpNeighborVwanTopology() : bgpNeighborTopology()
+  for (const mode of ['full']) {
+    const topology = bgpNeighborTopology()
     await page.goto(`app://simulator/?mode=${mode}`)
-    await page.getByTestId(mode === 'vwan' ? 'vwan-app' : 'aznet-app').waitFor()
-    await page.evaluate(({ mode, topology }) => {
+    await page.getByTestId('aznet-app').waitFor()
+    await page.evaluate(({ topology }) => {
       localStorage.setItem('aznet-ui-preview:v1', 'false')
-      const raw = JSON.stringify(mode === 'vwan' ? topology : { sampleId: '', topology })
+      const raw = JSON.stringify({ sampleId: '', topology })
       const id = JSON.parse(localStorage.getItem('network-simulator:workspace-tabs:v1')).activeId
       localStorage.setItem(`network-simulator:workspace-tab:v1:${id}:topology`, raw)
-      localStorage.setItem(mode === 'vwan' ? 'vwan-visual-topology:v1' : 'aznet-visual-topology:v1', raw)
+      localStorage.setItem('aznet-visual-topology:v1', raw)
     }, { mode, topology })
     await page.reload()
     await expect(page.getByRole('banner').getByRole('button', { name: 'BGP neighbors', exact: true })).toHaveCount(0)
-    const bgpNode = mode === 'vwan' ? page.locator('[data-node-id="managed-hub"]') : page.getByTestId('aznet-chip-reader')
+    const bgpNode = page.getByTestId('aznet-chip-reader')
     await (await bgpNode.getAttribute('role') === 'group' ? bgpNode.locator(':scope > .network-node') : bgpNode).focus()
     await page.keyboard.press('Shift+F10')
     await page.getByRole('menuitem', { name: 'BGP neighbors', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: 'BGP neighbors', exact: true })
     const resource = dialog.getByLabel('Local BGP resource')
-    if (mode === 'vwan') {
-      await expect(resource).toHaveValue(JSON.stringify(['vwan-hub', 'managed-hub']))
-      await expect(dialog.getByLabel('Local BGP instance')).toHaveCount(0)
-      await expect(dialog.getByTestId('bgp-managed-relationships')).toContainText('managed-vpn')
-      const rows = dialog.getByTestId('bgp-managed-rows').locator('tbody tr')
-      await expect(rows).toHaveCount(3)
-      await expect(rows.filter({ hasText: 'Remote hub' })).toContainText('65515')
-      await expect(rows.filter({ hasText: 'Hub ER' })).toContainText('12076')
-      await expect(rows.filter({ hasText: 'Managed VPN' })).toContainText('65050')
-      await rows.getByRole('button', { name: 'Synthetic ER location', exact: true }).click()
-      await expect(rows.filter({ hasText: 'er-hub' })).toContainText('65515')
-      await resource.selectOption(JSON.stringify(['site', 'branch']))
-      await expect(rows.filter({ hasText: 'managed-vpn' })).toContainText('65515')
-    } else {
+    {
       await expect(resource).toHaveValue(JSON.stringify(['appliance', 'reader']))
       await expect(dialog.getByTestId('bgp-neighbor-rows').locator('tbody tr')).toHaveCount(4)
       await resource.selectOption(JSON.stringify(['route-server', 'west-ars']))
@@ -142,16 +126,13 @@ try {
       expect(contract.ok).toBe(true)
       expect(contract.value.bgpNeighbors.neighbors.filter((neighbor) => neighbor.localResourceKey === JSON.stringify(['appliance', 'reader']))).toHaveLength(4)
     }
-    const saved = await page.evaluate((mode) => {
-      const value = JSON.parse(localStorage.getItem(mode === 'vwan' ? 'vwan-visual-topology:v1' : 'aznet-visual-topology:v1'))
-      return value.topology ?? value
-    }, mode)
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')).topology)
     expect(saved).toEqual(topology)
     await page.keyboard.press('Escape')
     await expect(dialog).toHaveCount(0)
     results.push({ mode, simulatedBgpNeighbors: true, originalIdentity: true, readOnly: true, managedUnknowns: true })
   }
-  for (const mode of ['hub-spoke', 'full']) {
+  for (const mode of ['full']) {
     const topology = vpnInstanceTopology()
     await page.goto(`app://simulator/?mode=${mode}`)
     await page.locator('input[data-desktop-import]').setInputFiles({

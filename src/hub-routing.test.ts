@@ -203,7 +203,7 @@ describe('hub route-table contexts', () => {
     expect(traceNodePath(mixed, simulate(mixed), { kind: 'spoke', id: mixed.spokes[0].id }, '10.2.0.4')[0].status).toBe('unknown')
   })
 
-  it('does not certify modern imported paths while branch inputs or WAN transit controls remain unobserved', () => {
+  it('keeps unobserved branch inputs unknown without requiring the omitted legacy VNet transit flag', () => {
     const capture = contextObservationFixture()
     capture.hubs[0].gatewayTypes = ['VPN']
     const imported = importAzureCapture({ ...capture, version: 1 })
@@ -211,8 +211,10 @@ describe('hub route-table contexts', () => {
     expect(traceNodePath(imported, simulate(imported), { kind: 'spoke', id: imported.spokes[0].id }, '10.2.0.4')[0].status).toBe('unknown')
 
     capture.hubs[0].gatewayTypes = []
-    const unconfirmed = importAzureCapture({ ...capture, version: 1, wan: { ...capture.wan, allowVnetToVnetTraffic: undefined } })
-    expect(traceNodePath(unconfirmed, simulate(unconfirmed), { kind: 'spoke', id: unconfirmed.spokes[0].id }, '10.2.0.4')[0].status).toBe('unknown')
+    const currentArm = importAzureCapture({ ...capture, version: 1, wan: { ...capture.wan, allowVnetToVnetTraffic: undefined } })
+    expect(traceNodePath(currentArm, simulate(currentArm), { kind: 'spoke', id: currentArm.spokes[0].id }, '10.2.0.4')[0].status).toBe('delivered')
+    const disabled = importAzureCapture({ ...capture, version: 1, wan: { ...capture.wan, allowVnetToVnetTraffic: false } })
+    expect(traceNodePath(disabled, simulate(disabled), { kind: 'spoke', id: disabled.spokes[0].id }, '10.2.0.4')[0].status).toBe('unknown')
   })
 
   it('canonicalizes reserved table identities without folding case-sensitive labels', () => {

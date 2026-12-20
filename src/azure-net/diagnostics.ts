@@ -112,7 +112,7 @@ export function azFindingImpact(findings: AzDiagnosticFinding[], endpoints: AzEn
     const endpointKeys = refs.map((ref, index) => {
       const endpoint = endpoints.find((entry) => keys[index] ? entry.key === keys[index]
         : azEndpointKey(entry.ref) === azEndpointKey(ref) && contains(entry.prefix, ipv4(ips[index]) ?? -1))
-      if (ref.kind === 'subnet') workloads.add(azEndpointKey(ref))
+      if (ref.kind === 'subnet' || ref.kind === 'vnet') workloads.add(azEndpointKey(ref))
       if (ref.kind === 'site') sites.add(ref.siteId)
       if (endpoint) prefixes.add(endpoint.prefix)
       return endpoint?.key ?? `${azEndpointKey(ref)}:${ips[index]}`
@@ -1066,7 +1066,7 @@ export function createAzNetConnectivityAnalysis(
   const { topology, simulation, scope } = structuredClone({ topology: input, simulation: inputSimulation, scope: inputScope })
   const endpoints = getAzNetEndpoints(topology)
   const workloads = endpoints.filter((e) => e.group === 'workload')
-  const sites = endpoints.filter((e) => e.group === 'site')
+  const sites = endpoints.filter((e) => e.group === 'site' || scope.scope === 'landscape' && e.group === 'p2s-client')
   const findings: AzDiagnosticFinding[] = []
   let total = 0
   let checked = 0
@@ -1087,7 +1087,8 @@ export function createAzNetConnectivityAnalysis(
     }
     const failed = pair.forward.status !== 'delivered' || pair.reverse.status !== 'delivered'
     if (!failed && pair.symmetricInspection) return
-    const vnetId = a.ref.kind === 'subnet' ? a.ref.vnetId : b.ref.kind === 'subnet' ? b.ref.vnetId : undefined
+    const vnetId = a.ref.kind === 'subnet' || a.ref.kind === 'vnet' ? a.ref.vnetId
+      : b.ref.kind === 'subnet' || b.ref.kind === 'vnet' ? b.ref.vnetId : undefined
     const siteIp = a.group === 'site' ? ipv4(a.defaultIp) : b.group === 'site' ? ipv4(b.defaultIp) : undefined
     const transitCandidates = siteIp === undefined ? [] : topology.vnetPeerings.filter((p) => {
       if (!p.enabled || (p.vnetAId !== vnetId && p.vnetBId !== vnetId)) return false

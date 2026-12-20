@@ -1,3 +1,4 @@
+import { openWorkspaceMenu } from './document-action-helpers'
 import { expect, test, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { exercises } from '../src/learning/exercises'
@@ -10,6 +11,7 @@ import { currentCurriculumStorageState, openLearning, learningOptions, seedCurre
 import { sidebarLabels } from '../src/learning/sidebar-content'
 import { practiceLabels } from '../src/learning/practice-content'
 import { hubFirewallTopology, azHubFirewallTopology } from '../tests/fixtures/hub-firewall'
+import { waitForEmptyWorkspace } from './workspace-storage-helpers'
 
 test.use({ storageState: currentCurriculumStorageState() })
 
@@ -144,7 +146,9 @@ for (const language of ['en', 'ja'] as const) {
 for (const language of ['en', 'ja'] as const) {
   test(`${language}: first practice load is one click but replacing saved practice still asks`, async ({ page }) => {
     await seed(page, false)
+    await openWorkspaceMenu(page, 'View')
     await page.locator('header [data-language-selector]').selectOption(language)
+    await page.keyboard.press('Escape')
     const originals = await stored(page)
     await openLearning(page)
     const sidebar = page.getByTestId('learning-sidebar')
@@ -168,7 +172,7 @@ for (const language of ['en', 'ja'] as const) {
   })
 }
 
-for (const vwan of [true, false]) {
+for (const vwan of [false]) {
   test(`${vwan ? 'VWAN' : 'mixed'} final design closure preserves protected practice and its independent return document`, async ({ page }) => {
     await seed(page, vwan)
     const original = await page.evaluate(() => {
@@ -227,7 +231,7 @@ for (const vwan of [true, false]) {
   })
 }
 
-for (const vwan of [true, false]) {
+for (const vwan of [false]) {
   test(`${vwan ? 'VWAN' : 'mixed'} selection and canvas view stay with their own editor`, async ({ page }) => {
     await seed(page, vwan)
     const selectedDesign = vwan ? page.locator('[data-node-id="b"]') : page.getByTestId('aznet-select-vnet-b')
@@ -311,23 +315,7 @@ for (const vwan of [true, false]) {
     expect(await stored(page)).toEqual(originals)
   })
 
-  test(`${vwan ? 'VWAN' : 'mixed'} design survives cross-provider practice and explicit normal links`, async ({ page }) => {
-    await seed(page, vwan)
-    const originals = await stored(page)
-    await confirmStart(page, vwan ? 'azure-net' : 'vwan')
-    await expect(node(page, !vwan)).toBeVisible()
-    await move(page, !vwan)
-    const edited = (await practice(page)).document
-    await page.goto(`/?mode=${vwan ? 'vwan' : 'full'}`)
-    await expect(bar(page).getByRole('button', { name: 'Resume practice', exact: true })).toBeVisible()
-    await expect(node(page, vwan)).toBeVisible()
-    expect(await stored(page)).toEqual(originals)
-    expect((await practice(page)).active).toBe(false)
-    await bar(page).getByRole('button', { name: 'Resume practice', exact: true }).click()
-    await expect(node(page, !vwan)).toBeVisible()
-    expect((await practice(page)).document).toEqual(edited)
-    expect(await stored(page)).toEqual(originals)
-  })
+
 }
 
 test('quota failures keep live practice accessible for export without touching normal designs', async ({ page }) => {
@@ -389,32 +377,10 @@ test('corrupt practice requires scoped discard and cannot erase independent draf
     .getByRole('button', { name: 'Discard practice workspace', exact: true }).click()
   expect(await page.evaluate((key) => localStorage.getItem(key), progressKey)).toBe(progress)
   expect((await stored(page))[1]).toBe('damaged normal original')
-  await confirmStart(page, 'vwan')
+  await confirmStart(page, 'azure-net')
   await bar(page).getByRole('button', { name: 'Return to my design', exact: true }).click()
   await expect(page.getByTestId('aznet-app')).toBeVisible()
   expect((await stored(page))[1]).toBe('damaged normal original')
-})
-
-test('abandoning a delayed starter cannot replace later design edits', async ({ page }) => {
-  await seed(page, true)
-  let release!: () => void
-  let waiting = false
-  const gate = new Promise<void>((resolve) => { release = resolve })
-  await page.route('**/src/platform/browser-worker.ts*', async (route) => {
-    waiting = true
-    await gate
-    await route.continue().catch(() => {})
-  })
-  await start(page)
-  await expect.poll(() => waiting).toBe(true)
-  await page.keyboard.press('Escape')
-  await move(page, true)
-  const originals = await stored(page)
-  release()
-  await page.unrouteAll({ behavior: 'wait' })
-  await expect(page.getByTestId('vwan-app')).toBeVisible()
-  expect(await page.evaluate((key) => localStorage.getItem(key), practiceWorkspaceKey)).toBeNull()
-  expect(await stored(page)).toEqual(originals)
 })
 
 test('a known other-tab update is not overwritten by edits, return, resume or discard', async ({ page }) => {
@@ -436,9 +402,9 @@ test('a known other-tab update is not overwritten by edits, return, resume or di
   expect(await stored(page)).toEqual(originals)
 })
 
-test('live legacy shares use read-only admission without replacing or leaving practice', async ({ page }) => {
+test('live native snapshots use read-only admission without replacing or leaving practice', async ({ page }) => {
   await seed(page, false)
-  await confirmStart(page, 'vwan')
+  await confirmStart(page, 'azure-net')
   const original = (await practice(page)).document
   const originals = await stored(page)
   await page.evaluate(() => { location.hash = 's=not-valid-json' })
@@ -455,7 +421,7 @@ test('live legacy shares use read-only admission without replacing or leaving pr
   await expect(bar(page)).toContainText('your normal design is kept separately')
 })
 
-test('cross-provider file imports while practising remain in practice, not normal saves', async ({ page }) => {
+test('native WAN file imports while practising remain in practice, not normal saves', async ({ page }) => {
   await seed(page, false)
   const originals = await stored(page)
   await confirmStart(page, 'azure-net')
@@ -463,9 +429,9 @@ test('cross-provider file imports while practising remain in practice, not norma
     name: 'practice-native.json', mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify(exercises[0].starter.topology)),
   })
-  await expect(node(page, true)).toBeVisible()
-  expect((await practice(page)).document.mode).toBe('vwan')
-  await move(page, true)
+  await expect(node(page, false)).toBeVisible()
+  expect((await practice(page)).document.mode).toBe('full')
+  await move(page, false)
   expect(await stored(page)).toEqual(originals)
   await bar(page).getByRole('button', { name: 'Return to my design', exact: true }).click()
   await expect(page.getByTestId('aznet-app')).toBeVisible()
@@ -476,8 +442,12 @@ test('practice status and scoped discard remain accessible in narrow Japanese da
   await page.setViewportSize({ width: 390, height: 760 })
   await seed(page, false)
   await confirmStart(page, 'azure-net')
+  await openWorkspaceMenu(page, 'View')
   await page.locator('header [data-language-selector]').selectOption('ja')
+  await page.keyboard.press('Escape')
+  await openWorkspaceMenu(page, 'View')
   await page.getByLabel('Theme', { exact: true }).selectOption('dark')
+  await page.keyboard.press('Escape')
   await expect(bar(page)).toContainText('通常の設計は別に保持')
   for (const button of await bar(page).getByRole('button').all()) {
     const box = (await button.boundingBox())!
@@ -494,66 +464,49 @@ test('practice status and scoped discard remain accessible in narrow Japanese da
   expect((await practice(page)).active).toBe(true)
 })
 
-test('practice can resume from an ambiguous design library and return to a safe explicit choice', async ({ page }) => {
-  const saved: PracticeWorkspace = {
-    version: 1, courseId: 'local-practice', scenarioId: 'vwan-connect', active: false,
-    returnProvider: 'azure-net', document: exercises[0].starter,
-  }
-  await page.addInitScript(({ saved, normal }) => {
-    localStorage.setItem('vwan-visual-topology:v1', JSON.stringify(saved.document.topology))
-    localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology: normal.topology }))
-    localStorage.setItem('network-simulator:practice-workspace:v1', JSON.stringify(saved))
-  }, { saved, normal: exercises[1].starter })
-  await page.goto('/')
-  const library = page.getByRole('dialog', { name: 'Workspace', exact: true })
-  await expect(library).toContainText('Saved topologies are not opened or overwritten automatically')
-  const originals = await stored(page)
-  await library.getByRole('button', { name: 'Resume practice', exact: true }).click()
-  await expect(node(page, true)).toBeVisible()
-  await bar(page).getByRole('button', { name: 'Return to my design', exact: true }).click()
-  await expect(library).toContainText('Saved topologies are not opened or overwritten automatically')
-  expect(await stored(page)).toEqual(originals)
-})
 
-test('resuming after a normal provider change remembers the current return design across reload', async ({ page }) => {
-  await seed(page, true)
-  await confirmStart(page, 'vwan')
+
+test('resuming after opening a new design remembers the current return design across reload', async ({ page }) => {
+  await seed(page, false)
+  await confirmStart(page, 'azure-net')
   await bar(page).getByRole('button', { name: 'Return to my design', exact: true }).click()
+  await openWorkspaceMenu(page, 'File')
   await page.getByTestId('workspace-library-open').click()
   await page.getByRole('dialog', { name: 'Workspace', exact: true })
     .getByRole('button', { name: 'New topology', exact: true }).click()
-  await expect(page.getByTestId('aznet-app')).toBeVisible()
+  await waitForEmptyWorkspace(page)
   const originals = await stored(page)
   await bar(page).getByRole('button', { name: 'Resume practice', exact: true }).click()
   await expect.poll(async () => (await practice(page)).returnProvider).toBe('azure-net')
   await page.reload()
-  await expect(node(page, true)).toBeVisible()
+  await expect(node(page, false)).toBeVisible()
   await bar(page).getByRole('button', { name: 'Return to my design', exact: true }).click()
   await expect(page.getByTestId('aznet-app')).toBeVisible()
+  await expect(page.getByRole('tab', { name: 'Empty Topology', exact: true })).toHaveAttribute('aria-selected', 'true')
   expect(await stored(page)).toEqual(originals)
 })
 
-test('returning to an unsaved normal VWAN design retains its edit and storage warning', async ({ page }) => {
-  await seed(page, true)
+test('returning to an unsaved normal design retains its edit and storage warning', async ({ page }) => {
+  await seed(page, false)
   const originals = await stored(page)
   await page.evaluate(() => {
     const original = Storage.prototype.setItem
     Storage.prototype.setItem = function (key, value) {
-      if (key === 'vwan-visual-topology:v1' || /^network-simulator:workspace-tab:v1:.*:topology$/.test(key)) {
+      if (key === 'aznet-visual-topology:v1' || /^network-simulator:workspace-tab:v1:.*:topology$/.test(key)) {
         throw new Error('Normal document exceeds quota')
       }
       return original.call(this, key, value)
     }
   })
-  await move(page, true)
-  const editedPosition = await position(page, true)
-  const warning = page.getByTestId('document-save-state')
+  await move(page, false)
+  const editedPosition = await position(page, false)
+  const warning = page.locator('.document-artifact-details > summary')
   await expect(warning).toHaveText('Not saved')
   await expect(warning).toHaveAttribute('title', /Profile recovery unavailable/)
-  await confirmStart(page, 'vwan')
+  await confirmStart(page, 'azure-net')
   await bar(page).getByRole('button', { name: 'Return to my design', exact: true }).click()
   await expect(warning).toHaveText('Not saved')
   await expect(warning).toHaveAttribute('title', /Profile recovery unavailable/)
-  expect(await position(page, true)).toBe(editedPosition)
+  expect(await position(page, false)).toBe(editedPosition)
   expect(await stored(page)).toEqual(originals)
 })

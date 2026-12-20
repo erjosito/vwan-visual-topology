@@ -46,12 +46,10 @@ try {
   const errors = []
   page.on('pageerror', (error) => errors.push(error.message))
   for (const [mode, file] of [
-    ['vwan', ['hub-routing-preferences.json']],
-    ['hub-spoke', ['azure-net', 'hub-spoke-firewall-udr.json']],
     ['full', ['azure-net', 'hybrid-vwan-and-hub-spoke.json']],
   ]) {
     await page.goto(`app://simulator/?mode=${mode}`)
-    await page.getByTestId(mode === 'vwan' ? 'vwan-app' : 'aznet-app').waitFor()
+    await page.getByTestId('aznet-app').waitFor()
     const topology = JSON.parse(await readFile(resolve('public', 'docs', 'samples', ...file), 'utf8'))
     const result = await page.evaluate((request) => window.desktopSimulator.simulate(request), {
       contractVersion: 1, operation: 'simulate', document: { mode, topology },
@@ -79,8 +77,8 @@ try {
       expect(contract.value.application.decisions.every((decision) => decision.outcome === 'not-assessed')).toBe(true)
     }
   }
-  await page.goto('app://simulator/?mode=vwan')
-  await page.getByTestId('vwan-app').waitFor()
+  await page.goto('app://simulator/')
+  await page.getByTestId('aznet-app').waitFor()
   const workspaceActions = page.getByRole('button', { name: 'Workspace actions', exact: true })
   if (await workspaceActions.isVisible() && await workspaceActions.getAttribute('aria-expanded') === 'false') await workspaceActions.click()
   await page.locator('.presentation-group > summary').filter({ hasText: /^Help$/ }).click()
@@ -143,7 +141,7 @@ try {
     executableSha256: executablePath ? createHash('sha256').update(await readFile(executablePath)).digest('hex') : null,
     asarSha256: executablePath ? createHash('sha256').update(await readFile(join(dirname(executablePath), 'resources', 'app.asar'))).digest('hex') : null,
     evidence: 'Actual Electron + synthetic samples + reachable loopback canary; no authenticated Azure calls.',
-    scope: 'Startup, three local engine simulations, six unavailable HTTP/DNS contract inspections, documentation, HTTP(S)/WS(S) renderer probes and session HTTP(S) probes.',
+    scope: 'Startup, native v2 local engine simulation, two unavailable HTTP/DNS contract inspections, documentation, HTTP(S)/WS(S) renderer probes and session HTTP(S) probes.',
     canaryPositiveControl: true, explicitPacCanary: true, applicationCanaryConnections: connections,
     chromiumConnectAndResolverEvents: counts, rendererProbes: probes, sessionHttpProbes: 'blocked',
     limitations: 'Chromium net log is not an OS-wide process-tree/firewall trace or Azure CLI endpoint evidence.',

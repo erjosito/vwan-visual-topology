@@ -1,5 +1,5 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { dirname, resolve } from 'node:path'
 import { chromium } from '@playwright/test'
 import { createProductionServer } from './production-server.mjs'
 import { assetGraph, initialAssetGraph } from './production-assets.mjs'
@@ -17,7 +17,7 @@ try {
     initialReferencedGraph: await initialAssetGraph(root),
     modes: [],
   }
-  for (const mode of ['vwan', 'hub-spoke', 'full']) {
+  for (const mode of ['full']) {
     const context = await browser.newContext()
     const page = await context.newPage()
     const requests = new Set()
@@ -26,33 +26,32 @@ try {
       if (/\.(js|css)$/.test(path)) requests.add(path)
     })
     await page.goto(`http://127.0.0.1:${server.address().port}/?mode=${mode}`)
-    await page.getByTestId(mode === 'vwan' ? 'vwan-app' : 'aznet-app').waitFor()
+    await page.getByTestId('aznet-app').waitFor()
     const readyMs = await page.evaluate(() => performance.now())
     await page.waitForLoadState('networkidle')
     const initialRequests = await assetGraph([...requests], root)
     const start = performance.now()
-    const panelOpener = mode === 'vwan' ? page.getByRole('button', { name: 'Azure files', exact: true, includeHidden: true }) : page.getByTestId('aznet-open-sample-gallery-btn')
+    const panelOpener = page.getByTestId('aznet-open-sample-gallery-btn')
     await page.locator('.presentation-group').filter({ has: panelOpener }).locator('summary').click()
     await panelOpener.click()
-    await (mode === 'vwan' ? page.getByRole('dialog', { name: 'Azure files', exact: true }) : page.getByTestId('aznet-sample-gallery-modal')).waitFor()
+    await page.getByTestId('aznet-sample-gallery-modal').waitFor()
     const firstOptionalPanelMs = performance.now() - start
-    await (mode === 'vwan' ? page.getByRole('button', { name: 'Close Azure files', exact: true }) : page.getByTestId('aznet-close-sample-gallery-btn')).click()
-    const nextMode = mode === 'vwan' ? 'hub-spoke' : 'vwan'
+    await page.getByTestId('aznet-close-sample-gallery-btn').click()
     const switchStart = performance.now()
-    const file = nextMode === 'vwan' ? 'public/docs/samples/hub-routing-preferences.json' : 'public/docs/samples/azure-net/hub-spoke-firewall-udr.json'
+    const file = resolve('public', 'docs', 'samples', 'azure-net', 'hub-spoke-firewall-udr.json')
     await page.locator('input[data-desktop-import]').setInputFiles({
       name: 'compatible.json', mimeType: 'application/json', buffer: await readFile(file),
     })
-    await page.getByTestId(nextMode === 'vwan' ? 'vwan-app' : 'aznet-app').waitFor()
-    const firstInactiveWorkspaceMs = performance.now() - switchStart
+    await page.getByTestId('aznet-app').waitFor()
+    const firstAdditionalDocumentMs = performance.now() - switchStart
     const languageStart = performance.now()
     await page.locator('.presentation-group:has([data-language-selector]) > summary').click()
     await page.locator('header [data-language-selector]').selectOption('ja')
     await page.locator('html[lang="ja"]').waitFor()
     await page.locator('header [data-language-selector][aria-label="言語 / Language"]').waitFor({ state: 'attached' })
     const firstJapaneseSwitchMs = performance.now() - languageStart
-    result.modes.push({ mode, language: 'en', readyMs, initialRequests, firstOptionalPanelMs, firstInactiveWorkspaceMs,
-      firstJapaneseSwitchMs, firstJapaneseSwitchWorkspace: nextMode })
+    result.modes.push({ mode, language: 'en', readyMs, initialRequests, firstOptionalPanelMs, firstAdditionalDocumentMs,
+      firstJapaneseSwitchMs, firstJapaneseSwitchWorkspace: 'full' })
     await context.close()
   }
   const context = await browser.newContext()

@@ -19,7 +19,7 @@ export interface MatrixHub {
 }
 export interface MatrixRow {
   key: string; id: string; name: string; hubId: string; kind: MatrixConnectionKind; enabled: boolean
-  config: HubRoutingConfiguration; legacy: boolean; sourceIds: string[]
+  config: HubRoutingConfiguration; legacy: boolean; sourceIds: string[]; prefixes: string[]
   routingOwnerId?: string
   managed: boolean; policy?: HubRoutingConfiguration; issues: MatrixIssue[]; limitations: string[]
   association?: MatrixTable
@@ -44,10 +44,10 @@ export function vwanRoutingMatrix(topology: MatrixTopology, wanId: string): Rout
     }
   })
   const attachments: { id: string; name: string; hubId?: string; kind: MatrixConnectionKind; enabled: boolean;
-    config?: HubRoutingConfiguration; effectiveConfig: HubRoutingConfiguration; sourceIds?: string[]; routingOwnerId?: string }[] = mixed ? [
+    config?: HubRoutingConfiguration; effectiveConfig: HubRoutingConfiguration; sourceIds?: string[]; routingOwnerId?: string; prefixes?: string[] }[] = mixed ? [
       ...topology.vnets.flatMap(vnet => vnet.vwanHubAttachment ? [{
         id: vnet.id, name: vnet.name, hubId: vnet.vwanHubAttachment.hubId, kind: 'VNet' as const, enabled: vnet.vwanHubAttachment.enabled,
-        config: vnet.vwanHubAttachment.hubRouting, effectiveConfig: azHubRouting(vnet.vwanHubAttachment.hubRouting),
+        config: vnet.vwanHubAttachment.hubRouting, effectiveConfig: azHubRouting(vnet.vwanHubAttachment.hubRouting), prefixes: vnet.prefixes,
       }] : []),
       ...topology.erLinks.filter(link => link.targetKind === 'vwan-hub').map(link => ({
         ...link, hubId: link.targetId, kind: 'ExpressRoute' as const, config: link.hubRouting, effectiveConfig: azHubRouting(link.hubRouting),
@@ -107,7 +107,7 @@ export function vwanRoutingMatrix(topology: MatrixTopology, wanId: string): Rout
       key: JSON.stringify([wanId, hub.id, attachment.kind, attachment.id]), id: attachment.id, name: attachment.name,
       hubId: hub.id, kind: attachment.kind, enabled: attachment.enabled, config, legacy, managed,
       routingOwnerId: attachment.routingOwnerId,
-      sourceIds: attachment.sourceIds ?? [], policy: managed ? routingIntentConfiguration(hub) : undefined,
+      sourceIds: attachment.sourceIds ?? [], prefixes: attachment.prefixes ?? [], policy: managed ? routingIntentConfiguration(hub) : undefined,
       association, cells, issues: [...issues], limitations: [...hub.limitations, ...(config.limitations ?? [])],
     }
   }))

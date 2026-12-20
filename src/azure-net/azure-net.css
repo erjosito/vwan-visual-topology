@@ -80,6 +80,10 @@
   color: var(--text-muted);
 }
 
+.aznet-brand[data-desktop-brand] {
+  width: auto;
+}
+
 .aznet-topbar-hubspoke .aznet-brand h1 span {
   color: var(--text-muted);
 }
@@ -181,13 +185,13 @@
 }
 
 .aznet-topbar .aznet-btn {
-  background: var(--surface-muted);
-  color: var(--text-muted);
+  background: var(--surface);
+  color: var(--text);
   border-color: var(--border);
 }
 
 .aznet-topbar .aznet-btn:hover:not(:disabled) {
-  background: var(--surface-muted);
+  background: var(--surface-hover);
 }
 
 .aznet-btn-primary {
@@ -287,6 +291,22 @@
   margin-block: 10px;
   font-size: 12px;
 }
+
+.aznet-link-legend {
+  position: absolute;
+  bottom: 68px;
+  right: 14px;
+  z-index: 4;
+  max-width: min(320px, calc(100% - 28px));
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 11px;
+}
+.aznet-link-legend summary { cursor: pointer; font-weight: 600; }
+.aznet-link-legend p { margin: 8px 0 0; }
 
 .aznet-analysis-actions {
   display: flex;

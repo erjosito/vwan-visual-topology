@@ -1,3 +1,4 @@
+import { openWorkspaceMenu } from './document-action-helpers'
 import { expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { readFile } from 'node:fs/promises'
@@ -89,6 +90,7 @@ for (const language of ['en', 'ja'] as const) {
 }
 
 const status = (page: Page) => page.getByTestId('learning-status')
+const statusDescription = (page: Page) => expect.poll(() => status(page).getAttribute('aria-description'))
 const details = (page: Page) => page.getByTestId('learning-status-details')
 const saved = (page: Page, key: string) => page.evaluate((key) => localStorage.getItem(key), key)
 async function open(page: Page) {
@@ -108,12 +110,14 @@ for (const language of ['en', 'ja'] as const) {
     await page.setViewportSize({ width: 390, height: 844 })
     if (language === 'ja') await page.addInitScript(() => localStorage.setItem('aznet-theme', 'dark'))
     await page.goto('/?mode=full')
+    await openWorkspaceMenu(page, 'View')
     await page.locator('header [data-language-selector]').selectOption(language)
+    await page.keyboard.press('Escape')
     const name = curriculumV2Bundle.course.title[language]
     const plannedName = language === 'en' ? 'Planned tracks' : '計画中のトラック'
     const plannedStatus = language === 'en' ? 'Planned' : '計画中'
     const titles = language === 'en' ? ['DNS and name resolution', 'Application delivery'] : ['DNS と名前解決', 'アプリケーション配信']
-    await expect(status(page)).toContainText(name)
+    await statusDescription(page).toContain(name)
     const before = await page.evaluate(({ guided, practice }) => [
       localStorage.getItem(guided), localStorage.getItem(practice), localStorage.getItem('aznet-visual-topology:v1'),
     ], { guided: guidedProgressKey, practice: practiceWorkspaceKey })
@@ -172,30 +176,30 @@ for (const unavailable of [false, true]) {
 test('first-earned points, checkpoint gap and linear position survive reload and replay without farming', async ({ page }) => {
   test.setTimeout(60_000)
   await open(page); await completeLearningTasks(page, 1)
-  await expect(status(page)).toContainText('Not signed in')
-  await expect(status(page)).toContainText('White belt · 10 points')
+  await statusDescription(page).toContain('Not signed in')
+  await statusDescription(page).toContain('White belt · 10 points')
   await status(page).click()
   await expect(details(page)).toContainText('White/Yellow belt · 70 points remaining')
   await expect(details(page)).toContainText('Required mastery checkpoints remaining: 1')
   await details(page).getByRole('button', { name: 'Close learning status', exact: true }).click()
   await page.reload()
-  await expect(status(page)).toContainText('White belt')
-  await expect(status(page)).toContainText('10 points')
+  await statusDescription(page).toContain('White belt')
+  await statusDescription(page).toContain('10 points')
   await openLearning(page)
   await expect(learningSidebar(page).getByTestId('learning-active-track')).toContainText(curriculumV2Bundle.course.title.en)
   await expect(learningSidebar(page).getByTestId('learning-task')).toHaveAttribute('data-task-id', 'v2-peering.address')
   await completeLearningTasks(page, 2)
   const points = 40
-  await expect(status(page)).toContainText(`${points} points`)
+  await statusDescription(page).toContain(`${points} points`)
   const ledger = await saved(page, guidedProgressKey)
   await learningOptions(page)
   await learningSidebar(page).getByRole('button', { name: 'Replay this lesson', exact: true }).click()
   await learningSidebar(page).getByRole('button', { name: 'Start lesson replay', exact: true }).click()
   await completeLearningTasks(page, 2)
-  await expect(status(page)).toContainText(`${points} points`)
+  await statusDescription(page).toContain(`${points} points`)
   expect(await saved(page, guidedProgressKey)).toBe(ledger)
   await page.reload()
-  await expect(status(page)).toContainText(`${points} points`)
+  await statusDescription(page).toContain(`${points} points`)
 })
 
 test('quota-failed points are explicitly session-only, can be saved later, and scoped reset preserves legacy and canvases', async ({ page }) => {
@@ -214,7 +218,8 @@ test('quota-failed points are explicitly session-only, can be saved later, and s
   await loadLearningNetwork(page)
   await learningSidebar(page).getByTestId(`learning-guide-${curriculumV2Bundle.lessons[0].tasks[0].guidanceIds[0]}`).click()
   await expect(learningSidebar(page).getByTestId('learning-debrief')).toBeVisible()
-  await expect(status(page)).toContainText('10 points · Session only')
+  await statusDescription(page).toContain('10 points')
+  await expect(status(page)).toHaveAccessibleName(/Session only/)
   expect(await saved(page, guidedProgressKey)).toBe(original)
   await status(page).click()
   await expect(details(page).getByRole('status')).toContainText('progress could not be saved')
@@ -227,10 +232,10 @@ test('quota-failed points are explicitly session-only, can be saved later, and s
   const normal = await saved(page, 'aznet-visual-topology:v1')
   await details(page).getByRole('button', { name: 'Reset guided learning progress', exact: true }).click()
   await details(page).getByRole('button', { name: 'Cancel', exact: true }).click()
-  await expect(status(page)).toContainText('10 points')
+  await statusDescription(page).toContain('10 points')
   await details(page).getByRole('button', { name: 'Reset guided learning progress', exact: true }).click()
   await details(page).getByRole('button', { name: 'Delete guided history & points', exact: true }).click()
-  await expect(status(page)).toContainText('White belt · 0 points')
+  await statusDescription(page).toContain('White belt · 0 points')
   expect(await saved(page, guidedProgressKey)).toBeNull()
   expect(await saved(page, practiceWorkspaceKey)).toBe(practice)
   expect(await saved(page, 'aznet-visual-topology:v1')).toBe(normal)
@@ -242,7 +247,7 @@ test('quota-failed points are explicitly session-only, can be saved later, and s
 test('damaged guided data is not zero credit, cannot be overwritten by completion, and has an original-byte backup', async ({ page }) => {
   await page.addInitScript((key) => localStorage.setItem(key, 'damaged guided original'), guidedProgressKey)
   await open(page)
-  await expect(status(page)).toContainText('Learning progress unavailable')
+  await statusDescription(page).toContain('Learning progress unavailable')
   await loadLearningNetwork(page)
   await learningSidebar(page).getByTestId(`learning-guide-${curriculumV2Bundle.lessons[0].tasks[0].guidanceIds[0]}`).click()
   await expect(learningSidebar(page).getByTestId('learning-feedback')).toContainText('Completion could not be recorded')
@@ -254,7 +259,7 @@ test('damaged guided data is not zero credit, cannot be overwritten by completio
   expect(await backup(page)).toBe('damaged guided original')
   await details(page).getByRole('button', { name: 'Reset guided learning progress', exact: true }).click()
   await details(page).getByRole('button', { name: 'Delete guided history & points', exact: true }).click()
-  await expect(status(page)).toContainText('0 points')
+  await statusDescription(page).toContain('0 points')
 })
 
 test('actual competing tabs cannot write practice or farm points, and recover the latest canvas after the owner closes', async ({ page, context }) => {
@@ -263,7 +268,7 @@ test('actual competing tabs cannot write practice or farm points, and recover th
   const other = await context.newPage()
   try {
     await other.goto('/')
-    await expect(status(other)).toContainText('10 points')
+    await statusDescription(other).toContain('10 points')
     const bar = other.getByTestId('practice-workspace-bar')
     await expect(bar.getByRole('alert')).toContainText('Another tab owns practice')
     await expect(bar.getByRole('button', { name: 'Resume practice', exact: true })).toBeVisible()
@@ -277,7 +282,7 @@ test('actual competing tabs cannot write practice or farm points, and recover th
     const completed = 4
     await completeLearningTasks(page, completed - 1)
     const points = curriculumV2Bundle.lessons[0].tasks.slice(0, completed).reduce((sum, task) => sum + task.points, 0)
-    await expect(status(other)).toContainText(`${points} points`)
+    await statusDescription(other).toContain(`${points} points`)
     const latest = await saved(page, practiceWorkspaceKey)
     expect(latest).not.toBe(unchanged)
     await page.close()
@@ -287,7 +292,7 @@ test('actual competing tabs cannot write practice or farm points, and recover th
     await expect(bar).toContainText('your normal design is kept separately')
     expect(JSON.parse((await saved(other, practiceWorkspaceKey))!).document).toEqual(JSON.parse(latest!).document)
     await completeLearningTasks(other)
-    await expect(status(other)).toContainText(`${points + curriculumV2Bundle.lessons[0].tasks[completed].points} points`)
+    await statusDescription(other).toContain(`${points + curriculumV2Bundle.lessons[0].tasks[completed].points} points`)
     expect(JSON.parse((await saved(other, guidedProgressKey))!).completions).toHaveLength(completed + 1)
   } finally { await other.close() }
 })
@@ -317,22 +322,4 @@ test('reset refuses a record changed after confirmation instead of deleting the 
     await expect(details(page).getByRole('alert')).toContainText('Nothing is reported as saved or reset')
     expect(await saved(page, guidedProgressKey)).toBe('unexpected external record')
   } finally { await other.close() }
-})
-
-test('Japanese dark narrow status is keyboard accessible and identifies the belt without relying on color', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 })
-  await page.addInitScript(() => localStorage.setItem('aznet-theme', 'dark'))
-  await page.goto('/?mode=vwan')
-  await page.locator('header [data-language-selector]').selectOption('ja')
-  await expect(status(page)).toContainText('未サインイン')
-  await expect(status(page)).toContainText('白帯')
-  await status(page).click()
-  const bounds = (await details(page).boundingBox())!
-  expect(bounds.x).toBeGreaterThanOrEqual(0)
-  expect(bounds.x + bounds.width).toBeLessThanOrEqual(390)
-  expect((await new AxeBuilder({ page }).include('.learning-status-panel').analyze()).violations).toEqual([])
-  await details(page).getByRole('button', { name: '学習状態を閉じる', exact: true }).focus()
-  await page.keyboard.press('Escape')
-  await expect(details(page)).toHaveCount(0)
-  await expect(status(page)).toBeFocused()
 })

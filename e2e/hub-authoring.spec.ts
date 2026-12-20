@@ -10,10 +10,10 @@ import '../src/route-map-messages-ja'
 import { vpnNatFixture } from '../tests/fixtures/vpn-nat'
 import { ALL_KNOWN_AZURE_REGIONS } from '../src/er-locations-catalog'
 import { projectAzFailures, projectVwanFailures } from '../src/failures'
-import { openWorkspaceActions } from './document-action-helpers'
+import { openWorkspaceActions, openWorkspaceMenu, runWorkspaceHistory } from './document-action-helpers'
 import '../src/ErRouteLearningSettings'
 
-for (const mode of ['vwan', 'full'] as const) for (const language of ['en', 'ja'] as const) {
+for (const mode of ['full'] as const) for (const language of ['en', 'ja'] as const) {
   test(`${mode} ${language}: retains gateway-scoped ER controls and advanced source upgrade evidence without changing attachments`, async ({ page }) => {
     await loadLanguage(language)
     const text = (value: string) => translate(language, value)
@@ -60,7 +60,7 @@ async function openRegionEditor(page: Page, mode: string, text: (value: string) 
   return mode === 'vwan' ? page.locator('.object-editor') : page.getByTestId('aznet-vwanhub-config-hub-local')
 }
 
-for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
+for (const mode of ['full'] as const) {
   test(`${mode}: Metro ER locations can be selected, reopened and applied from the catalog`, async ({ page }) => {
     const native = hubFirewallTopology()
     native.erLocations = [{ id: 'er-metro', name: 'Metro circuit' }]
@@ -107,7 +107,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
   })
 }
 
-for (const mode of ['vwan', 'full'] as const) for (const language of ['en', 'ja'] as const) {
+for (const mode of ['full'] as const) for (const language of ['en', 'ja'] as const) {
   test(`${mode} ${language}: hub region selection preserves aliases and updates saved regional failure domains`, async ({ page }) => {
     await loadLanguage(language)
     const text = (value: string) => translate(language, value)
@@ -179,7 +179,7 @@ for (const mode of ['vwan', 'full'] as const) for (const language of ['en', 'ja'
   })
 }
 
-for (const mode of ['vwan', 'full'] as const) {
+for (const mode of ['full'] as const) {
   test(`${mode}: unknown and missing hub regions stay current until explicitly replaced`, async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem('aznet-ui-preview:v1', 'true'))
     await page.goto(`/?mode=${mode}`)
@@ -234,7 +234,6 @@ test('full: creating a hub immediately offers its labeled region dropdown', asyn
 
 for (const profile of [
   { preview: true, language: 'en', width: 1440 },
-  { preview: false, language: 'en', width: 1440 },
   { preview: true, language: 'ja', width: 390 },
 ] as const) {
   test(`full ${profile.language} ${profile.preview}: hub sections author scoped route maps and VPN NAT without changing ownership`, async ({ page }, testInfo) => {
@@ -367,7 +366,7 @@ async function saved(page: Page, mode: string) {
   }, mode)
 }
 
-for (const mode of ['vwan', 'full'] as const) for (const language of ['en', 'ja'] as const) {
+for (const mode of ['full'] as const) for (const language of ['en', 'ja'] as const) {
   test(`${mode} ${language}: routing intent owns connection tables but not default or static propagation`, async ({ page }) => {
     await loadLanguage(language)
     const text = (value: string) => translate(language, value)
@@ -426,7 +425,7 @@ for (const mode of ['vwan', 'full'] as const) for (const language of ['en', 'ja'
     const removed = await saved(page, mode)
     expect(mode === 'vwan' ? removed.spokes[0].hubRouting.labels : removed.vnets[0].vwanHubAttachment.hubRouting.labels).toEqual(['default'])
     await page.setViewportSize({ width: 1440, height: 1100 })
-    await page.getByRole('button', { name: new RegExp(`Undo|${text('Undo')}`) }).click()
+    await runWorkspaceHistory(page, 'Undo')
     const undone = await saved(page, mode)
     expect(mode === 'vwan' ? undone.hubs[0].routingIntent.private : undone.vwanHubs[0].routingIntent.private).toBe(true)
     expect(mode === 'vwan' ? undone.spokes[0].hubRouting.propagatedTableIds : undone.vnets[0].vwanHubAttachment.hubRouting.propagatedTableIds).toEqual(['noneRouteTable'])
@@ -462,7 +461,7 @@ test('full: hub VPN NAT explains missing IPsec connections instead of offering S
   expect(result.vpnConnections).toEqual(topology.vpnConnections)
 })
 
-for (const mode of ['vwan', 'full'] as const) for (const language of ['en', 'ja'] as const) {
+for (const mode of ['full'] as const) for (const language of ['en', 'ja'] as const) {
   test(`${mode} ${language}: discover Firewall without intent and inspect honest derived gateway capabilities`, async ({ page }, testInfo) => {
     await loadLanguage(language)
     const text = (value: string) => translate(language, value)
@@ -534,7 +533,7 @@ for (const mode of ['vwan', 'full'] as const) for (const language of ['en', 'ja'
   })
 }
 
-for (const mode of ['vwan', 'full'] as const) for (const language of ['en', 'ja'] as const) {
+for (const mode of ['full'] as const) for (const language of ['en', 'ja'] as const) {
   test(`${mode} ${language}: reciprocal hub connections preserve originals and reject silent reattachment`, async ({ page }) => {
     await loadLanguage(language)
     const text = (value: string) => translate(language, value)
@@ -618,7 +617,7 @@ for (const mode of ['vwan', 'full'] as const) for (const language of ['en', 'ja'
   })
 }
 
-for (const mode of ['vwan', 'full'] as const) for (const language of ['en', 'ja'] as const) {
+for (const mode of ['full'] as const) for (const language of ['en', 'ja'] as const) {
   test(`${mode} ${language}: selectable VNet connections edit original routing without authoring ordinary peerings`, async ({ page }) => {
     await loadLanguage(language)
     const text = (value: string) => translate(language, value)
@@ -676,10 +675,10 @@ for (const mode of ['vwan', 'full'] as const) for (const language of ['en', 'ja'
     expect((await new AxeBuilder({ page }).include('[data-testid="vwan-vnet-connection-panel"]').analyze()).violations).toEqual([])
     const flag = panel.getByLabel(text('Propagate default route (0.0.0.0/0)'), { exact: true })
     await flag.check()
-    await page.getByRole('button', { name: new RegExp(`Undo|${text('Undo')}`) }).click()
+    await runWorkspaceHistory(page, 'Undo')
     await expect(flag).not.toBeChecked()
     expect(await saved(page, mode)).toEqual(original)
-    await page.getByRole('button', { name: new RegExp(`Redo|${text('Redo')}`) }).click()
+    await runWorkspaceHistory(page, 'Redo')
     await expect(flag).toBeChecked()
     await panel.getByLabel(text('Associated table'), { exact: true }).selectOption('untrusted')
     await panel.getByLabel(text('Propagation labels'), { exact: true }).fill('trusted, CaseSensitive')
@@ -732,7 +731,7 @@ for (const mode of ['vwan', 'full'] as const) for (const language of ['en', 'ja'
   })
 }
 
-for (const mode of ['vwan', 'full'] as const) {
+for (const mode of ['full'] as const) {
   test(`${mode}: opening imported VNet connections preserves unknown scopes and omitted legacy defaults`, async ({ page }) => {
     const native = hubFirewallTopology()
     const mixed = azHubFirewallTopology()
@@ -768,7 +767,7 @@ for (const mode of ['vwan', 'full'] as const) {
   })
 }
 
-for (const mode of ['vwan', 'hub-spoke', 'full']) for (const language of ['en', 'ja'] as const) {
+for (const mode of ['full']) for (const language of ['en', 'ja'] as const) {
   test(`${mode} ${language}: clear is explicit, safely focused and preserves unrelated local data`, async ({ page }) => {
     await loadLanguage(language)
     const text = (value: string) => translate(language, value)
@@ -788,6 +787,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) for (const language of ['en', 
     const trigger = mode === 'vwan' ? page.getByRole('button', { name: text('Clear topology'), exact: true }) : page.getByTestId('aznet-clear-topology-btn')
     const dialog = page.getByRole('dialog', { name: text('Clear topology'), exact: true })
     for (const method of ['cancel', 'escape', 'close']) {
+      await openWorkspaceMenu(page, 'Edit')
       await trigger.click()
       await expect(dialog).toBeVisible()
       await expect(dialog.getByRole('button', { name: text('Cancel clearing'), exact: true })).toBeFocused()
@@ -796,14 +796,16 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) for (const language of ['en', 
       else if (method === 'cancel') await page.keyboard.press('Enter')
       else await dialog.getByRole('button', { name: translate(language, 'Close {0}', text('Clear topology')), exact: true }).click()
       await expect(dialog).toHaveCount(0)
-      await expect(trigger).toBeFocused()
+      await expect(trigger.locator('xpath=ancestor::details[1]').locator(':scope > summary')).toBeFocused()
       expect(await saved(page, mode)).toEqual(original)
     }
+    await openWorkspaceMenu(page, 'Edit')
     await trigger.click()
     await dialog.getByRole('button', { name: text('Clear all objects'), exact: true }).click()
     await expect(dialog).toHaveCount(0)
     await page.getByRole('dialog', { name: language === 'ja' ? '閉じる前に変更を保存しますか?' : 'Save changes before closing?', exact: true })
       .getByRole('button', { name: language === 'ja' ? '破棄して閉じる' : 'Discard and close', exact: true }).click()
+    await openWorkspaceMenu(page, 'Edit')
     await expect(trigger).toBeVisible()
     const empty = await saved(page, mode)
     expect(mode === 'vwan' ? empty.hubs : empty.vwanHubs).toHaveLength(0)

@@ -50,7 +50,7 @@ export function createDocumentSaveState(storage: () => Pick<Storage, 'getItem' |
   try {
     const raw = storage().getItem(cloudDocumentKey)
     const value = raw && raw.length <= 4096 ? JSON.parse(raw) as Association : undefined
-    if (value?.version === 1 && ['vwan', 'azure-net'].includes(value.provider)
+    if (value?.version === 1 && value.provider === 'azure-net'
       && typeof value.accountId === 'string' && value.accountId.length > 0 && value.accountId.length <= 1000
       && typeof value.name === 'string' && value.name.length <= 120
       && /^[0-9a-f-]{36}$/.test(value.id) && /^"[\x21\x23-\x7e]{1,160}"$/.test(value.etag)

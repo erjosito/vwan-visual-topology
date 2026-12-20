@@ -5,6 +5,10 @@ import type { Candidate } from '../routing'
 import type { AzArsPreference, AzErLink } from './model'
 
 export interface AzBgpRibEntry {
+  p2sPool?: string
+  p2sGatewayId?: string
+  p2sConfigurationId?: string
+  interWanVpnId?: string
   erOrigin?: { kind: 'standalone-vnet' | 'vwan-vnet' | 'transit'; hubId?: string }
   vpnTunnelId?: string
   vpnGatewayInstanceId?: string
@@ -18,9 +22,9 @@ export interface AzBgpRibEntry {
   sourceVnetId?: string
   nextHopName: string
   nextHopIp?: string
-  nextHopKind: 'er-location' | 'site' | 'vnet-gateway' | 'appliance' | 'vwan-hub' | 'local' | 'hub-firewall'
+  nextHopKind: 'er-location' | 'site' | 'vnet-gateway' | 'appliance' | 'vwan-hub' | 'local' | 'hub-firewall' | 'p2s-gateway'
   nextHopId: string
-  originProtocol: 'ExpressRoute' | 'VPN' | 'BGP-NVA' | 'VNet' | 'InterHub' | 'Static'
+  originProtocol: 'ExpressRoute' | 'VPN' | 'BGP-NVA' | 'VNet' | 'InterHub' | 'Static' | 'P2S'
   preferred: boolean
   tieSelection?: 'ecmp-eligible' | 'unresolved'
   weight?: number
@@ -34,7 +38,7 @@ export interface AzBgpRibEntry {
   protectedVnet?: boolean
   hubPath?: string[]
   vpnStatic?: boolean
-  hubTransport?: Transport | 'VNet'
+  hubTransport?: Transport | 'VNet' | 'P2S'
   erVwanVnetOrigin?: boolean
   secureOrigin?: boolean
   localPreference?: number
@@ -137,7 +141,7 @@ export function chooseHubWinners(hub: { id: string; preference: 'ExpressRoute' |
     const routes = entries.filter((route) => route.prefix === prefix)
     const candidates = routes.map((route): Candidate => ({
       key: route.id, prefix, asPath: route.asPath, weight: route.weight,
-      kind: route.nextHopKind === 'hub-firewall' || (route.staticRouteName && !route.originHubTableId) ? 'hub-static' : route.originProtocol === 'VNet' ? 'system' : route.vpnStatic ? 'vpn-static' : 'bgp',
+      kind: route.nextHopKind === 'hub-firewall' || (route.staticRouteName && !route.originHubTableId) ? 'hub-static' : route.originProtocol === 'VNet' || route.originProtocol === 'P2S' ? 'system' : route.vpnStatic ? 'vpn-static' : 'bgp',
       transport: route.nextHopKind === 'hub-firewall' ? 'Firewall' : route.hubTransport ?? (route.originProtocol === 'VNet' ? 'VNet' : route.originProtocol === 'BGP-NVA' ? 'SpokeNVA' : route.originProtocol === 'VPN' ? 'VPN' : 'ExpressRoute'),
       connectionId: route.connectionId ?? '', siteId: '', originHubId: route.originHubTableId ? route.nextHopId : hub.id,
       remote: Boolean(route.originHubTableId), secureOrigin: route.secureOrigin,
@@ -147,7 +151,7 @@ export function chooseHubWinners(hub: { id: string; preference: 'ExpressRoute' |
     return routes.map((route) => ({
       ...route, preferred: selected.has(route.id),
       tieSelection: selected.has(route.id) && selected.size > 1 ? 'unresolved' as const : undefined,
-      explanation: `${selected.has(route.id) ? 'Selected' : 'Not selected'}: ${decision.explanation.join(' ')}${route.routeMapTrace?.length ? ` · ${route.routeMapTrace.join('; ')}` : ''}`,
+      explanation: `${selected.has(route.id) ? 'Selected' : 'Not selected'}: ${decision.explanation.join(' ')}${route.routeMapTrace?.length ? ` · ${route.routeMapTrace.join('; ')}` : ''}${route.p2sPool ? ` · Configured P2S pool ${route.p2sPool}; derived allocation assumes one HA pair when scaleUnit is unspecified, not observed physical instance or session evidence.` : ''}`,
     }))
   })
 }

@@ -131,15 +131,10 @@ describe.each([501, 1000])('greater than 500 VNet envelope (%i references)', (co
     }
   })
 
-  it('respects the independent unchanged headless node admission', () => {
+  it('rejects retired headless documents without converting their large inventories', () => {
     const validation = executePlatform({ contractVersion: 1, operation: 'validate', document: { mode: 'vwan', topology } })
-    if (count === 501) {
-      expect(validation.errors).toEqual([])
-      expect(validation.status).toBe('complete')
-    } else {
-      expect(validation.status).toBe('invalid')
-      expect(validation.errors[0].message).toContain('Topology node limit')
-    }
+    expect(validation.status).toBe('invalid')
+    expect(validation.errors[0].message).toContain('Only full mode')
   })
   it('forwards a representative cross-hub route without dropping the additional VNets', () => {
     const simulation = simulate(topology)

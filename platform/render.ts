@@ -5,6 +5,9 @@ import { encodeFlowGif } from '../src/flow-export-gif'
 import type { PlatformResult } from '../src/platform/contract'
 
 export async function renderFlow(result: PlatformResult, assessmentId: string, input: FlowExportOptions = {}) {
+  if (result.document?.mode !== 'full' || result.document.topology.version !== 2) {
+    throw new Error('Only full mode with native topology v2 is supported.')
+  }
   const options = flowExportOptions(input)
   const scene = createFlowExportScene(result, assessmentId, options)
   const raster = (svg: string) => new Resvg(svg, { font: { defaultFontFamily: 'Arial' } }).render()

@@ -1,0 +1,12 @@
+{
+  "capture": "baseline-v2.json",
+  "nativeOpen": true,
+  "nativeSave": true,
+  "reload": true,
+  "bundleContainerDownloadAndReplay": true,
+  "evidenceContentValidation": "Run qualify.ts verify-desktop separately.",
+  "hubs": 2,
+  "vnets": 4,
+  "outboundRequests": [],
+  "pageErrors": []
+}

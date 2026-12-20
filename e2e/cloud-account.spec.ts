@@ -6,15 +6,15 @@ import { exampleCourse } from '../src/learning/course-examples'
 import { curriculumV2Bundle } from '../src/learning/curriculum-v2'
 import { orderedTasks } from '../src/learning/runner'
 import { openLearning, learningAdvancedOptions, completeLearningTasks, learningSidebar, completionFixture } from './learning-helpers'
-import { sampleHubSpokeFirewallUdr, sampleHybridVwanAndHubSpoke } from '../src/azure-net/model'
+import { sampleHubSpokeFirewallUdr, sampleHybridVwanAndHubSpoke } from '../src/azure-net/samples'
 import { readFileSync } from 'node:fs'
 import { workspaceStorageKeys, workspaceSessionKey } from '../src/workspace-session'
 import { parseCloudTopology } from '../src/cloud/contracts'
 import { graphicalDetailTopology } from '../tests/fixtures/network-detail'
-import { example } from '../src/model'
+import { sampleHybridVwanAndHubSpoke as example } from '../src/azure-net/samples'
 import AxeBuilder from '@axe-core/playwright'
 import { languageStorageKey } from '../src/i18n'
-import { openWorkspaceActions } from './document-action-helpers'
+import { openWorkspaceActions, openWorkspaceMenu, openWorkspaceTools, runWorkspaceHistory } from './document-action-helpers'
 
 async function documentCloudMetadata(page: Page, documentId?: string) {
   return page.evaluate(documentId => {
@@ -63,12 +63,27 @@ async function signIn(page: Page) {
   await expect(page.getByRole('button', { name: 'Refresh cloud topologies', exact: true })).toBeEnabled()
 }
 
+test('learning statistics require consent and can be withdrawn', async ({ page }) => {
+  const service = await setup(page)
+  await page.goto('/?mode=full')
+  await signIn(page)
+  await expect(page.getByText('Not included in learning statistics.', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Include my learning statistics', exact: true }).click()
+  await expect(page.getByText('Included in learning statistics.', { exact: true })).toBeVisible()
+  expect([...service.data.keys()].filter(key => key.startsWith('learning-statistics/'))).toHaveLength(1)
+  await page.getByRole('button', { name: 'Stop sharing learning statistics', exact: true }).click()
+  await expect(page.getByText('Not included in learning statistics.', { exact: true })).toBeVisible()
+  expect([...service.data.keys()].filter(key => key.startsWith('learning-statistics/'))).toHaveLength(0)
+})
+
 for (const language of ['en', 'ja'] as const) {
   test(`${language}: sign-in confirms practice discard and continues without reopening the account panel`, async ({ page }) => {
     await setup(page)
     const text = (en: string, ja: string) => language === 'ja' ? ja : en
-    await page.goto(`/?mode=${language === 'en' ? 'vwan' : 'full'}`)
+    await page.goto(`/?mode=${'full'}`)
+    await openWorkspaceMenu(page, 'View')
     await page.locator('header [data-language-selector]').selectOption(language)
+    await page.keyboard.press('Escape')
     await openLearning(page)
     await completeLearningTasks(page, 1, language)
     const originals = await page.evaluate(() => Object.fromEntries(Object.entries(localStorage).filter(([key]) =>
@@ -89,8 +104,8 @@ for (const language of ['en', 'ja'] as const) {
     page.once('dialog', dialog => { void dialog.accept() })
     await button.click()
     await expect.poll(() => page.evaluate(() => sessionStorage.getItem('mock-sign-in-count'))).toBe('1')
-    await expect(page.getByTestId('cloud-account-open')).toContainText(text('Cloud account', 'クラウド アカウント'))
-    await expect(page.getByTestId('learning-status')).toContainText('Test Alice')
+    await expect(page.getByTestId('cloud-account-open')).toHaveAccessibleName(`${text('Cloud account', 'クラウド アカウント')}: Test Alice`)
+    await expect.poll(() => page.getByTestId('learning-status').getAttribute('aria-description')).toContain('Test Alice')
     await expect.poll(() => page.evaluate(key => localStorage.getItem(key), practiceWorkspaceKey)).toBeNull()
     expect(await page.evaluate(key => localStorage.getItem(key), guidedProgressKey)).toBe(anonymous)
     expect(await page.evaluate(() => Object.fromEntries(Object.entries(localStorage).filter(([key]) =>
@@ -118,148 +133,15 @@ test('sign-in does not start when protected practice cannot be discarded', async
   expect(await page.evaluate(key => localStorage.getItem(key), practiceWorkspaceKey)).toBe(practice)
 })
 
-for (const language of ['en', 'ja'] as const) {
-  test(`${language}: library backup preserves GUIDs and restores only explicitly chosen conflicts`, async ({ page }) => {
-    const service = await setup(page), text = (en: string, ja: string) => language === 'ja' ? ja : en
-    const ids = [crypto.randomUUID(), crypto.randomUUID()], prefix = `users/${testOwner('alice')}/topologies/`
-    const documents = [
-      parseCloudTopology({ version: 1, name: 'WAN backup', description: 'Original WAN description', topology: example }),
-      parseCloudTopology({ version: 1, name: 'Mixed backup', description: 'Original mixed description',
-        topology: { ...sampleHubSpokeFirewallUdr, retainedExtension: { original: 'Keep native fields' } } }),
-    ]
-    for (const [index, id] of ids.entries()) {
-      await service.store.put(`${prefix}${id}.json`, JSON.stringify(documents[index]), null, documents[index].name, documents[index].description)
-    }
-    await page.setViewportSize({ width: language === 'ja' ? 390 : 1280, height: 1000 })
-    await page.addInitScript(language => {
-      localStorage.setItem('vwan-visual-topology:language:v1', language)
-      localStorage.setItem('aznet-ui-preview:v1', 'true')
-    }, language)
-    await page.goto('/?mode=vwan')
-    await page.getByTestId('cloud-account-open').click()
-    await page.getByRole('button', { name: text('Sign in with Microsoft', 'Microsoft でサインイン'), exact: true }).click()
-    await expect(page.getByTestId('cloud-progress-status')).toContainText(language === 'ja' ? '同期' : 'Synced')
-    const open = page.getByRole('button', { name: text('Library backup and import', 'ライブラリのバックアップと取込'), exact: true })
-    await open.click()
-    const tools = page.getByRole('dialog', { name: text('Library backup and import', 'ライブラリのバックアップと取込'), exact: true })
-    const local = await page.evaluate(() => Object.fromEntries(Object.entries(localStorage).filter(([key]) =>
-      key.startsWith('network-simulator:workspace-tab:') || key === 'network-simulator:practice-workspace:v1')))
-    await tools.getByRole('checkbox', { name: /^WAN backup / }).check()
-    await tools.getByRole('button', { name: text('Prepare selected backup', '選択したバックアップを準備'), exact: true }).click()
-    await expect(tools.getByText(language === 'ja' ? /^1件を準備/ : /^1 topologies prepared/)).toBeVisible()
-    await tools.getByRole('button', { name: text('Prepare whole-library backup', 'ライブラリ全体のバックアップを準備'), exact: true }).click()
-    await expect(tools.getByText(language === 'ja' ? /^2件を準備/ : /^2 topologies prepared/)).toBeVisible()
-    const downloading = page.waitForEvent('download')
-    await tools.getByRole('button', { name: text('Download backup', 'バックアップをダウンロード'), exact: true }).click()
-    const download = await downloading, raw = readFileSync((await download.path())!, 'utf8')
-    const archive = JSON.parse(raw)
-    expect(archive.entries).toEqual(ids.map((id, index) => ({ id, document: documents[index] })))
-    expect(raw).not.toContain('"etag"')
-    expect(raw).not.toContain('"token"')
-    await service.store.delete(`${prefix}${ids[0]}.json`, service.data.get(`${prefix}${ids[0]}.json`)!.etag)
-    await service.store.put(`${prefix}${ids[1]}.json`, JSON.stringify({ ...documents[1], name: 'Changed cloud save' }),
-      service.data.get(`${prefix}${ids[1]}.json`)!.etag, 'Changed cloud save')
-    const input = tools.getByLabel(text('Library backup JSON file', 'ライブラリのバックアップJSONファイル'), { exact: true })
-    await input.setInputFiles({ name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(raw) })
-    const conflict = tools.locator(`[data-backup-id="${ids[1]}"]`)
-    await expect(conflict.getByRole('combobox')).toHaveValue('keep')
-    expect(service.data.has(`${prefix}${ids[0]}.json`)).toBe(false)
-    expect(JSON.parse(service.data.get(`${prefix}${ids[1]}.json`)!.raw).name).toBe('Changed cloud save')
-    expect((await new AxeBuilder({ page }).include('.cloud-library-backup').analyze()).violations).toEqual([])
-    expect(await tools.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
-    await conflict.getByRole('combobox').selectOption('overwrite')
-    page.removeAllListeners('dialog')
-    page.once('dialog', dialog => { void dialog.dismiss() })
-    const confirm = tools.getByRole('button', { name: text('Confirm batch import', '一括取込を確認'), exact: true })
-    await confirm.click()
-    expect(service.data.has(`${prefix}${ids[0]}.json`)).toBe(false)
-    page.on('dialog', dialog => { void dialog.accept() })
-    await confirm.click()
-    await expect(tools.getByText(language === 'ja' ? /^結果: 取込2件/ : /^Results: 2 imported/)).toBeVisible()
-    for (const [index, id] of ids.entries()) expect(JSON.parse(service.data.get(`${prefix}${id}.json`)!.raw)).toEqual(documents[index])
-    await tools.getByRole('button', { name: text('Refresh import preview', '取込プレビューを更新'), exact: true }).click()
-    await expect(tools.getByText(text('Identical: skip without writing', '同一: 書き込まずスキップ'), { exact: true })).toHaveCount(2)
-    await expect(confirm).toBeDisabled()
-    expect([...service.data.keys()].filter(key => key.includes('/topologies/'))).toHaveLength(2)
-    expect(await page.evaluate(() => Object.fromEntries(Object.entries(localStorage).filter(([key]) =>
-      key.startsWith('network-simulator:workspace-tab:') || key === 'network-simulator:practice-workspace:v1')))).toEqual(local)
-    await tools.getByRole('button', { name: text('Close backup tools', 'バックアップを閉じる'), exact: true }).click()
-    await expect(open).toBeFocused()
-  })
-}
 
-test('library import rejects invalid batches and stale overwrite revisions without losing existing saves', async ({ page }) => {
-  const service = await setup(page), id = crypto.randomUUID(), key = `users/${testOwner('alice')}/topologies/${id}.json`
-  const saved = parseCloudTopology({ version: 1, name: 'Current', topology: example })
-  await service.store.put(key, JSON.stringify(saved), null, saved.name)
-  await page.goto('/?mode=vwan')
-  await signIn(page)
-  await page.getByRole('button', { name: 'Library backup and import', exact: true }).click()
-  const tools = page.getByRole('dialog', { name: 'Library backup and import', exact: true })
-  const input = tools.getByLabel('Library backup JSON file', { exact: true })
-  const archive = { format: 'aznetsim-cloud-library', version: 1, entries: [{ id, document: { ...saved, name: 'Backup' } }] }
-  await input.setInputFiles({ name: 'invalid.json', mimeType: 'application/json',
-    buffer: Buffer.from(JSON.stringify({ ...archive, token: 'must not be imported' })) })
-  await expect(tools.getByRole('alert')).toContainText('Invalid or unsupported')
-  await expect(tools.locator('[data-backup-id]')).toHaveCount(0)
-  await input.setInputFiles({ name: 'valid.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(archive)) })
-  await tools.getByRole('combobox').selectOption('overwrite')
-  await service.store.put(key, JSON.stringify({ ...saved, name: 'Newer cloud version' }), service.data.get(key)!.etag, 'Newer cloud version')
-  await tools.getByRole('button', { name: 'Confirm batch import', exact: true }).click()
-  await expect(tools.getByText(/^Results: 0 imported; 0 matching confirmed; 0 skipped; 1 failed/)).toBeVisible()
-  expect(JSON.parse(service.data.get(key)!.raw).name).toBe('Newer cloud version')
-  await tools.getByRole('button', { name: 'Refresh import preview', exact: true }).click()
-  await expect(tools.getByRole('combobox')).toHaveValue('keep')
-})
-
-for (const action of ['cancel', 'sign-out'] as const) {
-  test(`library backup ${action} discards delayed account data without downloading a partial file`, async ({ page }) => {
-    const service = await setup(page), id = crypto.randomUUID(), key = `users/${testOwner('alice')}/topologies/${id}.json`
-    await service.store.put(key, JSON.stringify({ version: 1, name: 'Alice private save', topology: example }), null, 'Alice private save')
-    await page.goto('/?mode=vwan')
-    await signIn(page)
-    await page.getByRole('button', { name: 'Library backup and import', exact: true }).click()
-    const tools = page.getByRole('dialog', { name: 'Library backup and import', exact: true })
-    let release!: () => void, entered!: () => void, downloads = 0
-    const pending = new Promise<void>(resolve => { release = resolve })
-    const requested = new Promise<void>(resolve => { entered = resolve })
-    page.on('download', () => { downloads++ })
-    await page.route(`**/api/cloud/topologies/${id}`, async route => { entered(); await pending; await route.fallback() })
-    try {
-      await tools.getByRole('button', { name: 'Prepare whole-library backup', exact: true }).click()
-      await requested
-      if (action === 'cancel') {
-        await tools.getByRole('button', { name: 'Cancel batch operation', exact: true }).click()
-        release()
-        await expect(tools.getByRole('alert')).toContainText('Cancelled. No partial backup was downloaded.')
-        await expect(tools.getByRole('button', { name: 'Download backup', exact: true })).toHaveCount(0)
-      } else {
-        await page.getByRole('button', { name: 'Sign out of this app', exact: true, includeHidden: true })
-          .evaluate(button => (button as HTMLButtonElement).click())
-        release()
-        await expect(tools).toHaveCount(0)
-        await page.evaluate(() => sessionStorage.setItem('mock-cloud-user', 'bob'))
-        await page.getByRole('button', { name: 'Sign in with Microsoft', exact: true }).click()
-        const open = page.getByRole('button', { name: 'Library backup and import', exact: true })
-        await expect(open).toBeEnabled()
-        await expect(tools).toHaveCount(0)
-        await open.click()
-        await expect(tools.getByRole('checkbox')).toHaveCount(0)
-        await expect(tools).not.toContainText('Alice private save')
-      }
-      expect(downloads).toBe(0)
-      expect(JSON.parse(service.data.get(key)!.raw).name).toBe('Alice private save')
-    } finally { release() }
-  })
-}
 
 async function startCloudPicker(page: Page, language: 'en' | 'ja' = 'en') {
   await page.addInitScript(({ language, topology, key }) => {
     localStorage.setItem('vwan-visual-topology:language:v1', language)
     localStorage.setItem('aznet-ui-preview:v1', 'true')
-    localStorage.setItem(key, JSON.stringify(topology))
-  }, { language, topology: example, key: workspaceStorageKeys.vwan })
-  await page.goto('/?mode=vwan')
+    localStorage.setItem(key, JSON.stringify({ sampleId: '', topology }))
+  }, { language, topology: example, key: workspaceStorageKeys['azure-net'] })
+  await page.goto('/?mode=full')
   await expect(page.locator('.document-artifact-status')).toBeVisible()
   await page.keyboard.press('Control+Shift+s')
   await expect(page.locator('dialog[open]')).toBeVisible()
@@ -289,9 +171,11 @@ for (const language of ['en', 'ja'] as const) {
     const id = key.split('/').at(-1)!.replace('.json', '')
     expect(JSON.parse((await documentCloudMetadata(page))!)).toMatchObject({ id, accountId: 'alice' })
     await openWorkspaceActions(page)
-    await page.locator('.topology-name').fill('New native edits')
+    const addVnet = page.getByTestId('aznet-add-vnet-btn')
+    if (!await addVnet.isVisible()) await page.getByTitle(text('Workspace controls', 'ワークスペースの操作'), { exact: true }).click()
+    await page.getByTestId('aznet-add-vnet-btn').click()
     await page.keyboard.press('Control+s')
-    await expect.poll(() => JSON.parse(service.data.get(key)!.raw).topology.name).toBe('New native edits')
+    await expect.poll(() => JSON.parse(service.data.get(key)!.raw).topology.vnets.length).toBe(example.vnets.length + 1)
     await expect(chooser).toHaveCount(0)
     expect(JSON.parse(service.data.get(key)!.raw)).toMatchObject({ name: 'Picker new save', description: 'Saved description\n説明' })
     expect([...service.data.keys()].filter(key => key.includes('/topologies/'))).toHaveLength(1)
@@ -312,7 +196,7 @@ for (const language of ['en', 'ja'] as const) {
     await selected.focus()
     await page.keyboard.press('Space')
     await expect(selected).toBeChecked()
-    const local = await page.evaluate(key => localStorage.getItem(key), workspaceStorageKeys.vwan)
+    const local = await page.evaluate(key => localStorage.getItem(key), workspaceStorageKeys['azure-net'])
     const binding = await documentCloudMetadata(page)
     expect((await new AxeBuilder({ page }).include('.document-command-dialog').analyze()).violations).toEqual([])
     page.removeAllListeners('dialog')
@@ -340,7 +224,7 @@ for (const language of ['en', 'ja'] as const) {
       name: 'Duplicate destination', description: 'Description 1', topology: example,
     })
     expect(service.data.get(`${prefix}${ids[0]}.json`)!.raw).toBe(original[0][1])
-    expect(await page.evaluate(key => localStorage.getItem(key), workspaceStorageKeys.vwan)).toBe(local)
+    expect(await page.evaluate(key => localStorage.getItem(key), workspaceStorageKeys['azure-net'])).toBe(local)
     expect(JSON.parse((await documentCloudMetadata(page))!).id).toBe(ids[1])
   })
 }
@@ -480,7 +364,7 @@ test('cloud destination picker retries a lost new-save acknowledgement without d
   expect(JSON.parse((await documentCloudMetadata(page))!).id).toBe(key.split('/').at(-1)!.replace('.json', ''))
 })
 
-for (const mode of ['vwan', 'full'] as const) {
+for (const mode of ['full'] as const) {
   test(`${mode}: a clean final cloud tab closes into an unlinked empty editor with its cloud library still reachable`, async ({ page }) => {
     const service = await setup(page)
     await page.addInitScript(() => localStorage.setItem('aznet-ui-preview:v1', 'true'))
@@ -519,10 +403,13 @@ for (const mode of ['vwan', 'full'] as const) {
       await page.goto(`/?mode=${mode}`)
       const edit = async (target: Page, name: string) => {
         if (mode === 'vwan') await target.getByLabel('Topology name', { exact: true }).fill(name)
-        else await target.getByTestId('aznet-add-vnet-btn').click()
+        else {
+          await openWorkspaceTools(target, '+ VNet')
+          await target.getByTestId('aznet-add-vnet-btn').click()
+        }
       }
       await edit(page, 'Owned design')
-      await expect(page.getByTestId('document-cloud-state')).toHaveText('Locally saved')
+      await expect(page.locator('.document-artifact-details > summary')).toHaveText('Locally saved')
       const key = workspaceStorageKeys[mode === 'vwan' ? 'vwan' : 'azure-net']
       const original = await page.evaluate(key => localStorage.getItem(key), key)
       const target = failure === 'other-window' ? await context.newPage() : page
@@ -545,7 +432,7 @@ for (const mode of ['vwan', 'full'] as const) {
           })
         }
         await edit(target, 'Cloud-only design')
-        const status = target.getByTestId('document-save-state')
+        const status = target.locator('.document-artifact-details > summary')
         await expect(status).toHaveText('Not saved')
         await expect(target.getByTestId('aznet-save-error')).toHaveCount(0)
         await expect(target.getByText('Browser storage is unavailable or full. Use Save As to preserve your topology.', { exact: true })).toHaveCount(0)
@@ -670,9 +557,9 @@ for (const language of ['en', 'ja'] as const) {
   })
 }
 
-for (const [mode, topology] of [['vwan', example], ['hub-spoke', sampleHubSpokeFirewallUdr], ['full', sampleHybridVwanAndHubSpoke]] as const) {
+for (const [mode, topology] of [['full', sampleHubSpokeFirewallUdr], ['full', sampleHybridVwanAndHubSpoke]] as const) {
   for (const language of ['en', 'ja']) {
-    test(`${mode} ${language}: save status distinguishes linked updates, new copies and same-tab reload`, async ({ page }, info) => {
+    test(`${topology.name} ${language}: save status distinguishes linked updates, new copies and same-tab reload`, async ({ page }, info) => {
       const service = await setup(page), text = (en: string, ja: string) => language === 'ja' ? ja : en
       const writes: string[] = []
       page.on('request', request => {
@@ -725,10 +612,10 @@ for (const [mode, topology] of [['vwan', example], ['hub-spoke', sampleHubSpokeF
       await expect(statusDetails).toHaveAttribute('title', new RegExp(modifiedDetail))
       await openWorkspaceActions(page)
       if (mode === 'vwan') { await persistent.focus(); await page.keyboard.press('Control+z') }
-      else await page.getByRole('button', { name: text('Undo', '元に戻す'), exact: true }).click()
+      else await runWorkspaceHistory(page, 'Undo')
       await expect(status).toHaveText(matches)
       if (mode === 'vwan') await page.keyboard.press('Control+y')
-      else await page.getByRole('button', { name: text('Redo', 'やり直す'), exact: true }).click()
+      else await runWorkspaceHistory(page, 'Redo')
       await expect(status).toHaveText(modified)
       const edited = await page.evaluate(key => localStorage.getItem(key), key)
       await persistent.press('Enter')
@@ -736,6 +623,9 @@ for (const [mode, topology] of [['vwan', example], ['hub-spoke', sampleHubSpokeF
       await expect(update).toBeEnabled()
       await update.click()
       await expect.poll(() => service.data.get(originalKey)!.etag).not.toBe(original.etag)
+      await expect(account).toHaveCount(0)
+      await expect(persistent).toBeFocused()
+      await persistent.press('Enter')
       await expect(create).toBeEnabled()
       expect([...service.data.keys()].filter(key => key.includes('/topologies/'))).toHaveLength(1)
       expect(JSON.parse(service.data.get(originalKey)!.raw).topology).not.toEqual(JSON.parse(original.raw).topology)
@@ -808,7 +698,7 @@ test('an acknowledged upload keeps later edits dirty and imports open independen
     expect(current.vnets.length).toBe(JSON.parse(uploaded.raw).topology.vnets.length + 1)
     const input = page.locator('input[type=file]').first()
     await input.setInputFiles({ name: 'bad.json', mimeType: 'application/json', buffer: Buffer.from('{"version":99}') })
-    await expect(page.getByTestId('aznet-workspace-notice')).toContainText('Import rejected')
+    await expect(page.locator('.workspace-import-notice')).toContainText('Import rejected')
     const linked = await documentCloudMetadata(page)
     expect(linked).not.toBeNull()
     await input.setInputFiles({ name: 'replacement.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(current)) })
@@ -829,9 +719,9 @@ function largeSharedTopology() {
     inventory: detail.inventory, application: detail.application }
 }
 
-for (const [mode, topology] of [['vwan', example], ['hub-spoke', sampleHubSpokeFirewallUdr], ['full', sampleHybridVwanAndHubSpoke]] as const) {
+for (const [mode, topology] of [['full', sampleHubSpokeFirewallUdr], ['full', sampleHybridVwanAndHubSpoke]] as const) {
   for (const [language, theme] of [['en', 'light'], ['ja', 'dark']] as const) {
-    test(`${mode} ${language} ${theme}: latest saved sharing is short, read only and recipient-isolated`, async ({ page }, info) => {
+    test(`${topology.name} ${language} ${theme}: latest saved sharing is short, read only and recipient-isolated`, async ({ page }, info) => {
       const text = (en: string, ja: string) => language === 'ja' ? ja : en
       const service = await setup(page)
       const id = crypto.randomUUID(), key = `users/${testOwner('alice')}/topologies/${id}.json`
@@ -847,7 +737,7 @@ for (const [mode, topology] of [['vwan', example], ['hub-spoke', sampleHubSpokeF
           localStorage.setItem(key, draft)
           sessionStorage.setItem('share-local-draft-seeded', 'true')
         }
-      }, { language, theme, key: mode === 'vwan' ? workspaceStorageKeys.vwan : workspaceStorageKeys['azure-net'],
+      }, { language, theme, key: mode === 'vwan' ? workspaceStorageKeys['azure-net'] : workspaceStorageKeys['azure-net'],
         draft: mode === 'vwan' ? JSON.stringify({ ...example, name: 'Recipient local draft' })
           : JSON.stringify({ sampleId: '', topology: { ...sampleHubSpokeFirewallUdr, name: 'Recipient local draft' } }) })
       await page.goto(`/?mode=${mode}`)
@@ -957,6 +847,7 @@ for (const desktop of [false, true]) test(`${desktop ? 'desktop never resolves e
   else { expect(requests.length).toBeGreaterThan(0); expect(requests.every(url => new URL(url).pathname === '/api/cloud/shared')).toBe(true) }
   const count = requests.length
   await page.getByRole('button', { name: 'Return to workspace', exact: true }).click()
+  await openWorkspaceMenu(page, 'File')
   await expect(page.getByRole('button', { name: 'Save As', exact: true })).toBeEnabled()
   if (desktop) await expect(page.getByTestId('aznet-share-url-btn')).toBeDisabled()
   expect(requests).toHaveLength(count)
@@ -1019,6 +910,7 @@ for (const language of ['en', 'ja']) for (const theme of ['light', 'dark']) {
       page.removeAllListeners('dialog')
       page.once('dialog', dialog => { void dialog.dismiss() })
       await rows.first().getByRole('button', { name: /^Overwrite cloud save / }).click()
+      await expect(dialog).toBeVisible()
       expect([...service.data].map(([key, value]) => [key, value.raw])).toEqual([...original])
       page.on('dialog', dialog => { void dialog.accept() })
     }
@@ -1033,11 +925,13 @@ for (const language of ['en', 'ja']) for (const theme of ['light', 'dark']) {
     const overwrittenKey = `users/${testOwner('alice')}/topologies/${ids[45]}.json`
     await expect.poll(() => JSON.parse(service.data.get(overwrittenKey)!.raw).topology.name).toBe(sampleHubSpokeFirewallUdr.name)
     expect(JSON.parse(service.data.get(overwrittenKey)!.raw).name).toBe('Duplicate name')
-    await expect(search).toBeFocused()
+    await expect(dialog).toHaveCount(0)
+    await expect(page.getByTestId('cloud-account-open')).toBeFocused()
     for (const [key, raw] of original) {
       if (key !== deletedKey && key !== overwrittenKey) expect(service.data.get(key)?.raw).toBe(raw)
     }
     expect(await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(local)
+    await page.getByTestId('cloud-account-open').click()
     await search.fill('Saved 00')
     await rows.getByRole('button', { name: /^Load in new tab |^新しいタブに読み込む / }).click()
     await expect(dialog).toHaveCount(0)
@@ -1048,121 +942,6 @@ for (const language of ['en', 'ja']) for (const theme of ['light', 'dark']) {
   })
 }
 
-for (const language of ['en', 'ja'] as const) {
-  test(`${language}: saved metadata edits preserve dirty designs and survive linked Save, reload and clearing`, async ({ page }) => {
-    const service = await setup(page), text = (en: string, ja: string) => language === 'ja' ? ja : en
-    const other = crypto.randomUUID(), prefix = `users/${testOwner('alice')}/topologies/`
-    await service.store.put(`${prefix}${other}.json`, JSON.stringify({
-      version: 1, name: 'Duplicate name', topology: example,
-    }), null, 'Duplicate name')
-    await page.setViewportSize({ width: language === 'ja' ? 390 : 1280, height: 1000 })
-    await page.addInitScript(({ language, initial, key }) => {
-      localStorage.setItem('vwan-visual-topology:language:v1', language)
-      localStorage.setItem('aznet-ui-preview:v1', 'true')
-      if (!sessionStorage.getItem('metadata-seeded')) {
-        localStorage.setItem(key, initial)
-        sessionStorage.setItem('metadata-seeded', 'true')
-      }
-    }, { language, initial: JSON.stringify(example), key: workspaceStorageKeys.vwan })
-    await page.goto('/?mode=vwan')
-    await page.getByTestId('cloud-account-open').click()
-    const account = page.getByRole('dialog', { name: text('Cloud account', 'クラウド アカウント'), exact: true })
-    await account.getByRole('button', { name: text('Sign in with Microsoft', 'Microsoft でサインイン'), exact: true }).click()
-    await account.getByLabel(text('Cloud topology name', 'クラウドのトポロジ名'), { exact: true }).fill('Duplicate name')
-    await account.getByText(text('New copy description (optional)', '新しいコピーの説明 (省略可)'), { exact: true }).click()
-    await account.getByLabel(text('Cloud save description', 'クラウドの保存の説明'), { exact: true }).fill('Original description\n説明')
-    await account.getByRole('button', { name: text('Save as new cloud copy', '新しいクラウドのコピーとして保存'), exact: true }).click()
-    await expect.poll(() => [...service.data.keys()].filter(key => key.includes('/topologies/')).length).toBe(2)
-    const [key, original] = [...service.data].find(([key]) => key.startsWith(prefix) && key !== `${prefix}${other}.json`)!
-    const id = key.slice(prefix.length).replace('.json', '')
-    const untouched = service.data.get(`${prefix}${other}.json`)!.raw
-    await expect(account.getByRole('button', { name: text('Save as new cloud copy', '新しいクラウドのコピーとして保存'), exact: true })).toBeEnabled()
-    await account.getByRole('button', { name: text('Close', '閉じる'), exact: true }).click()
-    await openWorkspaceActions(page)
-    await page.locator('.topology-name').fill('Unsaved native topology edits')
-    await page.getByTestId('cloud-account-open').click()
-    const local = await page.evaluate(key => localStorage.getItem(key), workspaceStorageKeys.vwan)
-    const search = account.getByRole('searchbox', { name: text('Find cloud saves', 'クラウドの保存を検索'), exact: true })
-    await search.fill('Duplicate name')
-    const row = account.locator(`[data-cloud-save-id="${id}"]`)
-    const details = row.getByRole('button', { name: /Cloud save details|クラウドの保存の詳細/ })
-    await details.focus()
-    await expect(page.getByRole('tooltip')).toContainText('Original description')
-    await details.click()
-    await expect(page.getByRole('tooltip')).toBeVisible()
-    const edit = row.getByRole('button', { name: /Edit cloud save|クラウドの保存を編集/ })
-    await edit.click()
-    const editor = page.getByRole('dialog', { name: text('Edit cloud save', 'クラウドの保存を編集'), exact: true })
-    await expect(editor.getByLabel(text('Saved name', '保存名'), { exact: true })).toHaveValue('Duplicate name')
-    await editor.getByLabel(text('Saved name', '保存名'), { exact: true }).fill('Cancelled name')
-    await page.keyboard.press('Escape')
-    await expect(editor).toHaveCount(0)
-    await expect(account).toBeVisible()
-    expect(service.data.get(key)!.raw).toBe(original.raw)
-    await expect(edit).toBeFocused()
-    await edit.press('Enter')
-    await editor.getByLabel(text('Saved name', '保存名'), { exact: true }).fill('Renamed cloud metadata')
-    const description = '<img src=x onerror=alert(1)> is plain text\n説明'
-    await editor.getByLabel(text('Description (optional)', '説明 (省略可)'), { exact: true }).fill(description)
-    await editor.getByRole('button', { name: text('Save metadata', '名前と説明を保存'), exact: true }).click()
-    await expect(editor).toHaveCount(0)
-    expect(JSON.parse(service.data.get(key)!.raw)).toEqual({
-      ...JSON.parse(original.raw), name: 'Renamed cloud metadata', description,
-    })
-    expect(service.data.get(`${prefix}${other}.json`)!.raw).toBe(untouched)
-    expect(await page.evaluate(key => localStorage.getItem(key), workspaceStorageKeys.vwan)).toBe(local)
-    await expect(page.locator('.document-artifact-status')).toHaveText(text('Locally saved', 'ローカルに保存済み'))
-    await search.fill('Renamed cloud metadata')
-    await details.focus()
-    await expect(page.getByRole('tooltip')).toContainText(description)
-    expect(await page.locator('.cloud-library-hint img').count()).toBe(0)
-    await account.getByRole('button', { name: text('Close', '閉じる'), exact: true }).click()
-    const beforeSave = service.data.get(key)!.etag
-    await page.keyboard.press('Control+s')
-    await expect.poll(() => service.data.get(key)!.etag).not.toBe(beforeSave)
-    expect(JSON.parse(service.data.get(key)!.raw)).toMatchObject({
-      name: 'Renamed cloud metadata', description, topology: { name: 'Unsaved native topology edits' },
-    })
-    await expect(page.locator('.document-artifact-status')).toHaveText(text('Cloud saved', 'クラウドに保存済み'))
-    await page.reload()
-    await page.getByTestId('cloud-account-open').click()
-    await row.getByRole('button', { name: /Edit cloud save|クラウドの保存を編集/ }).click()
-    await expect(editor.getByLabel(text('Description (optional)', '説明 (省略可)'), { exact: true })).toHaveValue(description)
-    await editor.getByLabel(text('Description (optional)', '説明 (省略可)'), { exact: true }).fill('')
-    await editor.getByRole('button', { name: text('Save metadata', '名前と説明を保存'), exact: true }).click()
-    await expect(editor).toHaveCount(0)
-    expect(JSON.parse(service.data.get(key)!.raw)).not.toHaveProperty('description')
-    await row.getByRole('button', { name: /Cloud save details|クラウドの保存の詳細/ }).focus()
-    await expect(page.getByRole('tooltip')).toContainText(text('No description', '説明なし'))
-    expect(service.data.get(`${prefix}${other}.json`)!.raw).toBe(untouched)
-  })
-}
-
-test('metadata failures keep the selected cloud record and local design unchanged', async ({ page }) => {
-  const service = await setup(page), id = crypto.randomUUID()
-  const key = `users/${testOwner('alice')}/topologies/${id}.json`
-  await service.store.put(key, JSON.stringify({ version: 1, name: 'Saved original', topology: example }), null, 'Saved original')
-  await page.goto('/?mode=vwan')
-  await signIn(page)
-  const original = service.data.get(key)!.raw
-  await page.getByRole('button', { name: /^Edit cloud save Saved original / }).click()
-  const editor = page.getByRole('dialog', { name: 'Edit cloud save', exact: true })
-  await editor.getByLabel('Saved name', { exact: true }).fill('Never committed')
-  let status = 503
-  await page.route('**/api/cloud/topologies/*', async route => {
-    if (route.request().method() !== 'PATCH') return route.fallback()
-    if (status === 0) return route.abort('internetdisconnected')
-    await route.fulfill({ status, contentType: 'application/json', body: '{"error":"Synthetic failure"}' })
-  })
-  for (status of [503, 401, 412, 0]) {
-    await editor.getByRole('button', { name: 'Save metadata', exact: true }).click()
-    await expect(editor.getByRole('alert')).toContainText(status === 412 ? 'changed' : 'could not be saved')
-    expect(service.data.get(key)!.raw).toBe(original)
-    await expect(editor.getByRole('button', { name: 'Save metadata', exact: true })).toBeEnabled()
-  }
-  await editor.getByRole('button', { name: 'Cancel', exact: true }).click()
-  await expect(page.getByRole('dialog', { name: 'Cloud account', exact: true })).toBeVisible()
-})
 
 for (const language of ['en', 'ja'] as const) {
   test(`${language}: Close dismisses the cloud dialog without signing out or changing the design`, async ({ page }) => {
@@ -1170,7 +949,7 @@ for (const language of ['en', 'ja'] as const) {
     await page.addInitScript(({ key, language }) => localStorage.setItem(key, language), { key: languageStorageKey, language })
     await page.goto('/?mode=full')
     const accountName = language === 'ja' ? 'クラウド アカウント' : 'Cloud account'
-    const account = page.getByRole('button', { name: accountName, exact: true })
+    const account = page.getByTestId('cloud-account-open')
     await account.click()
     const dialog = page.getByRole('dialog', { name: accountName, exact: true })
     await dialog.getByRole('button', { name: language === 'ja' ? 'Microsoft でサインイン' : 'Sign in with Microsoft', exact: true }).click()
@@ -1179,7 +958,7 @@ for (const language of ['en', 'ja'] as const) {
     const design = await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))
     await dialog.getByRole('button', { name: language === 'ja' ? '閉じる' : 'Close', exact: true }).click()
     await expect(dialog).toHaveCount(0)
-    await expect(page.getByTestId('learning-status')).toContainText('Test Alice')
+    await expect.poll(() => page.getByTestId('learning-status').getAttribute('aria-description')).toContain('Test Alice')
     expect(await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(design)
     await account.click()
     await expect(signOut).toBeVisible()
@@ -1236,7 +1015,7 @@ test.describe('new UI account and belt summary', () => {
   })
 })
 
-for (const mode of ['vwan', 'hub-spoke', 'full']) for (const language of ['en', 'ja']) {
+for (const mode of ['full']) for (const language of ['en', 'ja']) {
   test(`${mode} ${language}: identity opens account actions and the adjacent belt opens learning`, async ({ page }, info) => {
     const text = (en: string, ja: string) => language === 'ja' ? ja : en
     const identity = 'A long signed-in identity with multiple names '.repeat(3).trim()
@@ -1323,12 +1102,12 @@ test('anonymous history requires import consent; reload, switching and sign-out 
   }] })
   await page.addInitScript(({ key, raw }) => { if (!localStorage.getItem(key)) localStorage.setItem(key, raw) }, { key: guidedProgressKey, raw: original })
   await page.goto('/?mode=full')
-  await expect(page.getByTestId('learning-status')).toContainText(`${task.points} points`)
+  await expect.poll(() => page.getByTestId('learning-status').getAttribute('aria-description')).toContain(`${task.points} points`)
   expect(service.data.size).toBe(0)
   expect(requests).toEqual([])
   await signIn(page)
-  await expect(page.getByTestId('learning-status')).toContainText('Test Alice')
-  await expect(page.getByTestId('learning-status')).toContainText('0 points')
+  await expect.poll(() => page.getByTestId('learning-status').getAttribute('aria-description')).toContain('Test Alice')
+  await expect.poll(() => page.getByTestId('learning-status').getAttribute('aria-description')).toContain('0 points')
   expect(service.data.has(`users/${testOwner('alice')}/progress.json`)).toBe(false)
   const other = await page.context().newPage()
   await other.goto('/')
@@ -1344,18 +1123,18 @@ test('anonymous history requires import consent; reload, switching and sign-out 
   expect(await page.evaluate(key => localStorage.getItem(key), guidedProgressKey)).toBe(original)
   await page.getByRole('dialog', { name: 'Cloud account', exact: true }).getByRole('button', { name: 'Close', exact: true }).click()
   await page.reload()
-  await expect(page.getByTestId('learning-status')).toContainText('Test Alice')
-  await expect(page.getByTestId('learning-status')).toContainText(`${task.points} points`)
-  await page.getByRole('button', { name: 'Cloud account', exact: true }).click()
+  await expect.poll(() => page.getByTestId('learning-status').getAttribute('aria-description')).toContain('Test Alice')
+  await expect.poll(() => page.getByTestId('learning-status').getAttribute('aria-description')).toContain(`${task.points} points`)
+  await page.getByTestId('cloud-account-open').click()
   await expect(page.getByTestId('cloud-progress-status')).toContainText('Synced')
   await page.evaluate(() => sessionStorage.setItem('mock-cloud-user', 'bob'))
   await page.getByRole('button', { name: 'Sign in again / switch account', exact: true }).click()
-  await expect(page.getByTestId('learning-status')).toContainText('Test Bob')
-  await expect(page.getByTestId('learning-status')).toContainText('0 points')
+  await expect.poll(() => page.getByTestId('learning-status').getAttribute('aria-description')).toContain('Test Bob')
+  await expect.poll(() => page.getByTestId('learning-status').getAttribute('aria-description')).toContain('0 points')
   expect(service.data.has(`users/${testOwner('bob')}/progress.json`)).toBe(false)
   await page.getByRole('button', { name: 'Sign out of this app', exact: true }).click()
-  await expect(page.getByTestId('learning-status')).toContainText('Not signed in')
-  await expect(page.getByTestId('learning-status')).toContainText(`${task.points} points`)
+  await expect.poll(() => page.getByTestId('learning-status').getAttribute('aria-description')).toContain('Not signed in')
+  await expect.poll(() => page.getByTestId('learning-status').getAttribute('aria-description')).toContain(`${task.points} points`)
   expect(errors).toEqual([])
 })
 
@@ -1428,7 +1207,7 @@ test('reopening a stale account cache automatically restores a newer cloud belt 
   service.data.set(key, { raw: JSON.stringify(original), etag: '"original"' })
   await page.goto('/?mode=full')
   await signIn(page)
-  await expect(page.getByTestId('learning-status')).toContainText('White belt')
+  await expect.poll(() => page.getByTestId('learning-status').getAttribute('aria-description')).toContain('White belt')
   const advanced = { ...original, enrollment: 'azure-routing-scenarios', completions }
   service.data.set(key, { raw: JSON.stringify(advanced), etag: '"advanced"' })
   const uploads: string[] = []
@@ -1436,7 +1215,7 @@ test('reopening a stale account cache automatically restores a newer cloud belt 
     if (request.url().endsWith('/api/cloud/progress') && request.method() === 'PUT') uploads.push(request.postData()!)
   })
   await page.reload()
-  await expect(page.getByTestId('learning-status')).toContainText('White/Yellow belt')
+  await expect.poll(() => page.getByTestId('learning-status').getAttribute('aria-description')).toContain('White/Yellow belt')
   await page.getByTestId('cloud-account-open').click()
   await expect(page.getByTestId('cloud-progress-status')).toContainText('Synced')
   await expect(page.getByRole('button', { name: 'Use cloud history', exact: true })).toHaveCount(0)
@@ -1445,7 +1224,7 @@ test('reopening a stale account cache automatically restores a newer cloud belt 
   expect(uploads).toEqual([])
   await page.getByRole('dialog', { name: 'Cloud account', exact: true }).getByRole('button', { name: 'Close', exact: true }).click()
   await page.reload()
-  await expect(page.getByTestId('learning-status')).toContainText('White/Yellow belt')
+  await expect.poll(() => page.getByTestId('learning-status').getAttribute('aria-description')).toContain('White/Yellow belt')
   await expect(page.getByTestId('learning-belt-dialog')).toHaveCount(0)
 })
 
@@ -1469,7 +1248,7 @@ test('cloud-restored belts and account switches never replay milestone celebrati
   ], practiceWorkspaceKey)
   const originals = await savedDesigns()
   await signIn(page)
-  await expect(page.getByTestId('learning-status')).toContainText('White/Yellow belt')
+  await expect.poll(() => page.getByTestId('learning-status').getAttribute('aria-description')).toContain('White/Yellow belt')
   await account.getByRole('button', { name: 'Close', exact: true }).click()
   for (const user of ['alice', 'bob']) {
     if (user === 'bob') {
@@ -1479,8 +1258,8 @@ test('cloud-restored belts and account switches never replay milestone celebrati
       await expect(page.getByTestId('cloud-progress-status')).toContainText('Synced')
       await account.getByRole('button', { name: 'Close', exact: true }).click()
     }
-    await expect(page.getByTestId('learning-status')).toContainText(user === 'alice' ? 'Test Alice' : 'Test Bob')
-    await expect(page.getByTestId('learning-status')).toContainText('White/Yellow belt')
+    await expect.poll(() => page.getByTestId('learning-status').getAttribute('aria-description')).toContain(user === 'alice' ? 'Test Alice' : 'Test Bob')
+    await expect.poll(() => page.getByTestId('learning-status').getAttribute('aria-description')).toContain('White/Yellow belt')
     await expect(popup).toHaveCount(0)
     await openLearning(page)
     await expect(learningSidebar(page).getByTestId('learning-task')).toHaveAttribute('data-task-id', curriculumV2Bundle.lessons[1].taskOrder[0])
@@ -1500,8 +1279,8 @@ test('cloud-restored belts and account switches never replay milestone celebrati
   ])).toEqual(originals.slice(0, 2))
   await expect(popup).toHaveCount(0)
   await page.reload()
-  await expect(page.getByTestId('learning-status')).toContainText('Test Bob')
-  await expect(page.getByTestId('learning-status')).toContainText('White/Yellow belt')
+  await expect.poll(() => page.getByTestId('learning-status').getAttribute('aria-description')).toContain('Test Bob')
+  await expect.poll(() => page.getByTestId('learning-status').getAttribute('aria-description')).toContain('White/Yellow belt')
   await openLearning(page)
   const nextTask = orderedTasks(curriculumV2Bundle)[JSON.parse(raw).completions.length + 1].task.id
   await expect(learningSidebar(page).getByTestId('learning-task')).toHaveAttribute('data-task-id', nextTask)
@@ -1527,17 +1306,17 @@ test('an open learning sidebar rebinds on account switching and sign-out without
   await page.getByTestId('cloud-account-open').click()
   await page.evaluate(() => sessionStorage.setItem('mock-cloud-user', 'bob'))
   await account.getByRole('button', { name: 'Sign in again / switch account', exact: true }).click()
-  await expect(page.getByTestId('learning-status')).toContainText('Test Bob')
+  await expect.poll(() => page.getByTestId('learning-status').getAttribute('aria-description')).toContain('Test Bob')
   await expect(page.getByTestId('cloud-progress-status')).toContainText('Synced')
   await closeAccount()
   await expect(task).toHaveAttribute('data-task-id', firstTask)
   await page.getByTestId('cloud-account-open').click()
   await account.getByRole('button', { name: 'Sign out of this app', exact: true }).click()
-  await expect(page.getByTestId('learning-status')).toContainText('Not signed in')
+  await expect.poll(() => page.getByTestId('learning-status').getAttribute('aria-description')).toContain('Not signed in')
   await closeAccount()
   await expect(task).toHaveAttribute('data-task-id', firstTask)
   await expect(page.getByTestId('learning-belt-dialog')).toHaveCount(0)
-  await expect(page.getByTestId('learning-status')).toContainText('0 points')
+  await expect.poll(() => page.getByTestId('learning-status').getAttribute('aria-description')).toContain('0 points')
   expect(await stored()).toEqual(original)
   expect([...service.data.keys()].filter((key) => key.endsWith('/progress.json'))).toEqual([])
 })
@@ -1562,9 +1341,9 @@ test('switching accounts preserves session-only history when both local and clou
   })
   await openLearning(page)
   await completeLearningTasks(page, 2)
-  await expect(page.getByTestId('learning-status')).toContainText(`${points} points`)
+  await expect.poll(() => page.getByTestId('learning-status').getAttribute('aria-description')).toContain(`${points} points`)
   await page.getByTestId('practice-workspace-bar').getByRole('button', { name: 'Return to my design', exact: true }).click()
-  await page.getByRole('button', { name: 'Cloud account', exact: true }).click()
+  await page.getByTestId('cloud-account-open').click()
   await expect(page.getByTestId('cloud-progress-status')).toContainText('Not synced')
   await page.getByRole('dialog', { name: 'Cloud account', exact: true }).getByRole('button', { name: 'Close', exact: true }).click()
   await page.getByTestId('learning-status').click()
@@ -1578,16 +1357,16 @@ test('switching accounts preserves session-only history when both local and clou
   await expect(details.getByRole('status').first()).toContainText('Session only')
   await expect(details.getByRole('button', { name: 'Retry saving progress', exact: true })).toBeVisible()
   await details.getByRole('button', { name: 'Close learning status', exact: true }).click()
-  await page.getByRole('button', { name: 'Cloud account', exact: true }).click()
+  await page.getByTestId('cloud-account-open').click()
   await page.evaluate(() => sessionStorage.setItem('mock-cloud-user', 'bob'))
   await page.getByRole('button', { name: 'Sign in again / switch account', exact: true }).click()
-  await expect(page.getByTestId('learning-status')).toContainText('Test Bob')
-  await expect(page.getByTestId('learning-status')).toContainText('0 points')
+  await expect.poll(() => page.getByTestId('learning-status').getAttribute('aria-description')).toContain('Test Bob')
+  await expect.poll(() => page.getByTestId('learning-status').getAttribute('aria-description')).toContain('0 points')
   await expect(page.getByRole('button', { name: 'Refresh cloud topologies', exact: true })).toBeEnabled()
   await page.evaluate(() => sessionStorage.setItem('mock-cloud-user', 'alice'))
   await page.getByRole('button', { name: 'Sign in again / switch account', exact: true }).click()
-  await expect(page.getByTestId('learning-status')).toContainText('Test Alice')
-  await expect(page.getByTestId('learning-status')).toContainText(`${points} points`)
+  await expect.poll(() => page.getByTestId('learning-status').getAttribute('aria-description')).toContain('Test Alice')
+  await expect.poll(() => page.getByTestId('learning-status').getAttribute('aria-description')).toContain(`${points} points`)
 })
 
 test('real curriculum completions, offline resets and fresh current progress synchronize automatically', async ({ page }) => {
@@ -1612,9 +1391,9 @@ test('real curriculum completions, offline resets and fresh current progress syn
   await learningAdvancedOptions(page)
   await page.getByRole('button', { name: 'Reset guided learning progress', exact: true }).click()
   await page.getByRole('button', { name: 'Delete guided history & points', exact: true }).click()
-  await expect(page.getByTestId('learning-status')).toContainText('0 points')
+  await expect.poll(() => page.getByTestId('learning-status').getAttribute('aria-description')).toContain('0 points')
   await page.getByRole('button', { name: 'Close learning status', exact: true }).click()
-  await page.getByRole('button', { name: 'Cloud account', exact: true }).click()
+  await page.getByTestId('cloud-account-open').click()
   await expect(page.getByTestId('cloud-progress-status')).toContainText('Not synced')
   expect(JSON.parse(service.data.get(key)!.raw).completions).toHaveLength(2)
   await page.unroute('**/api/cloud/progress', offline)
@@ -1652,7 +1431,7 @@ test('a missing API is not an empty library and a confirmed save survives a fail
   await expect(page.getByRole('alert')).toHaveCount(0)
   await page.getByRole('dialog', { name: 'Cloud account', exact: true }).getByRole('button', { name: 'Close', exact: true }).click()
   await page.reload()
-  await page.getByRole('button', { name: 'Cloud account', exact: true }).click()
+  await page.getByTestId('cloud-account-open').click()
   await expect(page.getByRole('heading', { name: 'Confirmed save', exact: true })).toBeVisible()
   expect(await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(local)
   await page.getByRole('button', { name: /^Load in new tab Confirmed save / }).click()
@@ -1674,7 +1453,7 @@ test('retrying a lost save acknowledgement confirms the original record without 
   await page.getByRole('button', { name: 'Save as new cloud copy', exact: true }).click()
   await expect(page.getByRole('status').filter({ hasText: 'cloud operation did not complete' })).toBeVisible()
   await expect(page.getByText('Topology saved to your cloud library.', { exact: true })).toHaveCount(0)
-  await expect(page.getByTestId('document-cloud-state')).toHaveAttribute('title', /Cloud operation not confirmed/)
+  await expect(page.locator('.document-artifact-details > summary')).toHaveAttribute('title', /Cloud operation not confirmed/)
   const originalId = await page.evaluate(() => JSON.parse(localStorage.getItem('network-simulator:workspace-tabs:v1')!).activeId)
   await page.getByRole('dialog', { name: 'Cloud account', exact: true }).getByRole('button', { name: 'Close', exact: true }).click()
   await page.getByRole('button', { name: 'New topology tab', exact: true }).click()
@@ -1713,7 +1492,7 @@ test('a cloud upload stays busy and confirms only its original live tab after sw
     await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('network-simulator:workspace-tabs:v1')!).activeId)).not.toBe(originalId)
     const otherId = await page.evaluate(() => JSON.parse(localStorage.getItem('network-simulator:workspace-tabs:v1')!).activeId)
     await page.locator(`#workspace-tab-${originalId}`).click()
-    await expect(page.getByTestId('document-cloud-state')).toHaveAttribute('title', /Uploading a snapshot…/)
+    await expect(page.locator('.document-artifact-details > summary')).toHaveAttribute('title', /Uploading a snapshot…/)
     await page.locator(`#workspace-tab-close-${originalId}`).click()
     await expect(page.getByText('Wait for the save to finish before closing its tab.', { exact: true })).toBeVisible()
     await page.getByTestId('cloud-account-open').click()
@@ -1723,10 +1502,10 @@ test('a cloud upload stays busy and confirms only its original live tab after sw
     release()
     await expect.poll(() => documentCloudMetadata(page, originalId)).not.toBeNull()
     expect(await documentCloudMetadata(page, otherId)).toBeNull()
-    await expect(page.getByTestId('document-cloud-state')).toHaveAttribute('title', /No cloud save linked in this tab/)
+    await expect(page.locator('.document-artifact-details > summary')).toHaveAttribute('title', /No cloud save linked in this tab/)
     await page.locator(`#workspace-tab-${originalId}`).click()
-    await expect(page.getByTestId('document-cloud-state')).toHaveText('Cloud saved')
-    await expect(page.getByTestId('document-cloud-state')).toHaveAttribute('title', /Matches last confirmed cloud save/)
+    await expect(page.locator('.document-artifact-details > summary')).toHaveText('Cloud saved')
+    await expect(page.locator('.document-artifact-details > summary')).toHaveAttribute('title', /Matches last confirmed cloud save/)
     expect([...service.data.keys()].filter(key => key.includes('/topologies/'))).toHaveLength(1)
   } finally { release() }
 })
@@ -1737,7 +1516,9 @@ for (const theme of ['light', 'dark']) {
     page.on('pageerror', error => errors.push(error.message))
     const service = await setup(page)
     await page.goto('/?mode=full')
+    await openWorkspaceMenu(page, 'View')
     await page.getByRole('combobox', { name: 'Theme', exact: true }).selectOption(theme)
+    await page.keyboard.press('Escape')
     await signIn(page)
     await page.getByLabel('Cloud topology name', { exact: true }).fill('Saved cloud design')
     await page.getByRole('button', { name: 'Save as new cloud copy', exact: true }).click()
@@ -1750,8 +1531,8 @@ for (const theme of ['light', 'dark']) {
     const local = await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))
     await page.getByRole('button', { name: /^Overwrite cloud save Saved cloud design / }).click()
     await expect(page.getByRole('status').filter({ hasText: 'cloud operation did not complete' })).toBeVisible()
-    await expect(page.getByTestId('document-cloud-state')).toHaveAttribute('title', /Cloud save changed: review first/)
-    await expect(page.getByTestId('document-cloud-state')).toHaveText('Locally saved')
+    await expect(page.locator('.document-artifact-details > summary')).toHaveAttribute('title', /Cloud save changed: review first/)
+    await expect(page.locator('.document-artifact-details > summary')).toHaveText('Locally saved')
     expect(JSON.parse(service.data.get(key)!.raw).topology.name).toBe('Remote topology')
     expect(await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(local)
     await page.getByRole('button', { name: 'Refresh cloud topologies', exact: true }).click()
@@ -1763,11 +1544,11 @@ for (const theme of ['light', 'dark']) {
     await page.getByRole('button', { name: /^Load in new tab Remote changed / }).click()
     await expect(page.getByRole('dialog', { name: 'Cloud account', exact: true })).toHaveCount(0)
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.name)).toBe('Remote topology')
-    await page.getByRole('button', { name: 'Cloud account', exact: true }).click()
+    await page.getByTestId('cloud-account-open').click()
     await page.getByRole('button', { name: /^Delete Remote changed / }).click()
     await expect(page.getByText('No saved cloud topologies.', { exact: true })).toBeVisible()
-    await expect(page.getByTestId('document-cloud-state')).toHaveAttribute('title', /Linked cloud save unavailable/)
-    await expect(page.getByTestId('document-cloud-state')).toHaveText('Locally saved')
+    await expect(page.locator('.document-artifact-details > summary')).toHaveAttribute('title', /Linked cloud save unavailable/)
+    await expect(page.locator('.document-artifact-details > summary')).toHaveText('Locally saved')
     expect(service.data.has(key)).toBe(false)
     expect(errors).toEqual([])
   })

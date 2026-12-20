@@ -9,6 +9,7 @@ import { evaluateErSkuRegionalCompatibility } from './er-locations-catalog'
 import { attachmentHubRouting, DEFAULT_HUB_TABLE, hubRouteTables, hubStaticPrefixes, hubTableCoverage, propagatesLocally, propagatesRemotely } from './hub-routing'
 import { routingIntentForwarding } from './routing-intent'
 import { sameWan, wanBranchTransit } from './wan-scopes'
+import { interWanExportRoutes } from './inter-wan-vpn'
 import { p2sAttachments, p2sLimitation } from './p2s'
 import { chooseVwanHubRoutes, RFC1918_PREFIXES } from './hub-route-selection'
 export { chooseVwanHubRoutes, RFC1918_PREFIXES } from './hub-route-selection'
@@ -38,6 +39,9 @@ export interface Candidate {
   nextHopHubId?: string
   nextHopTableId?: string
   interWanVpnId?: string
+  p2sPool?: string
+  p2sGatewayId?: string
+  p2sConfigurationId?: string
   remote: boolean
   sitePath?: string[]
   siteLinkIds?: string[]
@@ -200,6 +204,10 @@ function simulateHubRoutes(topology: Topology, siteExportsOverride?: SiteRouting
     }
   }
   const warnings: string[] = []
+  const tableCoverage = hubTableCoverage(topology)
+  for (const spoke of topology.spokes.filter(spoke => spoke.addressSpaceStatus === 'unknown')) {
+    warnings.push(`VNet ${spoke.name} (${spoke.id}): address space is unknown; no prefixes were inferred. Routing coverage is incomplete.`)
+  }
   if (topology.wans) warnings.push('Inter-WAN connectivity is limited to explicit static S2S directional IPv4 exports; managed-gateway BGP is unsupported. P2S transit is a declared routing assumption, not Azure packet-delivery qualification.')
   if (topology.p2sGateways?.length) warnings.push(p2sLimitation)
   if (topology.spokes.some((spoke) => spoke.bgpCommunities)) warnings.push(vnetCommunityHelp)
@@ -247,8 +255,9 @@ function simulateHubRoutes(topology: Topology, siteExportsOverride?: SiteRouting
     hub.id, [
       ...erImports(hub.id),
       ...p2sAttachments(topology).filter(config => config.hubId === hub.id && config.enabled && config.hubRouting.status !== 'unknown')
-        .flatMap(config => config.pools.map((prefix): Candidate => ({
+        .flatMap(config => config.poolRoutes.map(({ prefix, pool }): Candidate => ({
           key: `${config.id}:${prefix}`, prefix, asPath: [], kind: 'system', transport: 'P2S',
+          p2sPool: pool, p2sGatewayId: config.gatewayId, p2sConfigurationId: config.id,
           connectionId: config.id, siteId: config.gatewayId, originHubId: hub.id, remote: false,
         }))),
       ...topology.connections.filter((c) => c.enabled && c.hubId === hub.id && c.transport !== 'SpokeNVA').flatMap((connection) => mapRoutes(connection, fromSite(connection, [
@@ -303,10 +312,10 @@ function simulateHubRoutes(topology: Topology, siteExportsOverride?: SiteRouting
         if (!vpn.enabled || vpn.status !== 'configured' || ![vpn.aHubId, vpn.bHubId].includes(hub.id)) return []
         const from = hub.id === vpn.bHubId ? vpn.aHubId : vpn.bHubId
         const exported = hub.id === vpn.bHubId ? vpn.aToB : vpn.bToA
-        return hubTables[from][DEFAULT_HUB_TABLE].flatMap((row) => row.selected)
+        return interWanExportRoutes(exported, hubTables[from][DEFAULT_HUB_TABLE].flatMap((row) => row.selected)
           .filter((route) => !route.interWanVpnId && route.kind !== 'policy' && route.prefix !== '0.0.0.0/0'
-            && (route.transport === 'VNet' || wanBranchTransit(topology, from))
-            && exported.some((prefix) => cidr(prefix)!.length <= cidr(route.prefix)!.length && contains(prefix, cidr(route.prefix)!.network)))
+            && (route.transport === 'VNet' || wanBranchTransit(topology, from))),
+          exports.converged && tableCoverage[from]?.[DEFAULT_HUB_TABLE]?.complete === true)
           .map((route) => ({
             ...route, key: `${vpn.id}:${route.key}`, kind: 'vpn-static', transport: 'VPN',
             // Explicit route exports do not predict negotiated gateway AS paths or shared-ASN handling.
@@ -334,7 +343,6 @@ function simulateHubRoutes(topology: Topology, siteExportsOverride?: SiteRouting
     if (statics.length) hubTables[hub.id][table.id] = decide(hub, [...hubTables[hub.id][table.id].flatMap((row) => row.candidates), ...statics])
   }
   const tables = Object.fromEntries(topology.hubs.map((hub) => [hub.id, hubTables[hub.id][DEFAULT_HUB_TABLE]]))
-  const tableCoverage = hubTableCoverage(topology)
   for (const hub of topology.hubs) for (const table of contexts[hub.id]) {
     for (const decision of hubTables[hub.id][table.id]) {
       const byOrigin = new Map<string, Map<string, Set<string>>>()
@@ -351,7 +359,7 @@ function simulateHubRoutes(topology: Topology, siteExportsOverride?: SiteRouting
     }
   }
   if (Object.values(tableCoverage).some((tables) => Object.values(tables).some((context) => !context.complete))) {
-    warnings.push('Hub route-table configuration is unknown or unsupported; reachability is not established. See #22.')
+    warnings.push(...new Set(Object.values(tableCoverage).flatMap(tables => Object.values(tables).flatMap(context => context.limitations))))
   }
   if (!converged) warnings.push('The best-path advertisement model did not converge. Tables are provisional; flow tracing is disabled.')
   if (topology.routeMaps?.length || topology.connections.some((c) => c.inbound.length || c.outbound.length)) {
@@ -521,7 +529,7 @@ export function traceFlow(topology: Topology, simulation: Simulation, hubId: str
     const coverage = simulation.hubTableCoverage?.[current]?.[contextId]
     if (coverage?.complete === false || (simulation.hubTables && !simulation.hubTables[current]?.[contextId])) {
       append({ hubs: [...visited, current], firewalls, status: 'unknown', termination: 'unknown-context', traceComplete: false,
-        steps: [...steps, `${name}: ${contextId}`, 'Hub route-table configuration is unknown or unsupported; reachability is not established. See #22.'] })
+        steps: [...steps, `${name}: ${contextId}`, ...(coverage?.limitations ?? ['Hub route-table configuration is unknown or unsupported; reachability is not established. See #22.'])] })
       return
     }
     if (visited.includes(current)) {

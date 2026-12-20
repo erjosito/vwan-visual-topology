@@ -9,11 +9,13 @@ import { DnatEditor } from './DnatEditor'
 import { LoadBalancerEditor } from './LoadBalancerEditor'
 import { PrivateLinkEditor } from './PrivateLinkEditor'
 import { TcpProxyEditor } from './TcpProxyEditor'
+import { HttpProxyEditor } from './HttpProxyEditor'
 import { FirewallProxyEditor } from './FirewallProxyEditor'
 import './network-detail.css'
 import './network-detail-messages-ja'
 import { contains, ipv4 } from './validation'
 import { subnetAddressError, vnetAddressError } from './azure-net/addressing'
+import { nextSubnetAddress } from './azure-net/subnet-allocation'
 import { ApplicationFlowPanel } from './ApplicationFlowPanel'
 import { applicationProjection, validateApplicationInventory, type ApplicationResult } from './application'
 import { revisionOf } from './platform/service'
@@ -24,22 +26,26 @@ import { NetworkDetailRelationships } from './NetworkDetailRelationships'
 import subnetIcon from './assets/azure/subnet.svg'
 import virtualNetworkIcon from './assets/azure/virtual-network.svg'
 import { guidanceAnchor } from './learning/guidance'
-import type { PacketTraceContext } from './PacketTraceDialog'
+import type { FlowLaunchContext as PacketTraceContext } from './flow-explorer'
+import { nvaBackendFailureAction } from './nva-backend-failure'
 
 export interface DetailBoundary { direction: 'forward' | 'reply'; destination: string; evidence: string; subnetIds: string[] }
 
-export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, initialLoadBalancerId, boundaries = [], returnFocus, onSelect, onSelectTarget, onApplianceAction, onTracePacket, getContextActions, commit, onClose }: {
+export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, initialLoadBalancerId, initialWorkloadSubnetId, boundaries = [], returnFocus, suspended = false, onSelect, onSelectTarget, onApplianceAction, onTracePacket, onExploreFlow, getContextActions, commit, onClose }: {
   topology: InventoryTopology
   owner: InventoryOwner
   selectedId?: string
   selectedTargetId?: string
   initialLoadBalancerId?: string
+  initialWorkloadSubnetId?: string
   boundaries?: DetailBoundary[]
   returnFocus?: Element | null
+  suspended?: boolean
   onSelect: (id: string) => void
   onSelectTarget?: (target: DetailTarget) => void
   onApplianceAction?: (vnetId: string, applianceId: string, action: 'configure' | 'routes') => void
   onTracePacket?: (context: PacketTraceContext) => void
+  onExploreFlow?: (context: PacketTraceContext) => void
   getContextActions?: (target: DetailTarget) => ContextAction[]
   commit: (update: (draft: InventoryTopology) => void) => void
   onClose: () => void
@@ -52,9 +58,10 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
   const configurationDialog = useRef<HTMLDialogElement>(null)
   const configurationCloseButton = useRef<HTMLButtonElement>(null)
   const configurationOpener = useRef<Element | null>(null)
-  type Configuration = { kind: 'all' | 'workload' | 'load-balancer' | 'subnet' | 'application'; subnetId?: string; selector?: string }
+  type Configuration = { kind: 'all' | 'workload' | 'new-workload' | 'load-balancer' | 'subnet' | 'application'; subnetId?: string; selector?: string }
   const [configuration, setConfiguration] = useState<Configuration | undefined>(() => initialLoadBalancerId
-    ? { kind: 'load-balancer', selector: `[data-learning-anchor=${JSON.stringify(guidanceAnchor('load-balancer-health', owner.id, initialLoadBalancerId))}]` } : undefined)
+    ? { kind: 'load-balancer', selector: `[data-learning-anchor=${JSON.stringify(guidanceAnchor('load-balancer-health', owner.id, initialLoadBalancerId))}]` }
+    : initialWorkloadSubnetId ? { kind: 'new-workload', selector: '[data-testid="add-workload-form"] input[name="name"]' } : undefined)
   const pendingAction = useRef<(() => void) | undefined>(undefined)
   const openConfiguration = (value: Configuration) => {
     if (!configurationDialog.current?.open) configurationOpener.current = document.activeElement
@@ -73,8 +80,28 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
   const [sharedFocus, setSharedFocus] = useState<{ key: string; sequence: number }>()
   const [subnetFocus, setSubnetFocus] = useState<{ id: string }>()
   const [menu, setMenu] = useState<{ title: string; actions: ContextAction[]; x: number; y: number; invoker: HTMLElement }>()
+  const resumeFocus = useRef<HTMLElement | SVGElement | null>(null)
+  const rememberFocus = () => {
+    const element = menu?.invoker ?? document.activeElement
+    resumeFocus.current = element instanceof HTMLElement || element instanceof SVGElement ? element : null
+  }
+  const tracePacket = (context: PacketTraceContext) => { rememberFocus(); onTracePacket?.(context) }
+  const exploreFlow = (context: PacketTraceContext) => { rememberFocus(); onExploreFlow?.(context) }
   const [error, setError] = useState('')
   const [declarePublicIp, setDeclarePublicIp] = useState(false)
+  const workloadDraft = (subnetId: string) => {
+    const draft = { subnetId, address: '', error: '' }
+    if (!initialWorkloadSubnetId) return draft
+    try {
+      if (topology.version !== 2 || owner.kind !== 'vnet') throw new Error(t('Select subnet'))
+      const vnet = topology.vnets.find(vnet => vnet.id === owner.id)
+      const subnet = vnet?.subnets.find(subnet => subnet.id === subnetId)
+      if (!vnet || !subnet) throw new Error(t('Select subnet'))
+      draft.address = nextSubnetAddress(topology, vnet, subnet.prefix)
+    } catch (error) { draft.error = error instanceof Error ? error.message : t('Inventory edit failed.') }
+    return draft
+  }
+  const [newWorkload, setNewWorkload] = useState(() => workloadDraft(initialWorkloadSubnetId ?? ''))
   const [applicationEvidence, setApplicationEvidence] = useState<{ topology: InventoryTopology; result?: ApplicationResult }>()
   const applicationResult = applicationEvidence?.topology === topology ? applicationEvidence.result : undefined
   const applicationSelection = applicationProjection(topology, owner, applicationResult)
@@ -122,6 +149,7 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
     <button type="button" disabled={(currentSubnetPage + 1) * 100 >= matchingSubnets.length} onClick={() => setSubnetPage(currentSubnetPage + 1)}>{t('Next subnets')}</button>
   </div>
   useLayoutEffect(() => {
+    if (suspended) { configurationDialog.current?.close(); dialog.current?.close(); return }
     const previous = returnFocus ?? opener.current
     dialog.current?.showModal()
     closeButton.current?.focus()
@@ -131,9 +159,9 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
       pendingAction.current = undefined
       if (action) queueMicrotask(action)
     }
-  }, [returnFocus])
+  }, [returnFocus, suspended])
   useLayoutEffect(() => {
-    if (!configuration) return
+    if (!configuration || suspended) return
     const popup = configurationDialog.current
     if (!popup) return
     if (!popup.open) popup.showModal()
@@ -145,7 +173,13 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
       element.scrollIntoView({ block: 'start' })
       ;(element.matches('button, input, select, summary') ? element : element.querySelector<HTMLElement>('summary, button, input, select'))?.focus()
     } else configurationCloseButton.current?.focus()
-  }, [configuration])
+  }, [configuration, suspended])
+  useLayoutEffect(() => {
+    if (!suspended && resumeFocus.current?.isConnected) {
+      resumeFocus.current.focus({ preventScroll: true })
+      resumeFocus.current = null
+    }
+  }, [suspended])
   useLayoutEffect(() => {
     if (!subnetFocus) return
     const element = [...(dialog.current?.querySelectorAll<HTMLElement>('[data-subnet-id]') ?? [])].find((entry) => entry.dataset.subnetId === subnetFocus.id)
@@ -193,7 +227,12 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
       const workload = workloads.find((workload) => workload.id === id)
       if (workload) {
         actions.unshift({ label: t('Edit workload: {0}', workload.name), run: () => selectWorkload(id) })
-        if (onTracePacket) actions.push({ label: t('Trace packets from this workload'), run: () => onTracePacket({ owner, workloadId: id }) })
+        if (onTracePacket) actions.push({ label: t('Trace packets from this workload'), run: () => tracePacket({
+          owner, workloadId: id, ...(entity.kind === 'nic' ? { nicId: entity.id } : {}),
+        }) })
+        if (onTracePacket) actions.push({ label: t('Trace packets to this workload'), run: () => tracePacket({
+          owner, workloadId: id, role: 'target', ...(entity.kind === 'nic' ? { nicId: entity.id } : {}),
+        }) })
       }
     }
     if (entity.kind === 'nic') {
@@ -209,6 +248,24 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
         onSelect(workload.id)
         openConfiguration({ kind: 'workload', selector: `[data-testid=${JSON.stringify(`nsg-editor-nic-${entity.id}`)}]` })
       } : undefined })
+    }
+    if (entity.kind === 'appliance') {
+      const fault = nvaBackendFailureAction(topology, owner, entity.id, t, change)
+      if (fault) {
+        // Keep this edit in the current dialog rather than leaving for the overview action.
+        const sharedIndex = actions.findIndex(action => action.label === fault.label)
+        if (sharedIndex >= 0) actions.splice(sharedIndex, 1)
+        actions.push(fault)
+      }
+      const healthActions = [...new Map(entity.backendHealth?.map(health => [health.loadBalancerId, health])).values()]
+        .map((health): ContextAction => ({ label: health.loadBalancerName, run: () => {
+          const lbId = health.loadBalancerId
+          setLoadBalancerId(lbId)
+          openConfiguration({ kind: 'load-balancer',
+            selector: `[data-learning-anchor=${JSON.stringify(guidanceAnchor('load-balancer-health', owner.id, lbId))}]` })
+        } }))
+      if (healthActions.length) actions.push({ label: t('Declare LB backend health'), menuGroup: 'configure',
+        ...(healthActions.length === 1 ? { run: healthActions[0].run } : { children: healthActions }) })
     }
     if (entity.kind === 'nat') actions.push({ label: t('Internet egress'), disabled: !entity.subnetIds.length, run: () => {
       const subnetId = invoker.closest<HTMLElement>('[data-subnet-id]')?.dataset.subnetId ?? entity.subnetIds[0]
@@ -233,7 +290,7 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
   const contextMenu = menu && <TopologyContextMenu x={menu.x} y={menu.y} title={menu.title} actions={menu.actions}
     onClose={() => { if (menu.invoker.isConnected) menu.invoker.focus({ preventScroll: true }); setMenu(undefined) }} />
   return <dialog ref={dialog} className="object-dialog network-detail" aria-labelledby="network-detail-title"
-    data-testid="network-detail-dialog" onClose={event => { if (event.target === event.currentTarget) onClose() }} onCancel={(event) => { event.preventDefault(); close() }}
+    data-testid="network-detail-dialog" onClose={event => { if (event.target === event.currentTarget && !suspended) onClose() }} onCancel={(event) => { event.preventDefault(); close() }}
     onKeyDown={(event) => {
       if (event.nativeEvent.isComposing) return
       if (configurationDialog.current?.open) return
@@ -247,7 +304,8 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
     }}>
     <header className="row dialog-heading"><h2 id="network-detail-title">{t('VNet detail')}: {network?.name ?? t('Unavailable')}</h2>
       <button type="button" onClick={() => openConfiguration({ kind: 'all' })}>{t('Configuration and workload inventory')}</button>
-      {onTracePacket && <button type="button" onClick={() => onTracePacket({ owner })}>{t('Packet tracing')}</button>}
+      {onTracePacket && <button type="button" onClick={() => tracePacket({ owner })}>{t('Packet tracing')}</button>}
+      {onExploreFlow && <button type="button" onClick={() => exploreFlow({ owner })}>{t('Flow explorer')}</button>}
       <button ref={closeButton} type="button" onClick={close} aria-label={t('Close VNet detail')}>{t('Close')}</button></header>
     {!network ? <p role="status">{t('The original network is no longer available. No replacement network is shown.')}</p> : <>
       <div className="network-detail-graph" data-testid="vnet-detail-diagram">
@@ -260,7 +318,7 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
         onSelectTarget?.({ kind: 'network', id: owner.id })
         openActions(network.name, [
           { label: t('Configuration and workload inventory'), run: () => openConfiguration({ kind: 'all' }) },
-          ...(onTracePacket ? [{ label: t('Packet tracing'), run: () => onTracePacket({ owner }) }] : []),
+          ...(onTracePacket ? [{ label: t('Packet tracing'), run: () => tracePacket({ owner }) }] : []),
           ...sharedActions({ kind: 'network', id: owner.id }),
         ], event.currentTarget, bounds.left, bounds.bottom)
       }}>{t('Network actions')}</button>
@@ -279,7 +337,11 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
             const subnetActions = () => { onSelectTarget?.({ kind: 'subnet', id: subnet.id }); return [...sharedActions({ kind: 'subnet', id: subnet.id }),
               { label: t('Subnet configuration'), run: () => revealSubnet(subnet.id, '.detail-subnet-policies') },
               { label: t('Subnet NSG'), run: () => revealSubnet(subnet.id, `[data-testid=${JSON.stringify(`nsg-editor-subnet-${subnet.id}`)}]`) },
-              ...(onTracePacket ? [{ label: t('Packet tracing'), run: () => onTracePacket({ owner }) }] : [])]
+              ...(onExploreFlow ? (['source', 'target'] as const).map(role => ({
+                label: t(role === 'source' ? 'Explore flows from this subnet' : 'Explore flows to this subnet'),
+                run: () => exploreFlow({ owner, subnetId: subnet.id, role }),
+              })) : []),
+              ...(onTracePacket ? [{ label: t('Packet tracing'), run: () => tracePacket({ owner, subnetId: subnet.id }) }] : [])]
             }
             const localLbs = placedLbs.filter(entity => lbSubnet(entity) === subnet.id)
             return <article className={`detail-subnet detail-subnet-tone-${network.subnets.indexOf(subnet) % 4}`} key={subnet.id} data-testid="detail-subnet" data-subnet-id={subnet.id}>
@@ -349,9 +411,10 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
           if (event.key === 'Escape' && !event.nativeEvent.isComposing) { event.preventDefault(); closeConfiguration() }
         }}>
         <header className="row dialog-heading"><h2 id="network-configuration-title">{t(configuration?.kind === 'workload' ? 'Selected workload'
+          : configuration?.kind === 'new-workload' ? 'Add named workload'
           : configuration?.kind === 'subnet' ? 'Subnet configuration' : configuration?.kind === 'load-balancer' ? 'Standard Load Balancers'
             : configuration?.kind === 'application' ? 'Application and DNS contracts' : 'Configuration and workload inventory')}</h2>
-          {onTracePacket && <button type="button" onClick={() => onTracePacket({ owner, ...(configuration?.kind === 'workload' && selected ? { workloadId: selected.id } : {}) })}>{t('Packet tracing')}</button>}
+          {onTracePacket && <button type="button" onClick={() => tracePacket({ owner, ...(configuration?.kind === 'workload' && selected ? { workloadId: selected.id } : {}) })}>{t('Packet tracing')}</button>}
           <button ref={configurationCloseButton} type="button" onClick={closeConfiguration} aria-label={t('Close configuration')}>{t('Close')}</button></header>
         {error && <p role="alert" className="notice error">{error}</p>}
         <div hidden={configuration?.kind !== 'all'}>
@@ -419,20 +482,22 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
               </div>)}
           </details>)}
       <div hidden={configuration?.kind !== 'all' && configuration?.kind !== 'application'}>
-      <ApplicationFlowPanel key={revisionOf(topology)} topology={topology} owner={owner} result={applicationResult}
-        onResult={(result) => setApplicationEvidence({ topology, result })} />
+      {topology.version === 2 && <ApplicationFlowPanel key={revisionOf(topology)} topology={topology} owner={owner} result={applicationResult}
+        onResult={(result) => setApplicationEvidence({ topology, result })} />}
       </div>
       <div hidden={configuration?.kind !== 'all' && configuration?.kind !== 'load-balancer'}>
       {configuration?.kind === 'load-balancer' && <><h3>{t('Load Balancer relationships')}</h3>
       <NetworkDetailAttachments entities={loadBalancers.filter(entity => entity.id === loadBalancerId)}
         workloads={workloads} selectedId={selectedId} subnetNames={subnetNames} onRevealSubnet={id => { closeConfiguration(); revealSubnet(id) }}
         onSelect={selectWorkload} onActions={entityActions} /></>}
-      <LoadBalancerEditor key={loadBalancerId ?? ''} initialSelectedId={loadBalancerId}
-        topology={topology} owner={owner} change={change} onSelect={(id) => { setQuery(''); onSelect(id) }} />
+      <LoadBalancerEditor key={JSON.stringify([loadBalancerId, configuration?.selector])} initialSelectedId={loadBalancerId}
+        topology={topology} owner={owner} change={change} onSelect={(id) => { setQuery(''); onSelect(id) }}
+        onTraceRule={onTracePacket ? (loadBalancerId, ruleId) => tracePacket({ owner, role: 'target', loadBalancerRule: { loadBalancerId, ruleId } }) : undefined} />
       </div>
       <div hidden={configuration?.kind !== 'all'}>
       <PrivateLinkEditor topology={topology} owner={owner} change={change} />
       <TcpProxyEditor topology={topology} owner={owner} change={change} />
+      <HttpProxyEditor topology={topology} owner={owner} change={change} />
       <FirewallProxyEditor topology={topology} owner={owner} change={change} />
       </div>
       <div hidden={configuration?.kind !== 'all' && configuration?.kind !== 'workload'}>
@@ -465,12 +530,16 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
         if (saved) requestAnimationFrame(() => saveButton.current?.focus({ preventScroll: true }))
       }}>
         <h3>{t('Selected workload')}</h3>
-        {onTracePacket && <button type="button" onClick={() => onTracePacket({ owner, workloadId: selected.id })}>{t('Trace packets from this workload')}</button>}
+        {onTracePacket && <button type="button" onClick={() => tracePacket({ owner, workloadId: selected.id })}>{t('Trace packets from this workload')}</button>}
         <label>{t('Workload name')}<input name="name" required defaultValue={selected.name} maxLength={120} /></label>
         {nics.filter((nic) => selected.nicIds.includes(nic.id)).map((nic) => <fieldset key={nic.id}>
           <legend>{nic.name}</legend>
           <label>{t('NIC name')}<input name={JSON.stringify(['nicName', nic.id])} required defaultValue={nic.name} maxLength={120} /></label>
           {nic.ipConfigurations.map((config) => <div key={config.id}>
+            {onTracePacket && <div className="row">{(['source', 'target'] as const).map(role => <button type="button" key={role}
+              onClick={() => tracePacket({ owner, workloadId: selected.id, nicId: nic.id, ipConfigurationId: config.id, subnetId: config.subnetId, role })}>
+              {t(role === 'source' ? 'Trace from this IP configuration' : 'Trace to this IP configuration')}
+            </button>)}</div>}
             <label>{config.name} · {t('IPv4 association role')}<select name={JSON.stringify(['primary', nic.id, config.id])}
               aria-label={`${config.name} · ${t('IPv4 association role')}`} defaultValue={config.primary === undefined ? 'unknown' : config.primary ? 'primary' : 'secondary'}>
               <option value="unknown">{t('Unknown')}</option><option value="primary">{t('Primary')}</option><option value="secondary">{t('Secondary')}</option>
@@ -492,7 +561,7 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
         }}>{t('Remove workload and NICs')}</button>
       </form>}
       </div>
-      <div hidden={configuration?.kind !== 'all'}>
+      <div hidden={configuration?.kind !== 'all' && configuration?.kind !== 'new-workload'}>
       <form data-testid="add-workload-form" onSubmit={(event) => {
         event.preventDefault()
         const form = event.currentTarget, data = new FormData(form)
@@ -506,17 +575,24 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
             ...(address ? { privateIp: address } : {}), ...(data.get('publicIp') ? { publicIpId } : {}),
           }] })
           if (data.get('publicIp')) inventory.publicIps.push({ id: publicIpId, name: `${name} public IP`, sku: 'Standard', allocation: 'Static', ...(publicAddress ? { address: publicAddress } : {}) })
-        })) { form.reset(); setDeclarePublicIp(false); onSelect(id) }
+        })) {
+          form.reset(); setDeclarePublicIp(false); setNewWorkload({ subnetId: '', address: '', error: '' })
+          if (configuration?.kind === 'new-workload') selectWorkload(id)
+          else onSelect(id)
+        }
       }}>
         <h3>{t('Add named workload')}</h3>
+        {newWorkload.error && <p role="alert" className="notice error">{t(newWorkload.error)}</p>}
         <label>{t('Workload name')}<input name="name" required maxLength={120} /></label>
-        <label>{t('Subnet')}<select name="subnet" required defaultValue="" aria-label={t('Subnet')}><option value="" disabled>{t('Select subnet')}</option>
+        <label>{t('Subnet')}<select name="subnet" required value={newWorkload.subnetId}
+          onChange={event => setNewWorkload(initialWorkloadSubnetId ? workloadDraft(event.target.value) : { ...newWorkload, subnetId: event.target.value })}
+          aria-label={t('Subnet')}><option value="" disabled>{t('Select subnet')}</option>
           {network.subnets.map((subnet) => <option key={subnet.id} value={subnet.id}>{subnet.name} · {subnet.prefix}</option>)}
         </select></label>
-        <label>{t('Private IPv4 address (blank means unknown)')}<input name="address" /></label>
+        <label>{t('Private IPv4 address (blank means unknown)')}<input name="address" value={newWorkload.address} onChange={event => setNewWorkload({ ...newWorkload, address: event.target.value })} /></label>
         <label><input type="checkbox" name="publicIp" checked={declarePublicIp} onChange={(event) => setDeclarePublicIp(event.target.checked)} />{t('Declare public IP association')}</label>
         <label>{t('Public IPv4 address (blank means unknown)')}<input name="publicAddress" disabled={!declarePublicIp} /></label>
-        <button type="submit" disabled={!network.subnets.length}>{t('Add workload and NIC')}</button>
+        <button type="submit" disabled={!network.subnets.length || !!newWorkload.error}>{t('Add workload and NIC')}</button>
       </form>
       </div>
       {configuration && contextMenu}

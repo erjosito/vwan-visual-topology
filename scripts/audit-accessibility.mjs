@@ -34,7 +34,7 @@ export async function auditAccessibility({ baseURL, artifacts }) {
           page.setDefaultTimeout(10_000)
           page.setDefaultNavigationTimeout(15_000)
           await page.goto(new URL(sample.path, baseURL).href)
-          await expect(page.getByTestId(sample.state === 'vwan-workspace' ? 'vwan-app' : 'aznet-app')).toBeVisible()
+          await expect(page.getByTestId('aznet-app')).toBeVisible()
           if (sample.state.startsWith('learning-')) {
             await headerActions(page, true)
             await page.locator('.presentation-group:has([data-testid="learning-open"]) > summary').click()
@@ -77,7 +77,7 @@ export async function auditAccessibility({ baseURL, artifacts }) {
               if (await palette.isVisible()) await palette.getByRole('searchbox').press('Escape')
               await controls.click()
               await palette.getByRole('searchbox').fill(sample.language === 'ja' ? 'VNet の詳細' : 'VNet detail')
-              await page.getByRole('button', { name: sample.language === 'ja' ? 'VNet の詳細' : 'VNet detail', exact: true }).click()
+              await palette.getByRole('button', { name: sample.language === 'ja' ? /VNet の詳細を開く$/ : /Open VNet detail$/ }).click()
               await expect(page.getByTestId('network-detail-dialog')).toBeVisible()
             } else {
               await expect(palette.getByRole('searchbox')).toBeFocused()

@@ -1,0 +1,534 @@
+{
+  "engineVersion": "2026.12.13.3",
+  "evaluatedAt": "2026-12-15T08:40:59.135Z",
+  "captureSha256": "f1f7d1360fa4a422f78fc603827999e611572aee7c201be2498caceece9815bb",
+  "requirementsSha256": "da32e1061b7f9fad2a3773a2c2787d03224a12979bb374dcfdd2bf163059e116",
+  "scope": "Exact-prefix routes in explicitly owned hub tables only. Observation and current-model assertions are independent; agreement does not certify packet delivery, firewall policy, covering routes or historical engine equivalence.",
+  "summary": {
+    "requirements": 10,
+    "required": 8,
+    "forbidden": 2,
+    "observed": {
+      "satisfied": 10,
+      "violated": 0,
+      "unassessed": 0
+    },
+    "modeled": {
+      "satisfied": 10,
+      "violated": 0,
+      "unassessed": 0
+    }
+  },
+  "results": [
+    {
+      "requirement": {
+        "id": "az-hub-29416509aabe8626-defaultRouteTable-10.81.0.0/16",
+        "hubResourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north",
+        "tableResourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north/hubRouteTables/defaultRouteTable",
+        "prefix": "10.81.0.0/16",
+        "expectation": "present"
+      },
+      "observed": {
+        "id": "az-hub-29416509aabe8626-defaultRouteTable-10.81.0.0/16",
+        "outcome": "satisfied",
+        "capturedAt": "2026-12-15T08:39:43.7991184Z",
+        "matchingRowIndices": [
+          3
+        ],
+        "reason": "The exact prefix is present in the requested complete snapshot. Covering or more-specific routes, next-hop selection, packet delivery and firewall isolation are not certified."
+      },
+      "modeled": {
+        "id": "az-hub-29416509aabe8626-defaultRouteTable-10.81.0.0/16",
+        "outcome": "satisfied",
+        "evidence": [
+          {
+            "id": "vhub:az-hub-29416509aabe8626:vnet:az-spoke-19cefd8c416a4fa3:10.81.0.0/16",
+            "prefix": "10.81.0.0/16",
+            "asPath": [],
+            "nextHopName": "VNet connection: north-red",
+            "nextHopKind": "local",
+            "nextHopId": "az-spoke-19cefd8c416a4fa3",
+            "originProtocol": "VNet",
+            "preferred": true,
+            "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+            "connectionId": "vhub-attach:az-spoke-19cefd8c416a4fa3:az-hub-29416509aabe8626"
+          }
+        ],
+        "reasons": [],
+        "coverage": {
+          "provider": "azure-net",
+          "engineVersion": "2026.12.13.3",
+          "revision": "v1-474b0fc8",
+          "requestRevision": "v1-474b0fc8",
+          "scope": {
+            "kind": "hub-table",
+            "hubId": "az-hub-29416509aabe8626",
+            "tableId": "defaultRouteTable"
+          },
+          "complete": true,
+          "limitationIds": []
+        }
+      }
+    },
+    {
+      "requirement": {
+        "id": "az-hub-29416509aabe8626-defaultRouteTable-10.82.0.0/16",
+        "hubResourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north",
+        "tableResourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north/hubRouteTables/defaultRouteTable",
+        "prefix": "10.82.0.0/16",
+        "expectation": "present"
+      },
+      "observed": {
+        "id": "az-hub-29416509aabe8626-defaultRouteTable-10.82.0.0/16",
+        "outcome": "satisfied",
+        "capturedAt": "2026-12-15T08:39:43.7991184Z",
+        "matchingRowIndices": [
+          2
+        ],
+        "reason": "The exact prefix is present in the requested complete snapshot. Covering or more-specific routes, next-hop selection, packet delivery and firewall isolation are not certified."
+      },
+      "modeled": {
+        "id": "az-hub-29416509aabe8626-defaultRouteTable-10.82.0.0/16",
+        "outcome": "satisfied",
+        "evidence": [
+          {
+            "id": "vhub:az-hub-29416509aabe8626:vnet:az-spoke-2ceca6d639a13f98:10.82.0.0/16",
+            "prefix": "10.82.0.0/16",
+            "asPath": [],
+            "nextHopName": "VNet connection: north-blue",
+            "nextHopKind": "local",
+            "nextHopId": "az-spoke-2ceca6d639a13f98",
+            "originProtocol": "VNet",
+            "preferred": true,
+            "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+            "connectionId": "vhub-attach:az-spoke-2ceca6d639a13f98:az-hub-29416509aabe8626"
+          }
+        ],
+        "reasons": [],
+        "coverage": {
+          "provider": "azure-net",
+          "engineVersion": "2026.12.13.3",
+          "revision": "v1-474b0fc8",
+          "requestRevision": "v1-474b0fc8",
+          "scope": {
+            "kind": "hub-table",
+            "hubId": "az-hub-29416509aabe8626",
+            "tableId": "defaultRouteTable"
+          },
+          "complete": true,
+          "limitationIds": []
+        }
+      }
+    },
+    {
+      "requirement": {
+        "id": "az-hub-29416509aabe8626-defaultRouteTable-10.83.0.0/16",
+        "hubResourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north",
+        "tableResourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north/hubRouteTables/defaultRouteTable",
+        "prefix": "10.83.0.0/16",
+        "expectation": "present"
+      },
+      "observed": {
+        "id": "az-hub-29416509aabe8626-defaultRouteTable-10.83.0.0/16",
+        "outcome": "satisfied",
+        "capturedAt": "2026-12-15T08:39:43.7991184Z",
+        "matchingRowIndices": [
+          0
+        ],
+        "reason": "The exact prefix is present in the requested complete snapshot. Covering or more-specific routes, next-hop selection, packet delivery and firewall isolation are not certified."
+      },
+      "modeled": {
+        "id": "az-hub-29416509aabe8626-defaultRouteTable-10.83.0.0/16",
+        "outcome": "satisfied",
+        "evidence": [
+          {
+            "id": "[\"inter-hub\",\"az-hub-29416509aabe8626\",\"defaultRouteTable\",\"az-hub-47f965f4a1ddd8c0\",\"defaultRouteTable\",\"vhub:az-hub-47f965f4a1ddd8c0:vnet:az-spoke-c6b6b51ea4e99cdf:10.83.0.0/16\"]",
+            "prefix": "10.83.0.0/16",
+            "asPath": [
+              65520,
+              65520
+            ],
+            "nextHopName": "qualification-west",
+            "nextHopKind": "vwan-hub",
+            "nextHopId": "az-hub-47f965f4a1ddd8c0",
+            "originProtocol": "InterHub",
+            "preferred": true,
+            "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+            "originHubTableId": "defaultRouteTable",
+            "originHubRouteId": "vhub:az-hub-47f965f4a1ddd8c0:vnet:az-spoke-c6b6b51ea4e99cdf:10.83.0.0/16",
+            "hubTransport": "VNet",
+            "secureOrigin": false,
+            "hubPath": [
+              "az-hub-47f965f4a1ddd8c0",
+              "az-hub-29416509aabe8626"
+            ]
+          }
+        ],
+        "reasons": [],
+        "coverage": {
+          "provider": "azure-net",
+          "engineVersion": "2026.12.13.3",
+          "revision": "v1-474b0fc8",
+          "requestRevision": "v1-474b0fc8",
+          "scope": {
+            "kind": "hub-table",
+            "hubId": "az-hub-29416509aabe8626",
+            "tableId": "defaultRouteTable"
+          },
+          "complete": true,
+          "limitationIds": []
+        }
+      }
+    },
+    {
+      "requirement": {
+        "id": "az-hub-29416509aabe8626-defaultRouteTable-10.84.0.0/16",
+        "hubResourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north",
+        "tableResourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north/hubRouteTables/defaultRouteTable",
+        "prefix": "10.84.0.0/16",
+        "expectation": "present"
+      },
+      "observed": {
+        "id": "az-hub-29416509aabe8626-defaultRouteTable-10.84.0.0/16",
+        "outcome": "satisfied",
+        "capturedAt": "2026-12-15T08:39:43.7991184Z",
+        "matchingRowIndices": [
+          1
+        ],
+        "reason": "The exact prefix is present in the requested complete snapshot. Covering or more-specific routes, next-hop selection, packet delivery and firewall isolation are not certified."
+      },
+      "modeled": {
+        "id": "az-hub-29416509aabe8626-defaultRouteTable-10.84.0.0/16",
+        "outcome": "satisfied",
+        "evidence": [
+          {
+            "id": "[\"inter-hub\",\"az-hub-29416509aabe8626\",\"defaultRouteTable\",\"az-hub-47f965f4a1ddd8c0\",\"defaultRouteTable\",\"vhub:az-hub-47f965f4a1ddd8c0:vnet:az-spoke-9a56c899e5b3ac64:10.84.0.0/16\"]",
+            "prefix": "10.84.0.0/16",
+            "asPath": [
+              65520,
+              65520
+            ],
+            "nextHopName": "qualification-west",
+            "nextHopKind": "vwan-hub",
+            "nextHopId": "az-hub-47f965f4a1ddd8c0",
+            "originProtocol": "InterHub",
+            "preferred": true,
+            "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+            "originHubTableId": "defaultRouteTable",
+            "originHubRouteId": "vhub:az-hub-47f965f4a1ddd8c0:vnet:az-spoke-9a56c899e5b3ac64:10.84.0.0/16",
+            "hubTransport": "VNet",
+            "secureOrigin": false,
+            "hubPath": [
+              "az-hub-47f965f4a1ddd8c0",
+              "az-hub-29416509aabe8626"
+            ]
+          }
+        ],
+        "reasons": [],
+        "coverage": {
+          "provider": "azure-net",
+          "engineVersion": "2026.12.13.3",
+          "revision": "v1-474b0fc8",
+          "requestRevision": "v1-474b0fc8",
+          "scope": {
+            "kind": "hub-table",
+            "hubId": "az-hub-29416509aabe8626",
+            "tableId": "defaultRouteTable"
+          },
+          "complete": true,
+          "limitationIds": []
+        }
+      }
+    },
+    {
+      "requirement": {
+        "id": "az-hub-29416509aabe8626-defaultRouteTable-172.30.199.0/24",
+        "hubResourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north",
+        "tableResourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north/hubRouteTables/defaultRouteTable",
+        "prefix": "172.30.199.0/24",
+        "expectation": "absent"
+      },
+      "observed": {
+        "id": "az-hub-29416509aabe8626-defaultRouteTable-172.30.199.0/24",
+        "outcome": "satisfied",
+        "capturedAt": "2026-12-15T08:39:43.7991184Z",
+        "matchingRowIndices": [],
+        "reason": "The exact prefix is absent in the requested complete snapshot. Covering or more-specific routes, next-hop selection, packet delivery and firewall isolation are not certified."
+      },
+      "modeled": {
+        "id": "az-hub-29416509aabe8626-defaultRouteTable-172.30.199.0/24",
+        "outcome": "satisfied",
+        "evidence": [],
+        "reasons": [],
+        "coverage": {
+          "provider": "azure-net",
+          "engineVersion": "2026.12.13.3",
+          "revision": "v1-474b0fc8",
+          "requestRevision": "v1-474b0fc8",
+          "scope": {
+            "kind": "hub-table",
+            "hubId": "az-hub-29416509aabe8626",
+            "tableId": "defaultRouteTable"
+          },
+          "complete": true,
+          "limitationIds": []
+        }
+      }
+    },
+    {
+      "requirement": {
+        "id": "az-hub-47f965f4a1ddd8c0-defaultRouteTable-10.81.0.0/16",
+        "hubResourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west",
+        "tableResourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west/hubRouteTables/defaultRouteTable",
+        "prefix": "10.81.0.0/16",
+        "expectation": "present"
+      },
+      "observed": {
+        "id": "az-hub-47f965f4a1ddd8c0-defaultRouteTable-10.81.0.0/16",
+        "outcome": "satisfied",
+        "capturedAt": "2026-12-15T08:40:37.5528692Z",
+        "matchingRowIndices": [
+          1
+        ],
+        "reason": "The exact prefix is present in the requested complete snapshot. Covering or more-specific routes, next-hop selection, packet delivery and firewall isolation are not certified."
+      },
+      "modeled": {
+        "id": "az-hub-47f965f4a1ddd8c0-defaultRouteTable-10.81.0.0/16",
+        "outcome": "satisfied",
+        "evidence": [
+          {
+            "id": "[\"inter-hub\",\"az-hub-47f965f4a1ddd8c0\",\"defaultRouteTable\",\"az-hub-29416509aabe8626\",\"defaultRouteTable\",\"vhub:az-hub-29416509aabe8626:vnet:az-spoke-19cefd8c416a4fa3:10.81.0.0/16\"]",
+            "prefix": "10.81.0.0/16",
+            "asPath": [
+              65520,
+              65520
+            ],
+            "nextHopName": "qualification-north",
+            "nextHopKind": "vwan-hub",
+            "nextHopId": "az-hub-29416509aabe8626",
+            "originProtocol": "InterHub",
+            "preferred": true,
+            "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+            "originHubTableId": "defaultRouteTable",
+            "originHubRouteId": "vhub:az-hub-29416509aabe8626:vnet:az-spoke-19cefd8c416a4fa3:10.81.0.0/16",
+            "hubTransport": "VNet",
+            "secureOrigin": false,
+            "hubPath": [
+              "az-hub-29416509aabe8626",
+              "az-hub-47f965f4a1ddd8c0"
+            ]
+          }
+        ],
+        "reasons": [],
+        "coverage": {
+          "provider": "azure-net",
+          "engineVersion": "2026.12.13.3",
+          "revision": "v1-474b0fc8",
+          "requestRevision": "v1-474b0fc8",
+          "scope": {
+            "kind": "hub-table",
+            "hubId": "az-hub-47f965f4a1ddd8c0",
+            "tableId": "defaultRouteTable"
+          },
+          "complete": true,
+          "limitationIds": []
+        }
+      }
+    },
+    {
+      "requirement": {
+        "id": "az-hub-47f965f4a1ddd8c0-defaultRouteTable-10.82.0.0/16",
+        "hubResourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west",
+        "tableResourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west/hubRouteTables/defaultRouteTable",
+        "prefix": "10.82.0.0/16",
+        "expectation": "present"
+      },
+      "observed": {
+        "id": "az-hub-47f965f4a1ddd8c0-defaultRouteTable-10.82.0.0/16",
+        "outcome": "satisfied",
+        "capturedAt": "2026-12-15T08:40:37.5528692Z",
+        "matchingRowIndices": [
+          0
+        ],
+        "reason": "The exact prefix is present in the requested complete snapshot. Covering or more-specific routes, next-hop selection, packet delivery and firewall isolation are not certified."
+      },
+      "modeled": {
+        "id": "az-hub-47f965f4a1ddd8c0-defaultRouteTable-10.82.0.0/16",
+        "outcome": "satisfied",
+        "evidence": [
+          {
+            "id": "[\"inter-hub\",\"az-hub-47f965f4a1ddd8c0\",\"defaultRouteTable\",\"az-hub-29416509aabe8626\",\"defaultRouteTable\",\"vhub:az-hub-29416509aabe8626:vnet:az-spoke-2ceca6d639a13f98:10.82.0.0/16\"]",
+            "prefix": "10.82.0.0/16",
+            "asPath": [
+              65520,
+              65520
+            ],
+            "nextHopName": "qualification-north",
+            "nextHopKind": "vwan-hub",
+            "nextHopId": "az-hub-29416509aabe8626",
+            "originProtocol": "InterHub",
+            "preferred": true,
+            "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+            "originHubTableId": "defaultRouteTable",
+            "originHubRouteId": "vhub:az-hub-29416509aabe8626:vnet:az-spoke-2ceca6d639a13f98:10.82.0.0/16",
+            "hubTransport": "VNet",
+            "secureOrigin": false,
+            "hubPath": [
+              "az-hub-29416509aabe8626",
+              "az-hub-47f965f4a1ddd8c0"
+            ]
+          }
+        ],
+        "reasons": [],
+        "coverage": {
+          "provider": "azure-net",
+          "engineVersion": "2026.12.13.3",
+          "revision": "v1-474b0fc8",
+          "requestRevision": "v1-474b0fc8",
+          "scope": {
+            "kind": "hub-table",
+            "hubId": "az-hub-47f965f4a1ddd8c0",
+            "tableId": "defaultRouteTable"
+          },
+          "complete": true,
+          "limitationIds": []
+        }
+      }
+    },
+    {
+      "requirement": {
+        "id": "az-hub-47f965f4a1ddd8c0-defaultRouteTable-10.83.0.0/16",
+        "hubResourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west",
+        "tableResourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west/hubRouteTables/defaultRouteTable",
+        "prefix": "10.83.0.0/16",
+        "expectation": "present"
+      },
+      "observed": {
+        "id": "az-hub-47f965f4a1ddd8c0-defaultRouteTable-10.83.0.0/16",
+        "outcome": "satisfied",
+        "capturedAt": "2026-12-15T08:40:37.5528692Z",
+        "matchingRowIndices": [
+          2
+        ],
+        "reason": "The exact prefix is present in the requested complete snapshot. Covering or more-specific routes, next-hop selection, packet delivery and firewall isolation are not certified."
+      },
+      "modeled": {
+        "id": "az-hub-47f965f4a1ddd8c0-defaultRouteTable-10.83.0.0/16",
+        "outcome": "satisfied",
+        "evidence": [
+          {
+            "id": "vhub:az-hub-47f965f4a1ddd8c0:vnet:az-spoke-c6b6b51ea4e99cdf:10.83.0.0/16",
+            "prefix": "10.83.0.0/16",
+            "asPath": [],
+            "nextHopName": "VNet connection: west-red",
+            "nextHopKind": "local",
+            "nextHopId": "az-spoke-c6b6b51ea4e99cdf",
+            "originProtocol": "VNet",
+            "preferred": true,
+            "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+            "connectionId": "vhub-attach:az-spoke-c6b6b51ea4e99cdf:az-hub-47f965f4a1ddd8c0"
+          }
+        ],
+        "reasons": [],
+        "coverage": {
+          "provider": "azure-net",
+          "engineVersion": "2026.12.13.3",
+          "revision": "v1-474b0fc8",
+          "requestRevision": "v1-474b0fc8",
+          "scope": {
+            "kind": "hub-table",
+            "hubId": "az-hub-47f965f4a1ddd8c0",
+            "tableId": "defaultRouteTable"
+          },
+          "complete": true,
+          "limitationIds": []
+        }
+      }
+    },
+    {
+      "requirement": {
+        "id": "az-hub-47f965f4a1ddd8c0-defaultRouteTable-10.84.0.0/16",
+        "hubResourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west",
+        "tableResourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west/hubRouteTables/defaultRouteTable",
+        "prefix": "10.84.0.0/16",
+        "expectation": "present"
+      },
+      "observed": {
+        "id": "az-hub-47f965f4a1ddd8c0-defaultRouteTable-10.84.0.0/16",
+        "outcome": "satisfied",
+        "capturedAt": "2026-12-15T08:40:37.5528692Z",
+        "matchingRowIndices": [
+          3
+        ],
+        "reason": "The exact prefix is present in the requested complete snapshot. Covering or more-specific routes, next-hop selection, packet delivery and firewall isolation are not certified."
+      },
+      "modeled": {
+        "id": "az-hub-47f965f4a1ddd8c0-defaultRouteTable-10.84.0.0/16",
+        "outcome": "satisfied",
+        "evidence": [
+          {
+            "id": "vhub:az-hub-47f965f4a1ddd8c0:vnet:az-spoke-9a56c899e5b3ac64:10.84.0.0/16",
+            "prefix": "10.84.0.0/16",
+            "asPath": [],
+            "nextHopName": "VNet connection: west-blue",
+            "nextHopKind": "local",
+            "nextHopId": "az-spoke-9a56c899e5b3ac64",
+            "originProtocol": "VNet",
+            "preferred": true,
+            "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+            "connectionId": "vhub-attach:az-spoke-9a56c899e5b3ac64:az-hub-47f965f4a1ddd8c0"
+          }
+        ],
+        "reasons": [],
+        "coverage": {
+          "provider": "azure-net",
+          "engineVersion": "2026.12.13.3",
+          "revision": "v1-474b0fc8",
+          "requestRevision": "v1-474b0fc8",
+          "scope": {
+            "kind": "hub-table",
+            "hubId": "az-hub-47f965f4a1ddd8c0",
+            "tableId": "defaultRouteTable"
+          },
+          "complete": true,
+          "limitationIds": []
+        }
+      }
+    },
+    {
+      "requirement": {
+        "id": "az-hub-47f965f4a1ddd8c0-defaultRouteTable-172.30.199.0/24",
+        "hubResourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west",
+        "tableResourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west/hubRouteTables/defaultRouteTable",
+        "prefix": "172.30.199.0/24",
+        "expectation": "absent"
+      },
+      "observed": {
+        "id": "az-hub-47f965f4a1ddd8c0-defaultRouteTable-172.30.199.0/24",
+        "outcome": "satisfied",
+        "capturedAt": "2026-12-15T08:40:37.5528692Z",
+        "matchingRowIndices": [],
+        "reason": "The exact prefix is absent in the requested complete snapshot. Covering or more-specific routes, next-hop selection, packet delivery and firewall isolation are not certified."
+      },
+      "modeled": {
+        "id": "az-hub-47f965f4a1ddd8c0-defaultRouteTable-172.30.199.0/24",
+        "outcome": "satisfied",
+        "evidence": [],
+        "reasons": [],
+        "coverage": {
+          "provider": "azure-net",
+          "engineVersion": "2026.12.13.3",
+          "revision": "v1-474b0fc8",
+          "requestRevision": "v1-474b0fc8",
+          "scope": {
+            "kind": "hub-table",
+            "hubId": "az-hub-47f965f4a1ddd8c0",
+            "tableId": "defaultRouteTable"
+          },
+          "complete": true,
+          "limitationIds": []
+        }
+      }
+    }
+  ]
+}

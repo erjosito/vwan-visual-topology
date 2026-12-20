@@ -1,3 +1,4 @@
+import { openWorkspaceActions, runWorkspaceHistory } from './document-action-helpers'
 import { expect, test } from '@playwright/test'
 import { createEmptyAzNetTopology, type AzNetTopology } from '../src/azure-net/model'
 
@@ -24,7 +25,7 @@ function deviceTopology(): AzNetTopology {
   return topology
 }
 
-for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
+for (const mode of ['full'] as const) {
   const key = mode === 'vwan' ? 'vwan-visual-topology:v1' : storageKey
   const sample = mode === 'vwan' ? 'hub-routing-preferences' : 'hub-spoke-firewall-udr'
   const rootId = mode === 'vwan' ? 'vwan-app' : 'aznet-app'
@@ -68,6 +69,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
     const saved = JSON.parse(original)
     const node = mode === 'vwan' ? (saved.topology ?? saved).hubs[0] : saved.topology.vnets[0]
     const opener = page.getByTitle(toolsName, { exact: true })
+    await openWorkspaceActions(page)
     await opener.click()
     const tools = page.getByRole('complementary', { name: toolsName, exact: true })
     await tools.getByRole('searchbox').fill(node.id)
@@ -129,7 +131,7 @@ test('object results mount lazily, cap rendering without hiding searchable later
   await page.getByRole('dialog').getByRole('button', { name: 'Confirm deletion', exact: true }).click()
   await search.fill('remote-159')
   await expect(tools.getByRole('button', { name: 'Select site: Research 159', exact: true })).toHaveCount(0)
-  await page.getByRole('button', { name: /Undo/, exact: false }).click()
+  await runWorkspaceHistory(page, 'Undo')
   await expect(tools.getByRole('button', { name: 'Select site: Research 159', exact: true })).toBeVisible()
 })
 
@@ -157,6 +159,7 @@ test('compact desktop-height workspace keeps pointer discovery and focused conte
   await page.goto('/?mode=full')
   await expect(page.getByTestId('aznet-app')).toBeVisible()
   const original = await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))
+  await openWorkspaceActions(page)
   const tools = page.getByRole('complementary', { name: toolsName, exact: true })
   const bounds = (await tools.boundingBox())!
   expect(bounds.height).toBeGreaterThanOrEqual(239)
@@ -167,24 +170,4 @@ test('compact desktop-height workspace keeps pointer discovery and focused conte
   await expect(heading).toBeFocused()
   await expect(heading).toBeInViewport()
   expect(await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(original)
-})
-
-test('focused VWAN discovery remains visible after the shared status header reflows', async ({ page }) => {
-  await page.setViewportSize({ width: 1024, height: 640 })
-  await page.addInitScript(() => Object.defineProperty(window, 'desktopSimulator', { value: {} }))
-  await page.goto('/?mode=vwan&sample=hub-routing-preferences')
-  await expect(page.getByTestId('vwan-app')).toBeVisible()
-  const topology = await page.evaluate(() => JSON.parse(localStorage.getItem('vwan-visual-topology:v1')!))
-  const hub = topology.hubs[0]
-  const tools = page.getByRole('complementary', { name: toolsName, exact: true })
-  await tools.getByRole('searchbox').fill(hub.id)
-  await tools.getByRole('button', { name: `Select Virtual WAN hub: ${hub.name}`, exact: true }).click()
-  const heading = tools.locator('h3[tabindex="-1"]')
-  await expect(heading).toBeFocused()
-  const header = page.locator('header.unified-topbar')
-  const height = (await header.boundingBox())!.height
-  await header.evaluate((header) => { header.style.paddingBottom = '70px' })
-  await expect.poll(async () => (await header.boundingBox())!.height).toBeGreaterThan(height)
-  await expect(heading).toBeInViewport({ ratio: 0.99 })
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('vwan-visual-topology:v1')!))).toEqual(topology)
 })

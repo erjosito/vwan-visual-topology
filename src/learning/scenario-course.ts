@@ -13,7 +13,7 @@ import { appendTransferLesson } from './transfer-course'
 const scenarioLessonOrder = ['private-link', 'inspection-bypass', 'colocated-chain', 'dedicated-chain', 'branch-advertisement', 'wan-isolation', 'tiered-incident', 'ha-return-path', 'hybrid-preference', 'multihub-labels', 'routing-handover']
 export const scenarioAssessments = scenarioLessonOrder.map((id) => ({ taskId: `${id}.explain`, assessmentVersion: 1, checkId: `${id}.quiz` }))
 const scenarioCourse: CourseBundle['course'] = {
-  id: 'azure-routing-scenarios', contentVersion: 10, publication: 'complete',
+  id: 'azure-routing-scenarios', contentVersion: 11, publication: 'complete',
   title: previewCourse.title, lessonOrder: scenarioLessonOrder,
   belts: previewCourse.belts.map((belt, index) => ({
     ...belt, pointsRequired: [0, 100, 225, 425, 675, 1075, 1575][index],
@@ -168,8 +168,8 @@ const definitions = [
     after: { vnetId: 'remote', subnetId: 'remote-work', prefix: '10.81.0.0/16' },
     requirements: haLessonRequirements,
     guidance: [{ id: 'ha-return-path.packet', action: 'packet-probe.open', params: { vnetId: 'hub' },
-      instruction: l('In Checks > Packet tracing, choose Application client as source and Remote server as destination, TCP 49152 to 443. Run the trace and compare the visual forward/reply paths, tuples, backend identities and symmetry. Close packet tracing to return to the lesson. No configuration is applied for you.',
-        '確認 > パケット トレースで、送信元に Application client、宛先に Remote server、TCP 49152 から 443 を選びます。トレースを実行し、図で往復の経路、タプル、バックエンドの識別子、対称性を比較します。パケット トレースを閉じると課題に戻れます。構成は自動で変更されません。') }] satisfies CourseGuidance[],
+      instruction: l('Open Flow explorer, add traffic details, choose Application client as source and Remote server as destination, and enter TCP 49152 to 443. Choose Run and compare the shared Path’s forward/reply lanes, tuples, backend identities and inspection symmetry. Return to the topology to resume the lesson. No configuration is applied for you.',
+        'フロー エクスプローラーを開き、トラフィックの詳細を追加して、送信元に Application client、宛先に Remote server、TCP 49152 から 443 を入力します。「実行」を選び、共有 Path の往路・復路レーン、タプル、バックエンド識別子、検査対称性を比較します。トポロジに戻ると課題を再開できます。構成は自動で変更されません。') }] satisfies CourseGuidance[],
     diagnosis: {
       question: l('In the unchanged starter trace, what explains the reported asymmetry?', '変更していない初期構成のトレースで、非対称と報告される理由は何ですか。'),
       answers: [
@@ -182,7 +182,7 @@ const definitions = [
     answers: [
       [l('Whether the original flow’s source and destination tuple are preserved.', '元のフローの送信元と宛先のタプルが保持されるかどうか。'), l('Tuple preservation is part of this bounded declaration and its packet evidence.', 'タプルの保持は、この限定された宣言とパケットの根拠に含まれます。')],
       [l('Whether the return reaches the same declared appliance as the request.', '復路が、要求と同じ宣言済みの装置へ到達するかどうか。'), l('Both directions and the original backend are checked separately in this configuration.', 'この構成では、双方向と元のバックエンドを個別に確認しています。')],
-      [l('Whether established sessions survive a real change in backend health.', '実際の装置障害でも、既存セッションが維持されるかどうか。'), l('Declared eligibility and steady-state routing do not prove live probes, convergence, Azure hashing or vendor state replication. Session continuity needs separate live evidence.', '宣言された適格性と定常状態のルーティングは、ライブ プローブ、収束、Azure のハッシュ処理、ベンダーの状態複製を証明しません。セッション継続には別の実環境の根拠が必要です。')],
+      [l('Whether established sessions survive a real change in backend health.', 'バックエンドの正常性が実際に変化したとき、既存セッションが維持されるかどうか。'), l('Declared eligibility and steady-state routing do not prove live probes, convergence, Azure hashing or vendor state replication. Session continuity needs separate live evidence.', '宣言された適格性と定常状態のルーティングは、ライブ プローブ、収束、Azure のハッシュ処理、ベンダーの状態複製を証明しません。セッション継続には別の実環境の根拠が必要です。')],
     ], correct: 2,
   },
 ]

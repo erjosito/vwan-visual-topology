@@ -2,7 +2,7 @@
   "appId": "com.github.erjosito.aznet-simulator",
   "productName": "Azure Network Simulator",
   "directories": { "output": "release" },
-  "files": ["dist/**/*", "platform-dist/**/*", "package.json"],
+  "files": ["dist/**/*", "platform-dist/electron/main.cjs", "platform-dist/electron/preload.cjs", "package.json"],
   "extraResources": [
     { "from": "public/scripts", "to": "collectors", "filter": ["*.ps1"] },
     { "from": "platform/electron/azure-read.ps1", "to": "desktop/azure-read.ps1" },

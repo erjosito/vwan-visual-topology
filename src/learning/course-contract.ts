@@ -139,6 +139,7 @@ export const courseTaskSchema = z.strictObject({
 export const courseLessonSchema = z.strictObject({
   id,
   contentVersion: version,
+  reassessmentPolicy: z.enum(['optional', 'required']).optional(),
   title: localized,
   objective: localized,
   context: localized.optional(),
@@ -195,7 +196,7 @@ export const courseCompatibilityPolicy = {
   assessment: 'Increment assessmentVersion for changed grading, bindings, answers or starter assumptions.',
   awards: 'Store points at first award by course ID and award ID; never reprice or re-award historical points.',
   newCredit: 'New credit requires a new award ID and an explicit content migration, never a version bump alone.',
-  insertion: 'Keep completed history; require inserted or revised unmet prerequisites before the next uncompleted task.',
+  insertion: 'Keep completed challenge history and later access; offer updated editions as optional replay unless reassessmentPolicy is explicitly required.',
   retirement: 'Archive removed tasks and their awards; never map their completion to replacement tasks automatically.',
   legacy: 'Retain existing practice v1 drafts and achievements as legacy history; they grant no guided-task credit.',
 } as const

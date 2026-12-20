@@ -48,7 +48,7 @@ export default function ConnectedGroupScene(props: Props) {
         data-connection-dimmed={props.dimmedConnections.has(link.id) ? 'true' : undefined}
         className="aznet-edge-path" d={curve.d} fill="none"
         stroke={forward ? 'var(--forward)' : reverse ? 'var(--return)' : 'var(--info)'}
-        strokeWidth={forward || reverse ? 4 : 1.5} strokeDasharray={forward || reverse ? undefined : '7 4'}>
+        strokeWidth={forward || reverse ? 4 : 1.5}>
         <title>{t('Direct connected-group connectivity')}: {link.groupIds.map((id) => topology.connectedGroups?.find((group) => group.id === id)?.name).join(', ')}</title>
       </path>
     })}

@@ -6,6 +6,7 @@ export { azureObjectId } from './azure-identity'
 import { cidr, validateTopology } from './validation'
 import { VWAN_MAX_SPOKES } from './topology-limits'
 import { capturedErControls } from './er-route-learning'
+import { MAX_DOCUMENT_BYTES } from './json-limits'
 
 function object(value: unknown, label: string): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`${label} must be an object.`)
@@ -30,6 +31,7 @@ function resourceId(value: unknown, type: string): string {
 }
 export function importAzureCapture(input: unknown): Topology {
   const root = object(input, 'Azure capture')
+  if (new TextEncoder().encode(JSON.stringify(root)).length > MAX_DOCUMENT_BYTES) throw new Error('WAN capture exceeds the 8 MB limit.')
   if (root.kind === 'azure-vwan-federation') {
     if (root.version !== 1) throw new Error('Unsupported federation version.')
     const captures = list(root.captures, 'WAN captures', 2)
@@ -96,7 +98,11 @@ export function importAzureCapture(input: unknown): Topology {
   const globalLimitations: string[] = []
   if (!root.complete) globalLimitations.push('Capture is incomplete; configuration reads failed or were unavailable.')
   if (wan.allowBranchToBranchTraffic !== undefined && typeof wan.allowBranchToBranchTraffic !== 'boolean') throw new Error('WAN branch-to-branch traffic must be a boolean.')
-  if (wan.allowBranchToBranchTraffic === undefined || wan.allowVnetToVnetTraffic !== true) globalLimitations.push('WAN transit flags differ from, or cannot confirm, the simulator full-mesh defaults.')
+  if (wan.allowVnetToVnetTraffic !== undefined && wan.allowVnetToVnetTraffic !== null && typeof wan.allowVnetToVnetTraffic !== 'boolean') {
+    throw new Error('WAN VNet-to-VNet traffic must be a boolean when returned.')
+  }
+  // Standard WAN VNet transit is provided by the hub router; current ARM GETs omit this legacy field.
+  if (wan.allowVnetToVnetTraffic === false) globalLimitations.push('WAN VNet-to-VNet transit is explicitly disabled.')
   const warnings = new Set([
     capturesContexts
       ? 'Structural Azure import, not a production routing replica. Captured VNet table contexts are imported; ER/on-premises advertisements, route maps and firewall enforcement are not reconstructed.'
@@ -124,7 +130,10 @@ export function importAzureCapture(input: unknown): Topology {
     if (!preference) throw new Error(`Unknown Azure routing preference for ${name}.`)
     const addressPrefix = text(source.addressPrefix, 'hub infrastructure prefix')
     if (!cidr(addressPrefix)) throw new Error(`Invalid hub infrastructure IPv4 CIDR for ${name}.`)
-    const limitations = [...globalLimitations, ...messages(source.unsupportedFeatures)]
+    const unsupported = messages(source.unsupportedFeatures)
+    const branchNotice = 'Hub branch-to-branch transit is disabled.'
+    if (unsupported.includes(branchNotice)) warnings.add(`${name}: ${branchNotice} This branch-only setting does not disable VNet transit; branch connectivity is not reconstructed.`)
+    const limitations = [...globalLimitations, ...unsupported.filter(message => message !== branchNotice)]
     const hub: Hub = { id: stableId('hub', armId), name, region: text(source.location, 'Hub location'), preference, routingIntent: { private: false, internet: false, privatePrefixes: [] } }
     if (source.expressRouteGateway !== undefined && source.expressRouteGateway !== null) {
       const gateway = object(source.expressRouteGateway, 'ExpressRoute gateway')
@@ -192,10 +201,16 @@ export function importAzureCapture(input: unknown): Topology {
       if (!list(source.gatewayTypes, 'Gateway types', 3).includes('P2S')) throw new Error('P2S configuration requires a captured hub gateway reference.')
       if (gatewayArmId.split('/')[2].toLowerCase() !== wanId.split('/')[2].toLowerCase()) throw new Error('P2S gateway is outside the selected subscription.')
       if (!['captured', 'unknown'].includes(gateway.status as string)) throw new Error('Invalid P2S capture provenance.')
+      if (gateway.scaleUnit !== undefined && (typeof gateway.scaleUnit !== 'number' || !Number.isInteger(gateway.scaleUnit)
+        || !(gateway.scaleUnit >= 1 && gateway.scaleUnit <= 20
+          || gateway.scaleUnit >= 40 && gateway.scaleUnit <= 200 && gateway.scaleUnit % 20 === 0))) {
+        throw new Error('Invalid captured P2S gateway scale unit.')
+      }
       topology.p2sGateways ??= []
       topology.p2sGateways.push({
         id: stableId('p2s', gatewayArmId), name: text(gateway.name, 'P2S gateway name'), hubId: hub.id,
         enabled: gateway.enabled as boolean, status: gateway.status as 'captured' | 'unknown',
+        ...(gateway.scaleUnit === undefined ? {} : { scaleUnit: gateway.scaleUnit as number }),
         configurations: list(gateway.configurations, 'P2S configurations', 8).map(value => {
           const config = object(value, 'P2S configuration')
           const configArmId = text(config.id, 'P2S configuration resource ID', 2048)

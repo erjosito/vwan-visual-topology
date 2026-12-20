@@ -1,19 +1,20 @@
-import { namedEndpoints, workloadEndpointKey, type InventoryTopology } from '../inventory'
+import { namedEndpoints, workloadEndpointKey } from '../inventory'
 import { tracePacket, type PacketEndpoint } from '../packet-flow'
 import type { AzSimulationResult } from '../azure-net/engine'
-import type { Simulation } from '../routing'
+import type { AzNetTopology } from '../azure-net/model'
 import type { Assessment, PacketRequirement } from './contract'
 
-export function assessPacket(topology: InventoryTopology, simulation: Simulation | AzSimulationResult, requirement: PacketRequirement): Assessment {
+export function assessPacket(topology: AzNetTopology, simulation: AzSimulationResult, requirement: PacketRequirement): Assessment {
   const endpoints = namedEndpoints(topology)
   const workload = (target: Extract<PacketEndpoint, { kind: 'workload' }>) => endpoints.find(({ workload, nic, config }) =>
     workload.id === target.workloadId && nic.id === target.nicId && config.id === target.ipConfigurationId)
   const address = (target: PacketEndpoint): string | undefined => {
     if (target.kind === 'workload') return workload(target)?.config.privateIp
     if (target.kind === 'external') return target.address
+    if (target.kind === 'subnet-host') return target.address
     if (target.kind === 'public-ip') return topology.inventory?.publicIps.find((ip) => ip.id === target.publicIpId)?.address
-    if (target.kind === 'private-endpoint') return topology.version === 2
-      ? topology.vnets.flatMap((vnet) => vnet.subnets.flatMap((subnet) => subnet.privateEndpoints ?? [])).find((endpoint) => endpoint.id === target.privateEndpointId)?.ipAddress : undefined
+    if (target.kind === 'private-endpoint') return topology.vnets.flatMap((vnet) => vnet.subnets.flatMap((subnet) => subnet.privateEndpoints ?? []))
+      .find((endpoint) => endpoint.id === target.privateEndpointId)?.ipAddress
     const frontend = topology.inventory?.loadBalancers?.find((lb) => lb.id === target.loadBalancerId)?.frontends.find((frontend) => frontend.id === target.frontendId)
     return frontend?.kind === 'private' ? frontend.privateIp : frontend?.kind === 'public'
       ? topology.inventory?.publicIps.find((ip) => ip.id === frontend.publicIpId)?.address : undefined

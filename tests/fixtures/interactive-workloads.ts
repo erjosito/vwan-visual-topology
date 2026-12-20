@@ -1,4 +1,5 @@
-import { sampleHubSpokeFirewallUdr, type AzNetTopology } from '../../src/azure-net/model'
+import { type AzNetTopology } from '../../src/azure-net/model'
+import { sampleHubSpokeFirewallUdr } from '../../src/azure-net/samples'
 import { importAzureCapture } from '../../src/azure-import'
 import { diagramLayout } from '../../src/diagram-layout'
 import { largeVwanCapture } from '../large-vwan-fixture'

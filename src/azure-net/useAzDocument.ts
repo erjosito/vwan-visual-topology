@@ -2,26 +2,29 @@ import { useEffect, useEffectEvent, useLayoutEffect, useState } from 'react'
 import { useWorkspaceSession, useWorkspaceStorage } from '../workspace-context'
 import { resolveSampleIdAlias } from '../sample-aliases'
 import { validateVpnNat } from '../vpn-nat'
+import { interWanVpnErrors } from '../inter-wan-vpn'
 import { pruneDeletedInventory, validateInventory } from '../inventory'
 import { pruneDeletedPrivateDns } from '../dns-workspace-admission'
 import { validateApplicationInventory } from '../application-inventory'
 import { parseAzNetTopology } from './admission'
 import { AZNET_STORAGE_KEY, consumeAzSnapshotUrl, loadAzWorkspace, workspaceError } from './workspace'
-import { AZURE_NET_SAMPLES, cloneAzNetTopology, type AzNetTopology } from './model'
+import { cloneAzNetTopology, type AzNetTopology, type AzSampleMetadata } from './model'
 import { validateUdrRegionEdit } from './udr-regions'
 import { pruneAzSiteRouteMaps } from './route-maps'
 import { pruneAzArsRouteMaps } from './ars-route-maps'
 import { measureAzWork } from './performance'
 import { applyAzRoutingIntentEdit } from './routing-intent'
+import { parseAzP2s, pruneDeletedAzP2s } from './p2s'
 
-function resolveInitialUrlSample() {
+function resolveInitialUrlSample(samples: readonly AzSampleMetadata[]) {
   if (typeof window === 'undefined') return null
   const requested = resolveSampleIdAlias(new URLSearchParams(window.location.search).get('sample') ?? '')
   if (!requested) return null
-  return AZURE_NET_SAMPLES.find((sample) => sample.id === requested) ?? null
+  return samples.find((sample) => sample.id === requested) ?? null
 }
 
-export function useAzDocument(onError: (message: string) => void, onChange: (next: AzNetTopology) => void) {
+export function useAzDocument(onError: (message: string) => void, onChange: (next: AzNetTopology) => void,
+  initialSamples: readonly AzSampleMetadata[]) {
   const workspaceSession = useWorkspaceSession()
   const workspaceStorage = useWorkspaceStorage()
   const [cachedHistory] = useState(() => workspaceSession?.getEditorHistory?.())
@@ -30,12 +33,12 @@ export function useAzDocument(onError: (message: string) => void, onChange: (nex
       sampleId: cachedHistory.sampleId, topology: cachedHistory.topology,
       snapshotImported: false, recovery: cachedHistory.recovery,
     }
-    if (workspaceSession?.practice && workspaceSession.practice.document.mode !== 'vwan') return {
+    if (workspaceSession?.practice) return {
       sampleId: '', topology: workspaceSession.practice.document.topology, snapshotImported: false, recovery: [],
     }
     const stored = loadAzWorkspace(workspaceStorage, window.location.hash)
     if (stored.snapshotImported) return stored
-    const urlSample = resolveInitialUrlSample()
+    const urlSample = resolveInitialUrlSample(initialSamples)
     if (urlSample) return { ...stored, sampleId: urlSample.id, topology: parseAzNetTopology(urlSample.topology) }
     return stored
   })
@@ -51,7 +54,7 @@ export function useAzDocument(onError: (message: string) => void, onChange: (nex
     if (workspaceSession?.practice) return ''
     if (cachedHistory?.provider === 'azure-net') return cachedHistory.pendingUrlSample
     const requested = resolveSampleIdAlias(new URLSearchParams(window.location.search).get('sample') ?? '')
-    return !initialResolved.snapshotImported && /^[a-z0-9-]+$/.test(requested) && !resolveInitialUrlSample() ? requested : ''
+    return !initialResolved.snapshotImported && /^[a-z0-9-]+$/.test(requested) && !resolveInitialUrlSample(initialSamples) ? requested : ''
   })
   useLayoutEffect(() => {
     workspaceSession?.rememberEditorHistory?.({
@@ -74,7 +77,7 @@ export function useAzDocument(onError: (message: string) => void, onChange: (nex
     }
     try {
       if (workspaceSession?.practice && workspaceSession.savePractice) {
-        workspaceSession.savePractice({ mode: workspaceSession.practice.document.mode === 'hub-spoke' ? 'hub-spoke' : 'full', topology })
+        workspaceSession.savePractice({ mode: 'full', topology })
       } else {
         measureAzWork('persist', () => workspaceStorage.setItem(AZNET_STORAGE_KEY, JSON.stringify({ sampleId, topology })))
       }
@@ -99,6 +102,7 @@ export function useAzDocument(onError: (message: string) => void, onChange: (nex
       next = measureAzWork('commit', () => {
         const draft = cloneAzNetTopology(topology)
         updater(draft)
+        pruneDeletedAzP2s(draft, topology)
         applyAzRoutingIntentEdit(topology, draft)
         validateUdrRegionEdit(topology, draft)
         pruneAzSiteRouteMaps(draft)
@@ -108,7 +112,13 @@ export function useAzDocument(onError: (message: string) => void, onChange: (nex
         validateInventory(draft)
         validateApplicationInventory(draft)
         validateVpnNat(draft)
-        if (JSON.stringify(draft.wans) !== JSON.stringify(topology.wans)
+        parseAzP2s(draft)
+        const interWanErrors = interWanVpnErrors(draft.wans, draft.vwanHubs, draft.interWanVpns)
+        if (interWanErrors.length) throw new Error(interWanErrors.join(' '))
+        if (JSON.stringify(draft.interWanVpns) !== JSON.stringify(topology.interWanVpns)
+          || JSON.stringify(draft.p2sGateways) !== JSON.stringify(topology.p2sGateways)
+          || JSON.stringify(draft.p2sClients) !== JSON.stringify(topology.p2sClients)
+          || JSON.stringify(draft.wans) !== JSON.stringify(topology.wans)
           || draft.vwanHubs.some((hub) => hub.wanId !== topology.vwanHubs.find((previous) => previous.id === hub.id)?.wanId)) {
           parseAzNetTopology(draft)
         }

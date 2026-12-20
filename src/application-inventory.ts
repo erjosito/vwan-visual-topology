@@ -4,6 +4,7 @@ import type { ApplicationReference, FirewallProxyConfiguration } from './applica
 import { cidr, formatIpv4 } from './ipv4'
 import { fail, object, text, list, normalizeApplicationHost } from './application-admission'
 import { validatePrivateDnsWorkspace } from './dns-workspace-admission'
+import { validateHttpProxyInventory } from './application-http-admission'
 export { fail, object, text, list, normalizeApplicationHost } from './application-admission'
 
 export const applicationLimits = {
@@ -63,10 +64,11 @@ export function validateApplicationInventory(topology: InventoryTopology): void 
   const profiles = list(application.dnsProfiles, applicationLimits.maxDnsProfiles)
   const ids = new Set<string>()
   const proxyAllocations = new Set<string>()
+  const httpPublicIps = new Set<string>()
   const firewallAppliances = new Set<string>()
   for (const [entries, kinds] of [[services, ['application-gateway', 'front-door', 'azure-firewall']], [profiles, ['traffic-manager']]] as const) {
     for (const value of entries) {
-      const entry = object(value, entries === services ? ['id', 'name', 'kind', 'owner', 'references', 'unsupportedFeatures', 'tcpProxy', 'firewallProxy'] : ['id', 'name', 'kind', 'references', 'unsupportedFeatures'])
+      const entry = object(value, entries === services ? ['id', 'name', 'kind', 'owner', 'references', 'unsupportedFeatures', 'tcpProxy', 'httpProxy', 'firewallProxy'] : ['id', 'name', 'kind', 'references', 'unsupportedFeatures'])
       const id = text(entry.id)
       if (ids.has(id)) fail(`duplicate original ID ${id}`)
       ids.add(id); text(entry.name)
@@ -114,6 +116,7 @@ export function validateApplicationInventory(topology: InventoryTopology): void 
         const target = reference({ kind: 'workload', ...backend })
         if (!applicationReferenceExists(topology, target)) fail('original TCP backend workload/NIC/IP binding required')
       }
+      if (entry.httpProxy !== undefined) validateHttpProxyInventory(topology, entry, proxyAllocations, httpPublicIps)
     }
   }
   for (const entry of [...topology.application.services, ...topology.application.dnsProfiles]) {
@@ -157,7 +160,8 @@ export function validateFirewallProxyInventory(topology: InventoryTopology, serv
     || topology.inventory?.privateLinkServices?.some((entry) => sameInventoryOwner(entry.owner, owner) && entry.natIpConfigurations.some((ip) => ip.subnetId === subnet.id))) fail('dedicated original AzureFirewallSubnet required')
   oneOf(config.sku, ['Standard', 'Premium'])
   oneOf(config.configuration, ['complete', 'unknown'])
-  for (const field of ['parentPolicy', 'dnat']) oneOf(config[field], ['none', 'unknown'])
+  oneOf(config.parentPolicy, ['none', 'unknown'])
+  oneOf(config.dnat, ['none', 'declared', 'unknown'])
   for (const field of ['threatIntelligence', 'idps', 'tlsInspection']) oneOf(config[field], ['off', 'unknown'])
   oneOf(config.provisioningState, ['succeeded', 'unknown'])
   const explicit = object(config.explicitProxy, ['enabled', 'httpPort'])

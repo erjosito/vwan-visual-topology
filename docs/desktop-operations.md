@@ -60,6 +60,32 @@ installer (`oneClick: false`, `perMachine: false`). It is not MSI/MSIX, an
 all-users deployment or a certified Intune/SCCM package. No separately downloaded
 WebView2, system Node, CDN or Azure CLI is required to model offline.
 
+### Distribution-specific payload
+
+The desktop ASAR includes all built `dist` assets, but only
+`platform-dist/electron/main.cjs` and `platform-dist/electron/preload.cjs` from
+the platform build. The simulation worker remains outside ASAR at
+`resources/platform/worker.cjs`; the fixed Azure wrapper and collectors remain
+at `resources/desktop/azure-read.ps1` and `resources/collectors`. Do not replace
+these paths with the independent MCP server/rendering bundles.
+
+Platform builds still emit every standalone bundle and input metadata file.
+`scripts/package-mcp.mjs` independently packages `mcp.cjs`, `worker.cjs` and
+`render-worker.cjs`, using their metadata for license notices. Narrowing desktop
+packaging does not retire those outputs or change the web distribution.
+
+With `DESKTOP_EXECUTABLE` set to the unpacked executable,
+`npm run test:desktop` checks the actual ASAR allowlist and byte identity of
+main/preload, every web asset, the external simulation worker, wrapper and
+collectors. To run just that check, use
+`node scripts/test-desktop-package.mjs`. It records the actual archive inventory,
+per-entry hashes, unpacked file sizes and installer/ASAR sizes and hashes in
+`test-artifacts/desktop/packaged-inventory.json`. Preserve separate before/after
+reports when measuring changes. ASAR/unpacked reductions are not installer
+download savings: measure the compressed NSIS executable separately.
+
+### Installer qualification
+
 Before an enterprise pilot, the endpoint administrator must qualify the exact
 Windows version, endpoint policies and installer command line in an isolated
 Windows account/VM. Do not install/uninstall on a shared developer account to
@@ -157,6 +183,40 @@ PowerShell telemetry stay disabled. This uses supported
 [Azure CLI configuration environment overrides](https://learn.microsoft.com/en-us/cli/azure/azure-cli-configuration).
 It is not proof that CLI modules, cached configuration, system services,
 revocation checks, DNS or enterprise proxies have no other network behavior.
+
+## Human-assisted native confirmation, without cloud
+
+On an interactive Windows desktop, after building the development app, run:
+
+```powershell
+npm run build
+npm run build:platform
+node scripts\test-desktop-native-human.mjs
+```
+
+This manual-only check opens the unchanged real preload/main collection handler
+with `{}` rather than any Azure account, target or valid collection request.
+The production broker rejects that input before executing PowerShell/CLI.
+An empty child-process CLI PATH and fresh empty Azure configuration provide
+additional isolation without changing the operator's environment or login.
+The harness does not override the dialog, automate native buttons or select
+Azure accounts/targets.
+
+Click **Cancel** in the first native question: the exact expected IPC result is
+`{ok:true,value:null}`. In the second question click **Collect read-only**:
+the expected result is `ok:false` with the normal local-operation error because
+the deliberately invalid input reaches only broker validation. Cancel in that
+second round fails the check instead of being mistaken for approval. Each round
+times out after 90 seconds; if no interactive native dialog is available, retain
+the failure and defer the human check rather than adding an automated bypass.
+
+The ignored `test-artifacts\desktop\native-human-checks.json` receipt records
+the actual IPC responses/timestamps, unchanged model, and tested desktop-main
+hash. The isolated test profile is removed even on failure. This tests the
+development build's native choices, not a signed installer, live capture,
+credentials or Azure routing. Renderer screenshots alone do not prove native
+dialog interaction. A prepared procedure or passing broker unit test is not a
+completed human check.
 
 ## Authenticated read-only capture and endpoint acceptance
 

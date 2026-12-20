@@ -1,4 +1,4 @@
-import { downloadTopologyCopy } from './document-action-helpers'
+import { downloadTopologyCopy, openWorkspaceMenu } from './document-action-helpers'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { example, type Topology } from '../src/model'
 import { validateTopology } from '../src/validation'
@@ -76,7 +76,7 @@ test('a failed optional resilience module reports failure and supports explicit 
   await expect(page.getByTestId('resilience-results')).toBeVisible()
 })
 
-for (const mode of ['vwan', 'hub-spoke', 'full']) {
+for (const mode of ['full']) {
   test(`${mode} supports offline domain failures, fault-only menus including regional children, and exact baseline restoration`, async ({ page }) => {
     const topology = mode === 'vwan' ? vwanFixture() : azFixture(mode === 'full')
     const key = mode === 'vwan' ? 'vwan-visual-topology:v1' : 'aznet-visual-topology:v1'
@@ -172,6 +172,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
     await page.goto(`/?mode=${mode}`)
     const work = mode === 'vwan' ? page.locator('[data-node-id="work"][role="button"]') : page.getByTestId('aznet-subnet-work-subnet')
     const er = mode === 'vwan' ? page.locator('[data-node-id="er"][role="button"]') : page.getByTestId('aznet-erloc-er')
+    await openWorkspaceMenu(page, 'Checks')
     await page.getByRole('button', { name: 'Check routing', exact: true }).click()
     const routingStatus = mode === 'vwan' ? page.locator('.routing-check-status') : page.getByTestId('aznet-routing-check-status')
     await expect(routingStatus).toContainText(mode === 'vwan' ? /\d+ routing issues/ : '0 connectivity failures')

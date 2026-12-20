@@ -10,7 +10,7 @@ export function prepareCourseScenario(bundle: CourseBundle, scenarioId: string, 
   const fallback = structuredClone(scenario.document)
   if (!previous?.active || previous.courseId !== bundle.course.id || previous.scenarioId !== scenario.extendsScenarioId) return fallback
   const source = bundle.scenarios.find((entry) => entry.id === scenario.extendsScenarioId)!.document
-  if (fallback.mode === 'vwan' || source.mode === 'vwan' || previous.document.mode !== fallback.mode) throw new Error('Unsupported scenario extension')
+  if (previous.document.mode !== fallback.mode) throw new Error('Unsupported scenario extension')
   const result = structuredClone(previous.document)
   const newTables = fallback.topology.udrTables.filter((entry) => !source.topology.udrTables.some((old) => old.id === entry.id))
   for (const vnet of fallback.topology.vnets.filter((entry) => !source.topology.vnets.some((old) => old.id === entry.id))) {

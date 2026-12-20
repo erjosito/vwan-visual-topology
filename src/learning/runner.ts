@@ -25,6 +25,8 @@ export type TaskCompletion = {
   courseId: string
   contentVersion: number
   lessonId: string
+  lessonVersion?: number
+  lessonCompleted?: boolean
   taskId: string
   assessmentVersion: number
   checkId: string
@@ -75,11 +77,28 @@ export function taskCompleted(bundle: CourseBundle, completions: readonly TaskCo
     && entry.assessmentVersion === task.assessmentVersion && entry.checkId === task.checkId)
 }
 
+export function lessonHistory(bundle: CourseBundle, completions: readonly TaskCompletion[], lesson: CourseBundle['lessons'][number]) {
+  const records = completions.filter((entry) => entry.courseId === bundle.course.id && entry.lessonId === lesson.id
+    && (entry.lessonCompleted || entry.lessonVersion === undefined && entry.taskId === lesson.taskOrder.at(-1)))
+  const versions = records.flatMap((entry) => entry.lessonVersion === undefined ? [] : [entry.lessonVersion])
+  const version = versions.length ? Math.max(...versions) : undefined
+  const completedAt = records.find((entry) => entry.lessonVersion === version)?.completedAt
+  return { completed: records.length > 0, version, completedAt,
+    status: !records.length ? 'incomplete' : version === undefined ? 'legacy'
+      : version < lesson.contentVersion ? 'updated' : 'current' }
+}
+
+export function taskAccessibleAsCompleted(bundle: CourseBundle, completions: readonly TaskCompletion[], task: CourseTask) {
+  const lesson = bundle.lessons.find((lesson) => lesson.taskOrder.includes(task.id))!
+  return taskCompleted(bundle, completions, task)
+    || lesson.reassessmentPolicy !== 'required' && lessonHistory(bundle, completions, lesson).completed
+}
+
 /** One progression authority; recording always rechecks the passing live-revision binding. */
 export function createCourseRunner(bundle: CourseBundle, options: RunnerOptions) {
   const tasks = orderedTasks(bundle)
   let completions = [...(options.completions ?? [])]
-  const nextUncompleted = () => tasks.find(({ task }) => !taskCompleted(bundle, completions, task))?.task.id
+  const nextUncompleted = () => tasks.find(({ task }) => !taskAccessibleAsCompleted(bundle, completions, task))?.task.id
   let taskId = nextUncompleted()
   let reviewId: string | undefined
   let replay: { lessonId: string; done: Set<string> } | undefined
@@ -173,11 +192,10 @@ export function createCourseRunner(bundle: CourseBundle, options: RunnerOptions)
         if ('expected' in check.params && check.params.expected) {
           const mismatch = configurationMismatch(document.topology, check.params.expected)
           configured = !mismatch
-          if (mismatch?.reason === 'expected-empty' && mismatch.path.length === 1 && mismatch.path[0] === 'udrTables'
-            && document.mode !== 'vwan') detail = unexpectedUdrTables(document.topology.udrTables)
+          if (mismatch?.reason === 'expected-empty' && mismatch.path.length === 1 && mismatch.path[0] === 'udrTables') detail = unexpectedUdrTables(document.topology.udrTables)
         }
         if ('hubConnections' in check.params && check.params.hubConnections) {
-          configured &&= document.mode !== 'vwan' && check.params.hubConnections.every((scope) => {
+          configured &&= check.params.hubConnections.every((scope) => {
             const hubs = document.topology.vwanHubs.filter((hub) => hub.name === scope.hubName && hub.wanId === scope.wanId)
             return hubs.length === 1 && scope.vnetIds.every((id) => {
               const attachment = document.topology.vnets.find((vnet) => vnet.id === id)?.vwanHubAttachment
@@ -186,7 +204,7 @@ export function createCourseRunner(bundle: CourseBundle, options: RunnerOptions)
           })
         }
         if (check.kind === 'udrs.configured') {
-          configured = document.mode !== 'vwan' && check.params.routes.every((scope) => {
+          configured = check.params.routes.every((scope) => {
             const subnet = document.topology.vnets.find((vnet) => vnet.id === scope.vnetId)?.subnets.find((entry) => entry.id === scope.subnetId)
             return document.topology.udrTables.find((table) => table.id === subnet?.routeTableId)?.routes.some((route) =>
               route.enabled && route.prefix === scope.prefix && route.nextHopType === 'VirtualAppliance' && route.nextHopIp === scope.nextHopIp)
@@ -195,14 +213,14 @@ export function createCourseRunner(bundle: CourseBundle, options: RunnerOptions)
         if (check.kind === 'vnet.peered' || check.kind === 'peerings.configured'
           || check.kind === 'topology.configured' && check.params.peerings) {
           const pairs = check.kind === 'vnet.peered' ? [check.params] : check.params.peerings
-          missingPeering = document.mode === 'vwan' || !pairs!.every((pair) => document.topology.vnetPeerings.some((peering) =>
+          missingPeering = !pairs!.every((pair) => document.topology.vnetPeerings.some((peering) =>
             peering.enabled && peering.aToB.allowVirtualNetworkAccess && peering.bToA.allowVirtualNetworkAccess
             && ((peering.vnetAId === pair.vnetAId && peering.vnetBId === pair.vnetBId)
               || (peering.vnetBId === pair.vnetAId && peering.vnetAId === pair.vnetBId))))
           configured &&= !missingPeering
         }
         if (check.kind === 'hub-associations.configured') {
-          configured = document.mode !== 'vwan' && check.params.associations.every((scope) => {
+          configured = check.params.associations.every((scope) => {
             const attachment = document.topology.vnets.find((vnet) => vnet.id === scope.vnetId)?.vwanHubAttachment
             return attachment?.enabled && attachment.hubId === scope.hubId
               && attachment.hubRouting?.status === 'configured' && attachment.hubRouting.associatedTableId === scope.tableId
@@ -210,7 +228,7 @@ export function createCourseRunner(bundle: CourseBundle, options: RunnerOptions)
         }
         if (check.kind === 'connections.configured') {
           const starter = bundle.scenarios.find((scenario) => scenario.id === item.lesson.scenarioId)!.document
-          configured = document.mode !== 'vwan' && starter.mode !== 'vwan' && check.params.connections.every((state) => {
+          configured = check.params.connections.every((state) => {
             const actual = (state.kind === 'er-link' ? document.topology.erLinks : document.topology.vpnConnections)
               .find((connection) => connection.id === state.connectionId)
             const original = (state.kind === 'er-link' ? starter.topology.erLinks : starter.topology.vpnConnections)
@@ -239,7 +257,7 @@ export function createCourseRunner(bundle: CourseBundle, options: RunnerOptions)
                 result = failures.length ? 'requirements' : 'passed'
               }
               if (result === 'passed' && 'selectedRoutes' in check.params && check.params.selectedRoutes) {
-                const simulation = evaluated.document.mode !== 'vwan' && evaluated.simulation
+                const simulation = evaluated.simulation
                   && 'subnetTables' in evaluated.simulation ? evaluated.simulation : undefined
                 const selected = check.params.selectedRoutes!.every((scope) => {
                   const table = simulation?.subnetTables?.[scope.subnetId]
@@ -267,13 +285,16 @@ export function createCourseRunner(bundle: CourseBundle, options: RunnerOptions)
       invalidate('stale'); publish(); return false
     }
     const { task, lesson } = current()!
-    const firstCompletion = !taskCompleted(bundle, completions, task)
+    const firstCompletion = !completions.some((entry) => entry.courseId === bundle.course.id && entry.taskId === task.id
+      && entry.assessmentVersion === task.assessmentVersion && entry.checkId === task.checkId
+      && entry.lessonVersion === lesson.contentVersion)
     const firstAward = !completions.some((entry) => entry.courseId === bundle.course.id && entry.awardId === task.awardId)
     const before = completions
     if (firstCompletion) {
       const live = options.workspace()!
       const completion: TaskCompletion = {
         courseId: bundle.course.id, contentVersion: bundle.course.contentVersion, lessonId: lesson.id,
+        lessonVersion: lesson.contentVersion, lessonCompleted: task.id === lesson.taskOrder.at(-1),
         taskId: task.id, assessmentVersion: task.assessmentVersion, checkId: task.checkId,
         awardId: task.awardId, points: task.points, title: { ...task.title }, sessionId,
         revision: live.revision, scope: live.scope, engineVersion, completedAt: new Date().toISOString(),

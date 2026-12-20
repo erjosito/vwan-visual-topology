@@ -1,36 +1,43 @@
-import { lazy, Suspense, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { azContextEndpointKey, azEndpointContext, packetNativeTraces, type FlowEndpointContext, type FlowIntent, type FlowLaunchContext, type FlowRoutingDraft } from '../flow-explorer'
+import type { PacketResult } from '../packet-flow'
 import { flushSync } from 'react-dom'
 import { projectAzFailures, regionKey, failureKey, failureLabel, resilienceMarkers, type FailureDomain } from '../failures'
+import { nvaBackendFailureAction } from '../nva-backend-failure'
 import type { ResilienceReport } from '../failure-analysis'
 import { FailurePanel } from '../FailurePanel'
 import './azure-net.css'
 import { AZNET_MAX_JSON_LENGTH, parseAzNetJson, parseAzNetTopology } from './admission'
 import { downloadAzText, workspaceError } from './workspace'
 import { useAzDocument } from './useAzDocument'
+import { useCaptureEvidence } from './useCaptureEvidence'
+import type { DiscrepancySource } from '../discrepancy-bundle'
 import { useAzTraceSession } from './useAzTraceSession'
 import { useAzDiagnosisSession } from './useAzDiagnosisSession'
 import { defaultSelected, useAzSelection } from './useAzSelection'
 import SubnetRouteTable from './SubnetRouteTable'
-import { resolvedWans } from '../wan-scopes'
+import { resolvedWanId, resolvedWans } from '../wan-scopes'
 import { MAX_CONNECTED_GROUPS } from './connected-groups'
 import type { ConnectedGroupAction } from './connected-group-actions'
 import type { AzWanAction } from './wan-fabric'
+import { moveAzNode } from './node-position'
 import { azDisplayResult, azRoutingInput } from './routing-input'
 import { canAcknowledgeWarning, orderWarningFindings, setWarningAcknowledgement } from '../warning-acknowledgements'
 import { findingSeverityDescriptions } from '../status-descriptions'
 import { measureAzWork, useMeasuredRender } from './performance'
-import { t, translate, useLanguage, documentTitles, localizeDiagnostic } from '../i18n'
+import { t, translate, useLanguage, localizeDiagnostic } from '../i18n'
+import { appBranding, appDocumentTitle } from '../app-branding'
 import { LearningTools } from '../learning/LearningTools'
 import { AZURE_NET_SAMPLE_OPTIONS, resolveSampleIdAlias } from '../sample-aliases'
 import type { SampleGalleryEntry } from '../sample-catalog'
 import { guidanceAnchor } from '../learning/guidance'
-import type { SimulatorMode } from '../SimulatorModeSwitch'
 import { WorkspaceAccountStatus, WorkspaceMenu } from '../WorkspaceSession'
 import { SelectionEditActions, WorkspaceCommandBar } from '../WorkspaceCommandBar'
-import { ConfigurationEditStatus, InspectorSection, PresentationGroup, PresentationToggle } from '../WorkspacePresentation'
+import { ConfigurationEditStatus, InspectorSection, PresentationGroup } from '../WorkspacePresentation'
 import { previewSubnetActions, previewVnetActions } from '../context-actions'
 import { useWorkspaceEditorState, useWorkspaceSession } from '../workspace-context'
 import { DocumentActions } from '../DocumentActions'
+import { ReportProblem } from '../FeedbackEntry'
 import { WorkspaceCanvasTabs, WorkspaceTabPanel } from '../WorkspaceTabs'
 import type { ContextAction } from '../TopologyContextMenu'
 import type { DetailTarget } from '../network-detail-projection'
@@ -54,10 +61,6 @@ import {
   type AzContextMenuTarget,
   type AzSelectedEntity,
 } from './AzureNetDiagram'
-import type {
-  AzCapturedObservations,
-  AzNetComparisonReport,
-} from './azure-import'
 import { DEFAULT_HUB_TABLE, hubRouteTables } from '../hub-routing'
 import { pruneAzArsRouteMaps } from './ars-route-maps'
 import { confirmConfigurationSwitch } from '../configuration-selection'
@@ -78,7 +81,6 @@ import {
   type AzBgpRibEntry,
 } from './engine'
 import {
-  AZURE_NET_SAMPLES,
   cloneAzNetTopology,
   createEmptyAzNetTopology,
   defaultPeeringFlags,
@@ -86,18 +88,18 @@ import {
   validateAzNetTopology,
   type AzErCircuitSku,
   type AzNetTopology,
+  type AzSampleMetadata,
   type AzPeeringDirectionFlags,
 } from './model'
 
-interface AzureNetAppProps {
-  simulatorMode?: SimulatorMode
-  onChangeSimulatorMode?: (mode: SimulatorMode) => void
-}
 
 const NetworkDetail = lazy(() => import('../NetworkDetail').then((module) => ({ default: module.NetworkDetail })))
-const PacketTraceDialog = lazy(() => import('../PacketTraceDialog'))
+const FlowExplorer = lazy(() => import('../FlowExplorer'))
 const PrivateDnsDialog = lazy(() => import('../PrivateDnsDialog'))
 const VwanRoutingMatrix = lazy(() => import('../VwanRoutingMatrix'))
+const HubRoutingReference = lazy(() => import('../VwanRoutingMatrix').then(module => ({ default: module.HubRoutingReference })))
+const LimitsView = lazy(() => import('../LimitsView'))
+const BestPracticeReview = lazy(() => import('../BestPracticeReview'))
 const PrivateEndpointDialog = lazy(() => import('../PrivateEndpointDialog'))
 const CanvasSelectionActions = lazy(() => import('../CanvasSelectionActions').then(module => ({ default: module.CanvasSelectionActions })))
 const AzurePanel = lazy(() => import('./AzurePanel').then((module) => ({ default: module.AzurePanel })))
@@ -113,6 +115,9 @@ const RouterSnatDialog = lazy(() => import('../RouterSnatEditor').then((module) 
 const VnetConnectionEditor = lazy(() => import('./VnetConnectionEditor'))
 const GatewayCoexistenceAutoFix = lazy(() => import('./GatewayCoexistenceAutoFix'))
 const HubConfiguration = lazy(() => import('./HubConfiguration').then((module) => ({ default: module.HubConfiguration })))
+const InterWanVpnEditor = lazy(() => import('./InterWanVpnEditor'))
+const P2sGatewayConfiguration = lazy(() => import('./P2sConfiguration').then(module => ({ default: module.P2sGatewayConfiguration })))
+const P2sClientConfiguration = lazy(() => import('./P2sConfiguration').then(module => ({ default: module.P2sClientConfiguration })))
 const WanFabricEditor = lazy(() => import('./WanFabricEditor').then((module) => ({ default: module.WanFabricEditor })))
 const ConnectedGroupEditor = lazy(() => import('./ConnectedGroupEditor'))
 const HubCapabilitiesDialog = lazy(() => import('../HubCapabilitiesDialog'))
@@ -134,7 +139,7 @@ const SubnetPrefixEditor = lazy(() => import('./AddressPrefixEditors').then((mod
 const SitePrefixEditor = lazy(() => import('./AddressPrefixEditors').then((module) => ({ default: module.SitePrefixEditor })))
 const LearningInspection = lazy(() => import('../learning/LearningInspection').then(module => ({ default: module.LearningInspection })))
 const FindingEvidence = lazy(() => import('./FindingEvidence'))
-const fabricContextKinds = ['wan', 'vwan-hub', 'er-location', 'er-global-reach-link', 'er-link', 'vpn-connection', 'site', 'site-link']
+const fabricContextKinds = ['wan', 'vwan-hub', 'er-location', 'er-global-reach-link', 'er-link', 'inter-wan-vpn', 'vpn-connection', 'site', 'site-link', 'p2s-gateway', 'p2s-client']
 
 function useSubnetAddressEditing(commit: (updater: (draft: AzNetTopology) => void) => boolean, onError: (message: string) => void) {
   const commitRef = useRef(commit)
@@ -151,10 +156,11 @@ function useSubnetAddressEditing(commit: (updater: (draft: AzNetTopology) => voi
   }
 }
 
-export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
+export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSampleMetadata[] }) {
   useMeasuredRender()
   const language = useLanguage()
   const workspaceSession = useWorkspaceSession()
+  const [flowTopologyRevision, setFlowTopologyRevision] = useWorkspaceEditorState('flow.packet.topologyRevision', 0)
   const { selectionActionsVisible } = useCanvasPresentation()
   const [toolsOpenRequest, setToolsOpenRequest] = useState(0)
   const [toolsDismissRequest, setToolsDismissRequest] = useState(0)
@@ -163,7 +169,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
   const {
     topology, sampleId, history, future, recoveryEntries, recoveryAcknowledged, setRecoveryAcknowledged,
     saveError, pendingUrlSample, setPendingUrlSample, commitTopology, handleUndo, handleRedo, replaceTopology,
-  } = useAzDocument(setWorkspaceNotice, onTopologyChange)
+  } = useAzDocument(setWorkspaceNotice, onTopologyChange, initialSamples)
   const [vnraCreationVnetId, setVnraCreationVnetId] = useState<string>()
   const [nvaCreationVnetId, setNvaCreationVnetId] = useState<string>()
   const [guidanceNavigation, setGuidanceNavigation] = useState(false)
@@ -181,11 +187,41 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
     setRouteTableConfiguration(false)
   }, () => { setGuidanceNavigation(false); setRouteTableConfiguration(false) })
   const [detailOwner, setDetailOwner] = useWorkspaceEditorState<string>('aznet.detail')
-  const [packetRequest, setPacketRequest] = useState<import('../PacketTraceDialog').PacketTraceContext>()
+  const [packetRequest, setPacketRequestState] = useState<FlowLaunchContext>()
+  const [flowIntent, setFlowIntent] = useWorkspaceEditorState<FlowIntent>('flow.intent', 'routing')
+  const [flowReturnDetail, setFlowReturnDetail] = useState<string>()
+  const [flowDetailSuspended, setFlowDetailSuspended] = useState(false)
+  const [packetProjection, setPacketProjection] = useState<{ topology: typeof topology; result: PacketResult }>()
+  const [packetProjectionSeen, setPacketProjectionSeen] = useWorkspaceEditorState('flow.packet.projectionSeen', false)
+  const [packetProjectionInvalidated, setPacketProjectionInvalidated] = useWorkspaceEditorState('flow.packet.projectionInvalidated', false)
+  const receivePacketResult = useCallback((result?: PacketResult) => {
+    if (result) {
+      setPacketProjectionSeen(true)
+      setPacketProjectionInvalidated(false)
+      setPacketProjection({ topology, result })
+    } else setPacketProjection(undefined)
+  }, [topology, setPacketProjectionInvalidated, setPacketProjectionSeen])
+  const invalidatePacketProjection = useCallback(() => {
+    if (packetProjectionSeen) setPacketProjectionInvalidated(true)
+    setPacketProjection(undefined)
+  }, [packetProjectionSeen, setPacketProjectionInvalidated])
+  const showPacketProjection = flowIntent === 'packet' && packetProjection?.topology === topology
+  const showRouteProjection = flowIntent !== 'packet' || !packetProjectionInvalidated
+  const setPacketRequest = (request: FlowLaunchContext) => {
+    setPacketProjection(undefined)
+    setFlowReturnDetail(detailOwner)
+    setFlowDetailSuspended(true)
+    setPacketRequestState({ ...request, requestId: crypto.randomUUID() })
+    setFlowIntent('packet')
+    setActiveTab('tracer')
+  }
   const [detailLoadBalancer, setDetailLoadBalancer] = useState<string>()
+  const [detailWorkloadSubnet, setDetailWorkloadSubnet] = useState<string>()
   const [snatHubId, setSnatHubId] = useState<string>()
   const [dnsOpen, setDnsOpen] = useState(false)
   const [routingMatrixWanId, setRoutingMatrixWanId] = useState<string>()
+  const [limitsRequest, setLimitsRequest] = useState<{ returnFocus: Element | null }>()
+  const [bestPracticeRequest, setBestPracticeRequest] = useState<{ returnFocus: Element | null }>()
   const [dnsReturnFocus, setDnsReturnFocus] = useState<Element | null>(null)
   const [dnsInitialZone, setDnsInitialZone] = useState<string>()
   const [dnsMode, setDnsMode] = useState<'configuration' | 'assessment'>('configuration')
@@ -210,10 +246,16 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
   const [detailReturnFocus, setDetailReturnFocus] = useState<Element | null>(null)
   const [contextReturnFocus, setContextReturnFocus] = useState<Element | null>(null)
   const openDetail = (id: string) => {
+    setFlowDetailSuspended(false)
     setDetailLoadBalancer(undefined)
+    setDetailWorkloadSubnet(undefined)
     setDetailReturnFocus(document.activeElement?.closest('[role="menu"]') ? contextReturnFocus : document.activeElement)
     setContextReturnFocus(null)
     setDetailOwner(id)
+  }
+  const openSubnetWorkload = (vnetId: string, subnetId: string) => {
+    openDetail(vnetId)
+    setDetailWorkloadSubnet(subnetId)
   }
   const [inventorySelection, setInventorySelection] = useWorkspaceEditorState<string>('aznet.inventory')
   const [vnetConnectionId, setVnetConnectionId] = useWorkspaceEditorState<string>('aznet.vnetConnection')
@@ -240,11 +282,15 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
   const [testIpQuery, setTestIpQuery] = useWorkspaceEditorState('aznet.testIp', '')
   const [hubTableInspection, setHubTableInspection] = useWorkspaceEditorState<{ hubId: string; tableId: string; prefix?: string; firewall?: boolean }>('aznet.hubTable')
   const [showDiagnosticBadges, setShowDiagnosticBadges] = useWorkspaceEditorState('aznet.diagnosticBadges', true)
-  const [captureComparison, setCaptureComparison] = useWorkspaceEditorState<AzNetComparisonReport | null>('aznet.captureComparison', null)
-  const [captureRevision, setCaptureRevision] = useWorkspaceEditorState<string>('aznet.captureRevision')
-  const [captureNotices, setCaptureNotices] = useWorkspaceEditorState<string[]>('aznet.captureNotices', [])
-  const [captureObservations, setCaptureObservations] = useWorkspaceEditorState<AzCapturedObservations | null>('aznet.captureObservations', null)
-  const [originalCapture, setOriginalCapture] = useWorkspaceEditorState<unknown>('aznet.originalCapture')
+  const captureArchive = useCaptureEvidence()
+  const captureComparison = captureArchive.evidence?.source.comparison ?? null
+  const captureRevision = captureArchive.evidence?.revision
+  const captureNotices = captureArchive.evidence?.source.notices ?? []
+  const captureObservations = captureArchive.evidence?.source.observations ?? null
+  const originalCapture = captureArchive.evidence?.source.capture
+  const captureComparedAt = captureArchive.evidence?.source.comparisonAt
+  const updateCapture = (source: Omit<DiscrepancySource, 'mode' | 'comparisonCurrent'>) =>
+    captureArchive.update({ ...source, mode: 'azure-network', comparisonCurrent: true })
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const compareFileInputRef = useRef<HTMLInputElement | null>(null)
 
@@ -277,15 +323,55 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
   const validationErrors = useMemo(() => validateAzNetTopology(topology), [topology])
 
   const {
-    endpointOptions, setTraceSourceKey, setTraceDestKey,
-    customDestIp, setCustomDestIp, setTraceActive, groupTrace, setGroupTrace,
-    resolvedSourceOpt, resolvedDestOpt, hasInvalidCustomIp, pairAnalysis, singleFlowForCustomIp, groupedPaths,
+    endpointOptions, traceActive, setTraceSourceKey, setTraceDestKey,
+    customDestIp, setCustomDestIp, customSourceIp, setCustomSourceIp, setTraceActive, traceStale, groupTrace, setGroupTrace,
+    resolvedSourceOpt, resolvedDestOpt, pairAnalysis, singleFlowForCustomIp, groupedPaths,
   } = useAzTraceSession(routingTopology, activeTopology, rawSimulation, displayNames)
+  const routingDraft: FlowRoutingDraft = {
+    options: endpointOptions,
+    sourceKey: resolvedSourceOpt?.key ?? '',
+    targetKey: resolvedDestOpt?.key ?? '',
+    sourceAddress: customSourceIp.trim() || resolvedSourceOpt?.defaultIp || '',
+    targetAddress: customDestIp.trim() || resolvedDestOpt?.defaultIp || '',
+    grouped: !!groupTrace,
+    hasResult: traceActive,
+    stale: traceStale,
+    onInvalidate: () => setTraceActive(false),
+    onChange: (source: FlowEndpointContext, target: FlowEndpointContext) => {
+      const sourceOption = endpointOptions.find((option) => option.key === source.routeKey)
+      const targetOption = endpointOptions.find((option) => option.key === target.routeKey)
+      setTraceSourceKey(sourceOption?.key ?? '')
+      setTraceDestKey(targetOption?.key ?? '')
+      setCustomSourceIp(source.address && source.address !== sourceOption?.defaultIp ? source.address : '')
+      setCustomDestIp(target.address && target.address !== targetOption?.defaultIp ? target.address : '')
+      setGroupTrace(null)
+      setTraceActive(false)
+    },
+    onRun: () => {
+      if (customSourceIp.trim()) {
+        const sourceIp = ipv4(customSourceIp.trim())
+        if (sourceIp === undefined) return 'Enter a valid IPv4 address for the route source.'
+        if (!resolvedSourceOpt || !contains(resolvedSourceOpt.prefix, sourceIp)) {
+          return 'The route source address must fall inside the selected endpoint prefix.'
+        }
+      }
+      if (customDestIp.trim() && ipv4(customDestIp.trim()) === undefined) {
+        return 'Enter a valid IPv4 address for the lookup destination.'
+      }
+      setGroupTrace(null)
+      setTraceActive(true)
+      return undefined
+    },
+  }
   const {
     analysisScope, setAnalysisScope, analysisRequest, setAnalysisRequest, setAnalysisEnabled,
     currentAnalysisRun, rawAnalysis, analysisRunning, continueAnalysis, cancelAnalysis, analysis,
   } = useAzDiagnosisSession(activeTopology, activeRevision, displayNames)
   function onTopologyChange(next: AzNetTopology) {
+    const reviewOnly = JSON.stringify(next.bestPracticeAcknowledgements) !== JSON.stringify(topology.bestPracticeAcknowledgements)
+      && JSON.stringify({ ...next, bestPracticeAcknowledgements: undefined })
+        === JSON.stringify({ ...topology, bestPracticeAcknowledgements: undefined })
+    if (!reviewOnly) setFlowTopologyRevision((revision) => revision + 1)
     if (analysisRequest && azRoutingInput(next).revision !== routingInput.revision) setAnalysisEnabled(true)
   }
   const [reviewFindingIds, setReviewFindingIds] = useWorkspaceEditorState<string[] | null>('aznet.reviewFindings', null)
@@ -374,6 +460,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
   }
 
   const startPath = (source: AzEndpointOption, destination: AzEndpointOption) => {
+    setFlowIntent('routing')
     setTraceSourceKey(source.key)
     setTraceDestKey(destination.key)
     setCustomDestIp('')
@@ -381,6 +468,14 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
     setTraceActive(true)
     setShowDiagnosticBadges(false)
     setActiveTab('tracer')
+  }
+  const exploreFlow = (context: FlowLaunchContext) => {
+    setFlowReturnDetail(detailOwner); setFlowDetailSuspended(true)
+    const key = azContextEndpointKey(topology, endpointOptions, context)
+    if (context.role === 'target') setTraceDestKey(key)
+    else setTraceSourceKey(key)
+    setGroupTrace(null); setCustomDestIp(''); setTraceActive(false)
+    setFlowIntent('routing'); setActiveTab('tracer')
   }
 
   const startAnalysis = () => {
@@ -403,10 +498,16 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
 
   const applyLoadedTopology = (id: string, nextTopology: AzNetTopology) => {
     nextTopology = replaceTopology(id, nextTopology)
-    setCaptureObservations(null)
-    setOriginalCapture(undefined)
+    captureArchive.update(null)
     sampleRequest.current++
     setTraceActive(false)
+    setTraceSourceKey(''); setTraceDestKey('')
+    setPacketRequestState(undefined); setPacketProjection(undefined); setFlowIntent('routing'); setFlowReturnDetail(undefined)
+    setPacketProjectionSeen(false); setPacketProjectionInvalidated(false)
+    setFlowTopologyRevision(0)
+    setFlowDetailSuspended(false)
+    for (const key of workspaceSession?.editorState?.keys() ?? []) if (key.startsWith('flow.packet.')) workspaceSession?.editorState?.delete(key)
+    setActiveTab(null); setDetailOwner(undefined)
     setGroupTrace(null)
     setAnalysisRequest(null)
     setReviewFindingIds(null)
@@ -425,14 +526,12 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
   const applyCapture = (raw: unknown, { importAzNetCapture, compareAzNetWithObservations }: typeof import('./azure-import')) => {
     const imported = importAzNetCapture(raw)
     const admitted = parseAzNetTopology(imported.topology)
+    const now = Date.now()
     const importedComparison = imported.observations
-      ? compareAzNetWithObservations(admitted, simulateAzNet(admitted), imported.observations) : null
+      ? compareAzNetWithObservations(admitted, simulateAzNet(admitted), imported.observations, now) : null
     applyLoadedTopology('', admitted)
-    setCaptureNotices(imported.warnings)
-    setCaptureComparison(importedComparison)
-    setCaptureRevision(azRoutingInput(imported.topology).revision)
-    setCaptureObservations(imported.observations ?? null)
-    setOriginalCapture(raw)
+    updateCapture({ topology: admitted, comparison: importedComparison, observations: imported.observations ?? null,
+      notices: imported.warnings, capture: raw, comparisonAt: importedComparison ? new Date(now).toISOString() : null })
     setWorkspaceNotice('')
     setActiveTab('azure')
   }
@@ -459,7 +558,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
     const scope = workspaceSession?.getRequestVersion()
     try {
       if (id && !/^[a-z0-9-]+$/.test(id)) return false
-      const found = AZURE_NET_SAMPLES.find((s) => s.id === id)
+      const found = id ? (await import('./samples')).AZURE_NET_SAMPLES.find((s) => s.id === id) : undefined
       const next = !id ? createEmptyAzNetTopology()
         : found ? cloneAzNetTopology(found.topology)
         : await fetch(`/docs/samples/azure-net/${id}.json`, { signal }).then(async (res) => {
@@ -479,7 +578,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
   const urlSampleLoaded = useRef(false)
   useEffect(() => {
     const prevTitle = document.title
-    document.title = documentTitles[language]
+    document.title = appDocumentTitle(language)
     return () => { document.title = prevTitle }
   }, [language])
 
@@ -502,7 +601,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
     const requested = pendingUrlSample
     if (!/^[a-z0-9-]+$/.test(requested)) return
     urlSampleLoaded.current = true
-    if (AZURE_NET_SAMPLES.some((s) => s.id === requested)) {
+    if (initialSamples.some((s) => s.id === requested)) {
       return
     }
     const controller = new AbortController()
@@ -519,7 +618,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
       })
       .finally(() => { if (!controller.signal.aborted) setPendingUrlSample('') })
     return () => { controller.abort(); urlSampleLoaded.current = false }
-  }, [pendingUrlSample, setPendingUrlSample])
+  }, [pendingUrlSample, setPendingUrlSample, initialSamples])
 
   // One-click Auto-Remediation for diagnostic findings
   const applyAutoFix = (finding: AzDiagnosticFinding) => {
@@ -908,16 +1007,9 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
     })
     return () => { cancelled = true }
   }, [catalogRequested, sampleGalleryOpen, sampleId])
-  const visibleCatalogEntries = useMemo(
-    () =>
-      simulatorMode === 'hub-spoke'
-        ? sampleCatalog.filter((s) => !s.fullHybridOnly)
-        : sampleCatalog,
-    [simulatorMode, sampleCatalog],
-  )
+  const visibleCatalogEntries = sampleCatalog
   const currentSampleMeta = sampleCatalog.find((s) => s.id === sampleId)
-  const sampleOptions = simulatorMode === 'hub-spoke'
-    ? AZURE_NET_SAMPLE_OPTIONS.filter(entry => !entry.fullHybridOnly) : AZURE_NET_SAMPLE_OPTIONS
+  const sampleOptions = AZURE_NET_SAMPLE_OPTIONS
 
   const handleExportJson = () => {
     const blob = new Blob([JSON.stringify(topology, null, 2)], { type: 'application/json' })
@@ -1201,9 +1293,10 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
       const peers = endpointOptions.filter((e) => azEndpointKey(e.ref) !== azEndpointKey(anchor.ref))
       return [
         ...(['workload', 'site'] as const).map((group) => ({
-          label: group === 'workload' ? 'All workload subnets' : 'All on-premises sites',
+          label: group === 'workload' ? t('All workload endpoints') : 'All on-premises sites',
           disabled: !peers.some((e) => e.group === group),
           onSelect: () => {
+            setFlowIntent('routing')
             setGroupTrace({ anchorKey: anchor.key, direction, group })
             setTraceSourceKey(direction === 'to' ? anchor.key : '')
             setTraceDestKey(direction === 'from' ? anchor.key : '')
@@ -1227,7 +1320,8 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
         previewPrimary: true,
         disabled: anchors.length === 0,
         onSelect: () => {
-          setTraceSourceKey(anchors[0].key)
+          setFlowIntent('routing')
+          setTraceSourceKey(anchors.length === 1 ? anchors[0].key : '')
           setTraceDestKey('')
           setGroupTrace(null)
           setCustomDestIp('')
@@ -1326,15 +1420,13 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
             label: t('Add VNet here'),
             onSelect: () => addSpokeVnet(target.svgX, target.svgY),
           },
-          ...(simulatorMode === 'full'
-            ? [
+          ...[
                 { label: t('+ Virtual WAN'), disabled: wanScopes.length >= 2, onSelect: addWan },
                 {
                   label: 'Add Virtual WAN Hub here',
                   onSelect: () => addVwanHub(target.svgX, target.svgY),
                 },
-              ]
-            : []),
+              ],
           {
             label: 'Add On-Premises Site here',
             onSelect: () => addSiteNode(target.svgX, target.svgY),
@@ -1415,7 +1507,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
               onSelect: () => attachVnetToHub(vnet.id, hub.id),
             })) : [{ label: t('No virtual hubs. Add a virtual hub first.'), disabled: true }],
           }]),
-          ...pathContextActions(endpointOptions.filter((e) => e.ref.kind === 'subnet' &&
+          ...pathContextActions(endpointOptions.filter((e) => (e.ref.kind === 'subnet' || e.ref.kind === 'vnet') &&
             e.ref.vnetId === vnet.id && e.group === 'workload')),
           {
             label: 'Inspect Effective Routes',
@@ -1700,7 +1792,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
               inspectRoutes({ kind: 'gateway', vnetId: vnet.id, gatewayId: gw.id })
             },
           },
-          ...(workspaceSession?.presentationPreview ? [{ label: t('Open VNet detail'), menuGroup: 'inspect' as const, onSelect: () => openDetail(vnet.id) }] : []),
+          { label: t('Open VNet detail'), menuGroup: 'inspect' as const, onSelect: () => openDetail(vnet.id) },
           {
             label: 'Configure Gateway & Peerings',
             onSelect: () => {
@@ -1923,7 +2015,8 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
   const entityId = (target: AzSelectedEntity) => 'groupId' in target ? target.groupId : 'wanId' in target ? target.wanId : 'vnetId' in target ? target.vnetId
     : 'siteId' in target ? target.siteId : 'hubId' in target ? target.hubId
       : 'locationId' in target ? target.locationId : 'linkId' in target ? target.linkId
-        : 'peeringId' in target ? target.peeringId : 'connectionId' in target ? target.connectionId : target.siteLinkId
+        : 'peeringId' in target ? target.peeringId : 'connectionId' in target ? target.connectionId
+          : 'clientId' in target ? target.clientId : 'gatewayId' in target ? target.gatewayId : target.siteLinkId
   const bgpResourceFor = (target?: AzSelectedEntity): import('../bgp-neighbors').BgpResourceRef | undefined =>
     target?.kind === 'gateway' ? { kind: 'gateway', id: target.gatewayId }
       : target?.kind === 'route-server' ? { kind: 'route-server', id: target.routeServerId }
@@ -1949,14 +2042,22 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
       ...ordinary.actions,
       ...(bgpResourceFor(target) ? [{ label: t('BGP neighbors'), menuGroup: 'inspect' as const, onSelect: () => openBgpNeighbors(target) }] : []),
     ] : []
-    if (ordinary && workspaceSession?.presentationPreview && !fullActions) {
+    if (ordinary && !fullActions) {
       if (target.kind === 'vnet') presented = previewVnetActions(ordinary.actions, () => setToolsOpenRequest((request) => request + 1))
       if (target.kind === 'subnet') presented = previewSubnetActions(ordinary.actions)
     }
     if (ordinary && target.kind === 'subnet') presented.push({
+      label: t('+ VM'),
+      onSelect: () => openSubnetWorkload(target.vnetId, target.subnetId),
+    }, {
       label: t('+ Private Endpoint'),
       onSelect: () => openPrivateEndpoint(target.vnetId, target.subnetId),
     })
+    if (ordinary && target.kind === 'appliance') {
+      const fault = nvaBackendFailureAction(topology, { kind: 'vnet', id: target.vnetId }, target.applianceId, t,
+        update => commitTopology(draft => update(draft)))
+      if (fault) presented.push(fault)
+    }
     const domain = failureDomains.find((f) =>
       (f.kind === 'site' && target.kind === 'site' || f.kind === 'er-location' && target.kind === 'er-location') && f.id === id ||
       f.kind === 'region' && ['vnet', 'subnet', 'gateway', 'route-server', 'appliance', 'vwan-hub'].includes(target.kind) &&
@@ -1972,9 +2073,14 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
     setRouteMapSiteId(selection.owner.kind === 'site' ? selection.owner.siteId : undefined)
     setRouteMapArsId(selection.owner.kind === 'route-server' ? selection.owner.routeServerId : undefined)
   }
-  const ordinaryContextMenuSpec = contextMenu && getContextMenuSpec(
+  const baseContextMenuSpec = contextMenu && getContextMenuSpec(
     contextMenu.kind === 'canvas' ? contextMenu : contextMenu.entity,
   )
+  const regroupAction = contextMenu?.kind === 'entity' ? contextMenu.regroup : undefined
+  const ordinaryContextMenuSpec = baseContextMenuSpec && regroupAction ? {
+    ...baseContextMenuSpec,
+    actions: [{ label: regroupAction.label, menuGroup: 'inspect' as const, onSelect: regroupAction.run }, ...baseContextMenuSpec.actions],
+  } : baseContextMenuSpec
   const policyContext = contextMenu?.kind === 'entity' ? contextMenu.routeMap : undefined
   const contextMenuSpec = ordinaryContextMenuSpec && policyContext ? {
     ...ordinaryContextMenuSpec,
@@ -2009,8 +2115,20 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
     locationName: topology.erLocations[0]?.peeringLocation ?? topology.erLocations[0]?.name,
     sku: topology.erLocations[0]?.sku ?? 'Standard', targetLocationId: topology.erLocations[0]?.id,
   })
+  const limitsButton = <button type="button" data-testid="limits-open" onClick={() => setLimitsRequest({
+    returnFocus: document.activeElement?.closest('.presentation-group')?.querySelector('summary') ?? document.activeElement,
+  })}>{language === 'ja' ? '制限' : 'Limits'}</button>
   return (
     <div ref={guidanceRoot} className="aznet-app" data-testid="aznet-app" data-learning-scope="azure-net" data-inventory-selection={inventorySelection}>
+      {limitsRequest && <Suspense fallback={null}><LimitsView topology={topology} returnFocus={limitsRequest.returnFocus} onClose={() => setLimitsRequest(undefined)} /></Suspense>}
+      {bestPracticeRequest && <Suspense fallback={<p role="status">{language === 'ja' ? 'レビューを読み込み中...' : 'Loading review...'}</p>}>
+        <BestPracticeReview topology={topology} returnFocus={bestPracticeRequest.returnFocus} commit={commitTopology}
+          onClose={() => setBestPracticeRequest(undefined)} onNavigate={(selection, routes) => {
+            setBestPracticeRequest(undefined)
+            if (routes) inspectRoutes(selection)
+            else if (setSelected(selection)) setActiveTab('editor')
+          }} />
+      </Suspense>}
       {routingMatrixWanId && <Suspense fallback={null}><VwanRoutingMatrix topology={topology} wanId={routingMatrixWanId} onClose={() => setRoutingMatrixWanId(undefined)} /></Suspense>}
       {pendingWanHub && <Suspense fallback={null}><WanFabricEditor topology={topology}
         onChoose={(wanId) => { addVwanHub(pendingWanHub.x, pendingWanHub.y, wanId); setPendingWanHub(null) }}
@@ -2027,11 +2145,12 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
       {snatHubId && <Suspense fallback={null}><RouterSnatDialog topology={topology} owner={{ kind: 'hub', id: snatHubId }}
         name={topology.vwanHubs.find((hub) => hub.id === snatHubId)?.name ?? snatHubId}
         commit={(mutate) => commitTopology((next) => mutate(next))} onClose={() => setSnatHubId(undefined)} /></Suspense>}
-      {packetRequest && <Suspense fallback={null}><PacketTraceDialog request={packetRequest} ownerKind="vnet" topology={topology} simulation={simulation}
-        onSelectWorkload={setInventorySelection} onOpenNetwork={openDetail} /></Suspense>}
       {detailOwner && <Suspense fallback={null}><NetworkDetail topology={topology} owner={{ kind: 'vnet', id: detailOwner }} returnFocus={detailReturnFocus}
+        suspended={flowDetailSuspended}
         onTracePacket={setPacketRequest}
+        onExploreFlow={exploreFlow}
         initialLoadBalancerId={detailLoadBalancer}
+        initialWorkloadSubnetId={detailWorkloadSubnet}
         selectedId={inventorySelection} onSelect={setInventorySelection} commit={(mutate) => commitTopology((next) => mutate(next))}
         selectedTargetId={canvasSelection && ('subnetId' in canvasSelection ? canvasSelection.subnetId
           : 'applianceId' in canvasSelection ? canvasSelection.applianceId : 'gatewayId' in canvasSelection ? canvasSelection.gatewayId
@@ -2059,7 +2178,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
           ...(!singleFlowForCustomIp && pairAnalysis?.reverse ? [{ direction: 'reply' as const, destination: pairAnalysis.reverse.destinationIp,
             evidence: pairAnalysis.reverse.summaryReason, subnetIds: pairAnalysis.reverse.hops.flatMap((hop) => hop.subnetId ? [hop.subnetId] : []) }] : []),
         ]}
-        onClose={() => { setDetailOwner(undefined); setDetailReturnFocus(null); setDetailLoadBalancer(undefined) }} /></Suspense>}
+        onClose={() => { setDetailOwner(undefined); setDetailReturnFocus(null); setDetailLoadBalancer(undefined); setDetailWorkloadSubnet(undefined) }} /></Suspense>}
       {!recoveryAcknowledged && <div role="alert" data-testid="aznet-recovery-notice">
         <strong>Saved input could not be loaded. Originals have not been overwritten.</strong>
         {recoveryEntries.map((entry, index) => <div key={index}>
@@ -2080,29 +2199,24 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
           return measureAzWork('resilience', () => analyzeAzResilience(routingTopology, {}, validationErrors))
         }} />
       {/* Top Navigation & Actions Bar */}
-      <header
-        className={`aznet-topbar ${
-          simulatorMode === 'hub-spoke' ? 'aznet-topbar-hubspoke' : 'aznet-topbar-full'
-        }`}
-      >
+      <header className="aznet-topbar aznet-topbar-full">
         <div className="unified-topbar-left">
-          <div className="aznet-brand unified-brand">
+          <div className="aznet-brand unified-brand" data-desktop-brand={window.desktopSimulator ? true : undefined}>
             <div className="aznet-brand-icon" aria-hidden="true">
-              AzNetSim
+              {appBranding().shortName}
             </div>
-            <h1>Azure Network Simulator</h1>
+            <h1>{appBranding().name}</h1>
           </div>
 
           <WorkspaceMenu />
-          {!workspaceSession?.presentationPreview && <button type="button" className="aznet-btn" data-testid="workspace-azure-button" onClick={() => setActiveTab('azure')}>{t('Azure')}</button>}
         </div>
 
         <div className="aznet-topbar-controls">
           <WorkspaceCommandBar tools={<WorkspaceTools openRequest={toolsOpenRequest} dismissRequest={guidanceRevision + toolsDismissRequest}
             resourceActions={[
             { label: t('DNS configuration'), testId: 'private-dns-open', run: openDns },
-            ...(workspaceSession?.presentationPreview ? [{ label: t('ER Locations'), testId: 'aznet-open-er-locations-btn', run: openErLocations }] : []),
-            ...(workspaceSession?.presentationPreview && canvasSelection && 'vnetId' in canvasSelection ? [{ label: t('VNet detail'), run: () => {
+            { label: t('ER Locations'), testId: 'aznet-open-er-locations-btn', run: openErLocations },
+            ...(canvasSelection && 'vnetId' in canvasSelection ? [{ label: t('VNet detail'), run: () => {
               if (canvasSelection && 'vnetId' in canvasSelection) openDetail(canvasSelection.vnetId)
             } }] : []),
             { label: t('Route-table library'), testId: 'aznet-route-table-library-btn', run: () => {
@@ -2118,10 +2232,10 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
             { label: t('+ Site'), testId: 'aznet-add-site-btn', run: () => addSiteNode() },
             { label: t('+ ER location'), testId: 'aznet-add-erloc-btn', run: () => addErLocationNode() },
             { label: t('+ Route Table'), testId: 'aznet-add-rt-topbar-btn', run: () => createAndAssociateRouteTable() },
-            ...(simulatorMode === 'full' ? [
+            ...[
               { label: t('+ Virtual WAN'), testId: 'aznet-add-wan-btn', disabled: wanScopes.length >= 2, run: addWan },
               { label: t('+ Virtual WAN hub'), testId: 'aznet-add-vwan-hub-btn', run: () => addVwanHub() },
-            ] : []),
+            ],
           ]} getSelection={() => {
             if (!canvasSelection) return
             const spec = getContextMenuSpec(canvasSelection, true)
@@ -2134,14 +2248,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
             onSelect: selectCanvasObject,
           }} />} onLearnOpen={() => setCatalogRequested(true)}
           learn={<>
-          {!workspaceSession?.presentationPreview && <>
-            {canvasSelection && 'vnetId' in canvasSelection && <button type="button" className="aznet-btn"
-              onClick={() => openDetail(canvasSelection.vnetId)}>{t('VNet detail')}</button>}
-            <button type="button" className="aznet-btn" data-testid="aznet-open-er-locations-btn"
-              title="Inspect Microsoft ExpressRoute Peering Locations, Providers & SKU Regional Reachability"
-              onClick={openErLocations}>🌍 ER Locations</button>
-          </>}
-          <LearningTools key={simulatorMode} document={{ mode: simulatorMode === 'hub-spoke' ? 'hub-spoke' : 'full', topology }}
+          <LearningTools document={{ mode: 'full', topology }}
             onGuide={async (cue) => {
               const { resolveGuidance } = await import('../learning/task-guidance')
               if (resolveGuidance({ mode: 'full', topology }, cue).reason) return
@@ -2242,27 +2349,31 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
             onClick={handleUndo}
             disabled={!history.length}
             title={t('Undo')}
-            aria-label={workspaceSession?.presentationPreview ? t('Undo') : '↶ Undo'}
+            aria-label={t('Undo')}
             className="aznet-btn workspace-history-action"
           >
-            <span aria-hidden="true">↶</span><span className="workspace-history-label"> {workspaceSession?.presentationPreview ? t('Undo') : 'Undo'}</span>
+            <span aria-hidden="true">↶</span><span className="workspace-history-label"> {t('Undo')}</span>
           </button>
           <button
             type="button"
             onClick={handleRedo}
             disabled={!future.length}
             title={t('Redo')}
-            aria-label={workspaceSession?.presentationPreview ? t('Redo') : '↷ Redo'}
+            aria-label={t('Redo')}
             className="aznet-btn workspace-history-action"
           >
-            <span aria-hidden="true">↷</span><span className="workspace-history-label"> {workspaceSession?.presentationPreview ? t('Redo') : 'Redo'}</span>
+            <span aria-hidden="true">↷</span><span className="workspace-history-label"> {t('Redo')}</span>
           </button>
           </>}
           checks={<PresentationGroup label={t('Checks')} title={t('Routing checks')}>
-          <button type="button" className="aznet-btn" data-testid="packet-trace-open" onClick={() => setPacketRequest({})}>{t('Packet tracing')}</button>
+          {limitsButton}
+          <button type="button" data-testid="best-practice-open" onClick={() => setBestPracticeRequest({
+            returnFocus: document.activeElement?.closest('.presentation-group')?.querySelector('summary') ?? document.activeElement,
+          })}>{language === 'ja' ? 'ベスト プラクティス レビュー' : 'Best-practice review'}</button>
+          <button type="button" className="aznet-btn" data-testid="flow-explorer-open" onClick={() => setActiveTab('tracer')}>{t('Flow explorer')}</button>
           <button
             type="button"
-            className={`aznet-btn${workspaceSession?.presentationPreview ? '' : ' aznet-btn-primary'}`}
+            className="aznet-btn"
             data-testid="aznet-check-routing-btn"
             onClick={checkRouting}
             title={t('Check connectivity across the modeled landscape')}
@@ -2289,7 +2400,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
           <button
             type="button"
             className="aznet-btn"
-            data-testid={workspaceSession?.presentationPreview ? 'workspace-azure-button' : 'aznet-open-azure-tab-btn'}
+            data-testid="workspace-azure-button"
             onClick={() => setActiveTab('azure')}
           >
             ☁ Azure & Bicep
@@ -2308,10 +2419,8 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
 
           </>}
           edit={<>
-          {workspaceSession?.presentationPreview && <>
             <button type="button" disabled={!history.length} onClick={handleUndo}>{t('Undo')}</button>
             <button type="button" disabled={!future.length} onClick={handleRedo}>{t('Redo')}</button>
-          </>}
           <SelectionEditActions actions={canvasSelection ? (getContextMenuSpec(canvasSelection, true)?.actions ?? []).map(action =>
             action.danger ? { ...action, onSelect: () => setDeleteTarget(canvasSelection) } : action) : []}
             onRun={() => setContextMenu(null)} />
@@ -2319,7 +2428,6 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
             onClick={() => setClearRequested(true)} title={t('Clear canvas to an empty topology')}>{t('Clear')}</button>
           </>}
           />
-          {!workspaceSession?.presentationPreview && <PresentationToggle />}
           <input
             data-desktop-import
             ref={fileInputRef}
@@ -2333,7 +2441,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
               if (!file) return
               const request = ++sampleRequest.current
               try {
-                if (file.size > AZNET_MAX_JSON_LENGTH) throw new Error('JSON exceeds 4 MB limit.')
+                if (file.size > AZNET_MAX_JSON_LENGTH) throw new Error('JSON exceeds 8 MB limit.')
                 const workspaceRequest = workspaceSession?.getRequestVersion()
                 const text = await file.text()
                 if (!mounted.current || request !== sampleRequest.current || workspaceRequest !== workspaceSession?.getRequestVersion()) return
@@ -2342,22 +2450,20 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                   await workspaceSession.openDocument(raw)
                   return
                 }
-                if (raw && typeof raw === 'object' && 'kind' in raw && raw.kind === 'azure-vwan-capture' && workspaceSession) {
-                  await workspaceSession.openDocument(raw)
-                  return
-                }
                 if (raw && typeof raw === 'object' && 'version' in raw && raw.version === 1 && !('kind' in raw) && workspaceSession) {
                   await workspaceSession.openDocument(raw)
                   return
                 }
-                if (raw && typeof raw === 'object' && 'kind' in raw && raw.kind === 'azure-network-capture') {
+                if (raw && typeof raw === 'object' && 'kind' in raw && ['azure-network-capture', 'azure-vwan-capture', 'azure-vwan-federation'].includes(String(raw.kind))) {
                   applyCapture(raw, await import('./azure-import'))
                   return
                 }
                 applyLoadedTopology('', parseAzNetJson(text))
                 setWorkspaceNotice('')
               } catch (error) {
-                setWorkspaceNotice(`Import rejected; the active design is unchanged. ${workspaceError(error)}`)
+                if (!mounted.current || request !== sampleRequest.current) return
+                if (workspaceSession?.reportImportError) workspaceSession.reportImportError(error)
+                else setWorkspaceNotice(`Import rejected; the active design is unchanged. ${workspaceError(error)}`)
               }
             }}
           />
@@ -2371,25 +2477,28 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
               e.target.value = ''
               if (!file) return
               try {
-                if (file.size > AZNET_MAX_JSON_LENGTH) throw new Error('JSON exceeds 4 MB limit.')
+                if (file.size > AZNET_MAX_JSON_LENGTH) throw new Error('JSON exceeds 8 MB limit.')
                 const raw = JSON.parse(await file.text()) as Record<string, unknown>
-                if (raw.kind === 'azure-network-capture') {
+                if (['azure-network-capture', 'azure-vwan-capture', 'azure-vwan-federation'].includes(String(raw.kind))) {
                   const { importAzNetCapture, compareAzNetWithObservations } = await import('./azure-import')
                   const imported = importAzNetCapture(raw)
-                  setCaptureNotices(imported.warnings)
-                  setCaptureObservations(imported.observations ?? null)
-                  setOriginalCapture(raw)
                   if (imported.observations) {
+                    const now = Date.now()
                     const report = compareAzNetWithObservations(
                       topology,
                       simulation,
                       imported.observations,
+                      now,
                     )
-                    setCaptureComparison(report)
-                    setCaptureRevision(baselineRevision)
+                    updateCapture({ topology, comparison: report, observations: imported.observations,
+                      notices: imported.warnings, capture: raw, comparisonAt: new Date(now).toISOString() })
+                    setActiveTab('azure')
+                  } else {
+                    updateCapture({ topology, comparison: null, observations: null, comparisonAt: null, capture: raw,
+                      notices: [...imported.warnings, t('No route observations were captured. Routing remains unassessed.')] })
                     setActiveTab('azure')
                   }
-                }
+                } else throw new Error('Expected an Azure network or WAN capture. The current design is unchanged.')
               } catch (error) {
                 setWorkspaceNotice(`Comparison import rejected: ${workspaceError(error)}`)
               }
@@ -2418,6 +2527,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
             {t(analysisRunning ? 'Checking all modeled networks…' : currentAnalysisRun?.status === 'cancelled'
               ? 'Analysis cancelled; unassessed cases remain unverified.' : 'Routing check failed. No complete result is available.')}
             {analysisRunning && <button type="button" className="aznet-btn" onClick={cancelAnalysis}>{t('Cancel analysis')}</button>}
+            {currentAnalysisRun?.status === 'failed' && <ReportProblem failure="routing-check-failed" />}
           </div>}
           {analysis && <div className="routing-check-status" data-testid="aznet-routing-check-status" role="status">
             <span>{analysisRunning ? t('Checking all modeled networks…') : analysis.continuation.status === 'cancelled'
@@ -2446,8 +2556,8 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
               setShowDiagnosticBadges(false)
             }}>Clear routing check</button>
             {analysisRequest?.scope === 'landscape' && <p>
-              Assumes connectivity is required between all workload subnets and distinct on-premises sites; intentional isolation may appear as disconnected pairs.
-              {' '}One representative IP per subnet/site prefix, at most {AZ_NET_PAIR_LIMIT} pairs per batch. Infrastructure-only subnets, Internet availability,
+              Assumes connectivity is required between all workload endpoints (known subnets or subnet-free VNet address spaces) and distinct on-premises sites; intentional isolation may appear as disconnected pairs.
+              {' '}One representative IP per subnet, subnet-free VNet prefix or site prefix, at most {AZ_NET_PAIR_LIMIT} pairs per batch. Infrastructure-only subnets, Internet availability,
               exhaustive address-space/ECMP coverage, firewall rules, NSGs and host/service availability are not verified.
             </p>}
           </div>}
@@ -2478,14 +2588,21 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
             selected={canvasSelection}
             onSelect={selectCanvasObject}
             onClearSelection={() => setCanvasSelection(undefined)}
-            onMoveNode={(nodeKind, nodeId, x, y) => {
-              if (nodeKind === 'connected-group') void editConnectedGroup({ kind: 'move', groupId: nodeId, x, y })
-              else void editWan({ kind: 'move-node', nodeKind, nodeId, x, y })
+            onMoveNode={(nodeKind, nodeId, x, y, members) => {
+              if (members && (nodeKind === 'vnet' || nodeKind === 'site')) commitTopology(draft => {
+                for (const position of members) {
+                  const node = (nodeKind === 'vnet' ? draft.vnets : draft.sites).find(node => node.id === position.id)
+                  if (node) Object.assign(node, { x: position.x, y: position.y })
+                }
+              })
+              else commitTopology(draft => moveAzNode(draft, nodeKind, nodeId, x, y))
             }}
-            forwardTrace={singleFlowForCustomIp ?? pairAnalysis?.forward ?? null}
-            reverseTrace={singleFlowForCustomIp ? null : (pairAnalysis?.reverse ?? null)}
-            additionalForwardTraces={groupedPaths?.paths.map((path) => path.pair.forward)}
-            additionalReverseTraces={groupedPaths?.paths.map((path) => path.pair.reverse)}
+            forwardTrace={showPacketProjection ? packetNativeTraces(packetProjection?.result).forward
+              : showRouteProjection ? singleFlowForCustomIp ?? pairAnalysis?.forward ?? null : null}
+            reverseTrace={showPacketProjection ? packetNativeTraces(packetProjection?.result).reverse
+              : showRouteProjection ? singleFlowForCustomIp ? null : pairAnalysis?.reverse ?? null : null}
+            additionalForwardTraces={!showPacketProjection && showRouteProjection ? groupedPaths?.paths.map((path) => path.pair.forward) : undefined}
+            additionalReverseTraces={!showPacketProjection && showRouteProjection ? groupedPaths?.paths.map((path) => path.pair.reverse) : undefined}
             diagnostics={attentionDiagnostics}
             showDiagnosticBadges={showDiagnosticBadges}
             onShowIssues={(findings) => {
@@ -2536,6 +2653,10 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
             }}
             onOpenVnetConnection={openVnetConnection}
           />
+          {showPacketProjection && packetProjection && <div className="flow-canvas-summary" role="status">
+            <strong>{t('Packet')}: {t('Forward routing')} {t(packetProjection.result.forward.routing)} · {t(packetProjection.result.reply.session ? 'Conditional response, not a new Internet initiation' : 'Reply routing')} {t(packetProjection.result.reply.routing)}</strong>
+            <p>{t('NSG filtering')}: {t(packetProjection.result.security)} · {t('Translation')}: {t(packetProjection.result.translation)} · {t('Application delivery')}: {t(packetProjection.result.delivery)}</p>
+          </div>}
 
           {contextMenu && contextMenuSpec && (
             <Suspense fallback={null}><TopologyContextMenu
@@ -2600,18 +2721,18 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
           onSave={(next) => commitTopology((draft) => Object.assign(draft, next))} onClose={() => { setRouteMapSiteId(undefined); setRouteMapArsId(undefined); setRouteMapHubId(undefined) }} /></Suspense>}
         {vnetConnectionId && <Suspense fallback={null}><VnetConnectionEditor key={vnetConnectionId}
           topology={topology} vnetId={vnetConnectionId} commit={commitTopology} onClose={() => setVnetConnectionId(undefined)} /></Suspense>}
-        {activeTab && (selectedExists || activeTab === 'routes' && routeInspection || activeTab === 'diagnostics' || activeTab === 'tracer' || activeTab === 'azure') && <CanvasOverlay restoreFocus={activeTab === 'azure'}
+        {activeTab && (selectedExists || activeTab === 'routes' && routeInspection || activeTab === 'diagnostics' || activeTab === 'tracer' || activeTab === 'azure') && <CanvasOverlay restoreFocus={activeTab === 'azure' || activeTab === 'tracer'}
           key={`${guidanceRevision}:${configurationRevision}:${routeTableConfiguration}`}
           focusOnOpen={!guidanceNavigation}
           title={{
             routes: t(inspectedControlRib && !inspectedControlRib.staticRouting ? 'BGP table' : 'Effective routes'),
-            tracer: 'Path explorer',
+            tracer: t('Flow explorer'),
             diagnostics: 'Topology analysis',
             editor: 'Configure selected object',
             azure: 'Azure & Bicep',
           }[activeTab]}
-          className={`aznet-inspector-window${activeTab === 'routes' ? ' aznet-routes-window' : ''}`}
-          onClose={() => { setActiveTab(null); setGuidanceNavigation(false); setRouteTableConfiguration(false) }}
+          className={`aznet-inspector-window${activeTab === 'routes' ? ' aznet-routes-window' : ''}${detailOwner && !flowDetailSuspended && activeTab === 'tracer' ? ' flow-suspended' : ''}`}
+          onClose={() => { setActiveTab(null); setGuidanceNavigation(false); setRouteTableConfiguration(false); setFlowDetailSuspended(false); if (flowReturnDetail) { setDetailOwner(flowReturnDetail); setFlowReturnDetail(undefined) } }}
         >
           <nav className="aznet-tabs">
             <button
@@ -2628,7 +2749,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
               data-testid="aznet-tab-tracer"
               onClick={() => setActiveTab('tracer')}
             >
-              Path & Symmetry
+              {t('Flow explorer')}
             </button>
             <button
               type="button"
@@ -2834,7 +2955,8 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                         onChange={(event) => setHubTableInspection({ hubId: hub.id, tableId: event.target.value || DEFAULT_HUB_TABLE, firewall: event.target.value === '' })}>
                         {hub.firewall && <option value="">{t('Firewall onward routes')}</option>}
                         {hubRouteTables(hub).map((table) => <option key={table.id} value={table.id}>{table.name} · {table.id}</option>)}
-                      </select></label>{!coverage?.complete && <p role="status">{t('Routing not assessed')}: {coverage?.limitations.join(' ')}</p>}</>
+                      </select></label>{!coverage?.complete && <p role="status">{t('Routing not assessed')}: {coverage?.limitations.join(' ')}</p>}
+                        <Suspense fallback={null}><HubRoutingReference key={hub.id} topology={topology} wanId={resolvedWanId(hub)} /></Suspense></>
                     })()}
                     <Suspense fallback={null}><BgpRouteTable key={JSON.stringify([routeSelection, hubTableInspection, guidanceRevision])}
                       entries={inspectedControlRib.entries} available={inspectedControlRib.available}
@@ -2877,113 +2999,64 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
 
             {/* TAB 2: HOP-BY-HOP PACKET & STATEFUL SYMMETRY TRACER */}
             {activeTab === 'tracer' && (
-              <div className="aznet-card" data-testid="aznet-path-tracer-panel">
-                <h3>{t('Route tracing and symmetry')}</h3>
-                <button type="button" onClick={() => setPacketRequest({})}>{t('Packet tracing')}</button>
-                <p className="aznet-path-legend">Forward: green · Return: amber/dashed. Representative IP per prefix; firewall policy and exhaustive ECMP are not simulated.</p>
+              <Suspense fallback={<p role="status">{t('Loading workspace…')}</p>}><FlowExplorer intent={flowIntent} onIntent={setFlowIntent}
+                suspended={!!detailOwner && !flowDetailSuspended}
+                request={packetRequest} topology={topology} simulation={simulation}
+                routeContext={{ ...azEndpointContext(topology, resolvedSourceOpt),
+                  address: customSourceIp.trim() || resolvedSourceOpt?.defaultIp,
+                  ...(customSourceIp.trim() ? { addressIsRepresentative: false } : {}),
+                  target: {
+                  ...azEndpointContext(topology, resolvedDestOpt), address: customDestIp.trim() || resolvedDestOpt?.defaultIp,
+                  ...(customDestIp.trim() ? { addressIsRepresentative: false } : {}),
+                  ...(resolvedDestOpt?.ref.kind === 'internet' ? { packetEndpoint: { kind: 'external', address: customDestIp.trim() || resolvedDestOpt.defaultIp } } : {}),
+                } }}
+                routingDraft={routingDraft}
+                topologyRevision={flowTopologyRevision}
+                routingResult={{ kind: 'aznet', forward: singleFlowForCustomIp ?? pairAnalysis?.forward,
+                  reverse: singleFlowForCustomIp ? null : pairAnalysis?.reverse, pair: pairAnalysis }}
+                onPacketResult={receivePacketResult}
+                onPacketDraftChange={invalidatePacketProjection}
+                onHighlight={(id, nicId) => {
+                  const workload = topology.inventory?.workloads.find((workload) => workload.id === id)
+                  const nics = topology.inventory?.nics.filter((nic) => workload?.nicIds.includes(nic.id) && (!nicId || nic.id === nicId)) ?? []
+                  const owner = nics[0]?.owner
+                  if (owner?.kind === 'vnet' && nics.every((nic) => nic.owner.kind === owner.kind && nic.owner.id === owner.id)) {
+                    setInventorySelection(id); openDetail(owner.id)
+                  } else setWorkspaceNotice(t('Choose an original NIC to inspect this workload across multiple networks.'))
+                }}
+                onClose={() => { setActiveTab(null); setFlowDetailSuspended(false); if (flowReturnDetail) { setDetailOwner(flowReturnDetail); setFlowReturnDetail(undefined) } }}
+                routingControls={
+              <section className="flow-route-refinements" data-testid="aznet-path-tracer-panel">
                 {groupedPaths && (
-                  <div data-testid="aznet-group-path-results">
+                  <div data-testid="aznet-group-path-results" aria-label={t('Grouped routing results')}>
                     <strong>
-                      {groupTrace?.direction === 'to' ? 'Paths from' : 'Paths to'}{' '}
-                      {endpointOptions.find((e) => e.key === groupTrace?.anchorKey)?.label ?? 'Removed endpoint'}
+                      {t(groupTrace?.direction === 'to' ? 'Paths from' : 'Paths to')}{' '}
+                      {endpointOptions.find((endpoint) => endpoint.key === groupTrace?.anchorKey)?.label ?? t('Removed endpoint')}
                     </strong>
-                    <p>{groupedPaths.paths.length} of {groupedPaths.total} paths shown
-                      {groupedPaths.total > AZ_NET_PAIR_LIMIT ? ' — incomplete; choose an individual endpoint for remaining paths.' : '.'}
+                    <p>{t('{0} of {1} paths shown.', groupedPaths.paths.length, groupedPaths.total)}
+                      {groupedPaths.total > AZ_NET_PAIR_LIMIT && ` ${t('Results are incomplete; select an individual endpoint pair for exact traffic checks.')}`}
                     </p>
-                    {groupedPaths.paths.length === 0 && <p>No matching endpoints or prefixes configured.</p>}
+                    {groupedPaths.paths.length === 0 && <p>{t('No matching endpoints or prefixes configured.')}</p>}
                     {groupedPaths.paths.map(({ source, destination, pair }) => (
-                      <button key={`${source.key}:${destination.key}`} type="button" className="aznet-group-path aznet-btn"
+                      <button key={`${source.key}:${destination.key}`} type="button" className="aznet-group-path aznet-btn" data-testid="flow-group-pair"
                         onClick={() => startPath(source, destination)}>
-                        {source.label} → {destination.label}: Forward {pair.forward.status}, Return {pair.reverse.status}
+                        {source.label} → {destination.label}: {t('Forward routing')} {t(pair.forward.status)}, {t('Return routing')} {t(pair.reverse.status)}
                         {pair.representativePaths ? ` — ${t('Representative paths; real path symmetry is not assessed.')}`
-                          : !pair.symmetricInspection && pair.forward.status === 'delivered' && pair.reverse.status === 'delivered' ? ' — asymmetric inspection' : ''}
+                          : !pair.symmetricInspection && pair.forward.status === 'delivered' && pair.reverse.status === 'delivered'
+                            ? ` — ${t('asymmetric inspection')}` : ''}
                       </button>
                     ))}
                   </div>
                 )}
-                <div className="aznet-field-grid">
-                  <label className="aznet-field">
-                    <span>Source Endpoint</span>
-                    <select
-                      className="aznet-select"
-                      data-testid="aznet-trace-source-select"
-                      value={resolvedSourceOpt?.key ?? ''}
-                      onChange={(e) => {
-                        setTraceSourceKey(e.target.value)
-                        setGroupTrace(null)
-                        setTraceActive(true)
-                      }}
-                    >
-                      {endpointOptions.map((o) => (
-                        <option key={o.key} value={o.key}>
-                          {o.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label className="aznet-field">
-                    <span>Destination Endpoint</span>
-                    <select
-                      className="aznet-select"
-                      data-testid="aznet-trace-dest-select"
-                      value={resolvedDestOpt?.key ?? ''}
-                      onChange={(e) => {
-                        setTraceDestKey(e.target.value)
-                        setGroupTrace(null)
-                        setCustomDestIp('')
-                        setTraceActive(true)
-                      }}
-                    >
-                      {endpointOptions.map((o) => (
-                        <option key={o.key} value={o.key}>
-                          {o.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-
-                <div
-                  style={{
-                    display: 'flex',
-                    gap: 8,
-                    alignItems: 'flex-end',
-                    marginTop: 8,
-                  }}
-                >
-                  <label className="aznet-field" style={{ flex: 1 }}>
-                    <span>Optional Override Destination IP (e.g. Private Endpoint /32)</span>
-                    <input
-                      type="text"
-                      className="aznet-input"
-                      data-testid="aznet-trace-custom-ip"
-                      placeholder="Leave blank to use selected endpoint IP"
-                      value={customDestIp}
-                      onChange={(e) => setCustomDestIp(e.target.value)}
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    className="aznet-btn aznet-btn-primary"
-                    data-testid="aznet-run-trace-btn"
-                    disabled={hasInvalidCustomIp || !resolvedSourceOpt || !resolvedDestOpt}
-                    onClick={() => { setGroupTrace(null); setTraceActive(true) }}
-                  >
-                    ▶ Trace Flow
-                  </button>
-                </div>
-                {hasInvalidCustomIp && <p role="alert">Enter a valid IPv4 destination address.</p>}
-                {(!resolvedSourceOpt || !resolvedDestOpt) && <p>Choose existing source and destination endpoints. A previously selected endpoint may have been removed.</p>}
-                {singleFlowForCustomIp && <p>Custom IP is outside the selected destination prefix. Only the forward route is known; select the owning endpoint to analyze the return path.</p>}
                 {pairAnalysis && !singleFlowForCustomIp && resolvedSourceOpt && resolvedDestOpt
-                  && ['subnet', 'site'].includes(resolvedSourceOpt.ref.kind) && ['subnet', 'site'].includes(resolvedDestOpt.ref.kind) && <Suspense fallback={null}><FlowExportControls
-                  document={{ mode: simulatorMode === 'hub-spoke' ? 'hub-spoke' : 'full', topology: azDisplayResult(activeTopology, displayNames) }}
+                  && ['subnet', 'site'].includes(resolvedSourceOpt.ref.kind) && ['subnet', 'site'].includes(resolvedDestOpt.ref.kind) && <Suspense fallback={<p role="status">{t('Loading flow export controls…')}</p>}><FlowExportControls
+                  document={{ mode: 'full', topology: azDisplayResult(activeTopology, displayNames) }}
                   flow={{ id: 'selected-flow', kind: 'flow', source: resolvedSourceOpt.ref, target: resolvedDestOpt.ref,
-                    sourceAddress: resolvedSourceOpt.defaultIp, destinationAddress: customDestIp.trim() || resolvedDestOpt.defaultIp, expectation: 'allow' }} /></Suspense>}
+                    sourceAddress: customSourceIp.trim() || resolvedSourceOpt.defaultIp, destinationAddress: customDestIp.trim() || resolvedDestOpt.defaultIp, expectation: 'allow' }} /></Suspense>}
 
+              </section>}>
                 {pairAnalysis && resolvedSourceOpt && (
-                  <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div className="flow-route-evidence" style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
                     {/* Symmetry Banner */}
                     {!singleFlowForCustomIp && (
                       <div
@@ -3095,7 +3168,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                     )}
                   </div>
                 )}
-              </div>
+              </FlowExplorer></Suspense>
             )}
 
             {/* TAB 3: AUTOMATED ROOT-CAUSE DIAGNOSTICS */}
@@ -3112,7 +3185,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                   <select className="aznet-select" data-testid="aznet-analysis-scope" value={analysisScope}
                     onChange={(e) => { setAnalysisScope(e.target.value as typeof analysisScope); setAnalysisRequest(null) }}>
                     <option value="pair">Selected source / destination pair</option>
-                    <option value="onprem">All workload subnets ↔ on-premises prefixes</option>
+                    <option value="onprem">All workload endpoints ↔ on-premises prefixes</option>
                     <option value="all">All workload pairs and workload ↔ on-premises prefixes</option>
                     <option value="landscape">Whole landscape, including distinct on-premises site pairs</option>
                   </select>
@@ -3254,7 +3327,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                         <p data-testid="aznet-root-impact">
                           {(() => {
                             const impact = azFindingImpact([finding], endpointOptions)
-                            return `1 root-cause issue; ${impact.pairs} affected flow pairs, ${impact.workloads} workload subnets, ${impact.sites} sites, ${impact.prefixes} prefixes.`
+                            return `1 root-cause issue; ${impact.pairs} affected flow pairs, ${impact.workloads} workload endpoints, ${impact.sites} sites, ${impact.prefixes} prefixes.`
                           })()}
                         </p>
                         {finding.summary !== finding.title && <p style={{ margin: '0 0 6px 0', fontSize: 11.5, color: 'var(--text)' }}>
@@ -3373,6 +3446,13 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                 <Suspense fallback={null}>
                 {selected.kind === 'gateway' && <VpnNatGatewayEditor key={selected.gatewayId} topology={topology} targetKind="vnet-gateway" targetId={selected.gatewayId} commit={commitTopology} showGatewaySettings={false} />}
                 {selected.kind === 'vpn-connection' && <HybridConnectionEditor key={selected.connectionId} topology={topology} simulation={simulation} connectionId={selected.connectionId} commit={commitTopology} />}
+                {selected.kind === 'inter-wan-vpn' && <Suspense fallback={null}><InterWanVpnEditor
+                  topology={topology} linkId={selected.linkId} commit={commitTopology} /></Suspense>}
+                {selected.kind === 'p2s-client' && <P2sClientConfiguration key={JSON.stringify(topology.p2sClients?.find(client => client.id === selected.clientId))}
+                  topology={topology} clientId={selected.clientId} simulation={simulation} commit={commitTopology} />}
+                {selected.kind === 'p2s-gateway' && <P2sGatewayConfiguration topology={topology}
+                  hubId={topology.p2sGateways?.find(gateway => gateway.id === selected.gatewayId)?.hubId ?? ''}
+                  commit={commitTopology} onSelectClient={clientId => setSelected({ kind: 'p2s-client', clientId })} />}
                 {selected.kind === 'er-link' && <HybridConnectionEditor key={selected.linkId} topology={topology} connectionId={selected.linkId} commit={commitTopology} />}
                 {selected.kind === 'appliance' && <HybridNvaEditor key={selected.applianceId} topology={topology} applianceId={selected.applianceId} commit={commitTopology} />}
                 {nvaCreationVnetId && selectedVnetId === nvaCreationVnetId && <NvaCreationEditor key={nvaCreationVnetId}
@@ -3406,7 +3486,6 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                       marginBottom: 8,
                     }}
                   >
-                    <h3 hidden={workspaceSession?.presentationPreview} style={{ margin: 0 }}>VNet Peerings & Hybrid Connections</h3>
                     {topology.vnets.length >= 2 && (
                       <button
                         type="button"
@@ -3651,7 +3730,6 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                   summary={filteredVnets.map(vnet => `${vnet.name} · ${vnet.prefixes.join(', ')}`).join('; ')}
                   initialOpen={guidanceNavigation && selected.kind === 'vnet' || selected.kind === 'gateway' || selected.kind === 'route-server'}>
                 <div className="aznet-card" data-testid="aznet-vnet-elements-editor">
-                  <h3 hidden={workspaceSession?.presentationPreview}>VNets & VNet Elements (Region, Gateways, ARS, Firewall/NVA, Subnets)</h3>
                   {filteredVnets.map((vnet) => {
                     const usesRemoteGw = vnetUsesRemoteGateways(vnet.id)
                     return (
@@ -3668,7 +3746,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                         }}
                       >
                         <Suspense fallback={null}>
-                          <VnetRoutingSettings topology={topology} vnet={vnet} preview={workspaceSession?.presentationPreview}
+                          <VnetRoutingSettings topology={topology} vnet={vnet}
                             usesRemoteGateways={usesRemoteGw} onTopologyChange={commitTopology}
                             onDeleteVnet={() => deleteVnetById(vnet.id)}
                             onAddGateway={(kind) => addGatewayToVnet(vnet.id, kind)}
@@ -3705,7 +3783,6 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                   summary={t('{0} subnets', selected.kind === 'subnet' ? 1 : filteredVnets.reduce((count, vnet) => count + vnet.subnets.length, 0))}
                   initialOpen={!routeTableConfiguration && !guidanceNavigation && selected.kind === 'subnet'}>
                 <div className="aznet-card" data-testid="aznet-subnet-security-editor">
-                  <h3 hidden={workspaceSession?.presentationPreview}>Subnets: Create, Rename, Route Table, Private Endpoint & Outbound Policies</h3>
                   <p className="aznet-muted" style={{ fontSize: 11.5 }}>{t('These settings do not prove Internet or private-service reachability.')}</p>
                   {filteredVnets.map((vnet) => {
                     const subnetsToShow =
@@ -3778,7 +3855,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                             }}
                           >
                             <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-                              <label className="presentation-vnet-field"><span hidden={!workspaceSession?.presentationPreview}>{t('Subnet name')}</span>
+                              <label className="presentation-vnet-field"><span>{t('Subnet name')}</span>
                               <input
                                 type="text"
                                 className="aznet-input"
@@ -3797,7 +3874,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                               />
                               </label>
                               <Suspense fallback={null}><SubnetPrefixEditor topology={topology} vnet={vnet} subnet={subnet}
-                                preview={workspaceSession?.presentationPreview} onChange={commitTopology} /></Suspense>
+                                onChange={commitTopology} /></Suspense>
                               <label
                                 style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11.5 }}
                               >
@@ -3897,6 +3974,15 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                                   <option value="Enabled">Enabled (UDR + NSG)</option>
                                 </select>
                               </label>
+                              <button
+                                type="button"
+                                className="aznet-btn"
+                                data-testid={`aznet-subnet-add-vm-${subnet.id}`}
+                                style={{ fontSize: 11, padding: '2px 7px' }}
+                                onClick={() => openSubnetWorkload(vnet.id, subnet.id)}
+                              >
+                                {t('+ VM')}
+                              </button>
                               <button
                                 type="button"
                                 className="aznet-btn"
@@ -4019,11 +4105,6 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                       marginBottom: 8,
                     }}
                   >
-                    <h3 hidden={workspaceSession?.presentationPreview} style={{ margin: 0 }}>
-                      {showSiteEditor
-                        ? 'On-Premises Site Configuration'
-                        : 'ExpressRoute Peering Location Configuration'}
-                    </h3>
                     <div style={{ display: 'flex', gap: 6 }}>
                       {showSiteEditor && (
                         <button
@@ -4332,6 +4413,7 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                     .filter((h) => selected.kind !== 'vwan-hub' || h.id === selected.hubId)
                     .map((hub) => (
                       <Suspense key={hub.id} fallback={null}><HubConfiguration hub={hub} topology={topology}
+                        onSelectP2sClient={clientId => setSelected({ kind: 'p2s-client', clientId })}
                         commit={commitTopology} onAttach={(vnetId) => attachVnetToHub(vnetId, hub.id)}
                         focusFirewall={firewallEditorHubId === hub.id} initialOpen={guidanceNavigation}
                         learningAnchor={guidanceAnchor('hub-editor', hub.id)} onFirewallSnat={() => setSnatHubId(hub.id)}
@@ -4341,7 +4423,6 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
                 {/* Node Labels & Annotations (scoped to selected node #47) */}
                 <InspectorSection title={t('Node labels and annotations')} summary={t('Optional diagram labels')} initialOpen={false}>
                 <div className="aznet-card" data-testid="aznet-node-labels-editor">
-                  <h3 hidden={workspaceSession?.presentationPreview}>Node Label & Annotation</h3>
                   <p style={{ margin: '0 0 8px 0', fontSize: 12, color: 'var(--text)' }}>
                     Optional text label displayed as an annotation badge below the selected node.
                   </p>
@@ -4407,17 +4488,19 @@ export function AzureNetApp({ simulatorMode = 'full' }: AzureNetAppProps = {}) {
               <Suspense fallback={<p role="status">{t('Loading workspace…')}</p>}><AzurePanel
                 topology={topology} simulation={simulation} observations={captureObservations} comparison={captureComparison}
                 notices={captureNotices} stale={captureRevision !== baselineRevision} capture={originalCapture}
-                onCaptured={(observations, comparison, warnings, capture) => {
-                  setCaptureObservations(observations); setCaptureComparison(comparison); setCaptureNotices(warnings); setCaptureRevision(baselineRevision)
-                  setOriginalCapture(capture)
-                }} onComparison={(report) => { setCaptureComparison(report); setCaptureRevision(baselineRevision) }}
+                comparisonAt={captureComparedAt} evidenceReady={captureArchive.ready} evidenceSaving={captureArchive.saving} evidenceNotice={captureArchive.notice}
+                onCaptured={(observations, comparison, warnings, capture, comparisonAt) => {
+                  updateCapture({ topology, observations, comparison, notices: warnings, capture, comparisonAt })
+                }} onComparison={(report, comparisonAt) => {
+                  updateCapture({ topology, comparison: report, observations: captureObservations,
+                    notices: captureNotices, capture: originalCapture, comparisonAt })
+                }}
                 onBundleImport={({ source, manifest }) => {
                   if (source.mode !== 'azure-network') throw new Error('Expected an Azure networking issue bundle.')
                   applyLoadedTopology('', source.topology)
-                  setCaptureObservations(source.observations); setCaptureComparison(source.comparison)
-                  setOriginalCapture(source.capture)
-                  setCaptureNotices([...source.notices, t('Imported historical evidence from app {0}, revision {1}. Current-engine replay is not live Azure validation.', manifest.app.version, manifest.app.revision)])
-                  setCaptureRevision(azRoutingInput(source.topology).revision); setActiveTab('azure')
+                  updateCapture({ ...source,
+                    notices: [...source.notices, t('Imported historical evidence from app {0}, revision {1}. Current-engine replay is not live Azure validation.', manifest.app.version, manifest.app.revision)] })
+                  setActiveTab('azure')
                 }}
                 onImportFile={() => fileInputRef.current?.click()} onCompareFile={() => compareFileInputRef.current?.click()} /></Suspense>
             )}

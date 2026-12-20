@@ -8,7 +8,6 @@ import type { AzNetTopology, AzSubnet, AzVNet } from './model'
 interface EditorProps {
   topology: AzNetTopology
   vnet: AzVNet
-  preview?: boolean
   onChange: (updater: (draft: AzNetTopology) => void) => boolean | void
 }
 
@@ -35,8 +34,8 @@ function PrefixInput({ value, deferred, onCommit, validate, format, ...props }: 
     {error && <span id={errorId} role="alert" style={{ color: 'var(--error)', fontSize: 11, maxWidth: 250 }}>{t(error)}</span>}</>
 }
 
-export function VnetPrefixEditor({ vnet, preview, onChange }: EditorProps) {
-  return <label className="presentation-vnet-field"><span hidden={!preview}>{t('Address spaces')}</span>
+export function VnetPrefixEditor({ vnet, onChange }: EditorProps) {
+  return <label className="presentation-vnet-field"><span>{t('Address spaces')}</span>
     <PrefixInput key={vnet.prefixes.join(', ')}
       type="text" className="aznet-input" value={vnet.prefixes.join(', ')} deferred
       format={formatPrefixes}
@@ -69,8 +68,8 @@ export function SitePrefixEditor({ site, onChange }: {
   </label>
 }
 
-export function SubnetPrefixEditor({ topology, vnet, subnet, preview, onChange }: EditorProps & { subnet: AzSubnet }) {
-  return <><label className="presentation-vnet-field"><span hidden={!preview}>{t('Subnet prefix')}</span>
+export function SubnetPrefixEditor({ topology, vnet, subnet, onChange }: EditorProps & { subnet: AzSubnet }) {
+  return <><label className="presentation-vnet-field"><span>{t('Subnet prefix')}</span>
     <PrefixInput key={topology.inventory ? subnet.prefix : undefined}
       type="text" className="aznet-input" data-testid={`aznet-subnet-prefix-${subnet.id}`}
       aria-label={t('Subnet prefix {0}', subnet.name)} value={subnet.prefix} deferred={topology.inventory !== undefined}

@@ -1,4 +1,4 @@
-import { canonicalLocation, type BicepExport } from '../bicep-export'
+import { canonicalLocation, generateBicep, type BicepExport, type BicepSettings } from '../bicep-export'
 import { cidr, ipv4 } from '../validation'
 import type { AzNetTopology, AzVNet } from './model'
 import { azArsPeers, azArsSpokes } from './ars-route-maps'
@@ -11,6 +11,7 @@ import { scalableGatewayChecks } from './model'
 import { resolveUdrRegion, udrAssociationFindings, udrRegionKey } from './udr-regions'
 
 export interface AzNetBicepOptions {
+  vwan?: BicepSettings
   defaultLocation?: string
   includeGateways?: boolean
   includeRouteServers?: boolean
@@ -38,6 +39,13 @@ export function generateAzNetBicep(
   topology: AzNetTopology,
   options: AzNetBicepOptions = {},
 ): BicepExport {
+  if (options.vwan) {
+    const exported = generateBicep(topology, options.vwan)
+    return { ...exported, warnings: [...exported.warnings,
+      'Full Hybrid exclusions: VNet definitions, subnet and device inventory, peerings, connected groups, UDR tables, classic ER/VPN connections, sites, site links and application/security inventory are not deployed by this selected WAN starter. Existing target VNets are attached by reviewed ARM ID only.'] }
+  }
+  if (topology.p2sGateways?.length || topology.p2sClients?.length) throw new Error('P2S gateways and representative clients are not deployed by this Bicep starter. Preserve native JSON; omitting them would change connectivity.')
+  if (topology.interWanVpns?.length) throw new Error('Explicit inter-WAN VPN route exports are not deployed by this Bicep starter. Preserve native JSON; omitting the link would change connectivity.')
   if (topology.connectedGroups?.length) throw new Error('Connected groups require AVNM connectivity configuration deployment, which this Bicep starter does not support. Preserve native JSON; groups cannot be flattened into VNet peerings.')
   if (topology.wans?.length || topology.vwanHubs.some((hub) => hub.wanId !== undefined)) {
     throw new Error('Explicit Virtual WAN ownership and isolation are not deployed by this Bicep starter. Preserve native JSON; omitting WAN fabrics or combining their hubs would not be equivalent.')
@@ -98,6 +106,7 @@ export function generateAzNetBicep(
   if (topology.inventory?.routerSnatPolicies?.length) warnings.push('Firewall network-rule SNAT/private ranges and NVA guest SNAT are simulation declarations, not deployed by this Bicep starter. Preserve native JSON and configure original device policies separately.')
   if (topology.inventory?.privateLinkServices?.length || topology.inventory?.privateEndpointConnections?.length) warnings.push('Private Link Service NAT configurations and Private Endpoint approval/bindings are not deployed by this Bicep starter. Preserve native JSON; this is not an equivalent private-service deployment.')
   if (topology.application?.services.some((service) => service.tcpProxy)) warnings.push('Application Gateway TCP listeners, serving instances, backend settings and health declarations are not deployed by this Bicep starter. Preserve native JSON; this is not an equivalent proxy deployment.')
+  if (topology.application?.services.some((service) => service.httpProxy)) warnings.push('Application Gateway HTTP(S) frontends, deployment capabilities, WAF disposition, backend settings and Firewall compositions are not deployed by this Bicep starter. Preserve native JSON; this is not an equivalent HTTP deployment.')
   if (topology.application?.services.some((service) => service.firewallProxy)) warnings.push('Firewall proxy listeners, original application/network policy rules and declared DNS bindings are not deployed by this Bicep starter. Preserve native JSON; this is not an equivalent Firewall policy deployment.')
   if (topology.vnets.some((vnet) => vnet.subnets.some((subnet) => subnet.defaultOutboundAccess === undefined))) {
     warnings.push('Legacy unspecified defaultOutboundAccess is preserved as unspecified; Azure deployment defaults can differ. Set it explicitly for a reproducible outbound posture.')

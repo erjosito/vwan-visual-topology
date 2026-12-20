@@ -6,9 +6,9 @@ import { openWorkspaceActions } from './document-action-helpers'
 
 test.use({ storageState: { cookies: [], origins: [] } })
 
-for (const mode of ['hub-spoke', 'full']) {
+for (const mode of ['full']) {
   for (const profile of [{ language: 'en' as const, preview: true, width: 1440 },
-    { language: 'en' as const, preview: false, width: 1440 }, { language: 'ja' as const, preview: true, width: 390 }]) {
+    { language: 'ja' as const, preview: true, width: 390 }]) {
     test(`${mode}: global UDR sharing, cloning, deletion, undo and persistence (${profile.language}, ${profile.preview})`, async ({ page }) => {
       test.setTimeout(60_000)
       await loadLanguage(profile.language)

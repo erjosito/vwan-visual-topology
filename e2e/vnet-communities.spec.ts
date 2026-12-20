@@ -1,7 +1,6 @@
-import { downloadTopologyCopy } from './document-action-helpers'
+import { downloadTopologyCopy, openWorkspaceMenu, revealInDisclosures } from './document-action-helpers'
 import { expect, test, type Page } from '@playwright/test'
 import { createEmptyAzNetTopology } from '../src/azure-net/model'
-import { example } from '../src/model'
 
 function topology() {
   const value = createEmptyAzNetTopology()
@@ -26,14 +25,15 @@ async function menu(page: Page, id: string, action: string) {
   await page.getByRole('menuitem', { name: action, exact: true }).click()
 }
 
-for (const mode of ['hub-spoke', 'full']) {
+for (const mode of ['full']) {
   test(`${mode} authors, validates and clears VNet community by keyboard with persisted ER evidence`, async ({ page }) => {
     await page.addInitScript((value) => {
       if (!localStorage.getItem('aznet-visual-topology:v1')) localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology: value }))
     }, topology())
     await page.goto(`/?mode=${mode}`)
     await menu(page, 'aznet-select-vnet-hub', 'Configure VNet & Elements')
-    const input = page.getByRole('textbox', { name: 'VNet BGP community', exact: true })
+    const input = page.getByRole('textbox', { name: 'VNet BGP community', exact: true, includeHidden: true })
+    await revealInDisclosures(input)
     await expect(input).toBeVisible()
     await expect(page.getByText('Captured regional community: 12076:50004', { exact: true })).toBeVisible()
     await input.fill('12076:65536')
@@ -58,13 +58,17 @@ for (const mode of ['hub-spoke', 'full']) {
     await expect(rib).toContainText('Original VNet community configuration: 12076:20001')
     await page.reload()
     await menu(page, 'aznet-select-vnet-hub', 'Configure VNet & Elements')
+    await revealInDisclosures(input)
     await expect(input).toHaveValue('12076:20001')
     await input.fill('')
     await input.press('Tab')
     await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.vnets[0].bgpCommunities))
       .toEqual({ regionalCommunity: '12076:50004' })
+    await openWorkspaceMenu(page, 'View')
     await page.locator('[data-language-selector]').selectOption('ja')
-    const japanese = page.getByRole('textbox', { name: 'VNet BGP コミュニティ', exact: true })
+    await page.keyboard.press('Escape')
+    const japanese = page.getByRole('textbox', { name: 'VNet BGP コミュニティ', exact: true, includeHidden: true })
+    await revealInDisclosures(japanese)
     await expect(japanese).toBeVisible()
     await page.context().setOffline(true)
     await japanese.fill('12076:65536')
@@ -80,17 +84,3 @@ for (const mode of ['hub-spoke', 'full']) {
       .toEqual({ virtualNetworkCommunity: '12076:281' })
   })
 }
-
-test('VWAN edits and round-trips the resource property while explaining unsupported automatic propagation', async ({ page }) => {
-  await page.addInitScript((value) => { localStorage.setItem('vwan-visual-topology:v1', JSON.stringify(value)) }, example)
-  await page.goto('/?mode=vwan')
-  await page.getByLabel(`Select spoke ${example.spokes[0].name}`, { exact: true }).focus()
-  await page.keyboard.press('Shift+F10')
-  await page.getByRole('menuitem', { name: 'Edit configuration', exact: true }).click()
-  const input = page.getByRole('textbox', { name: 'VNet BGP community', exact: true })
-  await expect(page.getByText(/VNet communities are advertised over classic ExpressRoute/)).toBeVisible()
-  await input.fill('12076:20001')
-  await input.press('Enter')
-  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('vwan-visual-topology:v1')!).spokes[0].bgpCommunities))
-    .toEqual({ virtualNetworkCommunity: '12076:20001' })
-})

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { parseAzNetTopology } from './admission'
 import { generateAzNetBicep } from './bicep-export'
 import { simulateAzNet, traceAzNetPair } from './engine'
-import { sampleDualHubVnraGlobalPeering } from './model'
+import { sampleDualHubVnraGlobalPeering } from './samples'
 import { saveManagedVnra } from './vnra-authoring'
 
 const original = () => structuredClone(sampleDualHubVnraGlobalPeering)

@@ -1,5 +1,6 @@
+import { openWorkspaceMenu } from './document-action-helpers'
 import { expect, test } from '@playwright/test'
-import { openPacketTrace, closePacketTrace, openNetworkConfiguration, closeNetworkConfiguration } from './packet-trace-helpers'
+import { openPacketTrace, closePacketTrace, openNetworkConfiguration, closeNetworkConfiguration, setExactTraffic, openSelectedVnetDetail } from './packet-trace-helpers'
 import { createEmptyAzNetTopology } from '../src/azure-net/model'
 import { executePlatform } from '../src/platform/service'
 import type { PlatformRequest } from '../src/platform/contract'
@@ -19,6 +20,33 @@ function design(internal: boolean) {
     nsgAssociations: [{ owner, target: { kind: 'nic', id: 'nic' }, nsgId: 'nsg' }] }
   return topology
 }
+
+test('LB rule shortcut uses its configured UDP port without submitting a representative packet', async ({ page }) => {
+  const topology = design(true)
+  topology.inventory!.loadBalancers = [{ id: 'service', name: 'Original LB', owner: { kind: 'vnet', id: 'network' }, sku: 'Standard',
+    frontends: [{ id: 'frontend', name: 'Internal', kind: 'private', subnetId: 'front', privateIp: '10.1.2.10' }],
+    pools: [{ id: 'pool', name: 'Servers', members: [{ workloadId: 'server', nicId: 'nic', ipConfigurationId: 'ip' }] }],
+    probes: [{ id: 'probe', name: 'TCP health', protocol: 'tcp', port: 8080, health: [] }],
+    rules: [{ id: 'udp-rule', name: 'UDP 9443', frontendId: 'frontend', poolId: 'pool', probeId: 'probe', protocol: 'udp', frontendPort: 9443, backendPort: 8443 }],
+    inboundNatRules: [], outboundRules: [] }]
+  await page.addInitScript((topology) => localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology })), topology)
+  await page.goto('/?mode=full')
+  await page.getByTestId('aznet-select-vnet-network').locator('rect').nth(1).click()
+  await openSelectedVnetDetail(page)
+  const configuration = await openNetworkConfiguration(page)
+  const editor = configuration.getByTestId('load-balancer-editor')
+  await editor.locator('summary').first().click()
+  await editor.getByLabel('Select original LB', { exact: true }).selectOption('service')
+  await editor.locator('summary').filter({ hasText: 'Ordinary LB rules' }).click()
+  await editor.getByRole('button', { name: 'Trace this LB rule', exact: true }).click()
+  const explorer = page.getByTestId('flow-explorer')
+  await expect(explorer).toHaveAttribute('data-intent', 'packet')
+  await expect(explorer.getByLabel('Protocol', { exact: true })).toHaveValue('udp')
+  await expect(explorer.getByLabel('Destination port', { exact: true })).toHaveValue('9443')
+  await expect(explorer.getByLabel('Packet destination', { exact: true })).toHaveValue('["lb","service","frontend"]')
+  await expect(explorer.getByTestId('packet-flow-result')).toHaveCount(0)
+  await expect(explorer.getByLabel('Traffic summary')).toContainText('Context-configured traffic')
+})
 
 test('original connectivity capture persists provenance and unknown health; denied rules never certify packet isolation', async ({ page }) => {
   const subscription = '11111111-1111-1111-1111-111111111111'
@@ -66,13 +94,13 @@ test('original connectivity capture persists provenance and unknown health; deni
   const current = await saved()
   expect(current.inventory.capture.configurationComplete).toBe(false)
   await page.getByRole('button', { name: 'Close Azure & Bicep', exact: true }).click()
-  await page.getByTestId(`aznet-vnet-${current.vnets[0].id}`).click()
-  await page.getByRole('button', { name: 'VNet detail', exact: true }).click()
+  await openSelectedVnetDetail(page, current.vnets[0].id)
   const packet = await openPacketTrace(page)
   await packet.getByLabel('Packet source', { exact: true }).selectOption('external')
   await packet.getByLabel('Packet destination', { exact: true }).selectOption(`public:${current.inventory.publicIps[0].id}`)
   await packet.getByLabel('External IPv4 address', { exact: true }).fill('8.8.8.8')
-  await packet.getByRole('button', { name: 'Trace packet routing', exact: true }).click()
+  await setExactTraffic(packet)
+  await packet.getByRole('button', { name: 'Run', exact: true }).click()
   await expect(packet.getByTestId('packet-flow-result')).toContainText('Connectivity configuration capture is incomplete or unsupported')
 })
 
@@ -83,9 +111,11 @@ for (const internal of [false, true]) {
     }, design(internal))
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto('/?mode=full')
+    await openWorkspaceMenu(page, 'View')
     await page.getByLabel('Theme', { exact: true }).selectOption('dark')
-    await page.getByTestId('aznet-vnet-network').click()
-    await page.getByRole('button', { name: 'VNet detail', exact: true }).click()
+    await page.keyboard.press('Escape')
+    await page.getByTestId('aznet-select-vnet-network').locator('rect').nth(1).click()
+    await openSelectedVnetDetail(page)
     const dialog = page.getByTestId('network-detail-dialog'), editor = dialog.getByTestId('load-balancer-editor')
     await openNetworkConfiguration(page)
     await editor.locator('summary').first().click()
@@ -115,14 +145,16 @@ for (const internal of [false, true]) {
     await packet.getByLabel('Packet source', { exact: true }).selectOption(internal ? JSON.stringify(['workload', 'client', 'client-nic', 'client-ip']) : 'external')
     await packet.getByLabel('Packet destination', { exact: true }).selectOption(internal ? JSON.stringify(['lb', lb.id, lb.frontends[0].id]) : `public:${lb.frontends[0].publicIpId}`)
     if (!internal) await packet.getByLabel('External IPv4 address', { exact: true }).fill('8.8.8.8')
-    await packet.getByRole('button', { name: 'Trace packet routing', exact: true }).click()
+    await setExactTraffic(packet)
+    await packet.getByRole('button', { name: 'Run', exact: true }).click()
     await expect(packet.getByTestId('packet-flow-result')).toContainText('No known-eligible backend')
     await closePacketTrace(page)
     await editor.getByLabel(/Declared backend health \(unverified\)/).selectOption('healthy')
     await openPacketTrace(page)
-    await packet.getByRole('button', { name: 'Trace packet routing', exact: true }).click()
+    await packet.getByRole('button', { name: 'Run', exact: true }).click()
     await expect(packet.getByTestId('packet-flow-result')).toContainText('Load Balancer ingress: configured')
     await expect(packet.getByTestId('packet-lb-result')).toContainText('Known eligible backends: 1')
+    await packet.getByText('All evidence', { exact: true }).click()
     await packet.getByRole('button', { name: 'Highlight original backend', exact: true }).click()
     await expect(dialog.locator('.detail-workload[data-selected="true"]')).toContainText('Server')
     await editor.locator('summary').filter({ hasText: 'LB frontends' }).click()
@@ -136,7 +168,7 @@ for (const internal of [false, true]) {
     await expect(editor.getByLabel(/Declared backend health \(unverified\)/)).toHaveValue('unknown')
     await openPacketTrace(page)
     await packet.getByLabel('Packet source', { exact: true }).selectOption(internal ? JSON.stringify(['workload', 'client', 'client-nic', 'client-ip']) : 'external')
-    await packet.getByRole('button', { name: 'Trace packet routing', exact: true }).click()
+    await packet.getByRole('button', { name: 'Run', exact: true }).click()
     await expect(packet.getByTestId('packet-flow-result')).toContainText('No known-eligible backend')
     await closePacketTrace(page)
     await editor.getByLabel(/Declared backend health \(unverified\)/).selectOption('healthy')
@@ -162,7 +194,7 @@ for (const internal of [false, true]) {
       await openPacketTrace(page)
       await packet.getByLabel('Packet source', { exact: true }).selectOption(JSON.stringify(['workload', 'server', 'nic', 'ip']))
       await packet.getByLabel('Packet destination', { exact: true }).selectOption('external')
-      await packet.getByRole('button', { name: 'Trace packet routing', exact: true }).click()
+      await packet.getByRole('button', { name: 'Run', exact: true }).click()
       await expect(packet.getByTestId('packet-flow-result')).toContainText('Illustrative SNAT configured')
     }
 
@@ -176,7 +208,7 @@ for (const internal of [false, true]) {
       const module = await import(/* @vite-ignore */ '/src/platform/browser.ts')
       return module.runBrowserSimulation(input)
     }, input)).toEqual(executePlatform(input))
-    if (await page.getByTestId('packet-trace-dialog').isVisible()) await closePacketTrace(page)
+    if (await page.getByTestId('flow-explorer').isVisible()) await closePacketTrace(page)
     expect(await dialog.evaluate((dialog) => dialog.scrollWidth <= dialog.clientWidth + 1)).toBe(true)
     await closeNetworkConfiguration(page)
     await page.keyboard.press('Escape')
@@ -186,8 +218,8 @@ for (const internal of [false, true]) {
     expect(await readSaved()).toEqual(saved)
     await page.evaluate(() => localStorage.setItem('vwan-visual-topology:language:v1', 'ja'))
     await page.reload()
-    await page.getByTestId('aznet-vnet-network').click()
-    await page.getByRole('button', { name: 'VNet の詳細', exact: true }).click()
+    await page.getByTestId('aznet-select-vnet-network').locator('rect').nth(1).click()
+    await openSelectedVnetDetail(page)
     await openNetworkConfiguration(page, 'ja')
     await editor.locator('summary').first().click()
     await editor.getByLabel('元の LB を選択', { exact: true }).selectOption(lb.id)
@@ -212,8 +244,8 @@ test('dense LB search retains original selection and reaches backends beyond the
   }, topology)
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/?mode=full')
-  await page.getByTestId('aznet-vnet-network').click()
-  await page.getByRole('button', { name: 'VNet detail', exact: true }).click()
+  await page.getByTestId('aznet-select-vnet-network').locator('rect').nth(1).click()
+  await openSelectedVnetDetail(page)
   const dialog = page.getByTestId('network-detail-dialog'), editor = dialog.getByTestId('load-balancer-editor')
   await openNetworkConfiguration(page)
   await editor.locator('summary').first().click()

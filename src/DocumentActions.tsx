@@ -5,6 +5,7 @@ import { documentSaveLabel, useDocumentSaveState, useWorkspaceSession } from './
 import { DocumentSaveStatus } from './cloud/DocumentSaveStatus'
 import { cloudDocumentStatusMessage } from './cloud/document-state'
 import { useCloudSession } from './cloud/useCloudSession'
+import { ReportProblem } from './FeedbackEntry'
 import './document-actions.css'
 
 const CloudPanel = lazy(() => import('./cloud/CloudPanel').then(module => ({ default: module.CloudPanel })))
@@ -61,7 +62,8 @@ export function DocumentArtifactStatus() {
       {state.notice && <p role="status">{state.notice.kind === 'saved'
         ? text(`Saved to ${state.notice.location ?? state.notice.name}`, `${state.notice.location ?? state.notice.name} に保存しました`)
         : text('Copy downloaded; final location and overwrite are unconfirmed.', 'コピーをダウンロードしました。保存先と上書きは未確認です。')}</p>}
-      {state.error && <p role="alert">{state.error}</p>}
+      {state.error && <><p role="alert">{state.error}</p>
+        {state.operation === 'failed' && <ReportProblem failure="document-save-failed" />}</>}
     </div>
   </details>
 }

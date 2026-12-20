@@ -4,7 +4,7 @@
   overflow-wrap: anywhere;
 }
 .vwan-routing-matrix .dialog-heading { justify-content: space-between; }
-.vwan-routing-matrix > p { margin: 6px 0; }
+.routing-matrix-content > p { margin: 6px 0; }
 .matrix-filters { display: flex; flex-wrap: wrap; gap: 8px; }
 .matrix-filters label { display: flex; flex: 1 1 140px; flex-direction: column; gap: 2px; min-width: 0; max-width: 100%; font-size: 12px; }
 .matrix-filters input, .matrix-filters select { max-width: 100%; min-width: 0; box-sizing: border-box; padding: 6px 8px; }

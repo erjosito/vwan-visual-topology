@@ -39,15 +39,16 @@ test('recorded S4 hybrid BGP origins, asymmetric inspection and native round-tri
   for (const probe of archive.probes) {
     await page.getByTestId('aznet-trace-source-select').selectOption(`site:${probe.site}:${probe.site === 'onprem' ? '172.16.0.0/16' : '172.17.0.0/16'}`)
     await page.getByTestId('aznet-trace-dest-select').selectOption('subnet:vnet-spoke1:work1')
-    await page.getByTestId('aznet-trace-custom-ip').fill(probe.destinationIp)
+    await page.getByLabel('Assumed destination IPv4 address', { exact: true }).fill(probe.destinationIp)
     await page.getByTestId('aznet-run-trace-btn').click()
+    await page.getByText('All route evidence', { exact: true }).click()
     await expect(page.getByTestId('aznet-symmetry-verdict')).toContainText('Asymmetric Firewall Bypass Detected')
     await expect(page.getByTestId('aznet-forward-hops').locator('.delivered')).toHaveCount(1)
     await expect(page.getByTestId('aznet-reverse-hops').locator('.delivered')).toHaveCount(1)
     await expect(page.getByTestId('aznet-forward-hops')).not.toContainText('vm-hub-nva')
     await expect(page.getByTestId('aznet-reverse-hops')).toContainText('vm-hub-nva')
   }
-  await page.getByRole('button', { name: 'Close Path explorer', exact: true }).click()
+  await page.getByRole('button', { name: 'Close Flow explorer', exact: true }).click()
   const downloadPromise = page.waitForEvent('download')
   await downloadTopologyCopy(page)
   const exported = JSON.parse(await readFile((await (await downloadPromise).path())!, 'utf8'))
@@ -68,7 +69,7 @@ for (const id of ['access-disabled', 'access-corrected']) {
     const entry = archive.cases.find((c) => c.id === id)!
     const errors: string[] = []
     page.on('pageerror', (error) => errors.push(error.message))
-    await page.goto('/?mode=hub-spoke')
+    await page.goto('/?mode=full')
     const importFile = page.locator('input[type="file"]').first()
     await importFile.setInputFiles({ name: 'vnra.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(entry.topology)) })
     await expect(page.getByTestId('aznet-vnet-spoke1-vnet')).toBeVisible()
@@ -86,8 +87,9 @@ for (const id of ['access-disabled', 'access-corrected']) {
     await page.keyboard.press('Shift+F10')
     await page.getByRole('menuitem', { name: 'Open path explorer', exact: true }).click()
     await page.getByTestId('aznet-trace-dest-select').selectOption('subnet:spoke2-vnet:spoke2-vnet-vm-subnet')
-    await page.getByTestId('aznet-trace-custom-ip').fill('10.20.1.4')
+    await page.getByLabel('Assumed destination IPv4 address', { exact: true }).fill('10.20.1.4')
     await page.getByTestId('aznet-run-trace-btn').click()
+    await page.getByText('All route evidence', { exact: true }).click()
     for (const direction of ['forward', 'reverse']) {
       await expect(page.getByTestId(`aznet-${direction}-hops`).locator(entry.probes[0].received ? '.delivered' : '.dropped')).toHaveCount(1)
     }
@@ -95,7 +97,7 @@ for (const id of ['access-disabled', 'access-corrected']) {
       await expect(page.getByTestId('aznet-forward-hops')).toContainText('vnra1')
       await expect(page.getByTestId('aznet-forward-hops')).toContainText('vnra2')
     }
-    await page.getByRole('button', { name: 'Close Path explorer', exact: true }).click()
+    await page.getByRole('button', { name: 'Close Flow explorer', exact: true }).click()
     const downloadPromise = page.waitForEvent('download')
     await downloadTopologyCopy(page)
     const download = await downloadPromise
@@ -116,7 +118,7 @@ for (const id of ['summary-only', 'explicit-spokes']) {
     const entry = archive.cases.find((c) => c.id === id)!
     const errors: string[] = []
     page.on('pageerror', (error) => errors.push(error.message))
-    await page.goto('/?mode=hub-spoke')
+    await page.goto('/?mode=full')
     const importFile = page.locator('input[type="file"]').first()
     await importFile.setInputFiles({ name: 'udr.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(entry.topology)) })
     await page.getByTestId('aznet-subnet-probe').focus()

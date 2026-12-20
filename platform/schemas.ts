@@ -13,9 +13,13 @@ const workload = z.object({
   kind: z.literal('workload'), workloadId: originalId, nicId: originalId, ipConfigurationId: originalId,
 }).strict()
 const external = z.object({ kind: z.literal('external'), address: address.describe('Explicit public IPv4; native admission checks public address eligibility.') }).strict()
-const packetSource = z.discriminatedUnion('kind', [workload, external])
+const subnetHost = z.object({
+  kind: z.literal('subnet-host'), owner: z.object({ kind: z.enum(['vnet', 'spoke']), id: originalId }).strict(),
+  subnetId: originalId, address: address.describe('Assumed test-host IPv4 in the original ordinary VNet subnet; no inventory or live address allocation is created.'),
+}).strict()
+const packetSource = z.discriminatedUnion('kind', [workload, external, subnetHost])
 const packetTarget = z.discriminatedUnion('kind', [
-  workload, external,
+  workload, external, subnetHost,
   z.object({ kind: z.literal('public-ip'), publicIpId: originalId }).strict(),
   z.object({ kind: z.literal('load-balancer'), loadBalancerId: originalId, frontendId: originalId }).strict(),
   z.object({ kind: z.literal('private-endpoint'), privateEndpointId: originalId }).strict(),
@@ -49,17 +53,17 @@ export const simulationRequestSchema = z.object({
   }).strict().optional(),
 }).strict()
 
-function endpointSchema(mode: PlatformMode) {
-  return mode === 'vwan'
-    ? z.object({ kind: z.enum(['spoke', 'site', 'hub', 'p2sClient']), id: z.string() }).strict()
-    : z.discriminatedUnion('kind', [
+function endpointSchema() {
+  return z.discriminatedUnion('kind', [
       z.object({ kind: z.literal('subnet'), vnetId: z.string(), subnetId: z.string() }).strict(),
+      z.object({ kind: z.literal('vnet'), vnetId: originalId }).strict(),
       z.object({ kind: z.literal('site'), siteId: z.string() }).strict(),
+      z.object({ kind: z.literal('p2sClient'), clientId: originalId }).strict(),
     ])
 }
 
-function requirementSchema(mode: PlatformMode) {
-  const endpoint = endpointSchema(mode)
+function requirementSchema() {
+  const endpoint = endpointSchema()
   return z.discriminatedUnion('kind', [
     z.object({
       id: originalId, kind: z.literal('flow'), source: endpoint, target: endpoint,
@@ -94,7 +98,8 @@ function requirementSchema(mode: PlatformMode) {
 }
 
 export function discoverSchema(mode: PlatformMode, topic: SchemaTopic) {
-  const requirements = requirementSchema(mode)
+  if (mode !== 'full') throw new Error('Only full mode with native topology v2 is supported.')
+  const requirements = requirementSchema()
   const schemas = {
     request: simulationRequestSchema.extend({
       document: z.object({ mode: z.literal(mode), topology: opaqueObject.describe('Native topology; full JSON Schema not provided in this slice.') }).strict(),
@@ -102,24 +107,27 @@ export function discoverSchema(mode: PlatformMode, topic: SchemaTopic) {
       packet: packetSchema.optional(),
     }),
     requirements,
-    endpoints: endpointSchema(mode),
+    endpoints: endpointSchema(),
     packet: packetSchema,
     'evidence-query': evidenceQuerySchema,
   }
   return {
     topic, mode, engineVersion, supportedContractVersions,
-    nativeTopologyVersion: mode === 'vwan' ? 1 : 2,
-    schema: z.toJSONSchema(schemas[topic], { target: 'draft-7', unrepresentable: 'any' }),
+    nativeTopologyVersion: 2,
+    schema: z.toJSONSchema(schemas[topic], { target: 'draft-7', unrepresentable: 'any', reused: 'ref' }),
     coverage: {
       level: 'structural',
       opaqueFields: topic === 'request' ? ['document.topology', 'application', 'vpnTransition.previousTopology'] : [],
       authoritativeValidation: 'start_simulation with operation:validate; JSON Schema acceptance is not semantic validity, modeled support or a passing assessment.',
     },
     compatibility: {
+      vnetEndpoints: 'Native v2 vnet endpoints require an original VNet with no subnet inventory and an address in its declared IPv4 space. Local, virtual-hub and ordinary peering routing is modeled; no subnet, NIC, workload, packet or application endpoint is synthesized. Older builds need advertised vnetAddressSpaceEndpoints support.',
+      interWanVpns: 'Full Hybrid supports one explicit static route-export link between hubs in different explicit WANs. Empty exports advertise nothing; unknown evidence is not assessed. Older builds may retain this optional native-v2 field without modeling it; use a build advertising wanFabrics inter-WAN support. No managed-gateway BGP is added.',
+      p2s: 'Native v2 supports P2S gateways and representative clients using p2sGateways/p2sClients. Use original clientId endpoints, declared IPv4 route evidence and independent return routing. Older readers may retain these optional fields without modeling them; require capabilities.p2s native-v2 support. No OS, authentication, forced-tunnel or client-to-client assessment.',
       evaluate: 'Requires 1-64 uniquely identified requirements.',
       application: 'Requires contractVersion 2 and application; excludes packet, vpnPacket and requirements. Application declarations in topology also require version 2.',
-      packet: 'Top-level packet and vpnPacket require simulate. VPN packet/transition require hub-spoke or full; transitions allow simulate or evaluate.',
-      provider: 'VWAN applianceChain, requiredApplianceId and VPN tunnel assessments are not assessed. Private Endpoint packet syntax is shared, but forwarding requires native topology version 2.',
+      packet: 'Top-level packet and vpnPacket require simulate; transitions allow simulate or evaluate.',
+      provider: 'Only full mode with native topology version 2 is supported.',
     },
     semanticChecks: [
       'IPv4/CIDR validity, public external addresses, original identity ownership, table existence and native topology admission.',
@@ -128,6 +136,6 @@ export function discoverSchema(mode: PlatformMode, topic: SchemaTopic) {
       ...(topic === 'evidence-query' ? ['Pass the selector as query to query_evidence with a retained handle; canonical exact-prefix validation remains authoritative.'] : []),
     ],
     relatedTopics: schemaTopics,
-    examples: 'Call get_schema with mode only for legacy authored examples and capability notes.',
+    examples: 'Call get_schema with mode only for authored examples and capability notes.',
   }
 }

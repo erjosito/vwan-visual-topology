@@ -1,10 +1,10 @@
-import { downloadTopologyCopy, openWorkspaceActions, togglePresentation } from './document-action-helpers'
+import { downloadTopologyCopy, openWorkspaceActions } from './document-action-helpers'
 import { expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
-import { createEmptyAzNetTopology, sampleHubSpokeFirewallUdr, type AzNetTopology } from '../src/azure-net/model'
+import { createEmptyAzNetTopology, type AzNetTopology } from '../src/azure-net/model'
+import { sampleHubSpokeFirewallUdr } from '../src/azure-net/samples'
 import { vpnGatewayModeTopology } from '../tests/fixtures/vpn-gateway-mode'
 import { azHubFirewallTopology } from '../tests/fixtures/hub-firewall'
-import type { Topology } from '../src/model'
 import { readFileSync } from 'node:fs'
 import { waitForWorkspaceSample } from './workspace-storage-helpers'
 
@@ -12,7 +12,106 @@ const { version } = JSON.parse(readFileSync(new URL('../package.json', import.me
 
 test.use({ storageState: { cookies: [], origins: [] } })
 
-for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
+for (const language of ['en', 'ja']) for (const preview of [true]) {
+  test(`${language} ${preview ? 'new' : 'legacy'}: save-status explanation stays inside the viewport`, async ({ page }) => {
+    await page.addInitScript(({ language, preview }) => {
+      localStorage.setItem('vwan-visual-topology:language:v1', language)
+      localStorage.setItem('aznet-ui-preview:v1', String(preview))
+    }, { language, preview })
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto('/?mode=full')
+    const status = page.locator('.document-artifact-details')
+    await status.locator('summary').focus()
+    await page.keyboard.press('Enter')
+    await expect(status).toHaveAttribute('open')
+    const explanation = status.locator('.presentation-group-content')
+    for (const viewport of [{ width: 1440, height: 900 }, { width: 1251, height: 900 },
+      { width: 1250, height: 900 }, { width: 390, height: 300 }]) {
+      await page.setViewportSize(viewport)
+      await expect(explanation).toBeVisible()
+      await expect.poll(async () => {
+        const bounds = await explanation.boundingBox()
+        return !!bounds && bounds.x >= 0 && bounds.y >= 0
+          && bounds.x + bounds.width <= viewport.width
+          && bounds.y + bounds.height <= viewport.height
+      }).toBe(true)
+      expect(await explanation.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true)
+      const lastParagraph = explanation.locator(':scope > p').last()
+      await lastParagraph.scrollIntoViewIfNeeded()
+      const panelBounds = (await explanation.boundingBox())!
+      const textBounds = (await lastParagraph.boundingBox())!
+      expect(textBounds.x).toBeGreaterThanOrEqual(panelBounds.x)
+      expect(textBounds.x + textBounds.width).toBeLessThanOrEqual(panelBounds.x + panelBounds.width)
+      expect(textBounds.y + textBounds.height).toBeLessThanOrEqual(panelBounds.y + panelBounds.height)
+    }
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await status.locator('summary').click()
+    await expect(status).not.toHaveAttribute('open')
+  })
+}
+
+for (const mode of ['full'] as const) {
+  for (const theme of ['light', 'dark']) for (const preview of [true]) {
+    test(`${mode} ${theme} ${preview ? 'new' : 'legacy'}: menu action palettes distinguish enabled and disabled commands`, async ({ page }) => {
+      await page.setViewportSize({ width: 1440, height: 1000 })
+      await page.addInitScript(({ theme, preview }) => {
+        localStorage.setItem('aznet-theme', theme)
+        localStorage.setItem('aznet-ui-preview:v1', String(preview))
+      }, { theme, preview })
+      await page.goto(`/?mode=${mode}`)
+      const controls = page.locator('.unified-topbar-controls, .aznet-topbar-controls')
+      await expect(controls).toBeVisible()
+      const assertPalettes = async () => {
+        const failures = await controls.locator('button').evaluateAll(buttons => buttons.flatMap(button => {
+          if (!button.checkVisibility({ checkVisibilityCSS: true })) return []
+          const style = getComputedStyle(button)
+          const probe = document.createElement('span')
+          probe.style.color = 'var(--text-muted)'
+          probe.style.backgroundColor = 'var(--surface-muted)'
+          button.append(probe)
+          const muted = getComputedStyle(probe)
+          const mutedText = style.color === muted.color
+          const disabledPalette = mutedText && style.backgroundColor === muted.backgroundColor
+          probe.remove()
+          return (button.disabled ? !disabledPalette || style.cursor !== 'not-allowed' : mutedText)
+            ? [button.textContent?.trim()] : []
+        }))
+        expect(failures).toEqual([])
+      }
+      if (preview) {
+        for (const label of ['File', 'Edit', 'View', 'Checks', 'Learn', 'Help']) {
+          const group = controls.locator(':scope > .presentation-group').filter({ has: page.locator(':scope > summary', { hasText: new RegExp(`^${label}$`) }) })
+          await group.locator(':scope > summary').click()
+          await expect(group).toHaveAttribute('open')
+          await assertPalettes()
+          if (label === 'Edit') {
+            await expect(group.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled()
+            await expect(group.getByRole('button', { name: 'Redo', exact: true })).toBeDisabled()
+          }
+          await page.keyboard.press('Escape')
+        }
+        await controls.locator(':scope > .presentation-group').filter({ has: page.locator('summary', { hasText: /^Checks$/ }) }).locator('summary').click()
+      } else {
+        await assertPalettes()
+        if (mode !== 'vwan') await expect(controls.getByRole('button', { name: /Undo/ })).toBeDisabled()
+      }
+      const trace = controls.getByTestId('flow-explorer-open')
+      await expect(trace).toBeEnabled()
+      await expect(controls.getByTestId('packet-trace-open')).toHaveCount(0)
+      const enabledColor = await controls.getByTestId('private-dns-assessment-open').evaluate(button => getComputedStyle(button).color)
+      await expect(trace).toHaveCSS('color', enabledColor)
+      if (preview) {
+        await expect(controls.getByRole('button', { name: 'Check routing', exact: true })).toHaveCSS('color', enabledColor)
+        await expect(controls.getByRole('button', { name: /^Advanced checks/ })).toHaveCSS('color', enabledColor)
+      }
+      await trace.hover()
+      await expect(trace).toHaveCSS('color', enabledColor)
+      await assertPalettes()
+    })
+  }
+}
+
+for (const mode of ['full'] as const) {
   for (const language of ['en', 'ja'] as const) for (const width of [1440, 390]) {
     test(`${mode} ${language} ${width}px: conventional command order keeps document, view and learning commands reachable`, async ({ page }) => {
       await page.setViewportSize({ width, height: 1000 })
@@ -72,7 +171,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
   }
 }
 
-for (const mode of ['vwan', 'full'] as const) {
+for (const mode of ['full'] as const) {
   test(`${mode}: Edit reuses selected configuration, deletion confirmation and history`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 1000 })
     const sample = mode === 'vwan' ? 'hub-routing-preferences' : 'hub-spoke-firewall-udr'
@@ -132,6 +231,7 @@ for (const width of [1440, 390]) {
         expect(Math.abs(position.x - positions[0].x)).toBeLessThanOrEqual(1)
       }
     }
+    if (width === 390) await page.getByRole('button', { name: 'Fit view', exact: true }).click()
     await page.getByTestId('aznet-peering-pill-peer-hub-app').hover({ force: true })
     const peering = page.getByTestId('aznet-peering-hover-card')
     await expect(peering).toBeVisible()
@@ -155,7 +255,7 @@ for (const width of [1440, 390]) {
   })
 }
 
-for (const [mode, preview] of [['hub-spoke', true], ['full', true], ['full', false]] as const) {
+for (const [mode, preview] of [['full', true]] as const) {
   test(`${mode} ${preview ? 'preview' : 'legacy'}: Edit Route Table opens and reopens Route tables without changing subnet configuration`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 1000 })
     await page.addInitScript(({ topology, preview }) => {
@@ -329,7 +429,7 @@ for (const language of ['en', 'ja']) for (const theme of ['light', 'dark']) {
   })
 }
 
-for (const mode of ['vwan', 'hub-spoke', 'full']) for (const language of ['en', 'ja']) {
+for (const mode of ['full']) for (const language of ['en', 'ja']) {
   test(`${mode} ${language}: platform downloads stay in Help without occupying the empty canvas`, async ({ page }) => {
     const text = (en: string, ja: string) => language === 'ja' ? ja : en
     await page.setViewportSize({ width: language === 'ja' ? 390 : 1440, height: 900 })
@@ -365,7 +465,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) for (const language of ['en', 
   })
 }
 
-for (const mode of ['vwan', 'full']) for (const language of ['en', 'ja']) {
+for (const mode of ['full']) for (const language of ['en', 'ja']) {
   test(`${mode} ${language}: empty canvas shortcuts reuse existing workflows without reserving space`, async ({ page }) => {
     const text = (en: string, ja: string) => language === 'ja' ? ja : en
     await page.setViewportSize({ width: language === 'ja' ? 390 : 1440, height: 900 })
@@ -406,7 +506,7 @@ for (const mode of ['vwan', 'full']) for (const language of ['en', 'ja']) {
   })
 }
 
-for (const mode of ['vwan', 'full']) for (const language of ['en', 'ja']) {
+for (const mode of ['full']) for (const language of ['en', 'ja']) {
   test(`${mode} ${language}: selection exposes common actions without a context click`, async ({ page }) => {
     const text = (en: string, ja: string) => language === 'ja' ? ja : en
     await page.setViewportSize({ width: language === 'ja' ? 390 : 1440, height: 1000 })
@@ -482,7 +582,7 @@ for (const intent of ['selection', 'other-control', 'search']) {
   })
 }
 
-for (const mode of ['vwan', 'hub-spoke', 'full'] as const) for (const language of ['en', 'ja'] as const) {
+for (const mode of ['full'] as const) for (const language of ['en', 'ja'] as const) {
   test(`${mode} ${language}: selection panel moves, stays bounded and can be persistently hidden`, async ({ page }) => {
     const text = (en: string, ja: string) => language === 'ja' ? ja : en
     await page.setViewportSize({ width: language === 'ja' ? 390 : 1440, height: 1000 })
@@ -649,7 +749,7 @@ test('desktop does not promote the Windows download or MCP client', async ({ pag
   await expect(page.locator('.platform-link, .empty-workspace-platforms')).toHaveCount(0)
 })
 
-for (const mode of ['vwan', 'hub-spoke', 'full']) {
+for (const mode of ['full']) {
   test(`${mode}: AzNetSim brand fits wide and narrow headers`, async ({ page }) => {
     await page.goto(`/?mode=${mode}`)
     const mark = page.locator('.brand-icon, .aznet-brand-icon')
@@ -701,7 +801,7 @@ test.describe('subnet and gateway menu disclosure', () => {
       await expect(node).toBeFocused()
     }
   })
-  for (const mode of ['hub-spoke', 'full']) for (const language of ['en', 'ja']) {
+  for (const mode of ['full']) for (const language of ['en', 'ja']) {
     test(`${mode}: ${language} preview subnet menu keeps direct inspection and shallow original policy actions`, async ({ page }, info) => {
       await page.setViewportSize({ width: language === 'ja' ? 390 : 1440, height: 1000 })
       const topology = vpnGatewayModeTopology()
@@ -736,7 +836,6 @@ test.describe('subnet and gateway menu disclosure', () => {
       await expect(root.getByRole('menuitem', { name: 'Configure Subnet (Name, Prefix, Route Table, PE Policies)...', exact: true })).toBeVisible()
       await expect(root.getByRole('menuitem', { name: 'Route Table (Imported table)', exact: true })).toBeVisible()
       await expect(root.getByRole('menuitem', { name: 'Delete Subnet', exact: true })).toHaveClass(/danger/)
-      const previewCount = await root.getByRole('menuitem').count()
       const group = root.getByRole('menuitem', { name: groupName, exact: true })
       await group.focus()
       await page.keyboard.press('ArrowRight')
@@ -783,19 +882,7 @@ test.describe('subnet and gateway menu disclosure', () => {
       await expect.poll(async () => (await read()).udrTables[0].disableBgpRoutePropagation).toBe(false)
       await page.getByRole('button', { name: /Undo|元に戻す/ }).click()
       expect(await read()).toEqual(before)
-      await togglePresentation(page)
-      await open()
-      await expect(root.getByRole('menuitem').first()).toHaveText('Inspect Subnet Effective Routes')
-      await expect(root.getByRole('menuitem').first()).toBeFocused()
-      await expect(root.getByRole('menuitem').last()).toHaveText('Delete Subnet')
-      await expect(page.getByRole('menuitem', { name: groupName, exact: true })).toHaveCount(0)
-      await expect(page.getByRole('menuitem', { name: 'Enable GWroutes Propagation on Route Table', exact: true })).toBeVisible()
-      const legacyCount = await root.getByRole('menuitem').count()
-      expect(legacyCount).toBeGreaterThan(previewCount)
-      await info.attach('subnet-menu-root-counts', { body: JSON.stringify({ mode, language, previewCount, legacyCount }), contentType: 'application/json' })
-      await info.attach('legacy-subnet-menu', { body: await page.screenshot({ path: info.outputPath('legacy-subnet-menu.png') }), contentType: 'image/png' })
-      await page.keyboard.press('Escape')
-      await togglePresentation(page)
+
       await open()
       await page.getByRole('menuitem', { name: 'Configure Subnet (Name, Prefix, Route Table, PE Policies)...', exact: true }).click()
       const row = page.getByTestId('aznet-subnet-row-app')
@@ -818,7 +905,8 @@ test.describe('subnet and gateway menu disclosure', () => {
       await page.keyboard.press('Escape')
       await open()
       await page.getByRole('menuitem', { name: 'Open path explorer', exact: true }).click()
-      await expect(page.getByTestId('aznet-path-tracer-panel')).toBeVisible()
+      await expect(page.getByTestId('flow-explorer')).toBeVisible()
+      await expect(page.getByTestId('aznet-trace-source-select')).toHaveValue('subnet:hub:app')
       expect(await read()).toEqual(before)
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     })
@@ -868,12 +956,12 @@ test.describe('subnet and gateway menu disclosure', () => {
       await expect(settings).toContainText(language === 'ja' ? 'モデル化しません' : 'does not model instance failure')
       await page.keyboard.press('Escape')
       await openWorkspaceActions(page)
-      await togglePresentation(page)
+
       await open()
-      await expect(page.getByRole('menuitem', { name: detailLabel, exact: true })).toHaveCount(0)
+      await expect(page.getByRole('menuitem', { name: detailLabel, exact: true })).toBeVisible()
       await expect(page.getByRole('menuitem', { name: 'Configure Gateway & Peerings', exact: true })).toBeVisible()
       await page.keyboard.press('Escape')
-      await togglePresentation(page)
+
       await page.getByTestId('aznet-vnet-hub').locator(':scope > .network-node').focus()
       await page.keyboard.press('Shift+F10')
       await page.getByRole('menuitem', { name: 'Simulate failure of Azure region West Europe', exact: true }).click()
@@ -892,134 +980,8 @@ test.describe('subnet and gateway menu disclosure', () => {
   }
 })
 
-function disclosureTopology(configured: boolean): Topology {
-  return {
-    version: 1, name: 'Editor disclosure', hubs: [{ id: 'hub', name: 'Hub', region: 'West Europe', preference: 'ExpressRoute',
-      routingIntent: { private: false, internet: false, privatePrefixes: [] } }],
-    spokes: [
-      { id: 'app', name: 'Application', hubId: 'hub', region: 'West Europe', prefixes: ['10.0.0.0/16'],
-        ...(configured ? { label: 'Existing label', propagateDefaultRoute: true, nvaSpokeIds: ['nva'],
-          bgpCommunities: { virtualNetworkCommunity: '12076:20001', regionalCommunity: '12076:50004' } } : {}) },
-      { id: 'nva', name: 'Transit', hubId: 'hub', prefixes: ['10.1.0.0/16'] },
-    ],
-    sites: [{ id: 'peer', name: 'NVA', asn: 65001, prefixes: [], role: 'spoke-nva' }],
-    connections: [{ id: 'peer-link', name: 'BGP peering', spokeId: 'nva', hubId: 'hub', siteId: 'peer',
-      peerIp: '10.1.0.4', transport: 'SpokeNVA', enabled: true, learnSiteRoutes: true, inbound: [], outbound: [] }],
-    siteLinks: [],
-  }
-}
 
-for (const language of ['en', 'ja']) for (const configured of [false, true]) {
-  test(`vwan ${language}: spoke disclosure preserves ${configured ? 'configured settings' : 'defaults'} and collapsed drafts`, async ({ page }) => {
-    const text = (en: string, ja: string) => language === 'ja' ? ja : en
-    await page.setViewportSize({ width: language === 'ja' ? 390 : 1440, height: 1000 })
-    await page.addInitScript(({ language, topology }) => {
-      localStorage.setItem('vwan-visual-topology:language:v1', language)
-      localStorage.setItem('aznet-theme', language === 'ja' ? 'dark' : 'light')
-      localStorage.setItem('aznet-ui-preview:v1', 'true')
-      localStorage.setItem('vwan-visual-topology:v1', JSON.stringify(topology))
-    }, { language, topology: disclosureTopology(configured) })
-    await page.goto('/?mode=vwan')
-    const node = page.locator('[data-node-id="app"]')
-    await node.focus()
-    await page.keyboard.press('Shift+F10')
-    await page.getByRole('menuitem', { name: text('Edit configuration', '構成を編集'), exact: true }).click()
-    const editor = page.locator('.object-editor')
-    const sections = editor.locator('.presentation-inspector-section')
-    const labels = sections.nth(0), routing = sections.nth(1)
-    const before = await page.evaluate(() => localStorage.getItem('vwan-visual-topology:v1'))
-    await expect(sections).toHaveCount(3)
-    await expect(editor.getByRole('textbox', { name: text('Name', '名前'), exact: true })).toBeVisible()
-    await expect(editor.locator('[name="hub"]')).toBeVisible()
-    await expect(editor.locator('[name="region"]')).toBeVisible()
-    await expect(editor.locator('[name="prefixes"]')).toBeVisible()
-    await expect(sections.locator(':scope > summary')).toContainText(configured
-      ? ['Existing label', '12076:20001', '1']
-      : [text('Optional diagram labels', '省略可能な図のラベル'), text('No optional routing settings', '省略可能なルーティング設定はありません'), '0'])
-    if (configured) {
-      await expect(editor.locator('.presentation-inspector-section[open]')).toHaveCount(3)
-      await expect(editor.locator('[name="propagateDefaultRoute"]')).toBeChecked()
-      await expect(editor.locator('[name="nvaSpokeIds"]')).toBeChecked()
-    } else {
-      await expect(editor.locator('.presentation-inspector-section[open]')).toHaveCount(0)
-      await labels.locator(':scope > summary').click()
-      await routing.locator(':scope > summary').focus()
-      await page.keyboard.press('Enter')
-    }
-    await editor.locator('[name="label"]').fill('Draft label')
-    const community = editor.getByRole('textbox', { name: text('VNet BGP community', 'VNet BGP コミュニティ'), exact: true })
-    await community.fill('invalid')
-    await routing.locator(':scope > summary').click()
-    await expect(routing.locator(':scope > summary')).toContainText(text('Check configuration input.', '構成の入力内容を確認してください。'))
-    await expect(editor.getByText(text('Virtual WAN stores VNet communities but does not propagate them.', 'Virtual WAN は VNet コミュニティを保存しますが、伝達はしません。'), { exact: true })).toBeVisible()
-    await routing.locator(':scope > summary').click()
-    await community.fill('12076:281')
-    for (const section of await sections.all()) {
-      if (await section.getAttribute('open') !== null) await section.locator(':scope > summary').click()
-    }
-    const compactCount = await editor.locator('input:visible, select:visible, button:visible').count()
-    await page.getByTestId('ui-preview-toggle').dispatchEvent('click')
-    await expect(community).toBeVisible()
-    await expect(community).toHaveValue('12076:281')
-    await expect(editor.locator('[name="label"]')).toHaveValue('Draft label')
-    expect(await editor.locator('input:visible, select:visible, button:visible').count()).toBeGreaterThan(compactCount)
-    await page.getByTestId('ui-preview-toggle').dispatchEvent('click')
-    await expect(community).not.toBeVisible()
-    expect(await page.evaluate(() => localStorage.getItem('vwan-visual-topology:v1'))).toBe(before)
-    expect((await new AxeBuilder({ page }).include('.object-editor').analyze()).violations).toEqual([])
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-    await editor.getByRole('button', { name: text('Save changes', '変更を保存'), exact: true }).click()
-    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('vwan-visual-topology:v1')!) as Topology)
-    expect(saved.spokes[0]).toMatchObject({ label: 'Draft label', prefixes: ['10.0.0.0/16'], hubId: 'hub',
-      bgpCommunities: { virtualNetworkCommunity: '12076:281', ...(configured ? { regionalCommunity: '12076:50004' } : {}) } })
-    expect(saved.spokes[0].propagateDefaultRoute).toBe(configured ? true : undefined)
-    expect(saved.spokes[0].nvaSpokeIds).toEqual(configured ? ['nva'] : undefined)
-    expect(saved.connections).toEqual(JSON.parse(before!).connections)
-  })
-}
 
-for (const language of ['en', 'ja']) {
-  test(`vwan ${language}: hub disclosure preserves routing intent and keeps model warnings visible`, async ({ page }) => {
-    const configured = language === 'ja'
-    const topology = disclosureTopology(false)
-    if (configured) {
-      topology.hubs[0].routingIntent = { private: true, internet: true, privatePrefixes: ['100.64.0.0/10'] }
-      topology.hubs[0].routeTables = [{ id: 'custom', name: 'Custom table', labels: [], staticRoutes: [] }]
-    }
-    await page.addInitScript(({ language, topology }) => {
-      localStorage.setItem('vwan-visual-topology:language:v1', language)
-      localStorage.setItem('aznet-ui-preview:v1', 'true')
-      localStorage.setItem('vwan-visual-topology:v1', JSON.stringify(topology))
-    }, { language, topology })
-    await page.goto('/?mode=vwan')
-    await page.getByLabel(language === 'ja' ? 'ハブ Hub を選択' : 'Select hub Hub', { exact: true }).focus()
-    await page.keyboard.press('Shift+F10')
-    await page.getByRole('menuitem', { name: language === 'ja' ? '構成を編集' : 'Edit configuration', exact: true }).click()
-    const editor = page.locator('.object-editor')
-    const intent = editor.locator('.presentation-inspector-section').nth(1)
-    const before = await page.evaluate(() => localStorage.getItem('vwan-visual-topology:v1'))
-    if (configured) {
-      await expect(intent).toHaveAttribute('open')
-      await expect(editor.locator('[name="privateIntent"]')).toBeChecked()
-      await expect(editor.locator('[name="internetIntent"]')).toBeChecked()
-      await expect(editor.locator('[name="privatePrefixes"]')).toHaveValue('100.64.0.0/10')
-      await intent.locator(':scope > summary').click()
-      await expect(editor.getByRole('alert')).toBeVisible()
-    } else {
-      await expect(intent).not.toHaveAttribute('open')
-      await intent.locator(':scope > summary').click()
-      await editor.locator('[name="privatePrefixes"]').fill('100.64.0.0/10')
-      await intent.locator(':scope > summary').click()
-      await editor.getByRole('button', { name: 'Save changes', exact: true }).click()
-      await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('vwan-visual-topology:v1')!).hubs[0].routingIntent))
-        .toEqual({ private: false, internet: false, privatePrefixes: ['100.64.0.0/10'] })
-    }
-    if (configured) {
-      await expect(editor.getByText(/Azure は以前の設定を復元しません/)).toBeVisible()
-      expect(await page.evaluate(() => localStorage.getItem('vwan-visual-topology:v1'))).toBe(before)
-    }
-  })
-}
 
 async function openVnetConfiguration(page: Page, mode: string, topology: AzNetTopology, section: 'vnet' | 'subnet' | false = 'vnet') {
   await page.goto(`/?mode=${mode}`)
@@ -1033,7 +995,7 @@ async function openVnetConfiguration(page: Page, mode: string, topology: AzNetTo
     .locator('..').locator(':scope > summary').click()
 }
 
-for (const mode of ['hub-spoke', 'full']) {
+for (const mode of ['full']) {
   for (const language of ['en', 'ja']) {
     test(`${mode}: ${language} detailed configuration starts collapsed with basic settings first`, async ({ page }, info) => {
       await page.setViewportSize({ width: language === 'ja' ? 390 : 1440, height: 1000 })
@@ -1123,18 +1085,15 @@ for (const mode of ['hub-spoke', 'full']) {
       await maximize.dispatchEvent('click')
       await expect(maximize).toHaveAttribute('aria-pressed', 'false')
       await expect(draft).toHaveValue('10.0.0.0/8')
-      const toggle = page.getByTestId('ui-preview-toggle')
-      // Avoid blur so this checks an uncommitted editor draft, not just saved JSON.
-      await toggle.dispatchEvent('click')
-      await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+      // Expanding another section must not commit an unrelated draft.
+      await devices.locator('summary').dispatchEvent('click')
       await expect(draft).toHaveValue('10.0.0.0/8')
       await expect(card.getByTestId('aznet-add-fw-hub')).toBeVisible()
-      const legacyCount = await card.locator('button:visible, input:visible, select:visible').count()
-      expect(groupedCount).toBeLessThan(legacyCount)
-      await info.attach('inspector-control-counts', { body: JSON.stringify({ mode, language, groupedCount, legacyCount }), contentType: 'application/json' })
-      await info.attach('legacy-inspector', { body: await page.screenshot({ path: info.outputPath('legacy-inspector.png') }), contentType: 'image/png' })
+      const expandedCount = await card.locator('button:visible, input:visible, select:visible').count()
+      expect(groupedCount).toBeLessThan(expandedCount)
+      await info.attach('inspector-control-counts', { body: JSON.stringify({ mode, language, groupedCount, expandedCount }), contentType: 'application/json' })
       expect(await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(before)
-      await toggle.dispatchEvent('click')
+      await devices.locator('summary').dispatchEvent('click')
       await expect(draft).toHaveValue('10.0.0.0/8')
       await draft.press('Tab')
       await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.vnets[0].summarizedGatewayPrefixes)).toEqual(['10.0.0.0/8'])
@@ -1175,7 +1134,7 @@ for (const mode of ['hub-spoke', 'full']) {
   }
 }
 
-for (const mode of ['hub-spoke', 'full']) for (const language of ['en', 'ja']) {
+for (const mode of ['full']) for (const language of ['en', 'ja']) {
   for (const configured of [false, true]) {
     test(`${mode}: ${language} subnet inspector preserves ${configured ? 'configured policies and unknown warnings' : 'simple defaults and deferred drafts'}`, async ({ page }, info) => {
       await page.setViewportSize({ width: configured || language === 'ja' ? 390 : 1440, height: 1000 })
@@ -1207,23 +1166,23 @@ for (const mode of ['hub-spoke', 'full']) for (const language of ['en', 'ja']) {
         await expect(row.getByTestId('aznet-subnet-rt-select-app')).toHaveValue('existing')
         await expect(row.getByRole('status')).toContainText(language === 'ja' ? '評価されていません' : 'Internet access is not assessed')
         await openWorkspaceActions(page)
-        await togglePresentation(page)
+        await section.locator('summary').click()
         await expect(row.getByTestId('aznet-subnet-outbound-app')).toBeVisible()
         await expect(row.getByTestId('aznet-subnet-pe-policy-app')).toHaveValue('Enabled')
-        await togglePresentation(page)
+
       } else {
         await expect(section).not.toHaveAttribute('open')
         await expect(section.locator('summary')).toContainText(language === 'ja' ? '未指定' : 'Not specified')
         const groupedCount = await row.locator('button:visible, input:visible, select:visible').count()
         const prefix = row.getByTestId('aznet-subnet-prefix-app')
         await prefix.fill('10.0.2.0/24')
-        await page.getByTestId('ui-preview-toggle').dispatchEvent('click')
+        await section.locator('summary').dispatchEvent('click')
         await expect(prefix).toHaveValue('10.0.2.0/24')
-        const legacyCount = await row.locator('button:visible, input:visible, select:visible').count()
-        expect(groupedCount).toBeLessThan(legacyCount)
-        await info.attach('subnet-inspector-control-counts', { body: JSON.stringify({ mode, language, groupedCount, legacyCount }), contentType: 'application/json' })
+        const expandedCount = await row.locator('button:visible, input:visible, select:visible').count()
+        expect(groupedCount).toBeLessThan(expandedCount)
+        await info.attach('subnet-inspector-control-counts', { body: JSON.stringify({ mode, language, groupedCount, expandedCount }), contentType: 'application/json' })
         expect(await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(before)
-        await page.getByTestId('ui-preview-toggle').dispatchEvent('click')
+        await section.locator('summary').dispatchEvent('click')
         await expect(prefix).toHaveValue('10.0.2.0/24')
         await prefix.press('Tab')
         await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.vnets[0].subnets[0].prefix)).toBe('10.0.2.0/24')
@@ -1262,7 +1221,7 @@ for (const mode of ['hub-spoke', 'full']) for (const language of ['en', 'ja']) {
   }
 }
 
-for (const mode of ['vwan', 'hub-spoke', 'full']) {
+for (const mode of ['full']) {
   for (const width of [390, 1440]) {
     test(`${mode}: account and belt stay visible at the top right at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 })
@@ -1285,7 +1244,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
   }
 }
 
-for (const mode of ['vwan', 'full'] as const) {
+for (const mode of ['full'] as const) {
   const rootId = mode === 'vwan' ? 'vwan-app' : 'aznet-app'
   const key = mode === 'vwan' ? 'vwan-visual-topology:v1' : 'aznet-visual-topology:v1'
   const sample = mode === 'vwan' ? 'hub-routing-preferences' : 'hub-spoke-firewall-udr'
@@ -1316,9 +1275,7 @@ for (const mode of ['vwan', 'full'] as const) {
     await expect(menu).toBeVisible()
     const originalActions = await menu.getByRole('menuitem').allTextContents()
     await page.keyboard.press('Escape')
-    const toggle = page.getByTestId('ui-preview-toggle')
-    await togglePresentation(page)
-    await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByTestId('ui-preview-toggle')).toHaveCount(0)
     expect(await node.getAttribute('aria-pressed')).toBe(selected)
     expect(await page.getByRole('button', { name: /Undo/ }).isEnabled()).toBe(history)
     expect(await page.evaluate((key) => localStorage.getItem(key), key)).toBe(original)
@@ -1326,12 +1283,12 @@ for (const mode of ['vwan', 'full'] as const) {
     await node.focus()
     await node.press('Shift+F10')
     await expect(menu.getByRole('menuitem', { name: 'All VNet actions', exact: true })).toBeVisible()
-    expect(await menu.getByRole('menuitem').count()).toBeLessThan(originalActions.length)
+    expect(await menu.getByRole('menuitem').count()).toBe(originalActions.length)
     await menu.getByRole('menuitem', { name: 'All VNet actions', exact: true }).click()
     const tools = page.getByRole('complementary', { name: 'Workspace controls', exact: true })
     const search = tools.getByRole('searchbox')
     await expect(search).toBeFocused()
-    for (const label of originalActions) {
+    for (const label of originalActions.filter(label => label !== 'All VNet actions')) {
       await search.fill(label)
       await expect(tools.getByText(label, { exact: true }).first()).toBeVisible()
     }
@@ -1345,9 +1302,9 @@ for (const mode of ['vwan', 'full'] as const) {
     await search.fill(mode === 'vwan' ? 'Edit configuration' : 'Configure VNet & Elements')
     await tools.getByRole('button', { name: mode === 'vwan' ? 'Edit configuration' : 'Configure VNet & Elements', exact: true }).click()
     await expect(page.getByRole('dialog')).toBeVisible()
-    await togglePresentation(page)
+
     await expect(page.getByRole('dialog')).toBeVisible()
-    await togglePresentation(page)
+
     await expect(page.getByRole('dialog')).toBeVisible()
     await page.getByRole('dialog').getByRole('button', { name: /Close/ }).first().click()
     await page.keyboard.press('Escape')
@@ -1365,15 +1322,14 @@ for (const mode of ['vwan', 'full'] as const) {
       await expect(checks.getByRole('button', { name: /Advanced checks/ })).toBeVisible()
       await page.keyboard.press('Escape')
     } else await expect(page.getByRole('button', { name: 'Open model notes and warnings' })).toBeVisible()
-    await togglePresentation(page)
-    await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+
     expect(await node.getAttribute('aria-pressed')).toBe(selected)
     expect(await page.evaluate((key) => localStorage.getItem(key), key)).toBe(original)
     await node.focus()
     await node.press('Alt+ArrowRight')
     await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), key)).not.toBe(original)
     const moved = await page.evaluate((key) => localStorage.getItem(key), key)
-    await togglePresentation(page)
+
     await page.getByRole('button', { name: /Undo/ }).click()
     await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), key)).toBe(original)
     await page.getByRole('button', { name: /Redo/ }).click()
@@ -1381,7 +1337,7 @@ for (const mode of ['vwan', 'full'] as const) {
     await page.getByRole('button', { name: /Undo/ }).click()
     await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), key)).toBe(original)
     await page.reload()
-    await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByTestId('ui-preview-toggle')).toHaveCount(0)
     expect(await page.evaluate((key) => localStorage.getItem(key), key)).toBe(original)
   })
 
@@ -1397,7 +1353,7 @@ for (const mode of ['vwan', 'full'] as const) {
       await page.goto(`/?mode=${mode}`)
       await expect(page.getByTestId(rootId)).toBeVisible()
       await openWorkspaceActions(page)
-      await expect(page.getByTestId('ui-preview-toggle')).toHaveAttribute('aria-pressed', 'true')
+      await expect(page.getByTestId('ui-preview-toggle')).toHaveCount(0)
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
       const settings = page.locator('.presentation-group').filter({ has: page.locator('summary', { hasText: /^View$/ }) })
       const summary = settings.locator('summary')
@@ -1440,54 +1396,53 @@ test('Japanese preview and unavailable preference storage remain usable in-sessi
     }
   })
   await page.goto('/?mode=full')
-  const toggle = page.getByTestId('ui-preview-toggle')
-  await expect(toggle).toHaveText('従来の UI を使用')
-  await togglePresentation(page)
-  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
-  await expect(toggle).toHaveText('新しい UI を使用')
-  await togglePresentation(page)
-  await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByTestId('ui-preview-toggle')).toHaveCount(0)
   await expect(page.locator('.presentation-group > summary').filter({ hasText: 'ファイル' })).toBeVisible()
 })
 
-for (const mode of ['vwan', 'hub-spoke', 'full']) {
+for (const mode of ['full']) {
   for (const preference of [null, 'false', 'true', 'invalid']) {
     test(`${mode}: presentation default and saved preference ${preference}`, async ({ page }) => {
       if (preference !== null) await page.addInitScript(value => {
         localStorage.setItem('aznet-ui-preview:v1', value)
       }, preference)
       await page.goto(`/?mode=${mode}`)
-      const toggle = page.getByTestId('ui-preview-toggle')
-      const enabled = preference !== 'false'
-      await expect(toggle).toHaveAttribute('aria-pressed', String(enabled))
-      await expect(toggle).toHaveText(enabled ? 'Use legacy UI' : 'Use new UI')
-      await expect(page.locator('.presentation-group > summary').filter({ hasText: /^File$/ })).toHaveCount(enabled ? 1 : 0)
+      await expect(page.getByTestId('ui-preview-toggle')).toHaveCount(0)
+      await expect(page.locator('.presentation-group > summary').filter({ hasText: /^File$/ })).toHaveCount(1)
     })
   }
 }
 
-test('default UI can switch to legacy with keyboard and persist across reload', async ({ page }) => {
+test('saved legacy preference opens compact menus without changing the design across reload', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 })
+  await page.addInitScript(topology => {
+    localStorage.setItem('aznet-ui-preview:v1', 'false')
+    if (!localStorage.getItem('aznet-visual-topology:v1')) {
+      localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
+    }
+  }, sampleHubSpokeFirewallUdr)
   await page.goto('/?mode=full')
   await openWorkspaceActions(page)
-  const toggle = page.getByTestId('ui-preview-toggle')
-  await expect(toggle).toHaveAttribute('aria-pressed', 'true')
-  await page.locator('.presentation-group:has([data-language-selector]) > summary').click()
-  await toggle.focus()
+  const read = () => page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))
+  const before = await read()
+  await expect(page.getByTestId('ui-preview-toggle')).toHaveCount(0)
+  const view = page.locator('.presentation-group:has([data-language-selector])')
+  await view.locator('summary').focus()
   await page.keyboard.press('Enter')
-  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
-  await expect(toggle).toBeFocused()
-  await page.reload()
-  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
-  await togglePresentation(page)
-  await expect(toggle).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.locator('.workspace-header-toggle')).toBeFocused()
+  await view.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('dark')
+  await page.keyboard.press('Escape')
+  await expect(view.locator('summary')).toBeFocused()
+  expect(await read()).toBe(before)
   await page.reload()
   await openWorkspaceActions(page)
-  await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByTestId('ui-preview-toggle')).toHaveCount(0)
+  await expect(page.locator('.presentation-group > summary').filter({ hasText: /^File$/ })).toBeVisible()
+  await view.locator('summary').click()
+  await expect(view.getByRole('combobox', { name: 'Theme', exact: true })).toHaveValue('dark')
+  expect(await read()).toBe(before)
 })
 
-for (const mode of ['vwan', 'hub-spoke', 'full']) {
+for (const mode of ['full']) {
   for (const language of ['en', 'ja']) {
     test(`${mode}: ${language} settings persist outside canvas controls and help opens local docs`, async ({ page, context }) => {
       await page.setViewportSize({ width: 390, height: 900 })
@@ -1547,8 +1502,9 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
       await expect(page.getByRole('dialog')).toBeVisible()
       await page.keyboard.press('Escape')
       expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe(before)
-      await togglePresentation(page)
+
       await expect(page.getByTestId('app-version')).toHaveText(`AzNetSim ${version}`)
+      await settings.locator('summary').click()
       await expect(page.getByRole('combobox', { name: language === 'ja' ? 'キャンバスのスタイル' : 'Canvas style', exact: true })).toHaveValue('dots')
       await expect(page.getByRole('combobox', { name: language === 'ja' ? '接続線のスタイル' : 'Connection style', exact: true })).toHaveValue('straight')
     })

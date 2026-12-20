@@ -14,9 +14,10 @@ function options(blob) {
     repository: 'owner/project',
     trafficToken: 'do-not-persist-this-token',
     invocationId: 'invocation-123',
-    collect: async ({ repository, trafficToken }) => {
+    collect: async ({ repository, token, trafficToken }) => {
       assert.equal(repository, snapshot.repository)
       assert.equal(trafficToken, 'do-not-persist-this-token')
+      assert.equal(token, trafficToken)
       return snapshot
     },
     container: {

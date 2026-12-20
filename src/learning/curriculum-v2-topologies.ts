@@ -116,6 +116,35 @@ function ha() {
   ]
   return t
 }
+export const curriculumV2Segments = [
+  { id: 'red-west', name: 'Red West', octet: 101, color: 'red', hubId: 'west-hub' },
+  { id: 'red-west-data', name: 'Red West data', octet: 102, color: 'red', hubId: 'west-hub' },
+  { id: 'red-east', name: 'Red East', octet: 103, color: 'red', hubId: 'east-hub' },
+  { id: 'blue-west', name: 'Blue West', octet: 104, color: 'blue', hubId: 'west-hub' },
+  { id: 'blue-west-data', name: 'Blue West data', octet: 105, color: 'blue', hubId: 'west-hub' },
+  { id: 'blue-east', name: 'Blue East', octet: 106, color: 'blue', hubId: 'east-hub' },
+] as const
+function isolatedSegments() {
+  const t = createEmptyAzNetTopology()
+  t.wans = [{ id: 'segmented-wan', name: 'Red/Blue Standard Virtual WAN', allowBranchToBranchTraffic: true }]
+  t.vwanHubs = [
+    { id: 'west-hub', name: 'West managed hub', region: 'swedencentral' },
+    { id: 'east-hub', name: 'East managed hub', region: 'westeurope' },
+  ].map((hub) => ({ ...hub, wanId: 'segmented-wan', preference: 'ExpressRoute',
+    routingIntent: { private: false, internet: false }, routeTables: [
+      { id: 'red', name: 'Red', labels: ['red'] },
+      { id: 'blue', name: 'Blue', labels: ['blue'] },
+      ...(hub.id === 'west-hub' ? [{ id: 'shared-services', name: 'Shared services', labels: ['shared'] }] : []),
+    ] }))
+  t.vnets = curriculumV2Segments.map((segment) => ({
+    ...net(segment.id, segment.name, segment.octet),
+    region: segment.hubId === 'west-hub' ? 'swedencentral' : 'westeurope',
+    vwanHubAttachment: attachment(segment.hubId, true, segment.color, [segment.color],
+      segment.id === 'red-east' ? [] : [segment.color]),
+  }))
+  t.vnets.push(net('shared-service', 'Shared services', 107))
+  return t
+}
 function segmented(capstone = false) {
   const t = createEmptyAzNetTopology(), offset = capstone ? 40 : 0
   t.vwanHubs = [
@@ -155,7 +184,7 @@ export const curriculumV2Topologies: Record<CurriculumV2LessonId, AzNetTopology>
   'v2-peering': base(), 'v2-firewall': firewall(), 'v2-wan': wan(), 'v2-secured-wan': wan(true),
   'v2-static-vpn': hybrid('static'), 'v2-bgp': hybrid('bgp'), 'v2-expressroute': hybrid('er'),
   'v2-er-locations': hybrid('locations'), 'v2-vpn-backup': hybrid('backup'), 'v2-nva-ha': ha(),
-  'v2-segmentation': segmented(), 'v2-handover': segmented(true),
+  'v2-segmentation': isolatedSegments(), 'v2-handover': segmented(true),
 }
 for (const [id, t] of Object.entries(curriculumV2Topologies)) t.name = `Retailer comparison — ${id}`
 
@@ -187,6 +216,25 @@ export function curriculumV2HaRequirements(backend: 'primary' | 'standby'): Requ
     flow('tenant-to-application', subnet('tenant'), subnet('application', 'work'), '10.83.1.10', '10.81.1.10', 'deny'),
   ]
 }
+export const curriculumV2IsolationRequirements: Requirement[] = [
+  ...curriculumV2Segments.flatMap((source) => curriculumV2Segments.filter((target) => target.id !== source.id).map((target) =>
+    flow(`${source.id}-to-${target.id}`, subnet(source.id), subnet(target.id),
+      `10.${source.octet}.1.10`, `10.${target.octet}.1.10`, source.color === target.color ? 'allow' : 'deny'))),
+  ...['west-hub', 'east-hub'].flatMap((hubId) => curriculumV2Segments.map((segment): Requirement => ({
+    id: `${hubId}-excludes-${segment.id}`, kind: 'route', table: hubId,
+    hubTableId: segment.color === 'red' ? 'blue' : 'red', prefix: `10.${segment.octet}.0.0/16`, expectation: 'absent',
+  }))),
+]
+export const curriculumV2SharedForwardRequirements: Requirement[] = ['west-hub', 'east-hub'].flatMap((hubId) =>
+  ['red', 'blue'].map((table): Requirement => ({
+    id: `${hubId}-${table}-shared-service`, kind: 'route', table: hubId, hubTableId: table,
+    prefix: '10.107.0.0/16', expectation: 'present',
+  })))
+const sharedServiceRequirements: Requirement[] = curriculumV2Segments.flatMap((segment): Requirement[] => [
+  flow(`${segment.id}-shared-service`, subnet(segment.id), subnet('shared-service'), `10.${segment.octet}.1.10`, '10.107.1.10'),
+  { id: `shared-reply-${segment.id}`, kind: 'route', table: 'west-hub', hubTableId: 'shared-services',
+    prefix: `10.${segment.octet}.0.0/16`, expectation: 'present' },
+])
 export function curriculumV2SegmentRequirements(capstone = false): Requirement[] {
   const o = capstone ? 40 : 0, address = (n: number) => `10.${n + o}.1.10`
   return [
@@ -217,7 +265,8 @@ export const curriculumV2Requirements: Record<CurriculumV2LessonId, Requirement[
     flow('new-shared-inspection', subnet('app'), subnet('shared'), '10.21.1.10', '10.24.1.10', 'allow', { requiredFirewallHubId: 'wan-hub' })],
   'v2-static-vpn': warehouse(), 'v2-bgp': warehouse(true), 'v2-expressroute': warehouse(),
   'v2-er-locations': warehouse(), 'v2-vpn-backup': warehouse(), 'v2-nva-ha': curriculumV2HaRequirements('standby'),
-  'v2-segmentation': curriculumV2SegmentRequirements(), 'v2-handover': curriculumV2SegmentRequirements(true),
+  'v2-segmentation': [...curriculumV2IsolationRequirements, ...curriculumV2SharedForwardRequirements, ...sharedServiceRequirements],
+  'v2-handover': curriculumV2SegmentRequirements(true),
 }
 export const curriculumV2RegionalRequirements: Requirement[] = [
   ...curriculumV2Requirements['v2-wan'].slice(0, 4),

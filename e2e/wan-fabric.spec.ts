@@ -1,3 +1,4 @@
+import { runWorkspaceHistory } from './document-action-helpers'
 import { expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { createEmptyAzNetTopology } from '../src/azure-net/model'
@@ -24,8 +25,8 @@ function connectedGroupTopology() {
   return topology
 }
 
-for (const mode of ['hub-spoke', 'full']) for (const profile of [
-  { width: 1440, theme: 'light', ja: false, preview: false },
+for (const mode of ['full']) for (const profile of [
+  { width: 1440, theme: 'light', ja: false, preview: true },
   { width: 390, theme: 'dark', ja: true, preview: true },
 ]) test(`Connected group selection emphasizes declared members, not route eligibility (${mode}, ${profile.theme})`, async ({ page }) => {
   const topology = connectedGroupTopology()
@@ -119,10 +120,7 @@ for (const mode of ['hub-spoke', 'full']) for (const profile of [
   await members(['a', 'b', 'unknown'])
 })
 
-for (const profile of [
-  { mode: 'hub-spoke', preview: false, ja: false },
-  { mode: 'full', preview: true, ja: true },
-]) test(`Connected groups author membership, scope, history and safe deletion (${profile.mode})`, async ({ page }) => {
+for (const profile of [{ mode: 'full', preview: true, ja: false }, { mode: 'full', preview: true, ja: true }]) test(`Connected groups author membership, scope, history and safe deletion (${profile.ja ? 'ja' : 'en'})`, async ({ page }) => {
   const text = (en: string, ja: string) => profile.ja ? ja : en
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.addInitScript(({ topology, profile }) => {
@@ -149,7 +147,7 @@ for (const profile of [
   await editor.getByLabel(text('Connectivity scope', '接続スコープ'), { exact: true }).selectOption('global')
   await expect(page.getByTestId('aznet-connected-group-direct')).toHaveCount(1)
   await page.keyboard.press('Escape')
-  await page.getByRole('button', { name: /Undo|元に戻す/ }).click()
+  await runWorkspaceHistory(page, 'Undo')
   await expect(page.getByTestId('aznet-connected-group-direct')).toHaveCount(0)
   const groupId = await page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.connectedGroups[0].id as string)
   const group = page.getByTestId(`aznet-connected-group-${groupId}`)
@@ -178,7 +176,7 @@ for (const profile of [
   await editor.getByRole('checkbox', { name: /Application fabric/ }).uncheck()
   await expect(page.getByTestId('aznet-connected-group-membership')).toHaveCount(1)
   await page.keyboard.press('Escape')
-  await page.getByRole('button', { name: /Undo|元に戻す/ }).click()
+  await runWorkspaceHistory(page, 'Undo')
   await expect(page.getByTestId('aznet-connected-group-membership')).toHaveCount(2)
   await group.focus()
   await page.keyboard.press('Enter')
@@ -286,6 +284,7 @@ test('Connected groups keep routing and the saved design usable when optional tr
     await page.getByRole('menuitem', { name: 'Open path explorer', exact: true }).click()
     await page.getByTestId('aznet-trace-dest-select').selectOption('subnet:b:b-work')
     await page.getByTestId('aznet-run-trace-btn').click()
+    await page.getByText('All route evidence', { exact: true }).click()
     await expect(page.getByTestId('aznet-symmetry-verdict')).toBeVisible()
   }
   await runTrace()
@@ -306,7 +305,7 @@ test('Connected groups keep the workspace usable when an optional hover editor c
     localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
   }, topology)
   await page.route('**/AzureNetHoverEditor*', (route) => route.abort())
-  await page.goto('/?mode=hub-spoke')
+  await page.goto('/?mode=full')
   const saved = await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))
   await page.getByTestId('aznet-peering-pill-existing-peering').hover()
   await expect(page.getByRole('status').filter({ hasText: 'Optional canvas visual unavailable.' })).toBeVisible()
@@ -410,9 +409,11 @@ test('Full Hybrid creates the first WAN automatically and requires a choice once
   expect(requests.some((url) => url.includes('WanFabricScene'))).toBe(false)
   expect(requests.some((url) => url.includes('/wan-fabric.'))).toBe(false)
   expect(requests.some((url) => url.includes('/fabric-context-actions'))).toBe(false)
+  let menuY = 80
   const openCanvasMenu = async () => {
     await page.keyboard.press('Escape')
-    await canvas.click({ position: { x: 900, y: 80 }, button: 'right' })
+    await canvas.click({ position: { x: 900, y: menuY }, button: 'right' })
+    menuY += 160
   }
   await openCanvasMenu()
   await page.getByRole('menuitem', { name: 'Add Virtual WAN Hub here', exact: true }).click()
@@ -432,7 +433,7 @@ test('Full Hybrid creates the first WAN automatically and requires a choice once
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.vwanHubs[1].wanId)).toBe('wan-2')
 })
 
-test('Full Hybrid applies the first ArrowRight after movement loads without waiting for fabric context actions', async ({ page }) => {
+test('Full Hybrid commits the first ArrowRight without waiting for optional movement or fabric context actions', async ({ page }) => {
   const topology = createEmptyAzNetTopology()
   topology.vnets = [{
     id: 'a', name: 'VNet A', region: 'westeurope', prefixes: ['10.0.0.0/16'], role: 'spoke',
@@ -471,11 +472,8 @@ test('Full Hybrid applies the first ArrowRight after movement loads without wait
     const original = await page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology)
     await node.focus()
     await page.keyboard.press('ArrowRight')
-    await expect.poll(() => movementRequested).toBe(true)
-    expect(await frame.getAttribute('x')).toBe('80')
-    await expect(node).toBeFocused()
-    releaseMovement()
     await expect(frame).toHaveAttribute('x', '85')
+    expect(movementRequested).toBe(false)
     await expect(node).toBeFocused()
     await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology))
       .toEqual({ ...original, vnets: [{ ...original.vnets[0], x: 85, y: 45 }] })

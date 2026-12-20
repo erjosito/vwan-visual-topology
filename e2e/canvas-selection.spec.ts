@@ -1,6 +1,7 @@
+import { openWorkspaceMenu } from './document-action-helpers'
 import { expect, test, type Locator } from '@playwright/test'
 import { example } from '../src/model'
-import { sampleArsSdwanNvaCoexistence, sampleHybridVwanAndHubSpoke } from '../src/azure-net/model'
+import { sampleArsSdwanNvaCoexistence, sampleHybridVwanAndHubSpoke } from '../src/azure-net/samples'
 
 async function blankPoint(svg: Locator) {
   return svg.evaluate((element) => {
@@ -14,7 +15,7 @@ async function blankPoint(svg: Locator) {
   })
 }
 
-for (const mode of ['vwan', 'hub-spoke', 'full']) {
+for (const mode of ['full']) {
   test(`${mode}: canvas selection clears independently, preserves pans and respects inspector/menu Escape`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 1000 })
     const topology = mode === 'vwan' ? example : sampleArsSdwanNvaCoexistence
@@ -133,14 +134,16 @@ async function edgeContrast(path: Locator) {
 }
 
 for (const theme of ['light', 'dark']) {
-  for (const mode of ['hub-spoke', 'full']) {
+  for (const mode of ['full']) {
     test(`${theme} ${mode}: canvas selection preserves edge meaning, contrast and keyboard focus without pointer outlines`, async ({ page }, testInfo) => {
       await page.setViewportSize({ width: 1440, height: 1000 })
       await page.addInitScript((topology) => {
         localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
       }, edgeTopology())
       await page.goto(`/?mode=${mode}`)
+      await openWorkspaceMenu(page, 'View')
       await page.getByLabel('Theme', { exact: true }).selectOption(theme)
+      await page.keyboard.press('Escape')
       await page.getByRole('button', { name: 'Fit view', exact: true }).click()
       const svg = page.getByTestId('aznet-diagram-svg')
       const er = page.getByTestId('aznet-erlink-erlink-leghub-fra')

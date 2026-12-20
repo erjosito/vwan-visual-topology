@@ -1,0 +1,56 @@
+{
+  "capture": "baseline-v2.json",
+  "complete": true,
+  "hubs": 2,
+  "vnets": 4,
+  "warnings": [
+    "Structural Azure import, not a production routing replica. Captured VNet table contexts are imported; ER/on-premises advertisements, route maps and firewall enforcement are not reconstructed.",
+    "Spoke NVA BGP peers, interface IPs and downstream routing are not reconstructed. Configure them manually after structural import.",
+    "WAN transit flags differ from, or cannot confirm, the simulator full-mesh defaults.",
+    "qualification-north: WAN transit flags differ from, or cannot confirm, the simulator full-mesh defaults.",
+    "qualification-north: Hub branch-to-branch transit is disabled.",
+    "qualification-west: WAN transit flags differ from, or cannot confirm, the simulator full-mesh defaults.",
+    "qualification-west: Hub branch-to-branch transit is disabled.",
+    "Attached observed hub effective-route snapshots are read-only Azure observations (see Hub BGP table -> Azure snapshot) and do not modify simulated routes."
+  ],
+  "replay": {
+    "bytes": 54060,
+    "matched": 0,
+    "mismatched": 0
+  },
+  "matched": 0,
+  "mismatched": 0,
+  "unknown": 8,
+  "bicepReview": {
+    "blocked": "This imported hub has unsupported or incompletely captured configuration; exclude it."
+  },
+  "structuralFidelity": {
+    "prefixes": true,
+    "originalHubOwnership": true,
+    "regions": true,
+    "hubRoutingPreference": true,
+    "tableAssociations": true,
+    "propagationIdsAndLabels": true
+  },
+  "flowMatrix": {
+    "orderedPairs": 12,
+    "passed": 0,
+    "notAssessed": 12
+  },
+  "tables": [
+    {
+      "resourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north/hubRouteTables/defaultRouteTable",
+      "hubName": "qualification-north",
+      "tableId": "defaultRouteTable",
+      "capturedAt": "2026-12-15T08:39:43.7991184Z",
+      "status": "complete"
+    },
+    {
+      "resourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west/hubRouteTables/defaultRouteTable",
+      "hubName": "qualification-west",
+      "tableId": "defaultRouteTable",
+      "capturedAt": "2026-12-15T08:40:37.5528692Z",
+      "status": "complete"
+    }
+  ]
+}

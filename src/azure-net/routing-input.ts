@@ -23,7 +23,11 @@ export function azRoutingInput(topology: AzNetTopology) {
   delete routing.subtitle
   delete routing.layout
   delete routing.warningAcknowledgements
+  delete routing.bestPracticeAcknowledgements
   routing.wans?.forEach(name)
+  routing.interWanVpns?.forEach(name)
+  routing.p2sGateways?.forEach(gateway => { name(gateway); gateway.configurations.forEach(name) })
+  routing.p2sClients?.forEach(name)
   routing.connectedGroups?.forEach(name)
   for (const vnet of routing.vnets) {
     node(vnet)
