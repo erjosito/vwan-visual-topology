@@ -10,6 +10,8 @@ import { sidebarLabels } from '../src/learning/sidebar-content'
 import { practiceLabels } from '../src/learning/practice-content'
 import { inspectionScope, selectPrimaryGuidance } from '../src/learning/task-guidance'
 import { openWorkspaceActions } from './document-action-helpers'
+import { translate } from '../src/messages'
+import type { CourseCheck } from '../src/learning/course-contract'
 
 export const learningSidebar = (page: Page) => page.getByTestId('learning-sidebar')
 export const learningAnchor = (page: Page, ...scope: string[]) =>
@@ -111,6 +113,35 @@ export async function createLessonPeering(page: Page, language: 'en' | 'ja' = 'e
   await learningAnchor(page, 'peer-target', vnetAId, vnetBId).click()
 }
 
+export async function traceNativeLearningPath(page: Page, path: {
+  sourceKey: string; destinationKey: string; sourceAddress: string; destinationAddress: string
+}, language: 'en' | 'ja') {
+  await page.getByTestId('aznet-subnet-app-work').focus()
+  await page.keyboard.press('Shift+F10')
+  await page.getByRole('menuitem', { name: 'Open path explorer', exact: true }).click()
+  await page.getByTestId('aznet-trace-source-select').selectOption(path.sourceKey)
+  await page.getByTestId('aznet-trace-dest-select').selectOption(path.destinationKey)
+  const explorer = page.getByTestId('flow-explorer')
+  await explorer.getByLabel(translate(language, 'Assumed source IPv4 address'), { exact: true }).fill(path.sourceAddress)
+  await explorer.getByLabel(translate(language, 'Assumed destination IPv4 address'), { exact: true })
+    .or(explorer.getByLabel(translate(language, 'Lookup destination IPv4 address'), { exact: true })).fill(path.destinationAddress)
+  await page.getByTestId('aznet-run-trace-btn').click()
+  const evidence = explorer.locator('details.flow-all-evidence')
+  if (!await evidence.evaluate((element) => (element as HTMLDetailsElement).open)) await evidence.locator(':scope > summary').click()
+  for (const id of ['aznet-forward-hops', 'aznet-reverse-hops']) {
+    const direction = page.getByTestId(id)
+    await direction.scrollIntoViewIfNeeded()
+    await expect(direction).toBeVisible()
+    // The native evidence observer requires a continuous 750 ms visible dwell for each direction.
+    await page.waitForTimeout(950)
+  }
+  await explorer.getByRole('button', { name: translate(language, 'Back to topology'), exact: true }).click()
+}
+
+export async function nativeLearningEvidence(page: Page, check: CourseCheck, language: 'en' | 'ja') {
+  if ('path' in check.params && check.params.path) await traceNativeLearningPath(page, check.params.path, language)
+}
+
 /** Drive real controls and checks, never mutate browser progress or inject completion. */
 export async function completeLearningTasks(page: Page, count = 1, language: 'en' | 'ja' = 'en') {
   await page.bringToFront()
@@ -142,6 +173,7 @@ export async function completeLearningTasks(page: Page, count = 1, language: 'en
       await sidebar.getByRole('button', { name: runnerLabels.submit[language], exact: true }).click()
     }
     if (inspectionScope(check)) {
+      await nativeLearningEvidence(page, check, language)
       if (check.kind === 'routes.inspected') {
         const cues = task.guidanceIds.map((id) => bundle.guidance.find((cue) => cue.id === id)!)
         for (let remaining = cues.length; remaining > 0; remaining--) {

@@ -8,6 +8,7 @@ import type { ProgressConflict, SyncStatus } from './cloud/progress-sync'
 import type { CloudDocumentSource, DocumentSaveSnapshot, DocumentSaveState } from './cloud/document-state'
 import type { WorkspaceStorage } from './workspace-session'
 import type { createDocumentCommands, ArtifactDestination, ArtifactSnapshot } from './document-commands'
+import type { FailureDomain } from './failures'
 
 export type WorkspaceEditorHistory =
   { provider: 'azure-net'; topology: AzNetTopology; sampleId: string; past: AzNetTopology[]; future: AzNetTopology[];
@@ -47,6 +48,7 @@ export const WorkspaceSessionContext = createContext<{
   learning?: CourseRunner
   learningState?: RunnerState
   reportLearningObservation?: (event: LearningObservation) => void
+  reportLearningFailures?: (domains: FailureDomain[]) => void
   learningProgress?: LedgerState
   resetLearningProgress?: (expected: LedgerState) => Promise<boolean>
   retryLearningProgress?: () => Promise<boolean>
