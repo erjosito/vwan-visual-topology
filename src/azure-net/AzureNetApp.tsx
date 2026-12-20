@@ -368,6 +368,12 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
   }
   const learningPathKey = JSON.stringify({ sourceKey: routingDraft.sourceKey, destinationKey: routingDraft.targetKey,
     sourceAddress: routingDraft.sourceAddress, destinationAddress: routingDraft.targetAddress })
+  const learningPathObservation = (view: 'path-forward' | 'path-return') => {
+    if (traceStale || groupTrace || singleFlowForCustomIp || !pairAnalysis || !workspaceSession?.learningView?.open) return
+    const event = workspaceSession.learningState?.nativeObservations?.find((entry) =>
+      entry.view === view && entry.prefix === learningPathKey)
+    return event ? workspaceSession.learningState?.nativeObservedTokens?.includes(event.token) ? 'accepted' : 'pending' : undefined
+  }
   const {
     analysisScope, setAnalysisScope, analysisRequest, setAnalysisRequest, setAnalysisEnabled,
     currentAnalysisRun, rawAnalysis, analysisRunning, continueAnalysis, cancelAnalysis, analysis,
@@ -3131,6 +3137,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
                         { (singleFlowForCustomIp ?? pairAnalysis.forward).destinationIp })
                       </h4>
                       <div className="aznet-hop-list" data-testid="aznet-forward-hops"
+                        data-learning-observation={learningPathObservation('path-forward')}
                         data-learning-anchor={!traceStale && !groupTrace && !singleFlowForCustomIp ? guidanceAnchor('path-forward', learningPathKey) : undefined}>
                         {(singleFlowForCustomIp ?? pairAnalysis.forward).hops.map((hop) => (
                           <div
@@ -3167,6 +3174,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
                           {resolvedSourceOpt.defaultIp})
                         </h4>
                         <div className="aznet-hop-list" data-testid="aznet-reverse-hops"
+                          data-learning-observation={learningPathObservation('path-return')}
                           data-learning-anchor={!traceStale && !groupTrace ? guidanceAnchor('path-return', learningPathKey) : undefined}>
                           {pairAnalysis.reverse.hops.map((hop) => (
                             <div

@@ -58,6 +58,7 @@ export type RunnerState = {
   unmet: string[]
   observation?: LearningObservation
   nativeObservations?: LearningObservation[]
+  nativeObservedTokens?: readonly string[]
   celebration?: { title: Localized; points: number; explanation?: Localized; belt?: BeltAchievement; beltDismissed?: boolean }
   canContinue: boolean
 }
@@ -168,6 +169,8 @@ export function createCourseRunner(bundle: CourseBundle, options: RunnerOptions)
     } else nativeObservations = []
     state = { taskId, reviewId, replayLessonId: replay?.lessonId, completions: [...completions],
       running: !!job, automatic, awaitingNext, feedback, explanation, unmet, observation, nativeObservations, celebration,
+      nativeObservedTokens: nativeObservationKey === key
+        ? nativeObservations.filter((entry) => nativeObserved.has(entry.token)).map((entry) => entry.token) : [],
       canContinue: !reviewId && (awaitingNext || !!key && proof === key && !job) }
     options.changed(state)
     clearTimeout(automaticTimer)

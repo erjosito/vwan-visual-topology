@@ -794,6 +794,43 @@ for (const language of ['en', 'ja'] as const) for (const firstChapterOnly of [tr
   })
 }
 
+for (const delayed of [false, true]) {
+  test(`native path helper waits for accepted evidence with delayed sampling ${delayed}`, async ({ page }) => {
+    const accepted = new Set<string>()
+    await page.exposeFunction('recordNativeAcceptance', (id: string) => { accepted.add(id) })
+    await page.addInitScript((delayed) => {
+      const reported = new Set<string>()
+      new MutationObserver(() => {
+        for (const element of document.querySelectorAll('[data-learning-observation="accepted"]')) {
+          const id = element.getAttribute('data-testid')
+          if (!id || reported.has(id)) continue
+          reported.add(id)
+          void (window as Window & { recordNativeAcceptance: (id: string) => Promise<void> }).recordNativeAcceptance(id)
+        }
+      }).observe(document, { subtree: true, attributes: true, attributeFilter: ['data-learning-observation'] })
+      if (!delayed) return
+      const schedule = window.setInterval.bind(window)
+      window.setInterval = (handler, delay, ...args) => {
+        if (delay !== 150 || typeof handler !== 'function') return schedule(handler, delay, ...args)
+        const started = performance.now()
+        return schedule(() => {
+          if (performance.now() - started >= 2000) handler(...args)
+        }, delay)
+      }
+    }, delayed)
+    const { task } = await seedCurrentTask(page, 'v2-er-locations.withdraw-warehouse-a')
+    await page.goto('/?mode=full')
+    await openLearning(page)
+    await loadLearningNetwork(page)
+    await expect(learningSidebar(page).getByTestId('learning-task')).toHaveAttribute('data-task-id', task.id)
+    const check = curriculumV2Bundle.checks.find((entry) => entry.id === task.checkId)!
+    await nativeEvidence(page, task, check, 'en')
+    await expect.poll(() => [...accepted].sort()).toEqual(['aznet-forward-hops', 'aznet-reverse-hops'])
+    await expect(learningSidebar(page).getByTestId('learning-debrief')).toHaveCount(0)
+    await expect(page.getByTestId('flow-explorer')).toHaveCount(0)
+  })
+}
+
 for (const language of ['en', 'ja'] as const) for (const lessonId of ['v2-bgp', 'v2-er-locations', 'v2-vpn-backup']) {
   test(`${language}: native troubleshooting bundle ${lessonId} preserves baseline and exact evidence`, async ({ page }) => {
     test.setTimeout(180_000)
