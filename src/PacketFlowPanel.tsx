@@ -19,9 +19,11 @@ import { subnetHostCandidate, subnetHostError } from './subnet-host'
 import { traceVpnNatPacket, type VpnNatPacketRequest, type VpnNatPacketResult } from './vpn-nat-packet'
 import { VpnNatFlowDiagram } from './VpnNatFlowDiagram'
 import { contains, ipv4 } from './validation'
+import { ReportProblem } from './FeedbackEntry'
 
 const tupleText = (tuple: FiveTuple) => `${tuple.protocol.toUpperCase()} ${tuple.sourceAddress}:${tuple.sourcePort} -> ${tuple.destinationAddress}:${tuple.destinationPort}`
 const unavailableHypothetical = 'The hypothetical host is no longer available. Choose an original workload IP configuration or an empty subnet.'
+class FlowInputError extends Error {}
 
 export function PacketFlowPanel({ topology, topologyRevision = 0, simulation, onHighlight, guidanceVnetId, launchContext, routeContext,
   view = 'hops', outputControls, active = true, onResult, onDraftEndpoints, onDraftChange, routing, trafficDetails = true, onTrafficDetails }: {
@@ -41,7 +43,7 @@ export function PacketFlowPanel({ topology, topologyRevision = 0, simulation, on
   const [externalAddress, setExternalAddress] = useWorkspaceEditorState('flow.packet.external', '')
   const [sourceAddress, setSourceAddress] = useWorkspaceEditorState('flow.packet.sourceAddress', '')
   const [targetAddress, setTargetAddress] = useWorkspaceEditorState('flow.packet.targetAddress', '')
-  const [error, setError] = useState('')
+  const [error, setError] = useState<{ message: string; execution?: boolean }>()
   const subnetOptions = topology.version === 2 ? topology.vnets.flatMap((vnet) => vnet.subnets
     .filter((subnet) => contextPacketEndpoints(topology, { owner: { kind: 'vnet', id: vnet.id }, subnetId: subnet.id }).length === 0)
     .map((subnet) => ({
@@ -81,7 +83,7 @@ export function PacketFlowPanel({ topology, topologyRevision = 0, simulation, on
   const applyEndpoint = (role: 'source' | 'target', context: PacketTraceContext) => {
     const key = endpointKey(context)
     if (!key && (context.packetEndpoint?.kind === 'subnet-host'
-      || context.subnetId && !context.workloadId && !context.nicId && !context.ipConfigurationId)) setError(t(unavailableHypothetical))
+      || context.subnetId && !context.workloadId && !context.nicId && !context.ipConfigurationId)) setError({ message: t(unavailableHypothetical) })
     if (role === 'source') setSource(key)
     else setTarget(key)
     if (context.routeKey) (role === 'source' ? setSourceAddress : setTargetAddress)(context.address ?? '')
@@ -98,7 +100,7 @@ export function PacketFlowPanel({ topology, topologyRevision = 0, simulation, on
   }
   for (const [key, change, changeAddress] of [[source, setSource, setSourceAddress], [target, setTarget, setTargetAddress]] as const) {
     if (key.startsWith('["subnet-host",') && !subnetOptions.some((option) => option.key === key)) {
-      change(''); changeAddress(''); setError(t(unavailableHypothetical))
+      change(''); changeAddress(''); setError({ message: t(unavailableHypothetical) })
     }
   }
   const [consumedContextKey, setConsumedContextKey] = useWorkspaceEditorState('flow.packet.contextKey', '')
@@ -193,7 +195,7 @@ export function PacketFlowPanel({ topology, topologyRevision = 0, simulation, on
       onChange={(event) => {
       change(event.target.value)
       invalidateSubmitted()
-      setError('')
+      setError(undefined)
       const subnet = subnetOptions.find((option) => option.key === event.target.value)
       ;(kind === 'source' ? setSourceAddress : setTargetAddress)(subnet?.address ?? '')
       if (routing?.grouped) routing.onChange(
@@ -235,22 +237,22 @@ export function PacketFlowPanel({ topology, topologyRevision = 0, simulation, on
       try {
         if (!trafficDetails && routing) {
           const routeError = routing.onRun()
-          if (routeError) throw new Error(t(routeError))
-          setError('')
+          if (routeError) throw new FlowInputError(t(routeError))
+          setError(undefined)
           return
         }
         if (vpnNat) {
           if (topology.version !== 2 || !vpnConnectionId || !vpnDirection || !protocol
-            || !sourcePort.trim() || !destinationPort.trim()) throw new Error(t('Choose a VPN connection, crossing direction and complete traffic details.'))
+            || !sourcePort.trim() || !destinationPort.trim()) throw new FlowInputError(t('Choose a VPN connection, crossing direction and complete traffic details.'))
           const connection = vpnConnections.find((connection) => connection.id === vpnConnectionId)
           const siteOption = routing?.options.find((option) => option.key === (vpnDirection === 'ingress' ? source : target))
           if (!connection || siteOption?.ref.kind !== 'site' || siteOption.ref.siteId !== connection.siteId) {
-            throw new Error(t('The selected site must belong to the original VPN connection and crossing direction.'))
+            throw new FlowInputError(t('The selected site must belong to the original VPN connection and crossing direction.'))
           }
           const azureContext = context(vpnDirection === 'ingress' ? target : source, '')
           const azureSubnet = topology.vnets.find((vnet) => vnet.id === azureContext.owner?.id)?.subnets.find((subnet) => subnet.id === azureContext.subnetId)
           if (azureContext.owner?.kind !== 'vnet' || !azureSubnet || azureContext.workloadId && !azureContext.address) {
-            throw new Error(t('Select an original Azure subnet or a workload with a declared address for this VPN crossing.'))
+            throw new FlowInputError(t('Select an original Azure subnet or a workload with a declared address for this VPN crossing.'))
           }
           const request: VpnNatPacketRequest = { connectionId: vpnConnectionId, direction: vpnDirection, tuple: {
             sourceAddress: vpnSourceAddress, destinationAddress: vpnTargetAddress, protocol,
@@ -261,42 +263,42 @@ export function PacketFlowPanel({ topology, topologyRevision = 0, simulation, on
           if (assessed.forward.routing === 'reachable') {
             if (!azureAddress || !contains(azureSubnet.prefix, ipv4(azureAddress)!)
               || azureContext.workloadId && azureContext.address !== azureAddress) {
-              throw new Error(t('The VPN tuple does not match the selected original Azure endpoint after translation.'))
+              throw new FlowInputError(t('The VPN tuple does not match the selected original Azure endpoint after translation.'))
             }
             if (!azureContext.workloadId) {
               const reason = subnetHostError(topology, { kind: 'subnet-host', owner: azureContext.owner,
                 subnetId: azureSubnet.id, address: azureAddress })
-              if (reason) throw new Error(t(reason))
+              if (reason) throw new FlowInputError(t(reason))
             }
           }
           setVpnSubmitted({ key: currentKey, request, result: assessed,
             originalSource: routing?.options.find((option) => option.key === source)?.label ?? source,
             originalTarget: routing?.options.find((option) => option.key === target)?.label ?? target })
           setSubmitted(undefined)
-          setError('')
+          setError(undefined)
           return
         }
         const from = resolve(source, sourceAddress), to = resolve(target, targetAddress)
-        if (!from || !to) throw new Error(t('These route-only endpoints require explicit packet identities before exact traffic checks. No workload is selected automatically.'))
-        if (!protocol || !sourcePort.trim() || !destinationPort.trim()) throw new Error(t('Choose TCP or UDP and both ports. The exact traffic draft is incomplete.'))
+        if (!from || !to) throw new FlowInputError(t('These route-only endpoints require explicit packet identities before exact traffic checks. No workload is selected automatically.'))
+        if (!protocol || !sourcePort.trim() || !destinationPort.trim()) throw new FlowInputError(t('Choose TCP or UDP and both ports. The exact traffic draft is incomplete.'))
         for (const endpoint of [from, to]) {
           if (endpoint.kind === 'subnet-host') {
             const reason = subnetHostError(topology, endpoint)
-            if (reason) throw new Error(t(reason))
+            if (reason) throw new FlowInputError(t(reason))
           }
         }
         const routeError = routing?.onRun()
-        if (routeError) throw new Error(t(routeError))
+        if (routeError) throw new FlowInputError(t(routeError))
         const packet = {
           source: from, target: to, protocol, sourcePort: Number(sourcePort), destinationPort: Number(destinationPort),
         }
         const observation = session?.learningState?.observation
         setSubmitted({ id: crypto.randomUUID(), key: currentKey, result: tracePacket(topology, packet, simulation),
           observation: observation?.prefix === packetObservationKey(packet) ? { ...observation } : undefined })
-        setError('')
+        setError(undefined)
       } catch (error) {
         if (vpnNat) setVpnSubmitted(previous => previous ? { ...previous, invalidated: true } : previous)
-        setError(error instanceof Error ? error.message : t('Packet probe failed.'))
+        setError({ message: error instanceof Error ? error.message : t('Packet probe failed.'), execution: !(error instanceof FlowInputError) })
       }
     }}>
       {trafficDetails && <div className="flow-presets">
@@ -363,7 +365,7 @@ export function PacketFlowPanel({ topology, topologyRevision = 0, simulation, on
       {(source === 'external' || target === 'external') && <label>{t('External IPv4 address')}<input required value={externalAddress}
         onChange={(event) => { invalidateSubmitted(); setExternalAddress(event.target.value) }} /></label>}
       {onTrafficDetails && <label className="flow-provenance"><span><input type="checkbox" checked={trafficDetails}
-        onChange={(event) => { invalidateSubmitted(); onTrafficDetails(event.target.checked); setError('') }} /> {t('Add traffic details')}</span>
+        onChange={(event) => { invalidateSubmitted(); onTrafficDetails(event.target.checked); setError(undefined) }} /> {t('Add traffic details')}</span>
         <small>{t('Without traffic details: routing only. Exact checks require TCP/UDP and both ports; no implicit HTTPS tuple.')}</small></label>}
       {routing?.grouped && <p className="flow-provenance">{t('Group scope retains route analysis. Select an explicit pair before adding exact traffic details.')}</p>}
       {trafficDetails && <div className="flow-traffic-summary" aria-label={t('Traffic summary')}>
@@ -425,7 +427,7 @@ export function PacketFlowPanel({ topology, topologyRevision = 0, simulation, on
         {t('Run')}
       </button>
     </form>
-    {error && <p role="alert">{error}</p>}
+    {error && <><p role="alert">{error.message}</p>{error.execution && <ReportProblem failure="flow-execution-failed" />}</>}
     {stale && <p role="status">{t('The topology or probe changed. Run the probe again for current evidence.')}</p>}
     {vpnStale && <p role="status">{t('Inputs or topology changed. Run Flow again for current evidence.')}</p>}
     {vpnResult && vpnSubmitted && vpnResultConnection
