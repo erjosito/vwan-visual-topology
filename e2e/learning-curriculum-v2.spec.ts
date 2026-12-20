@@ -12,7 +12,7 @@ import { sidebarLabels } from '../src/learning/sidebar-content'
 import { runnerLabels } from '../src/learning/runner-content'
 import { orderedTasks } from '../src/learning/runner'
 import { loadLanguage, translate } from '../src/messages'
-import { hubRouteTables } from '../src/hub-routing'
+import { hubRouteTables, hubRouteTableLabel } from '../src/hub-routing'
 import { curriculumV2Segments } from '../src/learning/curriculum-v2-topologies'
 import { simulateAzNet } from '../src/azure-net/engine'
 import '../src/packet-messages-ja'
@@ -141,7 +141,7 @@ async function configure(page: Page, task: CourseTask, check: Extract<CourseChec
           .selectOption(attachment.hubRouting.associatedTableId)
       }
       if (attachment.hubRouting.propagatedTableIds) {
-        for (const table of hubRouteTables(hub)) await group.getByRole('checkbox', { name: table.name, exact: true })
+        for (const table of hubRouteTables(hub)) await group.getByRole('checkbox', { name: hubRouteTableLabel(hub.name, table), exact: true })
           .setChecked(attachment.hubRouting.propagatedTableIds.includes(table.id))
       }
       if (attachment.hubRouting.labels) {
@@ -528,7 +528,7 @@ for (const language of ['en', 'ja'] as const) {
     await inspector.locator('[data-learning-evidence]').first().scrollIntoViewIfNeeded()
     await expect(inspector.getByRole('combobox', { name: translate(language, 'Associated table'), exact: true }))
       .toHaveValue('defaultRouteTable')
-    await expect(inspector.getByRole('checkbox', { name: 'None', exact: true })).toBeChecked()
+    await expect(inspector.locator('input[type="checkbox"][aria-description="noneRouteTable"]')).toBeChecked()
     await inspector.locator('[data-learning-evidence]').first().evaluate(element => {
       const bounds = element.getBoundingClientRect(), cover = document.createElement('div')
       cover.id = 'connection-evidence-cover'
@@ -751,7 +751,7 @@ for (const language of ['en', 'ja'] as const) for (const firstChapterOnly of [tr
           await connection.locator('[data-learning-evidence]').first().scrollIntoViewIfNeeded()
           await expect(connection.getByRole('combobox', { name: translate(language, 'Associated table'), exact: true }))
             .toHaveValue('defaultRouteTable')
-          await expect(connection.getByRole('checkbox', { name: 'None', exact: true })).toBeChecked()
+          await expect(connection.locator('input[type="checkbox"][aria-description="noneRouteTable"]')).toBeChecked()
         } else if (check.kind === 'routes.inspected' || check.kind === 'control-routes.inspected') {
           for (const id of task.guidanceIds) {
             const cue = curriculumV2Bundle.guidance.find((cue) => cue.id === id)!
