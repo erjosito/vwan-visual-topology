@@ -1,4 +1,4 @@
-import { openWorkspaceMenu, revealInDisclosures } from './document-action-helpers'
+import { openWorkspaceMenu, openWorkspaceTools, revealInDisclosures, runWorkspaceHistory } from './document-action-helpers'
 import { expect, test } from '@playwright/test'
 import { vpnNatFixture } from '../tests/fixtures/vpn-nat'
 import { executePlatform } from '../src/platform/service'
@@ -71,12 +71,9 @@ for (const provider of ['classic', 'vwan'] as const) {
       await expect(output()).toBeVisible()
       if (provider === 'classic' && locale === 'en') {
         await closePacketTrace(page, locale)
-        const tools = page.getByRole('complementary', { name: 'Workspace controls', exact: true })
-        const toggle = page.getByRole('button', { name: 'Workspace controls', exact: true })
-        if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click()
-        await tools.getByRole('searchbox').fill('vpn')
+        const tools = await openWorkspaceTools(page, 'vpn')
         await tools.getByTitle('Object ID: vpn', { exact: true }).click()
-        if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click()
+        await openWorkspaceTools(page)
         await tools.getByRole('button', { name: 'Configure VPN Connection', exact: true }).click()
         const editor = page.getByTestId('aznet-hybrid-connection-editor')
         await editor.getByLabel('Connection name', { exact: true }).fill('Edited original connection')
@@ -85,7 +82,7 @@ for (const provider of ['classic', 'vwan'] as const) {
         await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.vpnConnections[0].name))
           .toBe('Edited original connection')
         await page.keyboard.press('Escape')
-        await page.getByRole('button', { name: '↶ Undo', exact: true }).click()
+        await runWorkspaceHistory(page, 'Undo')
         panel = await openPacketTrace(page, locale, false)
         await expect(output()).toHaveCount(0)
         await run().click()

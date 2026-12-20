@@ -96,6 +96,7 @@ try {
   await page.evaluate(() => localStorage.setItem('aznet-ui-preview:v1', 'false'))
   await page.reload()
   await expect(page.getByTestId('ui-preview-toggle')).toHaveCount(0)
+  await openMenu('File')
   await expect(page.locator('.presentation-group > summary').filter({ hasText: /^File$/ })).toBeVisible()
   expect(await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(beforePreview)
   await page.evaluate(() => localStorage.removeItem('aznet-simulator:practice:v1'))
