@@ -461,6 +461,7 @@ export function PacketFlowPanel({ topology, topologyRevision = 0, simulation, on
             </p>}
             <details><summary>{t('Independent probe checks')} ({assessment.probes.length})</summary>
               {assessment.probes.map((probe) => <p key={JSON.stringify(probe.target)}><code>{probe.target.workloadId}</code> · {t(probe.declared)} · {t(probe.eligibility)}
+                {probe.vmFailure && <> · {t('Simulated VM failure')}</>}
                 {probe.checks.map((check, index) => <span key={index}> · <code>{check.nsgId ?? check.target.id} · {check.ruleId}</code>: {t(check.outcome)}</span>)}
               </p>)}
             </details>
@@ -477,6 +478,7 @@ export function PacketFlowPanel({ topology, topologyRevision = 0, simulation, on
           {result.loadBalancer.probes.slice(0, 100).map((probe) => <article key={JSON.stringify(probe.target)}>
             <code>{probe.target.workloadId} · {probe.target.nicId}</code>
             <p>{t('Declared backend health (unverified)')}: {t(probe.declared)} · {t(probe.eligibility)}</p>
+            {probe.vmFailure && <p>{t('Simulated VM failure')}</p>}
             {probe.checks.map((check, index) => <p key={index}><code>{check.nsgId ?? 'NSG —'} · {check.ruleId ?? check.target.id}</code> · {t(check.outcome)}: {t(check.reason)}</p>)}
           </article>)}
         </details>

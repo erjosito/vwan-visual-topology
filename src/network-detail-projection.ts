@@ -1,4 +1,4 @@
-import { sameInventoryOwner, workloadEndpointKey, type InventoryOwner, type InventoryTopology } from './inventory'
+import { failedWorkloadVm, sameInventoryOwner, workloadEndpointKey, type InventoryOwner, type InventoryTopology } from './inventory'
 import type { ApplicationReference } from './application'
 
 export type DetailTarget =
@@ -14,6 +14,7 @@ export interface DetailEntity {
   subnetAddresses?: { subnetId: string; address: string }[]
   workloadIds: string[]
   backingDeviceId?: string
+  simulatedVmFailure?: boolean
   nicIds?: string[]
   target?: DetailTarget
   original: object
@@ -61,6 +62,7 @@ export function networkDetailProjection(topology: InventoryTopology, owner: Inve
     subnetIds: [device.subnetId], addresses: [device.privateIp],
     workloadIds: workloads.filter((workload) => workload.backingDeviceId === device.id).map((workload) => workload.id),
     target: { kind: 'appliance', id: device.id }, original: device,
+    simulatedVmFailure: device.simulatedVmFailure,
   })
   const gatewaySubnet = vnet?.subnets.find((subnet) => subnet.name === 'GatewaySubnet')
   for (const gateway of vnet?.gateways ?? []) entities.push({
@@ -163,6 +165,7 @@ export function networkDetailProjection(topology: InventoryTopology, owner: Inve
     const backingIds = entities.filter(candidate => candidate.kind === 'appliance'
       && candidate.nicIds?.includes(entity.id)).map(candidate => candidate.id)
     if (backingIds.length === 1) entity.backingDeviceId = backingIds[0]
+    if (entity.workloadIds.some(id => failedWorkloadVm(topology, id))) entity.simulatedVmFailure = true
   }
   return entities
 }

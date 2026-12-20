@@ -1,12 +1,108 @@
 import { describe, expect, it } from 'vitest'
 import { haLessonTopology } from './learning/ha-scenario'
 import { pruneDeletedInventory, validateInventory } from './inventory'
-import { nvaBackendFailureScopes, setNvaBackendFailure } from './nva-backend-failure'
+import { nvaBackendFailureScopes, setNvaBackendFailure, setNvaVmFailure } from './nva-backend-failure'
 import { networkDetailProjection } from './network-detail-projection'
 import { haPacket, haPortsTopology } from '../tests/fixtures/ha-ports'
 import { tracePacket } from './packet-flow'
+import { simulateAzNet, traceAzNetFlow } from './azure-net/engine'
+import { parseAzNetJson } from './azure-net/admission'
+import { nvaBgpTopology } from '../tests/fixtures/nva-bgp'
+import { bgpResourceKey, inspectAzBgp } from './bgp-neighbors'
 
 const owner = { kind: 'vnet' as const, id: 'hub' }
+
+describe('whole NVA VM failure', () => {
+  it('excludes HA-ports backends without changing probes and blocks an independent direct NVA pin', () => {
+    const topology = haPortsTopology()
+    topology.inventory!.loadBalancers![0].probes[0].health[1].status = 'healthy'
+    topology.udrTables[1].routes[0].nextHopIp = topology.vnets[0].appliances[0].privateIp
+    const original = structuredClone(topology)
+    setNvaVmFailure(topology, owner, 'primary', true)
+    const trace = tracePacket(topology, haPacket)
+    expect(trace.haPorts?.forward[0].applianceId).toBe('standby')
+    expect(trace.reply.routing).toBe('unreachable')
+    expect(trace.reply.reasons.join(' ')).toContain('simulated VM failure')
+    expect(topology.inventory).toEqual(original.inventory)
+    expect(topology.udrTables).toEqual(original.udrTables)
+    setNvaVmFailure(topology, owner, 'primary', false)
+    expect(topology).toEqual(original)
+    topology.inventory!.loadBalancers![0].probes[0].health[0].status = 'unhealthy'
+    setNvaVmFailure(topology, owner, 'primary', true)
+    setNvaVmFailure(topology, owner, 'primary', false)
+    expect(topology.inventory!.loadBalancers![0].probes[0].health[0].status).toBe('unhealthy')
+  })
+
+  it('fails every NIC/IP without requiring an LB and preserves other failed VMs through save/restore', () => {
+    const topology = haLessonTopology(true)
+    topology.inventory!.loadBalancers = []
+    topology.inventory!.workloads[0].nicIds.push('secondary-nic')
+    topology.inventory!.nics.push({ id: 'secondary-nic', name: 'Other NIC', owner,
+      ipConfigurations: [{ id: 'secondary-ip', name: 'Secondary IP', subnetId: 'nva-subnet', privateIp: '10.80.1.6' }] })
+    const original = structuredClone(topology)
+    setNvaVmFailure(topology, owner, 'primary', true)
+    setNvaVmFailure(topology, owner, 'standby', true)
+    const failed = parseAzNetJson(JSON.stringify(topology))
+    const state = structuredClone(failed)
+    setNvaVmFailure(failed, owner, 'primary', true)
+    expect(failed).toEqual(state)
+    for (const [nicId, ipConfigurationId, address] of [['primary-nic', 'primary-ip', '10.80.1.4'], ['secondary-nic', 'secondary-ip', '10.80.1.6']]) {
+      const endpoint = { kind: 'workload' as const, workloadId: 'primary-vm', nicId, ipConfigurationId }
+      expect(tracePacket(failed, { ...haPacket, source: endpoint }).forward.routing).toBe('unreachable')
+      expect(tracePacket(failed, { ...haPacket, target: endpoint }).forward.routing).toBe('unreachable')
+      const simulation = simulateAzNet(failed)
+      expect(traceAzNetFlow(failed, simulation, { kind: 'subnet', vnetId: 'hub', subnetId: 'nva-subnet' },
+        '8.8.8.8', { sourceAddress: address }).status).toBe('dropped-vm-failed')
+      expect(traceAzNetFlow(failed, simulation, { kind: 'subnet', vnetId: 'application', subnetId: 'work' }, address).status).toBe('dropped-vm-failed')
+    }
+    expect(networkDetailProjection(failed, owner).filter(entity => entity.id === 'primary' || entity.id === 'secondary-nic')
+      .every(entity => entity.simulatedVmFailure)).toBe(true)
+    setNvaVmFailure(failed, owner, 'primary', false)
+    expect(failed.vnets[0].appliances[1].simulatedVmFailure).toBe(true)
+    setNvaVmFailure(failed, owner, 'standby', false)
+    expect(failed).toEqual(original)
+  })
+
+  it('withdraws preferred ARS advertisements, selects backup and keeps original peer identities', () => {
+    const topology = nvaBgpTopology(), west = topology.vnets[0]
+    west.appliances.push({ ...structuredClone(west.appliances[0]), id: 'west-backup', name: 'Backup',
+      privateIp: '10.10.1.5', asn: 65022,
+      advertisedRouteAttributes: [{ prefix: '198.18.0.0/24', asPath: [65022, 65022] }] })
+    west.routeServer!.peerApplianceIds.push('west-backup')
+    const scope = { kind: 'vnet' as const, id: 'west' }, original = structuredClone(topology)
+    const baseline = simulateAzNet(topology)
+    const neighbors = inspectAzBgp(topology, baseline).neighbors.map(neighbor => neighbor.id)
+    expect(baseline.routeServerRibs['west-ars'].find(route => route.prefix === '198.18.0.0/24' && route.preferred)?.nextHopId).toBe('west-source')
+    setNvaVmFailure(topology, scope, 'west-source', true)
+    const failed = parseAzNetJson(JSON.stringify(topology)), result = simulateAzNet(failed)
+    expect(result.routeServerRibs['west-ars'].some(route => route.nextHopId === 'west-source')).toBe(false)
+    expect(result.routeServerInboundPrePolicy!['west-ars']['nva:west-source']).toEqual([])
+    expect(result.routeServerInbound!['west-ars']['nva:west-source']).toEqual([])
+    expect(result.routeServerRibs['west-ars'].find(route => route.prefix === '198.18.0.0/24' && route.preferred)?.nextHopId).toBe('west-backup')
+    expect(result.subnetTables['west-nvas'].routes.find(route => route.prefix === '198.18.0.0/24' && route.active)?.nextHopIp).toBe('10.10.1.5')
+    expect(result.nvaBgpPeers!['west-source'][0]).toMatchObject({ state: 'vm-failed', routes: [] })
+    expect(result.nvaBgpPeers!.reader[1]).toEqual(baseline.nvaBgpPeers!.reader[1])
+    const inspection = inspectAzBgp(failed, result)
+    expect(inspection.neighbors.map(neighbor => neighbor.id)).toEqual(neighbors)
+    expect(inspection.neighbors.filter(neighbor => neighbor.localResourceKey === bgpResourceKey({ kind: 'appliance', id: 'west-source' }))
+      .every(neighbor => neighbor.availability !== 'available')).toBe(true)
+    setNvaVmFailure(failed, scope, 'west-source', false)
+    expect(failed).toEqual(original)
+    expect(simulateAzNet(failed)).toEqual(baseline)
+  })
+
+  it('rejects invalid ownership, appliance kind and fault values rather than inventing a VM', () => {
+    const topology = haLessonTopology(true), original = structuredClone(topology)
+    expect(() => setNvaVmFailure(topology, { kind: 'vnet', id: 'remote' }, 'primary', true)).toThrow(/original NVA VM/)
+    expect(topology).toEqual(original)
+    expect(() => parseAzNetJson(JSON.stringify({ ...topology, vnets: [{ ...topology.vnets[0], appliances: [
+      { ...topology.vnets[0].appliances[0], simulatedVmFailure: 'failed' },
+    ] }, ...topology.vnets.slice(1)] }))).toThrow()
+    topology.vnets[0].appliances[0].kind = 'azure-firewall'
+    topology.vnets[0].appliances[0].simulatedVmFailure = true
+    expect(() => parseAzNetJson(JSON.stringify(topology))).toThrow(/NVA VM/)
+  })
+})
 
 describe('scoped, reversible NVA backend failure', () => {
   it('withdraws the original HA-ports backend without rewriting forwarding or the independent return path', () => {

@@ -101,7 +101,7 @@ const schema = object({
       ...named, kind: choice('azure-firewall', 'nva-vm', 'vnra'), subnetId: id, privateIp: text, enableIpForwarding: bool,
       staticRoutes: array(object({ id, prefix: text, nextHopKind: choice('subnet', 'gateway', 'appliance', 'internet', 'drop'), enabled: bool }, { nextHopIp: text })),
     }, {
-      asn, bgpEnabled: bool, vwanBgpEnabled: bool, inspectsTraffic: bool, advertisedPrefixes: strings,
+      asn, bgpEnabled: bool, vwanBgpEnabled: bool, inspectsTraffic: bool, simulatedVmFailure: bool, advertisedPrefixes: strings,
       advertisedRouteAttributes: array(object({ prefix: text }, { asPath: asns, communities: strings })),
     })),
   }, {
@@ -335,6 +335,9 @@ export function parseAzNetTopology(input: unknown): AzNetTopology {
       if (instances.length && gateway.kind !== 'Vpn') fail(gateway.id, 'VPN instances require a VPN gateway')
     }
     for (const app of vnet.appliances) {
+      if (app.simulatedVmFailure !== undefined && app.kind !== 'nva-vm') {
+        fail(app.id, 'Simulated VM failure requires an NVA VM.')
+      }
       if (app.vwanBgpEnabled && (app.kind === 'azure-firewall' || !isVwanNvaAsn(app.asn ?? 65501))) {
         fail(app.id, 'Spoke NVA peering requires an NVA with a non-reserved public or private 2-byte ASN.')
       }
