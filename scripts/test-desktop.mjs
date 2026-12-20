@@ -46,6 +46,7 @@ try {
     await page.goto(url)
   }
   const openMenu = async (name) => {
+    await page.locator('header.unified-topbar, header.aznet-topbar').waitFor({ state: 'visible' })
     const overflow = page.locator('.workspace-header-toggle')
     if (await overflow.isVisible() && await overflow.getAttribute('aria-expanded') === 'false') await overflow.click()
     const group = page.locator('.presentation-group').filter({ has: page.locator('summary', { hasText: new RegExp(`^${name}$`) }) })
