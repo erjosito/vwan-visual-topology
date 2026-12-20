@@ -855,7 +855,9 @@ for (const language of ['en', 'ja'] as const) for (const firstChapterOnly of [tr
         if (check.kind === 'routes.inspected' || check.kind === 'control-routes.inspected')
           await show(page, task, language, (cue) => ['routes.open', 'site-routes.open', 'gateway-routes.open', 'er-routes.open', 'hub-routes.open'].includes(cue.action))
         await expect(sidebar.getByTestId('learning-debrief'), task.id).toBeVisible({ timeout: 15_000 })
-        await expect(sidebar.getByTestId('learning-task-instruction')).toHaveText(task.instruction[language])
+        if (check.kind === 'quiz.answered' && task.instruction[language] === check.params.question[language])
+          await expect(sidebar.getByTestId('learning-completed-answer').locator('p').first()).toHaveText(check.params.question[language])
+        else await expect(sidebar.getByTestId('learning-task-instruction')).toHaveText(task.instruction[language])
         if (['v2-er-locations.inspect-survivor', 'v2-vpn-backup.inspect-backup'].includes(task.id))
           await page.getByRole('button', { name: 'Restore ER location Amsterdam', exact: true }).click()
         points += task.points
