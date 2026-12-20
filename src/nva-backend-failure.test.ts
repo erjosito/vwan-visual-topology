@@ -29,6 +29,19 @@ describe('whole NVA VM failure', () => {
     check('standby')
     expect(topology.inventory!.loadBalancers).toEqual([])
     expect(simulateAzNet(topology).routeServerRibs.ars.some(route => route.nextHopId === 'primary')).toBe(false)
+    const remoteSubnet = topology.vnets.find(vnet => vnet.id === 'remote')!.subnets[0]
+    remoteSubnet.routeTableId = 'direct-pin'
+    topology.udrTables.push({ id: 'direct-pin', name: 'Residual direct primary pin', disableBgpRoutePropagation: false,
+      routes: [{ id: 'pinned-return', name: 'Application return', prefix: '10.81.0.0/16',
+        nextHopType: 'VirtualAppliance', nextHopIp: '10.80.1.4', enabled: true }] })
+    const pinned = tracePacket(topology, arsNvaHaPacket)
+    expect(pinned.forward.routing).toBe('reachable')
+    expect(pinned.reply.routing).toBe('unreachable')
+    expect(pinned.reply.reasons.join(' ')).toContain('simulated VM failure')
+    expect(topology.udrTables[0].routes[0].nextHopIp).toBe('10.80.1.4')
+    delete remoteSubnet.routeTableId
+    topology.udrTables = []
+    check('standby')
     setNvaVmFailure(topology, owner, 'primary', false)
     expect(topology).toEqual(original)
     check('primary')

@@ -13,6 +13,33 @@ importable session JSON. Bind instructions to the fixture's actual VNet,
 subnet, NVA, NIC and prefix names before publishing; do not invent addresses
 or expose authoring JSON in the learner flow.
 
+### Native starter binding
+
+`tests/fixtures/ars-nva-ha.ts` supplies both `active-active` and
+`active-standby` snapshots. Import a snapshot into a separate design for this
+draft; it is not an enabled learning chapter.
+
+| Resource | Native identity / address |
+|---|---|
+| Transit hub | VNet `hub`, `10.80.0.0/16` |
+| Transit Route Server | `ars`, subnet `ars-subnet` |
+| NVA 1 | `primary`, `10.80.1.4`, subnet `primary-subnet` |
+| NVA 2 | `standby`, `10.80.2.4`, subnet `standby-subnet` |
+| Application client | workload `client`, NIC `client-nic`, IP `client-ip`, `10.81.1.10`, VNet `application`, subnet `work` |
+| Remote server | workload `server`, NIC `server-nic`, IP `server-ip`, `10.82.1.10`, VNet `remote`, subnet `remote-work` |
+
+Use TCP source port 49152 and destination port 443 throughout. Both NVAs use
+ASN 65080 and advertise `10.81.0.0/16` and `10.82.0.0/16`. In the
+active/standby snapshot, NVA 2 prepends two additional 65080 entries for both
+prefixes. The active/active snapshot removes those prepends.
+
+The starter has no load balancers, VPNs, on-premises sites or UDRs. Both
+workload VNets use the hub's ARS propagation; the hub's original direct VNet
+peer routes supply onward NVA transit. Inspect effective tables `work` and
+`remote-work`, not only the ARS RIB. Native packet witnesses verify both
+directions through NVA 1, through NVA 2 after NVA 1 VM failure, and through
+NVA 1 again after restoration in the preferred/standby snapshot.
+
 The starter has a hub Azure Route Server (ARS), two same-ASN NVAs, original
 workload endpoints, advertisements in both directions and NVA onward routes.
 Compare equal-ranked active/active advertisements with an AS-prepended backup.
@@ -107,15 +134,23 @@ state, or stale pre-failure observations.
 
 ### 5. Demonstrate a residual direct-pin failure, then restore
 
-**EN:** In the provided direct-pin variant, inspect the exact subnet UDR that
-still points to the failed primary NIC. Explain why ARS withdrawal cannot
-rewrite that explicit UDR. Apply the fixture's supported repair, inspect both
+**EN:** Starting from the failed-primary active/standby snapshot, deliberately
+add a route table to Remote workload (`remote-work` in VNet `remote`). Add
+Application return `10.81.0.0/16`, next hop VirtualAppliance `10.80.1.4`.
+This is a negative-control variant, not a route in either UDR-free starter.
+Inspect the UDR that still points to the failed primary NIC and explain why
+ARS withdrawal cannot rewrite it. Remove this deliberate route-table
+association to restore BGP steering, inspect both
 legs again, then restore the primary VM and inspect its advertisements and
 preferred routes returning without recreating its configuration.
 
-**JA:** 用意された固定ネクストホップの構成で、障害中のプライマリ NIC を引き続き指す
-サブネットの UDR を確認してください。ARS の広告撤回では、この明示的な UDR を
-書き換えられない理由を説明してください。構成でサポートされる修復を行い、
+**JA:** プライマリ障害中のアクティブ／スタンバイ構成から、VNet `remote` の
+Remote workload (`remote-work`) にルートテーブルを追加してください。
+Application return `10.81.0.0/16` の次ホップを VirtualAppliance `10.80.1.4` にします。
+これは比較用の変更であり、UDR のない両スターターには含まれません。
+障害中のプライマリ NIC を引き続き指す UDR を確認し、ARS の広告撤回では
+書き換えられない理由を説明してください。追加したルートテーブルの関連付けを
+解除して BGP の誘導へ戻し、
 往路・復路を再確認してください。その後、プライマリ VM を復旧させ、
 構成を作り直さずに広告と優先経路が戻ることを確認してください。
 
