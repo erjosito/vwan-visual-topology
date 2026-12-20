@@ -169,8 +169,9 @@ function checkScope(
     requireContent(!!cidr(scope.prefix) && selectedDestination(scope)
       && document.topology.vnets.some((vnet) => vnet.id === scope.vnetId && vnet.subnets.some((subnet) => subnet.id === scope.subnetId))
       && (document.topology.vnets.some((vnet) => vnet.gateways.some((gateway) => gateway.id === scope.nextHopResourceId))
+        || document.topology.vnets.some((vnet) => vnet.appliances.some((appliance) => appliance.id === scope.nextHopResourceId))
         || document.topology.vwanHubs.some((hub) => hub.id === scope.nextHopResourceId)),
-    `${definition.id} needs original subnet and managed hub or gateway selection scopes`)
+    `${definition.id} needs original subnet and managed hub, gateway or appliance selection scopes`)
   }
   if ('requirements' in params && params.requirements) {
     validateRequest({ contractVersion: 1, operation: 'evaluate', document, requirements: params.requirements })
@@ -216,6 +217,8 @@ export function validateCourse(input: unknown): CourseBundle {
   let totalPoints = 0
   for (const [lessonIndex, lessonId] of bundle.course.lessonOrder.entries()) {
     const lesson = lessons.get(lessonId)!
+    requireContent(lesson.introducedInVersion === undefined || lesson.introducedInVersion <= bundle.course.contentVersion,
+      `future introduction version for ${lesson.id}`)
     const scenario = scenarios.get(lesson.scenarioId)
     requireContent(scenario, `unknown scenario for ${lesson.id}`)
     if (scenario.extendsScenarioId) requireContent(lessonIndex > 0

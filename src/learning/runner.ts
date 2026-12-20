@@ -99,11 +99,29 @@ export function taskAccessibleAsCompleted(bundle: CourseBundle, completions: rea
     || lesson.reassessmentPolicy !== 'required' && lessonHistory(bundle, completions, lesson).completed
 }
 
+export function lessonAddedForReturningLearner(bundle: CourseBundle, completions: readonly TaskCompletion[],
+  lesson: CourseBundle['lessons'][number]) {
+  const introduced = lesson.introducedInVersion
+  return lesson.reassessmentPolicy !== 'required' && introduced !== undefined
+    && completions.some((entry) => entry.courseId === bundle.course.id && entry.contentVersion < introduced)
+}
+
+export function lessonCanBeStarted(bundle: CourseBundle, completions: readonly TaskCompletion[], lessonId: string) {
+  const lesson = bundle.lessons.find((item) => item.id === lessonId)
+  if (!lesson) return false
+  if (lessonHistory(bundle, completions, lesson).completed) return true
+  const index = bundle.course.lessonOrder.indexOf(lessonId)
+  return orderedTasks(bundle).filter((item) => bundle.course.lessonOrder.indexOf(item.lesson.id) < index)
+    .every(({ lesson: previous, task }) => taskAccessibleAsCompleted(bundle, completions, task)
+      || lessonAddedForReturningLearner(bundle, completions, previous))
+}
+
 /** One progression authority; recording always rechecks the passing live-revision binding. */
 export function createCourseRunner(bundle: CourseBundle, options: RunnerOptions) {
   const tasks = orderedTasks(bundle)
   let completions = [...(options.completions ?? [])]
-  const nextUncompleted = () => tasks.find(({ task }) => !taskAccessibleAsCompleted(bundle, completions, task))?.task.id
+  const nextUncompleted = () => tasks.find(({ lesson, task }) => !taskAccessibleAsCompleted(bundle, completions, task)
+    && !lessonAddedForReturningLearner(bundle, completions, lesson))?.task.id
   let taskId = nextUncompleted()
   let reviewId: string | undefined
   let replay: { lessonId: string; done: Set<string> } | undefined
@@ -385,9 +403,7 @@ export function createCourseRunner(bundle: CourseBundle, options: RunnerOptions)
   }
   const replayLesson = (lessonId: string) => {
     const lesson = bundle.lessons.find((entry) => entry.id === lessonId)
-    const firstUnmetIndex = tasks.findIndex((entry) => entry.task.id === nextUncompleted())
-    const lessonIndex = tasks.findIndex((entry) => entry.lesson.id === lessonId)
-    if (!lesson || (firstUnmetIndex >= 0 && lessonIndex > firstUnmetIndex)) return
+    if (!lesson || !lessonCanBeStarted(bundle, completions, lessonId)) return
     celebration = undefined
     awaitingNext = false
     invalidate(); reviewId = undefined

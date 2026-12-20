@@ -1,23 +1,27 @@
-# Draft: Azure Route Server NVA high availability
+# Azure Route Server NVA high availability: authoring and evidence boundary
 
 ## Placement and delivery boundary
 
-Optional advanced extension immediately after C10's Azure Load Balancer (ALB)
-and vendor-inspection lesson. C06 supplies the BGP foundations. This draft is
-ungraded: no XP, required checkpoint, new belt gate, or C11/C12 renumbering.
-Standalone promotion requires a separate curriculum decision.
+Published as the regular guided bilingual **C10b** chapter, `v2-ars-nva-ha`,
+immediately after C10's Azure Load Balancer (ALB) and vendor-inspection lesson.
+Course content version **12** introduces it; its 20 assessed tasks supply 200
+first-time XP through new award IDs. Existing C11/C12 stable IDs, title numbers,
+award prices, belt thresholds and belt checkpoints are unchanged. Returning
+learners retain later access and can explicitly take the new challenge; new
+learners encounter it in sequence.
 
-This is a content and acceptance contract, not a working learning-engine
-integration. The NVA owner supplies `tests/fixtures/ars-nva-ha.ts` and an
-importable session JSON. Bind instructions to the fixture's actual VNet,
-subnet, NVA, NIC and prefix names before publishing; do not invent addresses
-or expose authoring JSON in the learner flow.
+`src/learning/ars-nva-ha-scenario.ts` supplies the product starter without
+importing tests. `ars-nva-ha-course.ts` supplies native configuration, effective
+route and packet inspection checks plus bounded interpretation questions.
+`tests/fixtures/ars-nva-ha.ts` remains the independent native reference fixture.
+No authoring JSON is exposed in the learner flow.
 
 ### Native starter binding
 
 `tests/fixtures/ars-nva-ha.ts` supplies both `active-active` and
 `active-standby` snapshots. Import a snapshot into a separate design for this
-draft; it is not an enabled learning chapter.
+standalone comparison. The product chapter starts active/active and learners
+configure the active/standby preference through the original NVA editor.
 Its optional interface-SNAT variant uses the preferred/standby snapshot and
 explicit matching `nva-snat` declarations on both original NVAs.
 
@@ -35,12 +39,22 @@ ASN 65080 and advertise `10.81.0.0/16` and `10.82.0.0/16`. In the
 active/standby snapshot, NVA 2 prepends two additional 65080 entries for both
 prefixes. The active/active snapshot removes those prepends.
 
-The starter has no load balancers, VPNs, on-premises sites or UDRs. Both
+The reference fixture has no load balancers, VPNs, on-premises sites or UDRs.
+The product starter additionally prepares an **unattached, disabled** UDR table
+in Sweden Central for the later direct-primary pin experiment; it contributes
+no initial steering. Both
 workload VNets use the hub's ARS propagation; the hub's original direct VNet
 peer routes supply onward NVA transit. Inspect effective tables `work` and
-`remote-work`, not only the ARS RIB. Native packet witnesses verify both
+`remote-work`, not only the ARS RIB. Native packet witnesses inspect both
 directions through NVA 1, through NVA 2 after NVA 1 VM failure, and through
-NVA 1 again after restoration in the preferred/standby snapshot.
+NVA 1 again after restoration in the preferred/standby snapshot. Grading uses
+native exact-address flow requirements, not a claim that the packet's unknown
+security/application-delivery fields are certified. Whole-VM failure is the
+saved `simulatedVmFailure` field on the original appliance, not an ER overlay.
+Restore removes that field; missing and explicit false both mean restored.
+The pin exercise deliberately blocks the request after another VM failure,
+then removes the steering override with the simulator-only UDR toggle. On
+Azure the corresponding operation is route removal/replacement, not a toggle.
 
 The starter has a hub Azure Route Server (ARS), two same-ASN NVAs, original
 workload endpoints, advertisements in both directions and NVA onward routes.
@@ -251,8 +265,11 @@ or session continuity follows from steady-state routing.
 
 ## Compatibility and telemetry decision
 
-Draft decision: optional, ungraded content only; retain existing earned progress
-and do not add speculative compatibility machinery for unused draft content.
+Publication decision: a regular assessed chapter for new learners, explicitly
+available as a new challenge to returning learners. Preserve existing earned
+progress and later access; do not add belt requirements or reprice old awards.
+This supersedes the earlier optional, ungraded draft decision. The following
+telemetry is historical context, not a new independent fetch or an access grant.
 The Stats session reports an authenticated dashboard fetch at
 2026-12-20 11:52:24 UTC: latest snapshot 2026-12-20 10:15:03 UTC, status
 available, about 1h37m old and within daily freshness. Opted-in accounts: **0**;

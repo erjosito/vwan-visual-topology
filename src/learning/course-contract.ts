@@ -57,6 +57,7 @@ export const courseCheckSchema = z.discriminatedUnion('kind', [
   z.strictObject({ id, kind: z.literal('control-routes.inspected'), params: controlRouteScope }),
   z.strictObject({ id, kind: z.literal('packet.inspected'), params: z.strictObject({
     vnetId: entityId, packet: z.custom<PacketRequest>(),
+    expected: expectedConfiguration.optional(),
     requirements: z.array(z.custom<Requirement>()).min(1).max(64),
   }) }),
   z.strictObject({ id, kind: z.literal('topology.configured'), params: z.strictObject({
@@ -154,6 +155,7 @@ export const courseTaskSchema = z.strictObject({
 export const courseLessonSchema = z.strictObject({
   id,
   contentVersion: version,
+  introducedInVersion: version.optional(),
   reassessmentPolicy: z.enum(['optional', 'required']).optional(),
   title: localized,
   objective: localized,

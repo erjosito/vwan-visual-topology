@@ -46,15 +46,28 @@ recognizing the requested view does not waive configuration or routing checks.
 The shared configuration matcher supplies mismatch diagnostics; an unexpected
 saved UDR table is named with the route-table-library action needed to remove it.
 
-`curriculum-v2.ts` publishes `azure-routing-v2`: 81 assessed tasks in twelve
-linear chapters, 1,480 available XP and a checkpoint after every chapter. The order is
+The twelve historical chapters of `azure-routing-v2` supply 81 assessed tasks,
+1,480 available XP and their original checkpoints. Their relative order is
 private peering, Azure Firewall/UDRs, introductory Standard Virtual WAN,
 secured private Virtual WAN, static VPN, VPN BGP, ExpressRoute foundations,
 ExpressRoute location resilience, ER/VPN backup, two-snapshot NVA HA,
 multi-hub segmentation and an independent-fault handover.
-Azure Route Server is an ungraded architectural comparison in the HA chapter.
+Azure Route Server also has the regular guided C10b chapter after HA. Course
+version 12 inserts `v2-ars-nva-ha` with 20 new assessed tasks and 200 first-time
+XP; the twelve historical chapters still supply 81 tasks and 1,480 XP. C11/C12
+IDs, display numbers, existing awards and all belt gates remain unchanged.
+The inserted lesson declares `introducedInVersion: 12`; returning learners can
+retain later access and explicitly take it without compulsory reassessment.
+Its native starter keeps the original workload/NVA identities, uses ARS
+propagation and prepares one unattached disabled direct-pin UDR table.
+VM failure is the saved original-appliance flag; native restoration removes it,
+so configuration checks treat missing and false as restored. Independent
+effective route and packet inspections assess bounded exact-address flows, not
+unknown security/application readiness. Equal-ranked representatives cannot
+certify ECMP or stateful symmetry; SNAT/stateless alternatives are interpretation
+only.
 
-Course content version 11 keeps the 81 task/check/award identities, 1,480 XP,
+The previous course content version 11 kept the 81 task/check/award identities, 1,480 XP,
 final checkpoints and first-earned prices. C01, C06, C07, C08 and C09 lesson
 versions are 2; C10 remains 4 and C11 remains 2. C01 `inspect-local`, C06
 `inspect-workload`/`propagate`, and all non-checkpoint C08/C09 tasks use assessment
@@ -1050,6 +1063,7 @@ telemetry evidence in the specific review, not as enduring counts in this guide.
 | New starter assumptions, bindings, correct answer or grading | Increment lesson content version and affected tasks' `assessmentVersion`; require current mastery for incomplete challenges and offer optional replay for completed challenges |
 | Changed point values or belt thresholds | Change content config; retain points recorded at original award and disclose changed targets |
 | New task inserted before current/completed content | Keep history; require inserted prerequisites in incomplete challenges; offer optional updated-edition replay in completed challenges without fabricating task passes |
+| New chapter inserted into an existing journey | Set `introducedInVersion` to its first course content version. Existing profiles with earlier current-course completion records keep their progression; new learners take the regular sequence. Offer explicit entry to the added chapter after its prerequisites |
 | Exceptional mandatory reassessment | Set lesson `reassessmentPolicy: 'required'` explicitly; revised task prerequisites then gate progression, but historical XP and belts remain |
 | Removed task/lesson | Archive its completion/award; never transfer credit to replacement IDs |
 | Deliberately new credit | New award ID plus explicit migration policy; a version bump alone cannot award twice |
@@ -1062,6 +1076,16 @@ Ordinary updates derive access from historical challenge completion, independent
 of strict current-task passes. History UI labels the available edition and
 offers explicit current-edition replay, keeping old records and first awards.
 Replaying the same recorded task/assessment/edition does not append duplicates.
+
+The sidebar offers a non-modal update notice and a permanent challenge table
+inside its options. The table shows completed edition/date, current edition,
+status and an explicit Start/Replay action for each chapter. Starting an added
+chapter is separate from loading its network: neither navigation nor the notice
+silently replaces active practice. A returning learner can return to ordinary
+progression after visiting added content. Added chapters have real tasks and
+new first-earned awards, not fabricated completion or repeated historical XP.
+`introducedInVersion` establishes chapter availability, not a legacy lesson
+edition; never use it to infer which edition a learner completed.
 
 Legacy ledger records remain unchanged. A legacy completion for the lesson's
 stable final task establishes previous challenge completion with **edition not

@@ -332,13 +332,15 @@ describe('curriculum v2 native routing references', () => {
   it('extends the bilingual tasks while retaining twelve historical checkpoint prices and identities', () => {
     const bundle = validateCourse(curriculumV2Bundle)
     expect(bundle.course.preparation).toBe('ungraded')
-    expect(bundle.lessons.map((lesson) => lesson.id)).toEqual([...curriculumV2LessonIds])
-    const tasks = bundle.lessons.flatMap((lesson) => lesson.tasks)
+    const historicalLessons = bundle.lessons.filter(lesson => curriculumV2LessonIds.some(id => id === lesson.id))
+    expect(historicalLessons.map((lesson) => lesson.id)).toEqual([...curriculumV2LessonIds])
+    expect(bundle.lessons.map(lesson => lesson.id)).toEqual(bundle.course.lessonOrder)
+    const tasks = historicalLessons.flatMap((lesson) => lesson.tasks)
     expect(tasks).toHaveLength(81)
     expect(bundle.checks.some((check) => check.kind === 'scenario.loaded')).toBe(false)
     expect(new Set(tasks.map((t) => t.awardId)).size).toBe(81)
     let xp = 0
-    for (const [index, lesson] of bundle.lessons.entries()) {
+    for (const [index, lesson] of historicalLessons.entries()) {
       const checkpoint = lesson.tasks.at(-1)!
       expect(curriculumV2Assessments[index]).toEqual({ taskId: checkpoint.id, checkId: checkpoint.checkId, assessmentVersion: checkpoint.assessmentVersion })
       expect(curriculumV2Stages[index].lessonIds).toEqual([lesson.id])
