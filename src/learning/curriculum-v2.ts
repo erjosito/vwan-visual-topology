@@ -2,6 +2,8 @@ import type { CourseBundle, CourseCheck, CourseGuidance, CourseLesson, CourseTas
 import type { Localized } from './content'
 import type { Requirement } from '../platform/contract'
 import { curriculumV2Course } from './curriculum-v2-profile'
+import { arsNvaHaChapter } from './ars-nva-ha-course'
+import { arsNvaHaLessonId, arsNvaHaLessonTopology } from './ars-nva-ha-scenario'
 import {
   curriculumV2LessonIds, curriculumV2Topologies, curriculumV2Requirements, curriculumV2HaRequirements,
   curriculumV2Packet, curriculumV2RegionalRequirements, curriculumV2Segments,
@@ -961,8 +963,17 @@ hybridChapters()
     ])
 }
 
+const arsChapter = arsNvaHaChapter(curriculumV2Course.contentVersion)
+lessons.splice(lessons.findIndex(lesson => lesson.id === 'v2-nva-ha') + 1, 0, arsChapter.lesson)
+lessons.find(lesson => lesson.id === 'v2-segmentation')!.prerequisites = [arsNvaHaLessonId]
+checks.push(...arsChapter.checks)
+guidance.push(...arsChapter.guidance)
+
 export const curriculumV2Bundle: CourseBundle = {
   schemaVersion: 1, course: curriculumV2Course, lessons,
-  scenarios: curriculumV2LessonIds.map((id) => ({ id, document: { mode: 'full', topology: curriculumV2Topologies[id] } })),
+  scenarios: [
+    ...curriculumV2LessonIds.map((id) => ({ id, document: { mode: 'full' as const, topology: curriculumV2Topologies[id] } })),
+    { id: arsNvaHaLessonId, document: { mode: 'full', topology: arsNvaHaLessonTopology() } },
+  ],
   checks, guidance,
 }

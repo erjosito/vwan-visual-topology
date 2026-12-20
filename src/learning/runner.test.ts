@@ -8,7 +8,7 @@ import type { AzSimulationResult } from '../azure-net/engine'
 import { applyAzWanAction } from '../azure-net/wan-fabric'
 import { applyAzRoutingIntentEdit } from '../azure-net/routing-intent'
 import { requirementDescription } from './runner-content'
-import { createCourseRunner, lessonHistory, orderedTasks, type LearningWorkspace, type RunnerOptions, type TaskCompletion } from './runner'
+import { createCourseRunner, lessonCanBeStarted, lessonHistory, orderedTasks, type LearningWorkspace, type RunnerOptions, type TaskCompletion } from './runner'
 import { createProgressLedger, guidedProgressKey } from './progress-ledger'
 import { newBeltAchievement } from './belt-achievement'
 import { achievedStages } from './belt-stages'
@@ -287,9 +287,48 @@ describe('evidence-gated course runner', () => {
     expect(h.state().completions).toHaveLength(original.length * 2)
   })
 
+  it('offers inserted challenges without interrupting returning progress and keeps first-time progression sequential', async () => {
+    const old = harness()
+    await old.finishPeering()
+    const original = structuredClone([...old.state().completions])
+    const bundle = structuredClone(old.bundle)
+    bundle.course.contentVersion++
+    const prior = bundle.lessons[0]
+    const task = { ...prior.tasks[1], id: 'inserted.predict', awardId: 'inserted.predict.award' }
+    const added: CourseBundle['lessons'][number] = { ...prior, id: 'inserted', introducedInVersion: bundle.course.contentVersion, taskOrder: [task.id], tasks: [task],
+      prerequisites: [prior.id] }
+    bundle.lessons.splice(1, 0, added)
+    bundle.course.lessonOrder.splice(1, 0, added.id)
+    const h = harness({ completions: original }, bundle)
+    expect(h.state().taskId).toBe('override.load')
+    expect(lessonCanBeStarted(bundle, original, added.id)).toBe(true)
+    h.runner.replayLesson(added.id)
+    expect(h.state().taskId).toBe(task.id)
+    h.load()
+    await h.pass('no-connection')
+    expect(h.state().taskId).toBe('override.load')
+    expect(h.state().completions.slice(0, original.length)).toEqual(original)
+    expect(h.state().completions.at(-1)).toMatchObject({ lessonId: added.id, lessonVersion: 1, lessonCompleted: true })
+    expect(lessonHistory(bundle, h.state().completions, added).status).toBe('current')
+    h.runner.replayLesson(added.id)
+    await h.pass('no-connection')
+    expect(h.state().celebration?.points).toBe(0)
+    expect(h.state().completions).toHaveLength(original.length + 1)
+
+    const newCompletions = original.map((entry) => ({ ...entry, contentVersion: bundle.course.contentVersion }))
+    const firstTime = harness({ completions: newCompletions }, bundle)
+    expect(firstTime.state().taskId).toBe(task.id)
+    expect(lessonCanBeStarted(bundle, newCompletions, 'route-override')).toBe(false)
+    expect(lessonCanBeStarted(bundle, [], added.id)).toBe(false)
+    firstTime.runner.replayLesson('route-override')
+    expect(firstTime.state().replayLessonId).toBeUndefined()
+    added.reassessmentPolicy = 'required'
+    expect(harness({ completions: original }, bundle).state().taskId).toBe(task.id)
+  })
+
   it('keeps C12 accessible after a historical C11 pass and offers optional updated replay without rewriting history', async () => {
     const added = new Set(['v2-segmentation.add-shared-service', 'v2-segmentation.inspect-shared-blue'])
-    const completions = orderedTasks(curriculumV2Bundle).filter(({ task }) => !added.has(task.id)).map(({ task, lesson }) => ({
+    const completions = orderedTasks(curriculumV2Bundle).filter(({ lesson, task }) => !lesson.introducedInVersion && !added.has(task.id)).map(({ task, lesson }) => ({
       courseId: curriculumV2Bundle.course.id, contentVersion: 9, lessonId: lesson.id, taskId: task.id,
       assessmentVersion: lesson.id === 'v2-segmentation' ? 1 : task.assessmentVersion,
       checkId: task.checkId, awardId: task.awardId, points: task.points, title: task.title,
@@ -304,7 +343,7 @@ describe('evidence-gated course runner', () => {
     h.edit((document) => { document.topology.vnets[0].name = 'Retained practice edit' })
     const saved = structuredClone(h.live()!.practice)
     expect(h.state().taskId).toBe('v2-handover.inspect-source')
-    expect(lessonHistory(h.bundle, completions, h.bundle.lessons[10])).toMatchObject({ completed: true, status: 'legacy' })
+    expect(lessonHistory(h.bundle, completions, h.bundle.lessons.find((lesson) => lesson.id === 'v2-segmentation')!)).toMatchObject({ completed: true, status: 'legacy' })
     h.runner.replayLesson('v2-segmentation')
     expect(h.state().taskId).toBe('v2-segmentation.inspect-source')
     await h.inspect()
@@ -436,7 +475,7 @@ describe('evidence-gated course runner', () => {
     ['v2-secured-wan', 'attach-service', 'shared', 2],
   ] as const)('rechecks %s connection onboarding without repeating XP or revoking belts', async (scenarioId, step, vnetId, oldVersion) => {
     const taskId = `${scenarioId}.${step}`
-    const completions = orderedTasks(curriculumV2Bundle).map(({ task, lesson }) => ({
+    const completions = orderedTasks(curriculumV2Bundle).filter(({ lesson }) => !lesson.introducedInVersion).map(({ task, lesson }) => ({
       courseId: curriculumV2Bundle.course.id, contentVersion: 3, lessonId: lesson.id, taskId: task.id,
       assessmentVersion: task.id === taskId ? oldVersion : task.assessmentVersion,
       checkId: task.checkId, awardId: task.awardId, points: task.points,
@@ -498,7 +537,7 @@ describe('evidence-gated course runner', () => {
 
   it('reopens historical C02 UDR assessments without repeating awards or completed checkpoints', async () => {
     const steps = ['summary', 'forward', 'return'].map((step) => `v2-firewall.${step}`)
-    const completions = orderedTasks(curriculumV2Bundle).map(({ task, lesson }) => ({
+    const completions = orderedTasks(curriculumV2Bundle).filter(({ lesson }) => !lesson.introducedInVersion).map(({ task, lesson }) => ({
       courseId: curriculumV2Bundle.course.id, contentVersion: 3, lessonId: lesson.id, taskId: task.id,
       assessmentVersion: steps.includes(task.id) ? 1 : task.assessmentVersion,
       checkId: task.checkId, awardId: task.awardId, points: task.points,
@@ -619,7 +658,7 @@ describe('evidence-gated course runner', () => {
     const newTasks = new Set(['inspect-local-spoke', 'create-regional-hub', 'connect-regional-spokes', 'inspect-regional-local',
       'inspect-cross-hub'].map((step) => `v2-wan.${step}`).concat(['v2-secured-wan.inspect-unsecured', 'v2-secured-wan.inspect-publication',
         'v2-segmentation.add-shared-service', 'v2-segmentation.inspect-shared-blue']))
-    const completions = orderedTasks(curriculumV2Bundle).filter(({ task }) => !newTasks.has(task.id)).map(({ task, lesson }) => ({
+    const completions = orderedTasks(curriculumV2Bundle).filter(({ lesson, task }) => !lesson.introducedInVersion && !newTasks.has(task.id)).map(({ task, lesson }) => ({
       courseId: curriculumV2Bundle.course.id, contentVersion: 4, lessonId: lesson.id, taskId: task.id,
       assessmentVersion: task.id === 'v2-secured-wan.verify-original' ? 1 : task.assessmentVersion,
       checkId: task.checkId, awardId: task.awardId, points: task.points,
@@ -635,7 +674,7 @@ describe('evidence-gated course runner', () => {
   })
 
   it('requires the real peering chain and fresh Application inspection without revoking historical belts or re-awarding XP', async () => {
-    const completions = orderedTasks(curriculumV2Bundle).map(({ task, lesson }) => ({
+    const completions = orderedTasks(curriculumV2Bundle).filter(({ lesson }) => !lesson.introducedInVersion).map(({ task, lesson }) => ({
       courseId: curriculumV2Bundle.course.id, contentVersion: 1, lessonId: lesson.id, taskId: task.id,
       assessmentVersion: task.id === 'v2-peering.inspect-local' ? task.assessmentVersion : 1, checkId: task.checkId, awardId: task.awardId, points: task.points,
       title: task.title, sessionId: 'earlier', revision: 1, scope: 1, engineVersion: 'earlier', completedAt: '2026-11-18T12:00:00Z',
@@ -852,7 +891,8 @@ describe('evidence-gated course runner', () => {
     const before = all.filter((entry) => entry.taskId !== curriculumV2Assessments[0].taskId)
     const achievement = newBeltAchievement(curriculumV2Bundle, before, all)!
     expect(achievement).toMatchObject({ previousBeltId: 'white', beltId: 'black' })
-    expect(achievedStages(achievement).map((stage) => stage.lessonIds)).toEqual(curriculumV2Bundle.course.lessonOrder.map((id) => [id]))
+    expect(achievedStages(achievement).map((stage) => stage.lessonIds)).toEqual(curriculumV2Bundle.course.lessonOrder
+      .filter((id) => curriculumV2Bundle.lessons.find((lesson) => lesson.id === id)?.introducedInVersion === undefined).map((id) => [id]))
     expect(newBeltAchievement(curriculumV2Bundle, all, before)).toBeUndefined()
     expect(newBeltAchievement(curriculumV2Bundle, all, all)).toBeUndefined()
   })

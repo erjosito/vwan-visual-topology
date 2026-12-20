@@ -9,12 +9,73 @@ import { guidedProgressKey } from '../src/learning/progress-ledger'
 import { practiceWorkspaceKey } from '../src/learning/practice-workspace'
 import { statusLabels } from '../src/learning/status-content'
 import { sidebarLabels } from '../src/learning/sidebar-content'
+import { runnerLabels } from '../src/learning/runner-content'
 import { cloudFixture } from '../tests/user-cloud-fixture'
 import { openWorkspaceActions } from './document-action-helpers'
 import { currentCurriculumStorageState, completionFixture, openLearning, openLearningMenu,
   learningAdvancedOptions, learningOptions, learningSidebar } from './learning-helpers'
 
 test.use({ storageState: currentCurriculumStorageState() })
+
+for (const language of ['en', 'ja'] as const) {
+  test(`${language}: returning learners discover new challenges and updated editions without losing progress or practice`, async ({ page }) => {
+    const added = curriculumV2Bundle.lessons.find((lesson) => lesson.id === 'v2-ars-nva-ha')!
+    const completions = completionFixture(curriculumV2Bundle).filter((entry) => entry.lessonId !== added.id).map((entry) => {
+      const lesson = curriculumV2Bundle.lessons.find((lesson) => lesson.id === entry.lessonId)!
+      return { ...entry, contentVersion: added.introducedInVersion! - 1,
+        lessonVersion: lesson.id === 'v2-segmentation' ? 1 : lesson.contentVersion,
+        lessonCompleted: entry.taskId === lesson.taskOrder.at(-1) }
+    })
+    const saved = curriculumV2Bundle.scenarios.find((scenario) => scenario.id === 'v2-handover')!.document
+    const ledger = JSON.stringify({ version: 1, policyVersion: 1, completions })
+    const practice = JSON.stringify({ version: 1, courseId: curriculumV2Bundle.course.id, scenarioId: 'v2-handover',
+      returnProvider: 'azure-net', active: true, document: saved })
+    await page.addInitScript(({ language, ledger, practice, progressKey, practiceKey }) => {
+      localStorage.setItem('vwan-visual-topology:language:v1', language)
+      if (!sessionStorage.getItem('returning-history-seeded')) {
+        localStorage.setItem(progressKey, ledger)
+        localStorage.setItem(practiceKey, practice)
+        sessionStorage.setItem('returning-history-seeded', 'true')
+      }
+    }, { language, ledger, practice, progressKey: guidedProgressKey, practiceKey: practiceWorkspaceKey })
+    if (language === 'ja') await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/?mode=full')
+    await openLearning(page)
+    const sidebar = learningSidebar(page)
+    await expect(sidebar.getByTestId('learning-task')).toHaveCount(0)
+    const retainedPractice = await page.evaluate((key) => localStorage.getItem(key), practiceWorkspaceKey)
+    expect(JSON.parse(retainedPractice!).document).toEqual(saved)
+    const notice = sidebar.getByTestId('learning-updates-notice')
+    await expect(notice).toContainText('2')
+    await notice.getByRole('button').click()
+    const history = sidebar.getByTestId('learning-challenge-history')
+    await expect(history).toBeFocused()
+    await expect(history.getByRole('row')).toHaveCount(curriculumV2Bundle.lessons.length + 1)
+    const row = history.getByTestId(`learning-challenge-history-${added.id}`)
+    await expect(row).toContainText(language === 'ja' ? '新しいチャレンジ' : 'New challenge')
+    const revised = history.getByTestId('learning-challenge-history-v2-segmentation')
+    await expect(revised).toContainText(language === 'ja' ? '第 1 版を完了' : 'Edition 1 completed')
+    await expect(revised).toContainText(language === 'ja' ? '新版が利用可能' : 'New edition available')
+    expect((await new AxeBuilder({ page }).include('[data-testid="learning-challenge-history"]').analyze()).violations).toEqual([])
+    await row.getByRole('button').click()
+    await sidebar.getByRole('button', { name: runnerLabels.replayConfirm[language], exact: true }).click()
+    await expect(sidebar.getByTestId('learning-task')).toHaveAttribute('data-task-id', added.taskOrder[0])
+    expect(await page.evaluate((key) => localStorage.getItem(key), practiceWorkspaceKey)).toBe(retainedPractice)
+    expect(await page.evaluate((key) => localStorage.getItem(key), guidedProgressKey)).toBe(ledger)
+    await sidebar.getByRole('button', { name: runnerLabels.return[language], exact: true }).click()
+    await expect(sidebar.getByTestId('learning-task')).toHaveCount(0)
+    await sidebar.getByTestId('learning-updates-notice').getByRole('button').click()
+    await sidebar.getByTestId('learning-challenge-history-v2-segmentation').getByRole('button').click()
+    await sidebar.getByRole('button', { name: runnerLabels.replayConfirm[language], exact: true }).click()
+    await expect(sidebar.getByTestId('learning-task')).toHaveAttribute('data-task-id', 'v2-segmentation.inspect-source')
+    expect(await page.evaluate((key) => localStorage.getItem(key), practiceWorkspaceKey)).toBe(retainedPractice)
+    expect(await page.evaluate((key) => localStorage.getItem(key), guidedProgressKey)).toBe(ledger)
+    await page.reload()
+    await openLearning(page)
+    await expect(sidebar.getByTestId('learning-updates-notice')).toContainText('2')
+    expect(await page.evaluate((key) => localStorage.getItem(key), guidedProgressKey)).toBe(ledger)
+  })
+}
 
 for (const archived of [exampleCourse, scenarioBundle]) for (const mixed of [false, true]) {
   test(`${archived.course.id}, mixed history ${mixed}: retirement preserves history without converting awards or selecting the old journey`, async ({ page }) => {
@@ -37,7 +98,7 @@ for (const archived of [exampleCourse, scenarioBundle]) for (const mixed of [fal
     await expect(learningSidebar(page).getByTestId('learning-active-track')).toContainText(curriculumV2Bundle.course.title.en)
     await expect(learningSidebar(page).getByTestId('learning-task')).toHaveAttribute('data-task-id',
       curriculumV2Bundle.lessons[0].tasks[mixed ? 2 : 0].id)
-    await expect(learningSidebar(page)).not.toContainText('edition')
+    await expect(learningSidebar(page).getByTestId('learning-updates-notice')).toHaveCount(0)
     await learningOptions(page)
     await expect(learningSidebar(page).getByRole('button', { name: /Switch to|Use revised|opt.in/i })).toHaveCount(0)
     await status.click()
@@ -106,6 +167,8 @@ test('header and sidebar share a single accessible learning-status panel', async
   await page.goto('/?mode=full')
   await openLearning(page)
   await learningOptions(page)
+  await expect(learningSidebar(page).getByTestId('learning-updates-notice')).toHaveCount(0)
+  await expect(learningSidebar(page).getByTestId('learning-challenge-history-v2-ars-nva-ha').getByRole('button')).toBeDisabled()
   await page.getByTestId('learning-status').click()
   await expect(page.getByTestId('learning-status-details')).toHaveCount(1)
   await learningSidebar(page).getByRole('button', { name: 'Learning progress & data', exact: true }).focus()

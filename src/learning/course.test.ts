@@ -19,6 +19,16 @@ function outcome(bundle: CourseBundle, lessonIndex: number) {
 }
 
 describe('declarative guided course content', () => {
+  it('rejects future chapter introduction versions without making legacy metadata mandatory', () => {
+    const bundle = structuredClone(curriculumV2Bundle)
+    bundle.lessons[0].introducedInVersion = bundle.course.contentVersion + 1
+    expect(() => validateCourse(bundle)).toThrow(/future introduction version/)
+    bundle.lessons[0].introducedInVersion = bundle.course.contentVersion
+    expect(() => validateCourse(bundle)).not.toThrow()
+    delete bundle.lessons[0].introducedInVersion
+    expect(() => validateCourse(bundle)).not.toThrow()
+  })
+
   it.each(['endpoint', 'address', 'return-owner', 'return-prefix'])('rejects an invalid native evidence scope: %s', (mutation) => {
     const bundle = structuredClone(curriculumV2Bundle)
     const check = bundle.checks.find((entry) => 'path' in entry.params && entry.params.path)!
