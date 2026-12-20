@@ -9,6 +9,7 @@ import { CompactBgpTable } from '../CompactBgpTable'
 import { cidr } from '../validation'
 
 registerJapaneseMessages({
+  'NVA VM unavailable in the simulated VM failure': 'シミュレートした VM 障害により NVA VM は利用不可',
   'NVA learned BGP routes': 'NVA が学習した BGP ルート',
   'ARS to NVA received candidates only. NVA advertisements and hosting-subnet effective routes are separate views.': 'ARS から NVA が受信する候補のみを表示します。NVA の広告とホストサブネットの有効ルートは別のビューです。',
   'ARS selects before export. NVA best-path selection and forwarding from these candidates are not modeled.': 'ARS はエクスポート前にルートを選択します。NVA の最適パス選択と、これらの候補による転送はモデル化されていません。',
@@ -56,6 +57,7 @@ const peerStates: Record<AzNvaBgpPeer['state'], string> = {
   available: 'Modeled peer available',
   'ars-disabled': 'ARS disabled',
   'bgp-disabled': 'NVA BGP disabled',
+  'vm-failed': 'NVA VM unavailable in the simulated VM failure',
   'unsupported-asn': 'Unsupported Azure-reserved peer ASN',
   'unsupported-appliance': 'Unsupported appliance kind',
   unreachable: 'No active direct VNet peering with bidirectional VNet access',
