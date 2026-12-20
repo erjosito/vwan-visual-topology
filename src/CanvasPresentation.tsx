@@ -154,7 +154,6 @@ export function CanvasControls({ zoom, onZoom, onResetView, onFitView, minZoom =
   children?: ReactNode
   status?: ReactNode
 }) {
-  const preview = useWorkspaceSession()?.presentationPreview
   const zoomLevels = [...new Set([minZoom, 0.75, 1, 1.25, 1.5, maxZoom, zoom])]
     .filter((level) => level === zoom || (level >= minZoom && level <= maxZoom)).sort((a, b) => a - b)
   return <div className="canvas-controls-stack">{status}<div className="canvas-controls" role="group" aria-label={t('Canvas controls')}>
@@ -170,13 +169,11 @@ export function CanvasControls({ zoom, onZoom, onResetView, onFitView, minZoom =
     <button type="button" onClick={onResetView}>{t('Reset view')}</button>
     {onFitView && <button type="button" onClick={onFitView}>{t('Fit view')}</button>}
     {children}
-    {!preview && <CanvasStyleSettings labeled={false} />}
   </div></div>
 }
 
 export function CanvasStyleSettings({ labeled = true }: { labeled?: boolean }) {
   const { style, setStyle, connectionStyle, setConnectionStyle, selectionActionsVisible, setSelectionActionsVisible } = useCanvasPresentation()
-  const preview = useWorkspaceSession()?.presentationPreview
   return <>
     <label>{labeled && t('Canvas style')}<select aria-label={t('Canvas style')} value={style} onChange={(event) => setStyle(event.target.value as CanvasStyle)}>
       <option value="grid">{t('Grid / edge-to-edge')}</option>
@@ -189,8 +186,8 @@ export function CanvasStyleSettings({ labeled = true }: { labeled?: boolean }) {
       <option value="straight">{t('Straight links')}</option>
     </select></label>
     <SpokeGroupingSetting />
-    {preview && <label className="row"><input type="checkbox" checked={selectionActionsVisible}
-      onChange={event => setSelectionActionsVisible(event.target.checked)} />{t('Show selection actions')}</label>}
+    <label className="row"><input type="checkbox" checked={selectionActionsVisible}
+      onChange={event => setSelectionActionsVisible(event.target.checked)} />{t('Show selection actions')}</label>
   </>
 }
 

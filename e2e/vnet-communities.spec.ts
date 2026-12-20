@@ -1,4 +1,4 @@
-import { downloadTopologyCopy } from './document-action-helpers'
+import { downloadTopologyCopy, openWorkspaceMenu, revealInDisclosures } from './document-action-helpers'
 import { expect, test, type Page } from '@playwright/test'
 import { createEmptyAzNetTopology } from '../src/azure-net/model'
 
@@ -32,7 +32,8 @@ for (const mode of ['full']) {
     }, topology())
     await page.goto(`/?mode=${mode}`)
     await menu(page, 'aznet-select-vnet-hub', 'Configure VNet & Elements')
-    const input = page.getByRole('textbox', { name: 'VNet BGP community', exact: true })
+    const input = page.getByRole('textbox', { name: 'VNet BGP community', exact: true, includeHidden: true })
+    await revealInDisclosures(input)
     await expect(input).toBeVisible()
     await expect(page.getByText('Captured regional community: 12076:50004', { exact: true })).toBeVisible()
     await input.fill('12076:65536')
@@ -57,13 +58,17 @@ for (const mode of ['full']) {
     await expect(rib).toContainText('Original VNet community configuration: 12076:20001')
     await page.reload()
     await menu(page, 'aznet-select-vnet-hub', 'Configure VNet & Elements')
+    await revealInDisclosures(input)
     await expect(input).toHaveValue('12076:20001')
     await input.fill('')
     await input.press('Tab')
     await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.vnets[0].bgpCommunities))
       .toEqual({ regionalCommunity: '12076:50004' })
+    await openWorkspaceMenu(page, 'View')
     await page.locator('[data-language-selector]').selectOption('ja')
-    const japanese = page.getByRole('textbox', { name: 'VNet BGP コミュニティ', exact: true })
+    await page.keyboard.press('Escape')
+    const japanese = page.getByRole('textbox', { name: 'VNet BGP コミュニティ', exact: true, includeHidden: true })
+    await revealInDisclosures(japanese)
     await expect(japanese).toBeVisible()
     await page.context().setOffline(true)
     await japanese.fill('12076:65536')

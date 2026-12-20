@@ -20,6 +20,7 @@ import { useCloudSession } from './cloud/useCloudSession'
 import { cloudDocumentKey, createDocumentSaveState, type CloudDocumentSource } from './cloud/document-state'
 import { createDocumentRuntime, desktopArtifact } from './document-runtime'
 import type { ArtifactDestination } from './document-commands'
+import { ContextualFeedback, ReportProblem, type FeedbackFailure } from './FeedbackEntry'
 
 const AzureNetApp = lazy(async () => {
   const [module, initialSamples] = await Promise.all([
@@ -97,9 +98,6 @@ function Workspace({ visible = true }: { visible?: boolean }) {
   const visibleRef = useRef(visible)
   const language = useLanguage()
   const text = (en: string, ja: string) => language === 'ja' ? ja : en
-  const [presentationPreview, setPresentationPreview] = useState(() => {
-    try { return localStorage.getItem('aznet-ui-preview:v1') !== 'false' } catch { return true }
-  })
   const cloud = useCloudSession()
   const accountId = cloud?.account?.id
   const accountRef = useRef(accountId)
@@ -144,8 +142,11 @@ function Workspace({ visible = true }: { visible?: boolean }) {
   const [documents] = useState(() => createWorkspaceDocuments(storage, () => ownership.current.current === 'owned', runtime.initialize))
   const [active, setActive] = useState<{ id: string; provider: WorkspaceProvider; revision: number }>()
   const [libraryOpen, setLibraryOpen] = useState(tabsStartup.recovery === 'invalid' || !startup.provider && !tabs.activeId)
-  const [notice, setNotice] = useState(tabsStartup.recovery
-    ? 'The workspace tab session could not be read. Its stored designs have not been replaced.' : startup.recovery ?? '')
+  const [{ message: notice, failure: noticeFailure }, setWorkspaceNotice] = useState<{ message: string; failure?: FeedbackFailure }>({
+    message: tabsStartup.recovery
+      ? 'The workspace tab session could not be read. Its stored designs have not been replaced.' : startup.recovery ?? '',
+  })
+  const setNotice = (message: string, failure?: FeedbackFailure) => setWorkspaceNotice({ message, failure })
   const [closing, setClosing] = useState<{ tabs: WorkspaceTab[]; confirmation: WorkspaceTab[]; after?: () => void }>()
   const [practice, setPractice] = useState<PracticeWorkspace>()
   const [practiceReady, setPracticeReady] = useState(false)
@@ -159,6 +160,7 @@ function Workspace({ visible = true }: { visible?: boolean }) {
   const learningRef = useRef<CourseRunner | undefined>(undefined)
   const learningLoading = useRef<Promise<CourseRunner> | undefined>(undefined)
   const learningRevision = useRef(0)
+  const learningFailures = useRef({ domains: [] as import('./failures').FailureDomain[], revision: 0 })
   const practiceRef = useRef<PracticeSession | undefined>(undefined)
   const practiceLoading = useRef<Promise<PracticeSession> | undefined>(undefined)
   const practiceHistory = useRef<WorkspaceEditorHistory | undefined>(undefined)
@@ -202,7 +204,8 @@ function Workspace({ visible = true }: { visible?: boolean }) {
           const cached = practiceHistory.current
           const document = cached ? { mode: 'full' as const, topology: cached.topology } : current.document
           if (practiceRef.current?.isObsolete(document)) return undefined
-          return { practice: { ...current, document }, revision: learningRevision.current, scope: request.current }
+          return { practice: { ...current, document }, revision: learningRevision.current, scope: request.current,
+            failures: learningFailures.current }
         },
       })
       learningRef.current = runner
@@ -618,12 +621,16 @@ function Workspace({ visible = true }: { visible?: boolean }) {
     }
     return openedId
   }
-  const reportImportError = (error: unknown) => setNotice(`Import rejected: ${error instanceof SyntaxError
-    ? 'Invalid JSON. Check the file syntax.' : error instanceof Error ? error.message : 'Unexpected import error.'}`)
+  const reportImportError = (error: unknown, includeContext = true) => {
+    const invalidJson = error instanceof SyntaxError
+    setNotice(`Import rejected: ${invalidJson
+      ? 'Invalid JSON. Check the file syntax.' : error instanceof Error ? error.message : 'Unexpected import error.'}`,
+    includeContext ? invalidJson ? 'invalid-json' : 'import-rejected' : undefined)
+  }
   const openDocument = async (...args: Parameters<typeof openDocumentCore>) => {
     try { setNotice(''); return await openDocumentCore(...args) }
     catch (error) {
-      reportImportError(error)
+      reportImportError(error, args[2]?.sampleId === undefined)
       throw error
     }
   }
@@ -697,12 +704,8 @@ function Workspace({ visible = true }: { visible?: boolean }) {
     window.addEventListener('storage', changed)
     return () => window.removeEventListener('storage', changed)
   }, [active, activeSave])
-  return <WorkspaceSessionContext value={{
+  return <ContextualFeedback><WorkspaceSessionContext value={{
     tabId: !practicing ? active?.id : undefined,
-    presentationPreview, setPresentationPreview: (value) => {
-      setPresentationPreview(value)
-      try { localStorage.setItem('aznet-ui-preview:v1', String(value)) } catch { /* Keep the choice in this tab. */ }
-    },
     openLibrary: () => { leavePractice(); request.current++; setLibraryOpen(true) },
     newDocument: () => { void newWorkspace() },
     openDocument, reportImportError, getRequestVersion: () => request.current,
@@ -763,6 +766,12 @@ function Workspace({ visible = true }: { visible?: boolean }) {
     },
     loadLearning, learning, learningState,
     reportLearningObservation: (event) => learningRef.current?.observe(event),
+    reportLearningFailures: (domains) => {
+      const keys = (values: import('./failures').FailureDomain[]) => JSON.stringify(values.map((value) => `${value.kind}:${value.id}`).sort())
+      if (keys(domains) === keys(learningFailures.current.domains)) return
+      learningFailures.current = { domains: structuredClone(domains), revision: learningFailures.current.revision + 1 }
+      learningRef.current?.workspaceChanged()
+    },
     learningProgress, resetLearningProgress: (expected) => writeProgress(true, expected),
     retryLearningProgress: () => writeProgress(),
     backupLearningProgress: progress.backup,
@@ -792,9 +801,10 @@ function Workspace({ visible = true }: { visible?: boolean }) {
         getCommands={tab => documents.get(tab).commands}
         onActivate={tab => { if (tab.id !== active?.id && activateTab(tab)) tabFocusRequest.current = tab.id }}
         onClose={tab => closeTabs([tab])} onNew={() => { void newWorkspace() }} /> : null }}>
-    <div className={`simulator-shell${maximized ? ' canvas-maximized' : ''}`} data-canvas-style={style} data-ui-preview={presentationPreview || undefined}
+    <div className={`simulator-shell${maximized ? ' canvas-maximized' : ''}`} data-canvas-style={style} data-ui-preview
       data-header-actions={headerActionsOpen || undefined}>
-      {notice && !libraryOpen && <div role="alert" className="notice error workspace-import-notice"><span>{localizeDiagnostic(notice)}</span>
+      {notice && !libraryOpen && <div className="notice error workspace-import-notice"><span role="alert">{localizeDiagnostic(notice)}</span>
+        {noticeFailure && <ReportProblem failure={noticeFailure} />}
         <button type="button" onClick={() => setNotice('')}>{t('Dismiss')}</button>
       </div>}
       {practiceReady && active && !practicing && !libraryOpen && (ownership.status === 'blocked' || ownership.status === 'memory')
@@ -818,7 +828,7 @@ function Workspace({ visible = true }: { visible?: boolean }) {
       </>}
       </div>
       {practiceReady && libraryOpen && <Suspense fallback={<p role="status">{t('Loading workspace…')}</p>}>
-        <WorkspaceLibrary required={!active} notice={notice} onOpen={open} onNew={() => { void newWorkspace() }}
+        <WorkspaceLibrary required={!active} notice={notice} noticeFailure={noticeFailure} onOpen={open} onNew={() => { void newWorkspace() }}
           onReopen={reopenTab} onCloseAll={tabs.tabs.length ? () => closeTabs(tabs.tabs) : undefined}
           onResetTabs={tabsStartup.recovery === 'invalid' && ownership.status === 'owned' ? resetTabList : undefined}
           onResumePractice={practice && !practicing ? resumePractice : undefined} onClose={() => setLibraryOpen(false)} />
@@ -827,5 +837,5 @@ function Workspace({ visible = true }: { visible?: boolean }) {
         onClose={() => setClosing(undefined)} onDiscard={() => { void finishClose(closing.tabs, closing.after) }} /></Suspense>}
     </div>
     </WorkspaceTabsContext>
-  </WorkspaceSessionContext>
+  </WorkspaceSessionContext></ContextualFeedback>
 }

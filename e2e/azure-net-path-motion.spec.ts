@@ -1,3 +1,5 @@
+import { openWorkspaceMenu, revealInDisclosures } from './document-action-helpers'
+import { openSelectedVnetDetail } from './packet-trace-helpers'
 import { expect, test, type Page } from '@playwright/test'
 import { createEmptyAzNetTopology } from '../src/azure-net/model'
 import { learningAnchor, loadLearningNetwork, openLearning } from './learning-helpers'
@@ -121,7 +123,7 @@ for (const mode of ['full']) {
     const node = page.getByTestId('aznet-select-vnet-hub')
     await node.focus()
     await page.keyboard.press('Enter')
-    await page.getByRole('button', { name: 'VNet detail', exact: true }).click()
+    await openSelectedVnetDetail(page)
     await expect(page.locator('dialog[open]')).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(page.locator('dialog[open]')).toHaveCount(0)
@@ -148,7 +150,9 @@ for (const mode of ['full']) {
     ])
     expect(await page.locator('.path-flow-circle').count()).toBeGreaterThan(2)
     for (const style of ['default', 'curved', 'straight']) {
+      await openWorkspaceMenu(page, 'View')
       await page.getByLabel('Connection style', { exact: true }).selectOption(style)
+      await page.keyboard.press('Escape')
       const motion = await forward.evaluate(async (flow) => {
       const svg = flow.ownerSVGElement!
       const track = flow.querySelector<SVGPathElement>('.path-flow-track')!
@@ -213,6 +217,7 @@ for (const mode of ['full']) {
     await openMenu(page, 'aznet-subnet-workload')
     await page.getByRole('menuitem', { name: 'Show path to', exact: true }).click()
     await page.getByRole('menuitem', { name: 'All workload endpoints', exact: true }).click()
+    await page.getByTestId('flow-group-pair').filter({ hasText: 'Hub workload' }).click()
     await expect(page.locator('.path-flow')).toHaveCount(2)
     expect(await forward.evaluate((node) => JSON.parse(node.getAttribute('data-segments')!))).toEqual([
       { id: 'peer', from: 'vnet:spoke', to: 'vnet:hub' },
@@ -258,15 +263,17 @@ test('flags a bad default next hop even when BGP bypasses it, and stops the trac
   await expect(page.getByTestId('aznet-autofix-udr-next-hop-unresolved')).toHaveCount(0)
   await openMenu(page, 'aznet-subnet-workload')
   await page.getByRole('menuitem', { name: 'Configure Subnet (Name, Prefix, Route Table, PE Policies)...', exact: true }).click()
+  await revealInDisclosures(page.getByTestId('aznet-rt-disable-bgp-bad-default'))
   await page.getByTestId('aznet-rt-disable-bgp-bad-default').check()
   await page.getByTestId('aznet-tab-tracer').click()
+  await page.getByTestId('aznet-run-trace-btn').click()
   await expect(page.getByTestId('aznet-symmetry-verdict')).toContainText('Flow Blocked')
   await expect(page.locator('.path-flow[data-direction="forward"]')).toHaveCount(0)
   await expect(page.locator('.path-flow[data-direction="return"]')).toHaveCount(1)
   await expect(page.getByTestId('aznet-forward-hops')).toContainText('10.0.1.69')
 })
 
-for (const preview of [false, true]) {
+for (const preview of [true]) {
   test(`${preview ? 'default' : 'legacy'} presentation preserves native path motion in protected practice`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 1000 })
     await page.emulateMedia({ reducedMotion: 'no-preference' })

@@ -11,6 +11,7 @@ import { validateVpnNat } from '../vpn-nat'
 import { validateSubnetPeeringScopes } from './subnet-peering'
 import { parseVnetBgpCommunities } from '../vnet-communities'
 import { parseWarningAcknowledgements } from '../warning-acknowledgements'
+import { parseBestPracticeAcknowledgements } from '../best-practice-acknowledgements'
 import { connectedGroupErrors } from './connected-groups'
 import { interWanVpnErrors } from '../inter-wan-vpn'
 import { parseAzP2s } from './p2s'
@@ -100,7 +101,7 @@ const schema = object({
       ...named, kind: choice('azure-firewall', 'nva-vm', 'vnra'), subnetId: id, privateIp: text, enableIpForwarding: bool,
       staticRoutes: array(object({ id, prefix: text, nextHopKind: choice('subnet', 'gateway', 'appliance', 'internet', 'drop'), enabled: bool }, { nextHopIp: text })),
     }, {
-      asn, bgpEnabled: bool, vwanBgpEnabled: bool, inspectsTraffic: bool, advertisedPrefixes: strings,
+      asn, bgpEnabled: bool, vwanBgpEnabled: bool, inspectsTraffic: bool, simulatedVmFailure: bool, advertisedPrefixes: strings,
       advertisedRouteAttributes: array(object({ prefix: text }, { asPath: asns, communities: strings })),
     })),
   }, {
@@ -170,6 +171,7 @@ const schema = object({
   })),
   connectedGroups: array(object({ ...named, memberVnetIds: array(id) }, { scope: choice('regional', 'global') })),
   warningAcknowledgements: (value) => { parseWarningAcknowledgements(value) },
+  bestPracticeAcknowledgements: (value) => { parseBestPracticeAcknowledgements(value) },
   erGlobalReachLinks: array(object({ ...named, locationAId: id, locationBId: id, enabled: bool })),
   layout: object({ mode: choice('layered', 'constellation'), positions: (v, p) => {
     object({})(v, p)
@@ -333,6 +335,9 @@ export function parseAzNetTopology(input: unknown): AzNetTopology {
       if (instances.length && gateway.kind !== 'Vpn') fail(gateway.id, 'VPN instances require a VPN gateway')
     }
     for (const app of vnet.appliances) {
+      if (app.simulatedVmFailure !== undefined && app.kind !== 'nva-vm') {
+        fail(app.id, 'Simulated VM failure requires an NVA VM.')
+      }
       if (app.vwanBgpEnabled && (app.kind === 'azure-firewall' || !isVwanNvaAsn(app.asn ?? 65501))) {
         fail(app.id, 'Spoke NVA peering requires an NVA with a non-reserved public or private 2-byte ASN.')
       }

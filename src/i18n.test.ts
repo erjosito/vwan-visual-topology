@@ -3,6 +3,8 @@ import { loadLanguage, localizeDiagnostic, readLanguage, translate } from './i18
 import { example } from './model'
 import { simulate, traceFlow } from './routing'
 import { validateTopology } from './validation'
+import './flow-explorer-messages-ja'
+import './flow-path-messages'
 
 const earlyDiagnostic = localizeDiagnostic('Forwarding loop at Before catalog.', 'ja')
 beforeAll(() => loadLanguage('ja'))
@@ -32,6 +34,19 @@ describe('localization boundaries', () => {
       expect(readLanguage({ getItem: () => value })).toBe('en')
     }
     expect(readLanguage({ getItem: () => { throw new Error('denied') } })).toBe('en')
+  })
+
+  it('localizes progressive Flow controls and shared Path evidence', () => {
+    expect(translate('ja', 'Flow')).toBe('フロー')
+    expect(translate('ja', 'Add traffic details')).toBe('トラフィックの詳細を追加')
+    expect(translate('ja', 'Run')).toBe('実行')
+    expect(translate('ja', 'Query source IPv4 address')).toBe('クエリ送信元 IPv4 アドレス')
+    expect(translate('ja', 'Lookup destination IPv4 address')).toBe('参照先 IPv4 アドレス')
+    expect(translate('ja', 'Enter a valid IPv4 address for the route source.')).toBe('ルート送信元に有効な IPv4 アドレスを入力してください。')
+    expect(translate('ja', 'The route source address must fall inside the selected endpoint prefix.')).toBe('ルート送信元アドレスは、選択したエンドポイントのプレフィックス内である必要があります。')
+    expect(translate('ja', 'Enter a valid IPv4 address for the lookup destination.')).toBe('参照先に有効な IPv4 アドレスを入力してください。')
+    expect(translate('ja', 'Path')).toBe('パス')
+    expect(translate('ja', 'Hop evidence')).toBe('ホップの根拠')
   })
 
   it('preserves opaque names, addresses, acronyms and placeholder-looking user text', () => {

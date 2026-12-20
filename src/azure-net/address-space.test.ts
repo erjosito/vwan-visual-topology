@@ -103,7 +103,10 @@ describe('subnet-free VNet address-space parity', () => {
       ['vnet:regional-work:10.2.0.0/24', '10.2.0.0/24'], ['vnet:remote-work:10.3.0.0/24', '10.3.0.0/24'],
     ])
     const context = azEndpointContext(native, options[1])
-    expect(context).toEqual({ owner: { kind: 'vnet', id: 'local' }, address: '10.11.0.4' })
+    expect(context).toEqual({
+      owner: { kind: 'vnet', id: 'local' }, routeKey: options[1].key, prefix: options[1].prefix,
+      address: '10.11.0.4', addressIsRepresentative: true,
+    })
     expect(azContextEndpointKey(native, options, context)).toBe(options[1].key)
     expect(locateDestinationIp(native, '10.11.0.4').endpoint).toEqual({ kind: 'vnet', vnetId: 'local' })
     const report = analyzeAzNetConnectivity(native, simulateAzNet(native), { scope: 'all' })

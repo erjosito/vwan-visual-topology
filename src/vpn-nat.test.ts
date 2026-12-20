@@ -10,10 +10,54 @@ import { generateAzNetBicep } from './azure-net/bicep-export'
 import { importAzNetCapture } from './azure-net/azure-import'
 import { example } from './model'
 import { validateTopology } from './validation'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { VpnNatFlowDiagram } from './VpnNatFlowDiagram'
 
 const tuple = { sourceAddress: '10.0.0.4', destinationAddress: '192.168.2.5', protocol: 'tcp' as const, sourcePort: 12345, destinationPort: 443 }
 
 describe.each(['classic', 'vwan'] as const)('%s VPN overlap NAT', (provider) => {
+  it('presents original owner/direction and per-rule tuples, without fabricating native-hop packet stages', () => {
+    const topology = vpnNatFixture(provider), connection = topology.vpnConnections[0]
+    const request = { connectionId: connection.id, direction: 'ingress' as const, tuple }
+    const result = traceVpnNatPacket(topology, request)
+    const html = renderToStaticMarkup(createElement(VpnNatFlowDiagram, { connection, request, result }))
+    expect(html).toContain('Original VPN connection')
+    expect(html).toContain('Branch to Azure')
+    expect(html).toContain('10.0.0.4:12345 → 192.168.2.5:443')
+    expect(html).toContain('192.168.1.4:12345 → 10.0.0.5:443')
+    expect(html.match(/class="packet-hop flow-path-hop"/g)).toHaveLength(4)
+    expect(html).toContain('Static 1:1 address offset')
+    expect(html).toContain('Route lookup context only')
+    expect(html).toContain('not an independent reverse initiation')
+  })
+
+  it('shows dynamic ranges at every affected boundary, restoring original values only after the inverse mapping', () => {
+    const topology = vpnNatFixture(provider), connection = topology.vpnConnections[0]
+    Object.assign(connection.nat!.rules[0], { type: 'Dynamic', externalMapping: '192.168.1.0/28',
+      ipConfigurationId: provider === 'classic' ? 'default' : '0' })
+    const request = { connectionId: connection.id, direction: 'ingress' as const, tuple }
+    const result = traceVpnNatPacket(topology, request)
+    const html = renderToStaticMarkup(createElement(VpnNatFlowDiagram, { connection, request, result }))
+    expect(html.match(/192\.168\.1\.0\/28:1-65535/g)).toHaveLength(3)
+    expect(html).toContain('192.168.2.5:443 → 10.0.0.4:12345')
+    expect(html).toContain('unknown port')
+    expect(html).not.toContain('192.168.1.0:49152')
+  })
+
+  it('refuses a different original owner and retains missing-mapping/return evidence without a delivery claim', () => {
+    const topology = vpnNatFixture(provider), connection = topology.vpnConnections[0]
+    topology.vpnConnections.push({ ...structuredClone(connection), id: 'other', name: 'Other link', enabled: false })
+    const request = { connectionId: 'other', direction: 'ingress' as const, tuple }
+    const result = traceVpnNatPacket(topology, request)
+    expect(result.forward.routing).not.toBe('reachable')
+    const html = renderToStaticMarkup(createElement(VpnNatFlowDiagram, { connection: topology.vpnConnections[1], request, result }))
+    expect(html).toContain('disabled')
+    expect(html).toContain('No VPN NAT mapping was assessed')
+    expect(html).toContain('not-assessed')
+    expect(() => traceVpnNatPacket(topology, { ...request, connectionId: 'missing' })).toThrow(/original VPN connection/)
+  })
+
   it('persists optional NAT configuration without changing old saves', () => {
     const topology = vpnNatFixture(provider)
     expect(parseAzNetTopology(JSON.parse(JSON.stringify(topology)))).toEqual(topology)

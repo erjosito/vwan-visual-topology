@@ -29,6 +29,11 @@ application. They can contain sensitive addresses, resource identifiers,
 configuration, and text you enter. Device permissions, disk encryption,
 browser settings, backups, and synchronization services are under your control.
 
+On-demand best-practice reviews run locally without uploading evidence or
+fetching guidance at runtime. Acknowledgements, accepted design exceptions and
+optional rationale are stored in the saved design, and travel with designs you
+export or share. Do not put secrets in rationale.
+
 ## Website visits and downloads
 
 Using the web application requires downloading its pages and assets from Azure
@@ -60,10 +65,13 @@ and [GitHub Privacy Statement](https://docs.github.com/en/site-policy/privacy-po
 - **Feedback and issues:** The web feedback feature opens a pre-filled issue
   form on GitHub after you choose to continue. The URL includes your entered
   category, title and description, the application revision, and a generated
-  report reference. GitHub receives those values when the form opens; submitting
-  the issue publishes them with your GitHub identity. No topology, screenshot,
-  configuration, or browser log is automatically attached. Do not include
-  secrets or confidential information.
+  report reference. If you choose **Report a problem** after an import, simulation,
+  or save fails, you can review or remove the app-provided action and predefined
+  failure code before continuing. This context is not saved with your draft.
+  Nothing is sent automatically. GitHub receives the report when the form
+  opens; submitting the issue publishes it with your GitHub identity. No raw
+  error, topology, screenshot, configuration, or browser log is automatically
+  attached. Do not include secrets or confidential information.
 - **Share links and exports:** A web share link contains a topology snapshot in
   its URL fragment. It is not encrypted or redacted; anyone with the link can
   read the design. The fragment is not sent in the normal HTTP request, but the

@@ -80,6 +80,151 @@ function checkHarness(check: CourseCheck, document: PlatformDocument, count = 1)
 }
 
 describe('evidence-gated course runner', () => {
+  const observeNative = (h: ReturnType<typeof harness>) => {
+    if (h.state().observation) h.runner.observe(h.state().observation!)
+    for (const event of h.state().nativeObservations ?? []) h.runner.observe(event)
+  }
+  const failure = (h: ReturnType<typeof harness>, id?: string) => {
+    const live = h.live()!
+    live.failures = { revision: (live.failures?.revision ?? 0) + 1,
+      domains: id ? [{ kind: 'er-location', id, name: id === 'location-a' ? 'Amsterdam' : 'London' }] : [] }
+    h.runner.workspaceChanged()
+  }
+  const outageHarness = (lessonId: 'v2-er-locations' | 'v2-vpn-backup', overrides: Partial<RunnerOptions> = {}) => {
+    const task = `${lessonId}.${lessonId === 'v2-er-locations' ? 'withdraw-warehouse-a' : 'withdraw-er'}`
+    const h = harness({ completions: beforeTask(curriculumV2Bundle, task), ...overrides }, curriculumV2Bundle)
+    h.load(h.bundle.scenarios.findIndex((scenario) => scenario.id === lessonId))
+    h.edit((document) => {
+      if (lessonId === 'v2-er-locations') document.topology.erLinks.find((link) => link.id === 'warehouse-er-b')!.enabled = true
+      else Object.assign(document.topology.vpnConnections[0], { enabled: true, bgpEnabled: true })
+    })
+    return h
+  }
+  it.each(['v2-er-locations', 'v2-vpn-backup'] as const)('requires exact native outage and fresh paired path evidence in %s without baseline mutation', async (id) => {
+    const h = outageHarness(id)
+    const baseline = structuredClone(h.live()!.practice.document)
+    observeNative(h)
+    await h.runner.assess()
+    expect(h.state().feedback).toBe('requirements')
+    failure(h, 'location-b')
+    observeNative(h)
+    await h.runner.assess()
+    expect(h.state().feedback).toBe('requirements')
+    failure(h, 'location-a')
+    const [forward, reverse] = h.state().nativeObservations!
+    h.runner.observe({ ...forward, prefix: 'wrong-endpoints' })
+    h.runner.observe(reverse)
+    await h.runner.assess()
+    expect(h.state().feedback).toBe('inspect')
+    h.runner.observe(forward)
+    await h.runner.assess()
+    expect(h.state().feedback).toBe('passed')
+    expect(h.live()!.practice.document).toEqual(baseline)
+    failure(h)
+    expect(h.runner.advance()).toBe(false)
+    failure(h, 'location-a')
+    h.runner.observe(forward); h.runner.observe(reverse)
+    await h.runner.assess()
+    expect(h.state().feedback).toBe('inspect')
+    observeNative(h)
+    await h.pass()
+    expect(h.completed).toHaveBeenCalledTimes(1)
+    expect(h.live()!.practice.document).toEqual(baseline)
+  })
+  it.each(['v2-er-locations', 'v2-vpn-backup'] as const)('rejects manual attachment withdrawal as a substitute for %s location failure', async (id) => {
+    const h = outageHarness(id)
+    failure(h, 'location-a')
+    h.edit((document) => { document.topology.erLinks.find((link) => link.id === 'warehouse-er-a')!.enabled = false })
+    observeNative(h)
+    await h.runner.assess()
+    expect(h.state().feedback).toBe('requirements')
+    expect(h.runner.advance()).toBe(false)
+  })
+  it.each(['v2-er-locations.withdraw-azure-a', 'v2-er-locations.inspect-survivor', 'v2-vpn-backup.inspect-backup'])(
+    'rejects wrong or restored failure overlays for the independent outage inspection %s', async (task) => {
+      const lessonId = task.split('.')[0]
+      const h = harness({ completions: beforeTask(curriculumV2Bundle, task) }, curriculumV2Bundle)
+      h.load(h.bundle.scenarios.findIndex((scenario) => scenario.id === lessonId))
+      h.edit((document) => {
+        if (lessonId === 'v2-er-locations') document.topology.erLinks.find((link) => link.id === 'warehouse-er-b')!.enabled = true
+        else Object.assign(document.topology.vpnConnections[0], { enabled: true, bgpEnabled: true })
+      })
+      failure(h, 'location-b'); observeNative(h)
+      await h.runner.assess()
+      expect(h.state().feedback).toBe('requirements')
+      failure(h, 'location-a'); observeNative(h)
+      await h.runner.assess()
+      expect(h.state().feedback).toBe('passed')
+      failure(h)
+      expect(h.runner.advance()).toBe(false)
+      observeNative(h); await h.runner.assess()
+      expect(h.state().feedback).toBe('requirements')
+      expect(h.completed).not.toHaveBeenCalled()
+    })
+  it('rejects a late async outage evaluation after restoration and overlay loss on reload', async () => {
+    let finish!: (result: PlatformResult) => void
+    let request!: PlatformRequest
+    const h = outageHarness('v2-er-locations', { evaluate: async (value) => {
+      request = value
+      return new Promise((resolve) => { finish = resolve })
+    } })
+    failure(h, 'location-a'); observeNative(h)
+    const pending = h.runner.assess()
+    expect(request.document.topology.erLocations.map((location) => location.id)).toEqual(['location-b'])
+    failure(h)
+    finish(executePlatform(request)); await pending
+    expect(h.state().canContinue).toBe(false)
+    expect(h.completed).not.toHaveBeenCalled()
+    h.load(h.bundle.scenarios.findIndex((scenario) => scenario.id === 'v2-er-locations'))
+    expect(h.live()!.failures).toBeUndefined()
+    expect(h.state().canContinue).toBe(false)
+  })
+  it('requires both native local path directions and the related route, not panel-open or wrong endpoints', async () => {
+    const h = harness({}, curriculumV2Bundle)
+    h.load()
+    h.runner.observe(h.state().observation!)
+    const [forward, reverse] = h.state().nativeObservations!
+    h.runner.observe({ ...forward, prefix: 'other-path' })
+    await h.runner.assess()
+    expect(h.state().feedback).toBe('inspect')
+    h.runner.observe(forward)
+    await h.runner.assess()
+    expect(h.state().feedback).toBe('inspect')
+    h.runner.observe(reverse)
+    await h.pass()
+    expect(h.state().completions[0].assessmentVersion).toBe(2)
+  })
+  it('binds exact diagnostic finding, native propagation repair and fresh clearance without badge-count credit', async () => {
+    const h = harness({ completions: beforeTask(curriculumV2Bundle, 'v2-bgp.inspect-workload') }, curriculumV2Bundle)
+    h.load(h.bundle.scenarios.findIndex((scenario) => scenario.id === 'v2-bgp'))
+    h.edit((document) => { document.topology.vpnConnections[0].bgpEnabled = true })
+    h.runner.observe(h.state().observation!)
+    const diagnostic = h.state().nativeObservations![0]
+    h.runner.observe({ ...diagnostic, prefix: 'bgp-suppressed:partner-work' })
+    await h.runner.assess()
+    expect(h.state().feedback).toBe('inspect')
+    h.runner.observe(diagnostic); await h.pass()
+    const quiz = h.bundle.checks.find((check) => check.id === 'v2-bgp.diagnose.check')!
+    if (quiz.kind !== 'quiz.answered') throw new Error('Diagnosis quiz required')
+    await h.pass(quiz.params.correctChoiceId)
+    const stale = h.state().nativeObservations![0]
+    h.edit((document) => { document.topology.udrTables[0].disableBgpRoutePropagation = false })
+    h.runner.observe(stale); await h.runner.assess()
+    expect(h.state().feedback).toBe('inspect')
+    observeNative(h); await h.pass()
+    expect(h.state().completions.at(-1)?.taskId).toBe('v2-bgp.propagate')
+  })
+  it('cannot award a pre-repaired diagnostic without an observed cause in this practice session', async () => {
+    const h = harness({ completions: beforeTask(curriculumV2Bundle, 'v2-bgp.propagate') }, curriculumV2Bundle)
+    h.load(h.bundle.scenarios.findIndex((scenario) => scenario.id === 'v2-bgp'))
+    h.edit((document) => {
+      document.topology.vpnConnections[0].bgpEnabled = true
+      document.topology.udrTables[0].disableBgpRoutePropagation = false
+    })
+    observeNative(h); await h.runner.assess()
+    expect(h.state().feedback).toBe('requirements')
+    expect(h.runner.advance()).toBe(false)
+  })
   it('records a newer challenge edition only after replaying all its tasks, then resumes the later challenge', async () => {
     const h = harness()
     await h.finishPeering()
@@ -455,7 +600,7 @@ describe('evidence-gated course runner', () => {
   it('requires the real peering chain and fresh Application inspection without revoking historical belts or re-awarding XP', async () => {
     const completions = orderedTasks(curriculumV2Bundle).map(({ task, lesson }) => ({
       courseId: curriculumV2Bundle.course.id, contentVersion: 1, lessonId: lesson.id, taskId: task.id,
-      assessmentVersion: 1, checkId: task.checkId, awardId: task.awardId, points: task.points,
+      assessmentVersion: task.id === 'v2-peering.inspect-local' ? task.assessmentVersion : 1, checkId: task.checkId, awardId: task.awardId, points: task.points,
       title: task.title, sessionId: 'earlier', revision: 1, scope: 1, engineVersion: 'earlier', completedAt: '2026-11-18T12:00:00Z',
     }))
     const historical = structuredClone(completions)
@@ -519,7 +664,7 @@ describe('evidence-gated course runner', () => {
   it.each([
     { vnetId: 'hybrid-hub', gatewayId: 'primary-er', prefix: '172.28.0.0/16' },
     { locationId: 'hybrid-location', prefix: '172.28.0.0/16' },
-  ])('requires the original native gateway/location and current revision for $prefix inspection', async (params) => {
+  ])('requires the original native gateway/location and current revision for $prefix inspection ($gatewayId / $locationId)', async (params) => {
     const h = checkHarness({ id: 'native-control-check', kind: 'control-routes.inspected', params },
       { mode: 'full', topology: hybridLessonTopology() })
     h.load()

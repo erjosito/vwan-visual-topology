@@ -30,9 +30,9 @@ for (const archived of [exampleCourse, scenarioBundle]) for (const mixed of [fal
     }, { key: guidedProgressKey, ledger })
     await page.goto('/?mode=full')
     const status = page.getByTestId('learning-status')
-    await expect(status).toContainText(mixed ? 'White belt · 25 points' : 'White belt · 0 points')
-    await expect(status).not.toContainText('Black belt')
-    await expect(status).not.toContainText('edition')
+    await expect.poll(() => status.getAttribute('aria-description')).toContain(mixed ? 'White belt · 25 points' : 'White belt · 0 points')
+    await expect.poll(() => status.getAttribute('aria-description')).not.toContain('Black belt')
+    await expect.poll(() => status.getAttribute('aria-description')).not.toContain('edition')
     await openLearning(page)
     await expect(learningSidebar(page).getByTestId('learning-active-track')).toContainText(curriculumV2Bundle.course.title.en)
     await expect(learningSidebar(page).getByTestId('learning-task')).toHaveAttribute('data-task-id',
@@ -50,7 +50,7 @@ for (const archived of [exampleCourse, scenarioBundle]) for (const mixed of [fal
     expect(backup.completions).toEqual([...history, ...current])
     expect(await page.evaluate(key => localStorage.getItem(key), guidedProgressKey)).toBe(ledger)
     await page.reload()
-    await expect(status).toContainText(mixed ? 'White belt · 25 points' : 'White belt · 0 points')
+    await expect.poll(() => status.getAttribute('aria-description')).toContain(mixed ? 'White belt · 25 points' : 'White belt · 0 points')
     await openLearning(page)
     await expect(learningSidebar(page).getByTestId('learning-task')).toHaveAttribute('data-task-id',
       curriculumV2Bundle.lessons[0].tasks[mixed ? 2 : 0].id)
@@ -86,14 +86,14 @@ for (const archived of [exampleCourse, scenarioBundle]) {
       completions: [...completionFixture(archived), ...completionFixture(curriculumV2Bundle, 1)] })
     await page.addInitScript(({ key, ledger }) => localStorage.setItem(key, ledger), { key: guidedProgressKey, ledger })
     await page.goto('/?mode=full')
-    await expect(page.getByTestId('learning-status')).toContainText('White belt · 10 points')
+    await expect.poll(() => page.getByTestId('learning-status').getAttribute('aria-description')).toContain('White belt · 10 points')
     await page.getByTestId('cloud-account-open').click()
     await page.getByRole('button', { name: 'Sign in with Microsoft', exact: true }).click()
     await expect(page.getByTestId('cloud-progress-status')).toContainText('Synced')
-    await expect(page.getByTestId('learning-status')).toContainText('White belt · 0 points')
+    await expect.poll(() => page.getByTestId('learning-status').getAttribute('aria-description')).toContain('White belt · 0 points')
     await page.getByRole('button', { name: 'Sign out of this app', exact: true }).click()
-    await expect(page.getByTestId('learning-status')).toContainText('Not signed in')
-    await expect(page.getByTestId('learning-status')).toContainText('White belt · 10 points')
+    await expect.poll(() => page.getByTestId('learning-status').getAttribute('aria-description')).toContain('Not signed in')
+    await expect.poll(() => page.getByTestId('learning-status').getAttribute('aria-description')).toContain('White belt · 10 points')
     await page.keyboard.press('Escape')
     await openLearning(page)
     await expect(learningSidebar(page).getByTestId('learning-task')).toHaveAttribute('data-task-id', 'v2-peering.address')
@@ -118,7 +118,7 @@ test('header and sidebar share a single accessible learning-status panel', async
 })
 
 for (const mode of ['full']) {
-  for (const [preview, language] of [[true, 'en'], [false, 'en'], [true, 'ja']] as const) {
+  for (const [preview, language] of [[true, 'en'], [true, 'ja']] as const) {
     test(`${mode} ${preview ? 'new' : 'legacy'} ${language}: belt and learning menu share a direct start/continue entry`, async ({ page }) => {
       await page.addInitScript(({ preview, language, topology }) => {
         localStorage.setItem('aznet-ui-preview:v1', String(preview))

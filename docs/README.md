@@ -24,7 +24,7 @@ provider support, UI/headless assessment, capture/export limits and focused evid
 4. [Example 2: Secured Virtual Hub & Azure Firewall Routing Intent](#4-example-2-secured-virtual-hub--azure-firewall-routing-intent)
 5. [Example 3: Spoke BGP NVA Transit to Downstream VNet & Partner Site](#5-example-3-spoke-bgp-nva-transit-to-downstream-vnet--partner-site)
 6. [Example 4: 3-Hub All-Features Enterprise Showcase (with Asymmetric Routing)](#6-example-4-3-hub-all-features-enterprise-showcase-with-asymmetric-routing)
-7. [Inspecting Effective Routes, Path Explorer & Automated Diagnostics](#7-inspecting-effective-routes-path-explorer--automated-diagnostics)
+7. [Inspecting Effective Routes, Flow Explorer & Automated Diagnostics](#7-inspecting-effective-routes-flow-explorer--automated-diagnostics)
 8. [Azure Bicep Export & Observed Snapshot Comparison](#8-azure-bicep-export--observed-snapshot-comparison)
 9. [Current Workspace and Modeling Workflows](#9-current-workspace-and-modeling-workflows)
 10. [Local MCP Setup](#10-local-mcp-setup)
@@ -40,14 +40,15 @@ This does not select the VNets or prove packet delivery. Membership links remain
 distinct from eligible direct links; selecting a VNet emphasizes its membership
 links across all of its groups.
 
-The compact interface is the default, with one primary row: **File**, **Edit**,
+The compact interface is the only presentation, with one primary row: **File**, **Edit**,
 **View**, **Tools**, **Checks**, **Learn** and **Help**. **File** contains New,
 Workspace, Load, Save, Save As and Azure files (plus sharing where available).
 **Edit** contains Undo, Redo, selected-resource configuration/deletion and Clear.
 **Tools** contains resource creation, search, specialized actions and ER locations.
 **Learn** groups sample topologies and learning/practice. Account
 and belt controls have separate targets. **View** holds theme, language,
-canvas styles and **Use legacy UI**. **Help** opens **Docs** and **Feedback**;
+canvas styles. Old presentation preferences are ignored without changing saved designs.
+**Help** opens **Docs** and **Feedback**;
 desktop Docs opens the bundled offline guide and feedback stays disabled.
 **Checks** groups **Limits**, **Check routing** and **Advanced checks**. Zoom, view and
 layout controls stay beside the canvas; tabs and save status remain distinct.
@@ -70,8 +71,7 @@ the existing validation and Undo apply.
 **Checks > Limits** lists selected topology-measurable Azure limits with the object,
 dimension, current count, documented maximum and utilization percentage, sorted
 highest first. Search by object name, ID or dimension. Each dimension links to
-its Microsoft reference (checked December 15, 2026). The legacy UI exposes the
-same **Limits** action alongside the other checks. Object cells omit repeated names
+its Microsoft reference (checked December 15, 2026). Object cells omit repeated names
 and IDs while retaining distinct parent/location context and identifiers.
 
 Coverage includes user-defined routes per UDR table (not system/BGP effective
@@ -102,8 +102,10 @@ Secondary commands adapt to the available width. Empty-canvas **Add a resource**
 when resources are added. Selected-resource configuration, route inspection,
 trace and connection shortcuts can be minimized without losing selection.
 Drag the selection panel's title to move it, or focus the title and use arrow keys
-(Home resets its position). It stays inside the canvas and keeps its position
-when selection changes during the session. Use its **x** button to hide it;
+to reposition it (Home resets its position). The panel avoids the selected object and canvas controls; when
+there is no clear floating space, it docks outside the SVG without panning the
+design. A remembered position is reused whenever it is unobstructed.
+It stays inside the canvas. Use its **x** button to hide it;
 **View > Show selection actions** restores it. Visibility is remembered locally
 across reloads, without changing the saved design.
 **All actions** opens the searchable Tools drawer; right-click remains available.
@@ -208,7 +210,7 @@ in the [gallery evidence](../src/gallery-vwan-evidence.ts).
 
 ---
 
-## 7. Inspecting Effective Routes, Path Explorer & Automated Diagnostics
+## 7. Inspecting Effective Routes, Flow Explorer & Automated Diagnostics
 
 ### Effective Routes & BGP Table Inspector
 Right-click any hub, site, or ExpressRoute location and select **BGP table**, **Learned routes**, or **Advertised routes** to inspect all candidate routes, AS paths, and selection tie-breakers:
@@ -244,10 +246,8 @@ decisions are retained; restore existing decisions to free space. Existing files
 without the field remain supported. Informational peering-bypass messages keep
 their existing severity and are not promoted to warnings by this feature.
 
-### Interactive Path Explorer
-Right-click any node and select **Open path explorer** to trace specific source-to-destination flows and expand **"Why this path?"** for hop-by-hop explanations:
-
-![Interactive Path Explorer](./images/07-trace-flow-canvas.png)
+### Interactive Flow Explorer
+Right-click a node and select **Open path explorer** (an existing route-context action) to open the shared, document-scoped Flow workspace. Choose the source and destination once; **Run** evaluates routing without ports. Enable **Add traffic details** and complete the protocol and both ports before explicitly running a supported packet check. One numbered **Path** presents the result and its main-canvas projection; expand hop or all-evidence details for forwarding explanations, provenance, ranges and unknown boundaries. Input or topology edits invalidate evidence until the next **Run**:
 
 ---
 
@@ -369,6 +369,14 @@ Evidence: [native gallery experiment](../src/gallery-aznet-evidence.test.ts) and
 
 ## 9. Current Workspace and Modeling Workflows
 
+Equal-ranked Route Server NVA advertisements remain unresolved candidates, not
+qualified ECMP. Effective subnet routes and traces retain that uncertainty.
+Forward and reply traces are independent deterministic representatives: even
+when both traverse the same NVA, they do not certify real return-path symmetry.
+Connectivity and resilience assessments keep such paths unassessed. An explicit
+preferred AS path or selected UDR can resolve the modeled route choice; Azure
+flow hashing, convergence and live session continuity remain outside this evidence.
+
 The [bilingual documentation site](https://aznet-simulator.com/docs/) also ships
 with Electron. These stable sections contain the same user-facing workflows:
 
@@ -408,7 +416,7 @@ shares local JSON, not cloud links. See [cloud account details](./cloud-accounts
 
 ### Resource-selected DNS
 
-Open **Tools > DNS** (legacy: **Workspace controls > DNS**). In **DNS
+Open **Tools > DNS**. In **DNS
 configuration**, add a private zone, exact A/CNAME records and explicit VNet
 links. Declare the client VNet's DNS setting; legacy settings are not silently
 assumed to be Azure-provided. Select a modeled target and choose **Resolve
@@ -456,6 +464,14 @@ Private Application Gateway TCP and Standard/Premium Firewall explicit or
 intercepted application proxies model separate client/upstream connections using
 original declarations. HTTP Host and non-inspected HTTPS SNI have different
 destination semantics. These contracts do not promise UI editors for every field.
+Packet and Application Paths show before/after addresses at every modeled
+stage, including unchanged stages; translated ranges do not overwrite original
+input fields. In **Flow > Add traffic details**, **Assess connection-owned VPN
+NAT** uses the same Run with an explicit original connection, crossing direction
+and initiator-visible tuple. Original site/subnet/workload identity remains
+separate from aliases; dynamic ranges are not observed allocations and native
+VPN route hops are not packet tuples. See [VPN overlap NAT](VPN-OVERLAP-NAT.md)
+for supported crossings and negative controls.
 Basic v2 HTTP(S) additionally supports an explicitly selected public/private AppGW
 frontend, one original private backend and independently routed responses.
 Optional ordered URL-path rules select additional original private pools, each
@@ -670,20 +686,22 @@ remain separate. These are inventory relationships, not forwarding paths.
 3. Associate a source-subnet UDR with next-hop type `VirtualAppliance` and the
    internal frontend's private IP. Configure the selected NVA's onward route and
    forwarding and an independent return path through the same required backend.
-4. Open **Checks > Flow explorer > Packet** (old packet/path shortcuts open the
-   same workspace). Choose **Exact curriculum probe** for the HA exercise, or
-   select original source/destination workloads, then **Trace packet routing**.
-   Presets never run automatically. Protocol and destination port stay visible;
-   **Traffic details** exposes source port. Each field identifies explicit,
-   context-configured or representative values. One probe does not establish
-   behavior for every port or client. Inspect both legs, selected backend, probe evidence
-   and symmetry; **Highlight original backend** locates the actual workload.
-   Packet path cards show resource names, with original IDs available on hover
-   and in routing evidence. Unresolved resources retain their IDs.
-   **Topology**, **Hop diagram** and **Evidence** share the same submitted result;
-   switching presentation does not rerun it. Editing traffic or topology
-   invalidates evidence and its canvas projection. Existing export is
-   **Route-only export**, not a packet export.
+4. Open **Checks > Flow explorer**; old packet/path shortcuts open the same
+   workspace. Choose the original source and destination once. **Run** first
+   evaluates routing without requiring ports; the displayed query addresses are
+   lookup context, not an observed packet tuple. To check a supported packet
+   flow, enable **Add traffic details**, complete the protocol and both ports,
+   then choose **Run**. **Exact curriculum probe** supplies the HA exercise
+   tuple but still requires an explicit run. A preset is not proof for every
+   port or client. The result uses one numbered **Path**, projected on the main
+   canvas; expand hop or all-evidence details to inspect directional tuples,
+   provenance, ranges, unknown boundaries, selected backend, probe evidence
+   and symmetry. Existing proxy client/backend connections stay separate, with
+   forward and conditional-response lanes; they are not one inferred end-to-end
+   packet session. **Highlight original backend** locates the actual workload.
+   Editing inputs or topology invalidates evidence and its canvas projection
+   until the next explicit **Run**. Existing export is **Route-only export**,
+   not a packet export.
 5. To declare an NVA backend healthy or unhealthy, right-click its representation
    in **VNet detail** and choose **Declare LB backend health**. If it belongs to
    multiple load balancers with probes, select the intended LB. This opens its
@@ -692,37 +710,48 @@ remain separate. These are inventory relationships, not forwarding paths.
    The NVA shows a crossed, red warning and dimmed icon when all its declared LB
    probes are unhealthy. Mixed probe declarations use an amber warning instead.
    Restoring health removes the warning; unknown health is not treated as failure.
+   For a whole-instance outage, choose **Simulate VM failure of …** instead.
+   This retains the NVA VM and all configuration, but makes every attached NIC
+   unavailable, excludes its load-balancer backends independently of declared
+   probe health, and withdraws its ARS/Virtual WAN BGP advertisements.
+   **Restore VM …** removes only that VM's fault; manual probe failures and other
+   failed VMs remain unchanged. This works without a load balancer or probe.
+   The saved topology carries `simulatedVmFailure: true` on the original NVA
+   appliance. Failure and restoration recalculate steady-state routing; they do
+   not model detection timers, convergence or existing-session continuity.
 
 VNet detail is diagram-first: subnet configuration, workload/NIC edits and
 application contracts open in separate dialogs through resource context menus.
 **Configuration and workload inventory** in its header retains the complete
-authoring entry point. **Trace packets from this workload** is also available
-directly from a NIC/NVA context menu. Escape closes the focused popup first and
-returns focus to its invoker without closing the diagram.
-Subnet **Trace from here** / **Trace to here** opens live **Routing** without
-ports or workload inventory. Workload/NIC actions retain original identities;
-multiple IP configurations require a choice, and inventory configuration offers
-exact from/to actions beside each IP configuration. Group routing retains
-direction, shown/total coverage and individual-pair drill-down. Switching to
-**Packet** carries the selected endpoints, retaining exact workload/NIC/IP identities.
-An ordinary VNet subnet can instead use an explicitly labeled **Hypothetical
-subnet host**, without creating VM/NIC inventory. Its editable IPv4 suggestion
-starts at the subnet network address plus four and skips declared allocations;
-this is not a live availability check. Reserved, out-of-subnet, occupied,
-infrastructure and delegated addresses/subnets are rejected. Submit **Trace
-packet routing** explicitly to assess native forward/reply routes and declared
-subnet NSGs. Unknown NIC policy, translation, guest state, service membership and
-application delivery remain unassessed; Internet/service mappings and VWAN-only
-subnets are not supported for assumed hosts. A hypothetical host never satisfies
-an exact real-inventory curriculum probe. Packet source and destination dropdowns
-offer hypothetical hosts only for subnets without declared workload/NIC membership.
-Workloads with unknown addresses still make a subnet populated and require an
-explicit original workload IP configuration; no VM is selected automatically.
-The dropdowns include every eligible endpoint independently, without a shared search or a
-100-choice cutoff. Routing selections carry over automatically; reopening
-Packet retains deliberate edits. **Topology / Hop diagram / Evidence** sits
-directly above the result it changes, below the input controls. Use the outer
-close, **Back to topology**, or Escape to dismiss the investigation.
+authoring entry point. Context actions open the same document-scoped **Flow
+explorer**. Escape closes the focused popup first and returns focus to its
+invoker without closing the diagram.
+Subnet **Trace from here** / **Trace to here** opens Flow with routing query
+context and no packet ports or workload inventory. Workload/NIC actions retain
+original identities; multiple IP configurations require a choice, and
+inventory configuration offers exact from/to actions beside each IP
+configuration. Group routing retains direction, shown/total coverage and
+individual-pair drill-down. Optional **Add traffic details** refines the shared
+endpoint draft to a supported packet check; it does not switch workspaces or
+fill an assumed tuple. An ordinary VNet subnet can instead use an explicitly
+labeled **Hypothetical subnet host**, without creating VM/NIC inventory. Its
+editable IPv4 suggestion starts at the subnet network address plus four and
+skips declared allocations; this is not a live availability check. Reserved,
+out-of-subnet, occupied, infrastructure and delegated addresses/subnets are
+rejected. Select **Run** to evaluate the complete request. Unknown NIC policy,
+translation, guest state, service membership and application delivery remain
+unassessed; Internet/service mappings and VWAN-only subnets are not supported
+for assumed hosts. A hypothetical host never satisfies an exact real-inventory
+curriculum probe. Hypothetical hosts are offered only for subnets without
+declared workload/NIC membership. Workloads with unknown addresses still make a
+subnet populated and require an explicit original workload IP configuration;
+no VM is selected automatically. The selectors include every eligible endpoint
+independently, without a shared search or a 100-choice cutoff. Routing query
+addresses are not presented as observed packet tuples. One numbered **Path**
+shows the result and its canvas projection; expandable hop and all-evidence
+sections retain provenance and make unknown values explicit. Input or topology
+edits invalidate evidence until **Run** is selected again. Use the outer close,
+**Back to topology**, or Escape to dismiss the investigation.
 Desktop investigations
 can resize or expand beside the canvas; narrow screens provide **Back to topology**.
    The route next hop stays the VIP and the packet tuple is preserved, not DNATed.

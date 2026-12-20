@@ -195,11 +195,10 @@ export function VpnGatewaySettings({ gateway, routeExchange, coexisting, onMode,
   </fieldset>
 }
 
-export default function VnetRoutingSettings({ topology, vnet, preview, usesRemoteGateways, onTopologyChange, onDeleteVnet,
+export default function VnetRoutingSettings({ topology, vnet, usesRemoteGateways, onTopologyChange, onDeleteVnet,
   onAddGateway, onRemoveGateway, onAddRouteServer, onRemoveRouteServer, onAddFirewall, onAddNva, onAddVnra, onConfigureVnra, onRemoveAppliance }: {
   topology: AzNetTopology
   vnet: AzVNet
-  preview?: boolean
   usesRemoteGateways: boolean
   onTopologyChange: (update: (target: AzNetTopology) => void) => void
   onDeleteVnet: () => void
@@ -223,14 +222,14 @@ export default function VnetRoutingSettings({ topology, vnet, preview, usesRemot
   return <>
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
       <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-        <label className="presentation-vnet-field"><span hidden={!preview}>{t('VNet name')}</span>
+        <label className="presentation-vnet-field"><span>{t('VNet name')}</span>
           <input type="text" className="aznet-input" value={vnet.name} aria-label={t('VNet name {0}', vnet.name)}
             onChange={(event) => {
               const value = event.target.value
               onChange((target) => { target.name = value })
             }} style={{ fontWeight: 700, width: 145 }} />
         </label>
-        <label className="presentation-vnet-field"><span hidden={!preview}>{t('VNet region')}</span>
+        <label className="presentation-vnet-field"><span>{t('VNet region')}</span>
           <AzureRegionSelect className="aznet-select" data-testid={`aznet-vnet-region-${vnet.id}`}
             aria-label={t('VNet region {0}', vnet.name)} title="Azure Region / Location (e.g. westeurope, eastus)"
             value={vnet.region} onChange={(event) => {
@@ -244,12 +243,12 @@ export default function VnetRoutingSettings({ topology, vnet, preview, usesRemot
               })
             }} style={{ width: 130, fontSize: 11.5 }} />
         </label>
-        <Suspense fallback={null}><VnetPrefixEditor topology={topology} vnet={vnet} preview={preview} onChange={onTopologyChange} /></Suspense>
+        <Suspense fallback={null}><VnetPrefixEditor topology={topology} vnet={vnet} onChange={onTopologyChange} /></Suspense>
         <Suspense fallback={null}><VnetCommunityEditor key={vnet.id} value={vnet.bgpCommunities} onChange={(value) => onChange((target) => {
           if (value) target.bgpCommunities = value
           else delete target.bgpCommunities
         })} /></Suspense>
-        <label className="presentation-vnet-field"><span hidden={!preview}>{t('Canvas layout role')}</span>
+        <label className="presentation-vnet-field"><span>{t('Canvas layout role')}</span>
           <select className="aznet-select" value={vnet.role}
             title="Simulator topology role (controls canvas column layout & default gateway transit heuristics)"
             onChange={(event) => {

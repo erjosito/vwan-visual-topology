@@ -16,15 +16,27 @@ assessment, Azure capture and Bicep export are separate capabilities.
 VNet detail renders one LB resource with separate frontend placement and backend
 membership, preserving original IDs and unknown addresses. See the bundled
 packet guide and `network-detail-projection.test.ts` / `subnet-device-diagram.spec.ts`.
-**Checks > Flow explorer** unifies live Routing and explicitly submitted Packet
-investigations. Old shortcuts and exact subnet/workload/NIC/IP context actions
-open this lazy, document-scoped workspace. Topology, Hop diagram and Evidence
-reuse native directional results without rerunning. Packet presets disclose
-representative/configured values; edits invalidate evidence and projections.
-Group routing retains its bounds and pair drill-down. VNet detail has shortcuts
-only. Unknown/conditional boundaries remain explicit; export is route-only.
-Service/FQDN investigations and an internal VNet forwarding schematic are not
-implemented by this workspace; existing application/DNS entry points are unchanged.
+**Checks > Flow explorer** is one progressive, document-scoped workspace with a
+shared endpoint draft and one explicit **Run**. It starts with route query
+context; **Add traffic details** deliberately refines the same endpoints into a
+supported packet check with an explicit protocol and both ports. Query addresses
+are not presented as observed tuples. Input or topology edits invalidate the
+result and canvas projection until rerun. One numbered **Path** appears with
+the main-canvas projection and expandable per-hop/all-evidence sections; field
+provenance, ranges and unknowns stay explicit. Existing application/proxy
+client/backend connections remain separate with forward and conditional-response
+lanes; arbitrary composed proxy/NAT semantics are not inferred. Old shortcuts
+and exact subnet/workload/NIC/IP context actions open this same lazy workspace.
+Group routing retains its bounds and pair drill-down. Hypothetical hosts are
+limited to subnets with no declared workload/NIC membership, including when a
+workload address is unknown. Export remains route-only. Service/FQDN
+investigations and an internal VNet forwarding schematic are not implemented.
+VPN NAT is an explicit refinement inside the same traffic form and Run:
+original connection, crossing direction and boundary tuple are required.
+Original endpoint identity, per-rule mappings and dynamic ranges stay separate
+from route-query defaults. Application stage tuples are visible without opening
+hop evidence, including unchanged stages; translated uncertainty does not
+overwrite original packet inputs. See [VPN overlap NAT](VPN-OVERLAP-NAT.md).
 
 | Capability / status | Provider and authoring / assessment | Capture, persistence and export boundary | User documentation | Implementation and focused evidence |
 | --- | --- | --- | --- | --- |

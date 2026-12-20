@@ -5,7 +5,8 @@ import './vpn-nat-messages-ja'
 import type { AzNetTopology, AzVpnConnection } from './azure-net/model'
 import { VpnGatewaySettings } from './azure-net/VnetRoutingSettings'
 import { VPN_NAT_CAPABILITIES, isClassicVpnNatSku, validateVpnNat, vpnNatGateway, type VpnNatRule } from './vpn-nat'
-import { traceVpnNatPacket, type VpnNatPacketResult } from './vpn-nat-packet'
+import { traceVpnNatPacket, type VpnNatPacketRequest, type VpnNatPacketResult } from './vpn-nat-packet'
+import { VpnNatFlowDiagram } from './VpnNatFlowDiagram'
 
 type Props = { topology: AzNetTopology; commit: (edit: (draft: AzNetTopology) => void) => void }
 const updateChecked = (topology: AzNetTopology, commit: Props['commit'], edit: (draft: AzNetTopology) => void) => {
@@ -172,22 +173,22 @@ export function VpnNatConnectionEditor({ topology, connectionId, commit, showGat
 }
 
 function VpnNatPacketInspector({ topology, connection }: { topology: AzNetTopology; connection: AzVpnConnection }) {
-  const [assessment, setAssessment] = useState<{ topology: AzNetTopology; result: VpnNatPacketResult }>()
+  const [assessment, setAssessment] = useState<{ topology: AzNetTopology; request: VpnNatPacketRequest; result: VpnNatPacketResult }>()
   const result = assessment?.topology === topology ? assessment.result : undefined
   const [error, setError] = useState('')
-  const tupleText = (tuple: NonNullable<VpnNatPacketResult['forward']['tuple']>) => `${tuple.sourceAddress}:${tuple.sourcePort} → ${tuple.destinationAddress}:${tuple.destinationPort} (${tuple.protocol})`
   return <section className="aznet-card" data-testid="vpn-nat-packet-inspector">
     <h3>{t('VPN NAT packet assessment')}</h3>
     <p>{t('Enter the initiator-visible destination, using the external mapping when required. Native route tables, UDRs, peering and hub association still decide the path; NAT does not create routes.')}</p>
-    <form onSubmit={(event) => {
+    <form onChange={() => { setAssessment(undefined); setError('') }} onSubmit={(event) => {
       event.preventDefault()
       try {
         const data = new FormData(event.currentTarget)
-        setAssessment({ topology, result: traceVpnNatPacket(topology, { connectionId: connection.id, direction: String(data.get('direction')) as 'ingress' | 'egress', tuple: {
+        const request: VpnNatPacketRequest = { connectionId: connection.id, direction: String(data.get('direction')) as 'ingress' | 'egress', tuple: {
           sourceAddress: String(data.get('source')).trim(), destinationAddress: String(data.get('destination')).trim(),
           sourcePort: Number(data.get('sourcePort')), destinationPort: Number(data.get('destinationPort')),
           protocol: String(data.get('protocol')) as 'tcp' | 'udp',
-        } }) })
+        } }
+        setAssessment({ topology, request, result: traceVpnNatPacket(topology, request) })
         setError('')
       } catch (error) { setAssessment(undefined); setError(error instanceof Error ? error.message : String(error)) }
     }}>
@@ -200,24 +201,6 @@ function VpnNatPacketInspector({ topology, connection }: { topology: AzNetTopolo
       <button type="submit">{t('Assess VPN NAT packet')}</button>
     </form>
     {error && <p role="alert">{error}</p>}
-    {result && <div data-testid="vpn-nat-packet-result" aria-live="polite">
-      <p>{t('VPN routing and translation only; security and application delivery are not assessed.')}</p>
-      {[result.forward, result.reply].map((leg) => <section key={leg.direction} data-testid={`vpn-nat-${leg.direction}`}>
-        <h4>{t(leg.direction === 'forward' ? 'Forward VPN routing' : 'Conditional VPN reply')}: {t(leg.routing)}</h4>
-        {leg.tuple && <code>{tupleText(leg.tuple)}</code>}
-        <ol>{leg.steps.map((step, index) => {
-          const rule = connection.nat?.rules.find((rule) => rule.id === step.entity.id)
-          return <li key={index}><p>{rule?.name}: <code>{rule?.mode} {rule?.type} {rule?.internalMapping} ↔ {rule?.externalMapping}</code></p>
-            <p>{t(leg.direction === 'reply' ? 'Paired reverse mapping; no separate DNAT rule.'
-              : rule?.type === 'Dynamic' ? 'Illustrative dynamic source allocation; internal-side initiation only.'
-                : 'Static 1:1 address offset mapping; either side may initiate.')}</p>
-            <code>{tupleText(step.before)} / {step.after && tupleText(step.after)}</code></li>
-        })}</ol>
-        {leg.native && !Array.isArray(leg.native) && <details><summary>{t('Native VPN forwarding evidence')}</summary><ol>{leg.native.hops.map((hop) =>
-          <li key={hop.index}>{hop.detail}</li>)}</ol></details>}
-        {leg.reasons.map((reason) => <p key={reason}>{reason}</p>)}
-      </section>)}
-      <p>{t('Dynamic allocations are illustrative and isolated to this assessment; no capacity, timeout or live session state is predicted.')}</p>
-    </div>}
+    {result && assessment && <VpnNatFlowDiagram connection={connection} request={assessment.request} result={result} />}
   </section>
 }

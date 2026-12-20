@@ -124,6 +124,7 @@ export function tracePublicIngress(topology: InventoryTopology, request: PacketR
     const subnet = vnet?.subnets.find((subnet) => subnet.id === device?.subnetId)
     if (!device?.privateIp || !subnet) return stop('The original translation interface or subnet is unknown.')
     if (device.kind !== (policy.kind === 'firewall-dnat' ? 'azure-firewall' : 'nva-vm')) return stop('The declared DNAT service does not match its original device.')
+    if (device.simulatedVmFailure) return stop('The original DNAT VM is unavailable in the simulated VM failure.', true)
     if (!device.enableIpForwarding) return stop('The original DNAT appliance has IP forwarding disabled.', true)
     if (policy.kind === 'firewall-dnat' && subnet.name !== 'AzureFirewallSubnet') return stop('Firewall public DNAT requires its original AzureFirewallSubnet.')
     if ((!endpoint || !endpointValid(topology, endpoint)) && !servicePoint) return stop('The DNAT target has missing, unknown or ambiguous original NIC addressing.')
