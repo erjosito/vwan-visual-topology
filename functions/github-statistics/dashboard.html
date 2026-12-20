@@ -73,6 +73,12 @@
         <tbody id="cloud-rows"></tbody>
       </table></div>
     </section>
+    <section class="panel" aria-labelledby="learning-title">
+      <h2 id="learning-title">Learning progress</h2>
+      <p class="muted" id="learning-status"></p>
+      <p>Opted-in accounts with cloud-synced progress in the current curriculum. Local-only learners and accounts that have not opted in are excluded; accounts are not necessarily unique people. Progress is self-reported, not certification.</p>
+      <div class="cards" id="learning-cards"></div>
+    </section>
     <div class="charts">
       <section class="panel"><h2>Daily repository traffic</h2><div id="traffic-chart"></div><div class="legend"><span class="views">Views</span><span class="clones">Clones</span></div></section>
       <section class="panel"><h2>Observed download growth</h2><div id="download-chart"></div><small>Growth between observations, not installations or exact daily downloads. Missing/new baselines are not zero.</small></section>
@@ -98,6 +104,6 @@
       </table></div>
     </section>
   </main>
-  <footer class="muted">These are GitHub statistics and existing Azure hosting/monitoring aggregates, not web, Windows or MCP active users. No browser tracking or MCP runtime telemetry is collected. Daily collection: 04:17 UTC. Raw snapshots stay in private Storage.</footer>
+  <footer class="muted">GitHub and Azure hosting/monitoring aggregates are not active-user counts. Learning statistics cover opted-in cloud accounts only. No MCP runtime telemetry is collected. Daily collection: 04:17 UTC. Raw snapshots stay in private Storage.</footer>
 </body>
 </html>

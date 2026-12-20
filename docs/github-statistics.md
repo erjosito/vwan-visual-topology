@@ -11,9 +11,8 @@ The manual `Release` workflow's `statistics` target promotes the exact tested
 Function package from a successful main-push CI run/attempt; merging Function
 changes no longer deploys them. Preflight-only is the default. See the
 [release runbook](releasing.md) for dispatch, setup and rollback. This workflow
-has no daily collection schedule. No browser/MCP instrumentation, project
-accounts or public dashboard are introduced. A personal/local runner is not
-required.
+has no daily collection schedule. MCP runtime instrumentation and a public
+dashboard are not introduced. A personal/local runner is not required.
 
 The private dashboard is **https://telemetry.aznet-simulator.com**. It uses
 Microsoft Entra sign-in and an explicit approved-user list; membership in the
@@ -134,6 +133,39 @@ setting during release. Reapplying base infrastructure can replace app settings,
 so restore the approved configuration afterward. Without configuration/history
 the panel says not collected, not zero. Retained history shows its own collection
 timestamp and warns after 36 hours, independently of fresh GitHub/web snapshots.
+
+## Optional learning statistics
+
+The private dashboard can show the number of explicitly opted-in personal cloud
+accounts, and how many have a completed challenge or Black Belt in the current
+curriculum. The user-cloud service reads only consenting accounts' synchronized
+learning progress and returns aggregate counts. No topology or account identity
+is transferred to the statistics service. Accounts can opt in or withdraw from
+**Cloud account > Learning statistics** in web and desktop builds that support
+the feature. Local-only progress, anonymous learners and non-consenting accounts
+are excluded; accounts are not necessarily unique people. Progress is
+self-reported and is not certification.
+
+Counts are point-in-time, not additive. Consent is stored separately from
+progress; signing out does not withdraw it. Withdrawals affect future
+collections, although a collection already in flight can complete and older
+aggregate snapshots retain their existing indefinite retention. The dashboard
+shows unavailable if no learning data has been configured or collected and
+displays the collection time. A learning collection failure is logged and shown
+as unavailable without preventing the other statistics from being collected.
+
+Activation is separate from merging: deploy a compatible user-cloud Function
+and web/desktop client, create a **function-scoped** key for only
+`learningStatisticsSummary`, and configure `AZURE_STATS_LEARNING_URL` and the
+secret `AZURE_STATS_LEARNING_KEY` in the protected `github-statistics`
+environment. The URL must be the user-cloud Function's HTTPS Azure Websites
+host followed by `/api/internal/learning-statistics`. Promote the compatible
+statistics candidate after configuring both values. The key permits reading
+aggregate statistics; never use a host master key or place it in a URL or log.
+Access must be explicitly authorized before issuing the key. To disable the
+feed, remove both Function app settings and the GitHub environment values and
+revoke the function-scoped key. Omitting environment values alone does not
+remove previously deployed settings. This does not revoke users' consent records.
 
 For the **Static Web App metrics** described above, configure access once using
 an administrator with role-assignment permission:

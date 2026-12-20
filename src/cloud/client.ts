@@ -31,6 +31,9 @@ export function createCloudClient(base: string, token: () => Promise<string>, si
   return {
     getProgress: () => request<ProgressLedger>('/progress'),
     saveProgress: (value: ProgressLedger, etag: string | null) => request('/progress', 'PUT', value, etag).then(result => result!.etag),
+    getLearningStatisticsConsent: () => request<{ version: 1; consent: true }>('/learning-statistics'),
+    enableLearningStatistics: () => request('/learning-statistics', 'PUT', { version: 1, consent: true }, null).then(result => result!.etag),
+    disableLearningStatistics: (etag: string) => request('/learning-statistics', 'DELETE', undefined, etag),
     listTopologies: () => request<{ entries: CloudEntry[] }>('/topologies').then(result => result?.value.entries ?? []),
     getTopology: (id: string) => request<CloudTopology>(`/topologies/${encodeURIComponent(id)}`),
     saveTopology: (id: string, value: CloudTopology, etag: string | null) =>
