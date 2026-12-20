@@ -7,7 +7,7 @@ import { practiceWorkspaceKey } from '../src/learning/practice-workspace'
 import { practiceLockName } from '../src/learning/practice-ownership'
 import { curriculumV2Bundle } from '../src/learning/curriculum-v2'
 import { orderedTasks } from '../src/learning/runner'
-import { currentCurriculumStorageState, seedCurrentTask, openLearning, learningAdvancedOptions, completeLearningTasks, learningOptions, learningSidebar, loadLearningNetwork } from './learning-helpers'
+import { currentCurriculumStorageState, seedCurrentTask, openLearning, learningAdvancedOptions, completeLearningTasks, learningOptions, learningSidebar, loadLearningNetwork, nativeLearningEvidence } from './learning-helpers'
 import { runnerLabels } from '../src/learning/runner-content'
 
 test.use({ storageState: currentCurriculumStorageState() })
@@ -216,6 +216,7 @@ test('quota-failed points are explicitly session-only, can be saved later, and s
   await open(page)
   const original = await saved(page, guidedProgressKey)
   await loadLearningNetwork(page)
+  await nativeLearningEvidence(page, curriculumV2Bundle.checks.find((check) => check.id === curriculumV2Bundle.lessons[0].tasks[0].checkId)!, 'en')
   await learningSidebar(page).getByTestId(`learning-guide-${curriculumV2Bundle.lessons[0].tasks[0].guidanceIds[0]}`).click()
   await expect(learningSidebar(page).getByTestId('learning-debrief')).toBeVisible()
   await statusDescription(page).toContain('10 points')
@@ -249,6 +250,7 @@ test('damaged guided data is not zero credit, cannot be overwritten by completio
   await open(page)
   await statusDescription(page).toContain('Learning progress unavailable')
   await loadLearningNetwork(page)
+  await nativeLearningEvidence(page, curriculumV2Bundle.checks.find((check) => check.id === curriculumV2Bundle.lessons[0].tasks[0].checkId)!, 'en')
   await learningSidebar(page).getByTestId(`learning-guide-${curriculumV2Bundle.lessons[0].tasks[0].guidanceIds[0]}`).click()
   await expect(learningSidebar(page).getByTestId('learning-feedback')).toContainText('Completion could not be recorded')
   expect(await saved(page, guidedProgressKey)).toBe('damaged guided original')

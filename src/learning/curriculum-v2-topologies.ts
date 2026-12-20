@@ -86,16 +86,16 @@ function hybrid(kind: 'static' | 'bgp' | 'er' | 'locations' | 'backup') {
     t.udrTables = [{ id: 'workload-routes', name: 'Application route publication', disableBgpRoutePropagation: true, routes: [] }]
   }
   if (['er', 'locations', 'backup'].includes(kind)) {
-    t.erLocations = [{ id: 'location-a', name: 'A - Amsterdam', peeringLocation: 'Amsterdam', sku: 'Standard' }]
+    t.erLocations = [{ id: 'location-a', name: 'Amsterdam', peeringLocation: 'Amsterdam', sku: 'Standard' }]
     t.erLinks = [
-      { id: 'warehouse-er-a', name: 'Warehouse private peering A (aggregate)', locationId: 'location-a', targetKind: 'site', targetId: 'warehouse', enabled: kind !== 'er' },
-      { id: 'azure-er-a', name: 'Azure gateway attachment A', locationId: 'location-a', targetKind: 'vnet-gateway', targetId: 'er-gateway', enabled: kind !== 'er' },
+      { id: 'warehouse-er-a', name: 'Warehouse private peering Amsterdam (aggregate)', locationId: 'location-a', targetKind: 'site', targetId: 'warehouse', enabled: kind !== 'er' },
+      { id: 'azure-er-a', name: 'Azure gateway attachment Amsterdam', locationId: 'location-a', targetKind: 'vnet-gateway', targetId: 'er-gateway', enabled: kind !== 'er' },
     ]
     if (kind === 'locations') {
-      t.erLocations.push({ id: 'location-b', name: 'B - London', peeringLocation: 'London', sku: 'Standard' })
+      t.erLocations.push({ id: 'location-b', name: 'London', peeringLocation: 'London', sku: 'Standard' })
       t.erLinks.push(
-        { id: 'warehouse-er-b', name: 'Warehouse private peering B (aggregate)', locationId: 'location-b', targetKind: 'site', targetId: 'warehouse', enabled: false },
-        { id: 'azure-er-b', name: 'Azure gateway attachment B', locationId: 'location-b', targetKind: 'vnet-gateway', targetId: 'er-gateway', enabled: true },
+        { id: 'warehouse-er-b', name: 'Warehouse private peering London (aggregate)', locationId: 'location-b', targetKind: 'site', targetId: 'warehouse', enabled: false },
+        { id: 'azure-er-b', name: 'Azure gateway attachment London', locationId: 'location-b', targetKind: 'vnet-gateway', targetId: 'er-gateway', enabled: true },
       )
     }
   }

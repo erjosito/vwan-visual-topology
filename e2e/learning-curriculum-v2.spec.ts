@@ -19,7 +19,7 @@ import '../src/packet-messages-ja'
 import '../src/network-detail-messages-ja'
 import '../src/flow-explorer-messages-ja'
 import '../src/azure-net/vpn-er-messages-ja'
-import { advanceLearningTask, completeLearningTasks, createLessonPeering, learningAnchor, learningOptions, learningSidebar, loadLearningNetwork, openLearning, seedCurrentTask } from './learning-helpers'
+import { advanceLearningTask, completeLearningTasks, createLessonPeering, learningAnchor, learningOptions, learningSidebar, loadLearningNetwork, openLearning, seedCurrentTask, traceNativeLearningPath } from './learning-helpers'
 
 type Language = 'en' | 'ja'
 type CourseTask = CourseBundle['lessons'][number]['tasks'][number]
@@ -29,6 +29,7 @@ const topology = (page: Page): Promise<AzNetTopology> => page.evaluate((key) =>
   JSON.parse(localStorage.getItem(key)!).document.topology, practiceWorkspaceKey)
 
 async function show(page: Page, task: CourseTask, language: Language, accepts: (cue: CourseGuidance) => boolean) {
+  await page.bringToFront()
   const cue = task.guidanceIds.map((id) => curriculumV2Bundle.guidance.find((cue) => cue.id === id)!).find(accepts)
   if (!cue) throw new Error(`No native guidance for ${task.id}`)
   const panel = learningSidebar(page), button = panel.getByTestId(`learning-guide-${cue.id}`)
@@ -39,7 +40,35 @@ async function show(page: Page, task: CourseTask, language: Language, accepts: (
     if (!await navigation.evaluate((element) => (element.parentElement as HTMLDetailsElement).open)) await navigation.click()
   }
   await button.click()
+  if (cue.action === 'er-routes.open')
+    await learningAnchor(page, 'er-effective-prefix', cue.params.locationId, cue.params.prefix).scrollIntoViewIfNeeded()
   return cue
+}
+
+async function nativeEvidence(page: Page, task: CourseTask, check: CourseCheck, language: Language) {
+  if ('failures' in check.params && check.params.failures?.length
+    && task.guidanceIds.some((id) => curriculumV2Bundle.guidance.find((cue) => cue.id === id)?.action === 'failure.open')) {
+    await show(page, task, language, (cue) => cue.action === 'failure.open')
+    const button = learningAnchor(page, 'failure-action', 'location-a')
+    if (!/Restore/.test(await button.innerText())) await button.click()
+    else await page.keyboard.press('Escape')
+  }
+  if ('path' in check.params && check.params.path) await traceNativeLearningPath(page, check.params.path, language)
+  if ('diagnostic' in check.params && check.params.diagnostic) {
+    await show(page, task, language, (cue) => cue.action === 'diagnostics.open')
+    const finding = learningAnchor(page, 'diagnostic', check.params.diagnostic.findingId)
+    await finding.scrollIntoViewIfNeeded()
+    await expect(finding).toBeVisible()
+    await page.waitForTimeout(950)
+  }
+  if ('returnRoute' in check.params && check.params.returnRoute) {
+    const scope = check.params.returnRoute
+    await show(page, task, language, (cue) => cue.action === 'site-routes.open' && cue.params.siteId === scope.siteId)
+    const row = learningAnchor(page, 'site-effective-prefix', scope.siteId, scope.prefix)
+    await row.scrollIntoViewIfNeeded()
+    await expect(row).toBeVisible()
+    await page.waitForTimeout(950)
+  }
 }
 
 async function configure(page: Page, task: CourseTask, check: Extract<CourseCheck, { kind: 'topology.configured' }>, language: Language) {
@@ -518,7 +547,7 @@ for (const language of ['en', 'ja'] as const) {
     await expect(sidebar.getByTestId('learning-completion-count')).toHaveText(language === 'en' ? '25 / 81 Completed' : '25 / 81 完了')
   })
 
-  test(`${language}: ungraded path orientation uses native highlights without awarding route-inspection credit`, async ({ page }) => {
+  test(`${language}: early native paired paths require exact endpoints and related route evidence`, async ({ page }) => {
     test.setTimeout(60_000)
     await loadLanguage(language)
     await page.emulateMedia({ reducedMotion: 'reduce' })
@@ -531,7 +560,8 @@ for (const language of ['en', 'ja'] as const) {
     await loadLearningNetwork(page, language)
     const sidebar = learningSidebar(page)
     const orientation = sidebar.getByTestId('learning-orientation')
-    await expect(orientation).toContainText(curriculumV2Bundle.lessons[0].tasks[0].orientation![language])
+    await expect(orientation).toHaveCount(0)
+    await expect(sidebar.getByTestId('learning-task-instruction')).toContainText('10.21.2.10')
     const progress = () => page.evaluate((key) => localStorage.getItem(key), guidedProgressKey)
     const before = await progress()
     const explore = async (subnetId: string, address: RegExp) => {
@@ -548,6 +578,9 @@ for (const language of ['en', 'ja'] as const) {
     await expect(page.getByTestId('flow-routing-result')).toContainText('10.21.2.')
     await expect(sidebar.getByTestId('learning-debrief')).toHaveCount(0)
     expect(await progress()).toBe(before)
+    const check = curriculumV2Bundle.checks.find((check) => check.id === 'v2-peering.inspect-local.check')!
+    if (check.kind !== 'routes.inspected' || !check.params.path) throw new Error('Native paired path required')
+    await traceNativeLearningPath(page, check.params.path, language)
     await sidebar.getByRole('button', { name: sidebarLabels.show[language], exact: true }).click()
     await advanceLearningTask(page, language)
     await completeLearningTasks(page, 2, language)
@@ -665,6 +698,7 @@ for (const language of ['en', 'ja'] as const) for (const firstChapterOnly of [tr
         localStorage.setItem('vwan-visual-topology:language:v1', 'ja')
       })
     }
+
     await page.goto('/?mode=full')
     await expect(page.getByTestId('aznet-diagram-svg')).toBeVisible()
     await openWorkspaceMenu(page, 'View')
@@ -723,10 +757,14 @@ for (const language of ['en', 'ja'] as const) for (const firstChapterOnly of [tr
             const cue = curriculumV2Bundle.guidance.find((cue) => cue.id === id)!
             if (cue.action === 'peering.command') await createLessonPeering(page, language, cue.params.vnetAId, cue.params.vnetBId)
           }
-          await show(page, task, language, (cue) => cue.action !== 'peering.command')
         } else throw new Error(`No native journey action for ${task.id}: ${check.kind}`)
+        await nativeEvidence(page, task, check, language)
+        if (check.kind === 'routes.inspected' || check.kind === 'control-routes.inspected')
+          await show(page, task, language, (cue) => ['routes.open', 'site-routes.open', 'gateway-routes.open', 'er-routes.open', 'hub-routes.open'].includes(cue.action))
         await expect(sidebar.getByTestId('learning-debrief'), task.id).toBeVisible({ timeout: 15_000 })
         await expect(sidebar.getByTestId('learning-task-instruction')).toHaveText(task.instruction[language])
+        if (['v2-er-locations.inspect-survivor', 'v2-vpn-backup.inspect-backup'].includes(task.id))
+          await page.getByRole('button', { name: 'Restore ER location Amsterdam', exact: true }).click()
         points += task.points
         await expect(page.getByTestId('learning-status')).toHaveAccessibleName(new RegExp(language === 'en' ? `${points} points` : `${points} ポイント`))
         await expect(sidebar.locator('pre')).toHaveCount(0)
@@ -753,5 +791,44 @@ for (const language of ['en', 'ja'] as const) for (const firstChapterOnly of [tr
     await page.reload()
     await expect(page.getByTestId('learning-status')).toHaveAccessibleName(new RegExp(curriculumV2Bundle.course.belts[firstChapterOnly ? 1 : curriculumV2Bundle.course.belts.length - 1].name[language]))
     await expect(page.getByTestId('learning-belt-dialog')).toHaveCount(0)
+  })
+}
+
+for (const language of ['en', 'ja'] as const) for (const lessonId of ['v2-bgp', 'v2-er-locations', 'v2-vpn-backup']) {
+  test(`${language}: native troubleshooting bundle ${lessonId} preserves baseline and exact evidence`, async ({ page }) => {
+    test.setTimeout(180_000)
+    await loadLanguage(language)
+    await page.setViewportSize({ width: 1280, height: 720 })
+    const lesson = curriculumV2Bundle.lessons.find((lesson) => lesson.id === lessonId)!
+    await seedCurrentTask(page, lesson.taskOrder[0], language)
+    await page.goto('/?mode=full')
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).not.toBeNull()
+    const normal = await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))
+    await openLearning(page)
+    await loadLearningNetwork(page, language)
+    const sidebar = learningSidebar(page)
+    for (const task of lesson.tasks) {
+      await expect(sidebar.getByTestId('learning-task')).toHaveAttribute('data-task-id', task.id)
+      const check = curriculumV2Bundle.checks.find((check) => check.id === task.checkId)!
+      if (check.kind === 'quiz.answered') {
+        const choice = check.params.choices.find((choice) => choice.id === check.params.correctChoiceId)!
+        await sidebar.getByRole('radio', { name: choice.text[language], exact: true }).check()
+        await sidebar.getByRole('button', { name: runnerLabels.submit[language], exact: true }).click()
+      } else {
+        if (check.kind === 'topology.configured') await configure(page, task, check, language)
+        await nativeEvidence(page, task, check, language)
+        if (check.kind === 'routes.inspected' || check.kind === 'control-routes.inspected')
+          await show(page, task, language, (cue) => ['routes.open', 'site-routes.open', 'gateway-routes.open', 'er-routes.open'].includes(cue.action))
+      }
+      await expect(sidebar.getByTestId('learning-debrief'), task.id).toBeVisible({ timeout: 15_000 })
+      if (['v2-er-locations.inspect-survivor', 'v2-vpn-backup.inspect-backup'].includes(task.id)) {
+        expect((await topology(page)).erLinks.every((link) => link.enabled)).toBe(true)
+        await page.getByRole('button', { name: 'Restore ER location Amsterdam', exact: true }).click()
+        await expect(page.getByTestId('aznet-diagram-svg')).toBeVisible()
+        expect((await topology(page)).erLinks.every((link) => link.enabled)).toBe(true)
+      }
+      await advanceLearningTask(page, language)
+    }
+    expect(await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(normal)
   })
 }

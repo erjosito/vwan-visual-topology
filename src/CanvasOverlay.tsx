@@ -12,6 +12,7 @@ export function CanvasOverlay({ title, children, onClose, className = '', focusO
   restoreFocus?: boolean
 }) {
   const panel = useRef<HTMLDivElement>(null)
+  const [initialFocusOnOpen] = useState(focusOnOpen)
   const session = useWorkspaceSession()
   const [configurationOwner] = useState(() => session?.configurationPending)
   const configurationKey = useId()
@@ -40,7 +41,7 @@ export function CanvasOverlay({ title, children, onClose, className = '', focusO
   }, [restoreFocus])
   useEffect(() => {
     const element = panel.current!
-    if (focusOnOpen && !element.contains(document.activeElement)) element.focus({ preventScroll: true })
+    if (initialFocusOnOpen && !element.contains(document.activeElement)) element.focus({ preventScroll: true })
     const observer = new ResizeObserver(() => setPosition((current) => {
       if (!current) return current
       const parent = overlayBounds(element)
@@ -51,7 +52,7 @@ export function CanvasOverlay({ title, children, onClose, className = '', focusO
     observer.observe(element)
     observer.observe(overlayBounds(element))
     return () => observer.disconnect()
-  }, [focusOnOpen])
+  }, [initialFocusOnOpen])
   return <div ref={panel} role="dialog" tabIndex={-1} aria-label={title} className={`canvas-overlay ${className}`} style={position ? { left: position.x, top: position.y, right: 'auto' } : undefined} onKeyDown={(event) => {
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose() }
     if (event.key === 'Tab' && window.matchMedia('(max-width: 700px)').matches && panel.current?.querySelector('.flow-explorer')) {
