@@ -8,15 +8,25 @@ export function nvaBackendFailureAction(topology: InventoryTopology, owner: Inve
     ? topology.vnets.find(vnet => vnet.id === owner.id)?.appliances.find(device => device.id === applianceId && device.kind === 'nva-vm') : undefined
   if (!appliance) return
   const scopes = nvaBackendFailureScopes(topology, owner, applianceId)
-  const active = scopes.some(scope => scope.simulated)
-  return {
-    label: scopes.length ? t(active ? 'Restore {0} (LB health only)' : 'Simulate failure of {0} (LB health only)', appliance.name)
-      : t('NVA failure unassessed: no declared LB backend probe'),
-    description: scopes.length ? t('LB probe scope: {0}. Changes only this NVA backend health; VM shutdown, NIC forwarding and direct traffic are not simulated.',
-      [...new Set(scopes.map(scope => `${scope.loadBalancerName} [${scope.loadBalancerId}] / ${scope.probeName} [${scope.probeId}]`))].join(', ')) : undefined,
-    menuGroup: 'troubleshoot', disabled: !scopes.length,
-    run: () => change(draft => setNvaBackendFailure(draft, owner, applianceId, !active)),
+  if (!appliance.simulatedVmFailure && scopes.some(scope => scope.simulated)) return {
+    label: t('Restore {0} (LB health only)', appliance.name),
+    menuGroup: 'troubleshoot',
+    run: () => change(draft => setNvaBackendFailure(draft, owner, applianceId, false)),
   }
+  return {
+    label: t(appliance.simulatedVmFailure ? 'Restore VM {0}' : 'Simulate VM failure of {0}', appliance.name),
+    description: t('Makes all VM NICs unavailable, excludes its LB backends and withdraws its BGP advertisements. Configuration is preserved; live detection, convergence and session continuity are not assessed.'),
+    menuGroup: 'troubleshoot',
+    run: () => change(draft => setNvaVmFailure(draft, owner, applianceId, !appliance.simulatedVmFailure)),
+  }
+}
+
+export function setNvaVmFailure(topology: InventoryTopology, owner: InventoryOwner, applianceId: string, enabled: boolean) {
+  const appliance = topology.version === 2 && owner.kind === 'vnet'
+    ? topology.vnets.find(vnet => vnet.id === owner.id)?.appliances.find(device => device.id === applianceId && device.kind === 'nva-vm') : undefined
+  if (!appliance) throw new Error('VM failure requires an original NVA VM in its owning VNet.')
+  if (enabled) appliance.simulatedVmFailure = true
+  else delete appliance.simulatedVmFailure
 }
 
 export function nvaBackendFailureScopes(topology: InventoryTopology, owner: InventoryOwner, applianceId: string) {

@@ -102,8 +102,10 @@ Secondary commands adapt to the available width. Empty-canvas **Add a resource**
 when resources are added. Selected-resource configuration, route inspection,
 trace and connection shortcuts can be minimized without losing selection.
 Drag the selection panel's title to move it, or focus the title and use arrow keys
-(Home resets its position). It stays inside the canvas and keeps its position
-when selection changes during the session. Use its **x** button to hide it;
+to reposition it (Home resets its position). The panel avoids the selected object and canvas controls; when
+there is no clear floating space, it docks outside the SVG without panning the
+design. A remembered position is reused whenever it is unobstructed.
+It stays inside the canvas. Use its **x** button to hide it;
 **View > Show selection actions** restores it. Visibility is remembered locally
 across reloads, without changing the saved design.
 **All actions** opens the searchable Tools drawer; right-click remains available.
@@ -372,6 +374,14 @@ Evidence: [native gallery experiment](../src/gallery-aznet-evidence.test.ts) and
 ![Mixed virtual hub and indirect Firewall spoke](images/11-indirect-return.png)
 
 ## 9. Current Workspace and Modeling Workflows
+
+Equal-ranked Route Server NVA advertisements remain unresolved candidates, not
+qualified ECMP. Effective subnet routes and traces retain that uncertainty.
+Forward and reply traces are independent deterministic representatives: even
+when both traverse the same NVA, they do not certify real return-path symmetry.
+Connectivity and resilience assessments keep such paths unassessed. An explicit
+preferred AS path or selected UDR can resolve the modeled route choice; Azure
+flow hashing, convergence and live session continuity remain outside this evidence.
 
 The [bilingual documentation site](https://aznet-simulator.com/docs/) also ships
 with Electron. These stable sections contain the same user-facing workflows:
@@ -706,6 +716,15 @@ remain separate. These are inventory relationships, not forwarding paths.
    The NVA shows a crossed, red warning and dimmed icon when all its declared LB
    probes are unhealthy. Mixed probe declarations use an amber warning instead.
    Restoring health removes the warning; unknown health is not treated as failure.
+   For a whole-instance outage, choose **Simulate VM failure of …** instead.
+   This retains the NVA VM and all configuration, but makes every attached NIC
+   unavailable, excludes its load-balancer backends independently of declared
+   probe health, and withdraws its ARS/Virtual WAN BGP advertisements.
+   **Restore VM …** removes only that VM's fault; manual probe failures and other
+   failed VMs remain unchanged. This works without a load balancer or probe.
+   The saved topology carries `simulatedVmFailure: true` on the original NVA
+   appliance. Failure and restoration recalculate steady-state routing; they do
+   not model detection timers, convergence or existing-session continuity.
 
 VNet detail is diagram-first: subnet configuration, workload/NIC edits and
 application contracts open in separate dialogs through resource context menus.

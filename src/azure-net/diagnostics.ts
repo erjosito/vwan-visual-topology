@@ -1074,12 +1074,16 @@ export function createAzNetConnectivityAnalysis(
   const check = (a: AzEndpointOption, b: AzEndpointOption) => {
     checked++
     const pair = traceAzNetPair(topology, simulation, a.ref, a.defaultIp, b.ref, b.defaultIp)
-    if ([pair.forward, pair.reverse].some((trace) => trace.status === 'not-assessed')) {
+    if (pair.representativePaths || [pair.forward, pair.reverse].some((trace) => trace.status === 'not-assessed')) {
       findings.push({
         id: `flow:${a.key}:${b.key}`, severity: 'warning', category: 'routing-not-assessed',
         title: `Routing not assessed: ${a.label} ↔ ${b.label}`,
-        summary: 'Unknown or unsupported hub routing scope prevents a reachability or isolation conclusion.',
-        remediation: 'Capture complete supported hub table, association and propagation configuration before assessing this flow.',
+        summary: pair.representativePaths
+          ? 'Equal-ranked BGP candidates yield representative paths only; real path selection, reachability and return-path symmetry are not assessed.'
+          : 'Unknown or unsupported hub routing scope prevents a reachability or isolation conclusion.',
+        remediation: pair.representativePaths
+          ? 'Resolve the competing route preferences or provide qualified path-selection evidence before assessing this flow.'
+          : 'Capture complete supported hub table, association and propagation configuration before assessing this flow.',
         sourceKey: a.key, destinationKey: b.key,
         sampleFlow: { source: a.ref, sourceIp: a.defaultIp, destination: b.ref, destinationIp: b.defaultIp },
       })

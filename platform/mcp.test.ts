@@ -19,6 +19,81 @@ import { connectedGroupTopology } from '../tests/fixtures/connected-groups'
 import { erRouteLearningTopology } from '../tests/fixtures/coexistence'
 import { vpnGatewayModeTopology } from '../tests/fixtures/vpn-gateway-mode'
 import { discoverSchema, schemaTopics } from './schemas'
+import type { PlatformRequest } from '../src/platform/contract'
+
+it('retains failed/restored NVA VM evidence, original configuration and unavailable neighbors over stdio', async () => {
+  const client = new Client({ name: 'whole-vm-failure-test', version: '1' })
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [serverPath], stderr: 'pipe' }))
+  const call = async (name: string, args: Record<string, unknown> = {}): Promise<Record<string, unknown>> => {
+    const response = await client.callTool({ name, arguments: args })
+    if (response.isError || !response.structuredContent || typeof response.structuredContent !== 'object'
+      || Array.isArray(response.structuredContent)) throw new Error(JSON.stringify(response.content))
+    return response.structuredContent as Record<string, unknown>
+  }
+  const retrieve = async (handle: unknown, section: string): Promise<unknown> => {
+    let text = ''
+    for (let offset = 0; offset < 1_000_000;) {
+      const chunk = await call('get_evidence', { handle, section, offset, limit: 16000 })
+      if (typeof chunk.jsonText !== 'string' || !chunk.jsonText.length) throw new Error('Missing evidence chunk.')
+      text += chunk.jsonText
+      if (chunk.complete) return JSON.parse(text)
+      offset += chunk.jsonText.length
+    }
+    throw new Error('Evidence retrieval limit exceeded.')
+  }
+  try {
+    expect(await call('get_capabilities')).toHaveProperty('nvaBgp.vmFailure')
+    expect(await call('get_capabilities')).toHaveProperty('haPorts.vmFailure')
+    expect(await call('get_schema', { mode: 'full' })).toHaveProperty('inventoryShapes.nvaVmFailure.appliance.simulatedVmFailure', true)
+    for (const kind of ['ha', 'ars'] as const) {
+      const topology = kind === 'ha' ? haPortsTopology() : nvaBgpTopology()
+      if (kind === 'ha') {
+        topology.inventory!.loadBalancers![0].probes[0].health[1].status = 'healthy'
+        topology.udrTables[1].routes[0].nextHopIp = topology.vnets[0].appliances[0].privateIp
+      }
+      const original = structuredClone(topology)
+      const request: PlatformRequest = {
+        contractVersion: 2, operation: kind === 'ha' ? 'evaluate' : 'simulate', document: { mode: 'full', topology },
+        ...(kind === 'ha' ? { requirements: [{ id: 'original-ha', kind: 'packet' as const, packet: haPacket,
+          sourceAddress: '10.81.1.10', destinationAddress: '10.82.1.10', expectation: 'configured' as const }] } : {}),
+      }
+      const baseline = executePlatform(request)
+      for (const failed of [true, false]) {
+        if (failed) topology.vnets[0].appliances[0].simulatedVmFailure = true
+        else delete topology.vnets[0].appliances[0].simulatedVmFailure
+        const expected = executePlatform(request)
+        const { handle } = await call('start_simulation', { request })
+        let state
+        for (let attempt = 0; attempt < 100; attempt++) {
+          state = await call('get_job', { handle })
+          if (state.status === 'finished') break
+          await new Promise(resolve => setTimeout(resolve, 50))
+        }
+        expect(state).toMatchObject({ status: 'finished', resultStatus: 'complete', revision: expected.revision })
+        for (const section of ['document', 'simulation', 'bgpNeighbors', 'assessments'] as const) {
+          expect(await retrieve(handle, section)).toEqual(JSON.parse(JSON.stringify(expected[section])))
+        }
+        if (failed) {
+          expect(expected.revision).not.toBe(baseline.revision)
+          if (kind === 'ha') {
+            expect(expected.assessments[0].outcome).toBe('violated')
+            expect(JSON.stringify(expected.assessments)).toContain('dropped-vm-failed')
+            const query = await call('query_evidence', { handle, query: { kind: 'assessment', assessmentId: 'original-ha' }, limit: 16000 })
+            expect(query).toMatchObject({ available: true, scopeComplete: true, revision: expected.revision })
+          } else {
+            expect(expected.simulation).toHaveProperty('nvaBgpPeers.west-source.0.state', 'vm-failed')
+            expect(expected.simulation).toHaveProperty('routeServerInbound.west-ars.nva:west-source', [])
+          }
+        } else {
+          expect(topology).toEqual(original)
+          expect(expected).toEqual(baseline)
+        }
+        expect(topology.inventory).toEqual(original.inventory)
+        await call('release_job', { handle })
+      }
+    }
+  } finally { await client.close() }
+}, 20_000)
 
 it('exposes every server tool in repository registration and serves bounded topic schemas over stdio', async () => {
   const client = new Client({ name: 'schema-discovery-test', version: '1' })

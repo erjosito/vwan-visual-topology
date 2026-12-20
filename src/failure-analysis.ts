@@ -221,7 +221,7 @@ export function analyzeAzResilience(topology: AzNetTopology, budget: ResilienceB
         const validOwner = (endpoint: typeof a) => new Set(getAzNetEndpoints(t).filter((e) => e.group === 'site' || e.ref.kind === 'subnet' || e.ref.kind === 'vnet')
           .filter((e) => contains(e.prefix, ipv4(endpoint.defaultIp)!)).map((e) => azEndpointKey(e.ref))).size === 1
         return {
-          assessed: validOwner(a) && validOwner(b) &&
+          assessed: !pair.representativePaths && validOwner(a) && validOwner(b) &&
             ![pair.forward, pair.reverse].some((trace) => trace.summaryReason.startsWith('No complete forwarding path')),
           working: pair.forward.status === 'delivered' && pair.reverse.status === 'delivered' && pair.symmetricInspection,
           forward: [pair.forward.status, pair.forward.summaryReason, ...pair.forward.hops.map((h) => `${h.nodeName}: ${h.detail}`)],

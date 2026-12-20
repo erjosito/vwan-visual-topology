@@ -1,5 +1,5 @@
 import { cidr, contains, ipv4 } from './validation'
-import { inventoryOwners, namedEndpoints, ownsInventoryAddress, publicIpv4, sameInventoryOwner, workloadEndpointKey } from './inventory'
+import { failedWorkloadVm, inventoryOwners, namedEndpoints, ownsInventoryAddress, publicIpv4, sameInventoryOwner, workloadEndpointKey } from './inventory'
 import type { InventoryTopology } from './inventory'
 import { simulate, type Simulation } from './routing'
 import { traceNodePath, type NodePath, type PathNode } from './paths'
@@ -141,6 +141,16 @@ export function packetEndpointOptions(topology: InventoryTopology, unknownAddres
 
 export function tracePacket(topology: InventoryTopology, request: PacketRequest, simulation?: Simulation | AzSimulationResult): PacketResult {
   validatePacketRequest(request)
+  for (const endpoint of [request.source, request.target]) {
+    const failed = endpoint.kind === 'workload' && failedWorkloadVm(topology, endpoint.workloadId)
+    if (!failed) continue
+    const reason = `VM ${failed.name} is unavailable in the simulated VM failure; all of its NICs are unavailable.`
+    return { source: request.source, target: request.target, ingress: 'blocked',
+      forward: { direction: 'forward', routing: 'unreachable', steps: [], reasons: [reason] },
+      reply: { direction: 'reply', routing: 'unreachable', steps: [], reasons: [reason] },
+      delivery: 'not-assessed', security: 'not-assessed', translation: 'not-assessed',
+      limitations: ['Steady-state VM failure only; live detection, convergence and existing session continuity are not assessed.'] }
+  }
   if (topology.inventory?.capture?.configurationComplete === false) {
     const reasons = ['Connectivity configuration capture is incomplete or unsupported; missing owners, rules or services cannot prove delivery or isolation.']
     return { source: request.source, target: request.target,
