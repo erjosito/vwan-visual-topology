@@ -127,6 +127,8 @@ export function createCourseRunner(bundle: CourseBundle, options: RunnerOptions)
   let celebration: RunnerState['celebration']
   let awaitingNext = false
   let state: RunnerState
+  let diagnosticKey: string | undefined
+  let diagnosticBinding = 0
   const current = () => tasks.find((item) => item.task.id === taskId)
   const binding = () => {
     const live = options.workspace()
@@ -137,6 +139,25 @@ export function createCourseRunner(bundle: CourseBundle, options: RunnerOptions)
     return JSON.stringify([sessionId, generation, bundle.course.id, bundle.course.contentVersion,
       item.task.id, item.task.assessmentVersion, item.task.checkId, live.scope, live.revision,
       live.failures?.revision ?? 0, (live.failures?.domains ?? []).map(failureKey).sort()])
+  }
+  // Temporary #706 diagnostics: no learner/session identifiers or topology are logged.
+  const diagnostic = (phase: string, extra: Record<string, unknown> = {}) => {
+    if (taskId !== 'v2-er-locations.withdraw-warehouse-a' && taskId !== 'v2-vpn-backup.withdraw-er') return
+    const key = binding(), live = options.workspace()
+    if (key !== diagnosticKey) { diagnosticKey = key; diagnosticBinding++ }
+    const check = bundle.checks.find((entry) => entry.id === current()?.task.checkId)
+    const expected = check && 'failures' in check.params ? check.params.failures : undefined
+    console.debug('LEARNING_DIAG', JSON.stringify({
+      phase, taskId, atMs: Math.round(performance.now()), binding: diagnosticBinding, bindingValid: !!key,
+      generation, scope: live?.scope, workspaceRevision: live?.revision, failureRevision: live?.failures?.revision,
+      faultCount: live?.failures?.domains.length ?? 0,
+      failuresMatch: expected ? JSON.stringify((live?.failures?.domains ?? []).map(failureKey).sort())
+        === JSON.stringify(expected.map((fault) => `${fault.kind}:${fault.id}`).sort()) : undefined,
+      automatic, automaticAttemptMatches: !!key && automaticAttempt === key,
+      nativeBindingMatches: !!key && nativeObservationKey === key, awaitingNext, reviewing: !!reviewId, running: !!job, feedback,
+      native: nativeObservations.map((entry) => ({ view: entry.view, token: entry.token, accepted: nativeObserved.has(entry.token) })),
+      ...extra,
+    }))
   }
   const diagnosisKey = (findingId: string) => {
     const live = options.workspace()
@@ -169,6 +190,7 @@ export function createCourseRunner(bundle: CourseBundle, options: RunnerOptions)
     state = { taskId, reviewId, replayLessonId: replay?.lessonId, completions: [...completions],
       running: !!job, automatic, awaitingNext, feedback, explanation, unmet, observation, nativeObservations, celebration,
       canContinue: !reviewId && (awaitingNext || !!key && proof === key && !job) }
+    diagnostic('publish')
     options.changed(state)
     clearTimeout(automaticTimer)
     automaticTimer = undefined
@@ -427,6 +449,8 @@ export function createCourseRunner(bundle: CourseBundle, options: RunnerOptions)
       const key = binding()
       const native = nativeObservations.find((entry) => Object.entries(entry).every(([name, value]) =>
         event[name as keyof LearningObservation] === value))
+      diagnostic('observe', { view: event.view, token: event.token,
+        accepted: !reviewId && !awaitingNext && !!key && !!native })
       if (!reviewId && !awaitingNext && key && native) {
         nativeObserved.add(native.token)
         feedback = 'observed'; publish()

@@ -87,6 +87,14 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
     return () => runner.setAutomatic(false)
   }, [runner, foreground, reviewing, state.awaitingNext, running, confirm, replayConfirm, optionsOpen, session?.obsoletePractice])
   useEffect(() => {
+    if (state.taskId !== 'v2-er-locations.withdraw-warehouse-a' && state.taskId !== 'v2-vpn-backup.withdraw-er') return
+    console.debug('LEARNING_DIAG', JSON.stringify({
+      phase: 'automatic-gates', taskId: state.taskId, atMs: Math.round(performance.now()), foreground,
+      documentVisibility: document.visibilityState, reviewing, awaitingNext: state.awaitingNext,
+      running, confirm, replayConfirm, optionsOpen, obsoletePractice: !!session?.obsoletePractice,
+    }))
+  }, [state.taskId, foreground, reviewing, state.awaitingNext, running, confirm, replayConfirm, optionsOpen, session?.obsoletePractice])
+  useEffect(() => {
     const visibilityChanged = () => {
       if (document.visibilityState !== 'visible') runner.setAutomatic(false)
       setForeground(document.visibilityState === 'visible')
