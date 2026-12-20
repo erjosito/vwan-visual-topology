@@ -99,6 +99,8 @@ try {
   await expect(page.getByTestId('ui-preview-toggle')).toHaveCount(0)
   await openMenu('File')
   await expect(page.locator('.presentation-group > summary').filter({ hasText: /^File$/ })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.presentation-group[open]').filter({ has: page.locator('summary', { hasText: /^File$/ }) })).toHaveCount(0)
   expect(await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(beforePreview)
   await page.evaluate(() => localStorage.removeItem('aznet-simulator:practice:v1'))
   expect(await page.evaluate(() => ({ node: typeof window.require, ipc: Object.keys(window.desktopSimulator) }))).toEqual({
