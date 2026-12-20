@@ -428,6 +428,10 @@ links. Declare the client VNet's DNS setting; legacy settings are not silently
 assumed to be Azure-provided. Select a modeled target and choose **Resolve
 selected resource**; no FQDN is typed for lookup.
 
+Canvas DNS links use a dedicated rose color for DNS visibility relationships,
+not packet paths. Completed links are dashed; unknown links are dotted and
+explicitly labeled. State does not rely on color alone.
+
 Bind a Blob storage account name to an original private endpoint to derive its
 service FQDN; optionally select its private DNS zone group. Bind a VM host label
 to an original workload and enable **VM autoregistration** on its VNet link.
