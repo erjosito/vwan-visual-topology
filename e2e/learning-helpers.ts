@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test'
 import '../src/packet-messages-ja'
+import '../src/flow-explorer-messages-ja'
 import { curriculumV2Bundle } from '../src/learning/curriculum-v2'
 import type { CourseBundle } from '../src/learning/course-contract'
 import { orderedTasks } from '../src/learning/runner'
