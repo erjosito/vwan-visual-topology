@@ -39,6 +39,9 @@ export function generateAzNetBicep(
   topology: AzNetTopology,
   options: AzNetBicepOptions = {},
 ): BicepExport {
+  if (topology.vnets.some(vnet => vnet.addressSpaceStatus === 'unknown')) {
+    throw new Error('Bicep export is unavailable while VNet address spaces are unknown. Supply the missing prefixes first.')
+  }
   if (options.vwan) {
     const exported = generateBicep(topology, options.vwan)
     return { ...exported, warnings: [...exported.warnings,

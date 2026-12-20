@@ -174,7 +174,7 @@ export function validateRequest(input: unknown): PlatformRequest {
   return request
 }
 
-function normalize(document: PlatformDocument): PlatformDocument {
+function normalize(document: PlatformDocument, allowUnknownAddressInventory = false): PlatformDocument {
   const checkNodes = (count: number, inventory?: { workloads: unknown[]; nics: unknown[]; publicIps: unknown[]; natGateways?: unknown[]; publicIpPrefixes?: unknown[];
     networkSecurityGroups?: unknown[]; loadBalancers?: unknown[] }) => {
     if (count + (inventory ? inventory.workloads.length + inventory.nics.length + inventory.publicIps.length
@@ -183,7 +183,7 @@ function normalize(document: PlatformDocument): PlatformDocument {
   }
   if (document.mode !== 'full') throw new Error('Only full mode with native topology v2 is supported.')
   const topology = parseAzNetTopology(document.topology)
-  const errors = validateAzNetTopology(topology)
+  const errors = validateAzNetTopology(topology, { allowUnknownAddressInventory })
   if (errors.length) throw new Error(errors.slice(0, 20).join('\n'))
   checkNodes((topology.connectedGroups?.length ?? 0) + (topology.wans?.length ?? 0) + topology.vnets.length + topology.sites.length + topology.vwanHubs.length
     + (topology.p2sGateways?.length ?? 0) + (topology.p2sClients?.length ?? 0)
@@ -200,7 +200,7 @@ export function executePlatform(input: unknown): PlatformResult {
   try {
     const request = validateRequest(input)
     result.contractVersion = request.contractVersion
-    const document = normalize(request.document)
+    const document = normalize(request.document, request.operation !== 'validate')
     result.revision = revisionOf(document)
     result.document = document
     if (request.operation === 'validate') return result

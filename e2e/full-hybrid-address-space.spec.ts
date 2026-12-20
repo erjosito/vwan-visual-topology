@@ -1,5 +1,49 @@
 import { expect, test } from '@playwright/test'
 import { addressSpaceParity } from '../tests/fixtures/address-space-parity'
+import { runWorkspaceHistory } from './document-action-helpers'
+
+test('unknown-address inventory retains invalid-CIDR UX and recovers atomically through undo, redo and reload', async ({ page }) => {
+  const { native } = addressSpaceParity()
+  native.vnets[1].prefixes = []
+  native.vnets[1].addressSpaceStatus = 'unknown'
+  await page.addInitScript(() => {
+    localStorage.setItem('aznet-ui-preview:v1', 'true')
+    localStorage.setItem('aznet-spoke-grouping:v1', 'true')
+  })
+  await page.goto('/?mode=full')
+  await page.locator('input[data-desktop-import]').setInputFiles({
+    name: 'unknown-address-inventory.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(native)),
+  })
+  const node = page.getByTestId('aznet-select-vnet-regional-work')
+  await expect(node.locator('.network-node-frame')).toHaveAttribute('stroke', 'var(--error)')
+  await node.focus()
+  await page.keyboard.press('Shift+F10')
+  await page.getByRole('menuitem', { name: 'Configure VNet & Elements', exact: true }).click()
+  const prefixes = page.getByTestId('aznet-vnet-config-regional-work').getByTitle('VNet CIDR prefixes (comma-separated)', { exact: true })
+  await expect(prefixes).toHaveAttribute('aria-invalid', 'true')
+  await expect(prefixes).toHaveAttribute('style', /border-color: var\(--error\)/)
+  const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.vnets[1])
+  expect(await read()).toEqual(native.vnets[1])
+  await prefixes.fill('bad-cidr')
+  await prefixes.blur()
+  await expect.poll(async () => (await read()).prefixes).toEqual(['bad-cidr'])
+  expect((await read()).addressSpaceStatus).toBe('unknown')
+  await prefixes.fill('10.2.0.0/24')
+  await prefixes.blur()
+  await expect.poll(async () => (await read()).addressSpaceStatus).toBeUndefined()
+  await expect(prefixes).toHaveAttribute('aria-invalid', 'false')
+  await runWorkspaceHistory(page, 'Undo')
+  await expect.poll(async () => (await read()).prefixes).toEqual(['bad-cidr'])
+  expect((await read()).addressSpaceStatus).toBe('unknown')
+  await runWorkspaceHistory(page, 'Redo')
+  await expect.poll(async () => (await read()).addressSpaceStatus).toBeUndefined()
+  await runWorkspaceHistory(page, 'Undo')
+  await runWorkspaceHistory(page, 'Undo')
+  await expect.poll(read).toEqual(native.vnets[1])
+  await page.reload()
+  await expect(node).toBeVisible()
+  expect(await read()).toEqual(native.vnets[1])
+})
 
 test('Full Hybrid traces every subnet-free address space with original nodes, independent motion and saved inventory', async ({ page }) => {
   await page.addInitScript(topology => {
