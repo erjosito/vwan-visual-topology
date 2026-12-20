@@ -45,6 +45,22 @@ export async function auditAccessibility({ baseURL, artifacts }) {
             if (sample.state !== 'learning-sidebar') {
               await sidebar.getByRole('button', { name: 'Load practice network', exact: true }).click()
               if (sample.state === 'learning-prediction') {
+                await page.getByTestId('aznet-subnet-app-work').focus()
+                await page.keyboard.press('Shift+F10')
+                await page.getByRole('menuitem', { name: 'Open path explorer', exact: true }).click()
+                await page.getByTestId('aznet-trace-source-select').selectOption('subnet:app:app-work')
+                await page.getByTestId('aznet-trace-dest-select').selectOption('subnet:app:app-ops')
+                const explorer = page.getByTestId('flow-explorer')
+                await explorer.getByLabel('Assumed source IPv4 address', { exact: true }).fill('10.21.1.10')
+                await explorer.getByLabel('Assumed destination IPv4 address', { exact: true }).fill('10.21.2.10')
+                await page.getByTestId('aznet-run-trace-btn').click()
+                await explorer.locator('details.flow-all-evidence > summary').click()
+                for (const id of ['aznet-forward-hops', 'aznet-reverse-hops']) {
+                  await page.getByTestId(id).scrollIntoViewIfNeeded()
+                  await expect(page.getByTestId(id)).toBeVisible()
+                  await page.waitForTimeout(950)
+                }
+                await explorer.getByRole('button', { name: 'Back to topology', exact: true }).click()
                 await sidebar.locator('[data-testid^="learning-guide-"]').first().click()
                 await expect(sidebar.getByTestId('learning-debrief')).toBeVisible()
                 await sidebar.getByRole('button', { name: 'Next', exact: true }).click()

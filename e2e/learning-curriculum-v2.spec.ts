@@ -39,6 +39,8 @@ async function show(page: Page, task: CourseTask, language: Language, accepts: (
     if (!await navigation.evaluate((element) => (element.parentElement as HTMLDetailsElement).open)) await navigation.click()
   }
   await button.click()
+  if (cue.action === 'er-routes.open')
+    await learningAnchor(page, 'er-effective-prefix', cue.params.locationId, cue.params.prefix).scrollIntoViewIfNeeded()
   return cue
 }
 
@@ -754,7 +756,6 @@ for (const language of ['en', 'ja'] as const) for (const firstChapterOnly of [tr
             const cue = curriculumV2Bundle.guidance.find((cue) => cue.id === id)!
             if (cue.action === 'peering.command') await createLessonPeering(page, language, cue.params.vnetAId, cue.params.vnetBId)
           }
-          await show(page, task, language, (cue) => cue.action !== 'peering.command')
         } else throw new Error(`No native journey action for ${task.id}: ${check.kind}`)
         await nativeEvidence(page, task, check, language)
         if (check.kind === 'routes.inspected' || check.kind === 'control-routes.inspected')
@@ -796,7 +797,7 @@ for (const language of ['en', 'ja'] as const) for (const lessonId of ['v2-bgp', 
   test(`${language}: native troubleshooting bundle ${lessonId} preserves baseline and exact evidence`, async ({ page }) => {
     test.setTimeout(180_000)
     await loadLanguage(language)
-    await page.setViewportSize({ width: 1440, height: 1000 })
+    await page.setViewportSize({ width: 1280, height: 720 })
     const lesson = curriculumV2Bundle.lessons.find((lesson) => lesson.id === lessonId)!
     await seedCurrentTask(page, lesson.taskOrder[0], language)
     await page.goto('/?mode=full')
