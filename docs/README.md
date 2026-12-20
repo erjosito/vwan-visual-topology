@@ -367,6 +367,14 @@ Evidence: [native gallery experiment](../src/gallery-aznet-evidence.test.ts) and
 
 ## 9. Current Workspace and Modeling Workflows
 
+Equal-ranked Route Server NVA advertisements remain unresolved candidates, not
+qualified ECMP. Effective subnet routes and traces retain that uncertainty.
+Forward and reply traces are independent deterministic representatives: even
+when both traverse the same NVA, they do not certify real return-path symmetry.
+Connectivity and resilience assessments keep such paths unassessed. An explicit
+preferred AS path or selected UDR can resolve the modeled route choice; Azure
+flow hashing, convergence and live session continuity remain outside this evidence.
+
 The [bilingual documentation site](https://aznet-simulator.com/docs/) also ships
 with Electron. These stable sections contain the same user-facing workflows:
 

@@ -81,6 +81,7 @@ export interface AzEffectiveRoute {
   connectionId?: string
   /** Presentation evidence only; does not change route selection or forwarding. */
   controlPlaneAlternative?: boolean
+  bgpTie?: AzBgpRibEntry['tieSelection']
   connectedGroupIds?: string[]
 }
 
@@ -1670,6 +1671,7 @@ function compileVnetEffectiveRoutes(
             nextHopName: r.nextHopName,
             originLabel: `BGP · ${scopeLabel} ARS (${ars.name}) from ${r.nextHopName}`,
             asPath: r.asPath,
+            bgpTie: r.tieSelection,
             active: true,
           })
         } else if (r.nextHopKind === 'vnet-gateway') {
@@ -2140,6 +2142,12 @@ export function traceAzNetFlow(...args: Parameters<typeof traceAzNetFlowCore>): 
     if (protection === 'direct-er-without-ipsec') trace.summaryReason += ' Direct ExpressRoute without IPsec: this direction bypasses the VPN over ER overlay.'
     for (const hop of trace.hops.filter((hop) => hop.edgeId === connectionId)) {
       hop.detail += ` VPN over ER outer path ${assessment.onPremEndpoint} <-> ${assessment.azureEndpoint}; ER links ${assessment.siteLinkId} / ${assessment.azureLinkId}; endpoint routes ${assessment.outwardRoute} / ${assessment.returnRoute}. Intended IPsec only; IKE/SAs not verified.`
+    }
+  }
+  for (const hop of trace.hops) {
+    if (!hop.bgpTie && hop.matchedRoute?.bgpTie) {
+      hop.bgpTie = hop.matchedRoute.bgpTie
+      hop.detail += ` ${BGP_TIE_LIMIT}`
     }
   }
   if (trace.hops.some((hop) => hop.bgpTie)) trace.summaryReason += ` ${BGP_REPRESENTATIVE_LIMIT}`
@@ -4395,7 +4403,9 @@ export function traceAzNetPair(
     ...rStateful.filter((id) => !fStateful.includes(id)),
   ])
 
+  const representativePaths = forward.hops.some((hop) => hop.bgpTie) || reverse.hops.some((hop) => hop.bgpTie)
   const symmetricInspection =
+    !representativePaths &&
     forward.status === 'delivered' &&
     reverse.status === 'delivered' &&
     asymmetricIds.size === 0
@@ -4403,7 +4413,7 @@ export function traceAzNetPair(
   return {
     forward,
     reverse,
-    ...(forward.hops.some((hop) => hop.bgpTie) || reverse.hops.some((hop) => hop.bgpTie) ? { representativePaths: true } : {}),
+    ...(representativePaths ? { representativePaths: true } : {}),
     symmetricInspection,
     asymmetricBypassApplianceNames: [...asymmetricIds].map((id) => applianceNames.get(id) ?? id),
   }
