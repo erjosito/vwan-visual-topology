@@ -368,21 +368,6 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
   }
   const learningPathKey = JSON.stringify({ sourceKey: routingDraft.sourceKey, destinationKey: routingDraft.targetKey,
     sourceAddress: routingDraft.sourceAddress, destinationAddress: routingDraft.targetAddress })
-  const diagnosticLearningState = workspaceSession?.learningState
-  const diagnosticNativeCase = diagnosticLearningState?.taskId === 'v2-er-locations.withdraw-warehouse-a'
-    || diagnosticLearningState?.taskId === 'v2-vpn-backup.withdraw-er'
-  useEffect(() => {
-    if (!diagnosticNativeCase) return
-    console.debug('LEARNING_DIAG', JSON.stringify({
-      phase: 'eligibility', taskId: diagnosticLearningState?.taskId, atMs: Math.round(performance.now()),
-      documentVisibility: document.visibilityState,
-      open: workspaceSession?.learningView?.open, automatic: diagnosticLearningState?.automatic,
-      traceStale, grouped: !!groupTrace, singleFlow: !!singleFlowForCustomIp, hasPair: !!pairAnalysis,
-      traceActive, native: diagnosticLearningState?.nativeObservations?.filter((event) => event.view?.startsWith('path-'))
-        .map((event) => ({ view: event.view, token: event.token, pathMatches: event.prefix === learningPathKey })),
-    }))
-  }, [diagnosticNativeCase, diagnosticLearningState, workspaceSession?.learningView?.open, traceStale,
-    groupTrace, singleFlowForCustomIp, pairAnalysis, traceActive, learningPathKey])
   const {
     analysisScope, setAnalysisScope, analysisRequest, setAnalysisRequest, setAnalysisEnabled,
     currentAnalysisRun, rawAnalysis, analysisRunning, continueAnalysis, cancelAnalysis, analysis,
@@ -3215,7 +3200,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
                 {workspaceSession?.learningView?.open && workspaceSession.learningState?.automatic && !traceStale && !groupTrace
                   && !singleFlowForCustomIp && pairAnalysis && workspaceSession.learningState.nativeObservations?.filter((event) =>
                     event.view?.startsWith('path-') && event.prefix === learningPathKey).map((event) =>
-                    <LearningInspection key={event.token} observation={event} prefixPresent={false} diagnostic={diagnosticNativeCase} onObserve={workspaceSession.reportLearningObservation} />)}
+                    <LearningInspection key={event.token} observation={event} prefixPresent={false} onObserve={workspaceSession.reportLearningObservation} />)}
               </FlowExplorer></Suspense>
             )}
 

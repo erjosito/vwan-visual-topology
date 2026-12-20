@@ -24,13 +24,6 @@ import { advanceLearningTask, completeLearningTasks, createLessonPeering, learni
 type Language = 'en' | 'ja'
 type CourseTask = CourseBundle['lessons'][number]['tasks'][number]
 test.use({ actionTimeout: 15_000 })
-test.beforeEach(({ page }, info) => {
-  if (!info.title.startsWith('ja:') || !/native troubleshooting bundle v2-(er-locations|vpn-backup)|all twelve revised chapters/.test(info.title)) return
-  page.on('console', (message) => {
-    if (message.text().startsWith('LEARNING_DIAG'))
-      console.log('LEARNING_DIAG_CASE', JSON.stringify({ test: info.title, retry: info.retry, message: message.text() }))
-  })
-})
 type PartialTree<T> = T extends (infer Item)[] ? PartialTree<Item>[] : T extends object ? { [Key in keyof T]?: PartialTree<T[Key]> } : T
 const topology = (page: Page): Promise<AzNetTopology> => page.evaluate((key) =>
   JSON.parse(localStorage.getItem(key)!).document.topology, practiceWorkspaceKey)
