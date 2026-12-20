@@ -19,6 +19,17 @@ function outcome(bundle: CourseBundle, lessonIndex: number) {
 }
 
 describe('declarative guided course content', () => {
+  it.each(['endpoint', 'address', 'return-owner', 'return-prefix'])('rejects an invalid native evidence scope: %s', (mutation) => {
+    const bundle = structuredClone(curriculumV2Bundle)
+    const check = bundle.checks.find((entry) => 'path' in entry.params && entry.params.path)!
+    if (!('path' in check.params) || !check.params.path) throw new Error('Expected native path')
+    if (mutation === 'endpoint') check.params.path.destinationKey = 'subnet:missing:missing'
+    else if (mutation === 'address') check.params.path.sourceAddress = '203.0.113.10'
+    else check.params.returnRoute = { siteId: mutation === 'return-owner' ? 'missing' : 'warehouse',
+      prefix: mutation === 'return-prefix' ? 'not-a-prefix' : '10.21.0.0/16' }
+    expect(() => validateCourse(bundle)).toThrow(/owned native path|supplemental return-route/)
+  })
+
   it('exports every shipped EN/JA quiz with scenario facts and answer-separated feedback without mutating courses', () => {
     const bundles = [exampleCourse, scenarioBundle, curriculumV2Bundle]
     const before = structuredClone(bundles)

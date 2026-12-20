@@ -598,6 +598,20 @@ fails closed, and no known-eligible backend stops the new flow. Eligible members
 are selected by stable original-ID order for illustration, not Azure hashing.
 Disabling a selected NVA's forwarding does not silently change declared health.
 
+For an authored whole-VM failure, set `simulatedVmFailure: true` on the original
+native v2 `vnets[].appliances[]` entry with `kind: "nva-vm"`. This is distinct
+from disabling forwarding or changing a probe snapshot. It preserves all
+configuration and probe declarations, excludes the failed NVA from LB backend
+eligibility, blocks associated NIC/direct endpoint and transit forwarding
+(`dropped-vm-failed`), and withholds its ARS/VWAN NVA BGP advertisements.
+`simulation.nvaBgpPeers[originalApplianceId][]` reports `state: "vm-failed"`;
+the outer BGP neighbor reports `availability: "unavailable"`, not a new
+platform result status. Remove the flag to restore configured behavior.
+This models a failed/restored configuration snapshot, not elapsed convergence,
+live probe health, guest recovery or session continuity. MCP capabilities and
+mode-only `get_schema.inventoryShapes.nvaVmFailure` describe the field; no new
+tool, request envelope or contract version is required.
+
 Forwarding resolves the VIP to the original NVA without DNAT or SNAT and keeps
 the route table's next hop as the VIP. Native `hops[].haPorts` and
 `packet.haPorts` identify the frontend, rule, pool, eligible/selected original

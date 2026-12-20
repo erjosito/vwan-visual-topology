@@ -182,6 +182,7 @@ export interface AzAppliance {
   bgpEnabled?: boolean
   vwanBgpEnabled?: boolean
   enableIpForwarding: boolean
+  simulatedVmFailure?: boolean
   inspectsTraffic?: boolean
   advertisedPrefixes?: string[]
   advertisedRouteAttributes?: { prefix: string; asPath?: number[]; communities?: string[] }[]
@@ -405,6 +406,7 @@ export interface AzNetTopology {
   kind: 'azure-network-topology'
   name: string
   warningAcknowledgements?: string[]
+  bestPracticeAcknowledgements?: import('../best-practice-acknowledgements').BestPracticeAcknowledgement[]
   subtitle?: string
   vnets: AzVNet[]
   vnetPeerings: AzVnetPeering[]

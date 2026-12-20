@@ -1,10 +1,11 @@
+import { openWorkspaceMenu } from './document-action-helpers'
 import { expect, test } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { dualExpressRouteTopology } from '../tests/fixtures/dual-expressroute'
 import { nvaBgpTopology } from '../tests/fixtures/nva-bgp'
 import { createEmptyAzNetTopology } from '../src/azure-net/model'
 
-for (const language of ['en', 'ja'] as const) for (const preview of [true, false]) {
+for (const language of ['en', 'ja'] as const) for (const preview of [true]) {
   test(`${language}: Limits is sorted, scoped, searchable and read-only in ${preview ? 'compact' : 'legacy'} UI`, async ({ page }) => {
     const topology = dualExpressRouteTopology()
     topology.vnets[0].name = topology.vnets[0].id
@@ -122,6 +123,7 @@ for (const empty of [false, true]) test(`Limits distinguishes ${empty ? 'an empt
     localStorage.setItem('aznet-workspace-tools:v1', 'open')
   }, topology)
   await page.goto('/?mode=full')
+  await openWorkspaceMenu(page, 'Checks')
   await page.getByTestId('limits-open').click()
   const dialog = page.getByTestId('limits-view')
   await expect(dialog).toBeVisible()

@@ -1,3 +1,4 @@
+import { openWorkspaceMenu, openWorkspaceTools, revealInDisclosures } from './document-action-helpers'
 import { expect, test, type Page } from '@playwright/test'
 import { createEmptyAzNetTopology, type AzNetTopology } from '../src/azure-net/model'
 
@@ -46,6 +47,7 @@ for (const mode of ['full']) {
     topology.vnets[1].subnets.push({ id: 'work2', name: 'Workload 2', prefix: '10.1.2.0/24', routeTableId: 'outbound' })
     topology.sites[0].prefixes.push('172.17.0.0/24')
     await load(page, topology, mode)
+    await openWorkspaceMenu(page, 'Checks')
     await page.getByTestId('aznet-check-routing-btn').click()
     const status = page.getByTestId('aznet-routing-check-status')
     await expect(status).toContainText('1 root-cause issue affecting 4 sampled flow pairs')
@@ -66,12 +68,14 @@ for (const mode of ['full']) {
     await root.getByTestId('aznet-affected-flows').getByText('Affected flows and directional evidence', { exact: true }).click()
     await expect(root.getByRole('button', { name: 'Trace affected flow', exact: true })).toHaveCount(4)
     await root.getByRole('button', { name: 'Trace affected flow', exact: true }).last().click()
+    await page.getByText('All route evidence', { exact: true }).click()
     await expect(page.getByTestId('aznet-forward-hops')).toBeVisible()
     await expect(page.getByTestId('aznet-reverse-hops')).toContainText('VNetPeering')
     await page.getByRole('button', { name: 'Close Flow explorer', exact: true }).click()
     await subnetMenu(page, 'gateway')
     await page.getByRole('menuitem', { name: 'Configure Subnet (Name, Prefix, Route Table, PE Policies)...', exact: true }).click()
     const table = page.getByTestId('aznet-rt-card-return')
+    await revealInDisclosures(table.getByRole('button', { name: '+ Add UDR Row', exact: true, includeHidden: true }))
     await table.getByRole('button', { name: '+ Add UDR Row', exact: true }).click()
     await table.locator('tbody tr').getByRole('textbox').nth(1).fill('10.1.1.0/24')
     await expect(status).toContainText('1 root-cause issue affecting 2 sampled flow pairs')
@@ -79,6 +83,7 @@ for (const mode of ['full']) {
     await expect(root.getByTestId('aznet-root-impact')).toContainText('2 affected flow pairs, 1 workload endpoints')
     await expect(page.getByTestId('aznet-finding-badge-hub')).toHaveAttribute('data-root-count', '1')
     await page.getByTestId('aznet-tab-editor').click()
+    await revealInDisclosures(table.locator('tbody tr').getByRole('textbox', { includeHidden: true }).nth(1))
     await table.locator('tbody tr').getByRole('textbox').nth(1).fill('10.1.0.0/16')
     await expect(status).toContainText('0 root-cause issues affecting 0 sampled flow pairs')
     await page.getByTestId('aznet-tab-diagnostics').click()
@@ -87,6 +92,7 @@ for (const mode of ['full']) {
 
   test(`${mode} names the bypass direction and configures its original subnet without applying a proposed repair`, async ({ page }) => {
     await load(page, inspectionTopology(), mode)
+    await openWorkspaceMenu(page, 'Checks')
     await page.getByTestId('aznet-check-routing-btn').click()
     await expect(page.getByTestId('aznet-routing-check-status')).toContainText('1 stateful asymmetries')
     await page.getByTestId('aznet-review-routing-issues').click()
@@ -106,12 +112,14 @@ for (const mode of ['full']) {
     const saved = await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))
     await repair.getByRole('button', { name: 'Configure Hub/GatewaySubnet', exact: true }).click()
     await expect(page.getByTestId('aznet-editor-scope-banner')).toContainText('GatewaySubnet')
+    await revealInDisclosures(page.getByTestId('aznet-rt-card-return'))
     await expect(page.getByTestId('aznet-rt-card-return')).toBeVisible()
     expect(await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(saved)
   })
 
   test(`${mode} explains missing peering replacement UDRs as inspection asymmetry and repairs live`, async ({ page }) => {
     await load(page, inspectionTopology(), mode)
+    await openWorkspaceMenu(page, 'Checks')
     await page.getByTestId('aznet-check-routing-btn').click()
     const status = page.getByTestId('aznet-routing-check-status')
     await expect(status).toContainText('0 connectivity failures, 1 stateful asymmetries')
@@ -126,6 +134,7 @@ for (const mode of ['full']) {
     await subnetMenu(page, 'gateway')
     await page.getByRole('menuitem', { name: 'Configure Subnet (Name, Prefix, Route Table, PE Policies)...', exact: true }).click()
     const table = page.getByTestId('aznet-rt-card-return')
+    await revealInDisclosures(table.getByRole('button', { name: '+ Add UDR Row', exact: true, includeHidden: true }))
     await table.getByRole('button', { name: '+ Add UDR Row', exact: true }).click()
     await table.locator('tbody tr').getByRole('textbox').nth(1).fill('10.0.0.0/8')
     await expect(status).toContainText('0 connectivity failures, 0 stateful asymmetries')
@@ -163,6 +172,7 @@ for (const mode of ['full']) {
     await page.keyboard.press('Shift+F10')
     await expect(page.getByRole('menuitem', { name: 'Connect Site to...', exact: true })).toBeDisabled()
     await page.keyboard.press('Escape')
+    await openWorkspaceTools(page, '+ Site')
     await page.getByTestId('aznet-add-site-btn').click()
     await openEr()
     await expect(connect).toBeEnabled()
@@ -171,6 +181,7 @@ for (const mode of ['full']) {
     await openEr()
     await expect(connect).toBeDisabled()
     await page.keyboard.press('Escape')
+    await openWorkspaceTools(page, 'ER Location')
     await page.getByTestId('aznet-add-erloc-btn').click()
     await openEr()
     await expect(globalReach).toBeEnabled()
@@ -195,6 +206,7 @@ test('PE route-table policies alone and a default UDR do not suppress the PE /32
   await page.getByTestId('aznet-lpm-input').fill('10.1.1.20')
   await expect(page.getByTestId('aznet-route-row-10.1.1.20/32-System')).toContainText('LPM Winner')
   await page.getByTestId('aznet-tab-editor').click()
+  await revealInDisclosures(page.getByTestId('aznet-rt-card-return').locator('tbody tr').getByRole('textbox', { includeHidden: true }).nth(1))
   await page.getByTestId('aznet-rt-card-return').locator('tbody tr').getByRole('textbox').nth(1).fill('10.1.0.0/20')
   await page.getByTestId('aznet-tab-routes').click()
   await expect(page.getByTestId('aznet-route-row-10.1.0.0/20-User')).toContainText('LPM Winner')

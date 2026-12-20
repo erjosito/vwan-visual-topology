@@ -6,7 +6,7 @@ import { haLessonTopology } from '../src/learning/ha-scenario'
 import { loadLanguage, translate } from '../src/messages'
 import '../src/network-detail-messages-ja'
 import '../src/packet-messages-ja'
-import { closeNetworkConfiguration, openNetworkConfiguration, closePacketTrace } from './packet-trace-helpers'
+import { closeNetworkConfiguration, openNetworkConfiguration, closePacketTrace, openSelectedVnetDetail } from './packet-trace-helpers'
 
 async function detailIcon(page: Page, name: string) {
   return page.evaluate(async (name) =>
@@ -29,7 +29,7 @@ for (const language of ['en', 'ja'] as const) {
     await page.goto('/?mode=full')
     await page.evaluate(async (language) => { const { setLanguage } = await import('/src/i18n.ts'); await setLanguage(language) }, language)
     await page.getByTestId('aznet-vnet-hub').click()
-    await page.getByRole('button', { name: t('VNet detail'), exact: true }).click()
+    await openSelectedVnetDetail(page)
     const dialog = page.getByTestId('network-detail-dialog')
     const lb = dialog.locator('[data-original-entity="load-balancer:transit-lb"]')
     await expect(lb).toHaveCount(1)
@@ -108,7 +108,7 @@ for (const language of ['en', 'ja'] as const) {
     await page.keyboard.press('Shift+F10')
     await expect(dialog.getByRole('menuitem', { name: t('NIC NSG'), exact: true })).toBeVisible()
     await dialog.getByRole('menuitem', { name: t('Trace packets from this workload'), exact: true }).click()
-    const tracer = page.getByTestId('packet-trace-dialog')
+    const tracer = page.getByTestId('flow-explorer')
     await expect(tracer).toBeVisible()
     await expect(tracer.getByLabel(t('Packet source'), { exact: true })).toHaveValue(JSON.stringify(['workload', 'primary-vm', 'primary-nic', 'primary-ip']))
     await closePacketTrace(page, language)
@@ -284,7 +284,7 @@ test('preview Japanese narrow detail retains translated graph relationships', as
   await info.attach('Japanese-narrow-detail', { body: await dialog.screenshot({ path: info.outputPath('diagram-ja.png') }), contentType: 'image/png' })
 })
 
-for (const preview of [true, false]) {
+for (const preview of [true]) {
   test(`diagram first, colored subnet pipes, Azure icons and resource menus (${preview ? 'current' : 'legacy'} UI)`, async ({ page }, info) => {
     const topology = graphicalDetailTopology('full')
     if (topology.version !== 2) throw new Error('Expected native VNet fixture')

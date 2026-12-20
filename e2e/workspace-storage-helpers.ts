@@ -1,6 +1,20 @@
 import { expect, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
+import { createEmptyAzNetTopology } from '../src/azure-net/model'
+
+export async function waitForEmptyWorkspace(page: Page) {
+  const expected = { sampleId: '', topology: createEmptyAzNetTopology() }
+  await expect(page.getByRole('tab', { name: expected.topology.name, exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByTestId('aznet-app')).toBeVisible()
+  await expect.poll(() => page.evaluate(() => {
+    const session = JSON.parse(localStorage.getItem('network-simulator:workspace-tabs:v1') ?? 'null')
+    return [
+      JSON.parse(localStorage.getItem('aznet-visual-topology:v1') ?? 'null'),
+      session?.activeId ? JSON.parse(localStorage.getItem(`network-simulator:workspace-tab:v1:${session.activeId}:topology`) ?? 'null') : null,
+    ]
+  })).toEqual([expected, expected])
+}
 
 export async function replaceActiveSavedTopology(page: Page, provider: 'vwan' | 'azure-net', raw: string) {
   await expect(page.getByTestId(provider === 'vwan' ? 'vwan-app' : 'aznet-app')).toBeVisible()

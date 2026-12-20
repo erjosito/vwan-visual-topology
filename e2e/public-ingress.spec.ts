@@ -1,5 +1,6 @@
+import { openWorkspaceMenu } from './document-action-helpers'
 import { expect, test } from '@playwright/test'
-import { openPacketTrace, closePacketTrace, openNetworkConfiguration } from './packet-trace-helpers'
+import { openPacketTrace, closePacketTrace, openNetworkConfiguration, setExactTraffic, openSelectedVnetDetail } from './packet-trace-helpers'
 import { createEmptyAzNetTopology } from '../src/azure-net/model'
 import { executePlatform } from '../src/platform/service'
 import type { PlatformRequest } from '../src/platform/contract'
@@ -40,10 +41,12 @@ for (const kind of ['direct', 'azure-firewall', 'nva-vm'] as const) {
     }, design(kind))
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto('/?mode=full')
+    await openWorkspaceMenu(page, 'View')
     await page.getByLabel('Theme', { exact: true }).selectOption('dark')
-    const node = page.getByTestId('aznet-vnet-network')
-    await node.click()
-    await page.getByRole('button', { name: 'VNet detail', exact: true }).click()
+    await page.keyboard.press('Escape')
+    const node = page.getByTestId('aznet-select-vnet-network')
+    await node.locator('rect').nth(1).click()
+    await openSelectedVnetDetail(page)
     const dialog = page.getByTestId('network-detail-dialog')
     if (kind !== 'direct') {
       const editor = dialog.getByTestId('router-dnat-editor')
@@ -66,7 +69,9 @@ for (const kind of ['direct', 'azure-firewall', 'nva-vm'] as const) {
     await packet.getByLabel('Packet source', { exact: true }).selectOption('external')
     await packet.getByLabel('Packet destination', { exact: true }).selectOption(`public:${frontendId}`)
     await packet.getByLabel('External IPv4 address', { exact: true }).fill('8.8.8.8')
-    await packet.getByRole('button', { name: 'Trace packet routing', exact: true }).click()
+    await setExactTraffic(packet)
+    await packet.getByRole('button', { name: 'Run', exact: true }).click()
+    await packet.getByText('All evidence', { exact: true }).click()
     await expect(packet.getByTestId('packet-flow-result')).toContainText('Public ingress: configured')
     await expect(packet.getByRole('heading', { name: 'Reply routing: reachable', exact: true })).toBeVisible()
     await packet.getByRole('button', { name: 'Highlight original backend', exact: true }).click()
@@ -83,13 +88,13 @@ for (const kind of ['direct', 'azure-firewall', 'nva-vm'] as const) {
       const module = await import(/* @vite-ignore */ '/src/platform/browser.ts')
       return module.runBrowserSimulation(input)
     }, input)).toEqual(executePlatform(input))
-    expect(await page.getByTestId('packet-trace-dialog').evaluate((dialog) => dialog.scrollWidth <= dialog.clientWidth + 1)).toBe(true)
+    expect(await page.getByTestId('flow-explorer').evaluate((explorer) => explorer.scrollWidth <= explorer.clientWidth + 1)).toBe(true)
     await page.reload()
     expect(await readSaved()).toEqual(saved)
     await page.evaluate(() => localStorage.setItem('vwan-visual-topology:language:v1', 'ja'))
     await page.reload()
-    await node.click()
-    await page.getByRole('button', { name: 'VNet の詳細', exact: true }).click()
+    await node.locator('rect').nth(1).click()
+    await openSelectedVnetDetail(page)
     await openPacketTrace(page, 'ja')
     await expect(packet.getByLabel('パケット宛先', { exact: true })).toBeVisible()
     await closePacketTrace(page, 'ja')

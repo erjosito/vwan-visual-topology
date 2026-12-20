@@ -5,6 +5,13 @@ import type { AzNetTopology } from './azure-net/model'
 export interface InventorySubnet { id: string; name: string; prefix: string }
 export interface InventoryOwner { kind: 'spoke' | 'vnet'; id: string }
 export interface Workload { id: string; name: string; nicIds: string[]; backingDeviceId?: string }
+
+export function failedWorkloadVm(topology: InventoryTopology, workloadId: string) {
+  if (topology.version !== 2) return
+  const workload = topology.inventory?.workloads.find(workload => workload.id === workloadId)
+  return topology.vnets.flatMap(vnet => vnet.appliances)
+    .find(device => device.id === workload?.backingDeviceId && device.kind === 'nva-vm' && device.simulatedVmFailure)
+}
 export interface NicIpConfiguration { id: string; name: string; subnetId: string; privateIp?: string; publicIpId?: string; primary?: boolean }
 export interface NetworkNic { id: string; name: string; owner: InventoryOwner; ipConfigurations: NicIpConfiguration[] }
 export interface PublicIp { id: string; name: string; address?: string; sku?: 'Standard' | 'Basic' | 'StandardV2'; allocation?: 'Static' | 'Dynamic' }

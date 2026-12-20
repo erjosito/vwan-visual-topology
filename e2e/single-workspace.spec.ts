@@ -1,13 +1,14 @@
 import { expect, test } from '@playwright/test'
-import { openFileMenu } from './document-action-helpers'
+import { openFileMenu, openWorkspaceMenu, revealInDisclosures, runWorkspaceHistory } from './document-action-helpers'
 import AxeBuilder from '@axe-core/playwright'
 import { sampleHybridVwanAndHubSpoke as example } from '../src/azure-net/samples'
 import { observationFixture } from '../tests/azure-observation-fixture'
 import { importAzWanCapture } from '../src/azure-net/wan-files'
 import { exercises } from '../src/learning/exercises'
 import { createEmptyAzNetTopology } from '../src/azure-net/model'
+import { waitForEmptyWorkspace } from './workspace-storage-helpers'
 
-for (const preview of [true, false]) {
+for (const preview of [true]) {
   test(`${preview ? 'compact' : 'legacy'} empty tabs close silently after creation and deleting the last resource, but populated Cancel preserves the tab`, async ({ page }) => {
     await page.addInitScript(({ topology, preview }) => {
       localStorage.setItem('aznet-ui-preview:v1', String(preview))
@@ -79,6 +80,7 @@ test('inactive restored empty tabs close without confirmation while off-canvas r
   await page.getByRole('button', { name: 'New topology tab', exact: true }).click()
   await expect(page.getByRole('tab')).toHaveCount(2)
   await openFileMenu(page)
+  await openWorkspaceMenu(page, 'File')
   await page.getByTestId('workspace-library-open').click()
   await page.getByRole('button', { name: 'Close all topology tabs', exact: true }).click()
   const closing = page.getByRole('dialog', { name: 'Save changes before closing?', exact: true })
@@ -121,7 +123,7 @@ for (const language of ['en', 'ja'] as const) for (const entry of ['menu', 'libr
     await create.focus()
     await page.keyboard.press('Enter')
     await expect(library).toHaveCount(0)
-    await expect(page.getByTestId('aznet-app')).toBeVisible()
+    await waitForEmptyWorkspace(page)
     await expect(page.getByRole('tab')).toHaveCount(2)
     const saved = await page.evaluate(id => ({
       original: localStorage.getItem(`network-simulator:workspace-tab:v1:${id}:topology`),
@@ -349,9 +351,9 @@ for (const vwan of [true, false]) {
     expect(await position()).toBe(firstPosition)
     await expect(selected).toHaveAttribute('aria-pressed', 'true')
     await expect(page.getByLabel('Canvas zoom', { exact: true })).toHaveValue(firstZoom)
-    await page.getByRole('button', { name: /Undo/ }).click()
+    await runWorkspaceHistory(page, 'Undo')
     expect(await position()).toBe(initialPosition)
-    await page.getByRole('button', { name: /Redo/ }).click()
+    await runWorkspaceHistory(page, 'Redo')
     expect(await position()).toBe(firstPosition)
     await tabs.getByRole('tab', { name: second.name, exact: true }).click()
     expect(await position()).toBe(secondPosition)
@@ -431,7 +433,9 @@ test('native WAN capture is not replayed over an edited topology when returning 
   await page.getByTestId(`aznet-select-vnet-${imported.vnets[0].id}`).focus()
   await page.keyboard.press('Shift+F10')
   await page.getByRole('menuitem', { name: 'Configure VNet & Elements', exact: true }).click()
-  await page.getByRole('textbox', { name: `VNet name ${imported.vnets[0].name}`, exact: true }).fill('Edited original VNet')
+  const name = page.getByRole('textbox', { name: `VNet name ${imported.vnets[0].name}`, exact: true, includeHidden: true })
+  await revealInDisclosures(name)
+  await name.fill('Edited original VNet')
   const tabs = page.getByRole('tablist', { name: 'Designs', exact: true })
   await tabs.getByRole('tab').first().click()
   await expect(page.getByTestId('aznet-app')).toBeVisible()
@@ -448,6 +452,7 @@ for (const vwan of [true, false]) {
     await page.getByLabel('Import topology file', { exact: true }).setInputFiles({
       name: 'checked.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(topology)),
     })
+    await openWorkspaceMenu(page, 'Checks')
     await page.getByRole('button', { name: 'Check routing', exact: true }).click()
     const status = page.locator('.routing-check-status')
     await expect(status).toBeVisible()
@@ -476,6 +481,7 @@ for (const vwan of [true, false]) {
       await page.getByLabel('Import topology file', { exact: true }).setInputFiles({
         name: 'pending.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(topology)),
       })
+      await openWorkspaceMenu(page, 'Checks')
       await page.getByRole('button', { name: 'Check routing', exact: true }).click()
       await expect.poll(() => requests).toBe(1)
       await page.getByRole('button', { name: 'New topology tab', exact: true }).click()
@@ -484,6 +490,7 @@ for (const vwan of [true, false]) {
       await page.getByRole('tablist', { name: 'Designs', exact: true }).getByRole('tab', { name: topology.name, exact: true }).click()
       await expect(page.locator('.routing-check-status')).toContainText('Analysis cancelled')
       release()
+      await openWorkspaceMenu(page, 'Checks')
       await expect(page.getByRole('button', { name: 'Check routing', exact: true })).toBeEnabled()
       await expect(page.locator('.routing-check-status')).not.toContainText('Checking all modeled networks')
       expect(requests).toBe(1)
@@ -550,9 +557,14 @@ test('damaged selection requires recovery and storage failure never replaces a s
 test('workspace library fits narrow dark Japanese view and returns keyboard focus', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/')
+  await openWorkspaceMenu(page, 'View')
   await page.locator('header [data-language-selector]').selectOption('ja')
+  await page.keyboard.press('Escape')
+  await openWorkspaceMenu(page, 'View')
   await page.getByLabel('Theme', { exact: true }).selectOption('dark')
+  await page.keyboard.press('Escape')
   const opener = page.getByTestId('workspace-library-open')
+  await openFileMenu(page)
   await opener.click()
   const library = page.getByRole('dialog', { name: 'ワークスペース', exact: true })
   await expect(library.getByRole('button', { name: '新しいトポロジ', exact: true })).toBeVisible()
@@ -561,7 +573,7 @@ test('workspace library fits narrow dark Japanese view and returns keyboard focu
   expect(box!.x + box!.width).toBeLessThanOrEqual(391)
   await page.keyboard.press('Escape')
   await expect(library).toHaveCount(0)
-  await expect(opener).toBeFocused()
+  await expect(opener.locator('xpath=ancestor::details[1]').locator(':scope > summary')).toBeFocused()
 })
 
 
@@ -591,11 +603,13 @@ for (const operation of ['openDocument', 'collect'] as const) {
     await page.goto('/')
     await expect(page.getByTestId('aznet-app')).toBeVisible()
     if (operation === 'openDocument') {
+      await openWorkspaceMenu(page, 'File')
       await page.getByRole('button', { name: 'Load', exact: true }).click()
       await page.getByRole('dialog', { name: 'Load topology', exact: true })
         .getByRole('button', { name: 'Load file', exact: true }).click()
     }
     else {
+      await openWorkspaceMenu(page, 'File')
       await page.getByTestId('workspace-azure-button').click()
       await page.getByRole('button', { name: 'Read existing Azure session', exact: true }).click()
       await page.getByRole('combobox', { name: 'Select subscription and tenant', exact: true }).selectOption('subscription')
@@ -605,6 +619,7 @@ for (const operation of ['openDocument', 'collect'] as const) {
       await page.getByRole('button', { name: 'Capture → Compare current design', exact: true }).click()
     }
     await expect.poll(() => page.evaluate(() => typeof Reflect.get(window, 'releaseDesktopResult'))).toBe('function')
+    await openWorkspaceMenu(page, 'File')
     await page.getByTestId('workspace-library-open').click()
     await page.getByRole('button', { name: 'New topology', exact: true }).click()
     await expect(page.getByTestId('aznet-app')).toBeVisible()

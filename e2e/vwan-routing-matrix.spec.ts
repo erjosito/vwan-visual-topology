@@ -3,7 +3,7 @@ import AxeBuilder from '@axe-core/playwright'
 import { matrixFixture, mixedMatrixFixture } from '../tests/fixtures/vwan-routing-matrix'
 
 for (const mode of ['full'] as const) for (const profile of [
-  { width: 1440, theme: 'light', ja: false, preview: false },
+  { width: 1440, theme: 'light', ja: false, preview: true },
   { width: 390, theme: 'dark', ja: true, preview: true },
 ]) test(`${mode} WAN matrix is scoped, explainable, keyboard accessible and read-only (${profile.theme})`, async ({ page }) => {
   const topology = mode === 'vwan' ? matrixFixture() : mixedMatrixFixture()

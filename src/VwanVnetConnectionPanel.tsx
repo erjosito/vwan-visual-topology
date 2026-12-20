@@ -3,6 +3,7 @@ import { CanvasOverlay } from './CanvasOverlay'
 import { t } from './i18n'
 import { registerJapaneseMessages } from './messages'
 import type { HubRouteTable, HubRoutingConfiguration } from './model'
+import { hubRouteTableLabel } from './hub-routing'
 import './RoutingIntentNotice'
 
 registerJapaneseMessages({
@@ -56,14 +57,14 @@ export default function VwanVnetConnectionPanel({ vnetName, hubName, tables, con
         <option value="" disabled>{t('Unknown')}</option>
         {config.associatedTableId && !tables.some((table) => table.id === config.associatedTableId) &&
           <option value={config.associatedTableId}>{config.associatedTableId} ({t('Unknown')})</option>}
-        {tables.map((table) => <option key={table.id} value={table.id}>{table.name} · {table.id}</option>)}
+        {tables.map((table) => <option key={table.id} value={table.id}>{hubRouteTableLabel(hubName, table)} · {table.id}</option>)}
       </select></label>
       <div data-learning-evidence><fieldset><legend>{t('Propagated tables')}</legend>
-        {tables.map((table) => <label key={table.id} className="aznet-toggle-row">
-          <input type="checkbox" checked={config.propagatedTableIds.includes(table.id)} onChange={(event) => change({
+        {tables.map((table) => <label key={table.id} className="aznet-toggle-row" title={table.id}>
+          <input type="checkbox" aria-description={table.id} checked={config.propagatedTableIds.includes(table.id)} onChange={(event) => change({
             propagatedTableIds: event.target.checked ? [...config.propagatedTableIds, table.id]
               : config.propagatedTableIds.filter((id) => id !== table.id),
-          })} />{table.name}
+          })} />{hubRouteTableLabel(hubName, table)}
         </label>)}
       </fieldset></div>
       </div>

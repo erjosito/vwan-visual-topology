@@ -1,3 +1,4 @@
+import { openWorkspaceActions, openWorkspaceMenu, runWorkspaceHistory } from './document-action-helpers'
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { applicationFixture } from '../tests/fixtures/application'
@@ -32,7 +33,7 @@ async function seed(page: Page, zone = true, existing = false, addressing?: { pr
 }
 
 async function openCreate(page: Page) {
-  const tools = page.getByRole('button', { name: 'Workspace controls', exact: true })
+  const tools = page.getByRole('button', { name: 'Tools', exact: true })
   if (await tools.getAttribute('aria-expanded') === 'false') await tools.click()
   await page.getByRole('searchbox', { name: 'Search workspace controls', exact: true }).fill('Private endpoint')
   await page.getByTestId('aznet-add-private-endpoint-btn').click()
@@ -128,7 +129,8 @@ for (const language of ['en', 'ja']) {
     await page.setViewportSize({ width: 390, height: 600 })
     await page.addInitScript((language) => localStorage.setItem('vwan-visual-topology:language:v1', language), language)
     await seed(page)
-    await page.getByRole('button', { name: language === 'ja' ? 'ワークスペースの操作' : 'Workspace controls', exact: true }).click()
+    await openWorkspaceActions(page)
+    await page.getByRole('button', { name: language === 'ja' ? 'ツール' : 'Tools', exact: true }).click()
     await page.getByRole('searchbox').fill(language === 'ja' ? 'エンドポイント' : 'Private endpoint')
     await page.getByTestId('aznet-add-private-endpoint-btn').click()
     const dialog = page.getByTestId('private-endpoint-dialog')
@@ -172,11 +174,12 @@ test('Blob creation stores one linked identity and endpoint atomically, resolves
   const topology = await saved(page), endpoint = topology.vnets[0].subnets[0].privateEndpoints[0]
   expect(topology.application.privateDns.resources).toEqual([{ id: expect.any(String), kind: 'blob', privateEndpointId: endpoint.id,
     accountName: 'integratedstorage', state: 'completed', zoneId: 'blob-zone' }])
-  await page.getByRole('button', { name: '↶ Undo', exact: true }).click()
+  await runWorkspaceHistory(page, 'Undo')
   expect((await saved(page)).vnets[0].subnets[0].privateEndpoints ?? []).toHaveLength(0)
   expect((await saved(page)).application.privateDns.resources).toHaveLength(0)
-  await page.getByRole('button', { name: '↷ Redo', exact: true }).click()
+  await runWorkspaceHistory(page, 'Redo')
   await page.reload()
+  await openWorkspaceMenu(page, 'Checks')
   await page.getByTestId('private-dns-assessment-open').click()
   const dns = page.getByTestId('private-dns-assessment-dialog')
   await dns.getByRole('combobox', { name: 'DNS target resource', exact: true }).selectOption({ label: 'integratedstorage (Blob) / integratedstorage.blob.core.windows.net' })
@@ -234,7 +237,7 @@ test('assisted Blob setup reviews a new zone and selected VNet link without savi
     zoneId: after.application.privateDns.configuration.zones[0].id, owner: { kind: 'vnet', id: 'original-network' },
     state: 'completed', resolutionPolicy: 'Default' }])
   expect(after.application.privateDns.clients).toEqual(before.application.privateDns.clients)
-  await page.getByRole('button', { name: '↶ Undo', exact: true }).click()
+  await runWorkspaceHistory(page, 'Undo')
   expect(await saved(page)).toEqual(before)
 })
 
@@ -269,7 +272,8 @@ test('narrow Japanese assisted DNS review stays within the viewport and discards
   await page.addInitScript(() => localStorage.setItem('vwan-visual-topology:language:v1', 'ja'))
   await seed(page, false)
   const before = await saved(page)
-  await page.getByRole('button', { name: 'ワークスペースの操作', exact: true }).click()
+  await openWorkspaceActions(page)
+  await page.getByRole('button', { name: 'ツール', exact: true }).click()
   await page.getByRole('searchbox', { name: 'ワークスペースの操作を検索', exact: true }).fill('エンドポイント')
   await page.getByTestId('aznet-add-private-endpoint-btn').click()
   const dialog = page.getByTestId('private-endpoint-dialog')

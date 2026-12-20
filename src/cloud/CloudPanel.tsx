@@ -36,12 +36,24 @@ export function CloudPanel({ onClose, returnFocus }: { onClose: () => void; retu
   const [backup, setBackup] = useState<CloudClient>()
   const [listedApi, setListedApi] = useState<CloudClient>()
   const [description, setDescription] = useState('')
+  const [learningState, setLearningState] = useState<{ api: CloudClient; etag?: string | null; error?: boolean }>()
   const desktop = !!window.desktopSimulator
   const search = useRef<HTMLInputElement>(null)
   const refreshButton = useRef<HTMLButtonElement>(null)
   const restoreFocus = useRef(false)
   const [name, setName] = useState(() => documentState?.cloud?.name ?? session?.getEditorHistory?.()?.topology.name ?? '')
   const api = cloud.api, progress = session?.cloudProgress
+  const learningConsent = learningState && learningState.api === api ? learningState.etag : undefined
+  const learningConsentError = learningState && learningState.api === api && learningState.error
+  useEffect(() => {
+    let active = true
+    if (api) {
+      void api.getLearningStatisticsConsent().then(value => {
+        if (active) setLearningState({ api, etag: value?.etag ?? null })
+      }).catch(() => { if (active) setLearningState({ api, error: true }) })
+    }
+    return () => { active = false }
+  }, [api])
   useEffect(() => {
     if (!busy && restoreFocus.current) { restoreFocus.current = false; refreshButton.current?.focus() }
   }, [busy])
@@ -214,6 +226,24 @@ export function CloudPanel({ onClose, returnFocus }: { onClose: () => void; retu
     {session?.practice && <p>{text('Sign-in asks before discarding practice. Return to your design before saving a topology.',
       'サインイン時は練習を破棄する前に確認します。トポロジを保存する前に自分の設計に戻ってください。')}</p>}
     {api && <>
+      <section><h3>{text('Learning statistics', '学習統計')}</h3>
+        <p>{text('Optional: include this account’s cloud-synced challenge and belt progress in private aggregate statistics. Local-only progress and topology data are not included. You can withdraw consent, but previous aggregate snapshots are retained indefinitely and an in-flight collection may finish.',
+          '任意：このアカウントのクラウド同期された課題と帯の進捗を非公開の集計統計に含めます。ローカルのみの進捗とトポロジ データは含まれません。同意は取り消せますが、過去の集計スナップショットは無期限に保持され、進行中の収集が完了する場合があります。')}</p>
+        {learningConsentError ? <p role="alert">{text('Learning statistics settings could not be loaded or changed. Reopen this panel to retry.',
+          '学習統計の設定を読み込みまたは変更できませんでした。再試行するにはこのパネルを開き直してください。')}</p>
+          : learningConsent === undefined ? <p role="status">{text('Loading learning statistics setting…', '学習統計の設定を読み込み中…')}</p>
+            : <><p>{learningConsent ? text('Included in learning statistics.', '学習統計に含まれています。')
+              : text('Not included in learning statistics.', '学習統計には含まれていません。')}</p>
+              <button type="button" disabled={busy} onClick={() => {
+                void run(async () => {
+                  try {
+                    if (learningConsent) { await api.disableLearningStatistics(learningConsent); setLearningState({ api, etag: null }) }
+                    else setLearningState({ api, etag: await api.enableLearningStatistics() })
+                  } catch (error) { setLearningState({ api, error: true }); throw error }
+                })
+              }}>{learningConsent ? text('Stop sharing learning statistics', '学習統計の共有を停止')
+                : text('Include my learning statistics', '学習統計を含める')}</button></>}
+      </section>
       <section><h3>{text('Current design', '現在のデザイン')}</h3>
         <DocumentSaveStatus detail />
         {linked && <button type="button" disabled={saving || !!session?.practice || ['changed', 'missing', 'checking'].includes(linked.state)}

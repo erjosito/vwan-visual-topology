@@ -36,10 +36,10 @@ engine payload is shown; legacy storage stays untouched.
 ## Revised Azure networking journey
 
 Tasks may include localized `orientation` text for optional, ungraded native-tool
-exploration before the assessed instruction. C01 introduces the local paired
-path results first, then the actual canvas peering highlight after the learner
-creates Application-Partner peering. Same-VNet paths have no inter-VNet line to
-animate. Orientation never records an observation or awards credit; preserve
+exploration before the assessed instruction. C01's first task requires native
+local Forward/Return paths and the related effective route; peering highlight
+exploration remains optional. Same-VNet paths have no inter-VNet line to animate.
+Orientation never records an observation or awards credit; preserve
 task/check/award identities, assessment versions and XP when changing it.
 Inspection failures must remain visible after restoring a saved network:
 recognizing the requested view does not waive configuration or routing checks.
@@ -53,6 +53,39 @@ secured private Virtual WAN, static VPN, VPN BGP, ExpressRoute foundations,
 ExpressRoute location resilience, ER/VPN backup, two-snapshot NVA HA,
 multi-hub segmentation and an independent-fault handover.
 Azure Route Server is an ungraded architectural comparison in the HA chapter.
+
+Course content version 11 keeps the 81 task/check/award identities, 1,480 XP,
+final checkpoints and first-earned prices. C01, C06, C07, C08 and C09 lesson
+versions are 2; C10 remains 4 and C11 remains 2. C01 `inspect-local`, C06
+`inspect-workload`/`propagate`, and all non-checkpoint C08/C09 tasks use assessment
+version 2. C07 changes visible Amsterdam labels only. Completed challenges stay
+accessible; revised editions are optional replay, legacy editions remain unknown,
+and replay never silently replaces active practice.
+
+C01 requires independently visible native Forward/Return evidence for
+Application Workload `10.21.1.10` to Operations `10.21.2.10`, then its local
+effective route. C06 binds the exact `bgp-suppressed:app-work` indication to a
+visible original-subnet route inspection, the native propagation repair, and
+fresh clearance of that same indication. Other findings remain visible. A panel
+opening, total count, unrelated repair or historical completion is not proof.
+The cause observation is session-local; after reloading repaired practice,
+explicitly replay/restart C06 to collect cause and clearance again.
+
+C08 and C09 use native **Simulate failure of ER location Amsterdam** and
+**Restore ER location Amsterdam**, not disabled baseline attachments. The runner
+matches exact active failure keys and a monotonic session revision, applies
+`projectAzFailures()` only to the evaluation copy, and rejects wrong/restored
+faults, lost overlays and late asynchronous evidence. Every original baseline
+attachment must remain enabled with its original location and target ownership.
+C08 requires the surviving London path, independent Warehouse return table and
+London export. C09 requires the prepared BGP VPN, original packet addresses,
+workload VPN selection and separately visible Warehouse return route. Restore
+is explicit after outage evidence; it invalidates unfinished outage proof.
+Reload does not persist the failure: reapply it and inspect fresh evidence.
+Guidance reveals controls without operating them. Metro can provide two-location
+redundancy within one circuit; circuit count alone is not location diversity.
+These are steady-state route checks, not firewall permission, physical-facility
+validation, elapsed convergence or session continuity.
 
 C11 keeps two same-WAN hubs throughout. Red and Blue each have local West
 peers and an East peer, with only Red East's cross-hub publication initially
@@ -566,11 +599,11 @@ old task/award identities or first-earned points.
 Native guidance can reveal VNet configuration (`network.configure`), an
 associated UDR table including an empty one (`route-table.configure` without
 `routeId`), hub configuration (`hub.configure`) or an exact hub route table
-(`hub-routes.open`). `packet-probe.open` opens an owned VNet detail dialog and
-highlights its native packet form, including inside the dialog top layer. It
-does not select endpoints, submit a probe or modify the topology; learners
-choose and run their own tuple and close the detail dialog to resume the lesson.
-The packet form selects endpoints across the topology. A fresh exact-tuple
+(`hub-routes.open`). `packet-probe.open` opens the shared Flow explorer with
+the owning VNet context. It does not select endpoints, submit a probe or modify
+the topology; learners choose and run their own tuple, then return to the
+topology to resume the lesson. The packet form selects endpoints across the
+topology. A fresh exact-tuple
 result can satisfy `packet.inspected` from any VNet detail, not just the
 guidance entry point; task tokens, current revisions and visible dwell still apply.
 These actions locate controls without making repairs.

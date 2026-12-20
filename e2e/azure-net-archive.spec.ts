@@ -39,8 +39,9 @@ test('recorded S4 hybrid BGP origins, asymmetric inspection and native round-tri
   for (const probe of archive.probes) {
     await page.getByTestId('aznet-trace-source-select').selectOption(`site:${probe.site}:${probe.site === 'onprem' ? '172.16.0.0/16' : '172.17.0.0/16'}`)
     await page.getByTestId('aznet-trace-dest-select').selectOption('subnet:vnet-spoke1:work1')
-    await page.getByTestId('aznet-trace-custom-ip').fill(probe.destinationIp)
+    await page.getByLabel('Assumed destination IPv4 address', { exact: true }).fill(probe.destinationIp)
     await page.getByTestId('aznet-run-trace-btn').click()
+    await page.getByText('All route evidence', { exact: true }).click()
     await expect(page.getByTestId('aznet-symmetry-verdict')).toContainText('Asymmetric Firewall Bypass Detected')
     await expect(page.getByTestId('aznet-forward-hops').locator('.delivered')).toHaveCount(1)
     await expect(page.getByTestId('aznet-reverse-hops').locator('.delivered')).toHaveCount(1)
@@ -86,8 +87,9 @@ for (const id of ['access-disabled', 'access-corrected']) {
     await page.keyboard.press('Shift+F10')
     await page.getByRole('menuitem', { name: 'Open path explorer', exact: true }).click()
     await page.getByTestId('aznet-trace-dest-select').selectOption('subnet:spoke2-vnet:spoke2-vnet-vm-subnet')
-    await page.getByTestId('aznet-trace-custom-ip').fill('10.20.1.4')
+    await page.getByLabel('Assumed destination IPv4 address', { exact: true }).fill('10.20.1.4')
     await page.getByTestId('aznet-run-trace-btn').click()
+    await page.getByText('All route evidence', { exact: true }).click()
     for (const direction of ['forward', 'reverse']) {
       await expect(page.getByTestId(`aznet-${direction}-hops`).locator(entry.probes[0].received ? '.delivered' : '.dropped')).toHaveCount(1)
     }

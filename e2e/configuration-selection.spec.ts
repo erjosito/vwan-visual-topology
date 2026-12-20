@@ -6,7 +6,7 @@ import { dualExpressRouteTopology } from '../tests/fixtures/dual-expressroute'
 
 test.use({ storageState: { cookies: [], origins: [] } })
 
-const profiles = [{ preview: true, language: 'en', width: 1440 }, { preview: false, language: 'en', width: 1440 },
+const profiles = [{ preview: true, language: 'en', width: 1440 },
   { preview: true, language: 'ja', width: 390 }]
 const select = async (page: Page, testId: string) => {
   const node = page.getByTestId(testId)
@@ -14,6 +14,11 @@ const select = async (page: Page, testId: string) => {
   await node.press('Enter')
 }
 async function section(page: Page, title: string) {
+  const basic = page.getByRole('region', { name: title, exact: true })
+  if (await basic.count()) {
+    await expect(basic).toBeVisible()
+    return
+  }
   const disclosure = page.locator('.aznet-inspector-window summary').filter({ hasText: title }).first().locator('..')
   if (await disclosure.getAttribute('open') === null) await disclosure.locator(':scope > summary').click()
 }
@@ -44,9 +49,60 @@ async function prepare(page: Page, mode: string, topology: Topology | ReturnType
   await expect(page.getByTestId(mode === 'vwan' ? 'vwan-app' : 'aznet-app')).toBeVisible()
 }
 
+for (const [width, language] of [[1440, 'en'], [1280, 'ja'], [390, 'ja']] as const) {
+  test(`${language}: basic VNet editing and first subnet precede advanced settings at ${width}px`, async ({ page }) => {
+    const topology = nativeTopology()
+    topology.vnets[0].bgpCommunities = { virtualNetworkCommunity: '12076:20001', regionalCommunity: '12076:50004' }
+    await page.addInitScript(language => localStorage.setItem('aznet-theme', language === 'ja' ? 'dark' : 'light'), language)
+    await prepare(page, 'full', topology, { preview: true, language, width })
+    await page.getByTestId('aznet-select-vnet-a').focus()
+    await page.keyboard.press('Shift+F10')
+    await page.getByRole('menuitem', { name: 'Configure VNet & Elements', exact: true }).click()
+    const editor = page.getByTestId('aznet-vnet-config-a')
+    const name = editor.locator('[aria-label^="VNet name"], [aria-label^="VNet 名"]')
+    const region = editor.getByTestId('aznet-vnet-region-a')
+    const prefixes = editor.getByTitle('VNet CIDR prefixes (comma-separated)', { exact: true })
+    const subnet = editor.getByRole('button', { name: language === 'ja' ? '最初のサブネットを編集' : 'Edit first subnet', exact: true })
+    for (const field of [name, region, prefixes, subnet]) {
+      await expect(field).toBeVisible()
+      const bounds = await field.boundingBox()
+      expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(1000)
+    }
+    const advanced = editor.locator('.presentation-inspector-section').filter({ has: page.locator(':scope > summary', { hasText: language === 'ja' ? 'VNet の詳細設定' : 'Advanced VNet settings' }) })
+    await expect(advanced).not.toHaveAttribute('open')
+    await expect(advanced.locator('summary')).toContainText('12076:20001')
+    await expect(advanced.locator('summary')).toContainText('12076:50004')
+    await name.fill('Edited network')
+    await prefixes.fill('10.0.0.0/16, 10.2.0.0/16')
+    const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology)
+    expect((await read()).vnets[0].prefixes).toEqual(['10.0.0.0/16'])
+    await prefixes.blur()
+    await expect.poll(async () => (await read()).vnets[0].prefixes).toEqual(['10.0.0.0/16', '10.2.0.0/16'])
+    await subnet.click()
+    await expect(page.getByTestId('aznet-subnet-name-work')).toBeVisible()
+    await expect(page.getByTestId('aznet-editor-scope-banner')).toContainText('Application')
+    const saved = await read()
+    expect(saved.vnets[0]).toMatchObject({ id: 'a', name: 'Edited network', prefixes: ['10.0.0.0/16', '10.2.0.0/16'],
+      bgpCommunities: topology.vnets[0].bgpCommunities })
+    expect(saved.vnets[0].subnets).toEqual(topology.vnets[0].subnets)
+  })
+}
+
+test('subnet-free VNet offers the existing original-owner subnet authoring action', async ({ page }) => {
+  await prepare(page, 'full', nativeTopology())
+  await page.getByTestId('aznet-select-vnet-b').focus()
+  await page.keyboard.press('Shift+F10')
+  await page.getByRole('menuitem', { name: 'Configure VNet & Elements', exact: true }).click()
+  await page.getByTestId('aznet-vnet-config-b').getByRole('button', { name: 'Add subnet', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.vnets[1].subnets.length)).toBe(1)
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology)
+  expect(saved.vnets[0].subnets).toEqual(nativeTopology().vnets[0].subnets)
+  await expect(page.getByTestId(`aznet-subnet-name-${saved.vnets[1].subnets[0].id}`)).toBeVisible()
+})
 
 
-for (const mode of ['full']) for (const preview of [true, false]) {
+
+for (const mode of ['full']) for (const preview of [true]) {
   for (const width of [1440, 390]) test(`${mode}: site controls retain mouse focus and character-by-character edits (${preview}, ${width})`, async ({ page }) => {
     await prepare(page, mode, nativeTopology(), { preview, language: 'en', width })
     const node = page.getByTestId('aznet-site-site')
@@ -254,7 +310,7 @@ test('full: explicit hybrid drafts are protected and saved changes do not prompt
     expect(saved.vpnConnections[0]).toMatchObject({ name: 'Branch VPN', bgpEnabled: false })
 })
 
-for (const profile of [profiles[0], profiles[2]]) test(`full: dual ER controls retain direction and imported values (${profile.language})`, async ({ page }) => {
+for (const profile of profiles) test(`full: dual ER controls retain direction and imported values (${profile.language})`, async ({ page }) => {
   const topology = dualExpressRouteTopology()
   topology.erLinks.find((link) => link.id === 'azure-a')!.prepend = [64496]
   topology.erLinks.find((link) => link.id === 'site-a')!.weight = 10
