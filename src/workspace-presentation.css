@@ -44,6 +44,8 @@
 .map-rule-disclosure > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .map-rule-disclosure[data-grouped="true"] > .map-rule { margin-top: 10px; }
 .presentation-vnet-field { display: grid; gap: 4px; font-size: 11.5px; }
+.presentation-basic-section > h3 { margin: 8px 0; font-size: 14px; }
+.vnet-basic-subnet { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
 .simulator-shell[data-ui-preview] :is(.aznet-topbar, .unified-topbar) {
   display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 180px);
   align-items: center; justify-content: flex-start; gap: 8px; padding: 4px 12px;

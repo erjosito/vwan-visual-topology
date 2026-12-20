@@ -110,6 +110,12 @@ It stays inside the canvas. Use its **x** button to hide it;
 across reloads, without changing the saved design.
 **All actions** opens the searchable Tools drawer; right-click remains available.
 
+VNet configuration opens directly to name, region and address-space editing.
+**Edit first subnet** opens that original subnet; subnet-free VNets offer
+**Add subnet** through the existing authoring action. BGP communities, layout
+role and deletion remain in **Advanced VNet settings**, with configured values
+visible in its summary.
+
 In the mixed-network inspector, on-premises advertised prefixes, site ASNs and
 VNet address-space lists **save on blur** (click outside the field or press Tab).
 Comma-separated prefix lists retain commas and spaces while you type; clearing a
