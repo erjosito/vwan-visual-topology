@@ -31,12 +31,13 @@ export const runnerLabels = {
   inspect: { en: 'Open the requested route table and view the specified prefix, or its absence. Inspection is detected when the exact view is visible.', ja: '指定されたルート テーブルを開き、対象のプレフィックスまたはその不在を確認してください。正確な画面が表示されると、自動で確認を検出します。' },
   observed: { en: 'Requested routes are visible. Verifying this inspection…', ja: '指定されたルートが表示されています。確認内容を検証しています…' },
   inspectionBlocked: { en: 'The requested inspection was recognized, but the practice network still needs changes. Compare its configuration with the scenario background and task instructions; reopening the same table alone will not satisfy these conditions.', ja: '指定された確認操作は認識されましたが、練習ネットワークにはまだ変更が必要です。シナリオの背景とタスクの説明を現在の構成と比較してください。同じテーブルを開き直すだけでは、次の条件は満たせません。' },
+  inspectionUnassessed: { en: 'The requested inspection was recognized. Verification failed afterwards.', ja: '指定された確認操作は認識されました。その後の検証に失敗しました。' },
   peering: { en: 'Create a direct enabled peering between the requested VNets, allowing virtual network access in both directions. An unrelated peering or a disabled direction does not meet this skill check.', ja: '指定された VNet 間に直接ピアリングを作成して有効にし、両方向の仮想ネットワーク アクセスを許可してください。別のピアリングや無効な方向では達成できません。' },
   requirements: { en: 'The current configuration does not yet meet these networking conditions:', ja: '現在の構成は次のネットワーク条件をまだ満たしていません:' },
   configuration: { en: 'The required configuration is not in place yet. Check the named resource and settings in the task instructions; changing another resource does not satisfy this task.', ja: '必要な構成がまだ整っていません。タスクの説明にあるリソース名と設定を確認してください。別のリソースを変更しても、このタスクは達成できません。' },
   answer: { en: 'Choose an answer to submit. You can retry without losing points.', ja: '送信する回答を選んでください。ポイントを失わずに再試行できます。' },
   incorrect: { en: 'Not yet. Read the feedback and try again; retries never cost points.', ja: 'まだ正解ではありません。説明を読んで再試行してください。ポイントは減りません。' },
-  unassessed: { en: 'This check could not be fully assessed. Nothing was completed. Check the current canvas, retry, or explicitly reload the starter. Unsupported or incomplete results never pass.', ja: 'この確認を完全に評価できませんでした。完了は記録されていません。キャンバスを確認し、再試行するか初期構成を明示的に再読み込みしてください。未対応や不完全な結果では合格しません。' },
+  unassessed: { en: 'This check could not be fully assessed. Nothing was completed. Your practice changes were kept. Review the verification details below. Unsupported or incomplete results never pass.', ja: 'この確認を完全に評価できませんでした。完了は記録されていません。練習中の変更は保持されています。以下の検証の詳細を確認してください。未対応や不完全な結果では合格しません。' },
   stale: { en: 'The canvas or practice session changed. Check again; previous evidence is no longer current.', ja: 'キャンバスまたは練習セッションが変わりました。以前の根拠は現在のものではないため、再確認してください。' },
   cancelled: { en: 'Check paused. No pending result can complete this task. Check again when ready.', ja: '確認を一時停止しました。保留中の結果ではこのタスクを完了できません。準備ができたら再確認してください。' },
   review: { en: 'Reviewing a completed step. Your current practice canvas is unchanged.', ja: '完了したステップを復習しています。現在の練習キャンバスは変更されません。' },
@@ -53,6 +54,13 @@ export const runnerLabels = {
   current: { en: 'Current task', ja: '現在のタスク' },
   points: { en: 'points', ja: 'ポイント' },
 } satisfies Record<string, Localized>
+
+export function verificationFailure(details: string): Localized {
+  return {
+    en: `Verification details: ${details}`,
+    ja: `検証の詳細: ${details}`,
+  }
+}
 
 export function unexpectedUdrTables(tables: readonly { id: string; name: string }[]): Localized {
   const names = tables.map((table) => `${table.name} (${table.id})`).join(', ')
