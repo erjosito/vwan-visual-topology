@@ -1,5 +1,7 @@
 import { applicationTcpTopology } from './application-tcp'
 import type { ApplicationRequest } from '../../src/application'
+import { migrateFirewallPolicy } from '../../src/firewall-policy-edit'
+import { resolveFirewallPolicy } from '../../src/firewall-policy'
 
 export function applicationFirewallTopology() {
   const topology = applicationTcpTopology()
@@ -29,6 +31,29 @@ export const applicationFirewallRequest = (): Extract<ApplicationRequest, { kind
   sourcePort: 49152, port: 443, client: { kind: 'workload', workloadId: 'client-vm', nicId: 'client-nic', ipConfigurationId: 'client-ip' },
 })
 
+export function applicationFirewallControlScenario() {
+  const topology = migrateFirewallPolicy(applicationFirewallTopology(), 'firewall')
+  const policy = resolveFirewallPolicy(topology, 'firewall')!
+  policy.sku = 'Premium'; policy.idps = 'deny'; policy.threatIntelligence = 'deny'
+  policy.assessment = { threatIntelligenceAllowlist: 'none', idpsBypass: 'none' }
+  policy.dnsProxy = { enabled: false, servers: [], configuration: 'complete' }
+  const collection = policy.collections[0]
+  if (collection.type !== 'application') throw new Error('Expected the original application collection')
+  collection.rules[0].protocol = 'http'; collection.rules[0].port = 80
+  const application = { ...applicationFirewallRequest(), scheme: 'http' as const, port: 80 }
+  application.controlEvidence = {
+    provenance: 'scenario-assumption',
+    subject: { applianceId: 'firewall', policyId: policy.id, serviceId: 'firewall-service', dnsBindingId: 'original-dns-binding',
+      backend: { workloadId: 'backend-vm', nicId: 'backend-nic', ipConfigurationId: 'backend-ip' },
+      client: { workloadId: 'client-vm', nicId: 'client-nic', ipConfigurationId: 'client-ip' },
+      tuple: { protocol: 'tcp', sourceAddress: '100.64.1.4', destinationAddress: '10.93.1.4', sourcePort: 49152, destinationPort: 80 },
+      mode: 'explicit', proxyPort: 3128, scheme: 'http', host: 'app.example.test' },
+    threatIntelligence: { id: 'ti-scenario', match: 'matched', indicator: { kind: 'fqdn', role: 'destination', value: 'app.example.test' } },
+    idps: { id: 'idps-scenario', match: 'matched', signatureId: 'supplied-signature', effectiveAction: 'deny', visibility: 'plaintext' },
+  }
+  return { topology, application }
+}
+
 export function applicationFirewallTransparentTopology() {
   const topology = applicationFirewallTopology()
   topology.application!.services[0].firewallProxy!.explicitProxy.enabled = false
@@ -42,3 +67,33 @@ export const applicationFirewallTransparentRequest = (): Extract<ApplicationRequ
   sourcePort: 49152, port: 443, destinationAddress: '10.93.1.4',
   client: { kind: 'workload', workloadId: 'client-vm', nicId: 'client-nic', ipConfigurationId: 'client-ip' },
 })
+
+export function applicationFirewallRemoteTopology(kind: 'external' | 'vpn' | 'er', transparent = false) {
+  const topology = migrateFirewallPolicy(transparent ? applicationFirewallTransparentTopology() : applicationFirewallTopology(), 'firewall')
+  const policy = resolveFirewallPolicy(topology, 'firewall')!
+  policy.dnsProxy = { enabled: false, servers: [], configuration: 'complete' }
+  policy.snat.configuration = 'complete'
+  if (kind === 'external') {
+    topology.inventory!.publicIps.push({ id: 'firewall-data-public', name: 'Firewall data-path public IP',
+      sku: 'Standard', allocation: 'Static', address: '198.51.100.20' })
+    policy.snat.publicIpIds = ['firewall-data-public']
+    policy.dnsBindings[0].backend = { kind: 'external', address: '203.0.113.80' }
+  } else {
+    policy.dnsBindings[0].backend = { kind: 'site', siteId: 'branch-original', address: '10.250.0.10' }
+    topology.sites = [{ id: 'branch-original', name: 'Original branch', asn: 65001, prefixes: ['10.250.0.0/24'] }]
+    const network = topology.vnets.find(vnet => vnet.id === 'proxy')!
+    network.subnets.push({ id: 'proxy-gateway-subnet', name: 'GatewaySubnet', prefix: '10.92.255.0/27' })
+    network.gateways.push({ id: 'proxy-gateway', name: 'Original gateway', kind: kind === 'vpn' ? 'Vpn' : 'ExpressRoute',
+      asn: 65515, bgpEnabled: true, enabled: true })
+    if (kind === 'vpn') topology.vpnConnections.push({ id: 'branch-vpn', name: 'Original branch VPN', siteId: 'branch-original',
+      targetKind: 'vnet-gateway', targetId: 'proxy-gateway', bgpEnabled: true, enabled: true })
+    else {
+      topology.erLocations = [{ id: 'branch-msee', name: 'London', peeringLocation: 'London', sku: 'Standard' }]
+      topology.erLinks = [
+        { id: 'branch-er-azure', name: 'Original Azure ER', locationId: 'branch-msee', targetKind: 'vnet-gateway', targetId: 'proxy-gateway', enabled: true },
+        { id: 'branch-er-site', name: 'Original site ER', locationId: 'branch-msee', targetKind: 'site', targetId: 'branch-original', enabled: true },
+      ]
+    }
+  }
+  return topology
+}

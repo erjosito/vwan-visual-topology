@@ -1,6 +1,17 @@
 import { registerJapaneseMessages } from './messages'
 
 registerJapaneseMessages({
+  'Original private AppGW frontend': '元のプライベート AppGW フロントエンド',
+  'Original AppGW frontend bindings are only for bounded HTTP composition; they do not enable standalone Firewall forwarding.': '元の AppGW フロントエンドのバインドは限定的な HTTP の組み合わせ専用であり、単独の Firewall 転送を有効にするものではありません。',
+  'Select an original private AppGW frontend.': '元のプライベート AppGW フロントエンドを選択してください。',
+  'DNS backend kind': 'DNS バックエンドの種類',
+  'Original workload': '元のワークロード',
+  'Declared public IPv4': '宣言されたパブリック IPv4',
+  'Original hybrid site': '元のハイブリッド サイト',
+  'Original backend site': '元のバックエンド サイト',
+  'Select original site': '元のサイトを選択',
+  'Declared backend IPv4': '宣言されたバックエンド IPv4',
+  'Bindings declare one workload, unowned public IPv4 or original site endpoint. They are not DNS queries, remote filtering evidence or proof that configured DNS servers answer.': 'ワークロード、未所有のパブリック IPv4、または元のサイトのエンドポイントを一つ宣言します。DNS クエリ、リモート側のフィルタリング、構成済み DNS サーバーの応答を検証するものではありません。',
   'Configure Firewall Policy': 'Firewall ポリシーを構成',
   'Azure Firewall Policy': 'Azure Firewall ポリシー',
   'Attached policy': '関連付けられたポリシー',

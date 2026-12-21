@@ -91,9 +91,19 @@
 .detail-lb-relationships { display: grid; gap: .6rem; min-width: 0; }
 .detail-lb-endpoint { display: grid; gap: .25rem; padding: .5rem; border-inline-start: 3px solid var(--border); min-width: 0; }
 .detail-lb-endpoint small, .detail-lb-endpoint code { overflow-wrap: anywhere; }
-.detail-subnet-layout { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; }
-.detail-subnet-layout.has-public-lb { grid-template-columns: minmax(0, 1fr) var(--detail-pipe-thickness); }
+.detail-subnet-layout { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) var(--detail-pipe-thickness); gap: 24px; }
 .detail-subnet-list { min-width: 0; }
+.detail-internet-posture { margin: 8px 0 12px 32px; padding: 10px 12px; border-inline-start: 3px solid var(--border); font-size: 12px; }
+.detail-internet-posture p { margin-block: 6px; }
+.detail-internet-posture summary { cursor: pointer; }
+.detail-internet-posture ul { padding-inline-start: 20px; }
+.detail-egress-sources > li { margin-block: 10px; }
+.detail-internet-check { margin-top: 12px; min-width: 0; }
+.detail-internet-check form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 8px; align-items: end; }
+.detail-internet-check form > label:first-child { grid-column: 1 / -1; }
+.detail-internet-check form > button { justify-self: start; }
+.detail-internet-check .packet-hop-chain { overflow-x: auto; }
+.detail-internet-check .packet-assessment-summary { grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); }
 .detail-internet-boundary {
   border: 2px solid var(--accent); border-radius: 999px; margin: 24px 0;
   background: color-mix(in srgb, var(--accent) 12%, var(--surface));
@@ -120,6 +130,7 @@
 .detail-configuration:not([open]) { display: none; }
 @media (max-width: 640px) {
   .detail-subnet-layout { gap: 10px; }
+  .detail-internet-posture { margin-inline-start: 0; padding-inline: 8px; }
   .detail-lb-cluster { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr); gap: 8px; }
   .detail-lb-cluster .detail-device-grid { grid-template-columns: minmax(0, 1fr); }
   .detail-lb-cluster .detail-device-target { padding-inline: 0; }

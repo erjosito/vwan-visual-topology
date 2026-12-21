@@ -21,6 +21,34 @@ const network = (id: string, priority: number, action: 'allow' | 'deny' = 'allow
 })
 
 describe('canonical Azure Firewall Policies', () => {
+  it('preserves new control declarations, rule TLS and explicit exclusions through migration, clone and JSON', () => {
+    const legacy = applicationFirewallTopology(), controls = legacy.application!.services[0].firewallProxy!
+    controls.sku = 'Premium'; controls.tlsInspection = 'enabled'; controls.idps = 'alert'; controls.threatIntelligence = 'deny'
+    controls.assessment = { threatIntelligenceAllowlist: 'none', idpsBypass: 'unknown' }
+    const collection = controls.collections[0]
+    if (collection.type !== 'application') throw new Error('Expected application rules')
+    collection.rules[0].terminateTls = true
+    const { topology, policy } = declared(legacy)
+    expect(policy).toMatchObject({ tlsInspection: 'enabled', idps: 'alert', threatIntelligence: 'deny', assessment: controls.assessment })
+    const copy = cloneFirewallPolicy(topology, policy.id, 'copy', 'Copy')
+    expect(parseAzNetTopology(JSON.parse(JSON.stringify(copy)))).toEqual(copy)
+    expect(resolveFirewallPolicyTopology(copy).application!.services[0].firewallProxy).toMatchObject({
+      assessment: controls.assessment, collections: controls.collections, tlsInspection: 'enabled',
+    })
+    expect(copy.inventory!.firewallPolicies![1]).toEqual({ ...policy, id: 'copy', name: 'Copy' })
+  })
+
+  it.each(['tlsInspection', 'idps', 'threatIntelligence'] as const)('keeps projected DNAT rules unknown for non-off %s', field => {
+    const { topology, policy } = declared(applicationHttpFirewallTopology('dnat'))
+    policy.sku = 'Premium'
+    if (field === 'tlsInspection') policy.tlsInspection = 'enabled'
+    else policy[field] = 'deny'
+    expect(resolveFirewallPolicyTopology(topology).inventory!.routerDnatPolicies![0].rulesStatus).toBe('unknown')
+    const result = evaluateApplication(topology, applicationHttpFirewallRequest())
+    expect(result.configuration).not.toBe('satisfied')
+    expect(result.decisions.find(decision => decision.kind === 'firewall-stage')!.outcome).not.toBe('satisfied')
+  })
+
   it('clones all saved policy controls and scoped rule identities independently without copying attachments or resources', () => {
     const { topology, policy } = declared(applicationHttpFirewallTopology('dnat'))
     const application = applicationFirewallTopology().application!.services[0].firewallProxy!.collections[0]
@@ -184,7 +212,7 @@ describe('canonical Azure Firewall Policies', () => {
     policy.dnsProxy = { enabled: false, configuration: 'complete', servers: [] }
     const configured = evaluateApplication(topology, applicationFirewallRequest())
     expect(configured.configuration).toBe('satisfied')
-    expect(configured.decisions[0].reasons.join(' ')).toContain('explicit policy hostname-to-workload binding')
+    expect(configured.decisions[0].reasons.join(' ')).toContain('explicit policy hostname-to-endpoint binding')
   })
 
   it('keeps application proxy source independent of network SNAT private exclusions', () => {

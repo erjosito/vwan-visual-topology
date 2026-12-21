@@ -50,6 +50,18 @@ export function privateDnsName(value: unknown): string {
   if (!name.includes('.')) return fail('absolute multi-label DNS name required; search suffixes are not modeled')
   return name
 }
+export function privateDnsAddresses(value: unknown): string[] {
+  const addresses = list(value, privateDnsLimits.maxAddressesPerSet).map((value) => {
+    if (typeof value !== 'string' || ipv4(value) === undefined) return fail('IPv4 DNS addresses required')
+    return value
+  })
+  if (!addresses.length || new Set(addresses).size !== addresses.length) fail('nonempty unique DNS addresses required')
+  return addresses
+}
+export function privateDnsTtl(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 2_147_483_647) return fail('DNS TTL 1-2147483647 required')
+  return value
+}
 const choice = privateDnsChoice, fqdn = privateDnsName
 
 export function validatePrivateDnsOwner(topology: InventoryTopology, value: unknown): InventoryOwner {
@@ -78,16 +90,10 @@ export function validatePrivateDnsConfiguration(topology: InventoryTopology, val
       const absoluteName = relativeName === '@' ? name : fqdn(`${relativeName}.${name}`)
       if (recordIds.has(id) || recordNames.has(absoluteName)) fail('duplicate record-set ID or conflicting A/CNAME name')
       recordIds.add(id); recordNames.add(absoluteName)
-      const ttl = record.ttl
-      if (typeof ttl !== 'number' || !Number.isInteger(ttl) || ttl < 1 || ttl > 2_147_483_647) return fail('record-set TTL 1-2147483647 required')
+      const ttl = privateDnsTtl(record.ttl)
       if (record.type === 'A') {
         object(record, ['id', 'name', 'type', 'ttl', 'addresses'])
-        const addresses = list(record.addresses, privateDnsLimits.maxAddressesPerSet).map((value) => {
-          if (typeof value !== 'string' || ipv4(value) === undefined) return fail('A records require IPv4 addresses')
-          return value
-        })
-        if (!addresses.length || new Set(addresses).size !== addresses.length) fail('nonempty unique A addresses required')
-        return { id, name: relativeName, type: 'A', ttl, addresses }
+        return { id, name: relativeName, type: 'A', ttl, addresses: privateDnsAddresses(record.addresses) }
       }
       if (record.type !== 'CNAME') return fail('only exact A and CNAME record sets are supported')
       object(record, ['id', 'name', 'type', 'ttl', 'target'])

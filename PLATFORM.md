@@ -197,7 +197,7 @@ listener/rule/member/endpoint fields are not thereby enabled.
 | Private Application Gateway TCP | Original Standard_v2/WAF_v2 gateway subnet, one private frontend/declared instance and an original workload backend. TCP passthrough uses separate client/proxy and proxy/backend connections and independent replies. No HTTP/WAF inspection, TLS termination, public frontend, autoscale or Private Link/extra-router composition. |
 | Application Gateway HTTP(S) | Original Standard_v2/WAF_v2, separate provisioned traditional/enhanced capability, explicit public/private frontend, exact optional host and default original private backend. Optional `pathMap` adds first-listed case-insensitive exact/terminal-`*` ASCII matching and original per-pool settings/health (32 extra pools, 32 rules, 16 patterns each). Outer request priority never sorts paths; unknown selected health never falls through. Independently routed connections/replies. HTTPS is configuration-only; WAF_v2 requires explicitly disabled policy. No rewrites/redirects, real TLS, WAF threat inspection or availability certification. |
 | AppGW / Firewall composition | One Firewall stage on one chosen HTTP leg: explicit network-rule allow with actual private SNAT ranges and independent return, application-rule interception with original DNS binding and third connection, or original public Firewall DNAT to the selected AppGW private frontend. Original resource adapters, not invented NICs; no arbitrary chains. |
-| Firewall explicit/application proxy | Original native v2 Standard/Premium Firewall, policy and declared DNS-bound private workload. Explicit HTTP/HTTPS CONNECT or intercepted HTTP/non-inspected HTTPS. Network rules precede application rules; HTTP Host can retarget through a declared binding while HTTPS SNI retains the original destination. No live DNS, TLS inspection, inherited policies, IDPS, public upstream or Private Link/extra-router composition. |
+| Firewall explicit/application proxy | Original native v2 Standard/Premium Firewall and declared DNS-bound workload, unowned public IPv4 or original classical VPN/ExpressRoute site endpoint. Public egress requires one canonical known Standard static data-path IP and direct Internet route; public replies qualify only the conditional original-owner mapping. Site replies independently cover every usable /24-/26 Firewall subnet address. Explicit HTTP/HTTPS CONNECT or intercepted HTTP/non-inspected HTTPS; network rules precede application rules, HTTP Host may retarget, HTTPS SNI retains the destination. No live availability, NAT Gateway proxy egress, forced-tunnel Internet, vWAN, VPN NAT, site transit, Private Link or extra-router composition. |
 
 The Firewall Policy editor can clone a saved policy into an independent,
 unattached copy with a new policy ID and editable name. Cloning preserves
@@ -246,6 +246,67 @@ the original native `document`, and one `application` field:
   cache: "fresh"}`. Resolver uses the same original client identity shape;
   time is caller-supplied canonical UTC, e.g. `2026-11-16T00:00:00.000Z`.
   No wall clock, cached answer or failover timing is inferred.
+
+Standalone Firewall proxy requests optionally accept `controlEvidence` for
+**conditional scenario assessment**, not inspection or traffic permission.
+Canonical policy modes are `tlsInspection: off | enabled | unknown` and
+`idps`/`threatIntelligence: off | alert | deny | unknown`. TLS and IDPS require
+Premium; TI supports Standard and Premium. Application rules optionally declare
+`terminateTls: true | false | "unknown"`. Premium TLS declarations require no
+CA, certificate, identity or trust import in the simulator.
+
+The evidence envelope is `{provenance: "scenario-assumption", subject,
+threatIntelligence?, idps?}`, with at least one event and distinct bounded event
+IDs. `subject` binds exact `applianceId`, `policyId`, `serviceId`, `dnsBindingId`,
+original `backend`, client workload/NIC/IP-configuration IDs, TCP tuple, canonical
+host, scheme and explicit/transparent mode. Explicit mode adds `proxyPort`;
+transparent mode adds `destinationAddress`. The tuple describes the original
+request destination, not the explicit proxy listener VIP. Backend identity uses
+the existing workload/external/site union, not an inferred NIC.
+
+- TI: `{id, match, indicator}`. `match` is `matched | not-matched | unknown`.
+  `indicator` is exact `{kind: "ipv4", role: "source" | "destination", value}`,
+  `{kind: "fqdn", role: "destination", value}`, or `{kind: "unknown"}`.
+  Conditional alert/deny requires an exact positive supplied match and policy
+  `assessment.threatIntelligenceAllowlist: "none"`.
+- IDPS: `{id, match, signatureId, effectiveAction, visibility}`. The effective
+  action is `off | alert | deny | unknown`, explicitly supplied rather than
+  derived from policy prevention mode. Visibility is `plaintext | unknown`.
+  Only plaintext HTTP with an original selected network/application rule and
+  `assessment.idpsBypass: "none"` qualifies. HTTPS payload IDPS stays unassessed.
+
+`application.firewallControls` is an optional sidecar with exactly three controls:
+`tls-inspection`, `idps`, `threat-intelligence`. Each separates `configuration`,
+`conditionalAction` (`disabled | alert | deny | not-assessed`), original
+policy/group/collection/rule references, scenario evidence IDs and reasons.
+`inspectionOutcome` and `securityVerdict` are always `not-assessed`; TLS also
+keeps `certificateTrust` and `handshake` unassessed. Missing exclusions are not
+empty, no-match is not clean, and stale subjects are never silently rebound.
+Existing off-only requests with no new evidence retain the previous result shape.
+Enabled controls and selected unknown/enabled rule TLS still cannot qualify
+standalone or composed forwarding through this sidecar.
+
+The separate bounded inspected-frontend HTTP provider requires an explicit
+workload request selecting the original `serviceId`, `frontendId`, `sourcePort`,
+HTTPS 443 and exact declared Host/SNI/listener hostname, plus an HTTPS 443
+workload backend. A canonical DNS binding uses
+`{id, host, backend: {kind: "application-frontend", serviceId, frontendId}}`;
+only original private HTTP AppGW frontends qualify. No frontend or NIC is inferred.
+The native route must intercept the original attached Firewall with complete
+non-inherited policy-derived Premium configuration, TLS enabled, TI/IDPS off
+and selected exact HTTPS application allow `terminateTls: true`.
+
+Its three original connections are `client-to-proxy`, `firewall-to-gateway`,
+and `proxy-to-backend`, each with independent forward/reply/filtering evidence.
+Intermediate replies cover every usable bounded /24-/26 Firewall instance
+address. All three are required by the HTTP aggregate. Stage evidence adds
+`tlsInspection: "declared-not-executed"` with `certificateTrust`, `handshake`
+and `inspectionOutcome` fixed to `not-assessed`. Actual TLS and availability
+remain unassessed without being certificate/trust-import prerequisites.
+X-Forwarded-For describes only AppGW-added metadata for the representative
+Firewall peer and its subnet uncertainty, not a validated full header chain.
+Standalone Firewall frontend forwarding and second Firewall stages remain
+unsupported. See [the detailed boundary](docs/l7-dns-design.md#declared-inspected-https-before-appgw).
 
 The ordered evidence separates the applicable DNS selection, listener matching,
 request routing or Firewall policy decisions, original IPv4 TCP network legs,

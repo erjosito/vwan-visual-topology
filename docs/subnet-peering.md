@@ -257,6 +257,11 @@ restrictions below still apply.
 
 ### Firewall explicit HTTP/HTTPS proxy
 
+For separate deterministic client-to-Firewall DNS proxy and private-upstream
+assessment, see [bounded Firewall DNS proxy assessment](private-dns.md#bounded-firewall-dns-proxy-assessment).
+Supplied DNS response evidence never automatically replaces application bindings
+or proves application availability.
+
 Use the structured policy editor above to bind an existing
 `azure-firewall` appliance in its dedicated `AzureFirewallSubnet` to an original
 Standard/Premium policy. The legacy **VNet detail > Original Firewall proxy
@@ -287,7 +292,7 @@ possible instances work. Mixed returns remain unassessed.
 
 Declare complete policy, successful provisioning, no inheritance or DNAT
 composition, and disabled threat intelligence, IDPS and TLS inspection.
-Unknown controls, public upstreams, additional routers and Private Link
+Unknown controls, additional routers and Private Link
 composition remain unassessed. Transparent interception has its separate proof
 described below. DNS bindings are explicit
 configuration, not live resolution. Application, TLS and listener availability
@@ -330,6 +335,59 @@ end-to-end NAT inverse or live session. Application-rule source translation
 still applies independently of network-rule private SNAT exclusions. The same
 instance-address uncertainty, exhaustive bounded return witnesses, original
 identities and unsupported controls described above apply.
+
+### Firewall public and original hybrid upstreams
+
+The standalone explicit/transparent provider also accepts declared public and
+original site DNS bindings. The canonical policy and legacy adapter share one
+backend union; existing workload bindings remain unchanged:
+
+```json
+[
+  {"id":"public-answer","host":"public.example.test","backend":{"kind":"external","address":"203.0.113.80"}},
+  {"id":"site-answer","host":"site.example.test","backend":{"kind":"site","siteId":"branch-original","address":"10.250.0.10"}}
+]
+```
+
+In the policy editor, choose **DNS backend kind**, then the declared public
+address or original site and its address. Public addresses cannot belong to an
+inventoried VNet, site, advertised appliance prefix or public allocation.
+Site addresses must belong unambiguously to that original site's declared
+prefixes. Bindings remain supplied answers, not executed DNS queries.
+
+Public upstreams require the complete attached canonical policy's
+`snat.publicIpIds` to identify exactly one known Standard static data-path public
+IP and native direct Internet forwarding from the original Firewall. A management
+IP, unknown allocation, legacy implicit egress or original client source cannot
+replace that identity. NAT Gateway associations, multiple public-IP pools and
+forced-tunnel Internet paths remain not assessed rather than falling back to
+Firewall public egress. Network-rule private SNAT exclusions do not suppress the
+separate application-proxy connection.
+
+Public replies qualify only a conditional inverse of that upstream public
+mapping, terminating at its original Firewall. They do not have a fabricated
+Internet reverse trace or certify a remote response. The Firewall-to-client
+reply is still an independently routed connection.
+
+Hybrid upstreams support a bounded classical VPN or ExpressRoute gateway
+corridor to the original site, not a synthetic Azure workload. The upstream
+source is uncertain within AzureFirewallSubnet. Every usable instance address
+has its own native reply trace from the original site and backend address;
+mixed or incomplete returns stay not assessed. A VIP-only return, wrong owner
+or client-prefix advertisement cannot establish the upstream reply. Visible
+Azure subnet filtering is assessed; remote guest/CPE application filtering and
+service availability are not verified.
+
+Extra appliances, intervening sites, vWAN, VPN NAT, overlay-on-ER, Private Link
+and public/site Application Gateway compositions are not qualified. The existing
+workload-only composition retains its own boundaries. HTTP Host retargeting and
+non-inspected HTTPS SNI semantics above apply to both new endpoint kinds.
+Capabilities expose these exact bounds in `application.firewallUpstreams`.
+
+See also Microsoft's [forced tunneling](https://learn.microsoft.com/en-us/azure/firewall/forced-tunneling)
+and [Firewall/NAT Gateway integration](https://learn.microsoft.com/en-us/azure/firewall/integrate-with-nat-gateway)
+for the distinct data-path identity and egress ownership of those excluded
+compositions.
 
 ## Supported boundaries
 

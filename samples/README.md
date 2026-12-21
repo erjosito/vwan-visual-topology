@@ -5,13 +5,36 @@
 This directory contains ready-to-import **Azure Network Simulator (AzNetSim)** topologies for Virtual WAN, classic VNets/hub-and-spoke, and mixed hybrid networks. The root JSON files are Virtual WAN examples used in the [User Guide & Worked Examples](../docs/README.md) ([日本語ガイド](../docs/README.ja.md) · [live docs](https://aznet-simulator.com/docs/)); [`azure-net/`](./azure-net/) contains the classic and mixed-network examples.
 
 For the curated concept tracks, prerequisites, limitations and the disposition
-of all 19 gallery entries, see the [sample catalog](../docs/sample-catalog.md).
-The gallery opens with reference topologies; validation scenarios (including
-the two all-features diagnostic stress cases) are a separate collection.
+of all gallery entries, see the [sample catalog](../docs/sample-catalog.md).
+The gallery opens with all collections. Use the Collection selector for
+reference topologies, validation scenarios (including the two all-features
+diagnostic stress cases), or Application Gateway designs.
 Loading a sample is open-ended exploration, not an assessed practice session.
 
 Follow the [classic and mixed-network walkthroughs](../docs/README.md#worked-experiments)
 for exact endpoint pairs, isolated edits, independent return paths and controls.
+
+## Application Gateway
+
+Choose **Application Gateway** in the gallery's **Collection** selector.
+These native v2 examples adapt the
+[Architecture Center designs](https://learn.microsoft.com/en-us/azure/architecture/example-scenario/gateway/firewall-application-gateway).
+
+| File | Scenario |
+| :--- | :--- |
+| [`appgw-only.json`](./azure-net/appgw-only.json) | Basic AppGW with separate HTTPS client and backend connections |
+| [`appgw-firewall-parallel.json`](./azure-net/appgw-firewall-parallel.json) | AppGW inbound web traffic in parallel with Firewall egress |
+| [`appgw-behind-firewall.json`](./azure-net/appgw-behind-firewall.json) | Premium Firewall application rule with declared TLS inspection before the private AppGW frontend |
+| [`appgw-before-firewall.json`](./azure-net/appgw-before-firewall.json) | AppGW before Firewall with explicit policy and symmetric backend UDRs |
+
+Use the [application-flow walkthrough](../docs/sample-catalog.md#choosing-a-starting-point)
+for exact request fields and the certificate-trust note. The Firewall-before-AppGW
+design uses a private client and original private frontend, not DNAT, with three
+independent connections. TLS inspection is declared, not executed. Certificate or
+trusted-root imports are not simulator prerequisites; actual TLS, WAF and
+application availability are unassessed.
+
+## Historical Virtual WAN fixtures
 
 | File | Scenario | Live Simulator Link |
 | :--- | :--- | :--- |

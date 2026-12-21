@@ -3,7 +3,7 @@ import { engineVersion, platformLimits, platformModes, platformOperations, suppo
 import type { PlatformMode } from '../src/platform/contract'
 import { evidenceQuerySchema } from './evidence'
 
-export const schemaTopics = ['request', 'requirements', 'endpoints', 'packet', 'evidence-query', 'firewall-policy'] as const
+export const schemaTopics = ['request', 'requirements', 'endpoints', 'packet', 'evidence-query', 'firewall-policy', 'firewall-dns'] as const
 type SchemaTopic = typeof schemaTopics[number]
 const originalId = z.string().min(1).max(120)
 const address = z.string().describe('Explicit IPv4 address; validated by native admission.')
@@ -17,20 +17,24 @@ const collectionControls = {
 const firewallPolicySchema = z.object({
   id: originalId, name: z.string().min(1), sku: z.enum(['Standard', 'Premium']), configuration: policyState,
   parentPolicy: z.enum(['none', 'unknown']), dnat: z.enum(['none', 'declared', 'unknown']),
-  threatIntelligence: z.enum(['off', 'unknown']), idps: z.enum(['off', 'unknown']), tlsInspection: z.enum(['off', 'unknown']),
+  threatIntelligence: z.enum(['off', 'alert', 'deny', 'unknown']), idps: z.enum(['off', 'alert', 'deny', 'unknown']), tlsInspection: z.enum(['off', 'enabled', 'unknown']),
+  assessment: z.object({ threatIntelligenceAllowlist: z.enum(['none', 'unknown']).optional(), idpsBypass: z.enum(['none', 'unknown']).optional() }).strict().optional(),
   provisioningState: z.enum(['succeeded', 'unknown']),
   explicitProxy: z.object({ enabled: z.boolean(), httpPort: port }).strict(),
   dnsProxy: z.object({ enabled: z.union([z.boolean(), z.literal('unknown')]), servers: z.array(address).max(16), configuration: policyState }).strict(),
   snat: z.object({ publicIpIds: z.array(originalId).max(16), privateRanges: z.array(z.string()).min(1).max(64).optional(),
     zoneRedundant: z.boolean().optional(), configuration: policyState }).strict(),
-  dnsBindings: z.array(z.object({ id: originalId, host: z.string(), backend: workloadBinding }).strict()).max(64),
+  dnsBindings: z.array(z.object({ id: originalId, host: z.string(), backend: z.union([workloadBinding,
+    z.object({ kind: z.literal('external'), address }).strict(), z.object({ kind: z.literal('site'), siteId: originalId, address }).strict(),
+    z.object({ kind: z.literal('application-frontend'), serviceId: originalId, frontendId: originalId }).strict(),
+  ]) }).strict()).max(64),
   collections: z.array(z.discriminatedUnion('type', [
     z.object({ ...collectionControls, type: z.literal('network'), action: z.enum(['allow', 'deny']),
       rules: z.array(z.object({ id: originalId, sourcePrefixes: z.array(z.string()).min(1).max(64), destinationPrefixes: z.array(z.string()).min(1).max(64),
         destinationPorts: z.array(z.union([port, z.literal('*')])).min(1).max(64), protocol: z.enum(['tcp', 'udp', 'any']) }).strict()).max(64) }).strict(),
     z.object({ ...collectionControls, type: z.literal('application'), action: z.enum(['allow', 'deny']),
       rules: z.array(z.object({ id: originalId, sourcePrefixes: z.array(z.string()).min(1).max(64), targetFqdns: z.array(z.string()).min(1).max(64),
-        protocol: z.enum(['http', 'https']), port }).strict()).max(64) }).strict(),
+        protocol: z.enum(['http', 'https']), port, terminateTls: z.union([z.boolean(), z.literal('unknown')]).optional() }).strict()).max(64) }).strict(),
     z.object({ ...collectionControls, type: z.literal('dnat'), action: z.literal('dnat'), rules: z.array(z.object({
       id: originalId, name: z.string().min(1), priority: z.number().int().min(100).max(65000), protocol: z.enum(['tcp', 'udp']),
       sourcePrefixes: z.array(z.string()).min(1).max(64), publicIpId: originalId, frontendPort: port, translatedPort: port,
@@ -40,6 +44,24 @@ const firewallPolicySchema = z.object({
 }).strict()
 const workload = z.object({
   kind: z.literal('workload'), workloadId: originalId, nicId: originalId, ipConfigurationId: originalId,
+}).strict()
+const firewallDnsSchema = z.object({
+  version: z.literal(1), applianceId: originalId, client: workload,
+  clientUsesVnetDns: z.union([z.boolean(), z.literal('unknown')]), name: z.string().min(1).max(253),
+  type: z.literal('A'), cache: z.literal('fresh'), protocol: z.enum(['udp', 'tcp']),
+  sourcePort: z.number().int().min(1024).max(65535),
+  comparison: z.object({ client: z.array(address).min(1).max(20), firewall: z.array(address).min(1).max(20) }).strict().optional(),
+}).strict()
+const declaredDnsResponseSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('answered'), addresses: z.array(address).min(1).max(20), ttl: z.number().int().min(1).max(2147483647) }).strict(),
+  z.object({ kind: z.literal('nxdomain'), authoritative: z.literal(true), ttl: z.number().int().min(1).max(2147483647) }).strict(),
+  z.object({ kind: z.literal('nodata'), authoritative: z.literal(true), ttl: z.number().int().min(1).max(2147483647) }).strict(),
+  z.object({ kind: z.literal('unknown') }).strict(),
+  z.object({ kind: z.literal('forward'), applianceId: originalId }).strict(),
+])
+const dnsResolverSchema = z.object({
+  id: originalId, endpoint: workloadBinding,
+  responses: z.array(z.object({ id: originalId, name: z.string().min(1).max(253), response: declaredDnsResponseSchema }).strict()).max(64),
 }).strict()
 const external = z.object({ kind: z.literal('external'), address: address.describe('Explicit public IPv4; native admission checks public address eligibility.') }).strict()
 const subnetHost = z.object({
@@ -66,6 +88,7 @@ export const simulationRequestSchema = z.object({
   locale: z.enum(['en', 'ja']).optional(),
   requirements: z.array(opaqueObject).max(platformLimits.maxRequirements).optional(),
   application: opaqueObject.optional(),
+  firewallDns: firewallDnsSchema.optional(),
   vpnTransition: z.object({ previousTopology: opaqueObject,
     event: z.object({ id: originalId, description: z.string().min(1).max(4096) }).strict() }).strict().optional(),
   packet: z.object({
@@ -140,11 +163,18 @@ export function discoverSchema(mode: PlatformMode, topic: SchemaTopic) {
     packet: packetSchema,
     'evidence-query': evidenceQuerySchema,
     'firewall-policy': firewallPolicySchema,
+    'firewall-dns': firewallDnsSchema,
   }
   return {
     topic, mode, engineVersion, supportedContractVersions,
     nativeTopologyVersion: 2,
     schema: z.toJSONSchema(schemas[topic], { target: 'draft-7', unrepresentable: 'any', reused: 'ref' }),
+    ...(topic === 'firewall-dns' ? {
+      savedEvidence: { field: 'application.privateDns.resolvers', maxResolvers: 32,
+        schema: z.toJSONSchema(dnsResolverSchema, { target: 'draft-7', reused: 'ref' }),
+        clients: 'Existing application.privateDns.clients entries with dnsServers:custom may include nonempty unique IPv4 servers[]. Absence stays unknown; effective guest use is declared separately in the request.',
+        provenance: 'Supplied fresh-query assumptions, not observed DNS or application bindings. Negative evidence must explicitly be authoritative.' },
+    } : {}),
     coverage: {
       level: 'structural',
       opaqueFields: topic === 'request' ? ['document.topology', 'application', 'vpnTransition.previousTopology'] : [],
@@ -157,6 +187,7 @@ export function discoverSchema(mode: PlatformMode, topic: SchemaTopic) {
       evaluate: 'Requires 1-64 uniquely identified requirements.',
       application: 'Requires contractVersion 2 and application; excludes packet, vpnPacket and requirements. Application declarations in topology also require version 2.',
       firewallPolicy: 'inventory.firewallPolicies[] contains reusable policies; inventory.firewallPolicyAttachments[] binds applianceId/policyId to original native-v2 VNet Azure Firewalls. Attached policy is canonical. Appliance-specific public IPs, DNAT targets and DNS workload bindings cannot be reused across multiple attachments. DNS servers and bindings are declared configuration only, not live resolution.',
+      firewallDns: 'Separate contract-v2 simulate payload. Saved application.privateDns.resolvers bind original workload/NIC/IP identities to declared exact-name responses. Client-use declaration is required. Multiple configured upstreams remain aggregate not-assessed. No automatic application binding.',
       packet: 'Top-level packet and vpnPacket require simulate; transitions allow simulate or evaluate.',
       provider: 'Only full mode with native topology version 2 is supported.',
     },
