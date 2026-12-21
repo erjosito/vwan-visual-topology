@@ -5,7 +5,8 @@ import { t } from './i18n'
 type Collection = FirewallProxyConfiguration['collections'][number]
 const split = (value: FormDataEntryValue | null) => String(value ?? '').split(',').map(value => value.trim()).filter(Boolean)
 
-export function FirewallFilterCollectionEditor({ collections, defaultGroup, nextPriority, save }: {
+export function FirewallFilterCollectionEditor({ collections, defaultGroup, nextPriority, save, premium = false }: {
+  premium?: boolean
   collections: Collection[]
   defaultGroup?: { groupId: string; groupPriority: number }
   nextPriority: number
@@ -89,7 +90,9 @@ export function FirewallFilterCollectionEditor({ collections, defaultGroup, next
         } else {
           const edited: typeof next.rules[number] = { ...base,
             targetFqdns: split(data.get('hosts')), port: Number(data.get('port')),
-            protocol: data.get('protocol') === 'http' ? 'http' : 'https' }
+            protocol: data.get('protocol') === 'http' ? 'http' : 'https',
+            ...(data.has('terminateTls') && data.get('terminateTls') !== 'omitted'
+              ? { terminateTls: data.get('terminateTls') === 'true' ? true : data.get('terminateTls') === 'false' ? false : 'unknown' } : {}) }
           next.rules = rule ? next.rules.map(entry => entry.id === base.id ? edited : entry) : [...next.rules, edited]
         }
         if (save(collections.map(collection => collection.id === next.id ? next : collection))) selectRule(base.id)
@@ -108,6 +111,11 @@ export function FirewallFilterCollectionEditor({ collections, defaultGroup, next
             <option value="https">HTTPS</option><option value="http">HTTP</option>
           </select></label>
           <label>{t('Destination port')}<input name="port" type="number" required min={1} max={65535} defaultValue={rule && 'port' in rule ? rule.port : 443} /></label>
+          {(premium || rule && 'terminateTls' in rule) && <label>{t('Application-rule TLS inspection')}<select name="terminateTls"
+            defaultValue={rule && 'terminateTls' in rule ? String(rule.terminateTls) : 'omitted'}>
+            <option value="omitted">{t('Not declared')}</option><option value="false">{t('off')}</option>
+            <option value="true">{t('Enabled')}</option><option value="unknown">{t('unknown')}</option>
+          </select></label>}
         </>}
         <button type="submit">{t('Save rule')}</button>
       </form>

@@ -7,6 +7,8 @@ import { evaluateTcpProxy } from './application-tcp'
 import { evaluateFirewallProxy } from './application-firewall'
 import { evaluateHttpProxy } from './application-http'
 import { ipv4 } from './validation'
+import { validateFirewallControlEvidence } from './firewall-control-assessment'
+import type { FirewallControlEvidence, FirewallControlResult } from './firewall-control-assessment'
 import type { FirewallProxyBackend } from './firewall-proxy-endpoint'
 export type { FirewallProxyBackend } from './firewall-proxy-endpoint'
 import { resolveFirewallPolicyTopology, validateFirewallPolicyInventory } from './firewall-policy'
@@ -74,9 +76,10 @@ export interface FirewallProxyConfiguration {
   configuration: 'complete' | 'unknown'
   parentPolicy: 'none' | 'unknown'
   dnat: 'none' | 'declared' | 'unknown'
-  threatIntelligence: 'off' | 'unknown'
-  idps: 'off' | 'unknown'
-  tlsInspection: 'off' | 'unknown'
+  threatIntelligence: 'off' | 'alert' | 'deny' | 'unknown'
+  idps: 'off' | 'alert' | 'deny' | 'unknown'
+  tlsInspection: 'off' | 'enabled' | 'unknown'
+  assessment?: { threatIntelligenceAllowlist?: 'none' | 'unknown'; idpsBypass?: 'none' | 'unknown' }
   provisioningState: 'succeeded' | 'unknown'
   explicitProxy: { enabled: boolean; httpPort: number }
   collections: ({
@@ -86,7 +89,7 @@ export interface FirewallProxyConfiguration {
     rules: { id: string; sourcePrefixes: string[]; destinationPrefixes: string[]; destinationPorts: (number | '*')[]; protocol: 'tcp' | 'udp' | 'any' }[]
   } | {
     type: 'application'
-    rules: { id: string; sourcePrefixes: string[]; targetFqdns: string[]; protocol: 'http' | 'https'; port: number }[]
+    rules: { id: string; sourcePrefixes: string[]; targetFqdns: string[]; protocol: 'http' | 'https'; port: number; terminateTls?: boolean | 'unknown' }[]
   }))[]
   dnsBindings: { id: string; host: string; backend: FirewallProxyBackend }[]
 }
@@ -122,7 +125,7 @@ export interface ApplicationInventory {
 export type ApplicationClient = WorkloadEndpoint | { kind: 'external'; address: string }
 type FirewallProxyRequest = {
   version: 1; kind: 'firewall-proxy'; serviceId: string; client: ApplicationClient;
-  sourcePort: number; scheme: 'http' | 'https'; host: string; port: number
+  sourcePort: number; scheme: 'http' | 'https'; host: string; port: number; controlEvidence?: FirewallControlEvidence
 } & ({ mode: 'explicit'; proxyPort: number } | { mode: 'transparent'; destinationAddress: string })
 export type ApplicationRequest =
   | { version: 1; kind: 'http'; serviceId: string; client: ApplicationClient; scheme: 'http' | 'https'; host: string; port: number; path: string; frontendId?: string; sourcePort?: number; ingressPublicIpId?: string }
@@ -160,6 +163,7 @@ export interface ApplicationResult {
   decisions: ApplicationDecision[]
   uncertainties: { decisionId: string; reasons: string[]; references: ApplicationReference[] }[]
   limitations: string[]
+  firewallControls?: FirewallControlResult
   connections?: { id: 'client-to-proxy' | 'proxy-to-backend' | 'firewall-to-backend'; forward: PacketLeg; reply: PacketLeg; returnVariants?: PacketLeg[]; nsg: { forward: NsgAssessment; reply: NsgAssessment } }[]
   http?: { path: string; backendScheme: 'http' | 'https'; backendPort: number; appendedXForwardedFor: string; transportPeerUncertainty?: string[] }
 }
@@ -190,15 +194,16 @@ function client(value: unknown): ApplicationClient {
   return entry as unknown as ApplicationClient
 }
 export function validateApplicationRequest(value: unknown): ApplicationRequest {
-  const entry = object(value, ['version', 'kind', 'serviceId', 'client', 'scheme', 'host', 'port', 'path', 'profileId', 'resolver', 'name', 'evaluatedAt', 'cache', 'sourcePort', 'mode', 'proxyPort', 'destinationAddress', 'frontendId', 'ingressPublicIpId'])
+  const entry = object(value, ['version', 'kind', 'serviceId', 'client', 'scheme', 'host', 'port', 'path', 'profileId', 'resolver', 'name', 'evaluatedAt', 'cache', 'sourcePort', 'mode', 'proxyPort', 'destinationAddress', 'frontendId', 'ingressPublicIpId', 'controlEvidence'])
   if (entry.version !== 1) fail('unsupported request version')
   if (entry.kind === 'firewall-proxy') {
-    object(entry, ['version', 'kind', 'serviceId', 'client', 'mode', 'sourcePort', 'proxyPort', 'scheme', 'host', 'port', 'destinationAddress'])
+    object(entry, ['version', 'kind', 'serviceId', 'client', 'mode', 'sourcePort', 'proxyPort', 'scheme', 'host', 'port', 'destinationAddress', 'controlEvidence'])
     if ((entry.mode !== 'explicit' && entry.mode !== 'transparent') || (entry.scheme !== 'http' && entry.scheme !== 'https')) return fail('explicit/transparent mode and HTTP/HTTPS scheme required')
     if ([entry.port, entry.sourcePort, ...(entry.mode === 'explicit' ? [entry.proxyPort] : [])].some((port) =>
       typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535)) return fail('proxy TCP ports 1-65535 required')
     const common: Omit<FirewallProxyRequest, 'mode'> = { version: 1, kind: 'firewall-proxy', serviceId: text(entry.serviceId), client: client(entry.client),
-      sourcePort: entry.sourcePort as number, scheme: entry.scheme, host: normalizeApplicationHost(entry.host), port: entry.port as number }
+      sourcePort: entry.sourcePort as number, scheme: entry.scheme, host: normalizeApplicationHost(entry.host), port: entry.port as number,
+      ...(entry.controlEvidence === undefined ? {} : { controlEvidence: validateFirewallControlEvidence(entry.controlEvidence) }) }
     if (entry.mode === 'explicit') {
       if (entry.destinationAddress !== undefined) return fail('explicit proxy has no original destination IPv4')
       return { ...common, mode: 'explicit', proxyPort: entry.proxyPort as number }

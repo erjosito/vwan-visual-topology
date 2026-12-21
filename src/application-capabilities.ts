@@ -19,6 +19,16 @@ export const applicationCapabilities = {
     excluded: ['NAT Gateway public proxy egress', 'multiple public-IP pools', 'forced-tunnel Internet', 'vWAN', 'VPN NAT', 'site transit',
       'extra appliances', 'Private Link', 'public/site Application Gateway composition', 'remote filtering or live TLS/session verification'],
   },
+  firewallControlAssessment: {
+    requestKind: 'firewall-proxy',
+    evidence: 'Optional exact request-bound scenario-assumption controlEvidence; at most one exact TI indicator and one resolved IDPS signature event.',
+    result: 'Optional firewallControls sidecar. Configuration and conditional disabled/alert/deny actions are independent of forwarding and availability.',
+    modes: { tlsInspection: ['off', 'enabled', 'unknown'], idps: ['off', 'alert', 'deny', 'unknown'], threatIntelligence: ['off', 'alert', 'deny', 'unknown'] },
+    tls: 'Premium HTTPS application-rule terminateTls declaration without CA, identity or trust imports. No inspected forwarding or HTTPS payload IDPS.',
+    threatIntelligence: 'Standard/Premium, explicitly empty allowlist and supplied exact source/destination IPv4 or destination FQDN match only.',
+    idps: 'Premium plaintext HTTP, explicitly empty bypass and supplied positive match/effective signature action only; no catalogue or signature execution.',
+    permanentlyUnassessed: ['actual inspection', 'security verdict', 'certificate trust', 'TLS handshake', 'security effectiveness'],
+  },
   limits: applicationLimits,
   privacy: 'Offline declared configuration only; no DNS queries, probes, credentials, telemetry or origin fetches.',
 }

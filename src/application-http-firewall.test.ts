@@ -13,6 +13,30 @@ import { applicationHttpRequest } from '../tests/fixtures/application-http'
 import { applicationHttpFirewallRequest, applicationHttpFirewallTopology } from '../tests/fixtures/application-http-firewall'
 
 describe('bounded AppGW / Firewall compositions', () => {
+  it.each(['application', 'network', 'dnat'] as const)('does not widen %s composition from enabled inspection declarations', mode => {
+    for (const field of ['tlsInspection', 'idps', 'threatIntelligence'] as const) {
+      const topology = applicationHttpFirewallTopology(mode), config = topology.application!.services.find(service => service.firewallProxy)!.firewallProxy!
+      config.sku = 'Premium'
+      if (field === 'tlsInspection') config.tlsInspection = 'enabled'
+      else config[field] = 'deny'
+      const result = evaluateApplication(topology, mode === 'dnat' ? applicationHttpFirewallRequest() : applicationHttpRequest())
+      expect(result.configuration).not.toBe('satisfied')
+      expect(result).not.toHaveProperty('firewallControls')
+      expect(result.decisions.filter(decision => decision.kind === 'firewall-stage').every(decision => decision.outcome !== 'satisfied')).toBe(true)
+    }
+  })
+
+  it.each([true, 'unknown'] as const)('keeps per-rule TLS %s out of successful application-rule composition under an off policy', terminateTls => {
+    const topology = applicationHttpFirewallTopology('application'), config = topology.application!.services.find(service => service.firewallProxy)!.firewallProxy!
+    config.sku = 'Premium'
+    const collection = config.collections.find(collection => collection.type === 'application')!
+    if (collection.type !== 'application') throw new Error('Expected application rules')
+    collection.rules[0].terminateTls = terminateTls
+    const result = evaluateApplication(topology, applicationHttpRequest())
+    expect(result.configuration).toBe('not-assessed')
+    expect(result.decisions.find(decision => decision.kind === 'firewall-stage')!.outcome).toBe('not-assessed')
+    expect(result.connections!.some(connection => connection.id === 'firewall-to-backend')).toBe(false)
+  })
   it.each(['appgw-only', 'appgw-firewall-parallel', 'appgw-before-firewall'])(
     'qualifies the gallery %s example and its isolated failure experiment', (id) => {
       const read = (root: string) => JSON.parse(readFileSync(resolve(root, 'azure-net', `${id}.json`), 'utf8'))

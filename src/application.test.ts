@@ -9,8 +9,121 @@ import { simulateAzNet } from './azure-net/engine'
 import { applicationTcpTopology, applicationTcpRequest } from '../tests/fixtures/application-tcp'
 import { tracePacket } from './packet-flow'
 import { generateAzNetBicep } from './azure-net/bicep-export'
-import { applicationFirewallTopology, applicationFirewallRequest, applicationFirewallTransparentTopology, applicationFirewallTransparentRequest, applicationFirewallRemoteTopology } from '../tests/fixtures/application-firewall'
+import { applicationFirewallTopology, applicationFirewallRequest, applicationFirewallTransparentTopology, applicationFirewallTransparentRequest, applicationFirewallRemoteTopology, applicationFirewallControlScenario } from '../tests/fixtures/application-firewall'
 import { resolveFirewallPolicy } from './firewall-policy'
+import { migrateFirewallPolicy } from './firewall-policy-edit'
+
+describe('standalone conditional Firewall control integration', () => {
+  it('retains the exact off-only result, including explicitly disabled rule TLS, without a new sidecar', () => {
+    const topology = applicationFirewallTopology(), request = applicationFirewallRequest()
+    const original = evaluateApplication(topology, request)
+    const collection = topology.application!.services[0].firewallProxy!.collections[0]
+    if (collection.type !== 'application') throw new Error('Expected application rules')
+    collection.rules[0].terminateTls = false
+    expect(evaluateApplication(topology, request)).toEqual(original)
+    expect(original).not.toHaveProperty('firewallControls')
+  })
+
+  it('admits canonical declarations and exact scenario actions without changing aggregate decisions or creating connections', () => {
+    const { topology, application } = applicationFirewallControlScenario(), before = structuredClone(topology)
+    expect(parseAzNetTopology(JSON.parse(JSON.stringify(topology)))).toEqual(topology)
+    expect(validateApplicationRequest(JSON.parse(JSON.stringify(application)))).toEqual(application)
+    const response = executePlatform({ contractVersion: 2, operation: 'application', document: { mode: 'full', topology }, application })
+    expect(response.errors).toEqual([])
+    expect(response.application).toMatchObject({ configuration: 'not-assessed', availability: 'not-assessed', connections: [],
+      firewallControls: { provenance: 'scenario-assumption', controls: [
+        { conditionalAction: 'disabled', securityVerdict: 'not-assessed' },
+        { conditionalAction: 'deny', evidenceIds: ['idps-scenario'], references: { ruleId: 'original-https-rule' } },
+        { conditionalAction: 'deny', evidenceIds: ['ti-scenario'] },
+      ] } })
+    expect(response.application!.decisions.every(decision => decision.outcome === 'not-assessed')).toBe(true)
+    expect(topology).toEqual(before)
+  })
+
+  it('supports Standard TI independently of incompatible enabled IDPS and TLS', () => {
+    const { topology, application } = applicationFirewallControlScenario(), policy = resolveFirewallPolicy(topology, 'firewall')!
+    policy.sku = 'Standard'; policy.tlsInspection = 'enabled'
+    const result = evaluateApplication(topology, application)
+    expect(result.firewallControls!.controls.map(control => [control.configuration, control.conditionalAction]))
+      .toEqual([['violated', 'not-assessed'], ['violated', 'not-assessed'], ['satisfied', 'deny']])
+    expect(result.configuration).toBe('not-assessed')
+    expect(result.connections).toEqual([])
+  })
+
+  it('reports modeled Premium rule TLS without imports but leaves HTTPS inspection and forwarding unknown', () => {
+    const { topology } = applicationFirewallControlScenario(), policy = resolveFirewallPolicy(topology, 'firewall')!
+    const collection = policy.collections[0]
+    if (collection.type !== 'application') throw new Error('Expected application rules')
+    collection.rules[0].protocol = 'https'; collection.rules[0].port = 443; collection.rules[0].terminateTls = true
+    policy.tlsInspection = 'enabled'
+    const result = evaluateApplication(topology, applicationFirewallRequest())
+    expect(result.firewallControls!.controls[0]).toMatchObject({ configuration: 'satisfied', conditionalAction: 'not-assessed',
+      certificateTrust: 'not-assessed', handshake: 'not-assessed', inspectionOutcome: 'not-assessed', securityVerdict: 'not-assessed' })
+    expect(result.configuration).toBe('not-assessed')
+    expect(result.connections).toEqual([])
+    policy.collections.push({ id: 'precedence', groupId: 'last-group', groupPriority: 65000, priority: 65000,
+      type: 'network', action: 'allow', rules: [{ id: 'network-first', protocol: 'tcp', sourcePrefixes: ['0.0.0.0/0'],
+        destinationPrefixes: ['10.93.1.4/32'], destinationPorts: [443] }] })
+    expect(evaluateApplication(topology, applicationFirewallRequest()).firewallControls!.controls[0])
+      .toMatchObject({ configuration: 'not-assessed', references: { ruleId: 'network-first' } })
+  })
+
+  it.each([true, 'unknown'] as const)('does not forward a selected rule TLS declaration %s under an off policy', terminateTls => {
+    const topology = migrateFirewallPolicy(applicationFirewallTopology(), 'firewall'), policy = resolveFirewallPolicy(topology, 'firewall')!
+    policy.sku = 'Premium'; policy.dnsProxy = { enabled: false, configuration: 'complete', servers: [] }
+    const collection = policy.collections[0]
+    if (collection.type !== 'application') throw new Error('Expected application rules')
+    collection.rules[0].terminateTls = terminateTls
+    const result = evaluateApplication(topology, applicationFirewallRequest())
+    expect(result.configuration).toBe('not-assessed')
+    expect(result.connections).toEqual([])
+    expect(result.firewallControls!.controls[0]).toMatchObject({ configuration: terminateTls === true ? 'violated' : 'not-assessed',
+      conditionalAction: 'not-assessed' })
+  })
+
+  it.each(['sourcePort', 'dnsBinding', 'backend', 'no-match', 'exclusions', 'effective-action', 'parent'] as const)(
+    'keeps %s evidence unresolved instead of rebinding or producing clean results', field => {
+      const { topology, application } = applicationFirewallControlScenario(), policy = resolveFirewallPolicy(topology, 'firewall')!
+      if (field === 'sourcePort') application.sourcePort++
+      if (field === 'dnsBinding') policy.dnsBindings[0].id = 'replacement-binding'
+      if (field === 'backend') {
+        policy.dnsBindings[0].backend = { workloadId: 'client-vm', nicId: 'client-nic', ipConfigurationId: 'client-ip' }
+      }
+      if (field === 'no-match') {
+        application.controlEvidence!.threatIntelligence!.match = 'not-matched'
+        application.controlEvidence!.idps!.match = 'not-matched'
+      }
+      if (field === 'exclusions') delete policy.assessment
+      if (field === 'effective-action') application.controlEvidence!.idps!.effectiveAction = 'unknown'
+      if (field === 'parent') policy.parentPolicy = 'unknown'
+      const controls = evaluateApplication(topology, application).firewallControls!.controls
+      expect(controls[1].conditionalAction).toBe('not-assessed')
+      if (field !== 'effective-action') expect(controls[2].conditionalAction).toBe('not-assessed')
+      expect(controls.every(control => control.securityVerdict === 'not-assessed')).toBe(true)
+    })
+
+  it.each(['external', 'vpn', 'er'] as const)('binds TI to the original %s destination, never the explicit proxy VIP', kind => {
+    const topology = applicationFirewallRemoteTopology(kind), policy = resolveFirewallPolicy(topology, 'firewall')!
+    const application = applicationFirewallRequest(), original = applicationFirewallControlScenario().application.controlEvidence!
+    policy.threatIntelligence = 'alert'; policy.assessment = { threatIntelligenceAllowlist: 'none' }
+    const address = kind === 'external' ? '203.0.113.80' : '10.250.0.10'
+    application.controlEvidence = { provenance: 'scenario-assumption',
+      subject: { ...original.subject, backend: policy.dnsBindings[0].backend, scheme: 'https',
+        tuple: { ...original.subject.tuple, destinationAddress: address, destinationPort: 443 } },
+      threatIntelligence: { id: 'remote-scenario', match: 'matched', indicator: { kind: 'ipv4', role: 'destination', value: address } } }
+    expect(evaluateApplication(topology, application).firewallControls!.controls[2].conditionalAction).toBe('alert')
+    application.controlEvidence.subject.tuple.destinationAddress = '10.92.1.4'
+    expect(evaluateApplication(topology, application).firewallControls!.controls[2].conditionalAction).toBe('not-assessed')
+  })
+
+  it('rejects new control evidence on other request kinds and unsupported declaration fields explicitly', () => {
+    const scenario = applicationFirewallControlScenario()
+    expect(() => validateApplicationRequest({ ...scenario.application, kind: 'tcp' })).toThrow()
+    const policy = resolveFirewallPolicy(scenario.topology, 'firewall')!
+    Object.assign(policy.assessment!, { caCertificate: 'unsupported' })
+    expect(() => parseAzNetTopology(scenario.topology)).toThrow()
+  })
+})
 
 describe('original Firewall public and hybrid upstreams', () => {
   it.each(['external', 'vpn', 'er'] as const)('retains independent %s connections, original ownership and conditional replies', kind => {
