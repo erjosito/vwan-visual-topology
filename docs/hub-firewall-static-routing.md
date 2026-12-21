@@ -34,7 +34,10 @@ as the static next hop. The same fields work on `hubs[]` in native v1 and
 ```
 
 In the hub configuration dialog, use **Static hub Firewall routing** to declare
-the identity and edit routes. Changing an identity does not silently retarget
+the identity and edit routes. In Full Hybrid, each hub route table groups its
+name, case-sensitive propagation labels, static routes and removal action
+together. Default and None identities remain protected, and tables referenced
+by connections cannot be removed. Changing an identity does not silently retarget
 old routes: select the new target explicitly. Native JSON import/export and
 save/reload retain the original identities, tables and routes. The hub's
 effective-route inspector exposes static selection and a separate Firewall

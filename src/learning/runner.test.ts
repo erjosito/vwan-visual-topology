@@ -1108,6 +1108,37 @@ describe('evidence-gated course runner', () => {
     } finally { h.runner.setAutomatic(false); vi.useRealTimers() }
   })
 
+  it.each(['TIME_LIMIT', 'WORKER_FAILURE', 'INVALID_WORKER_RESULT', 'INVALID_REQUEST_OR_TOPOLOGY'])(
+    'exposes %s after an accepted C12 inspection without changing practice or awarding credit', async (code) => {
+      const taskId = 'v2-handover.inspect-source'
+      const h = harness({ completions: beforeTask(curriculumV2Bundle, taskId) }, curriculumV2Bundle)
+      h.load(h.bundle.scenarios.findIndex((scenario) => scenario.id === 'v2-handover'))
+      h.edit((document) => {
+        document.topology.vnets.find((vnet) => vnet.id === 'east-service')!.vwanHubAttachment!.hubRouting!.labels = ['shared']
+      })
+      const practice = structuredClone(h.live()!.practice)
+      const completions = [...h.state().completions]
+      h.evaluate.mockImplementationOnce(async (request) => ({
+        ...executePlatform(request), status: code === 'INVALID_REQUEST_OR_TOPOLOGY' ? 'invalid' : 'not assessed',
+        errors: [{ code, message: 'Verification failure detail' }],
+      }))
+      h.runner.observe(h.state().observation!)
+      await h.runner.assess()
+      expect(h.state().feedback).toBe('unassessed')
+      expect(h.state().explanation?.en).toContain(`${code}: Verification failure detail`)
+      expect(h.state().explanation?.ja).toContain(`${code}: Verification failure detail`)
+      expect(h.state().canContinue).toBe(false)
+      expect(h.state().completions).toEqual(completions)
+      expect(h.completed).not.toHaveBeenCalled()
+      expect(h.live()!.practice).toEqual(practice)
+      await h.runner.assess()
+      expect(h.state().feedback).toBe('passed')
+      expect(h.state().explanation).toBeUndefined()
+      expect(h.runner.advance()).toBe(true)
+      expect(h.state().completions).toHaveLength(completions.length + 1)
+      expect(h.live()!.practice).toEqual(practice)
+    })
+
   it('aborts pending automatic work on pause and ignores a late result on resume', async () => {
     vi.useFakeTimers()
     const h = harness()
@@ -1401,6 +1432,7 @@ describe('evidence-gated course runner', () => {
     })
     await h.runner.assess()
     expect(h.state().feedback).toBe('unassessed')
+    if (failure === 'throw') expect(h.state().explanation?.en).toContain('worker stopped')
     expect(h.state().canContinue).toBe(false)
     expect(h.state().taskId).toBe('peering.connect')
   })

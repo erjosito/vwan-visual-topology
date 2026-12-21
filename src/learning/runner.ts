@@ -6,7 +6,7 @@ import type { PracticeWorkspace } from './practice-workspace'
 import { createPlatformRequest } from '../platform/request'
 import { newBeltAchievement, type BeltAchievement } from './belt-achievement'
 import { configurationMismatch } from './configuration-check'
-import { unexpectedUdrTables } from './runner-content'
+import { unexpectedUdrTables, verificationFailure } from './runner-content'
 import { lookupSubnetEffectiveRoute } from '../azure-net/engine'
 import { failureKey, projectAzFailures, type FailureDomain } from '../failures'
 import { runAzNetStaticDiagnostics } from '../azure-net/diagnostics'
@@ -339,9 +339,19 @@ export function createCourseRunner(bundle: CourseBundle, options: RunnerOptions)
               if (!simulation || present !== (diagnostic.state === 'present')) result = 'requirements'
             }
           }
+          if (result === 'unassessed') detail = verificationFailure([
+            `status=${evaluated.status}; contract=${evaluated.contractVersion}; engine=${evaluated.engineVersion}`,
+            ...evaluated.errors.map((error) => `${error.code}: ${error.message}`),
+            ...evaluated.assessments.filter((entry) => entry.outcome === 'not assessed')
+              .flatMap((entry) => entry.reasons.map((reason) => `${entry.id}: ${reason}`)),
+            ...evaluated.limitations,
+          ].join('\n'))
         }
       }
-    } catch { result = 'unassessed' }
+    } catch (error) {
+      result = 'unassessed'
+      detail = verificationFailure(error instanceof Error ? error.message : String(error))
+    }
     // Both revision and generation matter: edit/undo must not resurrect old evidence.
     if (controller.signal.aborted || job !== controller) return
     if (key !== binding()) { invalidate('stale'); publish(); return }

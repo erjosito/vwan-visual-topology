@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Hub } from './model'
 import { hubRouteTables, NONE_HUB_TABLE } from './hub-routing'
 import { cidr } from './validation'
@@ -8,7 +8,12 @@ import './RoutingIntentNotice'
 
 type Owner = Pick<Hub, 'id' | 'firewall' | 'routeTables'> & Partial<Pick<IntentHub, 'routingIntent'>>
 
-export function HubStaticRoutesEditor({ hub, onChange, focusFirewall = false }: { hub: Owner; onChange: (hub: Owner) => void; focusFirewall?: boolean }) {
+export function HubStaticRoutesEditor({ hub, onChange, focusFirewall = false, renderTableContents }: {
+  hub: Owner
+  onChange: (hub: Owner) => void
+  focusFirewall?: boolean
+  renderTableContents?: (table: NonNullable<Hub['routeTables']>[number], routes: ReactNode) => ReactNode
+}) {
   const [error, setError] = useState('')
   const managed = !!hub.routingIntent && routingIntentManaged({ routingIntent: hub.routingIntent })
   const declaration = useRef<HTMLInputElement>(null)
@@ -49,8 +54,8 @@ export function HubStaticRoutesEditor({ hub, onChange, focusFirewall = false }: 
           setError('')
         }} /></label>
     </>}
-    {hubRouteTables(hub).filter((table) => table.id !== NONE_HUB_TABLE || table.staticRoutes?.length).map((table) =>
-      <fieldset key={table.id}><legend>{table.name} · {table.id}</legend>
+    {hubRouteTables(hub).filter((table) => renderTableContents || table.id !== NONE_HUB_TABLE || table.staticRoutes?.length).map((table) => {
+      const routes = <>
         {(table.staticRoutes ?? []).map((route, index) => <fieldset key={`${table.id}:${index}`}
           disabled={managed && isRoutingIntentPolicyRoute(route.name)}>
           <legend>{route.name}</legend>
@@ -85,7 +90,11 @@ export function HubStaticRoutesEditor({ hub, onChange, focusFirewall = false }: 
           ;(owner.staticRoutes ??= []).push({ name: `inspect-${crypto.randomUUID()}`, destinationType: 'CIDR',
             destinations: ['10.0.0.0/8'], nextHopType: 'ResourceId', nextHop: hub.firewall!.id })
         })}>{t('Add static hub route')}</button>
-      </fieldset>)}
+      </>
+      return <fieldset key={table.id}><legend>{table.name} · {table.id}</legend>
+        {renderTableContents ? renderTableContents(table, routes) : routes}
+      </fieldset>
+    })}
     {error && <p role="alert">{error}</p>}
   </section>
 }
