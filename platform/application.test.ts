@@ -9,13 +9,33 @@ import { PlatformJobs } from './jobs'
 import { applicationTcpTopology, applicationTcpRequest } from '../tests/fixtures/application-tcp'
 import { applicationFirewallTopology, applicationFirewallRequest, applicationFirewallTransparentTopology, applicationFirewallTransparentRequest, applicationFirewallRemoteTopology, applicationFirewallControlScenario } from '../tests/fixtures/application-firewall'
 import { applicationHttpRequest, applicationHttpTopology } from '../tests/fixtures/application-http'
-import { applicationHttpFirewallRequest, applicationHttpFirewallTopology } from '../tests/fixtures/application-http-firewall'
+import { applicationHttpFirewallRequest, applicationHttpFirewallTopology, applicationInspectedFrontendTopology } from '../tests/fixtures/application-http-firewall'
 import { applicationHttpPathRequest, applicationHttpPathTopology } from '../tests/fixtures/application-http-path'
 import { resolveFirewallPolicy } from '../src/firewall-policy'
 import { migrateFirewallPolicy } from '../src/firewall-policy-edit'
 
 const compiled = createRequire(import.meta.url)('../platform-dist/service.cjs') as { executePlatform: typeof executePlatform }
 describe('shared application headless contracts', () => {
+  it('preserves declared inspected frontend connections and all-instance failures through source, compiled and workers', async () => {
+    const topology = applicationInspectedFrontendTopology()
+    const request = { contractVersion: 2 as const, operation: 'application' as const, document: { mode: 'full' as const, topology }, application: applicationHttpRequest() }
+    const jobs = new PlatformJobs(resolve('platform-dist', 'worker.cjs'))
+    try {
+      for (const blocked of [false, true]) {
+        if (blocked) {
+          topology.udrTables.push({ id: 'instance-return', name: 'Instance return', disableBgpRoutePropagation: false,
+            routes: [{ id: 'partial-drop', name: 'Drop nonrepresentative instances', prefix: '10.92.2.32/27', nextHopType: 'None', enabled: true }] })
+          topology.vnets.find(vnet => vnet.id === 'proxy')!.subnets[0].routeTableId = 'instance-return'
+        }
+        const expected = executePlatform(request)
+        expect(expected.errors).toEqual([])
+        expect(expected.application?.configuration).toBe(blocked ? 'not-assessed' : 'satisfied')
+        expect(expected.application?.connections?.find(connection => connection.id === 'firewall-to-gateway')?.returnVariants).toHaveLength(59)
+        expect(compiled.executePlatform(request)).toEqual(expected)
+        expect(await jobs.run(request)).toEqual(expected)
+      }
+    } finally { jobs.close() }
+  })
   it('preserves conditional control sidecars, stale subjects and strict admission through source, compiled and worker providers', async () => {
     const { topology, application } = applicationFirewallControlScenario()
     const request = { contractVersion: 2 as const, operation: 'application' as const, document: { mode: 'full' as const, topology }, application }
@@ -224,7 +244,8 @@ describe('shared application headless contracts', () => {
         document: { mode: 'full' as const, topology: applicationFirewallRemoteTopology(kind) } }))
       const controls = applicationFirewallControlScenario()
       const conditional = { ...firewall, document: { mode: 'full' as const, topology: controls.topology }, application: controls.application }
-      for (const input of [request, tcp, firewall, transparent, http, dnat, paths, ...remote, conditional]) {
+      const inspected = { ...http, document: { mode: 'full' as const, topology: applicationInspectedFrontendTopology() } }
+      for (const input of [request, tcp, firewall, transparent, http, dnat, paths, ...remote, conditional, inspected]) {
         const expected = executePlatform(input)
         const started = (await call('start_simulation', { request: input })).structuredContent as { handle: string }
         let completed: Record<string, unknown> | undefined

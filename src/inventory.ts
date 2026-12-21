@@ -900,6 +900,11 @@ export function pruneDeletedInventory(next: InventoryTopology, previous: Invento
       : namedEndpoints(next).some(({ workload, nic, config }) =>
         workload.id === target.workloadId && nic.id === target.nicId && config.id === target.ipConfigurationId))
   }
+  for (const policy of [...(next.inventory.firewallPolicies ?? []), ...(next.application?.services.flatMap(service => service.firewallProxy ? [service.firewallProxy] : []) ?? [])]) {
+    policy.dnsBindings = policy.dnsBindings.filter(({ backend }) => !('kind' in backend) || backend.kind !== 'application-frontend'
+      || !!next.application?.services.some(service => service.id === backend.serviceId
+        && service.httpProxy?.frontends.some(frontend => frontend.id === backend.frontendId && frontend.kind === 'private')))
+  }
   if (next.inventory.loadBalancers) next.inventory.loadBalancers = next.inventory.loadBalancers.filter((lb) => {
     const oldOwner = before.find((owner) => sameInventoryOwner(owner, lb.owner)), newOwner = after.find((owner) => sameInventoryOwner(owner, lb.owner))
     if (oldOwner && !newOwner) return false

@@ -107,8 +107,10 @@ describe('standalone conditional Firewall control integration', () => {
     const application = applicationFirewallRequest(), original = applicationFirewallControlScenario().application.controlEvidence!
     policy.threatIntelligence = 'alert'; policy.assessment = { threatIntelligenceAllowlist: 'none' }
     const address = kind === 'external' ? '203.0.113.80' : '10.250.0.10'
+    const backend = policy.dnsBindings[0].backend
+    if ('kind' in backend && backend.kind === 'application-frontend') throw new Error('Expected remote backend fixture')
     application.controlEvidence = { provenance: 'scenario-assumption',
-      subject: { ...original.subject, backend: policy.dnsBindings[0].backend, scheme: 'https',
+      subject: { ...original.subject, backend, scheme: 'https',
         tuple: { ...original.subject.tuple, destinationAddress: address, destinationPort: 443 } },
       threatIntelligence: { id: 'remote-scenario', match: 'matched', indicator: { kind: 'ipv4', role: 'destination', value: address } } }
     expect(evaluateApplication(topology, application).firewallControls!.controls[2].conditionalAction).toBe('alert')

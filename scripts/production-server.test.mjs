@@ -132,6 +132,8 @@ test('optional Firewall control evaluation, scenarios and localization stay outs
         'Control evaluator/admission must remain optional')
       assert.ok(!source.includes('The original request must select a supported HTTPS application allow rule'),
         'Control evidence semantics must remain optional')
+      assert.ok(!source.includes('Premium and TLS mode are policy-derived declared configuration.'),
+        'Inspected AppGW composition must remain optional')
     }
   }
 })

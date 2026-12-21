@@ -1,6 +1,9 @@
 import { registerJapaneseMessages } from './messages'
 
 registerJapaneseMessages({
+  'Original private AppGW frontend': '元のプライベート AppGW フロントエンド',
+  'Original AppGW frontend bindings are only for bounded HTTP composition; they do not enable standalone Firewall forwarding.': '元の AppGW フロントエンドのバインドは限定的な HTTP の組み合わせ専用であり、単独の Firewall 転送を有効にするものではありません。',
+  'Select an original private AppGW frontend.': '元のプライベート AppGW フロントエンドを選択してください。',
   'DNS backend kind': 'DNS バックエンドの種類',
   'Original workload': '元のワークロード',
   'Declared public IPv4': '宣言されたパブリック IPv4',

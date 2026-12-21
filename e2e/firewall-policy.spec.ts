@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { applicationFirewallTopology, applicationFirewallRequest, applicationFirewallRemoteTopology } from '../tests/fixtures/application-firewall'
-import { applicationHttpFirewallTopology } from '../tests/fixtures/application-http-firewall'
+import { applicationHttpFirewallTopology, applicationInspectedFrontendTopology } from '../tests/fixtures/application-http-firewall'
 import { executePlatform } from '../src/platform/service'
 import { resolveFirewallPolicy } from '../src/firewall-policy'
 import { migrateFirewallPolicy } from '../src/firewall-policy-edit'
@@ -37,6 +37,54 @@ async function openFromFirewallRow(page: Page, language: 'en' | 'ja' = 'en', ind
 const read = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology as AzNetTopology)
 
 for (const language of ['en', 'ja'] as const) {
+  test(`${language}: original frontend DNS authoring and declared inspected HTTP keep three independent connections`, async ({ page }) => {
+    await loadLanguage(language)
+    const t = (text: string) => translate(language, text), topology = applicationInspectedFrontendTopology()
+    resolveFirewallPolicy(topology, 'firewall')!.dnsBindings = []
+    await prepare(page, topology, language)
+    const editor = await openFromFirewallRow(page, language), bindings = editor.getByTestId('firewall-dns-bindings')
+    await bindings.getByLabel(t('DNS binding ID'), { exact: true }).fill('frontend-dns')
+    await bindings.getByLabel(t('DNS hostname'), { exact: true }).fill('app.example.test')
+    await bindings.getByRole('combobox', { name: t('DNS backend kind'), exact: true }).selectOption('application-frontend')
+    await bindings.getByRole('combobox', { name: t('Original private AppGW frontend'), exact: true }).selectOption(JSON.stringify(['appgw', 'private']))
+    await bindings.getByRole('button', { name: t('Save DNS binding'), exact: true }).click()
+    const saved = await read(page)
+    expect(resolveFirewallPolicy(saved, 'firewall')!.dnsBindings).toEqual([{ id: 'frontend-dns', host: 'app.example.test',
+      backend: { kind: 'application-frontend', serviceId: 'appgw', frontendId: 'private' } }])
+    await closeNetworkConfiguration(page, language)
+    await page.getByTestId('network-detail-dialog').getByRole('button', { name: t('Close VNet detail'), exact: true }).click()
+    await runWorkspaceHistory(page, 'Undo')
+    expect(resolveFirewallPolicy(await read(page), 'firewall')!.dnsBindings).toEqual([])
+    await runWorkspaceHistory(page, 'Redo')
+    expect(await read(page)).toEqual(saved)
+    await page.reload()
+    await openFromFirewallRow(page, language)
+    await closeNetworkConfiguration(page, language)
+    await openNetworkConfiguration(page, language)
+    const panel = page.getByTestId('application-flow-panel')
+    await panel.getByLabel(t('Original application service'), { exact: true }).selectOption('appgw')
+    await panel.getByLabel(t('Original HTTP frontend'), { exact: true }).selectOption('private')
+    await panel.getByLabel(t('Original client or resolver'), { exact: true }).selectOption({
+      label: 'client VM / client NIC / Primary (100.64.1.4) [Client / client]',
+    })
+    await panel.getByRole('button', { name: t('Inspect application contract'), exact: true }).click()
+    await expect(panel.getByTestId('application-declared-tls')).toContainText(t('TLS inspection: declared, not executed'))
+    await expect(panel.getByTestId('application-declared-tls')).toContainText(t('Certificate trust, handshake and inspection outcome: not assessed'))
+    await expect(panel.getByTestId('application-decisions').getByRole('heading', {
+      name: `${t('Configuration')}: ${t('satisfied')} · ${t('Application availability')}: ${t('not-assessed')}`, exact: true,
+    })).toBeVisible()
+    for (const id of ['client-to-proxy', 'firewall-to-gateway', 'proxy-to-backend']) await expect(panel.getByTestId(`application-connection-${id}`)).toBeVisible()
+    const intermediate = panel.getByTestId('application-connection-firewall-to-gateway')
+    await intermediate.locator('summary').first().click()
+    await expect(intermediate.getByTestId('application-connection-tuple').first()).toHaveText('10.92.2.0/26:1024-65535 -> 10.92.1.10:443')
+    await expect(intermediate.getByTestId('firewall-instance-returns')).toContainText('59')
+    await expect(panel.getByTestId('application-http-metadata')).toContainText('10.92.2.0/26')
+    expect((await new AxeBuilder({ page }).include('[data-testid="application-flow-panel"]').analyze()).violations).toEqual([])
+    await panel.getByLabel(t('Request host'), { exact: true }).fill('wrong.example.test')
+    await expect(panel.getByTestId('application-declared-tls')).toHaveCount(0)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  })
+
   test(`${language}: control declarations and request-bound scenarios never grant inspected forwarding`, async ({ page }) => {
     await loadLanguage(language)
     const t = (text: string) => translate(language, text)

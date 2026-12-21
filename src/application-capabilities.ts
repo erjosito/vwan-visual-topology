@@ -10,6 +10,14 @@ export const applicationCapabilities = {
   scope: 'Native v2 Application Gateway private TCP, Standard_v2/WAF_v2 HTTP(S) with explicit public/private frontend and provisioned deployment capability, and original Standard/Premium Firewall proxies. HTTP permits a default original private workload backend and optional ordered path-map pool selection, with at most one Firewall network/application-rule or public-DNAT stage on one selected leg. Native routes, NSGs, declared policy/NAT and independent returns qualify each separate connection; X-Forwarded-For is metadata, not transport identity. Generic HTTP/DNS, rewrites, redirects, WAF threat inspection, real TLS, inherited policy, arbitrary router chains and Private Link composition remain unavailable.',
   httpPathRouting: { matching: 'case-insensitive-first-listed', patterns: 'literal-or-terminal-star-ascii', default: 'existing-original-backend',
     requestRulePrioritySortsPaths: false, normalization: 'not-assessed', limits: httpPathLimits },
+  inspectedFirewallFrontend: {
+    request: 'HTTP workload client, explicit original serviceId/frontendId/sourcePort, HTTPS 443 and shared declared Host/SNI/listener hostname; HTTPS 443 workload backend.',
+    binding: 'Canonical DNS backend {kind:application-frontend,serviceId,frontendId}, original private HTTP AppGW only; no standalone Firewall frontend forwarding.',
+    policy: 'Native interception at the original attached Firewall; policy-derived Premium SKU, TLS enabled, selected exact HTTPS application allow with terminateTls true, TI/IDPS off.',
+    connections: ['client-to-proxy', 'firewall-to-gateway', 'proxy-to-backend'],
+    tlsInspection: 'declared-not-executed',
+    limits: 'Independent routing/filtering and every bounded Firewall-subnet instance reply are required. No certificate/trust imports, real TLS, security verdicts or full header-chain claims.',
+  },
   firewallUpstreams: {
     endpoints: ['original-workload', 'declared-external-ipv4', 'original-site-ipv4'],
     clients: ['original-workload'],

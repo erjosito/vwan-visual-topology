@@ -123,6 +123,9 @@ export function evaluateFirewallProxy(topology: InventoryTopology, request: Extr
   const source = request.client
   const client = endpoints.find(({ workload, nic, config: ip }) => workload.id === source.workloadId && nic.id === source.nicId && ip.id === source.ipConfigurationId)
   const backendRef = binding?.backend
+  if (backendRef && 'kind' in backendRef && backendRef.kind === 'application-frontend') {
+    return finish('Original Application Gateway frontend bindings require the bounded HTTP composition provider; standalone Firewall frontend forwarding is not assessed.')
+  }
   const backend = backendRef && isFirewallWorkloadBackend(backendRef) ? endpoints.find(({ workload, nic, config: ip }) =>
     workload.id === backendRef.workloadId && nic.id === backendRef.nicId && ip.id === backendRef.ipConfigurationId) : undefined
   if (!binding || !backendRef || !client

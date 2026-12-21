@@ -144,7 +144,7 @@ server.registerTool('get_schema', {
       dnsProxy: { enabled: 'boolean or unknown', servers: ['declared IPv4 DNS server'], configuration: 'complete or unknown' },
       snat: { publicIpIds: ['original Standard static public IP ID'], privateRanges: ['IANAPrivateRanges'], zoneRedundant: false, configuration: 'complete or unknown' },
       collections: 'Ordered network/application collections use the existing Firewall proxy shape. DNAT collections use type:dnat, action:dnat, id/groupId/groupPriority/priority and original DnatRule[] rules.',
-      dnsBindings: 'Explicit canonical hostname-to-workload bindings, not live DNS, resolver reachability or inferred DNS answers.',
+      dnsBindings: 'Explicit canonical hostname-to-workload, external/site IPv4 or original private AppGW frontend bindings. Frontend backend: {kind:application-frontend,serviceId,frontendId}, only for bounded inspected HTTP composition, never standalone Firewall forwarding or inferred DNS answers.',
       precedence: 'DNAT before network before application, then group priority, collection priority and original rule order. DNAT preserves the existing DnatRule priority order within each collection.',
       reuse: 'Address-independent policies may attach to multiple original native-v2 VNet Firewalls. Public IPs, DNAT targets and DNS workload bindings require separate compatible appliance bindings; copying these across attachments is rejected.',
       legacy: 'An attached policy is canonical and suppresses legacy routerSnatPolicies/routerDnatPolicies/firewallProxy configuration for that original Firewall; explicit migration preserves rules and unknown controls.' },
