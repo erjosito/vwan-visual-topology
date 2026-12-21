@@ -2,9 +2,10 @@ import { list, normalizeApplicationHost, object, text } from './application-admi
 import { inventoryOwners, namedEndpoints, sameInventoryOwner } from './inventory'
 import type { InventoryOwner, InventoryTopology, WorkloadIpReference } from './inventory'
 import { ipv4 } from './ipv4'
-import { privateDnsChoice as choice, privateDnsFail as fail, privateDnsName,
+import { privateDnsChoice as choice, privateDnsFail as fail, privateDnsName, privateDnsTtl, privateDnsAddresses as dnsAddresses,
   validatePrivateDnsConfiguration, validatePrivateDnsOwner } from './dns-admission'
 import type { PrivateDnsConfiguration, PrivateDnsRequest } from './dns-admission'
+export { privateDnsAddresses as dnsAddresses } from './dns-admission'
 
 export type DnsResource = { id: string } & (
   | { kind: 'blob'; privateEndpointId: string; accountName: string; state: 'completed' | 'unknown'; zoneId?: string }
@@ -28,13 +29,9 @@ export interface DeclaredDnsResolver {
   endpoint: WorkloadIpReference
   responses: { id: string; name: string; response: DeclaredDnsResponse }[]
 }
-export function dnsAddresses(value: unknown): string[] {
-  const addresses = list(value, 20).map((value) => {
-    if (typeof value !== 'string' || ipv4(value) === undefined) return fail('unique IPv4 DNS addresses required')
-    return value
-  })
-  if (!addresses.length || new Set(addresses).size !== addresses.length) fail('nonempty unique DNS addresses required')
-  return addresses
+function resolverEndpoint(topology: InventoryTopology, ref: WorkloadIpReference) {
+  return namedEndpoints(topology).find(({ workload, nic, config }) =>
+    workload.id === ref.workloadId && nic.id === ref.nicId && config.id === ref.ipConfigurationId)
 }
 export function validateDeclaredDnsResponse(topology: InventoryTopology, value: unknown): DeclaredDnsResponse {
   const entry = object(value, ['kind', 'addresses', 'ttl', 'authoritative', 'applianceId'])
@@ -46,8 +43,7 @@ export function validateDeclaredDnsResponse(topology: InventoryTopology, value: 
       device.id === applianceId && device.kind === 'azure-firewall'))) fail('forwarding requires an original Firewall')
     return { kind: 'forward', applianceId }
   }
-  const ttl = entry.ttl
-  if (typeof ttl !== 'number' || !Number.isInteger(ttl) || ttl < 1 || ttl > 2_147_483_647) return fail('DNS TTL 1-2147483647 required')
+  const ttl = privateDnsTtl(entry.ttl)
   if (entry.kind === 'answered') {
     object(entry, ['kind', 'addresses', 'ttl'])
     return { kind: 'answered', addresses: dnsAddresses(entry.addresses), ttl }
@@ -151,8 +147,8 @@ export function validatePrivateDnsWorkspace(topology: InventoryTopology, value: 
     const key = JSON.stringify(endpoint)
     if (resolverIds.has(id) || resolverEndpoints.has(key)) fail('duplicate DNS resolver identity')
     resolverIds.add(id); resolverEndpoints.add(key)
-    if (!namedEndpoints(topology).some((entry) => entry.workload.id === endpoint.workloadId && entry.nic.id === endpoint.nicId
-      && entry.config.id === endpoint.ipConfigurationId && !entry.workload.backingDeviceId)) fail('missing original resolver workload')
+    const original = resolverEndpoint(topology, endpoint)
+    if (!original || original.workload.backingDeviceId) fail('missing original resolver workload')
     const ids = new Set<string>(), names = new Set<string>()
     const responses = list(resolver.responses, 64).map((value) => {
       const evidence = object(value, ['id', 'name', 'response']), id = text(evidence.id, 120), name = privateDnsName(evidence.name)
@@ -205,9 +201,7 @@ export function pruneDeletedPrivateDns(next: InventoryTopology, previous: Invent
       ? !removed(previous.inventory?.workloads.map((entry) => entry.id) ?? [], next.inventory?.workloads.map((entry) => entry.id) ?? [], resource.workloadId)
       : !removed(previous.sites.map((entry) => entry.id), next.sites.map((entry) => entry.id), resource.siteId))
   if (workspace.resolvers) {
-    const exists = (topology: InventoryTopology, ref: WorkloadIpReference) => namedEndpoints(topology).some((entry) =>
-      entry.workload.id === ref.workloadId && entry.nic.id === ref.nicId && entry.config.id === ref.ipConfigurationId)
-    workspace.resolvers = workspace.resolvers.filter((resolver) => !exists(previous, resolver.endpoint) || exists(next, resolver.endpoint))
+    workspace.resolvers = workspace.resolvers.filter((resolver) => !resolverEndpoint(previous, resolver.endpoint) || resolverEndpoint(next, resolver.endpoint))
     for (const resolver of workspace.resolvers) resolver.responses = resolver.responses.filter(({ response }) => response.kind !== 'forward'
       || next.version === 2 && next.vnets.some((vnet) => vnet.appliances.some((device) => device.id === response.applianceId)))
   }
