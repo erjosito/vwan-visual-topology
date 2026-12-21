@@ -40,7 +40,7 @@ export function ApplicationFlowPanel({ topology, owner, result, onResult }: {
   const ingressIps = (topology.inventory?.publicIps ?? []).filter((ip) => ingressIds.has(ip.id))
   useEffect(() => () => { job.current?.abort(); job.current = null }, [])
   if (!resolved.application) return null
-  const originalId = (ref: ApplicationReference) => ref.kind === 'workload'
+  const originalId = (ref: ApplicationReference) => ref.kind === 'external' ? ref.address : ref.kind === 'site' ? `${ref.id} / ${ref.address}` : ref.kind === 'workload'
     ? `${ref.workloadId} / ${ref.nicId} / ${ref.ipConfigurationId}`
     : ref.kind === 'load-balancer-frontend' || ref.kind === 'load-balancer-pool' ? `${ref.loadBalancerId} / ${ref.id}` : ref.id
   return <section className="packet-panel" aria-label={t('Application and DNS contracts')} data-testid="application-flow-panel">

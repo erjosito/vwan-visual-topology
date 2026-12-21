@@ -7,7 +7,7 @@ import { applicationPlatformRequest } from '../tests/fixtures/application'
 import { executePlatform } from '../src/platform/service'
 import { PlatformJobs } from './jobs'
 import { applicationTcpTopology, applicationTcpRequest } from '../tests/fixtures/application-tcp'
-import { applicationFirewallTopology, applicationFirewallRequest, applicationFirewallTransparentTopology, applicationFirewallTransparentRequest } from '../tests/fixtures/application-firewall'
+import { applicationFirewallTopology, applicationFirewallRequest, applicationFirewallTransparentTopology, applicationFirewallTransparentRequest, applicationFirewallRemoteTopology } from '../tests/fixtures/application-firewall'
 import { applicationHttpRequest, applicationHttpTopology } from '../tests/fixtures/application-http'
 import { applicationHttpFirewallRequest, applicationHttpFirewallTopology } from '../tests/fixtures/application-http-firewall'
 import { applicationHttpPathRequest, applicationHttpPathTopology } from '../tests/fixtures/application-http-path'
@@ -115,6 +115,21 @@ describe('shared application headless contracts', () => {
       }
     } finally { jobs.close() }
   })
+  it('preserves original public and hybrid proxy endpoints and independent return scope across source, compiled and worker execution', async () => {
+    const jobs = new PlatformJobs(resolve('platform-dist', 'worker.cjs'))
+    try {
+      for (const kind of ['external', 'vpn', 'er'] as const) {
+        const request = { contractVersion: 2 as const, operation: 'application' as const,
+          document: { mode: 'full' as const, topology: applicationFirewallRemoteTopology(kind) }, application: applicationFirewallRequest() }
+        const expected = executePlatform(request)
+        expect(expected.errors).toEqual([])
+        expect(expected.application?.configuration).toBe('satisfied')
+        expect(expected.application?.availability).toBe('not-assessed')
+        expect(compiled.executePlatform(request)).toEqual(expected)
+        expect(await jobs.run(request)).toEqual(expected)
+      }
+    } finally { jobs.close() }
+  })
   it('preserves independent private TCP connection evidence in source, compiled and isolated execution', async () => {
     const topology = applicationTcpTopology()
     const request = { contractVersion: 2 as const, operation: 'application' as const, document: { mode: 'full' as const, topology }, application: applicationTcpRequest() }
@@ -182,7 +197,9 @@ describe('shared application headless contracts', () => {
         document: { mode: 'full' as const, topology: applicationHttpFirewallTopology('dnat') }, application: applicationHttpFirewallRequest() }
       const paths = { contractVersion: 2 as const, operation: 'application' as const,
         document: { mode: 'full' as const, topology: applicationHttpPathTopology() }, application: applicationHttpPathRequest() }
-      for (const input of [request, tcp, firewall, transparent, http, dnat, paths]) {
+      const remote = (['external', 'vpn', 'er'] as const).map(kind => ({ ...firewall,
+        document: { mode: 'full' as const, topology: applicationFirewallRemoteTopology(kind) } }))
+      for (const input of [request, tcp, firewall, transparent, http, dnat, paths, ...remote]) {
         const expected = executePlatform(input)
         const started = (await call('start_simulation', { request: input })).structuredContent as { handle: string }
         let completed: Record<string, unknown> | undefined

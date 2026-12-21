@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
-import { applicationFirewallTopology, applicationFirewallRequest } from '../tests/fixtures/application-firewall'
+import { applicationFirewallTopology, applicationFirewallRequest, applicationFirewallRemoteTopology } from '../tests/fixtures/application-firewall'
 import { applicationHttpFirewallTopology } from '../tests/fixtures/application-http-firewall'
 import { executePlatform } from '../src/platform/service'
 import { resolveFirewallPolicy } from '../src/firewall-policy'
@@ -9,6 +9,7 @@ import type { AzNetTopology } from '../src/azure-net/model'
 import { loadLanguage, translate } from '../src/messages'
 import '../src/firewall-policy-messages-ja'
 import '../src/packet-messages-ja'
+import '../src/application-messages-ja'
 import '../src/network-detail-messages-ja'
 import { revealInDisclosures, runWorkspaceHistory } from './document-action-helpers'
 import { closeNetworkConfiguration, openNetworkConfiguration } from './packet-trace-helpers'
@@ -33,6 +34,50 @@ async function openFromFirewallRow(page: Page, language: 'en' | 'ja' = 'en', ind
   return editor
 }
 const read = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology as AzNetTopology)
+
+for (const language of ['en', 'ja'] as const) {
+  for (const kind of ['external', 'vpn', 'er'] as const) {
+    test(`${language}: public/hybrid ${kind} DNS binding authoring preserves endpoint and separate proxy evidence`, async ({ page }) => {
+      await loadLanguage(language)
+      const t = (text: string) => translate(language, text), topology = applicationFirewallRemoteTopology(kind)
+      resolveFirewallPolicy(topology, 'firewall')!.dnsBindings = []
+      await prepare(page, topology, language)
+      const editor = await openFromFirewallRow(page, language)
+      const bindings = editor.getByTestId('firewall-dns-bindings')
+      await bindings.getByLabel(t('DNS binding ID'), { exact: true }).fill('declared-remote-answer')
+      await bindings.getByLabel(t('DNS hostname'), { exact: true }).fill('app.example.test')
+      await bindings.getByRole('combobox', { name: t('DNS backend kind'), exact: true }).selectOption(kind === 'external' ? 'external' : 'site')
+      if (kind !== 'external') await bindings.getByRole('combobox', { name: t('Original backend site'), exact: true }).selectOption('branch-original')
+      await bindings.getByLabel(t('Declared backend IPv4'), { exact: true }).fill(kind === 'external' ? '203.0.113.80' : '10.250.0.10')
+      await bindings.getByRole('button', { name: t('Save DNS binding'), exact: true }).click()
+      const saved = await read(page)
+      expect(resolveFirewallPolicy(saved, 'firewall')!.dnsBindings[0].backend).toEqual(kind === 'external'
+        ? { kind: 'external', address: '203.0.113.80' } : { kind: 'site', siteId: 'branch-original', address: '10.250.0.10' })
+      await page.reload()
+      const reopened = await openFromFirewallRow(page, language)
+      await reopened.getByRole('button', { name: t('Edit DNS binding'), exact: true }).click()
+      await expect(reopened.getByLabel(t('Declared backend IPv4'), { exact: true })).toHaveValue(kind === 'external' ? '203.0.113.80' : '10.250.0.10')
+      expect(await read(page)).toEqual(saved)
+      await closeNetworkConfiguration(page, language)
+      await openNetworkConfiguration(page, language)
+      const panel = page.getByTestId('application-flow-panel')
+      await panel.getByLabel(t('Application operation'), { exact: true }).selectOption('firewall-proxy')
+      await panel.getByLabel(t('Original client or resolver'), { exact: true }).selectOption({
+        label: 'client VM / client NIC / Primary (100.64.1.4) [Client / client]',
+      })
+      await panel.getByRole('button', { name: t('Inspect application contract'), exact: true }).click()
+      await expect(panel.getByTestId('application-connection-client-to-proxy')).toBeVisible()
+      const upstream = panel.getByTestId('application-connection-proxy-to-backend')
+      await expect(upstream).toBeVisible()
+      await expect(upstream).toContainText(kind === 'external' ? '198.51.100.20' : '10.250.0.10')
+      if (kind !== 'external') await expect(upstream.getByTestId('firewall-instance-returns')).toContainText('59')
+      const result = executePlatform({ contractVersion: 2, operation: 'application', document: { mode: 'full', topology: saved }, application: applicationFirewallRequest() })
+      expect(result.application?.configuration).toBe('satisfied')
+      expect(result.application?.availability).toBe('not-assessed')
+      expect((await new AxeBuilder({ page }).include('[data-testid="application-flow-panel"]').analyze()).violations).toEqual([])
+    })
+  }
+}
 
 for (const language of ['en', 'ja'] as const) {
   test(`${language}: Firewall policy cloning keeps unattached selection, independent subeditors and explicit attachment after reload`, async ({ page }) => {

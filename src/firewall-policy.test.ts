@@ -184,7 +184,7 @@ describe('canonical Azure Firewall Policies', () => {
     policy.dnsProxy = { enabled: false, configuration: 'complete', servers: [] }
     const configured = evaluateApplication(topology, applicationFirewallRequest())
     expect(configured.configuration).toBe('satisfied')
-    expect(configured.decisions[0].reasons.join(' ')).toContain('explicit policy hostname-to-workload binding')
+    expect(configured.decisions[0].reasons.join(' ')).toContain('explicit policy hostname-to-endpoint binding')
   })
 
   it('keeps application proxy source independent of network SNAT private exclusions', () => {
