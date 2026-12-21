@@ -16,6 +16,7 @@ import { unscopedRoutingLimitations } from '../routing-evidence'
 import { revisionOf } from './revision'
 import { vpnTunnelKey } from '../azure-net/vpn-sessions'
 import { compareVpnSnapshots } from '../azure-net/vpn-migration'
+import { evaluateFirewallDns, validateFirewallDnsRequest } from '../firewall-dns'
 export { revisionOf } from './revision'
 
 export function admitJson(input: unknown): string {
@@ -52,9 +53,16 @@ export function validateRequest(input: unknown): PlatformRequest {
     if (Object.keys(value).some((key) => !allowed.includes(key))) throw new Error('Unknown contract field; requirements must not be silently omitted.')
   }
   if (!request || typeof request !== 'object' || Array.isArray(request)) throw new Error('Request object required.')
-  keys(request, ['contractVersion', 'engineVersion', 'document', 'operation', 'locale', 'requirements', 'budget', 'packet', 'vpnPacket', 'vpnTransition', 'application'])
+  keys(request, ['contractVersion', 'engineVersion', 'document', 'operation', 'locale', 'requirements', 'budget', 'packet', 'vpnPacket', 'vpnTransition', 'application', 'firewallDns'])
   if (!supportedContractVersions.includes(request.contractVersion) || (request.engineVersion !== undefined && request.engineVersion !== engineVersion)) throw new Error('Unsupported contract or engine version.')
   if (!platformOperations.includes(request.operation)) throw new Error('Unknown operation.')
+  if (request.firewallDns !== undefined) {
+    if (request.contractVersion !== 2 || request.operation !== 'simulate' || request.packet !== undefined || request.vpnPacket !== undefined
+      || request.vpnTransition !== undefined || request.application !== undefined || request.requirements !== undefined) {
+      throw new Error('Firewall DNS requires a separate contract-v2 simulate request.')
+    }
+    request.firewallDns = validateFirewallDnsRequest(request.firewallDns)
+  }
   if (request.contractVersion === 1 && (request.operation === 'application' || request.application !== undefined
     || (request.document?.topology as { application?: unknown })?.application !== undefined)) throw new Error('Application contracts require contractVersion 2; legacy clients must negotiate capabilities.')
   if (request.operation === 'application') {
@@ -188,7 +196,8 @@ function normalize(document: PlatformDocument, allowUnknownAddressInventory = fa
   checkNodes((topology.connectedGroups?.length ?? 0) + (topology.wans?.length ?? 0) + topology.vnets.length + topology.sites.length + topology.vwanHubs.length
     + (topology.p2sGateways?.length ?? 0) + (topology.p2sClients?.length ?? 0)
     + (topology.application?.services.length ?? 0) + (topology.application?.dnsProfiles.length ?? 0)
-    + (topology.application?.privateDns?.resources.length ?? 0) + (topology.application?.privateDns?.configuration.zones.length ?? 0), topology.inventory)
+    + (topology.application?.privateDns?.resources.length ?? 0) + (topology.application?.privateDns?.configuration.zones.length ?? 0)
+    + (topology.application?.privateDns?.resolvers?.length ?? 0), topology.inventory)
   return { mode: document.mode, topology }
 }
 
@@ -220,6 +229,11 @@ export function executePlatform(input: unknown): PlatformResult {
       if (simulation.controlPlaneComplete === false) result.status = 'not assessed'
       if (request.packet) result.packet = tracePacket(document.topology, request.packet, simulation)
       result.limitations = simulation.warnings
+      if (request.firewallDns) {
+        result.firewallDns = evaluateFirewallDns(document.topology, request.firewallDns, simulation)
+        result.limitations = [...result.limitations, ...result.firewallDns.limitations]
+        result.status = 'not assessed'
+      }
       const endpoints = getAzNetEndpoints(document.topology).filter((endpoint) => ['workload', 'site', 'p2s-client'].includes(endpoint.group))
       result.routingLimitations = unscopedRoutingLimitations(simulation.warnings, simulation.routingLimitations)
       const requestRevision = revisionOf(request.document)

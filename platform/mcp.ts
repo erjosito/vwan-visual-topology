@@ -16,7 +16,7 @@ const reply = (data: Record<string, unknown>) => ({
   content: [{ type: 'text' as const, text: JSON.stringify(data) }], structuredContent: data,
 })
 const annotations = { readOnlyHint: true, destructiveHint: false, openWorldHint: false }
-const evidenceSections = ['document', 'simulation', 'bgpNeighbors', 'assessments', 'packet', 'vpnPacket', 'vpnTransition', 'application', 'limitations', 'routingLimitations'] as const
+const evidenceSections = ['document', 'simulation', 'bgpNeighbors', 'assessments', 'packet', 'vpnPacket', 'vpnTransition', 'application', 'firewallDns', 'limitations', 'routingLimitations'] as const
 
 server.registerTool('get_capabilities', {
   description: 'Discover supported modes, contract/engine versions, limits and privacy boundaries. No network or Azure access.',
@@ -85,6 +85,11 @@ server.registerTool('get_schema', {
     options: { format: 'gif, svg or png', durationMs: '1500 or 2000', width: '640-1400' },
     retrieval: 'get_render_job, then get_artifact; decode each base64 byte chunk separately and concatenate bytes in offset order. SVG includes animation; PNG is a static frame.' },
   optionalPacket: { operation: 'simulate', packet: { source: { kind: 'workload', workloadId: 'ID', nicId: 'ID', ipConfigurationId: 'ID' }, target: { kind: 'external', address: 'explicit public IPv4' }, protocol: 'tcp or udp', sourcePort: '1-65535', destinationPort: '1-65535' }, result: 'packet section; independent routing probes, no delivery/security/NAT certification' },
+  optionalFirewallDns: { contractVersion: 2, operation: 'simulate',
+    firewallDns: { version: 1, applianceId: 'original Firewall', client: { kind: 'workload', workloadId: 'ID', nicId: 'ID', ipConfigurationId: 'ID' },
+      clientUsesVnetDns: 'true, false or unknown', name: 'exact modeled query name', type: 'A', cache: 'fresh', protocol: 'udp or tcp', sourcePort: 49152 },
+    evidence: 'firewallDns section. get_schema topic:firewall-dns includes saved original resolver declarations and explicit response schema.',
+    boundary: capabilities.firewallDns },
   optionalVpnPacket: { operation: 'simulate', vpnPacket: { connectionId: 'original NAT-associated VPN connection ID', direction: 'ingress or egress',
       tuple: { sourceAddress: 'original initiator IPv4', destinationAddress: 'initiator-visible destination IPv4',
         protocol: 'tcp or udp', sourcePort: '1-65535', destinationPort: '1-65535' } },

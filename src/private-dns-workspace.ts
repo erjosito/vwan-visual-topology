@@ -8,7 +8,7 @@ import type { PrivateDnsResult } from './private-dns'
 
 export { blobPrivateZone, dnsPrivateEndpoints, emptyPrivateDnsWorkspace, materializePrivateDns,
   pruneDeletedPrivateDns, validatePrivateDnsWorkspace } from './dns-workspace-admission'
-export type { DnsResource, PrivateDnsWorkspace } from './dns-workspace-admission'
+export type { DnsResource, PrivateDnsWorkspace, DeclaredDnsResolver, DeclaredDnsResponse } from './dns-workspace-admission'
 
 export interface DnsTarget {
   key: string
@@ -43,6 +43,11 @@ export function privateDnsTargets(topology: InventoryTopology, workspace: Privat
       targets.push({ ...common, label: `${name} (${resource.serverName})`, name, lookupName: null,
         unavailable: 'On-premises DNS target is modeled. Forwarding and DNS-server transport are not assessed in this slice.' })
     }
+  }
+  for (const resolver of workspace.resolvers ?? []) for (const response of resolver.responses) {
+    if (!targets.some((target) => target.name === response.name)) targets.push({
+      key: JSON.stringify(['resolver', resolver.id, response.id]), label: response.name, name: response.name, lookupName: response.name,
+    })
   }
   return targets
 }

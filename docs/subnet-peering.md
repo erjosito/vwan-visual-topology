@@ -257,6 +257,11 @@ restrictions below still apply.
 
 ### Firewall explicit HTTP/HTTPS proxy
 
+For separate deterministic client-to-Firewall DNS proxy and private-upstream
+assessment, see [bounded Firewall DNS proxy assessment](private-dns.md#bounded-firewall-dns-proxy-assessment).
+Supplied DNS response evidence never automatically replaces application bindings
+or proves application availability.
+
 Use the structured policy editor above to bind an existing
 `azure-firewall` appliance in its dedicated `AzureFirewallSubnet` to an original
 Standard/Premium policy. The legacy **VNet detail > Original Firewall proxy
