@@ -2,6 +2,7 @@ import type { InventoryTopology } from './inventory'
 import type { FirewallProxyConfiguration } from './application'
 import { cidr, formatIpv4 } from './ipv4'
 import { fail, object, text, list, normalizeApplicationHost } from './application-admission'
+import { validateFirewallProxyBackend } from './firewall-proxy-endpoint'
 
 const oneOf = (value: unknown, values: readonly string[]) => {
   if (typeof value !== 'string' || !values.includes(value)) fail(`expected ${values.join(' or ')}`)
@@ -71,11 +72,6 @@ export function validateFirewallPolicyControls(topology: InventoryTopology, conf
     const id = text(binding.id), host = normalizeApplicationHost(binding.host)
     if (host !== binding.host || hosts.has(host) || bindings.has(id)) fail('unique canonical original Firewall DNS binding required')
     hosts.add(host); bindings.add(id)
-    const backend = object(binding.backend, ['workloadId', 'nicId', 'ipConfigurationId'])
-    const workloadId = text(backend.workloadId), nicId = text(backend.nicId), ipConfigurationId = text(backend.ipConfigurationId)
-    if (!topology.inventory?.workloads.some((workload) => workload.id === workloadId && workload.nicIds.includes(nicId))
-      || !topology.inventory.nics.some((nic) => nic.id === nicId && nic.ipConfigurations.some((ip) => ip.id === ipConfigurationId))) {
-      fail('original Firewall DNS backend binding required')
-    }
+    validateFirewallProxyBackend(topology, binding.backend)
   }
 }

@@ -8,6 +8,7 @@ import { assessNsgPoint, nsgScope, type NsgCheck, type TupleUncertainty } from '
 import { cidr } from './validation'
 import type { FiveTuple, PacketLeg } from './packet-flow'
 import type { ApplicationFrontendReference } from './packet-service-point'
+import { isFirewallWorkloadBackend } from './firewall-proxy-endpoint'
 import { firewallPolicyDnatMatch, resolveFirewallPolicy } from './firewall-policy'
 
 type Connection = NonNullable<ApplicationResult['connections']>[number]
@@ -93,7 +94,7 @@ export function qualifyHttpFirewallBackend(topology: AzNetTopology, simulation: 
       policy.reasons.push('Unknown Firewall DNS proxy settings cannot establish application proxy selection from a declared binding alone.')
       return finish()
     }
-    const binding = fw.config.dnsBindings.find((entry) => entry.host === host && backend.kind === 'workload'
+    const binding = fw.config.dnsBindings.find((entry) => entry.host === host && backend.kind === 'workload' && isFirewallWorkloadBackend(entry.backend)
       && entry.backend.workloadId === backend.workloadId && entry.backend.nicId === backend.nicId && entry.backend.ipConfigurationId === backend.ipConfigurationId)
     if (!binding) { policy.reasons.push(httpFirewallMessages.dns); return finish() }
     Object.assign(policy.evidence, { dnsBindingId: binding.id, sourceTranslation: 'instance' })

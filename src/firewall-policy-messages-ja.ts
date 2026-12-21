@@ -1,6 +1,14 @@
 import { registerJapaneseMessages } from './messages'
 
 registerJapaneseMessages({
+  'DNS backend kind': 'DNS バックエンドの種類',
+  'Original workload': '元のワークロード',
+  'Declared public IPv4': '宣言されたパブリック IPv4',
+  'Original hybrid site': '元のハイブリッド サイト',
+  'Original backend site': '元のバックエンド サイト',
+  'Select original site': '元のサイトを選択',
+  'Declared backend IPv4': '宣言されたバックエンド IPv4',
+  'Bindings declare one workload, unowned public IPv4 or original site endpoint. They are not DNS queries, remote filtering evidence or proof that configured DNS servers answer.': 'ワークロード、未所有のパブリック IPv4、または元のサイトのエンドポイントを一つ宣言します。DNS クエリ、リモート側のフィルタリング、構成済み DNS サーバーの応答を検証するものではありません。',
   'Configure Firewall Policy': 'Firewall ポリシーを構成',
   'Azure Firewall Policy': 'Azure Firewall ポリシー',
   'Attached policy': '関連付けられたポリシー',

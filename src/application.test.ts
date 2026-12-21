@@ -9,7 +9,198 @@ import { simulateAzNet } from './azure-net/engine'
 import { applicationTcpTopology, applicationTcpRequest } from '../tests/fixtures/application-tcp'
 import { tracePacket } from './packet-flow'
 import { generateAzNetBicep } from './azure-net/bicep-export'
-import { applicationFirewallTopology, applicationFirewallRequest, applicationFirewallTransparentTopology, applicationFirewallTransparentRequest } from '../tests/fixtures/application-firewall'
+import { applicationFirewallTopology, applicationFirewallRequest, applicationFirewallTransparentTopology, applicationFirewallTransparentRequest, applicationFirewallRemoteTopology } from '../tests/fixtures/application-firewall'
+import { resolveFirewallPolicy } from './firewall-policy'
+
+describe('original Firewall public and hybrid upstreams', () => {
+  it.each(['external', 'vpn', 'er'] as const)('retains independent %s connections, original ownership and conditional replies', kind => {
+    const topology = parseAzNetTopology(applicationFirewallRemoteTopology(kind))
+    const result = evaluateApplication(topology, applicationFirewallRequest())
+    expect(result.configuration).toBe('satisfied')
+    expect(result.availability).toBe('not-assessed')
+    expect(result.connections).toHaveLength(2)
+    const [client, upstream] = result.connections!
+    expect(client.forward.tuple?.destinationAddress).toBe('10.92.1.4')
+    expect(client.reply.tuple?.destinationAddress).toBe('100.64.1.4')
+    expect(upstream.forward.tuple).toMatchObject({ sourceAddress: '10.92.1.4', destinationAddress: kind === 'external' ? '203.0.113.80' : '10.250.0.10' })
+    expect(upstream.reply.session).toBe('conditional-response')
+    if (kind === 'external') {
+      expect(upstream.forward.steps.at(-1)).toMatchObject({ entity: { kind: 'public-ip', id: 'firewall-data-public' },
+        after: { sourceAddress: '198.51.100.20' }, uncertainty: { sourcePorts: [1024, 65535] } })
+      expect(upstream.reply.tuple).toMatchObject({ sourceAddress: '203.0.113.80', destinationAddress: '198.51.100.20' })
+      expect(upstream.reply.native).toBeUndefined()
+      expect(upstream.reply.reasons.join()).toContain('No Internet return route')
+    } else {
+      expect(upstream.returnVariants).toHaveLength(59)
+      expect(upstream.returnVariants!.every(leg => leg.routing === 'reachable')).toBe(true)
+      expect(upstream.forward.native).toMatchObject({ status: 'delivered' })
+      expect(upstream.reply.native).toMatchObject({ source: { kind: 'site', siteId: 'branch-original' } })
+      expect(result.decisions[0]).toMatchObject({ evidence: { backend: { kind: 'site', id: 'branch-original', address: '10.250.0.10' } } })
+    }
+    expect(parseAzNetTopology(JSON.parse(JSON.stringify(topology)))).toEqual(topology)
+  })
+
+  it.each(['external', 'vpn', 'er'] as const)('preserves %s HTTP Host retargeting, HTTPS SNI destination and original network precedence', kind => {
+    const topology = applicationFirewallRemoteTopology(kind, true), config = resolveFirewallPolicy(topology, 'firewall')!
+    const address = kind === 'external' ? '203.0.113.80' : '10.250.0.10'
+    const request = { ...applicationFirewallTransparentRequest(), destinationAddress: address }
+    const https = evaluateApplication(topology, request)
+    expect(https.configuration).toBe('satisfied')
+    expect(https.connections![0].forward.native).toMatchObject({ status: 'proxy-intercepted' })
+    expect(evaluateApplication(topology, { ...request, destinationAddress: '198.51.100.99' }).configuration).toBe('not-assessed')
+    const application = config.collections[0]
+    if (application.type !== 'application') throw new Error('Expected application collection')
+    application.rules[0].protocol = 'http'; application.rules[0].port = 80
+    const http = { ...request, scheme: 'http' as const, port: 80, destinationAddress: '198.51.100.99' }
+    expect(evaluateApplication(topology, http).configuration).toBe('satisfied')
+    config.collections.push({ id: 'network-first', groupId: 'network-group', groupPriority: 60000, priority: 60000, type: 'network', action: 'deny',
+      rules: [{ id: 'original-destination', protocol: 'tcp', sourcePrefixes: ['100.64.0.0/16'], destinationPrefixes: ['198.51.100.99/32'], destinationPorts: [80] }] })
+    expect(evaluateApplication(topology, http).configuration).toBe('violated')
+    config.collections.at(-1)!.action = 'allow'
+    expect(evaluateApplication(topology, http).configuration).toBe('not-assessed')
+  })
+
+  it.each(['external', 'vpn', 'er'] as const)('uses the single explicit listener for %s HTTP as well as HTTPS CONNECT', kind => {
+    const topology = applicationFirewallRemoteTopology(kind), policy = resolveFirewallPolicy(topology, 'firewall')!
+    const collection = policy.collections[0]
+    if (collection.type !== 'application') throw new Error('Expected application collection')
+    collection.rules[0].protocol = 'http'; collection.rules[0].port = 80
+    const request = { ...applicationFirewallRequest(), scheme: 'http' as const, port: 80 }
+    const result = evaluateApplication(topology, request)
+    expect(result.configuration).toBe('satisfied')
+    expect(result.connections![0].forward.tuple?.destinationPort).toBe(3128)
+    expect(result.connections![1].forward.tuple?.destinationPort).toBe(80)
+    expect(evaluateApplication(topology, { ...request, proxyPort: 3129 }).configuration).toBe('violated')
+  })
+
+  it('does not replace missing, unknown or ambiguous public allocations and ignores network-rule no-SNAT exclusions', () => {
+    const topology = applicationFirewallRemoteTopology('external'), policy = resolveFirewallPolicy(topology, 'firewall')!
+    policy.snat.privateRanges = ['0.0.0.0/0']
+    expect(evaluateApplication(topology, applicationFirewallRequest()).configuration).toBe('satisfied')
+    for (const edit of [
+      () => { delete topology.inventory!.publicIps[0].address },
+      () => { topology.inventory!.publicIps[0].address = '198.51.100.20'; policy.snat.configuration = 'unknown' },
+      () => { policy.snat.configuration = 'complete'; policy.snat.publicIpIds = [] },
+      () => {
+        topology.inventory!.publicIps.push({ id: 'other-public', name: 'Other allocation', address: '198.51.100.21', sku: 'Standard', allocation: 'Static' })
+        policy.snat.publicIpIds = ['firewall-data-public', 'other-public']
+      },
+    ]) {
+      edit()
+      const result = evaluateApplication(topology, applicationFirewallRequest())
+      expect(result.configuration).toBe('not-assessed')
+      expect(result.connections![1].reply.session).toBeUndefined()
+      expect(result.connections![1].forward.steps.some(step => step.entity.kind === 'public-ip')).toBe(false)
+    }
+    policy.snat.publicIpIds = ['firewall-data-public']
+    topology.inventory!.natGateways = [{ id: 'firewall-nat', name: 'Other egress', sku: 'Standard', owner: { kind: 'vnet', id: 'proxy' },
+      subnetIds: ['proxy-subnet'], publicIpIds: ['other-public'] }]
+    expect(evaluateApplication(topology, applicationFirewallRequest()).configuration).toBe('not-assessed')
+    topology.inventory!.natGateways = []
+    topology.vnets.find(vnet => vnet.id === 'proxy')!.subnets[0].internetEgressStatus = 'unknown'
+    expect(evaluateApplication(topology, applicationFirewallRequest()).configuration).toBe('not-assessed')
+  })
+
+  it.each(['vpn', 'er'] as const)('independently rejects missing and mixed %s instance returns, not just the VIP', kind => {
+    const topology = applicationFirewallRemoteTopology(kind)
+    topology.sites[0].vpnRouting = { contextId: 'branch-fib', localAddresses: [], peerRoutes: [{
+      id: 'instance-drop', prefix: '10.92.1.8/32', enabled: true, nextHop: { kind: 'drop' },
+    }] }
+    const mixed = evaluateApplication(topology, applicationFirewallRequest())
+    expect(mixed.configuration).toBe('not-assessed')
+    expect(mixed.connections![1].forward.routing).toBe('reachable')
+    expect(mixed.connections![1].returnVariants!.find(leg => leg.tuple?.destinationAddress === '10.92.1.8')?.routing).toBe('unreachable')
+    topology.sites[0].vpnRouting.peerRoutes[0].prefix = '10.92.1.0/26'
+    expect(evaluateApplication(topology, applicationFirewallRequest()).configuration).toBe('violated')
+  })
+
+  it.each(['external', 'vpn', 'er'] as const)('keeps %s upstream blockers independent of a permitted client connection', kind => {
+    const topology = applicationFirewallRemoteTopology(kind)
+    topology.udrTables.push({ id: 'upstream-drop', name: 'Upstream drop', disableBgpRoutePropagation: false,
+      routes: [{ id: 'drop-upstream', name: 'Drop upstream', prefix: kind === 'external' ? '203.0.113.80/32' : '10.250.0.0/24', nextHopType: 'None', enabled: true }] })
+    topology.vnets.find(vnet => vnet.id === 'proxy')!.subnets[0].routeTableId = 'upstream-drop'
+    const result = evaluateApplication(topology, applicationFirewallRequest())
+    expect(result.connections![0].forward.routing).toBe('reachable')
+    expect(result.configuration).toBe('violated')
+    expect(result.connections![1].reply.session).toBeUndefined()
+  })
+
+  it('rejects malformed, foreign and ambiguously owned endpoint declarations at admission', () => {
+    const backends = [{ kind: 'site', siteId: 'missing', address: '10.250.0.10' },
+      { kind: 'site', siteId: 'branch-original', address: '10.251.0.10' },
+      { kind: 'external', address: '10.250.0.10' }, { kind: 'external', address: '10.92.1.4' },
+      { kind: 'external', address: '198.51.100.20' }, { kind: 'external', address: '203.000.113.80' },
+      { kind: 'site', siteId: 'branch-original', address: '10.250.0.10', ignored: true }]
+    for (const backend of backends) {
+      const topology = applicationFirewallRemoteTopology('vpn')
+      topology.inventory!.publicIps.push({ id: 'foreign-public', name: 'Original other public allocation', address: '198.51.100.20', sku: 'Standard', allocation: 'Static' })
+      expect(() => parseAzNetTopology(topology)).not.toThrow()
+      Object.assign(resolveFirewallPolicy(topology, 'firewall')!.dnsBindings[0], { backend })
+      expect(() => parseAzNetTopology(topology)).toThrow(/Firewall|unknown or unsafe field ignored/)
+    }
+    const topology = applicationFirewallRemoteTopology('vpn')
+    topology.sites.push({ ...topology.sites[0], id: 'overlapping-original-site' })
+    expect(() => parseAzNetTopology(topology)).toThrow()
+  })
+
+  it('rejects a public source allocation already owned by another original NIC', () => {
+    const topology = applicationFirewallRemoteTopology('external')
+    expect(() => parseAzNetTopology(topology)).not.toThrow()
+    topology.inventory!.nics.find(nic => nic.id === 'client-nic')!.ipConfigurations[0].publicIpId = 'firewall-data-public'
+    expect(() => parseAzNetTopology(topology)).toThrow(/uniquely associated Standard static public IPs/)
+  })
+
+  it.each(['external', 'vpn', 'er'] as const)('does not open %s upstreams through another appliance', kind => {
+    const topology = applicationFirewallRemoteTopology(kind), network = topology.vnets.find(vnet => vnet.id === 'proxy')!
+    network.subnets.push({ id: 'extra-router-subnet', name: 'Other router', prefix: '10.92.2.0/24' })
+    network.appliances.push({ id: 'other-router', name: 'Other router', kind: 'nva-vm', subnetId: 'extra-router-subnet',
+      privateIp: '10.92.2.4', enableIpForwarding: true, staticRoutes: [] })
+    topology.udrTables.push({ id: 'extra-router-route', name: 'Another router', disableBgpRoutePropagation: false, routes: [{
+      id: 'extra-router-next-hop', name: 'Another router', prefix: kind === 'external' ? '203.0.113.80/32' : '10.250.0.0/24',
+      nextHopType: 'VirtualAppliance', nextHopIp: '10.92.2.4', enabled: true,
+    }] })
+    network.subnets[0].routeTableId = 'extra-router-route'
+    const result = evaluateApplication(topology, applicationFirewallRequest())
+    expect(result.configuration).toBe('not-assessed')
+    expect(result.connections![1].forward.routing).toBe('not-assessed')
+    expect(result.connections![1].reply.session).toBeUndefined()
+  })
+
+  it.each(['vpn', 'er'] as const)('checks %s source range and ephemeral filtering rather than only the representative tuple', kind => {
+    const topology = applicationFirewallRemoteTopology(kind)
+    topology.inventory!.networkSecurityGroups!.push({ id: 'firewall-filter', name: 'Firewall source filter', rules: [{
+      id: 'allow-source', name: 'Allow source', priority: 100, direction: 'outbound', action: 'allow', protocol: 'tcp',
+      sources: ['10.92.1.4'], destinations: ['10.250.0.10'], sourcePorts: ['*'], destinationPorts: ['443'],
+    }, { id: 'deny-remaining', name: 'Deny remaining', priority: 200, direction: 'outbound', action: 'deny', protocol: 'any',
+      sources: ['*'], destinations: ['10.250.0.10'], sourcePorts: ['*'], destinationPorts: ['*'] }] })
+    topology.inventory!.nsgAssociations!.push({ owner: { kind: 'vnet', id: 'proxy' }, target: { kind: 'subnet', id: 'proxy-subnet' }, nsgId: 'firewall-filter' })
+    expect(evaluateApplication(topology, applicationFirewallRequest()).configuration).toBe('not-assessed')
+    const allow = topology.inventory!.networkSecurityGroups!.at(-1)!.rules[0]
+    allow.sources = ['10.92.1.0/26']
+    expect(evaluateApplication(topology, applicationFirewallRequest()).configuration).toBe('satisfied')
+    allow.sourcePorts = ['49152']
+    expect(evaluateApplication(topology, applicationFirewallRequest()).configuration).toBe('not-assessed')
+  })
+
+  it.each(['vpn', 'er'] as const)('keeps disabled %s transport and unknown DNS controls explicit', kind => {
+    const topology = applicationFirewallRemoteTopology(kind)
+    topology.vnets.find(vnet => vnet.id === 'proxy')!.gateways[0].enabled = false
+    expect(evaluateApplication(topology, applicationFirewallRequest()).configuration).toBe('violated')
+    topology.vnets.find(vnet => vnet.id === 'proxy')!.gateways[0].enabled = true
+    resolveFirewallPolicy(topology, 'firewall')!.dnsProxy.configuration = 'unknown'
+    expect(evaluateApplication(topology, applicationFirewallRequest()).configuration).toBe('not-assessed')
+  })
+
+  it('bounds exhaustive hybrid instance coverage to /24 through /26', () => {
+    const topology = applicationFirewallRemoteTopology('vpn'), subnet = topology.vnets.find(vnet => vnet.id === 'proxy')!.subnets[0]
+    subnet.prefix = '10.92.1.0/24'
+    const result = evaluateApplication(topology, applicationFirewallRequest())
+    expect(result.configuration).toBe('satisfied')
+    expect(result.connections![1].returnVariants).toHaveLength(251)
+    subnet.prefix = '10.92.1.0/27'
+    expect(evaluateApplication(topology, applicationFirewallRequest()).configuration).toBe('not-assessed')
+  })
+})
 
 describe('original Firewall transparent application rules', () => {
   it.each(['http', 'https'] as const)('proves native interception for %s without claiming native backend delivery', (scheme) => {
@@ -191,7 +382,7 @@ describe('original Firewall explicit proxy', () => {
 
   it('rejects malformed, ambiguous or dangling original policy declarations without weakening native admission', () => {
     const edits: ((topology: ReturnType<typeof applicationFirewallTopology>) => void)[] = [
-      (topology) => { topology.application!.services[0].firewallProxy!.dnsBindings[0].backend.nicId = 'invented-nic' },
+      (topology) => { topology.application!.services[0].firewallProxy!.dnsBindings[0].backend = { workloadId: 'backend-vm', nicId: 'invented-nic', ipConfigurationId: 'backend-ip' } },
       (topology) => { topology.application!.services[0].firewallProxy!.collections.push(structuredClone(topology.application!.services[0].firewallProxy!.collections[0])) },
       (topology) => { topology.application!.services[0].firewallProxy!.collections[0].rules[0].sourcePrefixes = ['100.64.1.4/24'] },
       (topology) => { Object.assign(topology.application!.services[0].firewallProxy!, { ignored: true }) },

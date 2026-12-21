@@ -5,6 +5,7 @@ import { validateFirewallPolicyControls } from './firewall-policy-controls'
 import { fail, object, text, list } from './application-admission'
 import { validatePrivateDnsWorkspace } from './dns-workspace-admission'
 import { validateHttpProxyInventory } from './application-http-admission'
+import { firewallExternalAddress, firewallSiteAddress } from './firewall-proxy-endpoint'
 export { fail, object, text, list, normalizeApplicationHost } from './application-admission'
 
 export const applicationLimits = {
@@ -18,10 +19,14 @@ function owner(value: unknown): InventoryOwner {
   return entry as unknown as InventoryOwner
 }
 export function reference(value: unknown): ApplicationReference {
-  const entry = object(value, ['kind', 'id', 'owner', 'workloadId', 'nicId', 'ipConfigurationId', 'loadBalancerId'])
+  const entry = object(value, ['kind', 'id', 'owner', 'address', 'workloadId', 'nicId', 'ipConfigurationId', 'loadBalancerId'])
   switch (entry.kind) {
     case 'service': case 'dns-profile': case 'public-ip':
       object(entry, ['kind', 'id']); text(entry.id); break
+    case 'external':
+      object(entry, ['kind', 'address']); text(entry.address, 15); break
+    case 'site':
+      object(entry, ['kind', 'id', 'address']); text(entry.id); text(entry.address, 15); break
     case 'appliance': case 'subnet':
       object(entry, ['kind', 'id', 'owner']); text(entry.id); owner(entry.owner); break
     case 'workload':
@@ -35,6 +40,8 @@ export function reference(value: unknown): ApplicationReference {
 }
 export function applicationReferenceKey(ref: ApplicationReference): string {
   switch (ref.kind) {
+    case 'external': return JSON.stringify([ref.kind, ref.address])
+    case 'site': return JSON.stringify([ref.kind, ref.id, ref.address])
     case 'workload': return JSON.stringify([ref.kind, ref.workloadId, ref.nicId, ref.ipConfigurationId])
     case 'appliance': case 'subnet': return JSON.stringify([ref.kind, ref.owner.kind, ref.owner.id, ref.id])
     case 'load-balancer-frontend': case 'load-balancer-pool': return JSON.stringify([ref.kind, ref.loadBalancerId, ref.id])
@@ -44,6 +51,8 @@ export function applicationReferenceKey(ref: ApplicationReference): string {
 export function applicationReferenceExists(topology: InventoryTopology, ref: ApplicationReference): boolean {
   const inventory = topology.inventory
   switch (ref.kind) {
+    case 'external': return firewallExternalAddress(topology, ref.address)
+    case 'site': return firewallSiteAddress(topology, ref.id, ref.address)
     case 'service': return !!topology.application?.services.some((entry) => entry.id === ref.id)
     case 'dns-profile': return !!topology.application?.dnsProfiles.some((entry) => entry.id === ref.id)
     case 'subnet': return inventoryOwners(topology).some((entry) => sameInventoryOwner(entry, ref.owner) && entry.subnets.some((subnet) => subnet.id === ref.id))
