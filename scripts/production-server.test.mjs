@@ -102,6 +102,23 @@ test('Firewall Policy authoring remains outside the full workspace startup depen
   }
 })
 
+test('Firewall DNS evaluation and presentation remain outside startup asset graphs', async () => {
+  const files = await readdir('dist/assets')
+  for (const prefix of ['AzureNetApp', 'japanese-catalog']) {
+    const entry = files.find(file => file.startsWith(`${prefix}-`) && file.endsWith('.js'))
+    assert.ok(entry)
+    const graph = await assetGraph([`/assets/${entry}`])
+    assert.ok(!graph.files.some(({ path }) => /\/(?:FirewallDnsPanel|PrivateDnsDialog|firewall-dns)-/.test(path)))
+    for (const { path } of graph.files.filter(({ path }) => path.endsWith('.js'))) {
+      const source = await readFile(`dist${path}`, 'utf8')
+      assert.ok(!source.includes('Declared fresh IPv4 A evidence only, not a live DNS lookup'),
+        'DNS evaluation must not enter the startup graph')
+      assert.ok(!source.includes('Save declared response'),
+        'DNS authoring metadata must remain lazy')
+    }
+  }
+})
+
 test('Best-practice review remains outside full workspace and Japanese startup graphs', async () => {
   const files = await readdir('dist/assets')
   assert.ok(files.some(file => /^BestPracticeReview-.*\.js$/.test(file)), 'Review must have a lazy bundle')

@@ -50,7 +50,7 @@ retains uncertainty. Public DNS resolution does not establish access or bypass
 Storage public-network restrictions. See
 [Storage private endpoint DNS behavior](https://learn.microsoft.com/en-us/azure/storage/common/storage-private-endpoints#dns-changes-for-private-endpoints).
 
-This is **not a public platform/MCP lookup operation or graded exercise**.
+This private-zone lookup is **not a general platform/MCP lookup operation or graded exercise**.
 The existing Traffic Manager `kind: 'dns'` request and advertised application
 providers retain their meanings. Platform/worker admission and native JSON
 round trips preserve the optional configuration, but do not evaluate DNS as a
@@ -64,6 +64,108 @@ The per-workspace compressed-startup ceiling increases from 300,000 to 303,000
 local gzip bytes for mandatory strict admission, not lookup UI. The separated
 build measured about 302,000 bytes for hub-and-spoke/Full Hybrid; this is a local
 asset-size measurement, not an observed browser delay or Azure transfer size.
+
+## Bounded Firewall DNS proxy assessment
+
+The existing DNS configuration and assessment dialogs also support an original
+native-v2 Firewall DNS proxy with one unambiguous original RFC1918 workload
+resolver. Firewall DNS settings remain authored in the attached **Firewall
+Policy**. DNS configuration adds only custom client server IPv4 addresses and
+explicit resolver response declarations. It does not duplicate policy settings.
+
+Under **DNS configuration**, select the client VNet, choose custom DNS and save
+its server addresses. Select an original resolver workload/NIC/IP, then declare
+an exact query name and one response: positive A addresses/TTL, explicitly
+authoritative NXDOMAIN or NODATA/TTL, unknown, or forwarding to an original
+Firewall. Saving these declarations is a draft edit; **Apply DNS changes** saves
+them together with the existing Undo/Redo and discard behavior. Removing an
+original resolver allocation prunes its declarations.
+
+Under **DNS assessment > Firewall DNS proxy**, select the original Firewall,
+client workload and modeled target. Explicitly declare whether the selected
+client uses its saved VNet DNS settings. VNet configuration alone does not prove
+applied guest or NIC DNS settings. Choose UDP or TCP for this independent
+assessment. The two protocols do not imply retry or fallback.
+
+The evaluator reports the client-to-Firewall and Firewall-to-resolver paths
+separately, including native forward routes, subnet/NIC filtering and conditional
+returns. Firewall upstream source/ephemeral values are representative, not an
+instance allocation; return routes cover every usable instance address in the
+bounded `/24` through `/26` Firewall subnet. A known denied filter or unreachable
+path cannot be bypassed by a supplied positive answer. Mixed possible instance
+returns remain unassessed. Extra routers and translation stages are unqualified.
+
+**Declared exchange configured** means the supported configuration and both
+independent transport legs permit the supplied positive evidence. It is not an
+observed response, resolver correctness, live DNS, cached answer or application
+availability. Authoritative NXDOMAIN and NODATA remain separate negative results.
+Missing settings, legacy custom settings without server addresses, missing answer
+evidence, explicitly unknown answers, direct self-forwarding and declared
+resolver-to-Firewall loops have distinct evidence. Loops do not invent SERVFAIL.
+Known wrong client DNS fails this proxy-path requirement, not global DNS.
+
+All configured upstreams retain individual evidence. With multiple upstreams,
+the aggregate always remains unassessed, even if supplied answers agree. No
+server selection, health, failover or cache state is simulated. Empty, complete
+policy server settings denote Azure DNS, whose transport remains unassessed in
+this slice. Public/platform DNS, Private Resolver endpoints and on-premises
+resolver transport are also unassessed; they are not fabricated as VM endpoints.
+
+The optional saved fields are:
+
+```typescript
+application.privateDns.clients[0].servers = ['10.0.0.4'] // only with dnsServers: 'custom'
+application.privateDns.resolvers = [{
+  id: 'original-resolver-declaration',
+  endpoint: { workloadId: 'resolver-vm', nicId: 'resolver-nic', ipConfigurationId: 'resolver-ip' },
+  responses: [{
+    id: 'original-response-declaration',
+    name: 'app.example.test',
+    response: { kind: 'answered', addresses: ['10.2.0.4'], ttl: 300 },
+  }],
+}]
+```
+
+Documents without these fields retain their existing meaning. Lookup does not
+reconstruct answers from application `dnsBindings`, an endpoint's IP, private-zone
+links in an unrelated resolver context or VNet peering. Optional client/Firewall
+A-answer comparisons are explicit supplied snapshots, separate from the proxy
+answer and application bindings. No DNS result automatically changes hostname
+matching, HTTP retargeting, non-inspected HTTPS destinations or subsequent packet
+evaluation.
+
+The same evaluator is available in shared browser workers, headless and local
+MCP through a separate contract-v2 `simulate` payload:
+
+```json
+{
+  "firewallDns": {
+    "version": 1,
+    "applianceId": "original-firewall",
+    "client": {
+      "kind": "workload",
+      "workloadId": "original-client",
+      "nicId": "original-client-nic",
+      "ipConfigurationId": "original-client-ip"
+    },
+    "clientUsesVnetDns": true,
+    "name": "app.example.test",
+    "type": "A",
+    "cache": "fresh",
+    "protocol": "udp",
+    "sourcePort": 49152
+  }
+}
+```
+
+Supply the normal `contractVersion: 2`, `operation: "simulate"` and original
+native-v2 document envelope. This payload cannot be mixed with packet, application,
+transition or graded requirement requests. Discover `capabilities.firewallDns`
+and `get_schema` topic `firewall-dns`; retrieve the complete bounded
+`firewallDns` evidence section before interpreting it. The envelope remains
+`not assessed` because DNS availability is never verified.
+
+Service reference: [Azure Firewall DNS settings](https://learn.microsoft.com/en-us/azure/firewall/dns-settings).
 
 ## Resources and persistence
 

@@ -7,6 +7,7 @@ import { assessPrivateDnsTarget, blobPrivateZone, dnsPrivateEndpoints, emptyPriv
   validatePrivateDnsWorkspace } from './private-dns-workspace'
 import type { DnsResource, PrivateDnsWorkspace } from './private-dns-workspace'
 import { useWorkspaceConfigurationPending } from './workspace-context'
+import FirewallDnsPanel from './FirewallDnsPanel'
 import './private-dns.css'
 
 const uid = () => crypto.randomUUID()
@@ -44,6 +45,7 @@ export default function PrivateDnsDialog({ topology, commit, onClose, returnFocu
   const [baseline, setBaseline] = useState(() => JSON.stringify(validatePrivateDnsWorkspace(topology, stored(topology))))
   const [error, setError] = useState('')
   const [discard, setDiscard] = useState(false)
+  const [dnsPending, setDnsPending] = useState(false)
   const [zoneId, setZoneId] = useState(draft.configuration.zones.find((zone) => zone.id === initialZoneId)?.id ?? draft.configuration.zones[0]?.id ?? '')
   const [zoneName, setZoneName] = useState('')
   const [recordName, setRecordName] = useState('')
@@ -66,7 +68,7 @@ export default function PrivateDnsDialog({ topology, commit, onClose, returnFocu
   const target = targets.find((entry) => entry.key === targetKey)
   const zone = draft.configuration.zones.find((entry) => entry.id === zoneId)
   const dnsServers = draft.clients.find((client) => owner && sameInventoryOwner(client.owner, owner))?.dnsServers ?? 'unknown'
-  const pendingForm = !!(zoneName || recordName || recordValue || resourceName || serverName || serverAddress || serverZone)
+  const pendingForm = dnsPending || !!(zoneName || recordName || recordValue || resourceName || serverName || serverAddress || serverZone)
   const dirty = JSON.stringify(draft) !== baseline || pendingForm
   useWorkspaceConfigurationPending(dirty)
   const signature = JSON.stringify([topology, draft, targetKey, clientKey])
@@ -316,6 +318,7 @@ export default function PrivateDnsDialog({ topology, commit, onClose, returnFocu
         </fieldset>)}
       </details>
     </section>}
+    <FirewallDnsPanel topology={topology} workspace={draft} owner={owner} assessment={assessment} edit={edit} onPending={setDnsPending} onError={showError} />
     {!assessment && <div className="dns-footer"><button type="button" disabled={!dirty} onClick={apply}>{l('Apply DNS changes', 'DNS の変更を適用')}</button></div>}
   </dialog>
 }

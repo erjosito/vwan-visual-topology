@@ -1,6 +1,6 @@
 import { list, normalizeApplicationHost, object, text } from './application-admission'
-import { inventoryOwners, sameInventoryOwner } from './inventory'
-import type { InventoryOwner, InventoryTopology } from './inventory'
+import { inventoryOwners, namedEndpoints, sameInventoryOwner } from './inventory'
+import type { InventoryOwner, InventoryTopology, WorkloadIpReference } from './inventory'
 import { ipv4 } from './ipv4'
 import { privateDnsChoice as choice, privateDnsFail as fail, privateDnsName,
   validatePrivateDnsConfiguration, validatePrivateDnsOwner } from './dns-admission'
@@ -13,9 +13,48 @@ export type DnsResource = { id: string } & (
 export interface PrivateDnsWorkspace {
   version: 1
   configuration: PrivateDnsConfiguration
-  clients: PrivateDnsRequest['resolver'][]
+  clients: (PrivateDnsRequest['resolver'] & { servers?: string[] })[]
   registrationLinkIds: string[]
   resources: DnsResource[]
+  resolvers?: DeclaredDnsResolver[]
+}
+export type DeclaredDnsResponse =
+  | { kind: 'answered'; addresses: string[]; ttl: number }
+  | { kind: 'nxdomain' | 'nodata'; authoritative: true; ttl: number }
+  | { kind: 'unknown' }
+  | { kind: 'forward'; applianceId: string }
+export interface DeclaredDnsResolver {
+  id: string
+  endpoint: WorkloadIpReference
+  responses: { id: string; name: string; response: DeclaredDnsResponse }[]
+}
+export function dnsAddresses(value: unknown): string[] {
+  const addresses = list(value, 20).map((value) => {
+    if (typeof value !== 'string' || ipv4(value) === undefined) return fail('unique IPv4 DNS addresses required')
+    return value
+  })
+  if (!addresses.length || new Set(addresses).size !== addresses.length) fail('nonempty unique DNS addresses required')
+  return addresses
+}
+export function validateDeclaredDnsResponse(topology: InventoryTopology, value: unknown): DeclaredDnsResponse {
+  const entry = object(value, ['kind', 'addresses', 'ttl', 'authoritative', 'applianceId'])
+  if (entry.kind === 'unknown') { object(entry, ['kind']); return { kind: 'unknown' } }
+  if (entry.kind === 'forward') {
+    object(entry, ['kind', 'applianceId'])
+    const applianceId = text(entry.applianceId, 120)
+    if (topology.version !== 2 || !topology.vnets.some((vnet) => vnet.appliances.some((device) =>
+      device.id === applianceId && device.kind === 'azure-firewall'))) fail('forwarding requires an original Firewall')
+    return { kind: 'forward', applianceId }
+  }
+  const ttl = entry.ttl
+  if (typeof ttl !== 'number' || !Number.isInteger(ttl) || ttl < 1 || ttl > 2_147_483_647) return fail('DNS TTL 1-2147483647 required')
+  if (entry.kind === 'answered') {
+    object(entry, ['kind', 'addresses', 'ttl'])
+    return { kind: 'answered', addresses: dnsAddresses(entry.addresses), ttl }
+  }
+  object(entry, ['kind', 'authoritative', 'ttl'])
+  if (entry.authoritative !== true) return fail('negative DNS evidence must explicitly be authoritative')
+  return { kind: choice(entry.kind, ['nxdomain', 'nodata'] as const), authoritative: true, ttl }
 }
 export const blobPrivateZone = 'privatelink.blob.core.windows.net'
 export const emptyPrivateDnsWorkspace = (): PrivateDnsWorkspace => ({
@@ -45,16 +84,18 @@ export function registration(workspace: PrivateDnsWorkspace, owner?: InventoryOw
 }
 
 export function validatePrivateDnsWorkspace(topology: InventoryTopology, value: unknown): PrivateDnsWorkspace {
-  const entry = object(value, ['version', 'configuration', 'clients', 'registrationLinkIds', 'resources'])
+  const entry = object(value, ['version', 'configuration', 'clients', 'registrationLinkIds', 'resources', 'resolvers'])
   if (entry.version !== 1) fail('unsupported workspace version')
   const configuration = validatePrivateDnsConfiguration(topology, entry.configuration)
   const clientKeys = new Set<string>()
   const clients = list(entry.clients, 256).map((value) => {
-    const client = object(value, ['owner', 'dnsServers']), owner = validatePrivateDnsOwner(topology, client.owner)
+    const client = object(value, ['owner', 'dnsServers', 'servers']), owner = validatePrivateDnsOwner(topology, client.owner)
     const key = JSON.stringify([owner.kind, owner.id])
     if (clientKeys.has(key)) fail('duplicate client DNS configuration')
     clientKeys.add(key)
-    return { owner, dnsServers: choice(client.dnsServers, ['azure-provided', 'custom', 'unknown'] as const) }
+    const dnsServers = choice(client.dnsServers, ['azure-provided', 'custom', 'unknown'] as const)
+    if (client.servers !== undefined && dnsServers !== 'custom') fail('server addresses require custom client DNS')
+    return { owner, dnsServers, ...(client.servers === undefined ? {} : { servers: dnsAddresses(client.servers) }) }
   })
   const registeredOwners = new Set<string>()
   const registrationLinkIds = list(entry.registrationLinkIds, 256).map((value) => {
@@ -102,7 +143,27 @@ export function validatePrivateDnsWorkspace(topology: InventoryTopology, value: 
     return { id, kind: 'onprem', siteId, serverName: text(resource.serverName), serverAddress,
       zoneName: privateDnsName(resource.zoneName), hostLabel: resource.hostLabel === '@' ? '@' : hostLabel(resource.hostLabel) }
   })
-  const result: PrivateDnsWorkspace = { version: 1, configuration, clients, registrationLinkIds, resources }
+  const resolverIds = new Set<string>(), resolverEndpoints = new Set<string>()
+  const resolvers = entry.resolvers === undefined ? undefined : list(entry.resolvers, 32).map((value): DeclaredDnsResolver => {
+    const resolver = object(value, ['id', 'endpoint', 'responses']), id = text(resolver.id, 120)
+    const ref = object(resolver.endpoint, ['workloadId', 'nicId', 'ipConfigurationId'])
+    const endpoint = { workloadId: text(ref.workloadId, 120), nicId: text(ref.nicId, 120), ipConfigurationId: text(ref.ipConfigurationId, 120) }
+    const key = JSON.stringify(endpoint)
+    if (resolverIds.has(id) || resolverEndpoints.has(key)) fail('duplicate DNS resolver identity')
+    resolverIds.add(id); resolverEndpoints.add(key)
+    if (!namedEndpoints(topology).some((entry) => entry.workload.id === endpoint.workloadId && entry.nic.id === endpoint.nicId
+      && entry.config.id === endpoint.ipConfigurationId && !entry.workload.backingDeviceId)) fail('missing original resolver workload')
+    const ids = new Set<string>(), names = new Set<string>()
+    const responses = list(resolver.responses, 64).map((value) => {
+      const evidence = object(value, ['id', 'name', 'response']), id = text(evidence.id, 120), name = privateDnsName(evidence.name)
+      if (ids.has(id) || names.has(name)) fail('duplicate resolver response ID or query name')
+      ids.add(id); names.add(name)
+      return { id, name, response: validateDeclaredDnsResponse(topology, evidence.response) }
+    })
+    return { id, endpoint, responses }
+  })
+  const result: PrivateDnsWorkspace = { version: 1, configuration, clients, registrationLinkIds, resources,
+    ...(resolvers === undefined ? {} : { resolvers }) }
   materializePrivateDns(topology, result)
   return result
 }
@@ -143,4 +204,11 @@ export function pruneDeletedPrivateDns(next: InventoryTopology, previous: Invent
     : resource.kind === 'vm'
       ? !removed(previous.inventory?.workloads.map((entry) => entry.id) ?? [], next.inventory?.workloads.map((entry) => entry.id) ?? [], resource.workloadId)
       : !removed(previous.sites.map((entry) => entry.id), next.sites.map((entry) => entry.id), resource.siteId))
+  if (workspace.resolvers) {
+    const exists = (topology: InventoryTopology, ref: WorkloadIpReference) => namedEndpoints(topology).some((entry) =>
+      entry.workload.id === ref.workloadId && entry.nic.id === ref.nicId && entry.config.id === ref.ipConfigurationId)
+    workspace.resolvers = workspace.resolvers.filter((resolver) => !exists(previous, resolver.endpoint) || exists(next, resolver.endpoint))
+    for (const resolver of workspace.resolvers) resolver.responses = resolver.responses.filter(({ response }) => response.kind !== 'forward'
+      || next.version === 2 && next.vnets.some((vnet) => vnet.appliances.some((device) => device.id === response.applianceId)))
+  }
 }
