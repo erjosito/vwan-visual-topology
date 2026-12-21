@@ -7,6 +7,7 @@ import { evaluateTcpProxy } from './application-tcp'
 import { evaluateFirewallProxy } from './application-firewall'
 import { evaluateHttpProxy } from './application-http'
 import { ipv4 } from './validation'
+import { resolveFirewallPolicyTopology, validateFirewallPolicyInventory } from './firewall-policy'
 import { applicationReferenceExists, fail, normalizeApplicationHost, object, reference, text, validateApplicationInventory } from './application-inventory'
 export { normalizeApplicationHost } from './application-inventory'
 export { applicationLimits, applicationReferenceKey, applicationReferenceExists, validateApplicationInventory } from './application-inventory'
@@ -259,6 +260,8 @@ export const applicationUnavailable = 'This application or DNS operation has no 
 export const applicationOffline = 'Declared configuration only. No live DNS, health, HTTP, TLS or origin requests are performed.'
 
 export function evaluateApplication(topology: InventoryTopology, input: ApplicationRequest): ApplicationResult {
+  validateFirewallPolicyInventory(topology)
+  topology = resolveFirewallPolicyTopology(topology)
   validateApplicationInventory(topology)
   const request = validateApplicationRequest(input)
   const source = request.kind === 'dns' ? request.resolver : request.client
@@ -306,6 +309,7 @@ export function evaluateApplication(topology: InventoryTopology, input: Applicat
 }
 
 export function applicationProjection(topology: InventoryTopology, scope: InventoryOwner, result?: ApplicationResult) {
+  topology = resolveFirewallPolicyTopology(topology)
   const references = (result?.decisions.flatMap((entry) => entry.references) ?? []).filter((ref) => applicationReferenceExists(topology, ref))
   const subnetIds = new Set<string>(), workloadIds = new Set<string>()
   for (const ref of references) {

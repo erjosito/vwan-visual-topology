@@ -217,6 +217,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
   }
   const [detailLoadBalancer, setDetailLoadBalancer] = useState<string>()
   const [detailWorkloadSubnet, setDetailWorkloadSubnet] = useState<string>()
+  const [detailFirewall, setDetailFirewall] = useState<string>()
   const [snatHubId, setSnatHubId] = useState<string>()
   const [dnsOpen, setDnsOpen] = useState(false)
   const [routingMatrixWanId, setRoutingMatrixWanId] = useState<string>()
@@ -249,6 +250,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
     setFlowDetailSuspended(false)
     setDetailLoadBalancer(undefined)
     setDetailWorkloadSubnet(undefined)
+    setDetailFirewall(undefined)
     setDetailReturnFocus(document.activeElement?.closest('[role="menu"]') ? contextReturnFocus : document.activeElement)
     setContextReturnFocus(null)
     setDetailOwner(id)
@@ -2165,6 +2167,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
         onExploreFlow={exploreFlow}
         initialLoadBalancerId={detailLoadBalancer}
         initialWorkloadSubnetId={detailWorkloadSubnet}
+        initialFirewallId={detailFirewall}
         selectedId={inventorySelection} onSelect={setInventorySelection} commit={(mutate) => commitTopology((next) => mutate(next))}
         selectedTargetId={canvasSelection && ('subnetId' in canvasSelection ? canvasSelection.subnetId
           : 'applianceId' in canvasSelection ? canvasSelection.applianceId : 'gatewayId' in canvasSelection ? canvasSelection.gatewayId
@@ -2192,7 +2195,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
           ...(!singleFlowForCustomIp && pairAnalysis?.reverse ? [{ direction: 'reply' as const, destination: pairAnalysis.reverse.destinationIp,
             evidence: pairAnalysis.reverse.summaryReason, subnetIds: pairAnalysis.reverse.hops.flatMap((hop) => hop.subnetId ? [hop.subnetId] : []) }] : []),
         ]}
-        onClose={() => { setDetailOwner(undefined); setDetailReturnFocus(null); setDetailLoadBalancer(undefined); setDetailWorkloadSubnet(undefined) }} /></Suspense>}
+        onClose={() => { setDetailOwner(undefined); setDetailReturnFocus(null); setDetailLoadBalancer(undefined); setDetailWorkloadSubnet(undefined); setDetailFirewall(undefined) }} /></Suspense>}
       {!recoveryAcknowledged && <div role="alert" data-testid="aznet-recovery-notice">
         <strong>Saved input could not be loaded. Originals have not been overwritten.</strong>
         {recoveryEntries.map((entry, index) => <div key={index}>
@@ -3812,6 +3815,10 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
                             onAddRouteServer={() => addRouteServerToVnet(vnet.id)}
                             onRemoveRouteServer={() => removeRouteServerFromVnet(vnet.id)}
                             onAddFirewall={() => addFirewallToVnet(vnet.id)}
+                            onConfigureFirewall={(id) => {
+                              openDetail(vnet.id)
+                              setDetailFirewall(id)
+                            }}
                             onAddNva={() => openNvaCreation(vnet.id)}
                             onAddVnra={() => openVnraCreation(vnet.id)}
                             onConfigureVnra={(id) => {

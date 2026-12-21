@@ -11,6 +11,7 @@ import { traceLoadBalancer, type LoadBalancerPacketAssessment } from './packet-l
 import type { HaPortsAssessment } from './ha-ports'
 import { tracePrivateLink } from './packet-private-link'
 import { subnetHostError, type SubnetHostEndpoint } from './subnet-host'
+import { matchFirewallNetworkRule, resolveFirewallPolicy, resolveFirewallPolicyTopology, type FirewallPolicyMatch } from './firewall-policy'
 
 export interface WorkloadEndpoint { kind: 'workload'; workloadId: string; nicId: string; ipConfigurationId: string }
 export type PacketEndpoint = WorkloadEndpoint | SubnetHostEndpoint | { kind: 'external'; address: string } | { kind: 'public-ip'; publicIpId: string }
@@ -33,6 +34,7 @@ export interface PacketStep {
   routeId?: string
   tableId?: string
   uncertainty?: TupleUncertainty
+  firewallPolicy?: FirewallPolicyMatch
 }
 
 export function packetStepBeforeUncertainty(step: PacketStep, previous?: PacketStep, checks: readonly NsgCheck[] = []): TupleUncertainty | undefined {
@@ -140,6 +142,7 @@ export function packetEndpointOptions(topology: InventoryTopology, unknownAddres
 }
 
 export function tracePacket(topology: InventoryTopology, request: PacketRequest, simulation?: Simulation | AzSimulationResult): PacketResult {
+  topology = resolveFirewallPolicyTopology(topology)
   validatePacketRequest(request)
   for (const endpoint of [request.source, request.target]) {
     const failed = endpoint.kind === 'workload' && failedWorkloadVm(topology, endpoint.workloadId)
@@ -293,6 +296,34 @@ export function tracePacket(topology: InventoryTopology, request: PacketRequest,
   }
   const sourceNsg = forward.tuple ? endpointNsg(topology, request.source, 'outbound', forward.tuple, nativeSimulation)
     : { outcome: 'not-assessed' as const, checks: [] }
+  let firewallDenied = false
+  if (forward.tuple && !Array.isArray(forward.native)) {
+    for (const applianceId of forward.native?.traversedApplianceIds ?? []) {
+      const policy = resolveFirewallPolicy(topology, applianceId)
+      if (!policy) continue
+      const match = matchFirewallNetworkRule(policy, forward.tuple)
+      const supported = policy.configuration === 'complete' && policy.parentPolicy === 'none'
+        && policy.provisioningState === 'succeeded' && policy.threatIntelligence === 'off' && policy.idps === 'off' && policy.tlsInspection === 'off'
+      const index = forward.steps.findIndex((step) => step.entity.kind === 'appliance' && step.entity.id === applianceId)
+      const reason = !supported ? 'Unknown or unsupported Firewall Policy controls cannot establish a network permission.'
+        : !match ? 'No declared Firewall network rule matches. Application-rule proxy connections require an application request and declared DNS binding.'
+        : `Firewall Policy ${policy.id}, group ${match.groupId}, collection ${match.collectionId}, rule ${match.ruleId}: ${match.action}.`
+      if (index >= 0) {
+        forward.steps[index] = { ...forward.steps[index], firewallPolicy: match, evidence: `${forward.steps[index].evidence} ${reason}` }
+        if (supported && match?.action === 'deny') {
+          forward.steps = forward.steps.slice(0, index + 1)
+          forward.steps[index].after = null
+        }
+      }
+      forward.reasons.push(reason)
+      if (!supported || !match || match.action === 'deny') {
+        firewallDenied = supported && match?.action === 'deny'
+        forward.routing = firewallDenied ? 'unreachable' : 'not-assessed'
+        reply.routing = 'not-assessed'
+        break
+      }
+    }
+  }
   const haPreserved = forwardHa.length === 1 && forwardHa[0].status === 'selected' && !Array.isArray(forward.native)
     && forward.native?.traversedApplianceIds.length === 1 && forward.native.traversedApplianceIds[0] === forwardHa[0].applianceId
     && request.source.kind === 'workload' && request.target.kind === 'workload'
@@ -310,7 +341,7 @@ export function tracePacket(topology: InventoryTopology, request: PacketRequest,
   }
   return {
     source: request.source, target: request.target, forward, reply, ...(haPorts ? { haPorts } : {}),
-    delivery: 'not-assessed', security: nsg.forward.outcome === 'denied' ? 'denied' : 'not-assessed', ...egress, nsg,
+    delivery: 'not-assessed', security: firewallDenied || nsg.forward.outcome === 'denied' ? 'denied' : 'not-assessed', ...egress, nsg,
     limitations: [...(hypothetical ? ['Hypothetical hosts are assumed test endpoints, not allocated IP configurations. Address availability, NIC policy, guest state, service membership, translation and application delivery are not assessed.'] : []),
       'Supported NSG checks and route/egress modeling do not prove guest/firewall policy, a listener, backend health or application delivery.',
       reply.session ? 'The response is conditional on this modeled outbound flow; it does not permit a new Internet-initiated connection.'

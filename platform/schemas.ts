@@ -3,12 +3,41 @@ import { engineVersion, platformLimits, platformModes, platformOperations, suppo
 import type { PlatformMode } from '../src/platform/contract'
 import { evidenceQuerySchema } from './evidence'
 
-export const schemaTopics = ['request', 'requirements', 'endpoints', 'packet', 'evidence-query'] as const
+export const schemaTopics = ['request', 'requirements', 'endpoints', 'packet', 'evidence-query', 'firewall-policy'] as const
 type SchemaTopic = typeof schemaTopics[number]
 const originalId = z.string().min(1).max(120)
 const address = z.string().describe('Explicit IPv4 address; validated by native admission.')
 const port = z.number().int().min(1).max(65535)
 const opaqueObject = z.record(z.string(), z.unknown())
+const policyState = z.enum(['complete', 'unknown'])
+const workloadBinding = z.object({ workloadId: originalId, nicId: originalId, ipConfigurationId: originalId }).strict()
+const collectionControls = {
+  id: originalId, groupId: originalId, groupPriority: z.number().int().min(100).max(65000), priority: z.number().int().min(100).max(65000),
+}
+const firewallPolicySchema = z.object({
+  id: originalId, name: z.string().min(1), sku: z.enum(['Standard', 'Premium']), configuration: policyState,
+  parentPolicy: z.enum(['none', 'unknown']), dnat: z.enum(['none', 'declared', 'unknown']),
+  threatIntelligence: z.enum(['off', 'unknown']), idps: z.enum(['off', 'unknown']), tlsInspection: z.enum(['off', 'unknown']),
+  provisioningState: z.enum(['succeeded', 'unknown']),
+  explicitProxy: z.object({ enabled: z.boolean(), httpPort: port }).strict(),
+  dnsProxy: z.object({ enabled: z.union([z.boolean(), z.literal('unknown')]), servers: z.array(address).max(16), configuration: policyState }).strict(),
+  snat: z.object({ publicIpIds: z.array(originalId).max(16), privateRanges: z.array(z.string()).min(1).max(64).optional(),
+    zoneRedundant: z.boolean().optional(), configuration: policyState }).strict(),
+  dnsBindings: z.array(z.object({ id: originalId, host: z.string(), backend: workloadBinding }).strict()).max(64),
+  collections: z.array(z.discriminatedUnion('type', [
+    z.object({ ...collectionControls, type: z.literal('network'), action: z.enum(['allow', 'deny']),
+      rules: z.array(z.object({ id: originalId, sourcePrefixes: z.array(z.string()).min(1).max(64), destinationPrefixes: z.array(z.string()).min(1).max(64),
+        destinationPorts: z.array(z.union([port, z.literal('*')])).min(1).max(64), protocol: z.enum(['tcp', 'udp', 'any']) }).strict()).max(64) }).strict(),
+    z.object({ ...collectionControls, type: z.literal('application'), action: z.enum(['allow', 'deny']),
+      rules: z.array(z.object({ id: originalId, sourcePrefixes: z.array(z.string()).min(1).max(64), targetFqdns: z.array(z.string()).min(1).max(64),
+        protocol: z.enum(['http', 'https']), port }).strict()).max(64) }).strict(),
+    z.object({ ...collectionControls, type: z.literal('dnat'), action: z.literal('dnat'), rules: z.array(z.object({
+      id: originalId, name: z.string().min(1), priority: z.number().int().min(100).max(65000), protocol: z.enum(['tcp', 'udp']),
+      sourcePrefixes: z.array(z.string()).min(1).max(64), publicIpId: originalId, frontendPort: port, translatedPort: port,
+      target: z.union([workloadBinding, z.object({ kind: z.literal('application-frontend'), serviceId: originalId, frontendId: originalId }).strict()]),
+    }).strict()).max(64) }).strict(),
+  ])).max(64),
+}).strict()
 const workload = z.object({
   kind: z.literal('workload'), workloadId: originalId, nicId: originalId, ipConfigurationId: originalId,
 }).strict()
@@ -110,6 +139,7 @@ export function discoverSchema(mode: PlatformMode, topic: SchemaTopic) {
     endpoints: endpointSchema(),
     packet: packetSchema,
     'evidence-query': evidenceQuerySchema,
+    'firewall-policy': firewallPolicySchema,
   }
   return {
     topic, mode, engineVersion, supportedContractVersions,
@@ -126,6 +156,7 @@ export function discoverSchema(mode: PlatformMode, topic: SchemaTopic) {
       p2s: 'Native v2 supports P2S gateways and representative clients using p2sGateways/p2sClients. Use original clientId endpoints, declared IPv4 route evidence and independent return routing. Older readers may retain these optional fields without modeling them; require capabilities.p2s native-v2 support. No OS, authentication, forced-tunnel or client-to-client assessment.',
       evaluate: 'Requires 1-64 uniquely identified requirements.',
       application: 'Requires contractVersion 2 and application; excludes packet, vpnPacket and requirements. Application declarations in topology also require version 2.',
+      firewallPolicy: 'inventory.firewallPolicies[] contains reusable policies; inventory.firewallPolicyAttachments[] binds applianceId/policyId to original native-v2 VNet Azure Firewalls. Attached policy is canonical. Appliance-specific public IPs, DNAT targets and DNS workload bindings cannot be reused across multiple attachments. DNS servers and bindings are declared configuration only, not live resolution.',
       packet: 'Top-level packet and vpnPacket require simulate; transitions allow simulate or evaluate.',
       provider: 'Only full mode with native topology version 2 is supported.',
     },

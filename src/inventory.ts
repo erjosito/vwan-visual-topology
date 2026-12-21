@@ -1,6 +1,7 @@
 import { cidr, contains, formatIpv4, ipv4 } from './ipv4'
 import type { Topology } from './model'
 import type { AzNetTopology } from './azure-net/model'
+import { resolveFirewallPolicyTopology, validateFirewallPolicyInventory, type FirewallPolicy, type FirewallPolicyAttachment } from './firewall-policy'
 
 export interface InventorySubnet { id: string; name: string; prefix: string }
 export interface InventoryOwner { kind: 'spoke' | 'vnet'; id: string }
@@ -169,6 +170,8 @@ export interface NetworkInventory {
   natGateways?: NatGateway[]
   routerSnatPolicies?: RouterSnatPolicy[]
   routerDnatPolicies?: RouterDnatPolicy[]
+  firewallPolicies?: FirewallPolicy[]
+  firewallPolicyAttachments?: FirewallPolicyAttachment[]
   privateLinkServices?: PrivateLinkService[]
   privateEndpointConnections?: PrivateEndpointConnection[]
   loadBalancers?: NetworkLoadBalancer[]
@@ -205,6 +208,8 @@ export function publicIpv4(address: string): boolean {
 }
 
 export function validateInventory(topology: InventoryTopology): void {
+  validateFirewallPolicyInventory(topology)
+  topology = resolveFirewallPolicyTopology(topology)
   if (topology.inventory === undefined && (topology.version === 2 || !topology.spokes.some((spoke) => spoke.subnets !== undefined))) return
   const fail = (message: string): never => { throw new Error(`Inventory: ${message}`) }
   const text = (value: unknown, label: string, isId = false): string => {
@@ -855,6 +860,8 @@ export function pruneDeletedInventory(next: InventoryTopology, previous: Invento
     !routerExists(previous, policy.owner) || routerExists(next, policy.owner))
   if (next.inventory.routerDnatPolicies) next.inventory.routerDnatPolicies = next.inventory.routerDnatPolicies.filter((policy) =>
     !routerExists(previous, policy.owner) || routerExists(next, policy.owner))
+  if (next.inventory.firewallPolicyAttachments) next.inventory.firewallPolicyAttachments = next.inventory.firewallPolicyAttachments.filter((attachment) =>
+    routerExists(next, { kind: 'appliance', id: attachment.applianceId }))
   if (next.inventory.natGateways) next.inventory.natGateways = next.inventory.natGateways.filter((gateway) => {
     const oldOwner = before.find((owner) => sameInventoryOwner(owner, gateway.owner))
     const newOwner = after.find((owner) => sameInventoryOwner(owner, gateway.owner))
