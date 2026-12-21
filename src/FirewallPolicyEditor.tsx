@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { resolveFirewallPolicy, type FirewallPolicy } from './firewall-policy'
-import { attachFirewallPolicy, createFirewallPolicy, detachFirewallPolicy, firewallPolicyDiagnostics, migrateFirewallPolicy } from './firewall-policy-edit'
+import { attachFirewallPolicy, cloneFirewallPolicy, createFirewallPolicy, detachFirewallPolicy, firewallPolicyDiagnostics, migrateFirewallPolicy } from './firewall-policy-edit'
 import type { InventoryTopology } from './inventory'
 import { FirewallFilterCollectionEditor } from './FirewallFilterCollectionEditor'
 import { FirewallDnsBindingEditor } from './FirewallDnsBindingEditor'
@@ -16,21 +16,28 @@ export function FirewallPolicyEditor({ topology, applianceId, change }: {
   change: (update: (draft: InventoryTopology) => void) => boolean
 }) {
   const [reuseId, setReuseId] = useState('')
-  const policy = resolveFirewallPolicy(topology, applianceId)
+  const [selectedId, select] = useState('')
+  const attached = resolveFirewallPolicy(topology, applianceId)
+  const policies = topology.inventory?.firewallPolicies ?? []
+  const policy = policies.find(entry => entry.id === selectedId) ?? attached
   const legacy = topology.application?.services.some(service => service.firewallProxy?.applianceId === applianceId)
     || topology.inventory?.routerSnatPolicies?.some(entry => entry.owner.kind === 'appliance' && entry.owner.id === applianceId)
     || topology.inventory?.routerDnatPolicies?.some(entry => entry.owner.kind === 'appliance' && entry.owner.id === applianceId)
   const appliance = topology.version === 2 ? topology.vnets.flatMap(vnet => vnet.appliances).find(device => device.id === applianceId) : undefined
   const update = (mutate: (policy: FirewallPolicy, draft: InventoryTopology) => void) => change(draft => {
-    const current = resolveFirewallPolicy(draft, applianceId)
-    if (!current) throw new Error(t('No attached policy'))
+    const current = draft.inventory?.firewallPolicies?.find(entry => entry.id === policy?.id)
+    if (!current) throw new Error(t('Select a policy'))
     mutate(current, draft)
   })
   return <section data-testid="firewall-policy-editor">
     <h3>{t('Azure Firewall Policy')}: {appliance?.name}</h3>
-    <p>{t('Attached policy')}: <strong>{policy?.name ?? t('No attached policy')}</strong>{policy && <> (<code>{policy.id}</code>)</>}</p>
+    <p data-testid="firewall-policy-attached">{t('Attached policy')}: <strong>{attached?.name ?? t('No attached policy')}</strong>{attached && <> (<code>{attached.id}</code>)</>}</p>
     {firewallPolicyDiagnostics(topology, applianceId).map(message => <p role="alert" key={message}>{message}</p>)}
-    {!policy ? <>
+    {policies.length > 0 && <label>{t('Policy to edit')}<select value={policy?.id ?? ''} onChange={event => select(event.target.value)}>
+      <option value="">{t('Select a policy')}</option>
+      {policies.map(entry => <option key={entry.id} value={entry.id}>{entry.name} ({entry.id})</option>)}
+    </select></label>}
+    {!attached && <>
       {legacy ? <>
         <p>{t('Existing NAT and proxy declarations must be migrated together before attaching a policy. Original rules and unknown controls are preserved.')}</p>
         <button type="button" onClick={() => change(draft => Object.assign(draft, migrateFirewallPolicy(draft, applianceId)))}>
@@ -40,19 +47,20 @@ export function FirewallPolicyEditor({ topology, applianceId, change }: {
         <form onSubmit={event => {
           event.preventDefault()
           const name = String(new FormData(event.currentTarget).get('name'))
-          change(draft => {
+          const id = `firewall-policy-${crypto.randomUUID()}`
+          if (change(draft => {
             const inventory = draft.inventory ??= { workloads: [], nics: [], publicIps: [] }
-            const next = createFirewallPolicy(`firewall-policy-${crypto.randomUUID()}`, name)
+            const next = createFirewallPolicy(id, name)
             ;(inventory.firewallPolicies ??= []).push(next)
             Object.assign(draft, attachFirewallPolicy(draft, applianceId, next.id))
-          })
+          })) select(id)
         }}>
           <label>{t('Policy name')}<input name="name" required maxLength={120} defaultValue={`${appliance?.name ?? 'Firewall'} policy`} /></label>
           <button type="submit">{t('Create and attach policy')}</button>
         </form>
         <form onSubmit={event => {
           event.preventDefault()
-          change(draft => Object.assign(draft, attachFirewallPolicy(draft, applianceId, reuseId)))
+          if (change(draft => Object.assign(draft, attachFirewallPolicy(draft, applianceId, reuseId)))) select(reuseId)
         }}>
           <label>{t('Reuse existing policy')}<select required value={reuseId} onChange={event => setReuseId(event.target.value)}>
             <option value="">{t('Select a policy')}</option>
@@ -61,10 +69,27 @@ export function FirewallPolicyEditor({ topology, applianceId, change }: {
           <button type="submit">{t('Attach policy')}</button>
         </form>
       </>}
-    </> : <>
-      <p>{t('Changes affect every Firewall attached to this policy.')}</p>
-      <p>{t('Detach keeps the policy and its rules for later reuse, but removes its application and packet assessment binding from this Firewall.')}</p>
-      <button type="button" onClick={() => change(draft => Object.assign(draft, detachFirewallPolicy(draft, applianceId)))}>{t('Detach policy')}</button>
+    </>}
+    {policy && <div key={policy.id}>
+      <p data-testid="firewall-policy-selected">{t('Editing policy')}: <strong>{policy.name}</strong> (<code>{policy.id}</code>)</p>
+      <p>{t(topology.inventory?.firewallPolicyAttachments?.some(entry => entry.policyId === policy.id)
+        ? 'Changes affect every Firewall attached to this policy.' : 'This policy is unattached. Editing it does not change any Firewall attachment.')}</p>
+      <button type="button" onClick={() => {
+        const id = `firewall-policy-${crypto.randomUUID()}`
+        const baseName = t('Copy of {0}', policy.name).slice(0, 110)
+        let name = baseName, suffix = 2
+        while (policies.some(entry => entry.name === name)) name = `${baseName} (${suffix++})`
+        if (change(draft => Object.assign(draft, cloneFirewallPolicy(draft, policy.id, id, name)))) select(id)
+      }}>{t('Clone policy')}</button>
+      <p>{t('Cloning copies saved settings into an independent, unattached policy. Resource references and unknown controls are preserved; attachment compatibility is checked separately.')}</p>
+      {attached?.id === policy.id ? <>
+        <p>{t('Detach keeps the policy and its rules for later reuse, but removes its application and packet assessment binding from this Firewall.')}</p>
+        <button type="button" onClick={() => {
+          if (change(draft => Object.assign(draft, detachFirewallPolicy(draft, applianceId)))) select('')
+        }}>{t('Detach policy')}</button>
+      </> : <button type="button" onClick={() => change(draft => Object.assign(draft, attachFirewallPolicy(draft, applianceId, policy.id)))}>
+        {t('Attach selected policy')}
+      </button>}
       <form data-testid="firewall-policy-settings" key={JSON.stringify([policy, topology.inventory?.publicIps])} onSubmit={event => {
         event.preventDefault()
         const data = new FormData(event.currentTarget)
@@ -134,6 +159,6 @@ export function FirewallPolicyEditor({ topology, applianceId, change }: {
       <FirewallDnatCollectionEditor topology={topology} policy={policy} applianceId={applianceId} change={change} />
       <FirewallDnsBindingEditor topology={topology} bindings={policy.dnsBindings}
         save={bindings => update(next => { next.dnsBindings = bindings })} />
-    </>}
+    </div>}
   </section>
 }

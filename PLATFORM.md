@@ -199,6 +199,16 @@ listener/rule/member/endpoint fields are not thereby enabled.
 | AppGW / Firewall composition | One Firewall stage on one chosen HTTP leg: explicit network-rule allow with actual private SNAT ranges and independent return, application-rule interception with original DNS binding and third connection, or original public Firewall DNAT to the selected AppGW private frontend. Original resource adapters, not invented NICs; no arbitrary chains. |
 | Firewall explicit/application proxy | Original native v2 Standard/Premium Firewall, policy and declared DNS-bound private workload. Explicit HTTP/HTTPS CONNECT or intercepted HTTP/non-inspected HTTPS. Network rules precede application rules; HTTP Host can retarget through a declared binding while HTTPS SNI retains the original destination. No live DNS, TLS inspection, inherited policies, IDPS, public upstream or Private Link/extra-router composition. |
 
+The Firewall Policy editor can clone a saved policy into an independent,
+unattached copy with a new policy ID and editable name. Cloning preserves
+collection/rule identities within their policy scope, settings, resource
+references and unknown controls, without changing the source or any Firewall
+attachment. Select a policy to edit it separately from the policy attached to
+the current Firewall; attachment is an explicit action subject to existing
+compatibility checks. Copied public IP, DNAT and workload references are not
+remapped or automatically valid for another Firewall. Copies do not inherit
+later source changes, and inherited-policy evaluation remains unsupported.
+
 [`application.ts`](src/application.ts) and
 [`application-inventory.ts`](src/application-inventory.ts) define admitted
 configuration/request shapes; [`application.test.ts`](src/application.test.ts)
