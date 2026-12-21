@@ -403,6 +403,45 @@ for (const language of ['en', 'ja'] as const) {
       .map((entry: { taskId: string }) => entry.taskId)).toEqual(lesson.taskOrder)
   })
 
+  for (const repaired of [false, true]) test(`${language}: C12 ${repaired ? 'preserves a repaired draft through a visible verifier failure and retry' : 'recognizes the visible original table with its service route absent'}`, async ({ page }) => {
+    await loadLanguage(language)
+    await page.setViewportSize({ width: 1844, height: 904 })
+    await page.addInitScript(() => localStorage.setItem('aznet-ui-preview:v1', 'true'))
+    await seedCurrentTask(page, 'v2-handover.inspect-source', language)
+    await page.goto('/')
+    await openLearning(page)
+    if (repaired) {
+      const connection = page.getByTestId('aznet-vnet-connection-east-service')
+      await connection.focus()
+      await connection.press('Enter')
+      const labels = page.getByTestId('vwan-vnet-connection-panel').getByLabel(translate(language, 'Propagation labels'), { exact: true })
+      await labels.fill('shared')
+      await labels.press('Tab')
+      await page.keyboard.press('Escape')
+      await page.route('**/src/platform/browser-worker.ts*', (route) => route.abort())
+    }
+    const practice = await topology(page)
+    const completions = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!).completions, guidedProgressKey)
+    await page.getByTestId('aznet-vwanhub-west-hub').focus()
+    await page.keyboard.press('Shift+F10')
+    await page.getByRole('menuitem', { name: translate(language, 'Inspect Virtual WAN Hub BGP table'), exact: true }).click()
+    await page.getByRole('combobox', { name: translate(language, 'Hub routing table') }).selectOption('workloads')
+    const table = page.getByTestId('aznet-control-rib-card'), sidebar = learningSidebar(page)
+    await expect(table.locator('[data-prefix="10.143.0.0/16"]')).toHaveCount(repaired ? 1 : 0)
+    await expect(table.locator('[data-prefix="10.142.0.0/16"]')).toBeVisible()
+    if (repaired) {
+      await expect(sidebar.getByTestId('learning-feedback')).toContainText('WORKER_FAILURE', { timeout: 15_000 })
+      await expect(sidebar.getByTestId('learning-feedback')).toContainText(runnerLabels.inspectionUnassessed[language])
+      await expect(sidebar.getByTestId('learning-debrief')).toHaveCount(0)
+      expect(await topology(page)).toEqual(practice)
+      expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)!).completions, guidedProgressKey)).toEqual(completions)
+      await page.unroute('**/src/platform/browser-worker.ts*')
+      await sidebar.getByRole('button', { name: runnerLabels.retry[language], exact: true }).click()
+    }
+    await expect(sidebar.getByTestId('learning-debrief')).toBeVisible({ timeout: 15_000 })
+    expect(await topology(page)).toEqual(practice)
+  })
+
   test(`${language}: C11 establishes two-hub color isolation before shared access and independent replies`, async ({ page }) => {
     test.setTimeout(180_000)
     await loadLanguage(language)
