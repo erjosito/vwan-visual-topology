@@ -14,6 +14,8 @@ export const AZURE_NET_SAMPLE_OPTIONS: readonly Pick<SampleGalleryEntry, 'id' | 
   { id: 'appgw-only', title: 'Basic Application Gateway', category: 'application-gateway' },
   { id: 'appgw-firewall-parallel', title: 'Application Gateway in parallel with Azure Firewall', category: 'application-gateway' },
   { id: 'appgw-before-firewall', title: 'Application Gateway in front of Azure Firewall', category: 'application-gateway' },
+  { id: 'firewall-return-asymmetry-risk', title: 'Can a hub-wide UDR make Firewall replies asymmetric?', category: 'validation' },
+  { id: 'gateway-subnet-hub-udr-risk', title: 'Does a hub-wide GatewaySubnet UDR break coexistence rules?', category: 'validation' },
   { id: 'azure-vnet-indirect-firewall', title: 'Virtual WAN indirect spoke through Azure Firewall', category: 'flagship' },
   { id: 'subnet-peering', title: 'Selected subnet peering', category: 'validation' },
   { id: 'connected-vnet-groups', title: 'Regional and global connected VNet groups', category: 'flagship' },

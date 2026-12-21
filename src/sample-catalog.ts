@@ -1,5 +1,6 @@
 import { FOUNDATION_SAMPLE_GALLERY } from './gallery-foundations'
 import { APPGW_SAMPLE_GALLERY } from './gallery-appgw'
+import { ROUTING_TRAP_SAMPLE_GALLERY } from './gallery-routing-traps'
 import { aznetGalleryUpdates } from './gallery-aznet-evidence'
 
 export type SampleTrackId = 'foundations-selection' | 'security-inspection' | 'hybrid-bgp'
@@ -79,6 +80,7 @@ const inspectionControl = 'Control: Spoke2 10.102.1.4 to the same branch remains
 const azureNetSampleGallery: readonly SampleGalleryEntry[] = [
   ...FOUNDATION_SAMPLE_GALLERY,
   ...APPGW_SAMPLE_GALLERY,
+  ...ROUTING_TRAP_SAMPLE_GALLERY,
   {
     id: 'azure-vnet-indirect-firewall',
     role: 'reference', qualification: { status: 'pending', note: 'Exact indirect-spoke source mapping and separate return-route and propagation experiments need qualification.' },

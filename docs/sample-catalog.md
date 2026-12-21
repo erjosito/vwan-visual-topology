@@ -111,6 +111,8 @@ not yet qualified, even where individual engine tests already exist.
 | `appgw-only` | Full Hybrid | Application Gateway / inspection | Intermediate | Reference / model-qualified | Separate public client and HTTPS backend connections; no Firewall |
 | `appgw-firewall-parallel` | Full Hybrid | Application Gateway / inspection | Intermediate | Reference / model-qualified | Inbound HTTPS bypasses Firewall; workload default UDR selects Firewall |
 | `appgw-before-firewall` | Full Hybrid | Application Gateway / inspection | Intermediate | Reference / model-qualified | Explicit network policy and symmetric backend UDRs preserve the AppGW source |
+| `firewall-return-asymmetry-risk` | Full Hybrid | Validation / diagnostics | Intermediate | Intentional fault lab / model-qualified | A selected broad spoke UDR exposes possible Firewall return asymmetry; narrow only to common services |
+| `gateway-subnet-hub-udr-risk` | Full Hybrid | Validation / diagnostics | Intermediate | Intentional fault lab / model-qualified | Diagnose a hub-wide GatewaySubnet UDR in ER/VPN coexistence without predicting an internal BGP failure |
 | `azure-vnet-indirect-firewall` | Full Hybrid | Reference / inspection | Intermediate | Reference / model-qualified | Qualify only the documented indirect-spoke experiment and its separate controls |
 | `subnet-peering` | Full Hybrid | Validation / foundations | Intermediate | Specialist / pending | Review feature restrictions; not a whole-VNet peering baseline |
 | `connected-vnet-groups` | Full Hybrid | Reference / multi-region | Intermediate | Reference / model-qualified | Withdraw one membership; preserve the overlapping-group non-transitivity boundary |
@@ -134,6 +136,41 @@ control-plane or forwarding conditions, while the larger references provide
 context those fixtures intentionally omit. Consolidation is at the discovery
 layer: one shared catalog replaces duplicated workspace gallery metadata, and
 stress cases no longer compete with clean reference starting points.
+
+## Small routing-risk investigations
+
+These two independently authored cases are inspired by
+[Don't let your Azure Routes bite you](https://blog.cloudtrooper.net/2020/11/28/dont-let-your-azure-routes-bite-you/).
+Both appear under **Routing traps and diagnostics**, with English and Japanese
+study guides, source links, exact edits and explicit model boundaries.
+
+In `firewall-return-asymmetry-risk`, inspect the warning naming **Application
+inspection routes / Inspect hub**, its source subnet and the Firewall subnet.
+The diagnostic checks native winning routes across the possible return-address
+domain, not one guessed instance IP or CIDR overlap alone. More-specific direct
+exceptions remove only the covered risk; partial exceptions do not establish
+safety. Change `risk-inspect-hub` from `10.90.0.0/16` to `10.90.2.0/24`.
+The warning disappears while owned `10.91.1.4` and common-services `10.90.2.4`
+still traverse `risk-fw` independently in both directions. The declared public
+DNAT rule provides context, not proof of a failing connection. This is possible
+managed-instance asymmetry, not selection of a particular instance or a
+prediction that every connection fails.
+
+In `gateway-subnet-hub-udr-risk`, the hub has supported ER and route-based VPN
+gateway prerequisites, a separate `GatewaySubnet`, Firewall, common services,
+one spoke and one VPN branch. The deliberately broad `coexist-inspect-hub` UDR
+includes `GatewaySubnet` and triggers the existing coexistence error. Narrow it
+from `10.92.0.0/16` to `10.92.2.0/24`, retaining the separate
+`10.93.0.0/16` workload-return UDR. The overlap error clears; the informational
+coexistence limitations remain. In the repaired state, branch `172.20.1.4`
+communicates with workload `10.93.1.4` and services `10.92.2.4` through
+`coexist-fw` in both directions.
+
+The faulty coexistence configuration is retained for diagnosis, not assigned a
+fabricated BGP-down state, withdrawal sequence or deterministic workload outage.
+Managed Firewall sessions and internal gateway BGP sessions remain outside the
+model. Undoing either repair restores its original configuration finding.
+No live Azure lab is needed to qualify these bounded diagnostic experiments.
 
 ## Minimal route-selection references
 

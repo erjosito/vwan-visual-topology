@@ -3365,6 +3365,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
                               finding.category !== 'private-endpoint-udr-bypass' &&
                               finding.category !== 'peering-non-transitive-next-hop' &&
                               finding.category !== 'udr-next-hop-unresolved' &&
+                              finding.category !== 'firewall-return-asymmetry-risk' &&
                               finding.category !== 'asymmetric-firewall-bypass' && (
                                 <button
                                   type="button"
