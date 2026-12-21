@@ -1,5 +1,6 @@
 import { openWorkspaceMenu, revealInDisclosures, runWorkspaceHistory } from './document-action-helpers'
 import { expect, test, type Page } from '@playwright/test'
+import AxeBuilder from '@axe-core/playwright'
 import type { Topology } from '../src/model'
 import { createEmptyAzNetTopology, type AzNetTopology } from '../src/azure-net/model'
 import type { NetworkInventory } from '../src/inventory'
@@ -120,6 +121,9 @@ for (const language of ['en', 'ja'] as const) {
 
   test(`${language}: explicit Internet packet checks retain NSG deny, tuple scope, unknown and invalidation`, async ({ page }) => {
     const topology = internetPostureDesign(), owner = { kind: 'vnet' as const, id: 'internet' }
+    topology.inventory!.workloads.push({ id: 'legacy-client', name: 'Legacy client', nicIds: ['legacy-nic'] })
+    topology.inventory!.nics.push({ id: 'legacy-nic', name: 'Legacy NIC', owner,
+      ipConfigurations: [{ id: 'legacy-ip', name: 'Primary', subnetId: 'legacy', privateIp: '10.99.2.4' }] })
     topology.inventory!.networkSecurityGroups = [{ id: 'nsg', name: 'Outbound policy', rules: [{
       id: 'deny-tcp', name: 'DenyHttps', priority: 100, direction: 'outbound', action: 'deny', protocol: 'tcp',
       sources: ['*'], destinations: ['Internet'], sourcePorts: ['*'], destinationPorts: ['443'],
@@ -151,11 +155,19 @@ for (const language of ['en', 'ja'] as const) {
     await check.getByRole('button', { name: t('Evaluate this packet'), exact: true }).click()
     await expect(result.locator('> p').first()).toContainText(t('allowed'))
     await expect(result.locator('> p').nth(1)).toContainText(t('configured'))
+    expect((await new AxeBuilder({ page }).include('[data-testid="network-detail-dialog"]').analyze()).violations).toEqual([])
     await check.getByLabel(t('External IPv4 address'), { exact: true }).fill('10.0.0.1')
     await expect(result).toHaveCount(0)
     await check.getByRole('button', { name: t('Evaluate this packet'), exact: true }).click()
     await expect(check.getByRole('alert')).toBeVisible()
     await expect(result).toHaveCount(0)
+    const legacy = page.getByTestId('subnet-internet-posture').nth(1)
+    await legacy.getByRole('button', { name: t('Check an Internet packet'), exact: true }).click()
+    await expect(check).toHaveCount(0)
+    await legacy.getByLabel(t('Packet source'), { exact: true }).selectOption(JSON.stringify(['workload', 'legacy-client', 'legacy-nic', 'legacy-ip']))
+    await legacy.getByRole('button', { name: t('Evaluate this packet'), exact: true }).click()
+    await expect(legacy.getByTestId('internet-packet-result').locator('> p').nth(1)).toContainText(t('legacy-implicit'))
+    expect((await new AxeBuilder({ page }).include('[data-testid="network-detail-dialog"]').analyze()).violations).toEqual([])
     expect(await page.getByTestId('network-detail-dialog').evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true)
   })
 

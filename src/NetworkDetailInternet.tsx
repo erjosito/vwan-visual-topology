@@ -1,14 +1,13 @@
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense } from 'react'
 import { t } from './i18n'
 import type { InventoryOwner, InventoryTopology } from './inventory'
 import { networkDetailInternetPosture } from './network-detail-projection'
 
 const InternetPacketCheck = lazy(() => import('./NetworkDetailInternetCheck'))
 
-export function NetworkDetailInternet({ topology, owner, subnetId }: {
-  topology: InventoryTopology; owner: InventoryOwner; subnetId: string
+export function NetworkDetailInternet({ topology, owner, subnetId, check, onToggleCheck }: {
+  topology: InventoryTopology; owner: InventoryOwner; subnetId: string; check: boolean; onToggleCheck: () => void
 }) {
-  const [check, setCheck] = useState(false)
   const posture = networkDetailInternetPosture(topology, owner, subnetId)
   const defaults = {
     disabled: 'Default outbound: disabled (private subnet). Explicit outbound is required for direct Internet egress.',
@@ -21,7 +20,7 @@ export function NetworkDetailInternet({ topology, owner, subnetId }: {
       || candidate.lb.rulesStatus === 'unknown' || candidate.pool.membersStatus === 'unknown' || !candidate.frontends.length
       ? ` (${t('Not assessed')})` : ''}`).join(', ')
     : t('No declared LB SNAT candidate')
-  return <section className="detail-internet-posture" aria-label={t('Internet egress')} data-testid="subnet-internet-posture">
+  return <section className="detail-internet-posture" aria-label={`${t('Internet egress')}: ${subnetId}`} data-testid="subnet-internet-posture">
     <strong>{t('Internet egress')}</strong>
     <p>{t(defaults[posture.defaultOutbound])}</p>
     <p>{posture.nat ? t('Subnet NAT Gateway: {0}', posture.nat.name)
@@ -57,7 +56,7 @@ export function NetworkDetailInternet({ topology, owner, subnetId }: {
       <p>{t('Subnet and NIC NSGs and the selected Firewall policy can block traffic. Permission depends on the source, destination, protocol and port; it is not a subnet-wide yes/no property.')}</p>
     </details>
     <p className="detail-packet-permission">{t('Packet permission: not evaluated by configuration posture.')}</p>
-    <button type="button" aria-expanded={check} onClick={() => setCheck(!check)}>{t('Check an Internet packet')}</button>
+    <button type="button" aria-expanded={check} onClick={onToggleCheck}>{t('Check an Internet packet')}</button>
     {check && <Suspense fallback={<p role="status">{t('Loading…')}</p>}>
       <InternetPacketCheck topology={topology} owner={owner} subnetId={subnetId} />
     </Suspense>}

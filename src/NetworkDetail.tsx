@@ -84,6 +84,7 @@ export function NetworkDetail({ topology, owner, nvaBgpPeers, selectedId, select
   const [loadBalancerId, setLoadBalancerId] = useState(initialLoadBalancerId)
   const [subnetQuery, setSubnetQuery] = useState('')
   const [subnetPage, setSubnetPage] = useState(0)
+  const [internetCheckSubnetId, setInternetCheckSubnetId] = useState<string>()
   const [sharedFocus, setSharedFocus] = useState<{ key: string; sequence: number }>()
   const [subnetFocus, setSubnetFocus] = useState<{ id: string }>()
   const [menu, setMenu] = useState<{ title: string; actions: ContextAction[]; x: number; y: number; invoker: HTMLElement }>()
@@ -371,7 +372,8 @@ export function NetworkDetail({ topology, owner, nvaBgpPeers, selectedId, select
               {applicationSelection.subnetIds.has(subnet.id) && <p data-testid="application-subnet-reference"><strong>{t('Selected application reference')}</strong>: <code>{subnet.id}</code></p>}
               {directions.map((direction) => <p key={direction}><strong>{t(direction === 'forward' ? 'Forward routing' : 'Reply routing')}</strong></p>)}
               <p className="detail-subnet-count">{t('{0} NIC attachments', attached.length)}</p>
-              <NetworkDetailInternet topology={topology} owner={owner} subnetId={subnet.id} />
+              <NetworkDetailInternet topology={topology} owner={owner} subnetId={subnet.id} check={internetCheckSubnetId === subnet.id}
+                onToggleCheck={() => setInternetCheckSubnetId(previous => previous === subnet.id ? undefined : subnet.id)} />
               <details open className="detail-subnet-content"><summary>{t('Attached devices and policies')}</summary>
               <div className={localLbs.length ? 'detail-lb-cluster' : undefined}>
               {localLbs.length > 0 && <div className="detail-internal-lbs">{showLoadBalancers(localLbs.filter(entity => !publicLb(entity)))}</div>}
