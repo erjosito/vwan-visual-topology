@@ -11,9 +11,9 @@ export function isFirewallWorkloadBackend(backend: FirewallProxyBackend): backen
 }
 
 export function firewallExternalAddress(topology: InventoryTopology, address: string): boolean {
-  if (!publicIpv4(address)) return false
-  const prefixes = [...(topology.version === 2 ? topology.vnets : topology.spokes).flatMap(owner => owner.prefixes), ...topology.sites.flatMap(site => site.prefixes),
-    ...(topology.version === 2 ? topology.vnets.flatMap(vnet => vnet.appliances.flatMap(device => device.advertisedPrefixes ?? [])) : []),
+  if (topology.version !== 2 || !publicIpv4(address)) return false
+  const prefixes = [...[...topology.vnets, ...topology.sites].flatMap(owner => owner.prefixes),
+    ...topology.vnets.flatMap(vnet => vnet.appliances.flatMap(device => device.advertisedPrefixes ?? [])),
     ...(topology.inventory?.publicIpPrefixes?.flatMap(prefix => prefix.prefix ? [prefix.prefix] : []) ?? [])]
   return !prefixes.some(prefix => contains(prefix, ipv4(address)!))
     && !topology.inventory?.publicIps.some(ip => ip.address === address)
