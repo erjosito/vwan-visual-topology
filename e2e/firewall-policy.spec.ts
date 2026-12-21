@@ -8,6 +8,7 @@ import { migrateFirewallPolicy } from '../src/firewall-policy-edit'
 import type { AzNetTopology } from '../src/azure-net/model'
 import { loadLanguage, translate } from '../src/messages'
 import '../src/firewall-policy-messages-ja'
+import '../src/firewall-control-messages-ja'
 import '../src/packet-messages-ja'
 import '../src/application-messages-ja'
 import '../src/network-detail-messages-ja'
@@ -34,6 +35,78 @@ async function openFromFirewallRow(page: Page, language: 'en' | 'ja' = 'en', ind
   return editor
 }
 const read = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology as AzNetTopology)
+
+for (const language of ['en', 'ja'] as const) {
+  test(`${language}: control declarations and request-bound scenarios never grant inspected forwarding`, async ({ page }) => {
+    await loadLanguage(language)
+    const t = (text: string) => translate(language, text)
+    const topology = migrateFirewallPolicy(applicationFirewallTopology(), 'firewall')
+    resolveFirewallPolicy(topology, 'firewall')!.dnsProxy = { enabled: false, configuration: 'complete', servers: [] }
+    await prepare(page, topology, language)
+    const editor = await openFromFirewallRow(page, language)
+    const settings = editor.getByTestId('firewall-policy-settings')
+    await settings.getByRole('combobox', { name: t('Firewall SKU'), exact: true }).selectOption('Premium')
+    await settings.getByRole('combobox', { name: t('Threat intelligence mode'), exact: true }).selectOption('deny')
+    await settings.getByRole('combobox', { name: t('IDPS mode'), exact: true }).selectOption('deny')
+    await settings.getByRole('combobox', { name: t('TLS inspection mode'), exact: true }).selectOption('enabled')
+    await settings.getByRole('combobox', { name: t('Threat intelligence allowlist state'), exact: true }).selectOption('none')
+    await settings.getByRole('combobox', { name: t('IDPS bypass state'), exact: true }).selectOption('none')
+    await settings.getByRole('button', { name: t('Save policy settings'), exact: true }).click()
+    const collections = editor.getByTestId('firewall-filter-collections')
+    await collections.getByRole('button', { name: t('Edit collection'), exact: true }).click()
+    await collections.getByRole('button', { name: t('Edit rule'), exact: true }).click()
+    await collections.getByRole('combobox', { name: t('Application-rule TLS inspection'), exact: true }).selectOption('true')
+    await collections.getByRole('button', { name: t('Save rule'), exact: true }).click()
+    const saved = await read(page), policy = resolveFirewallPolicy(saved, 'firewall')!
+    expect(policy).toMatchObject({ sku: 'Premium', tlsInspection: 'enabled', idps: 'deny', threatIntelligence: 'deny',
+      assessment: { threatIntelligenceAllowlist: 'none', idpsBypass: 'none' } })
+    expect(policy.collections[0].rules[0]).toHaveProperty('terminateTls', true)
+    expect(JSON.stringify(policy)).not.toMatch(/certificate|keyVault|managedIdentity|privateKey/i)
+    await closeNetworkConfiguration(page, language)
+    await page.getByTestId('network-detail-dialog').getByRole('button', { name: t('Close VNet detail'), exact: true }).click()
+    await runWorkspaceHistory(page, 'Undo')
+    expect(resolveFirewallPolicy(await read(page), 'firewall')!.collections[0].rules[0]).not.toHaveProperty('terminateTls')
+    await runWorkspaceHistory(page, 'Redo')
+    expect(await read(page)).toEqual(saved)
+    await page.reload()
+    await openFromFirewallRow(page, language)
+    await closeNetworkConfiguration(page, language)
+    await openNetworkConfiguration(page, language)
+    const panel = page.getByTestId('application-flow-panel')
+    await panel.getByLabel(t('Application operation'), { exact: true }).selectOption('firewall-proxy')
+    await panel.getByLabel(t('Original client or resolver'), { exact: true }).selectOption({
+      label: 'client VM / client NIC / Primary (100.64.1.4) [Client / client]',
+    })
+    const scenario = panel.getByTestId('firewall-control-scenario')
+    await scenario.locator('summary').first().click()
+    await scenario.getByRole('combobox', { name: t('Threat indicator scenario'), exact: true }).selectOption('matched')
+    await scenario.getByRole('combobox', { name: t('IDPS signature scenario'), exact: true }).selectOption('matched')
+    await scenario.getByLabel(t('Supplied signature ID'), { exact: true }).fill('supplied-signature')
+    await scenario.getByRole('combobox', { name: t('Assumed effective signature action'), exact: true }).selectOption('deny')
+    await scenario.getByRole('combobox', { name: t('Assumed payload visibility'), exact: true }).selectOption('plaintext')
+    await scenario.getByRole('button', { name: t('Bind scenario to current request'), exact: true }).click()
+    const run = panel.getByRole('button', { name: t('Inspect application contract'), exact: true })
+    await run.click()
+    const tls = panel.getByTestId('firewall-control-tls-inspection'), ti = panel.getByTestId('firewall-control-threat-intelligence')
+    await expect(tls).toContainText(`${t('Configuration')}: ${t('satisfied')}`)
+    await expect(tls).toContainText(`${t('Certificate trust')}: ${t('not-assessed')}`)
+    await expect(ti).toContainText(`${t('Conditional action')}: ${t('deny')}`)
+    await expect(panel.getByTestId('firewall-control-idps')).toContainText(`${t('Conditional action')}: ${t('not-assessed')}`)
+    await expect(panel.getByTestId('firewall-control-assessment')).toContainText('scenario-assumption')
+    await expect(panel.getByTestId('application-connection-client-to-proxy')).toHaveCount(0)
+    expect((await new AxeBuilder({ page }).include('[data-testid="application-flow-panel"]').analyze()).violations).toEqual([])
+    await panel.getByLabel(t('TCP source port'), { exact: true }).fill('49153')
+    await expect(panel.getByTestId('firewall-control-assessment')).toHaveCount(0)
+    await run.click()
+    await expect(ti).toContainText(`${t('Conditional action')}: ${t('not-assessed')}`)
+    await scenario.getByRole('button', { name: t('Bind scenario to current request'), exact: true }).click()
+    await run.click()
+    await expect(ti).toContainText(`${t('Conditional action')}: ${t('deny')}`)
+    await scenario.getByRole('button', { name: t('Remove control scenario'), exact: true }).click()
+    await expect(panel.getByTestId('firewall-control-assessment')).toHaveCount(0)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  })
+}
 
 for (const language of ['en', 'ja'] as const) {
   for (const kind of ['external', 'vpn', 'er'] as const) {

@@ -13,6 +13,7 @@ import type { ApplicationRequest, ApplicationResult } from '../application'
 import type { BgpInspection } from '../bgp-neighbors'
 import type { RoutingEvidenceEnvelope, RoutingLimitation } from '../routing-evidence'
 import type { VpnTransitionComparison, VpnTransitionRequest } from '../azure-net/vpn-migration'
+import type { FirewallDnsRequest, FirewallDnsResult } from '../firewall-dns'
 
 export const contractVersion = 1 as const
 export const latestContractVersion = 2 as const
@@ -75,6 +76,7 @@ export type PlatformRequest = {
   vpnPacket?: VpnNatPacketRequest
   vpnTransition?: VpnTransitionRequest
   application?: ApplicationRequest
+  firewallDns?: FirewallDnsRequest
 }
 export type Assessment = {
   id: string
@@ -99,6 +101,7 @@ export type PlatformResult = {
   vpnPacket?: VpnNatPacketResult
   vpnTransition?: VpnTransitionComparison
   application?: ApplicationResult
+  firewallDns?: FirewallDnsResult
 }
 
 export const platformLimits = {
@@ -112,6 +115,14 @@ export const platformLimits = {
 }
 
 export const capabilities = {
+  firewallDns: {
+    contractVersion: 2, operation: 'simulate', request: 'firewallDns', evidence: 'firewallDns',
+    queries: ['fresh IPv4 A'], protocols: ['udp', 'tcp'], provenance: 'declared-configuration',
+    scope: 'Original workload client, attached Firewall Policy and one unambiguous original private workload resolver. Independent routes, filtering and conditional replies; explicit declared answers, negatives and direct loop witnesses.',
+    excluded: ['live DNS', 'cache state', 'automatic application bindings', 'UDP/TCP fallback', 'multi-upstream selection',
+      'public/platform DNS transport', 'Private Resolver', 'on-premises resolver transport', 'recursive forwarding'],
+    multipleServers: 'Per-server evidence only; aggregate always not-assessed.',
+  },
   erRouteLearning: {
     modes: ['full'],
     standaloneGateway: ['allowRemoteVnetTraffic', 'allowVirtualWanTraffic'],

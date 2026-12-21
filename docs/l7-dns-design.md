@@ -117,6 +117,44 @@ Document-derived references (reviewed 2026-12-09, not live-Azure qualification):
 [architectures and packet walks](https://learn.microsoft.com/en-us/azure/architecture/example-scenario/gateway/firewall-application-gateway),
 [private-deployment capabilities](https://learn.microsoft.com/en-us/azure/application-gateway/application-gateway-private-deployment),
 [proxy connection semantics](https://learn.microsoft.com/en-us/azure/application-gateway/how-application-gateway-works).
+
+### Offline Firewall control assessment (#713)
+
+The standalone `firewall-proxy` operation adds a separate optional
+`firewallControls` sidecar, not expanded HTTP/AppGW forwarding. Policy mode,
+conditional scenario action and actual inspection are different outputs.
+Standard supports TI; Premium is required for IDPS and declared per-rule TLS.
+Premium TLS configuration requires an original selected HTTPS application allow
+rule with `terminateTls: true`, but no CA, identity or trusted-root import.
+Network-rule precedence still prevents an application rule from being selected.
+Actual trust, handshakes, inspection and security effectiveness remain unassessed.
+
+TI alert/deny requires one exact positive request-bound indicator assumption and
+an explicitly empty allowlist. IDPS accepts one supplied signature assumption
+with an explicit effective action, plaintext HTTP visibility, an original
+selected rule and an explicitly empty bypass list. Policy prevention alone does
+not resolve signature behavior: effective alert remains alert, and effective
+deny under an alert-only policy stays unassessed. No feed, signature catalogue,
+payload processing or detection engine is executed.
+
+Missing/no-match evidence, unknown exclusions, unresolved actions, changed
+service/binding/backend/tuple identity and unresolved inheritance never mean
+clean or allowed. The EN/JA application form explicitly binds scenarios to their
+original context; later request edits clear displayed results without rebinding
+the supplied scenario. The policy editor saves modes and Premium per-rule TLS
+through canonical JSON/Undo. Old off-only calls preserve their result shape.
+The [platform contract](../PLATFORM.md) documents the bounded evidence fields.
+
+Document-backed semantics:
+[rule processing](https://learn.microsoft.com/en-us/azure/firewall/rule-processing),
+[Premium features](https://learn.microsoft.com/en-us/azure/firewall/premium-features),
+[TI controls](https://learn.microsoft.com/en-us/azure/firewall/threat-intel),
+[signature categories](https://learn.microsoft.com/en-us/azure/firewall/idps-signature-categories).
+Real-deployment [certificate and trust requirements](https://learn.microsoft.com/en-us/azure/firewall/premium-certificates)
+are informational, not simulator import prerequisites. Inspected HTTPS before
+an original AppGW frontend requires a separately reviewed endpoint/composition
+increment; the toggle alone does not grant those connections.
+
 ### Ordered URL-path increment (#157)
 
 The optional `httpProxy.pathMap` adds one original URL-path map to the existing

@@ -1,4 +1,4 @@
-import type { ApplicationDecision, ApplicationReference, ApplicationRequest, ApplicationResult, ApplicationService, FirewallProxyConfiguration } from './application'
+import type { ApplicationDecision, ApplicationReference, ApplicationRequest, ApplicationResult, ApplicationService } from './application'
 import { namedEndpoints, ownsInventoryAddress, type InventoryOwner, type InventoryTopology } from './inventory'
 import { simulateAzNet, type AzSimulationResult } from './azure-net/engine'
 import { traceInventoryPacketLeg } from './packet-ingress'
@@ -8,6 +8,7 @@ import type { FiveTuple, PacketLeg, WorkloadEndpoint } from './packet-flow'
 import { resolveFirewallPolicy } from './firewall-policy'
 import { isFirewallWorkloadBackend } from './firewall-proxy-endpoint'
 import { traceFirewallRemoteUpstream } from './application-firewall-upstream'
+import { assessFirewallProxyControls, selectFirewallRule } from './application-firewall-controls'
 
 const reverse = (tuple: FiveTuple): FiveTuple => ({ ...tuple, sourceAddress: tuple.destinationAddress, destinationAddress: tuple.sourceAddress,
   sourcePort: tuple.destinationPort, destinationPort: tuple.sourcePort })
@@ -73,21 +74,6 @@ export function traceProxyConnection(topology: InventoryTopology, simulation: Az
   return { id, forward, reply, nsg: { forward: permission, reply: response }, ...(returnVariants.length ? { returnVariants } : {}) }
 }
 
-export function selectFirewallRule(config: FirewallProxyConfiguration, tuple: FiveTuple, scheme: 'http' | 'https', host: string) {
-  const ordered = [...config.collections].sort((a, b) => Number(a.type === 'application') - Number(b.type === 'application')
-    || a.groupPriority - b.groupPriority || a.priority - b.priority)
-  for (const collection of ordered) {
-    const rule = collection.type === 'network' ? collection.rules.find((rule) => rule.protocol !== 'udp'
-      && rule.sourcePrefixes.some((prefix) => contains(prefix, ipv4(tuple.sourceAddress)!))
-      && rule.destinationPrefixes.some((prefix) => contains(prefix, ipv4(tuple.destinationAddress)!))
-      && rule.destinationPorts.some((port) => port === '*' || port === tuple.destinationPort))
-      : collection.rules.find((rule) => rule.protocol === scheme && rule.port === tuple.destinationPort
-        && rule.sourcePrefixes.some((prefix) => contains(prefix, ipv4(tuple.sourceAddress)!))
-        && rule.targetFqdns.some((target) => target === '*' || target === host))
-    if (rule) return { collection, rule }
-  }
-}
-
 export function evaluateFirewallProxy(topology: InventoryTopology, request: Extract<ApplicationRequest, { kind: 'firewall-proxy' }>, service: ApplicationService): ApplicationResult {
   const config = service.firewallProxy, selected: ApplicationReference = { kind: 'service', id: service.id }
   const attachedPolicy = config && resolveFirewallPolicy(topology, config.applianceId)
@@ -111,6 +97,10 @@ export function evaluateFirewallProxy(topology: InventoryTopology, request: Extr
     for (const decision of decisions) if (!decision.reasons.length) decision.reasons = [reason]
     result.uncertainties = decisions.filter((decision) => decision.outcome === 'not-assessed').map(({ id, reasons, references }) => ({ decisionId: id, reasons, references }))
     return result
+  }
+  if (config && (request.controlEvidence || [config.tlsInspection, config.idps, config.threatIntelligence].some(mode => mode !== 'off')
+    || config.collections.some(collection => collection.type === 'application' && collection.rules.some(rule => rule.terminateTls !== undefined && rule.terminateTls !== false)))) {
+    result.firewallControls = assessFirewallProxyControls(topology, request, service)
   }
   if (topology.version !== 2 || service.kind !== 'azure-firewall' || !config || service.owner?.kind !== 'vnet'
     || request.client.kind !== 'workload' || service.unsupportedFeatures.length
@@ -162,6 +152,9 @@ export function evaluateFirewallProxy(topology: InventoryTopology, request: Extr
     if (collection.type === 'network') {
       if (request.mode === 'transparent' && collection.action === 'deny') policy.outcome = 'violated'
       return finish('A network rule takes precedence. It cannot be relabeled as an application-rule proxy or granted application-rule SNAT by this provider.')
+    }
+    if ('terminateTls' in rule && rule.terminateTls !== undefined && rule.terminateTls !== false) {
+      return finish('Declared per-rule TLS inspection has configuration-only evidence. Inspected proxy forwarding and actual TLS remain not assessed.')
     }
     if (attachedPolicy && (attachedPolicy.dnsProxy.enabled === 'unknown' || attachedPolicy.dnsProxy.configuration === 'unknown')) {
       return finish('The attached Firewall DNS proxy configuration is unknown. A declared endpoint binding does not establish missing DNS proxy controls or live resolution.')

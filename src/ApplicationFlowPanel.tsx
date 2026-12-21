@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { applicationDecisionLabels, applicationOffline, applicationUnavailable } from './application'
+import { applicationDecisionLabels, applicationOffline, applicationUnavailable, validateApplicationRequest } from './application'
 import type { ApplicationReference, ApplicationRequest, ApplicationResult } from './application'
 import type { InventoryOwner } from './inventory'
 import type { AzNetTopology } from './azure-net/model'
@@ -15,6 +15,9 @@ import type { NsgCheck, TupleUncertainty } from './packet-security'
 import './application-messages-ja'
 import { resolveFirewallPolicyTopology } from './firewall-policy'
 import { FirewallPolicyMatch } from './FirewallPolicyMatch'
+import { FirewallControlAssessment, FirewallControlScenario } from './FirewallControlAssessment'
+import { firewallControlSubject } from './application-firewall-controls'
+import { validateFirewallControlEvidence } from './firewall-control-assessment'
 
 export function ApplicationFlowPanel({ topology, owner, result, onResult }: {
   topology: AzNetTopology
@@ -29,6 +32,7 @@ export function ApplicationFlowPanel({ topology, owner, result, onResult }: {
   const [error, setError] = useState('')
   const controlId = useId()
   const job = useRef<AbortController | null>(null)
+  const invalidate = () => { job.current?.abort(); job.current = null; setRunning(false); setError(''); onResult(undefined) }
   const sources = packetEndpointOptions(topology, t('Address unknown'))
   const resolved = resolveFirewallPolicyTopology(topology)
   const services = (resolved.application?.services ?? []).filter((service) => !service.owner || sameInventoryOwner(service.owner, owner))
@@ -53,7 +57,7 @@ export function ApplicationFlowPanel({ topology, owner, result, onResult }: {
         : 'tcpProxy' in entry && entry.tcpProxy ? 'Declared private TCP provider' : 'Provider unavailable')}
       {entry.unsupportedFeatures.length > 0 && <p>{t('Unsupported declarations')}: {entry.unsupportedFeatures.join(', ')}</p>}
     </li>)}</ul>
-    <form onChange={() => { job.current?.abort(); job.current = null; setRunning(false); setError(''); onResult(undefined) }} onSubmit={async (event) => {
+    <form onChange={invalidate} onSubmit={async (event) => {
       event.preventDefault()
       job.current?.abort()
       const controller = new AbortController()
@@ -79,6 +83,9 @@ export function ApplicationFlowPanel({ topology, owner, result, onResult }: {
           evaluatedAt: String(form.get('time')), cache: 'fresh' }
       setRunning(true); setError(''); onResult(undefined)
       try {
+        if (application.kind === 'firewall-proxy' && form.get('controlEvidence')) {
+          application.controlEvidence = validateFirewallControlEvidence(JSON.parse(String(form.get('controlEvidence'))))
+        }
         const response = await runBrowserSimulation(createPlatformRequest({
           contractVersion: 2, operation: 'application', application,
           document: { mode: 'full', topology },
@@ -141,6 +148,14 @@ export function ApplicationFlowPanel({ topology, owner, result, onResult }: {
         <label>{t('Evaluation time (UTC)')}<input name="time" required maxLength={24} placeholder="2026-11-16T00:00:00.000Z" /></label>
         <p>{t('Fresh resolver only; no cached answer or failover timing is inferred.')}</p>
       </>}
+      {kind === 'firewall-proxy' && selectedService && <FirewallControlScenario invalidate={invalidate} bindSubject={form => {
+        const request = validateApplicationRequest({ version: 1, kind: 'firewall-proxy', serviceId: String(form.get('service')),
+          client: sources.find(entry => entry.key === String(form.get('source')))?.ref ?? { kind: 'external', address: String(form.get('address')) },
+          sourcePort: Number(form.get('sourcePort')), scheme: String(form.get('scheme')), host: String(form.get('host')), port: Number(form.get('port')),
+          ...(proxyMode === 'explicit' ? { mode: proxyMode, proxyPort: Number(form.get('proxyPort')) }
+            : { mode: proxyMode, destinationAddress: String(form.get('destinationAddress')) }) })
+        return request.kind === 'firewall-proxy' ? firewallControlSubject(resolved, request, selectedService) : null
+      }} />}
       <button type="submit" disabled={running || (kind !== 'dns' ? !services.length : !profiles.length)}>{t('Inspect application contract')}</button>
       {running && <button type="button" onClick={() => { job.current?.abort(); job.current = null; setRunning(false); onResult(undefined); setError('Application inspection cancelled; no decisions are verified.') }}>{t('Cancel application inspection')}</button>}
     </form>
@@ -150,6 +165,7 @@ export function ApplicationFlowPanel({ topology, owner, result, onResult }: {
         aria-description={t(assessmentStatusDescriptions[result.configuration])}>{t(result.configuration)}</span> · {t('Application availability')}: <span tabIndex={0}
         title={t(assessmentStatusDescriptions['not-assessed'])} aria-description={t(assessmentStatusDescriptions['not-assessed'])}>{t('not-assessed')}</span></h4>
       <p>{t('Selected application references highlight original subnet and workload cards, not additional routers or guaranteed network legs.')}</p>
+      {result.firewallControls && <FirewallControlAssessment result={result.firewallControls} />}
       {result.http && <section aria-label={t('HTTP metadata (not transport)')} data-testid="application-http-metadata">
         <h4>{t('HTTP metadata (not transport)')}</h4>
         <p>{t('Unchanged request path')}: <code>{result.http.path}</code></p>

@@ -1,4 +1,4 @@
-import { cidr, contains, ipv4 } from '../validation'
+import { cidr, contains, formatIpv4, ipv4 } from '../validation'
 import {
   checkErLocationAzureRegionAccess,
   findApplianceByIp,
@@ -48,6 +48,7 @@ export type AzDiagnosticCategory =
   | 'ars-configuration'
   | 'appliance-ip-forwarding-disabled'
   | 'asymmetric-firewall-bypass'
+  | 'firewall-return-asymmetry-risk'
   | 'connectivity-failure'
   | 'routing-not-assessed'
   | 'scale-limit'
@@ -160,6 +161,52 @@ export function runAzNetStaticDiagnostics(
     category: 'udr-region-association' as const, title: 'Route-table region association is invalid or unknown',
     remediation: 'Set explicit matching VNet and route-table regions, or dissociate the subnet. References are preserved; forwarding is not assessed until repaired.',
   })))
+
+  for (const hub of topology.vnets) for (const firewall of hub.appliances) {
+    if (firewall.kind !== 'azure-firewall' || !firewall.privateIp) continue
+    const infrastructure = hub.subnets.find((subnet) => subnet.id === firewall.subnetId && subnet.name === 'AzureFirewallSubnet')
+    if (!infrastructure) continue
+    const range = cachedCidr(infrastructure.prefix)
+    if (!range) continue
+    const frontend = ipv4(firewall.privateIp)
+    if (frontend === undefined || !contains(infrastructure.prefix, frontend)) continue
+    for (const vnet of topology.vnets) for (const subnet of vnet.subnets) {
+      if (subnet.id === firewall.subnetId) continue
+      const table = simulation.subnetTables[subnet.id]
+      const configured = topology.udrTables.find((candidate) => candidate.id === subnet.routeTableId)
+      if (!table || !configured) continue
+      if (findApplianceByIp(topology, firewall.privateIp, vnet.id)?.appliance.id !== firewall.id) continue
+      const candidates = configured.routes.filter((route) => route.enabled && route.nextHopType === 'VirtualAppliance' && route.nextHopIp === firewall.privateIp)
+      if (!candidates.length) continue
+      const start = range.network + 4, end = range.network + 2 ** (32 - range.length) - 1
+      if (start >= end) continue
+      // Check every route-selection interval, not one guessed managed-instance IP.
+      const boundaries = new Set([start])
+      for (const candidate of table.routes) {
+        if (!candidate.active) continue
+        const block = cachedCidr(candidate.prefix)
+        if (!block) continue
+        for (const edge of [block.network, block.network + 2 ** (32 - block.length)]) {
+          if (edge > start && edge < end) boundaries.add(edge)
+        }
+      }
+      for (const edge of [frontend, frontend + 1]) if (edge > start && edge < end) boundaries.add(edge)
+      const winners = new Set([...boundaries].filter((address) => address !== frontend)
+        .map((address) => lookupSubnetEffectiveRoute(table, formatIpv4(address))?.id))
+      for (const route of candidates) {
+        if (!winners.has(`udr:${subnet.id}:${route.id}`)) continue
+        findings.push({
+          id: `firewall-return:${subnet.id}:${route.id}:${firewall.id}`,
+          severity: 'warning', category: 'firewall-return-asymmetry-risk',
+          title: 'Possible asymmetric Firewall return path',
+          summary: `UDR "${configured.name}/${route.name}" (${route.prefix}) from ${vnet.name}/${subnet.name} sends part of ${infrastructure.name} (${infrastructure.prefix}) back to ${firewall.name} (${firewall.privateIp}). Possible DNAT/proxy instance asymmetry, not proof of connection failure. Instance/session state is not assessed.`,
+          remediation: 'Inspect only workload/common-services prefixes, excluding AzureFirewallSubnet; recheck both directions.',
+          vnetId: vnet.id, subnetId: subnet.id, applianceId: firewall.id,
+          causeKey: `firewall-return:${configured.id}:${route.id}:${firewall.id}`,
+        })
+      }
+    }
+  }
 
   // 1. Check GatewaySubnet BGP Propagation Disabled + Missing Spoke UDRs (Asymmetric Firewall Bypass)
   for (const vnet of topology.vnets) {

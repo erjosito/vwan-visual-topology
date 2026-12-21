@@ -8,6 +8,8 @@ import { lookupSubnetEffectiveRoute, simulateAzNet, traceAzNetFlow, traceAzNetPa
 import { contains, ipv4 } from './validation'
 import { aznetGalleryUpdates } from './gallery-aznet-evidence'
 import { aznetEvidenceJa } from './gallery-aznet-evidence-ja'
+import { runAzNetStaticDiagnostics } from './azure-net/diagnostics'
+import { validateAzNetTopology } from './azure-net/model'
 
 // Match AzureNetApp's loader: an embedded sample wins over its downloadable mirror.
 const load = (id: string) => parseAzNetTopology(structuredClone(
@@ -42,6 +44,83 @@ const winner = (t: AzNetTopology, subnetId: string, ip: string, route: object) =
   expect(lookupSubnetEffectiveRoute(simulateAzNet(t).subnetTables[subnetId], ip)).toMatchObject(route)
 const delivered = ['delivered', 'delivered'] as const
 const inspected = [['app-hub-nva'], ['app-hub-nva']] as const
+
+describe('routing risk gallery experiments', () => {
+  const findings = (t: AzNetTopology) => runAzNetStaticDiagnostics(t, simulateAzNet(t))
+  const returnRisks = (t: AzNetTopology) => findings(t).filter((f) => f.category === 'firewall-return-asymmetry-risk')
+
+  it('flags possible Firewall instance asymmetry, then narrows only the workload inspection prefix', () => {
+    const t = load('firewall-return-asymmetry-risk')
+    expect(validateAzNetTopology(t)).toEqual([])
+    expect(returnRisks(t)).toEqual([expect.objectContaining({
+      severity: 'warning', subnetId: 'risk-app', applianceId: 'risk-fw',
+      summary: expect.stringContaining('Application inspection routes/Inspect hub'),
+    })])
+    expect(returnRisks(t)[0].summary).toContain('not proof of connection failure')
+    for (const prefix of ['10.90.0.0/16', '10.90.2.0/24', '10.90.0.0/16']) {
+      table(t, 'risk-app-routes').routes[0].prefix = prefix
+      expect(returnRisks(t)).toHaveLength(prefix.endsWith('/16') ? 1 : 0)
+      pair(t, subnet('risk-spoke', 'risk-app'), '10.91.1.4', subnet('risk-hub', 'risk-services'), '10.90.2.4',
+        delivered, [['risk-fw'], ['risk-fw']])
+      winner(t, 'risk-app', '10.90.1.5', prefix.endsWith('/16')
+        ? { source: 'User', nextHopType: 'VirtualAppliance', nextHopIp: '10.90.1.4' }
+        : { source: 'System', nextHopType: 'VNetPeering' })
+    }
+  })
+
+  it('uses winning routes over the whole possible return domain, including partial exceptions', () => {
+    const t = load('firewall-return-asymmetry-risk')
+    const rt = table(t, 'risk-app-routes')
+    const exception = { id: 'direct-firewall', name: 'Direct Firewall subnet', prefix: '10.90.1.0/26', nextHopType: 'VnetLocal' as const, enabled: true }
+    rt.routes.push(exception)
+    expect(returnRisks(t)).toHaveLength(0)
+    exception.prefix = '10.90.1.0/27'
+    expect(returnRisks(t)).toHaveLength(1)
+    exception.prefix = '10.90.1.5/32'
+    expect(returnRisks(t)).toHaveLength(1)
+    exception.prefix = '10.90.1.0/26'
+    exception.enabled = false
+    expect(returnRisks(t)).toHaveLength(1)
+    rt.routes[0].enabled = false
+    expect(returnRisks(t)).toHaveLength(0)
+    rt.routes[0].enabled = true
+    rt.routes[0].prefix = '10.90.1.4/32'
+    expect(returnRisks(t)).toHaveLength(0)
+    rt.routes[0].prefix = '10.90.1.0/30'
+    expect(returnRisks(t)).toHaveLength(0)
+    rt.routes[0].prefix = '10.90.1.5/32'
+    expect(returnRisks(t)).toHaveLength(1)
+    t.vnets[0].appliances.push({
+      id: 'other-appliance', name: 'Other NVA', kind: 'nva-vm', subnetId: 'risk-services',
+      privateIp: '10.90.2.5', enableIpForwarding: true, inspectsTraffic: false, staticRoutes: [],
+    })
+    rt.routes[0].nextHopIp = '10.90.2.5'
+    expect(returnRisks(t)).toHaveLength(0)
+    rt.routes[0].nextHopIp = '10.90.1.5'
+    expect(returnRisks(t)).toHaveLength(0)
+    expect(findings(t).some((f) => f.category === 'udr-next-hop-unresolved')).toBe(true)
+  })
+
+  it('diagnoses unsupported GatewaySubnet overlap without inventing a BGP outage and qualifies the repair', () => {
+    const t = load('gateway-subnet-hub-udr-risk')
+    expect(findings(t)).toContainEqual(expect.objectContaining({
+      category: 'gateway-coexistence', severity: 'error',
+      summary: expect.stringContaining('Inspect hub services'),
+    }))
+    table(t, 'coexist-gateway-routes').routes[0].prefix = '10.92.2.0/24'
+    expect(validateAzNetTopology(t)).toEqual([])
+    expect(findings(t).filter((f) => (f.category === 'gateway-coexistence' && f.severity !== 'info')
+      || f.category === 'firewall-return-asymmetry-risk')).toEqual([])
+    for (const [destination, ip] of [
+      [subnet('coexist-spoke', 'coexist-app'), '10.93.1.4'],
+      [subnet('coexist-hub', 'coexist-services'), '10.92.2.4'],
+    ] as const) {
+      pair(t, site('coexist-branch'), '172.20.1.4', destination, ip, delivered, [['coexist-fw'], ['coexist-fw']])
+    }
+    winner(t, 'coexist-gateway', '10.92.0.5', { source: 'System', nextHopType: 'VnetLocal' })
+    winner(t, 'coexist-gateway', '10.93.1.4', { source: 'User', nextHopType: 'VirtualAppliance', nextHopIp: '10.92.1.4' })
+  })
+})
 
 describe('existing Azure gallery exact experiments', () => {
   it('qualifies the indirect return UDR withdrawal and preserves the unsupported propagation guard', () => {

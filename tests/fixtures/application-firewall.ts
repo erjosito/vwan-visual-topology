@@ -31,6 +31,29 @@ export const applicationFirewallRequest = (): Extract<ApplicationRequest, { kind
   sourcePort: 49152, port: 443, client: { kind: 'workload', workloadId: 'client-vm', nicId: 'client-nic', ipConfigurationId: 'client-ip' },
 })
 
+export function applicationFirewallControlScenario() {
+  const topology = migrateFirewallPolicy(applicationFirewallTopology(), 'firewall')
+  const policy = resolveFirewallPolicy(topology, 'firewall')!
+  policy.sku = 'Premium'; policy.idps = 'deny'; policy.threatIntelligence = 'deny'
+  policy.assessment = { threatIntelligenceAllowlist: 'none', idpsBypass: 'none' }
+  policy.dnsProxy = { enabled: false, servers: [], configuration: 'complete' }
+  const collection = policy.collections[0]
+  if (collection.type !== 'application') throw new Error('Expected the original application collection')
+  collection.rules[0].protocol = 'http'; collection.rules[0].port = 80
+  const application = { ...applicationFirewallRequest(), scheme: 'http' as const, port: 80 }
+  application.controlEvidence = {
+    provenance: 'scenario-assumption',
+    subject: { applianceId: 'firewall', policyId: policy.id, serviceId: 'firewall-service', dnsBindingId: 'original-dns-binding',
+      backend: { workloadId: 'backend-vm', nicId: 'backend-nic', ipConfigurationId: 'backend-ip' },
+      client: { workloadId: 'client-vm', nicId: 'client-nic', ipConfigurationId: 'client-ip' },
+      tuple: { protocol: 'tcp', sourceAddress: '100.64.1.4', destinationAddress: '10.93.1.4', sourcePort: 49152, destinationPort: 80 },
+      mode: 'explicit', proxyPort: 3128, scheme: 'http', host: 'app.example.test' },
+    threatIntelligence: { id: 'ti-scenario', match: 'matched', indicator: { kind: 'fqdn', role: 'destination', value: 'app.example.test' } },
+    idps: { id: 'idps-scenario', match: 'matched', signatureId: 'supplied-signature', effectiveAction: 'deny', visibility: 'plaintext' },
+  }
+  return { topology, application }
+}
+
 export function applicationFirewallTransparentTopology() {
   const topology = applicationFirewallTopology()
   topology.application!.services[0].firewallProxy!.explicitProxy.enabled = false

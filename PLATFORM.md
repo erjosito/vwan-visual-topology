@@ -247,6 +247,45 @@ the original native `document`, and one `application` field:
   time is caller-supplied canonical UTC, e.g. `2026-11-16T00:00:00.000Z`.
   No wall clock, cached answer or failover timing is inferred.
 
+Standalone Firewall proxy requests optionally accept `controlEvidence` for
+**conditional scenario assessment**, not inspection or traffic permission.
+Canonical policy modes are `tlsInspection: off | enabled | unknown` and
+`idps`/`threatIntelligence: off | alert | deny | unknown`. TLS and IDPS require
+Premium; TI supports Standard and Premium. Application rules optionally declare
+`terminateTls: true | false | "unknown"`. Premium TLS declarations require no
+CA, certificate, identity or trust import in the simulator.
+
+The evidence envelope is `{provenance: "scenario-assumption", subject,
+threatIntelligence?, idps?}`, with at least one event and distinct bounded event
+IDs. `subject` binds exact `applianceId`, `policyId`, `serviceId`, `dnsBindingId`,
+original `backend`, client workload/NIC/IP-configuration IDs, TCP tuple, canonical
+host, scheme and explicit/transparent mode. Explicit mode adds `proxyPort`;
+transparent mode adds `destinationAddress`. The tuple describes the original
+request destination, not the explicit proxy listener VIP. Backend identity uses
+the existing workload/external/site union, not an inferred NIC.
+
+- TI: `{id, match, indicator}`. `match` is `matched | not-matched | unknown`.
+  `indicator` is exact `{kind: "ipv4", role: "source" | "destination", value}`,
+  `{kind: "fqdn", role: "destination", value}`, or `{kind: "unknown"}`.
+  Conditional alert/deny requires an exact positive supplied match and policy
+  `assessment.threatIntelligenceAllowlist: "none"`.
+- IDPS: `{id, match, signatureId, effectiveAction, visibility}`. The effective
+  action is `off | alert | deny | unknown`, explicitly supplied rather than
+  derived from policy prevention mode. Visibility is `plaintext | unknown`.
+  Only plaintext HTTP with an original selected network/application rule and
+  `assessment.idpsBypass: "none"` qualifies. HTTPS payload IDPS stays unassessed.
+
+`application.firewallControls` is an optional sidecar with exactly three controls:
+`tls-inspection`, `idps`, `threat-intelligence`. Each separates `configuration`,
+`conditionalAction` (`disabled | alert | deny | not-assessed`), original
+policy/group/collection/rule references, scenario evidence IDs and reasons.
+`inspectionOutcome` and `securityVerdict` are always `not-assessed`; TLS also
+keeps `certificateTrust` and `handshake` unassessed. Missing exclusions are not
+empty, no-match is not clean, and stale subjects are never silently rebound.
+Existing off-only requests with no new evidence retain the previous result shape.
+Enabled controls and selected unknown/enabled rule TLS still cannot qualify
+standalone or composed forwarding through this sidecar.
+
 The ordered evidence separates the applicable DNS selection, listener matching,
 request routing or Firewall policy decisions, original IPv4 TCP network legs,
 and conditional response assumptions. HTTP additionally gates declared deployment

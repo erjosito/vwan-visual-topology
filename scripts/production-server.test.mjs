@@ -104,6 +104,8 @@ test('Firewall Policy authoring remains outside the full workspace startup depen
   assert.ok(workspace)
   assert.ok(files.some(file => /^FirewallPolicyEditor-.*\.js$/.test(file)), 'Firewall Policy authoring must have a lazy bundle')
   const graph = await assetGraph([`/assets/${workspace}`])
+  assert.ok(!graph.files.some(({ path }) => /\/firewall-policy-[\w-]{8}\.js$/.test(path)),
+    'Already-eager Firewall Policy admission must share the core chunk rather than add a circular startup split')
   assert.ok(!graph.files.some(({ path }) => /\/(?:FirewallPolicyEditor|FirewallFilterCollectionEditor|FirewallDnatCollectionEditor|FirewallDnsBindingEditor|firewall-policy-edit|firewall-policy-messages-ja)-/.test(path)),
     'Firewall Policy authoring and its metadata must load only when opened')
   for (const { path } of graph.files.filter(({ path }) => path.endsWith('.js'))) {
@@ -112,6 +114,42 @@ test('Firewall Policy authoring remains outside the full workspace startup depen
       'Editor-only localization metadata must not enter the startup graph')
     assert.ok(!source.includes('Migrate legacy Firewall declarations before attaching a policy'),
       'Editor-only migration and attachment actions must not enter the startup graph')
+  }
+})
+
+test('optional Firewall control evaluation, scenarios and localization stay outside startup graphs', async () => {
+  const files = await readdir('dist/assets')
+  for (const prefix of ['AzureNetApp', 'japanese-catalog']) {
+    const entry = files.find(file => file.startsWith(`${prefix}-`) && file.endsWith('.js'))
+    assert.ok(entry)
+    const graph = await assetGraph([`/assets/${entry}`])
+    assert.ok(!graph.files.some(({ path }) => /\/(?:FirewallControlAssessment|firewall-control-assessment|firewall-control-messages-ja)-/.test(path)))
+    for (const { path } of graph.files.filter(({ path }) => path.endsWith('.js'))) {
+      const source = await readFile(`dist${path}`, 'utf8')
+      assert.ok(!source.includes('Original destination IPv4') || !source.includes('Bind scenario to current request'),
+        'Control scenario authoring must remain optional')
+      assert.ok(!source.includes('Firewall controls: exact IPv4 address required.'),
+        'Control evaluator/admission must remain optional')
+      assert.ok(!source.includes('The original request must select a supported HTTPS application allow rule'),
+        'Control evidence semantics must remain optional')
+    }
+  }
+})
+
+test('Firewall DNS evaluation and presentation remain outside startup asset graphs', async () => {
+  const files = await readdir('dist/assets')
+  for (const prefix of ['AzureNetApp', 'japanese-catalog']) {
+    const entry = files.find(file => file.startsWith(`${prefix}-`) && file.endsWith('.js'))
+    assert.ok(entry)
+    const graph = await assetGraph([`/assets/${entry}`])
+    assert.ok(!graph.files.some(({ path }) => /\/(?:FirewallDnsPanel|PrivateDnsDialog|firewall-dns)-/.test(path)))
+    for (const { path } of graph.files.filter(({ path }) => path.endsWith('.js'))) {
+      const source = await readFile(`dist${path}`, 'utf8')
+      assert.ok(!source.includes('Declared fresh IPv4 A evidence only, not a live DNS lookup'),
+        'DNS evaluation must not enter the startup graph')
+      assert.ok(!source.includes('Save declared response'),
+        'DNS authoring metadata must remain lazy')
+    }
   }
 })
 
