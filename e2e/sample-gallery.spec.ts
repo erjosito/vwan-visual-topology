@@ -1,6 +1,7 @@
 import { openWorkspaceMenu, openWorkspaceTools, runWorkspaceHistory } from './document-action-helpers'
 import { loadLanguage, translate } from '../src/i18n'
 import { expect, test } from '@playwright/test'
+import { AZURE_NET_SAMPLE_GALLERY } from '../src/sample-catalog'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import AxeBuilder from '@axe-core/playwright'
@@ -231,26 +232,125 @@ for (const language of ['en', 'ja'] as const) {
     await expect(collection).toHaveValue('all')
     await expect(collection.locator('option:checked')).toHaveText(language === 'en' ? 'All collections' : 'すべてのコレクション')
     await track.selectOption('routing-traps-diagnostics')
-    await expect(gallery.locator('article')).toHaveCount(4)
+    await expect(gallery.locator('article')).toHaveCount(8)
     await expect(fault).toBeVisible()
     await expect(stress).toBeVisible()
     await expect(fault).toContainText(language === 'en' ? 'Intentional fault lab' : '意図的な障害ラボ')
     await expect(stress).toContainText(language === 'en' ? 'Specialist fixture' : '専門検証用の構成')
     await difficulty.selectOption('intermediate')
-    await expect(gallery.locator('article')).toHaveCount(3)
+    await expect(gallery.locator('article')).toHaveCount(4)
     await expect(fault).toBeVisible()
     await collection.selectOption('flagship')
     await expect(track).toHaveValue('all')
     await expect(difficulty).toHaveValue('all')
-    await expect(track.locator('option[value="routing-traps-diagnostics"]')).toHaveCount(0)
+    await track.selectOption('routing-traps-diagnostics')
+    await expect(gallery.locator('article')).toHaveCount(1)
+    await expect(gallery.getByTestId('aznet-gallery-card-minimal-bgp-lpm')).toBeVisible()
     await expect(fault).toHaveCount(0)
     await collection.selectOption('validation')
     await track.selectOption('routing-traps-diagnostics')
-    await expect(gallery.locator('article')).toHaveCount(4)
+    await expect(gallery.locator('article')).toHaveCount(7)
     await collection.selectOption('all')
     await gallery.getByRole('searchbox').fill('uc6')
     await expect(gallery.locator('article')).toHaveCount(1)
     await expect(fault).toBeVisible()
+  })
+
+  test(`${language}: four cross-listed diagnostics retain localized evidence, roles and native sample identities`, async ({ page }) => {
+    await page.addInitScript((language) => localStorage.setItem('vwan-visual-topology:language:v1', language), language)
+    await page.goto('/?mode=full')
+    for (const [id, witness] of [
+      ['minimal-bgp-lpm', '10.50.1.5'],
+      ['uc2-gateway-subnet-missing-udr-asymmetry', '10.102.1.4'],
+      ['uc4-private-endpoint-udr-override', 'InterfaceEndpoint'],
+      ['minimal-peering-route-override', '10.41.1.5'],
+    ]) {
+      const entry = AZURE_NET_SAMPLE_GALLERY.find((entry) => entry.id === id)!
+      await loadLanguage(language)
+      await openWorkspaceMenu(page, 'Learn')
+      await page.getByTestId('aznet-open-sample-gallery-btn').click()
+      const gallery = page.getByTestId('aznet-sample-gallery-modal')
+      await expect(gallery.locator('article')).toHaveCount(27)
+      await gallery.getByTestId('aznet-gallery-track-filter').selectOption('routing-traps-diagnostics')
+      await gallery.getByRole('searchbox').fill(id)
+      await expect(gallery.locator('article')).toHaveCount(1)
+      const card = gallery.getByTestId(`aznet-gallery-card-${id}`)
+      await expect(card.getByRole('heading', { level: 4 })).toHaveText(translate(language, entry.title))
+      await card.getByTestId(`aznet-gallery-details-${id}`).click()
+      const guide = card.getByTestId(`aznet-gallery-guide-${id}`)
+      await expect(guide).toContainText(witness)
+      await expect(guide.locator('time')).toHaveAttribute('datetime', '2026-12-02')
+      await expect(guide).toContainText(language === 'en'
+        ? 'not the whole architecture, firewall policy, NAT, sessions'
+        : '構成全体')
+      await expect(guide.getByRole('link').first()).toHaveAttribute('href', /^https:\/\/learn\.microsoft\.com\//)
+      await card.getByTestId(`aznet-gallery-load-${id}`).click()
+      await expect(gallery).toHaveCount(0)
+      await expect(page.getByTestId('aznet-sample-select')).toHaveValue(id)
+      await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).sampleId)).toBe(id)
+    }
+    await expect(page.getByRole('tablist', { name: language === 'en' ? 'Designs' : 'デザイン', exact: true }).getByRole('tab')).toHaveCount(5)
+  })
+
+  test(`${language}: per-item flags hide browsing choices independently without disabling saved or linked samples`, async ({ page }) => {
+    test.setTimeout(90_000)
+    let disabled: string[] = []
+    await page.route(/\/src\/sample-catalog\.ts(?:\?.*)?$/, async (route) => {
+      const response = await route.fetch()
+      await route.fulfill({ response, body: `${await response.text()}
+        for (const entry of AZURE_NET_SAMPLE_GALLERY) {
+          if (${JSON.stringify(disabled)}.includes(entry.id)) entry.enabled = false;
+        }` })
+    })
+    await page.addInitScript((language) => localStorage.setItem('vwan-visual-topology:language:v1', language), language)
+    const candidates = [
+      'minimal-bgp-lpm', 'uc2-gateway-subnet-missing-udr-asymmetry',
+      'uc4-private-endpoint-udr-override', 'minimal-peering-route-override',
+    ]
+    for (const id of candidates) {
+      disabled = [id]
+      const entry = AZURE_NET_SAMPLE_GALLERY.find((entry) => entry.id === id)!
+      await page.goto(`/?mode=full&sample=${entry.aliases?.[0] ?? id}`)
+      await expect(page.getByTestId('aznet-app')).toBeVisible()
+      await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).sampleId)).toBe(id)
+      const saved = await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))
+      await page.goto('/?mode=full')
+      await expect(page.getByTestId('aznet-app')).toBeVisible()
+      await openWorkspaceMenu(page, 'Learn')
+      await page.getByTestId('aznet-open-sample-gallery-btn').click()
+      const gallery = page.getByTestId('aznet-sample-gallery-modal')
+      await expect(gallery.locator('article')).toHaveCount(26)
+      await expect(gallery.getByRole('status')).toHaveText(language === 'en' ? 'Showing 26 of 26 samples' : '26 件中 26 件のサンプルを表示')
+      await gallery.getByTestId('aznet-gallery-track-filter').selectOption('routing-traps-diagnostics')
+      await expect(gallery.locator('article')).toHaveCount(7)
+      for (const other of candidates.filter((candidate) => candidate !== id)) {
+        await expect(gallery.getByTestId(`aznet-gallery-card-${other}`)).toBeVisible()
+      }
+      await gallery.getByRole('searchbox').fill(id)
+      await expect(gallery.locator('article')).toHaveCount(0)
+      await page.keyboard.press('Escape')
+      await expect(page.getByTestId('aznet-sample-select')).toHaveValue(id)
+      await expect(page.getByTestId('aznet-sample-select').locator(`option[value="${id}"]:not([hidden])`)).toHaveCount(0)
+      expect(await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(saved)
+    }
+    disabled = AZURE_NET_SAMPLE_GALLERY.filter(({ id }) => id !== 'minimal-peering-route-override').map(({ id }) => id)
+    await page.reload()
+    await openWorkspaceMenu(page, 'Learn')
+    await page.getByTestId('aznet-open-sample-gallery-btn').click()
+    const gallery = page.getByTestId('aznet-sample-gallery-modal')
+    await expect(gallery.locator('article')).toHaveCount(1)
+    const collection = gallery.getByRole('combobox', { name: language === 'en' ? 'Collection' : 'コレクション', exact: true })
+    await expect(collection.locator('option')).toHaveCount(2)
+    await expect(collection.locator('option[value="flagship"], option[value="application-gateway"]')).toHaveCount(0)
+    await expect(gallery.getByTestId('aznet-gallery-track-filter').locator('option')).toHaveCount(3)
+    await expect(gallery.getByTestId('aznet-gallery-track-filter').locator('option[value="security-inspection"]')).toHaveCount(0)
+    await gallery.getByTestId('aznet-gallery-track-filter').selectOption('routing-traps-diagnostics')
+    await expect(gallery.locator('article')).toHaveCount(1)
+    disabled = []
+    await page.reload()
+    await openWorkspaceMenu(page, 'Learn')
+    await page.getByTestId('aznet-open-sample-gallery-btn').click()
+    await expect(gallery.locator('article')).toHaveCount(27)
   })
 
   for (const sample of [

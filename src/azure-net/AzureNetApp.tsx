@@ -28,7 +28,7 @@ import { measureAzWork, useMeasuredRender } from './performance'
 import { t, translate, useLanguage, localizeDiagnostic } from '../i18n'
 import { appBranding, appDocumentTitle } from '../app-branding'
 import { LearningTools } from '../learning/LearningTools'
-import { AZURE_NET_SAMPLE_OPTIONS, SAMPLE_COLLECTIONS, resolveSampleIdAlias } from '../sample-aliases'
+import { SAMPLE_COLLECTIONS, resolveSampleIdAlias } from '../sample-aliases'
 import type { SampleGalleryEntry } from '../sample-catalog'
 import { guidanceAnchor } from '../learning/guidance'
 import { WorkspaceAccountStatus, WorkspaceMenu } from '../WorkspaceSession'
@@ -1022,7 +1022,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
   }, [catalogRequested, sampleGalleryOpen, sampleId])
   const visibleCatalogEntries = sampleCatalog
   const currentSampleMeta = sampleCatalog.find((s) => s.id === sampleId)
-  const sampleOptions = AZURE_NET_SAMPLE_OPTIONS
+  const sampleOptions = sampleCatalog.filter((entry) => entry.enabled !== false)
 
   const handleExportJson = () => {
     const blob = new Blob([JSON.stringify(topology, null, 2)], { type: 'application/json' })
@@ -2366,7 +2366,8 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
             {sampleId === 'shared-topology' && (
               <option value="shared-topology">🔗 Shared URL Topology</option>
             )}
-            {SAMPLE_COLLECTIONS.map(({ id: category, label }) =>
+            {currentSampleMeta?.enabled === false && <option hidden value={sampleId}>{t(currentSampleMeta.title)}</option>}
+            {SAMPLE_COLLECTIONS.filter(({ id }) => sampleOptions.some((entry) => entry.category === id)).map(({ id: category, label }) =>
               <optgroup key={category} label={t(label)}>
                 {sampleOptions.filter((s) => s.category === category).map((s) =>
                   <option key={s.id} value={s.id}>{t(s.title)}</option>)}
