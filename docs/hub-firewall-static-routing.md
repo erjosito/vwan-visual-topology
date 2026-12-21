@@ -43,6 +43,11 @@ save/reload retain the original identities, tables and routes. The hub's
 effective-route inspector exposes static selection and a separate Firewall
 onward-route view.
 
+Declaring or removing the local Firewall preserves the existing table scope,
+including hubs without an explicit `routeTables` declaration. Undeclared
+optional fields remain absent in the live document used for verification,
+not just after save/reload.
+
 For an existing `kind: "flow"` requirement with `expectation: "allow"`, add:
 
 ```json

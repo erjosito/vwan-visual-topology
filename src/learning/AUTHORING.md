@@ -403,6 +403,9 @@ Assessment failures expose the platform status, version identity, error codes,
 messages and unassessed reasons, or the admission exception. Keep these details
 visible after an accepted inspection instead of hiding them behind generic
 feedback. A verifier failure does not justify resetting the practice network.
+Plain-JSON admission failures include the field path and value type, not the
+rejected value. Use that path to fix the native producer; do not strip arbitrary
+fields or relax request admission to make a task pass.
 
 **Show me where** navigates without itself reporting evidence. A native route
 inspector reports only after its entire requested prefix text (or the exact table

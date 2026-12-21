@@ -403,13 +403,27 @@ for (const language of ['en', 'ja'] as const) {
       .map((entry: { taskId: string }) => entry.taskId)).toEqual(lesson.taskOrder)
   })
 
-  for (const repaired of [false, true]) test(`${language}: C12 ${repaired ? 'preserves a repaired draft through a visible verifier failure and retry' : 'recognizes the visible original table with its service route absent'}`, async ({ page }) => {
+  for (const [variant, title] of [
+    ['original', 'recognizes the visible original table with its service route absent'],
+    ['repaired', 'preserves a repaired draft through a visible verifier failure and retry'],
+    ['firewall', 'verifies live practice after declaring and removing a hub Firewall'],
+  ]) test(`${language}: C12 ${title}`, async ({ page }) => {
+    const repaired = variant === 'repaired'
     await loadLanguage(language)
     await page.setViewportSize({ width: 1844, height: 904 })
     await page.addInitScript(() => localStorage.setItem('aznet-ui-preview:v1', 'true'))
     await seedCurrentTask(page, 'v2-handover.inspect-source', language)
     await page.goto('/')
     await openLearning(page)
+    await expect(learningSidebar(page).getByTestId('learning-task')).toHaveAttribute('data-task-id', 'v2-handover.inspect-source')
+    if (variant === 'firewall') {
+      await page.getByTestId('aznet-vwanhub-west-hub').press('Shift+F10')
+      await page.getByRole('menuitem', { name: translate(language, 'Add Azure Firewall'), exact: true }).click()
+      const declaration = page.getByRole('checkbox', { name: translate(language, 'Declare local Azure Firewall'), exact: true })
+      await declaration.check()
+      await declaration.uncheck()
+      await page.keyboard.press('Escape')
+    }
     if (repaired) {
       const connection = page.getByTestId('aznet-vnet-connection-east-service')
       await connection.focus()

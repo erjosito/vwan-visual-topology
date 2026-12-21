@@ -69,8 +69,10 @@ export function HubTablesEditor({ hub, topology, commit, onAttach, focusFirewall
     <p>{t('Association selects the ingress lookup table. Propagation controls where routes are advertised. Labels are case-sensitive; None suppresses propagation.')}</p>
     <HubStaticRoutesEditor hub={hub} focusFirewall={focusFirewall} onChange={(owner) => commit((draft) => {
       const target = draft.vwanHubs.find((entry) => entry.id === hub.id)!
-      target.firewall = owner.firewall
-      target.routeTables = owner.routeTables
+      if (owner.firewall === undefined) delete target.firewall
+      else target.firewall = owner.firewall
+      if (owner.routeTables === undefined) delete target.routeTables
+      else target.routeTables = owner.routeTables
     })} renderTableContents={(table, routes) => <>
       <label className="field">{t('Name')}<input className="aznet-input" aria-label={`${t('Table name')} ${table.id}`} value={table.name}
         disabled={managed || table.id === DEFAULT_HUB_TABLE || table.id === NONE_HUB_TABLE}
