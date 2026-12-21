@@ -85,6 +85,19 @@ test('Limits remains outside the full workspace startup dependency graph', async
   assert.ok(!graph.files.some(({ path }) => /\/LimitsView-/.test(path)), 'Limits must load only when opened')
 })
 
+test('packet endpoint resolution remains outside full workspace startup', async () => {
+  const files = await readdir('dist/assets')
+  const workspace = files.find(file => /^AzureNetApp-.*\.js$/.test(file))
+  assert.ok(workspace)
+  const graph = await assetGraph([`/assets/${workspace}`])
+  assert.ok(!graph.files.some(({ path }) => /\/flow-packet-endpoint-/.test(path)))
+  for (const { path } of graph.files.filter(({ path }) => path.endsWith('.js'))) {
+    const source = await readFile(`dist${path}`, 'utf8')
+    assert.ok(!source.includes('Choose a source and destination before adding packet details.'),
+      'Packet-only endpoint resolution must load with the packet panel, not routing metadata')
+  }
+})
+
 test('Firewall Policy authoring remains outside the full workspace startup dependency graph', async () => {
   const files = await readdir('dist/assets')
   const workspace = files.find(file => /^AzureNetApp-.*\.js$/.test(file))

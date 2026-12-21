@@ -25,13 +25,35 @@ Validation does not mean that every configuration in a fixture is healthy.
 Difficulty describes the knowledge needed to investigate the sample, not a
 qualification earned by loading it.
 
+The **Application Gateway** collection compares basic HTTPS proxying, parallel
+Firewall egress, and AppGW in front of Firewall with symmetric backend UDRs.
+The requested Premium application-rule/TLS-inspecting Firewall-before-AppGW
+example is pending shared provider support; the DNAT variant is not a substitute.
+See the [sample downloads](../samples/README.md#application-gateway).
+
+Use **Inspect application flow**, choose **HTTP request matching**, service
+`appgw`, external client `198.51.100.10`, frontend `public`, direct ingress,
+HTTPS host `app.example.test`, port `443`, path `/` and source port `49152`.
+Each example has an owned web VM at `192.168.1.4`, AppGW instance
+`192.168.200.7` and private frontend `192.168.200.4`. Firewall examples attach
+a canonical Firewall Policy to `192.168.100.4`. Gallery guides identify a
+single NSG or return-UDR edit and its expected failure.
+
+These are declared data-plane examples, not TLS or security-inspection tests.
+WAF is disabled; actual health, handshakes, trust, IDPS and application
+availability remain unassessed. Real deployments must establish trust for the
+certificate chain presented by an inspecting Firewall, including on AppGW
+when it is the TLS client. Neither CA import nor AppGW trusted-root import is
+required by the simulator. The outbound default route is a route-selection
+witness, not proof of permitted outbound traffic or delivery.
+
 Collection membership is not qualification. Every card separately identifies a
 **reference candidate**, **healthy control**, **intentional fault lab** or
 **specialist fixture**, and shows whether its advertised experiment is
 model-qualified. Unqualified guides explain the remaining evidence gap rather
 than treating a related documentation link as architectural validation.
 
-Within either collection, concept tracks put the investigation before the
+Within each collection, concept tracks put the investigation before the
 historical filename:
 
 | Track | Intended task |
@@ -86,6 +108,9 @@ not yet qualified, even where individual engine tests already exist.
 | `minimal-peering-route-override` | Full Hybrid | Validation / foundations | Foundational | Intentional fault lab / model-qualified | Same two-VNet principle with only one destination-specific blackhole UDR |
 | `minimal-bgp-lpm` | Full Hybrid | Reference / foundations | Foundational | Reference / model-qualified | One VNet isolates prefix length from route-source priority; smaller companion to UC7 |
 | `minimal-udr-next-hops` | Full Hybrid | Reference / foundations | Foundational | Reference / model-qualified | One VNet demonstrates four configured next-hop types without UC8's gateway-transit trap |
+| `appgw-only` | Full Hybrid | Application Gateway / inspection | Intermediate | Reference / model-qualified | Separate public client and HTTPS backend connections; no Firewall |
+| `appgw-firewall-parallel` | Full Hybrid | Application Gateway / inspection | Intermediate | Reference / model-qualified | Inbound HTTPS bypasses Firewall; workload default UDR selects Firewall |
+| `appgw-before-firewall` | Full Hybrid | Application Gateway / inspection | Intermediate | Reference / model-qualified | Explicit network policy and symmetric backend UDRs preserve the AppGW source |
 | `azure-vnet-indirect-firewall` | Full Hybrid | Reference / inspection | Intermediate | Reference / model-qualified | Qualify only the documented indirect-spoke experiment and its separate controls |
 | `subnet-peering` | Full Hybrid | Validation / foundations | Intermediate | Specialist / pending | Review feature restrictions; not a whole-VNet peering baseline |
 | `connected-vnet-groups` | Full Hybrid | Reference / multi-region | Intermediate | Reference / model-qualified | Withdraw one membership; preserve the overlapping-group non-transitivity boundary |

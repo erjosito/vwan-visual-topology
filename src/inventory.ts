@@ -1,4 +1,5 @@
-import { cidr, contains, formatIpv4, ipv4 } from './ipv4'
+import { cidr, contains, formatIpv4, ipv4, publicIpv4 } from './ipv4'
+export { publicIpv4 } from './ipv4'
 import type { Topology } from './model'
 import type { AzNetTopology } from './azure-net/model'
 import { resolveFirewallPolicyTopology, validateFirewallPolicyInventory, type FirewallPolicy, type FirewallPolicyAttachment } from './firewall-policy'
@@ -199,12 +200,6 @@ export function ownsInventoryAddress(topology: InventoryTopology, owner: Invento
   const subnets = network?.subnets.filter((subnet) => contains(subnet.prefix, ip)) ?? []
   return !!network?.prefixes.some((prefix) => contains(prefix, ip)) && subnets.length === 1 && subnets[0].id === subnetId
     && (topology.version === 2 || owners.filter((entry) => entry.prefixes.some((prefix) => contains(prefix, ip))).length === 1)
-}
-
-export function publicIpv4(address: string): boolean {
-  const ip = ipv4(address)
-  return ip !== undefined && !['0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8', '169.254.0.0/16',
-    '172.16.0.0/12', '192.168.0.0/16', '224.0.0.0/3'].some((prefix) => contains(prefix, ip))
 }
 
 export function validateInventory(topology: InventoryTopology): void {

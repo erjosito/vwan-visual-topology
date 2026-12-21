@@ -7,6 +7,8 @@ import { evaluateTcpProxy } from './application-tcp'
 import { evaluateFirewallProxy } from './application-firewall'
 import { evaluateHttpProxy } from './application-http'
 import { ipv4 } from './validation'
+import type { FirewallProxyBackend } from './firewall-proxy-endpoint'
+export type { FirewallProxyBackend } from './firewall-proxy-endpoint'
 import { resolveFirewallPolicyTopology, validateFirewallPolicyInventory } from './firewall-policy'
 import { applicationReferenceExists, fail, normalizeApplicationHost, object, reference, text, validateApplicationInventory } from './application-inventory'
 export { normalizeApplicationHost } from './application-inventory'
@@ -20,6 +22,8 @@ export type ApplicationReference =
   | { kind: 'appliance'; owner: InventoryOwner; id: string }
   | ({ kind: 'workload' } & WorkloadIpReference)
   | { kind: 'public-ip'; id: string }
+  | { kind: 'external'; address: string }
+  | { kind: 'site'; id: string; address: string }
   | { kind: 'load-balancer-frontend' | 'load-balancer-pool'; loadBalancerId: string; id: string }
 export interface ApplicationService {
   id: string
@@ -84,7 +88,7 @@ export interface FirewallProxyConfiguration {
     type: 'application'
     rules: { id: string; sourcePrefixes: string[]; targetFqdns: string[]; protocol: 'http' | 'https'; port: number }[]
   }))[]
-  dnsBindings: { id: string; host: string; backend: WorkloadIpReference }[]
+  dnsBindings: { id: string; host: string; backend: FirewallProxyBackend }[]
 }
 export interface TcpProxyConfiguration {
   sku: 'Standard_v2' | 'WAF_v2'
