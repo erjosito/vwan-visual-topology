@@ -1,5 +1,5 @@
 import type { InventoryTopology } from './inventory'
-import { resolveFirewallPolicy, type FirewallPolicy } from './firewall-policy'
+import { resolveFirewallPolicy, validateFirewallPolicyInventory, type FirewallPolicy } from './firewall-policy'
 
 export function createFirewallPolicy(id: string, name: string): FirewallPolicy {
   return { id, name, sku: 'Standard', configuration: 'complete', parentPolicy: 'none', dnat: 'none',
@@ -7,6 +7,15 @@ export function createFirewallPolicy(id: string, name: string): FirewallPolicy {
     explicitProxy: { enabled: false, httpPort: 8080 }, collections: [], dnsBindings: [],
     dnsProxy: { enabled: false, servers: [], configuration: 'complete' },
     snat: { publicIpIds: [], configuration: 'complete' } }
+}
+
+export function cloneFirewallPolicy<T extends InventoryTopology>(topology: T, sourceId: string, id: string, name: string): T {
+  const source = topology.inventory?.firewallPolicies?.find(policy => policy.id === sourceId)
+  if (!source) throw new Error('Firewall Policy does not exist.')
+  const next = structuredClone(topology)
+  next.inventory!.firewallPolicies!.push({ ...structuredClone(source), id, name })
+  validateFirewallPolicyInventory(next)
+  return next
 }
 
 export function firewallPolicyDiagnostics(topology: InventoryTopology, applianceId: string): string[] {

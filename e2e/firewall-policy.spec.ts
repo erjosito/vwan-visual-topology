@@ -9,7 +9,8 @@ import type { AzNetTopology } from '../src/azure-net/model'
 import { loadLanguage, translate } from '../src/messages'
 import '../src/firewall-policy-messages-ja'
 import '../src/packet-messages-ja'
-import { revealInDisclosures } from './document-action-helpers'
+import '../src/network-detail-messages-ja'
+import { revealInDisclosures, runWorkspaceHistory } from './document-action-helpers'
 import { closeNetworkConfiguration, openNetworkConfiguration } from './packet-trace-helpers'
 
 async function prepare(page: Page, topology: AzNetTopology, language: 'en' | 'ja' = 'en') {
@@ -20,11 +21,11 @@ async function prepare(page: Page, topology: AzNetTopology, language: 'en' | 'ja
   }, { topology, language })
   await page.goto('/?mode=full')
 }
-async function openFromFirewallRow(page: Page, language: 'en' | 'ja' = 'en') {
+async function openFromFirewallRow(page: Page, language: 'en' | 'ja' = 'en', index = 0) {
   await page.getByTestId('aznet-select-vnet-proxy').focus()
   await page.keyboard.press('Shift+F10')
   await page.getByRole('menuitem', { name: 'Configure VNet & Elements', exact: true }).click()
-  const configure = page.getByTestId('aznet-vnet-config-proxy').getByRole('button', { name: translate(language, 'Configure Firewall Policy'), exact: true, includeHidden: true })
+  const configure = page.getByTestId('aznet-vnet-config-proxy').getByRole('button', { name: translate(language, 'Configure Firewall Policy'), exact: true, includeHidden: true }).nth(index)
   await revealInDisclosures(configure)
   await configure.click()
   const editor = page.getByTestId('network-configuration-dialog').getByTestId('firewall-policy-editor')
@@ -34,6 +35,87 @@ async function openFromFirewallRow(page: Page, language: 'en' | 'ja' = 'en') {
 const read = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology as AzNetTopology)
 
 for (const language of ['en', 'ja'] as const) {
+  test(`${language}: Firewall policy cloning keeps unattached selection, independent subeditors and explicit attachment after reload`, async ({ page }) => {
+    test.setTimeout(120000)
+    const errors: string[] = []
+    page.on('pageerror', error => errors.push(error.message))
+    page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
+    await loadLanguage(language)
+    const t = (text: string) => translate(language, text)
+    const topology = migrateFirewallPolicy(applicationHttpFirewallTopology('dnat'), 'firewall')
+    const source = structuredClone(resolveFirewallPolicy(topology, 'firewall')!)
+    await prepare(page, topology, language)
+    let editor = await openFromFirewallRow(page, language)
+    await editor.getByTestId('firewall-policy-settings').getByLabel(t('Policy name'), { exact: true }).fill('Unsaved source name')
+    await editor.getByRole('button', { name: t('Clone policy'), exact: true }).click()
+    const cloned = await read(page), copy = cloned.inventory!.firewallPolicies![1]
+    expect(copy).toEqual({ ...source, id: copy.id, name: t('Copy of {0}').replace('{0}', source.name) })
+    expect(cloned.inventory!.firewallPolicyAttachments).toEqual(topology.inventory!.firewallPolicyAttachments)
+    await expect(editor.getByTestId('firewall-policy-attached')).toContainText(source.id)
+    await expect(editor.getByTestId('firewall-policy-selected')).toContainText(copy.id)
+    await expect(editor.getByText(t('This policy is unattached. Editing it does not change any Firewall attachment.'), { exact: true })).toBeVisible()
+    await closeNetworkConfiguration(page, language)
+    await page.getByTestId('network-detail-dialog').getByRole('button', { name: t('Close VNet detail'), exact: true }).click()
+    await runWorkspaceHistory(page, 'Undo')
+    expect((await read(page)).inventory!.firewallPolicies).toEqual([source])
+    await runWorkspaceHistory(page, 'Redo')
+    expect((await read(page)).inventory!.firewallPolicies).toEqual([source, copy])
+    await page.keyboard.press('Escape')
+    editor = await openFromFirewallRow(page, language)
+    const selector = editor.getByRole('combobox', { name: t('Policy to edit'), exact: true })
+    await selector.selectOption(source.id)
+    await editor.getByRole('button', { name: t('Clone policy'), exact: true }).click()
+    const second = (await read(page)).inventory!.firewallPolicies![2]
+    expect(second.id).not.toBe(copy.id)
+    expect(second.name).not.toBe(copy.name)
+    await selector.selectOption(copy.id)
+    const settings = editor.getByTestId('firewall-policy-settings')
+    await settings.getByLabel(t('Policy name'), { exact: true }).fill('Discard this unsaved edit')
+    await selector.selectOption(source.id)
+    await expect(editor.getByTestId('firewall-policy-settings').getByLabel(t('Policy name'), { exact: true })).toHaveValue(source.name)
+    await selector.selectOption(copy.id)
+    await expect(settings.getByLabel(t('Policy name'), { exact: true })).toHaveValue(copy.name)
+    await settings.getByLabel(t('Policy name'), { exact: true }).fill('Independent edited policy')
+    await settings.getByRole('button', { name: t('Save policy settings'), exact: true }).click()
+    const filters = editor.getByTestId('firewall-filter-collections')
+    await filters.getByRole('button', { name: t('Edit collection'), exact: true }).click()
+    await filters.getByRole('combobox', { name: t('Collection action'), exact: true }).selectOption('deny')
+    await filters.getByRole('button', { name: t('Save collection'), exact: true }).click()
+    const dns = editor.getByTestId('firewall-dns-bindings')
+    await dns.getByRole('button', { name: t('Edit DNS binding'), exact: true }).click()
+    await dns.getByLabel(t('DNS hostname'), { exact: true }).fill('copy.example.test')
+    await dns.getByRole('button', { name: t('Save DNS binding'), exact: true }).click()
+    const dnat = editor.getByTestId('firewall-dnat-collections')
+    await dnat.getByRole('button', { name: t('Edit DNAT collection'), exact: true }).click()
+    const rules = dnat.getByTestId('router-dnat-editor')
+    await rules.locator('summary').click()
+    await rules.getByRole('button', { name: t('Edit DNAT rule'), exact: true }).click()
+    await rules.getByLabel(t('DNAT backend port'), { exact: true }).fill('9443')
+    await rules.getByRole('button', { name: t('Save DNAT rule'), exact: true }).click()
+    await expect(page.getByTestId('network-configuration-dialog').getByRole('alert')).toHaveCount(0)
+    const edited = await read(page)
+    expect(edited.inventory!.firewallPolicies![0]).toEqual(source)
+    expect(edited.inventory!.firewallPolicyAttachments).toEqual(topology.inventory!.firewallPolicyAttachments)
+    expect(edited.inventory!.firewallPolicies![1]).toMatchObject({ name: 'Independent edited policy',
+      dnsProxy: source.dnsProxy, dnsBindings: [expect.objectContaining({ host: 'copy.example.test' })],
+      collections: expect.arrayContaining([expect.objectContaining({ action: 'deny' }),
+        expect.objectContaining({ type: 'dnat', rules: [expect.objectContaining({ translatedPort: 9443 })] })]) })
+    expect((await new AxeBuilder({ page }).include('[data-testid="firewall-policy-editor"]').analyze()).violations).toEqual([])
+    expect(await page.getByTestId('network-configuration-dialog').evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true)
+    await page.reload()
+    editor = await openFromFirewallRow(page, language)
+    await expect(editor.getByTestId('firewall-policy-attached')).toContainText(source.id)
+    await editor.getByRole('combobox', { name: t('Policy to edit'), exact: true }).selectOption(copy.id)
+    expect(await read(page)).toEqual(edited)
+    await editor.getByRole('button', { name: t('Attach selected policy'), exact: true }).click()
+    const attached = await read(page)
+    expect(attached.inventory!.firewallPolicyAttachments).toEqual([{ applianceId: 'firewall', policyId: copy.id }])
+    expect(attached.inventory!.firewallPolicies).toEqual(edited.inventory!.firewallPolicies)
+    await expect(editor.getByTestId('firewall-policy-attached')).toContainText(copy.id)
+    await expect(editor.getByRole('button', { name: t('Detach policy'), exact: true })).toBeVisible()
+    expect(errors).toEqual([])
+  })
+
   test(`${language}: Firewall row migrates original policy, configures DNS/SNAT and preserves proxy evidence`, async ({ page }) => {
     await loadLanguage(language)
     const t = (text: string) => translate(language, text)
@@ -95,6 +177,26 @@ for (const language of ['en', 'ja'] as const) {
     expect(await read(page)).toEqual(saved)
   })
 }
+
+test('Firewall policy cloning rejects incompatible copied public IPs without changing either attachment', async ({ page }) => {
+  const topology = migrateFirewallPolicy(applicationHttpFirewallTopology('dnat'), 'firewall')
+  const vnet = topology.vnets.find(entry => entry.id === 'proxy')!
+  vnet.subnets.push({ id: 'second-firewall-subnet', name: 'AzureFirewallSubnet', prefix: '10.92.3.0/26' })
+  vnet.appliances.push({ ...vnet.appliances[0], id: 'second-firewall', name: 'Second Firewall',
+    subnetId: 'second-firewall-subnet', privateIp: '10.92.3.4' })
+  await prepare(page, topology)
+  let editor = await openFromFirewallRow(page)
+  await editor.getByRole('button', { name: 'Clone policy', exact: true }).click()
+  const cloned = await read(page), copy = cloned.inventory!.firewallPolicies![1]
+  await closeNetworkConfiguration(page)
+  await page.getByTestId('network-detail-dialog').getByRole('button', { name: 'Close VNet detail', exact: true }).click()
+  editor = await openFromFirewallRow(page, 'en', 1)
+  await editor.getByRole('combobox', { name: 'Policy to edit', exact: true }).selectOption(copy.id)
+  await editor.getByRole('button', { name: 'Attach selected policy', exact: true }).click()
+  await expect(page.getByTestId('network-configuration-dialog').getByRole('alert')).toContainText('uniquely associated')
+  expect(await read(page)).toEqual(cloned)
+  await expect(editor.getByTestId('firewall-policy-attached')).toHaveText('Attached policy: No attached policy')
+})
 
 test('canonical policy appears in the application tracer with matched rules and separate proxy connections', async ({ page }) => {
   const topology = migrateFirewallPolicy(applicationFirewallTopology(), 'firewall')
