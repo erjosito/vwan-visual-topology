@@ -166,6 +166,32 @@ describe('original Firewall public and hybrid upstreams', () => {
     expect(result.connections![1].reply.session).toBeUndefined()
   })
 
+  it('does not substitute Firewall public egress for a gateway-directed upstream with no native next hop', () => {
+    const topology = applicationFirewallRemoteTopology('vpn'), policy = resolveFirewallPolicy(topology, 'firewall')!
+    policy.dnsBindings[0].backend = { kind: 'external', address: '203.0.113.80' }
+    topology.inventory!.publicIps.push({ id: 'firewall-data-public', name: 'Firewall data-path public IP',
+      sku: 'Standard', allocation: 'Static', address: '198.51.100.20' })
+    policy.snat.publicIpIds = ['firewall-data-public']
+    topology.udrTables.push({ id: 'forced-upstream', name: 'Forced upstream', disableBgpRoutePropagation: false, routes: [{
+      id: 'gateway-default', name: 'Gateway default', prefix: '0.0.0.0/0', nextHopType: 'VirtualNetworkGateway', enabled: true,
+    }] })
+    topology.vnets.find(vnet => vnet.id === 'proxy')!.subnets[0].routeTableId = 'forced-upstream'
+    const result = evaluateApplication(parseAzNetTopology(topology), applicationFirewallRequest())
+    expect(result.configuration).toBe('violated')
+    expect(result.connections![1].forward.native).toMatchObject({ status: 'dropped-no-route' })
+    expect(result.connections![1].forward.steps.some(step => step.entity.kind === 'public-ip')).toBe(false)
+    expect(result.connections![1].reply.session).toBeUndefined()
+  })
+
+  it('keeps VPN NAT-capable hybrid corridors outside the application upstream qualification', () => {
+    const topology = applicationFirewallRemoteTopology('vpn')
+    topology.vnets.find(vnet => vnet.id === 'proxy')!.gateways[0].vpnNat = { sku: 'VpnGw2', bgpRouteTranslation: true }
+    const result = evaluateApplication(parseAzNetTopology(topology), applicationFirewallRequest())
+    expect(result.configuration).toBe('not-assessed')
+    expect(result.connections![1].forward.routing).toBe('not-assessed')
+    expect(result.connections![1].reply.session).toBeUndefined()
+  })
+
   it.each(['vpn', 'er'] as const)('checks %s source range and ephemeral filtering rather than only the representative tuple', kind => {
     const topology = applicationFirewallRemoteTopology(kind)
     topology.inventory!.networkSecurityGroups!.push({ id: 'firewall-filter', name: 'Firewall source filter', rules: [{
