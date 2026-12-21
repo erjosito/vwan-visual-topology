@@ -179,6 +179,29 @@ test('Japanese gallery localizes filters, metadata and expanded limitations', as
 })
 
 for (const language of ['en', 'ja']) {
+  test(`${language}: AppGW collection exposes independent native designs and trust guidance`, async ({ page }) => {
+    await page.addInitScript((language) => localStorage.setItem('vwan-visual-topology:language:v1', language), language)
+    await page.goto('/?mode=full')
+    const gallery = page.getByTestId('aznet-sample-gallery-modal')
+    for (const id of ['appgw-only', 'appgw-firewall-parallel', 'appgw-before-firewall']) {
+      await openWorkspaceMenu(page, 'Learn')
+      await page.getByTestId('aznet-open-sample-gallery-btn').click()
+      await gallery.getByRole('combobox', { name: language === 'en' ? 'Collection' : 'コレクション', exact: true })
+        .selectOption('application-gateway')
+      await expect(gallery.locator('article')).toHaveCount(3)
+      await gallery.getByTestId(`aznet-gallery-details-${id}`).click()
+      const guide = gallery.getByTestId(`aznet-gallery-guide-${id}`)
+      await expect(guide).toContainText(language === 'en' ? 'requires no CA or trusted-root import' : 'インポートは不要')
+      await gallery.getByTestId(`aznet-gallery-load-${id}`).click()
+      await expect(gallery).toHaveCount(0)
+      await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.application.services
+        .some((service: { id: string }) => service.id === 'appgw'))).toBe(true)
+    }
+    await expect(page.getByRole('tablist', { name: language === 'en' ? 'Designs' : 'デザイン', exact: true }).getByRole('tab')).toHaveCount(4)
+  })
+}
+
+for (const language of ['en', 'ja']) {
   test(`${language}: all four minimal references expose source evidence and load as independent native designs`, async ({ page }) => {
     await page.addInitScript((language) => localStorage.setItem('vwan-visual-topology:language:v1', language), language)
     await page.goto('/?mode=full')

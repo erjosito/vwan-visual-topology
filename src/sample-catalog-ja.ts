@@ -1,8 +1,10 @@
 import { foundationsJa } from './gallery-foundations-ja'
+import { appgwGalleryJa } from './gallery-appgw-ja'
 import { aznetEvidenceJa } from './gallery-aznet-evidence-ja'
 
 export const sampleCatalogJa: Record<string, string> = {
   ...foundationsJa,
+  ...appgwGalleryJa,
   ...aznetEvidenceJa,
   'Reference candidate': 'リファレンス候補',
   'Healthy control': '正常な対照例',

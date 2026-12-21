@@ -9,7 +9,7 @@ import { parseAzNetTopology } from './azure-net/admission'
 import { lookupSubnetEffectiveRoute, simulateAzNet, traceAzNetPair } from './azure-net/engine'
 import { exampleCourse } from './learning/course-examples'
 import { ja } from './i18n-ja'
-import { AZURE_NET_SAMPLE_OPTIONS } from './sample-aliases'
+import { AZURE_NET_SAMPLE_OPTIONS, SAMPLE_COLLECTIONS } from './sample-aliases'
 
 const entries = AZURE_NET_SAMPLE_GALLERY
 const json = (path: string) => JSON.parse(readFileSync(path, 'utf8'))
@@ -25,6 +25,7 @@ describe('curated sample catalog integration', () => {
     const identifiers = entries.flatMap((entry) => [entry.id, ...entry.aliases ?? []])
     expect(new Set(identifiers).size).toBe(identifiers.length)
     for (const entry of entries) {
+      expect(SAMPLE_COLLECTIONS.some(({ id }) => id === entry.category), entry.id).toBe(true)
       expect(SAMPLE_TRACKS.some((track) => track.id === entry.track), entry.id).toBe(true)
       for (const alias of [entry.id, ...entry.aliases ?? []]) expect(resolveSampleIdAlias(alias)).toBe(entry.id)
       if (entry.curriculum) {
