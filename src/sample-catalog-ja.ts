@@ -64,6 +64,7 @@ export const sampleCatalogJa: Record<string, string> = {
   'UC8 · UDR Next Hops & Invalid Gateway Transit': 'UC8 · UDR ネクストホップと無効なゲートウェイ中継',
   'UC9 · Cross-VNet Transit via Shared ExpressRoute Location': 'UC9 · 共有 ExpressRoute ロケーション経由の VNet 間中継',
   'Collection': 'コレクション',
+  'All collections': 'すべてのコレクション',
   'Concept track': '学習テーマ',
   'All concept tracks': 'すべてのテーマ',
   'Complexity': '難易度',
