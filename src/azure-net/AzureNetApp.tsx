@@ -28,7 +28,7 @@ import { measureAzWork, useMeasuredRender } from './performance'
 import { t, translate, useLanguage, localizeDiagnostic } from '../i18n'
 import { appBranding, appDocumentTitle } from '../app-branding'
 import { LearningTools } from '../learning/LearningTools'
-import { AZURE_NET_SAMPLE_OPTIONS, resolveSampleIdAlias } from '../sample-aliases'
+import { AZURE_NET_SAMPLE_OPTIONS, SAMPLE_COLLECTIONS, resolveSampleIdAlias } from '../sample-aliases'
 import type { SampleGalleryEntry } from '../sample-catalog'
 import { guidanceAnchor } from '../learning/guidance'
 import { WorkspaceAccountStatus, WorkspaceMenu } from '../WorkspaceSession'
@@ -2366,8 +2366,8 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
             {sampleId === 'shared-topology' && (
               <option value="shared-topology">🔗 Shared URL Topology</option>
             )}
-            {(['flagship', 'validation'] as const).map((category) =>
-              <optgroup key={category} label={t(category === 'flagship' ? 'Reference topologies' : 'Validation scenarios')}>
+            {SAMPLE_COLLECTIONS.map(({ id: category, label }) =>
+              <optgroup key={category} label={t(label)}>
                 {sampleOptions.filter((s) => s.category === category).map((s) =>
                   <option key={s.id} value={s.id}>{t(s.title)}</option>)}
               </optgroup>)}
@@ -3365,6 +3365,7 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
                               finding.category !== 'private-endpoint-udr-bypass' &&
                               finding.category !== 'peering-non-transitive-next-hop' &&
                               finding.category !== 'udr-next-hop-unresolved' &&
+                              finding.category !== 'firewall-return-asymmetry-risk' &&
                               finding.category !== 'asymmetric-firewall-bypass' && (
                                 <button
                                   type="button"

@@ -55,6 +55,17 @@ export function validatePlatformResult(input: unknown, request: PlatformRequest)
         throw new Error('Worker simulation provider mismatch.')
       }
     }
+    if (request.firewallDns && !input.errors.length && (input.simulation === undefined
+      || !object(input.firewallDns) || input.firewallDns.version !== 1 || input.firewallDns.type !== 'A' || input.firewallDns.cache !== 'fresh'
+      || input.firewallDns.name !== request.firewallDns.name || input.firewallDns.protocol !== request.firewallDns.protocol
+      || input.firewallDns.applianceId !== request.firewallDns.applianceId || !Array.isArray(input.firewallDns.upstreams)
+      || !object(input.firewallDns.client) || input.firewallDns.client.workloadId !== request.firewallDns.client.workloadId
+      || input.firewallDns.client.nicId !== request.firewallDns.client.nicId || input.firewallDns.client.ipConfigurationId !== request.firewallDns.client.ipConfigurationId
+      || !object(input.firewallDns.clientDnsEvidence) || !strings(input.firewallDns.answers)
+      || !['configured', 'negative', 'blocked', 'loop', 'not-assessed'].includes(String(input.firewallDns.status))
+      || !strings(input.firewallDns.codes) || !strings(input.firewallDns.limitations)
+      || input.firewallDns.provenance !== 'declared-configuration'
+      || input.firewallDns.availability !== 'not-assessed')) throw new Error('Missing or inconsistent Firewall DNS worker evidence.')
     const expected = request.operation === 'evaluate' || request.operation === 'simulate' ? request.requirements ?? [] : []
     const requestRevision = revisionOf(request.document)
     for (const entry of input.assessments) {

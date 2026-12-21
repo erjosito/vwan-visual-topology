@@ -24,6 +24,7 @@ import { networkDetailBgpRelationships, networkDetailProjection, type DetailEnti
 import type { AzNvaBgpPeer } from './azure-net/engine'
 import { NetworkDetailAttachments } from './NetworkDetailAttachments'
 import { NetworkDetailRelationships } from './NetworkDetailRelationships'
+import { NetworkDetailInternet } from './NetworkDetailInternet'
 import subnetIcon from './assets/azure/subnet.svg'
 import virtualNetworkIcon from './assets/azure/virtual-network.svg'
 import { guidanceAnchor } from './learning/guidance'
@@ -83,6 +84,7 @@ export function NetworkDetail({ topology, owner, nvaBgpPeers, selectedId, select
   const [loadBalancerId, setLoadBalancerId] = useState(initialLoadBalancerId)
   const [subnetQuery, setSubnetQuery] = useState('')
   const [subnetPage, setSubnetPage] = useState(0)
+  const [internetCheckSubnetId, setInternetCheckSubnetId] = useState<string>()
   const [sharedFocus, setSharedFocus] = useState<{ key: string; sequence: number }>()
   const [subnetFocus, setSubnetFocus] = useState<{ id: string }>()
   const [menu, setMenu] = useState<{ title: string; actions: ContextAction[]; x: number; y: number; invoker: HTMLElement }>()
@@ -338,7 +340,7 @@ export function NetworkDetail({ topology, owner, nvaBgpPeers, selectedId, select
           {!network.subnets.length && <p>{t('No detailed subnets have been declared. No workload addressing is inferred from VNet prefixes.')}</p>}
           <div className="detail-relationship-graph" ref={graph}>
           <NetworkDetailRelationships graph={graph} loadBalancers={loadBalancers} bgpRelationships={bgpRelationships} />
-          <div className={`detail-subnet-layout${loadBalancers.some(publicLb) ? ' has-public-lb' : ''}`}>
+          <div className="detail-subnet-layout">
           <div className="detail-subnet-list">
           {visibleSubnets.map((subnet) => {
             const addressError = subnetAddressError(network.prefixes, subnet.prefix)
@@ -370,6 +372,8 @@ export function NetworkDetail({ topology, owner, nvaBgpPeers, selectedId, select
               {applicationSelection.subnetIds.has(subnet.id) && <p data-testid="application-subnet-reference"><strong>{t('Selected application reference')}</strong>: <code>{subnet.id}</code></p>}
               {directions.map((direction) => <p key={direction}><strong>{t(direction === 'forward' ? 'Forward routing' : 'Reply routing')}</strong></p>)}
               <p className="detail-subnet-count">{t('{0} NIC attachments', attached.length)}</p>
+              <NetworkDetailInternet topology={topology} owner={owner} subnetId={subnet.id} check={internetCheckSubnetId === subnet.id}
+                onToggleCheck={() => setInternetCheckSubnetId(previous => previous === subnet.id ? undefined : subnet.id)} />
               <details open className="detail-subnet-content"><summary>{t('Attached devices and policies')}</summary>
               <div className={localLbs.length ? 'detail-lb-cluster' : undefined}>
               {localLbs.length > 0 && <div className="detail-internal-lbs">{showLoadBalancers(localLbs.filter(entity => !publicLb(entity)))}</div>}
@@ -384,9 +388,9 @@ export function NetworkDetail({ topology, owner, nvaBgpPeers, selectedId, select
             {showLoadBalancers(loadBalancers.filter(entity => !placedLbs.includes(entity)))}
           </section>}
           </div>
-          {loadBalancers.some(publicLb) && <aside className="detail-internet-boundary" aria-label={t('Public Internet')}>
+          <aside className="detail-internet-boundary" aria-label={t('Public Internet')}>
             <strong>{t('Public Internet')}</strong>
-          </aside>}
+          </aside>
           </div>
           {subnetPagination}
           {sharedEntities.length > 0 && <section className="detail-shared-devices" aria-label={t('Shared original entities')}>
@@ -404,7 +408,8 @@ export function NetworkDetail({ topology, owner, nvaBgpPeers, selectedId, select
           </div>
         </section>
         <p className="detail-diagram-help">{t('Subnet pipes and branches show declared attachments, not forwarding links. Right-click or press Shift+F10 on a resource for actions.')}</p>
-        {loadBalancers.length > 0 && <p className="detail-diagram-help">{t('Solid lines: frontend placement. Dashed lines: NIC backend membership. The Internet bar is a public frontend boundary, not a subnet or a forwarding path.')}</p>}
+        <p className="detail-diagram-help">{t('The Internet bar is an external boundary, always shown independently of public Load Balancers. It does not assert connectivity. Subnet posture describes configuration; packet checks evaluate only the chosen traffic.')}</p>
+        {loadBalancers.length > 0 && <p className="detail-diagram-help">{t('Solid lines: frontend placement. Dashed lines: NIC backend membership. These relationships are not forwarding paths.')}</p>}
         {bgpRelationships.length > 0 && <p className="detail-diagram-help">{t('Long dashed lines labeled BGP: configured NVA to ARS control-plane relationships, not packet paths or live sessions. Unavailable relationships are red. Only visible original endpoints are linked; inspect BGP neighbors for peers in other VNets.')}</p>}
       </div>
       {error && !configuration && <p role="alert" className="notice error">{error}</p>}

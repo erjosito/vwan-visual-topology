@@ -1,4 +1,5 @@
-import { openWorkspaceMenu } from './document-action-helpers'
+import { openWorkspaceMenu, openWorkspaceTools, runWorkspaceHistory } from './document-action-helpers'
+import { loadLanguage, translate } from '../src/i18n'
 import { expect, test } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
@@ -134,13 +135,13 @@ for (const mode of ['full']) {
     const gallery = page.getByTestId(`${prefix}-sample-gallery-modal`)
     const collection = gallery.getByRole('combobox', { name: 'Collection', exact: true })
     await expect(collection).toHaveValue('all')
-    await expect(gallery.locator('article')).toHaveCount(mode === 'vwan' ? 5 : 21)
+    await expect(gallery.locator('article')).toHaveCount(mode === 'vwan' ? 5 : 26)
     await collection.selectOption('flagship')
     await expect(gallery.locator('article')).toHaveCount(mode === 'vwan' ? 4 : 9)
     if (mode !== 'vwan') await expect(gallery.getByRole('heading', { name: 'Virtual WAN indirect spoke through Azure Firewall', exact: true })).toBeVisible()
     await expect(gallery).toContainText('not assessed practice')
     await collection.selectOption('validation')
-    await expect(gallery.locator('article')).toHaveCount(mode === 'vwan' ? 1 : 12)
+    await expect(gallery.locator('article')).toHaveCount(mode === 'vwan' ? 1 : 14)
     if (mode !== 'vwan') await expect(gallery.getByRole('heading', { name: 'Selected subnet peering', exact: true })).toBeVisible()
     if (mode === 'vwan') {
       await gallery.getByRole('combobox', { name: 'Concept track', exact: true }).selectOption('routing-traps-diagnostics')
@@ -181,6 +182,29 @@ test('Japanese gallery localizes filters, metadata and expanded limitations', as
 })
 
 for (const language of ['en', 'ja']) {
+  test(`${language}: AppGW collection exposes independent native designs and trust guidance`, async ({ page }) => {
+    await page.addInitScript((language) => localStorage.setItem('vwan-visual-topology:language:v1', language), language)
+    await page.goto('/?mode=full')
+    const gallery = page.getByTestId('aznet-sample-gallery-modal')
+    for (const id of ['appgw-only', 'appgw-firewall-parallel', 'appgw-before-firewall']) {
+      await openWorkspaceMenu(page, 'Learn')
+      await page.getByTestId('aznet-open-sample-gallery-btn').click()
+      await gallery.getByRole('combobox', { name: language === 'en' ? 'Collection' : 'コレクション', exact: true })
+        .selectOption('application-gateway')
+      await expect(gallery.locator('article')).toHaveCount(3)
+      await gallery.getByTestId(`aznet-gallery-details-${id}`).click()
+      const guide = gallery.getByTestId(`aznet-gallery-guide-${id}`)
+      await expect(guide).toContainText(language === 'en' ? 'requires no CA or trusted-root import' : 'インポートは不要')
+      await gallery.getByTestId(`aznet-gallery-load-${id}`).click()
+      await expect(gallery).toHaveCount(0)
+      await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.application.services
+        .some((service: { id: string }) => service.id === 'appgw'))).toBe(true)
+    }
+    await expect(page.getByRole('tablist', { name: language === 'en' ? 'Designs' : 'デザイン', exact: true }).getByRole('tab')).toHaveCount(4)
+  })
+}
+
+for (const language of ['en', 'ja'] as const) {
   test(`${language}: diagnostics are discoverable by default and concept tracks respect collection scope`, async ({ page }) => {
     await page.addInitScript((language) => localStorage.setItem('vwan-visual-topology:language:v1', language), language)
     await page.goto('/?mode=full')
@@ -195,13 +219,13 @@ for (const language of ['en', 'ja']) {
     await expect(collection).toHaveValue('all')
     await expect(collection.locator('option:checked')).toHaveText(language === 'en' ? 'All collections' : 'すべてのコレクション')
     await track.selectOption('routing-traps-diagnostics')
-    await expect(gallery.locator('article')).toHaveCount(2)
+    await expect(gallery.locator('article')).toHaveCount(4)
     await expect(fault).toBeVisible()
     await expect(stress).toBeVisible()
     await expect(fault).toContainText(language === 'en' ? 'Intentional fault lab' : '意図的な障害ラボ')
     await expect(stress).toContainText(language === 'en' ? 'Specialist fixture' : '専門検証用の構成')
     await difficulty.selectOption('intermediate')
-    await expect(gallery.locator('article')).toHaveCount(1)
+    await expect(gallery.locator('article')).toHaveCount(3)
     await expect(fault).toBeVisible()
     await collection.selectOption('flagship')
     await expect(track).toHaveValue('all')
@@ -210,12 +234,54 @@ for (const language of ['en', 'ja']) {
     await expect(fault).toHaveCount(0)
     await collection.selectOption('validation')
     await track.selectOption('routing-traps-diagnostics')
-    await expect(gallery.locator('article')).toHaveCount(2)
+    await expect(gallery.locator('article')).toHaveCount(4)
     await collection.selectOption('all')
     await gallery.getByRole('searchbox').fill('uc6')
     await expect(gallery.locator('article')).toHaveCount(1)
     await expect(fault).toBeVisible()
   })
+
+  for (const sample of [
+    { id: 'firewall-return-asymmetry-risk', table: 'risk-app-routes', category: 'firewall-return-asymmetry-risk', repair: '10.90.2.0/24', witness: '10.90.2.4' },
+    { id: 'gateway-subnet-hub-udr-risk', table: 'coexist-gateway-routes', category: 'gateway-coexistence', repair: '10.92.2.0/24', witness: '172.20.1.4' },
+  ]) {
+    test(`${language}: ${sample.id} loads its risk guide and repairs the original UDR without a fictitious outage`, async ({ page }) => {
+      await loadLanguage(language)
+      await page.addInitScript((language) => localStorage.setItem('vwan-visual-topology:language:v1', language), language)
+      await page.goto('/?mode=full')
+      await openWorkspaceMenu(page, 'Learn')
+      await page.getByTestId('aznet-open-sample-gallery-btn').click()
+      const gallery = page.getByTestId('aznet-sample-gallery-modal')
+      await gallery.getByTestId('aznet-gallery-track-filter').selectOption('routing-traps-diagnostics')
+      const card = gallery.getByTestId(`aznet-gallery-card-${sample.id}`)
+      await card.getByTestId(`aznet-gallery-details-${sample.id}`).click()
+      const guide = card.getByTestId(`aznet-gallery-guide-${sample.id}`)
+      await expect(guide).toContainText(sample.witness)
+      await expect(guide).toContainText(language === 'en' ? 'not' : 'ません')
+      await expect(guide.getByRole('link').first()).toHaveAttribute('href', 'https://blog.cloudtrooper.net/2020/11/28/dont-let-your-azure-routes-bite-you/')
+      await card.getByTestId(`aznet-gallery-load-${sample.id}`).click()
+      await expect(gallery).toHaveCount(0)
+      await openWorkspaceMenu(page, 'Checks')
+      await page.getByTestId('aznet-run-diagnostics-btn').click()
+      const risk = page.getByTestId(`aznet-finding-${sample.category}`).filter({ hasText: sample.id.startsWith('firewall') ? 'Possible asymmetric' : 'Inspect hub services' })
+      await expect(risk).toHaveCount(1)
+      if (sample.id.startsWith('firewall')) await expect(risk.getByRole('button', { name: /Auto.Fix/ })).toHaveCount(0)
+      await page.keyboard.press('Escape')
+      await openWorkspaceTools(page, translate(language, 'Route-table library'))
+      await page.getByTestId('aznet-route-table-library-btn').click()
+      const manager = page.getByTestId('udr-table-manager')
+      await manager.getByTestId(`aznet-rt-card-${sample.table}`).locator('tbody tr').first().getByRole('textbox').nth(1).fill(sample.repair)
+      await manager.getByRole('button', { name: language === 'en' ? 'Close' : '閉じる', exact: true }).click()
+      await openWorkspaceMenu(page, 'Checks')
+      await page.getByTestId('aznet-run-diagnostics-btn').click()
+      await expect(risk).toHaveCount(0)
+      await page.keyboard.press('Escape')
+      await runWorkspaceHistory(page, 'Undo')
+      await openWorkspaceMenu(page, 'Checks')
+      await page.getByTestId('aznet-run-diagnostics-btn').click()
+      await expect(risk).toHaveCount(1)
+    })
+  }
 
   test(`${language}: all four minimal references expose source evidence and load as independent native designs`, async ({ page }) => {
     await page.addInitScript((language) => localStorage.setItem('vwan-visual-topology:language:v1', language), language)

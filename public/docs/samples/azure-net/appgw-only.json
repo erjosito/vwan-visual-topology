@@ -1,0 +1,204 @@
+{
+  "version": 2,
+  "kind": "azure-network-topology",
+  "name": "Application Gateway only",
+  "vnets": [
+    {
+      "id": "web-vnet",
+      "name": "Web application VNet",
+      "region": "westeurope",
+      "prefixes": [
+        "192.168.0.0/16"
+      ],
+      "role": "standalone",
+      "subnets": [
+        {
+          "id": "appgw-subnet",
+          "name": "ApplicationGatewaySubnet",
+          "prefix": "192.168.200.0/24",
+          "defaultOutboundAccess": false
+        },
+        {
+          "id": "web-subnet",
+          "name": "ApplicationSubnet",
+          "prefix": "192.168.1.0/24",
+          "defaultOutboundAccess": true
+        }
+      ],
+      "gateways": [],
+      "appliances": []
+    }
+  ],
+  "vnetPeerings": [],
+  "udrTables": [],
+  "vwanHubs": [],
+  "erLocations": [],
+  "erLinks": [],
+  "erGlobalReachLinks": [],
+  "sites": [],
+  "vpnConnections": [],
+  "siteLinks": [],
+  "inventory": {
+    "publicIps": [
+      {
+        "id": "appgw-public",
+        "name": "AppGW public frontend",
+        "address": "203.0.113.10",
+        "sku": "Standard",
+        "allocation": "Static"
+      }
+    ],
+    "workloads": [
+      {
+        "id": "web-vm",
+        "name": "Web server",
+        "nicIds": [
+          "web-nic"
+        ]
+      }
+    ],
+    "nics": [
+      {
+        "id": "web-nic",
+        "name": "Web server NIC",
+        "owner": {
+          "kind": "vnet",
+          "id": "web-vnet"
+        },
+        "ipConfigurations": [
+          {
+            "id": "web-ip",
+            "name": "Primary",
+            "subnetId": "web-subnet",
+            "privateIp": "192.168.1.4"
+          }
+        ]
+      }
+    ],
+    "networkSecurityGroups": [
+      {
+        "id": "web-nsg",
+        "name": "Web server ingress",
+        "rules": [
+          {
+            "id": "allow-appgw",
+            "name": "AllowHttpsFromAppGwSubnet",
+            "priority": 100,
+            "direction": "inbound",
+            "action": "allow",
+            "protocol": "tcp",
+            "sources": [
+              "192.168.200.0/24"
+            ],
+            "destinations": [
+              "192.168.1.4"
+            ],
+            "sourcePorts": [
+              "*"
+            ],
+            "destinationPorts": [
+              "443"
+            ]
+          },
+          {
+            "id": "deny-other",
+            "name": "DenyOtherInbound",
+            "priority": 200,
+            "direction": "inbound",
+            "action": "deny",
+            "protocol": "any",
+            "sources": [
+              "*"
+            ],
+            "destinations": [
+              "*"
+            ],
+            "sourcePorts": [
+              "*"
+            ],
+            "destinationPorts": [
+              "*"
+            ]
+          }
+        ]
+      }
+    ],
+    "nsgAssociations": [
+      {
+        "owner": {
+          "kind": "vnet",
+          "id": "web-vnet"
+        },
+        "target": {
+          "kind": "nic",
+          "id": "web-nic"
+        },
+        "nsgId": "web-nsg"
+      }
+    ]
+  },
+  "application": {
+    "version": 1,
+    "dnsProfiles": [],
+    "services": [
+      {
+        "id": "appgw",
+        "name": "Application Gateway",
+        "kind": "application-gateway",
+        "owner": {
+          "kind": "vnet",
+          "id": "web-vnet"
+        },
+        "references": [
+          {
+            "kind": "subnet",
+            "owner": {
+              "kind": "vnet",
+              "id": "web-vnet"
+            },
+            "id": "appgw-subnet"
+          }
+        ],
+        "unsupportedFeatures": [],
+        "httpProxy": {
+          "sku": "WAF_v2",
+          "deployment": "traditional",
+          "subnetId": "appgw-subnet",
+          "instanceAddress": "192.168.200.7",
+          "frontends": [
+            {
+              "id": "public",
+              "kind": "public",
+              "publicIpId": "appgw-public"
+            },
+            {
+              "id": "private",
+              "kind": "private",
+              "address": "192.168.200.4"
+            }
+          ],
+          "listener": {
+            "id": "https-listener",
+            "frontendId": "public",
+            "scheme": "https",
+            "port": 443,
+            "host": "app.example.test"
+          },
+          "ruleId": "web-rule",
+          "rulePriority": 100,
+          "poolId": "web-pool",
+          "backend": {
+            "workloadId": "web-vm",
+            "nicId": "web-nic",
+            "ipConfigurationId": "web-ip"
+          },
+          "backendScheme": "https",
+          "backendPort": 443,
+          "declaredHealth": "healthy",
+          "provisioningState": "succeeded",
+          "waf": "disabled"
+        }
+      }
+    ]
+  }
+}

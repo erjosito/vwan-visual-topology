@@ -4,14 +4,34 @@
 
 このディレクトリには、**Azure Network Simulator (AzNetSim)** 用の Virtual WAN、クラシック VNet／ハブ＆スポーク、混在ハイブリッド構成の JSON ファイルが含まれています。ルートの JSON は[ユーザー ガイドと実践サンプル](../docs/README.ja.md)（[Web ドキュメント](https://aznet-simulator.com/docs/?lang=ja)）の Virtual WAN 例です。クラシック構成と混在構成は [`azure-net/`](./azure-net/) にあります。
 
-19 件すべての分類、前提知識、制限と整理方針は
+すべてのギャラリー構成の分類、前提知識、制限と整理方針は
 [サンプル カタログ（英語）](../docs/sample-catalog.md)を参照してください。
-ギャラリーはリファレンス構成を最初に表示し、検証シナリオ
-（2 つの全機能複合障害ケースを含む）は別のコレクションで選択します。
+ギャラリーはすべてのコレクションを最初に表示します。
+コレクションでリファレンス構成、検証シナリオ
+（2 つの全機能複合障害ケースを含む）、Application Gateway を選択できます。
 サンプルの読み込みは自由な探索用であり、採点付き演習ではありません。
 
 クラシック構成と混在構成の単一編集、独立した復路、対照、復元は
 [実践実験](../docs/README.ja.md#worked-experiments)を参照してください。
+
+## Application Gateway
+
+ギャラリーのコレクションで **Application Gateway** を選択します。
+
+| ファイル | シナリオ |
+| :--- | :--- |
+| [`appgw-only.json`](./azure-net/appgw-only.json) | 独立した HTTPS クライアント接続とバックエンド接続 |
+| [`appgw-firewall-parallel.json`](./azure-net/appgw-firewall-parallel.json) | AppGW の受信と Firewall 経由の送信を並列に配置 |
+| [`appgw-before-firewall.json`](./azure-net/appgw-before-firewall.json) | Firewall の前段に AppGW を配置し、ポリシーと対称なバックエンド UDR を構成 |
+
+TLS 検査を行うアプリケーション ルールによる Firewall-before-AppGW 構成は、
+共有プロバイダーの対応待ちであり、DNAT に置き換えていません。
+シミュレーターでは CA や信頼されたルートのインポートは不要です。
+実際の TLS、WAF、アプリケーションの可用性は未評価です。
+実環境の証明書チェーンの信頼に関する注意と要求フィールドは
+[カタログ](../docs/sample-catalog.md#choosing-a-starting-point)を参照してください。
+
+## 過去の Virtual WAN 構成
 
 | ファイル | シナリオ | シミュレーター ライブ リンク |
 | :--- | :--- | :--- |

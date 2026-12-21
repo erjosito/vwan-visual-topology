@@ -1,0 +1,40 @@
+{
+  "version": 2, "kind": "azure-network-topology",
+  "name": "Can a hub-wide UDR make Firewall replies asymmetric?",
+  "subtitle": "Intentional return-path risk. Narrow Inspect hub to 10.90.2.0/24 while preserving common-services inspection. No managed instance or session failure is predicted.",
+  "vnets": [
+    { "id": "risk-hub", "name": "Inspection hub", "region": "swedencentral", "prefixes": ["10.90.0.0/16"], "role": "hub-vnet",
+      "subnets": [
+        { "id": "risk-fw-subnet", "name": "AzureFirewallSubnet", "prefix": "10.90.1.0/26" },
+        { "id": "risk-services", "name": "Common services", "prefix": "10.90.2.0/24", "routeTableId": "risk-services-routes" }
+      ],
+      "gateways": [],
+      "appliances": [{ "id": "risk-fw", "name": "Inspection Firewall", "kind": "azure-firewall", "subnetId": "risk-fw-subnet",
+        "privateIp": "10.90.1.4", "enableIpForwarding": true, "inspectsTraffic": true, "staticRoutes": [] }]
+    },
+    { "id": "risk-spoke", "name": "Application spoke", "region": "swedencentral", "prefixes": ["10.91.0.0/16"], "role": "spoke-vnet",
+      "subnets": [{ "id": "risk-app", "name": "Application", "prefix": "10.91.1.0/24", "routeTableId": "risk-app-routes" }],
+      "gateways": [], "appliances": []
+    }
+  ],
+  "vnetPeerings": [{ "id": "risk-peering", "name": "Hub to application", "vnetAId": "risk-hub", "vnetBId": "risk-spoke", "enabled": true,
+    "aToB": { "allowVirtualNetworkAccess": true, "allowForwardedTraffic": true, "allowGatewayTransit": false, "useRemoteGateways": false },
+    "bToA": { "allowVirtualNetworkAccess": true, "allowForwardedTraffic": true, "allowGatewayTransit": false, "useRemoteGateways": false }
+  }],
+  "udrTables": [
+    { "id": "risk-app-routes", "name": "Application inspection routes", "region": "swedencentral", "disableBgpRoutePropagation": false,
+      "routes": [{ "id": "risk-inspect-hub", "name": "Inspect hub", "prefix": "10.90.0.0/16", "nextHopType": "VirtualAppliance", "nextHopIp": "10.90.1.4", "enabled": true }] },
+    { "id": "risk-services-routes", "name": "Common services return", "region": "swedencentral", "disableBgpRoutePropagation": false,
+      "routes": [{ "id": "risk-inspect-spoke", "name": "Inspect application", "prefix": "10.91.0.0/16", "nextHopType": "VirtualAppliance", "nextHopIp": "10.90.1.4", "enabled": true }] }
+  ],
+  "inventory": {
+    "workloads": [{ "id": "risk-server", "name": "Published application", "nicIds": ["risk-server-nic"] }],
+    "nics": [{ "id": "risk-server-nic", "name": "Application NIC", "owner": { "kind": "vnet", "id": "risk-spoke" },
+      "ipConfigurations": [{ "id": "risk-server-ip", "name": "Primary", "subnetId": "risk-app", "privateIp": "10.91.1.4" }] }],
+    "publicIps": [{ "id": "risk-public", "name": "Firewall public frontend", "sku": "Standard", "allocation": "Static", "address": "20.90.0.10" }],
+    "routerDnatPolicies": [{ "kind": "firewall-dnat", "owner": { "kind": "appliance", "id": "risk-fw" }, "publicIpIds": ["risk-public"],
+      "rules": [{ "id": "risk-web-dnat", "name": "Publish application", "priority": 100, "protocol": "tcp", "sourcePrefixes": ["198.51.100.10/32"],
+        "publicIpId": "risk-public", "frontendPort": 443, "target": { "workloadId": "risk-server", "nicId": "risk-server-nic", "ipConfigurationId": "risk-server-ip" }, "translatedPort": 8443 }] }]
+  },
+  "sites": [], "vpnConnections": [], "vwanHubs": [], "erLocations": [], "erLinks": [], "siteLinks": []
+}

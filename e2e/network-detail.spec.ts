@@ -1,5 +1,6 @@
 import { openWorkspaceMenu, revealInDisclosures, runWorkspaceHistory } from './document-action-helpers'
 import { expect, test, type Page } from '@playwright/test'
+import AxeBuilder from '@axe-core/playwright'
 import type { Topology } from '../src/model'
 import { createEmptyAzNetTopology, type AzNetTopology } from '../src/azure-net/model'
 import type { NetworkInventory } from '../src/inventory'
@@ -16,8 +17,160 @@ import { readFile } from 'node:fs/promises'
 import { arsNvaHaTopology } from '../tests/fixtures/ars-nva-ha'
 import { simulateAzNet } from '../src/azure-net/engine'
 import '../src/route-map-messages-ja'
+import '../src/network-detail-messages-ja'
+
+function internetPostureDesign() {
+  const topology = createEmptyAzNetTopology(), owner = { kind: 'vnet' as const, id: 'internet' }
+  topology.vnets = [{ id: 'internet', name: 'Internet posture', role: 'standalone', region: 'westeurope', prefixes: ['10.99.0.0/16'],
+    subnets: [{ id: 'private', name: 'Private subnet', prefix: '10.99.1.0/24', defaultOutboundAccess: false },
+      { id: 'legacy', name: 'Legacy subnet', prefix: '10.99.2.0/24' }], gateways: [], appliances: [] }]
+  topology.inventory = { workloads: [{ id: 'client', name: 'Client', nicIds: ['client-nic'] }], nics: [
+    { id: 'client-nic', name: 'Client NIC', owner, ipConfigurations: [{ id: 'client-ip', name: 'Primary', subnetId: 'private', privateIp: '10.99.1.4' }] },
+  ], publicIps: [{ id: 'pip', name: 'Egress PIP', sku: 'Standard', allocation: 'Static', address: '20.40.50.60' }],
+  natGateways: [{ id: 'nat', name: 'Subnet NAT', owner, sku: 'Standard', subnetIds: ['private'], publicIpIds: ['pip'] }] }
+  return topology
+}
+
+for (const method of ['none', 'pip', 'lb', 'unknown', 'forced'] as const) {
+  test(`Internet packet posture: ${method} retains route-first and protocol-specific evidence`, async ({ page }) => {
+    const topology = internetPostureDesign(), owner = { kind: 'vnet' as const, id: 'internet' }
+    if (method !== 'forced') topology.inventory!.natGateways = []
+    if (method === 'pip') topology.inventory!.nics[0].ipConfigurations[0].publicIpId = 'pip'
+    if (method === 'unknown') topology.vnets[0].subnets[0].internetEgressStatus = 'unknown'
+    if (method === 'lb') {
+      topology.inventory!.loadBalancers = [{ id: 'lb', name: 'Public outbound LB', sku: 'Standard', owner,
+        frontends: [{ id: 'front', name: 'Public', kind: 'public', publicIpId: 'pip' }],
+        pools: [{ id: 'pool', name: 'Clients', members: [{ workloadId: 'client', nicId: 'client-nic', ipConfigurationId: 'client-ip' }] }],
+        probes: [], rules: [], inboundNatRules: [],
+        outboundRules: [{ id: 'out', name: 'TCP outbound', poolId: 'pool', frontendIds: ['front'], protocol: 'tcp' }] }]
+    }
+    if (method === 'forced') {
+      topology.vnets[0].subnets[0].routeTableId = 'forced'
+      topology.vnets[0].subnets.push({ id: 'router', name: 'Router subnet', prefix: '10.99.3.0/24' })
+      topology.vnets[0].appliances = [{ id: 'nva', name: 'Forced tunnel NVA', kind: 'nva-vm', subnetId: 'router',
+        privateIp: '10.99.3.4', enableIpForwarding: true, staticRoutes: [] }]
+      topology.udrTables = [{ id: 'forced', name: 'Forced tunnel', disableBgpRoutePropagation: false,
+        routes: [{ id: 'default', name: 'Default', prefix: '0.0.0.0/0', nextHopType: 'VirtualAppliance', nextHopIp: '10.99.3.4', enabled: true }] }]
+    }
+    await page.addInitScript(topology => {
+      localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
+      localStorage.setItem('vwan-visual-topology:language:v1', 'en')
+    }, topology)
+    await page.goto('/?mode=full')
+    await page.getByTestId('aznet-select-vnet-internet').focus()
+    await page.keyboard.press('Shift+F10')
+    await page.getByRole('menuitem', { name: 'Open VNet detail', exact: true }).click()
+    const dialog = page.getByTestId('network-detail-dialog'), posture = dialog.getByTestId('subnet-internet-posture').first()
+    await posture.getByText('Outbound methods, routes and security', { exact: true }).click()
+    if (method === 'pip') await expect(posture).toContainText('Instance public IP: Egress PIP')
+    if (method === 'lb') {
+      await expect(posture).toContainText('LB SNAT candidates for TCP: Public outbound LB / out')
+      await expect(posture).toContainText('LB SNAT candidates for UDP: No declared LB SNAT candidate')
+      await expect(dialog.locator('[data-lb-id="lb"][data-lb-relationship="public"]')).toHaveCount(1)
+      await expect(dialog.locator('[data-lb-id="lb"][data-lb-relationship="backend"]')).toHaveCount(1)
+    }
+    if (method === 'forced') await expect(posture).toContainText('Forced tunnel NVA')
+    await posture.getByRole('button', { name: 'Check an Internet packet', exact: true }).click()
+    const check = posture.getByTestId('internet-packet-check'), result = check.getByTestId('internet-packet-result')
+    await check.getByLabel('Packet source', { exact: true }).selectOption(JSON.stringify(['workload', 'client', 'client-nic', 'client-ip']))
+    await check.getByRole('button', { name: 'Evaluate this packet', exact: true }).click()
+    await expect(result.locator('> p').nth(1)).toHaveText(`Internet outbound mapping for this packet: ${method === 'pip' || method === 'lb' ? 'configured' : method === 'none' ? 'blocked' : 'not-assessed'}`)
+    if (method === 'lb') {
+      await check.getByLabel('Protocol', { exact: true }).selectOption('udp')
+      await expect(result).toHaveCount(0)
+      await check.getByRole('button', { name: 'Evaluate this packet', exact: true }).click()
+      await expect(result.locator('> p').nth(1)).toHaveText('Internet outbound mapping for this packet: blocked')
+    }
+    if (method === 'unknown' || method === 'forced') await expect(result).not.toContainText('20.40.50.60')
+  })
+}
 
 for (const language of ['en', 'ja'] as const) {
+  test(`${language}: Internet boundary and private/legacy posture exist without public LB or NICs`, async ({ page }) => {
+    const topology = internetPostureDesign()
+    topology.inventory!.nics = []; topology.inventory!.workloads = []; topology.inventory!.natGateways = []
+    await loadLanguage(language)
+    const t = (message: string) => translate(language, message)
+    await page.addInitScript(({ topology, language }) => {
+      localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
+      localStorage.setItem('vwan-visual-topology:language:v1', language)
+    }, { topology, language })
+    await page.setViewportSize({ width: language === 'ja' ? 390 : 1440, height: 1000 })
+    await page.goto('/?mode=full')
+    await page.getByTestId('aznet-select-vnet-internet').focus()
+    await page.keyboard.press('Shift+F10')
+    await page.getByRole('menuitem', { name: t('Open VNet detail'), exact: true }).click()
+    const dialog = page.getByTestId('network-detail-dialog'), posture = dialog.getByTestId('subnet-internet-posture')
+    await expect(dialog.getByRole('complementary', { name: t('Public Internet') })).toBeVisible()
+    await expect(posture).toHaveCount(2)
+    await expect(posture.nth(0)).toContainText(t('Default outbound: disabled (private subnet). Explicit outbound is required for direct Internet egress.'))
+    await expect(posture.nth(1)).toContainText(t('Default outbound: unspecified (legacy). The omitted value is preserved, not treated as an explicit true or false.'))
+    await posture.first().getByRole('button', { name: t('Check an Internet packet'), exact: true }).click()
+    await expect(posture.first()).toContainText(t('No named workload source is available. Hypothetical Internet SNAT is not assessed; no NIC is invented.'))
+    await expect(posture.first().getByTestId('internet-packet-result')).toHaveCount(0)
+    expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true)
+    const rail = await dialog.locator('.detail-internet-boundary').boundingBox()
+    const subnets = await dialog.locator('.detail-subnet-list').boundingBox()
+    expect(rail!.x).toBeGreaterThan(subnets!.x + subnets!.width)
+    expect(rail!.height).toBeGreaterThan(rail!.width)
+    await dialog.screenshot({ path: test.info().outputPath(`internet-empty-${language}.png`) })
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology)
+    expect(saved.vnets[0].subnets[1].defaultOutboundAccess).toBeUndefined()
+    expect(saved.inventory.nics).toEqual([])
+  })
+
+  test(`${language}: explicit Internet packet checks retain NSG deny, tuple scope, unknown and invalidation`, async ({ page }) => {
+    const topology = internetPostureDesign(), owner = { kind: 'vnet' as const, id: 'internet' }
+    topology.inventory!.workloads.push({ id: 'legacy-client', name: 'Legacy client', nicIds: ['legacy-nic'] })
+    topology.inventory!.nics.push({ id: 'legacy-nic', name: 'Legacy NIC', owner,
+      ipConfigurations: [{ id: 'legacy-ip', name: 'Primary', subnetId: 'legacy', privateIp: '10.99.2.4' }] })
+    topology.inventory!.networkSecurityGroups = [{ id: 'nsg', name: 'Outbound policy', rules: [{
+      id: 'deny-tcp', name: 'DenyHttps', priority: 100, direction: 'outbound', action: 'deny', protocol: 'tcp',
+      sources: ['*'], destinations: ['Internet'], sourcePorts: ['*'], destinationPorts: ['443'],
+    }] }]
+    topology.inventory!.nsgAssociations = [{ owner, target: { kind: 'nic', id: 'client-nic' }, nsgId: 'nsg' }]
+    await loadLanguage(language)
+    const t = (message: string) => translate(language, message)
+    await page.addInitScript(({ topology, language }) => {
+      localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
+      localStorage.setItem('vwan-visual-topology:language:v1', language)
+    }, { topology, language })
+    await page.setViewportSize({ width: language === 'ja' ? 390 : 1440, height: 1000 })
+    await page.goto('/?mode=full')
+    await page.getByTestId('aznet-select-vnet-internet').focus()
+    await page.keyboard.press('Shift+F10')
+    await page.getByRole('menuitem', { name: t('Open VNet detail'), exact: true }).click()
+    const posture = page.getByTestId('subnet-internet-posture').first()
+    await expect(posture).toContainText('Subnet NAT')
+    await posture.getByRole('button', { name: t('Check an Internet packet'), exact: true }).click()
+    const check = posture.getByTestId('internet-packet-check'), result = check.getByTestId('internet-packet-result')
+    await expect(result).toHaveCount(0)
+    await expect(check.getByLabel(t('Packet source'), { exact: true })).toHaveValue('')
+    await check.getByLabel(t('Packet source'), { exact: true }).selectOption(JSON.stringify(['workload', 'client', 'client-nic', 'client-ip']))
+    await check.getByRole('button', { name: t('Evaluate this packet'), exact: true }).click()
+    await expect(result.locator('> p').first()).toContainText(t('denied'))
+    await expect(result).toContainText(t('Application delivery'))
+    await check.getByLabel(t('Protocol'), { exact: true }).selectOption('udp')
+    await expect(result).toHaveCount(0)
+    await check.getByRole('button', { name: t('Evaluate this packet'), exact: true }).click()
+    await expect(result.locator('> p').first()).toContainText(t('allowed'))
+    await expect(result.locator('> p').nth(1)).toContainText(t('configured'))
+    expect((await new AxeBuilder({ page }).include('[data-testid="network-detail-dialog"]').analyze()).violations).toEqual([])
+    await check.getByLabel(t('External IPv4 address'), { exact: true }).fill('10.0.0.1')
+    await expect(result).toHaveCount(0)
+    await check.getByRole('button', { name: t('Evaluate this packet'), exact: true }).click()
+    await expect(check.getByRole('alert')).toBeVisible()
+    await expect(result).toHaveCount(0)
+    const legacy = page.getByTestId('subnet-internet-posture').nth(1)
+    await legacy.getByRole('button', { name: t('Check an Internet packet'), exact: true }).click()
+    await expect(check).toHaveCount(0)
+    await legacy.getByLabel(t('Packet source'), { exact: true }).selectOption(JSON.stringify(['workload', 'legacy-client', 'legacy-nic', 'legacy-ip']))
+    await legacy.getByRole('button', { name: t('Evaluate this packet'), exact: true }).click()
+    await expect(legacy.getByTestId('internet-packet-result').locator('> p').nth(1)).toContainText(t('legacy-implicit'))
+    expect((await new AxeBuilder({ page }).include('[data-testid="network-detail-dialog"]').analyze()).violations).toEqual([])
+    expect(await page.getByTestId('network-detail-dialog').evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true)
+  })
+
   test(`${language}: BGP detail links retain failed peers and AS-path editing selects the preferred NVA`, async ({ page }) => {
     test.setTimeout(90_000)
     await loadLanguage(language)

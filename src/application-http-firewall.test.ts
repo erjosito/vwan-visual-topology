@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { evaluateApplication } from './application'
+import type { ApplicationRequest } from './application'
 import { ApplicationFlowPanel } from './ApplicationFlowPanel'
 import { parseAzNetTopology } from './azure-net/admission'
+import { lookupSubnetEffectiveRoute, simulateAzNet } from './azure-net/engine'
+import { resolveFirewallPolicy } from './firewall-policy'
 import { applicationHttpRequest } from '../tests/fixtures/application-http'
 import { applicationHttpFirewallRequest, applicationHttpFirewallTopology } from '../tests/fixtures/application-http-firewall'
 
@@ -32,6 +37,43 @@ describe('bounded AppGW / Firewall compositions', () => {
     expect(result.decisions.find(decision => decision.kind === 'firewall-stage')!.outcome).toBe('not-assessed')
     expect(result.connections!.some(connection => connection.id === 'firewall-to-backend')).toBe(false)
   })
+  it.each(['appgw-only', 'appgw-firewall-parallel', 'appgw-before-firewall'])(
+    'qualifies the gallery %s example and its isolated failure experiment', (id) => {
+      const read = (root: string) => JSON.parse(readFileSync(resolve(root, 'azure-net', `${id}.json`), 'utf8'))
+      const raw = read('samples')
+      expect(read(resolve('public', 'docs', 'samples'))).toEqual(raw)
+      const topology = parseAzNetTopology(raw)
+      const request: Extract<ApplicationRequest, { kind: 'http' }> = {
+        version: 1, kind: 'http', serviceId: 'appgw', client: { kind: 'external', address: '198.51.100.10' },
+        frontendId: 'public', sourcePort: 49152, scheme: 'https', host: 'app.example.test', port: 443, path: '/',
+      }
+      const result = evaluateApplication(topology, request)
+      expect(result.configuration).toBe('satisfied')
+      expect(result.availability).toBe('not-assessed')
+      expect(result.connections).toHaveLength(2)
+      expect(result.http).toMatchObject({ backendScheme: 'https', backendPort: 443, appendedXForwardedFor: '198.51.100.10' })
+      const [client, backend] = result.connections!
+      for (const [connection, firewall] of [[client, false], [backend, id === 'appgw-before-firewall']] as const) {
+        for (const leg of [connection.forward, connection.reply]) {
+          expect(leg.routing).toBe('reachable')
+          expect(leg.steps.some((step) => step.entity.id === 'firewall')).toBe(firewall)
+        }
+        expect(connection.reply.session).toBe('conditional-response')
+      }
+      expect(backend.forward.tuple).toMatchObject({ sourceAddress: '192.168.200.7', destinationAddress: '192.168.1.4', destinationPort: 443 })
+      if (id !== 'appgw-only') expect(resolveFirewallPolicy(topology, 'firewall')?.configuration).toBe('complete')
+      const egress = lookupSubnetEffectiveRoute(simulateAzNet(topology).subnetTables['web-subnet'], '8.8.8.8')
+      expect(egress).toMatchObject(id === 'appgw-only'
+        ? { prefix: '0.0.0.0/0', source: 'System', nextHopType: 'Internet' }
+        : { prefix: '0.0.0.0/0', source: 'User', nextHopType: 'VirtualAppliance', nextHopIp: '192.168.100.4' })
+      if (id === 'appgw-before-firewall') {
+        topology.udrTables.find((table) => table.id === 'web-routes')!.routes.find((route) => route.id === 'appgw-return')!.enabled = false
+      } else {
+        topology.inventory!.networkSecurityGroups![0].rules[0].action = 'deny'
+      }
+      expect(evaluateApplication(topology, request).configuration).toBe('violated')
+    },
+  )
 
   it('presents separate proxy Path lanes with range-first evidence instead of an invented end-to-end tuple', () => {
     const topology = applicationHttpFirewallTopology('application')

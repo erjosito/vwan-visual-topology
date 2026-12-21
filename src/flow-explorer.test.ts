@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { createEmptyAzNetTopology } from './azure-net/model'
 import { getAzNetEndpoints } from './azure-net/endpoints'
-import { azEndpointContext, flowPacketEndpoint } from './flow-explorer'
+import { azEndpointContext } from './flow-explorer'
+import { flowPacketEndpoint } from './flow-packet-endpoint'
 
 function topology() {
   const result = createEmptyAzNetTopology()

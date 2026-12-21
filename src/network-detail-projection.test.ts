@@ -1,11 +1,73 @@
 import { describe, expect, it } from 'vitest'
 import { createEmptyAzNetTopology } from './azure-net/model'
 import type { Topology } from './model'
-import { networkDetailBgpRelationships, networkDetailProjection } from './network-detail-projection'
+import { networkDetailBgpRelationships, networkDetailInternetPosture, networkDetailProjection } from './network-detail-projection'
 import type { ApplicationReference, ApplicationService } from './application'
 import { haLessonTopology } from './learning/ha-scenario'
 import { arsNvaHaTopology } from '../tests/fixtures/ars-nva-ha'
 import { simulateAzNet } from './azure-net/engine'
+
+describe('network detail Internet configuration evidence', () => {
+  const owner = { kind: 'vnet' as const, id: 'net' }
+  function network() {
+    const topology = createEmptyAzNetTopology()
+    topology.vnets = [{ id: 'net', name: 'Network', role: 'standalone', region: 'westeurope', prefixes: ['10.0.0.0/16'],
+      subnets: [{ id: 'sub', name: 'Subnet', prefix: '10.0.1.0/24' }], gateways: [], appliances: [] }]
+    return topology
+  }
+  it('retains explicit private, enabled and omitted legacy state without inventing workloads', () => {
+    const topology = network()
+    const project = () => networkDetailInternetPosture(topology, owner, 'sub')
+    const before = structuredClone(topology)
+    expect(project()).toMatchObject({ defaultOutbound: 'legacy', sources: [], nat: undefined })
+    expect(topology).toEqual(before)
+    topology.vnets[0].subnets[0].defaultOutboundAccess = false
+    expect(project().defaultOutbound).toBe('disabled')
+    topology.vnets[0].subnets[0].defaultOutboundAccess = true
+    expect(project().defaultOutbound).toBe('enabled')
+  })
+  it('keeps NAT, per-IP PIP and protocol-specific LB candidates distinct, never using a frontend as SNAT', () => {
+    const topology = network(), target = { workloadId: 'vm', nicId: 'nic', ipConfigurationId: 'ip' }
+    topology.inventory = { workloads: [{ id: 'vm', name: 'VM', nicIds: ['nic'] }], publicIps: [{ id: 'pip', name: 'PIP', sku: 'Standard' }],
+      nics: [{ id: 'nic', name: 'NIC', owner, ipConfigurations: [{ id: 'ip', name: 'Primary', subnetId: 'sub', primary: true, publicIpId: 'pip' },
+        { id: 'secondary', name: 'Secondary', subnetId: 'sub', primary: false }] }],
+      natGateways: [{ id: 'nat', name: 'NAT', owner, sku: 'Standard', subnetIds: ['sub'], publicIpIds: ['pip'] }],
+      loadBalancers: [{ id: 'lb', name: 'Public LB', sku: 'Standard', owner,
+        frontends: [{ id: 'front', name: 'Frontend', kind: 'public', publicIpId: 'pip' }],
+        pools: [{ id: 'pool', name: 'Pool', members: [target] }], rules: [], probes: [], inboundNatRules: [], outboundRules: [] }],
+    }
+    const project = () => networkDetailInternetPosture(topology, owner, 'sub')
+    expect(project()).toMatchObject({ nat: { id: 'nat' }, sources: [
+      { publicIp: { id: 'pip' }, tcp: [], udp: [] }, { publicIp: undefined, tcp: [], udp: [] },
+    ] })
+    const lb = topology.inventory.loadBalancers![0]
+    lb.inboundNatRules.push({ id: 'inbound', name: 'Inbound only', frontendId: 'front', poolId: 'pool', target,
+      protocol: 'tcp', frontendPort: 22, backendPort: 22 })
+    expect(project().sources[0].tcp).toEqual([])
+    lb.outboundRules.push({ id: 'out', name: 'TCP only', frontendIds: ['front'], poolId: 'pool', protocol: 'tcp' })
+    expect(project().sources[0].tcp).toMatchObject([{ ruleId: 'out', primaryKnown: true }])
+    expect(project().sources[0].udp).toEqual([])
+    expect(project().sources[1].tcp).toEqual([])
+    lb.rulesStatus = 'unknown'; lb.pools[0].membersStatus = 'unknown'
+    expect(project().sources[0].tcp[0]).toMatchObject({ lb: { rulesStatus: 'unknown' }, pool: { membersStatus: 'unknown' } })
+    topology.inventory.nics[0].owner = { kind: 'vnet', id: 'other' }
+    expect(project().sources).toEqual([])
+  })
+  it('preserves unknown captured NAT and NSG associations alongside forced-tunnel UDR declarations', () => {
+    const topology = network()
+    Object.assign(topology.vnets[0].subnets[0], { defaultOutboundAccess: false, internetEgressStatus: 'unknown', routeTableId: 'forced' })
+    topology.udrTables = [{ id: 'forced', name: 'Forced tunnel', disableBgpRoutePropagation: false,
+      routes: [{ id: 'default', name: 'Firewall route', prefix: '0.0.0.0/0', nextHopType: 'VirtualAppliance', nextHopIp: '10.0.2.4', enabled: true }] }]
+    topology.inventory = { workloads: [], nics: [], publicIps: [], capture: { version: 1, configurationComplete: false, resourceIds: {} },
+      nsgAssociations: [{ owner, target: { kind: 'subnet', id: 'sub' }, status: 'unknown' }] }
+    const before = structuredClone(topology)
+    expect(networkDetailInternetPosture(topology, owner, 'sub')).toMatchObject({
+      defaultOutbound: 'disabled', captureIncomplete: true, natUnknown: true,
+      table: { routes: [{ nextHopType: 'VirtualAppliance' }] }, nsgs: [{ binding: { status: 'unknown' }, nsg: undefined }],
+    })
+    expect(topology).toEqual(before)
+  })
+})
 
 describe('network detail identity projection', () => {
   it('keeps configured BGP relationships during VM failure, without inventing availability or remote endpoints', () => {
