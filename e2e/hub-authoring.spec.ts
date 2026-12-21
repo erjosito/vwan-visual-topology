@@ -13,6 +13,58 @@ import { projectAzFailures, projectVwanFailures } from '../src/failures'
 import { openWorkspaceActions, openWorkspaceMenu, revealInDisclosures, runWorkspaceHistory } from './document-action-helpers'
 import '../src/ErRouteLearningSettings'
 
+for (const language of ['en', 'ja'] as const) {
+  test(`${language}: hub table settings, static routes and removal stay in one table group`, async ({ page }) => {
+    await loadLanguage(language)
+    const text = (value: string) => translate(language, value)
+    const topology = azHubFirewallTopology()
+    topology.vwanHubs[0].routeTables!.push({ id: 'spare', name: 'Spare', labels: [] })
+    await page.addInitScript(({ topology, language }) => {
+      localStorage.setItem('vwan-visual-topology:language:v1', language)
+      if (!localStorage.getItem('aznet-visual-topology:v1'))
+        localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
+    }, { topology, language })
+    await page.setViewportSize({ width: language === 'ja' ? 390 : 1440, height: 1000 })
+    await page.goto('/?mode=full')
+    let editor = await openRegionEditor(page, 'full', text)
+    await revealInDisclosures(editor.getByLabel(`${text('Table name')} spare`, { exact: true }))
+    const group = () => editor.getByRole('group', { name: /^(Spare|Combined) · spare$/, exact: true })
+    await expect(group().getByLabel(`${text('Table labels')} spare`, { exact: true })).toBeVisible()
+    await expect(group().getByRole('button', { name: text('Remove hub table'), exact: true })).toBeEnabled()
+    await group().getByLabel(`${text('Table name')} spare`, { exact: true }).fill('Combined')
+    await group().getByLabel(`${text('Table labels')} spare`, { exact: true }).fill('shared, Shared')
+    await group().getByLabel(`${text('Table labels')} spare`, { exact: true }).press('Tab')
+    await group().getByRole('button', { name: text('Add static hub route'), exact: true }).click()
+    await group().getByLabel(`${text('Static route name')} spare 1`, { exact: true }).fill('inspect-spare')
+    await group().getByLabel(`${text('Static route name')} spare 1`, { exact: true }).press('Tab')
+    await group().getByLabel(`${text('Destination prefixes')} spare 1`, { exact: true }).fill('172.16.0.0/12')
+    await group().getByLabel(`${text('Destination prefixes')} spare 1`, { exact: true }).press('Tab')
+    await expect.poll(async () => (await saved(page, 'full')).vwanHubs[0].routeTables.find((table: { id: string }) => table.id === 'spare'))
+      .toEqual({ id: 'spare', name: 'Combined', labels: ['shared', 'Shared'], staticRoutes: [{
+        name: 'inspect-spare', destinationType: 'CIDR', destinations: ['172.16.0.0/12'],
+        nextHopType: 'ResourceId', nextHop: 'fw-local',
+      }] })
+    await expect(editor.getByRole('group', { name: 'Trusted · trusted', exact: true })
+      .getByRole('button', { name: text('Remove hub table'), exact: true })).toBeDisabled()
+    for (const id of ['defaultRouteTable', 'noneRouteTable']) {
+      await expect(editor.getByLabel(`${text('Table name')} ${id}`, { exact: true })).toBeDisabled()
+      await expect(editor.getByLabel(`${text('Table labels')} ${id}`, { exact: true })).toBeDisabled()
+    }
+    await page.reload()
+    editor = await openRegionEditor(page, 'full', text)
+    await revealInDisclosures(editor.getByLabel(`${text('Table name')} spare`, { exact: true }))
+    await expect(group().getByLabel(`${text('Table labels')} spare`, { exact: true })).toHaveValue('shared, Shared')
+    await expect(group().getByLabel(`${text('Destination prefixes')} spare 1`, { exact: true })).toHaveValue('172.16.0.0/12')
+    await group().getByRole('button', { name: text('Remove static route'), exact: true }).click()
+    await expect(group().getByLabel(`${text('Static route name')} spare 1`, { exact: true })).toHaveCount(0)
+    await group().getByRole('button', { name: text('Remove hub table'), exact: true }).click()
+    await expect(group()).toHaveCount(0)
+    const final = (await saved(page, 'full')).vwanHubs[0].routeTables
+    expect(final.some((table: { id: string }) => table.id === 'spare')).toBe(false)
+    expect(final.find((table: { id: string }) => table.id === 'trusted')).toEqual(topology.vwanHubs[0].routeTables![1])
+  })
+}
+
 for (const language of ['en', 'ja'] as const) for (const managed of [false, true]) {
   test(`${language} ${managed ? 'managed' : 'editable'}: connection tables identify their actual hub and retain local scope`, async ({ page }) => {
     await loadLanguage(language)

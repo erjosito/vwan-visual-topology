@@ -71,22 +71,14 @@ export function HubTablesEditor({ hub, topology, commit, onAttach, focusFirewall
       const target = draft.vwanHubs.find((entry) => entry.id === hub.id)!
       target.firewall = owner.firewall
       target.routeTables = owner.routeTables
-    })} />
-    {hub.routeTablesStatus === 'unknown' && <p role="status">
-      {t('Hub table scope is unknown. Editing tables does not establish that the captured scope is complete.')}
-      {' '}<button type="button" className="aznet-btn" onClick={() => commit((draft) => {
-        delete draft.vwanHubs.find((entry) => entry.id === hub.id)!.routeTablesStatus
-      })}>{t('Use edited hub table scope')}</button>
-    </p>}
-    {tables.map((table) => <div key={table.id} className="aznet-toggle-row">
-      <code>{table.id}</code>
-      <label>{t('Name')}<input className="aznet-input" aria-label={`${t('Table name')} ${table.id}`} value={table.name}
+    })} renderTableContents={(table, routes) => <>
+      <label className="field">{t('Name')}<input className="aznet-input" aria-label={`${t('Table name')} ${table.id}`} value={table.name}
         disabled={managed || table.id === DEFAULT_HUB_TABLE || table.id === NONE_HUB_TABLE}
         onChange={(event) => {
           const value = event.target.value
           commit((draft) => { draft.vwanHubs.find((entry) => entry.id === hub.id)!.routeTables!.find((entry) => entry.id === table.id)!.name = value })
         }} /></label>
-      <label>{t('Labels')}<input key={JSON.stringify(table.labels)} className="aznet-input"
+      <label className="field">{t('Labels')}<input key={JSON.stringify(table.labels)} className="aznet-input"
         aria-label={`${t('Table labels')} ${table.id}`} defaultValue={table.labels.join(', ')} data-configuration-saved={table.labels.join(', ')}
         disabled={managed || table.id === DEFAULT_HUB_TABLE || table.id === NONE_HUB_TABLE}
         onBlur={(event) => {
@@ -94,6 +86,8 @@ export function HubTablesEditor({ hub, topology, commit, onAttach, focusFirewall
           if (JSON.stringify(labels) === JSON.stringify(table.labels)) return
           commit((draft) => { draft.vwanHubs.find((entry) => entry.id === hub.id)!.routeTables!.find((entry) => entry.id === table.id)!.labels = labels })
         }} /><small className="configuration-save-hint">{t('Save on blur')}</small></label>
+      <h5>{t('Static routes')}</h5>
+      {routes}
       {![DEFAULT_HUB_TABLE, NONE_HUB_TABLE].includes(table.id) && <button type="button" className="aznet-btn"
         disabled={attachments.some((attachment) => attachment.config?.associatedTableId === table.id ||
           attachment.config?.propagatedTableIds.includes(table.id))}
@@ -101,7 +95,13 @@ export function HubTablesEditor({ hub, topology, commit, onAttach, focusFirewall
           const owner = draft.vwanHubs.find((entry) => entry.id === hub.id)!
           owner.routeTables = owner.routeTables?.filter((entry) => entry.id !== table.id)
         })}>{t('Remove hub table')}</button>}
-    </div>)}
+    </>} />
+    {hub.routeTablesStatus === 'unknown' && <p role="status">
+      {t('Hub table scope is unknown. Editing tables does not establish that the captured scope is complete.')}
+      {' '}<button type="button" className="aznet-btn" onClick={() => commit((draft) => {
+        delete draft.vwanHubs.find((entry) => entry.id === hub.id)!.routeTablesStatus
+      })}>{t('Use edited hub table scope')}</button>
+    </p>}
     <button type="button" className="aznet-btn" disabled={managed} onClick={() => commit((draft) => {
       const owner = draft.vwanHubs.find((entry) => entry.id === hub.id)!
       const id = `table-${crypto.randomUUID()}`

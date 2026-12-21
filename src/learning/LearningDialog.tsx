@@ -267,6 +267,7 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
           <details data-testid={`learning-hint-${index + 1}`}><summary>{text(learningLabels.hint, language)} {index + 1}</summary><p>{text(hint, language)}</p>{next}</details>, null)}
         {showFeedback && <div role="status" data-testid="learning-feedback">
           {inspectionBlocked && <p>{text(runnerText.inspectionBlocked, language)}</p>}
+          {inspectionScope(check) && state.feedback === 'unassessed' && <p>{text(runnerText.inspectionUnassessed, language)}</p>}
           <p>{text(state.feedback === 'requirements' && !state.unmet.length
             ? runnerText.configuration : runnerText[state.feedback!], language)}</p>
           {state.explanation && state.feedback !== 'passed' && <p>{text(state.explanation, language)}</p>}

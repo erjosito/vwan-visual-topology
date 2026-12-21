@@ -399,6 +399,10 @@ reading acknowledgement, not new grading or credit. Reload restores awarded
 history and resumes the first unmet task; completed explanations remain reviewable.
 Unknown results do not retry in a
 loop; retry is offered only for assessment or recording failures.
+Assessment failures expose the platform status, version identity, error codes,
+messages and unassessed reasons, or the admission exception. Keep these details
+visible after an accepted inspection instead of hiding them behind generic
+feedback. A verifier failure does not justify resetting the practice network.
 
 **Show me where** navigates without itself reporting evidence. A native route
 inspector reports only after its entire requested prefix text (or the exact table
