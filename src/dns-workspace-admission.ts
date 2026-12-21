@@ -33,14 +33,17 @@ function resolverEndpoint(topology: InventoryTopology, ref: WorkloadIpReference)
   return namedEndpoints(topology).find(({ workload, nic, config }) =>
     workload.id === ref.workloadId && nic.id === ref.nicId && config.id === ref.ipConfigurationId)
 }
+function hasFirewall(topology: InventoryTopology, applianceId: string): boolean {
+  return topology.version === 2 && topology.vnets.some((vnet) => vnet.appliances.some((device) =>
+    device.id === applianceId && device.kind === 'azure-firewall'))
+}
 export function validateDeclaredDnsResponse(topology: InventoryTopology, value: unknown): DeclaredDnsResponse {
   const entry = object(value, ['kind', 'addresses', 'ttl', 'authoritative', 'applianceId'])
   if (entry.kind === 'unknown') { object(entry, ['kind']); return { kind: 'unknown' } }
   if (entry.kind === 'forward') {
     object(entry, ['kind', 'applianceId'])
     const applianceId = text(entry.applianceId, 120)
-    if (topology.version !== 2 || !topology.vnets.some((vnet) => vnet.appliances.some((device) =>
-      device.id === applianceId && device.kind === 'azure-firewall'))) fail('forwarding requires an original Firewall')
+    if (!hasFirewall(topology, applianceId)) fail('forwarding requires an original Firewall')
     return { kind: 'forward', applianceId }
   }
   const ttl = privateDnsTtl(entry.ttl)
@@ -203,6 +206,6 @@ export function pruneDeletedPrivateDns(next: InventoryTopology, previous: Invent
   if (workspace.resolvers) {
     workspace.resolvers = workspace.resolvers.filter((resolver) => !resolverEndpoint(previous, resolver.endpoint) || resolverEndpoint(next, resolver.endpoint))
     for (const resolver of workspace.resolvers) resolver.responses = resolver.responses.filter(({ response }) => response.kind !== 'forward'
-      || next.version === 2 && next.vnets.some((vnet) => vnet.appliances.some((device) => device.id === response.applianceId)))
+      || hasFirewall(next, response.applianceId))
   }
 }

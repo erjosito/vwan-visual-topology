@@ -141,6 +141,14 @@ describe('declared Firewall DNS paths', () => {
     delete legacy.resolvers
     expect(validatePrivateDnsWorkspace(previous, legacy).resolvers).toBeUndefined()
   })
+  it('prunes forwarding evidence when the original Firewall is replaced by another appliance kind', () => {
+    const previous = firewallDnsTopology()
+    previous.application!.privateDns!.resolvers![0].responses[0].response = { kind: 'forward', applianceId: 'firewall' }
+    const next = structuredClone(previous)
+    next.vnets.find((entry) => entry.id === 'proxy')!.appliances[0].kind = 'nva-vm'
+    pruneDeletedPrivateDns(next, previous)
+    expect(next.application!.privateDns!.resolvers![0].responses).toEqual([])
+  })
   it('rejects duplicate names, dangling original endpoints, nonauthoritative negatives and invalid IP evidence', () => {
     const topology = firewallDnsTopology(), saved = topology.application!.privateDns!
     const duplicate = structuredClone(saved)
