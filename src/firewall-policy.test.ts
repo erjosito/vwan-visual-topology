@@ -5,7 +5,7 @@ import { evaluateApplication } from './application'
 import { parseAzNetTopology } from './azure-net/admission'
 import { tracePacket, type FiveTuple } from './packet-flow'
 import { matchFirewallNetworkRule, resolveFirewallPolicy, resolveFirewallPolicyTopology, type FirewallPolicy } from './firewall-policy'
-import { attachFirewallPolicy, createFirewallPolicy, detachFirewallPolicy, migrateFirewallPolicy } from './firewall-policy-edit'
+import { attachFirewallPolicy, cloneFirewallPolicy, createFirewallPolicy, detachFirewallPolicy, migrateFirewallPolicy } from './firewall-policy-edit'
 import { discoverSchema } from '../platform/schemas'
 
 function declared(topology = applicationFirewallTopology()) {
@@ -21,6 +21,70 @@ const network = (id: string, priority: number, action: 'allow' | 'deny' = 'allow
 })
 
 describe('canonical Azure Firewall Policies', () => {
+  it('clones all saved policy controls and scoped rule identities independently without copying attachments or resources', () => {
+    const { topology, policy } = declared(applicationHttpFirewallTopology('dnat'))
+    const application = applicationFirewallTopology().application!.services[0].firewallProxy!.collections[0]
+    policy.collections.push({ ...application, groupId: 'application-group', groupPriority: 300 })
+    policy.snat.privateRanges = ['IANAPrivateRanges', '192.0.2.0/24']
+    const original = structuredClone(topology)
+    const cloned = cloneFirewallPolicy(topology, policy.id, 'independent-copy', 'Independent copy')
+    const copy = cloned.inventory!.firewallPolicies![1]
+    expect(copy).toEqual({ ...policy, id: 'independent-copy', name: 'Independent copy' })
+    expect(cloned).toEqual({ ...original, inventory: { ...original.inventory, firewallPolicies: [policy, copy] } })
+    expect(parseAzNetTopology(JSON.parse(JSON.stringify(cloned)))).toEqual(cloned)
+    expect(resolveFirewallPolicy(cloned, 'firewall')!.id).toBe(policy.id)
+    copy.collections[0].rules[0].sourcePrefixes.push('192.0.2.0/24')
+    copy.dnsBindings[0].host = 'copy.example.test'
+    copy.dnsProxy.servers.push('10.93.1.5')
+    copy.snat.privateRanges!.push('198.51.100.0/24')
+    expect(cloned.inventory!.firewallPolicies![0]).toEqual(policy)
+    cloned.inventory!.firewallPolicies![0].explicitProxy.httpPort = 9999
+    expect(copy.explicitProxy.httpPort).toBe(policy.explicitProxy.httpPort)
+    expect(topology).toEqual(original)
+  })
+
+  it('retains unknown controls when cloning and only uses the copy after explicit attachment', () => {
+    const { topology, policy } = declared()
+    policy.parentPolicy = 'unknown'; policy.configuration = 'unknown'; policy.idps = 'unknown'
+    policy.dnsProxy = { enabled: 'unknown', configuration: 'unknown', servers: [] }
+    policy.snat.configuration = 'unknown'
+    const cloned = cloneFirewallPolicy(topology, policy.id, 'unknown-copy', 'Unknown copy')
+    expect(cloned.inventory!.firewallPolicies![1]).toEqual({ ...policy, id: 'unknown-copy', name: 'Unknown copy' })
+    expect(cloned.inventory!.firewallPolicyAttachments).toEqual(topology.inventory!.firewallPolicyAttachments)
+    const attached = attachFirewallPolicy(cloned, 'firewall', 'unknown-copy')
+    expect(resolveFirewallPolicy(attached, 'firewall')!.id).toBe('unknown-copy')
+    expect(evaluateApplication(attached, applicationFirewallRequest()).configuration).toBe('not-assessed')
+    expect(resolveFirewallPolicy(cloned, 'firewall')!.id).toBe(policy.id)
+  })
+
+  it('rejects missing sources, duplicate identities, invalid names and policy limits without changing input', () => {
+    const { topology, policy } = declared(), original = structuredClone(topology)
+    expect(() => cloneFirewallPolicy(topology, 'missing', 'copy', 'Copy')).toThrow('does not exist')
+    expect(() => cloneFirewallPolicy(topology, policy.id, policy.id, 'Copy')).toThrow('duplicate policy ID')
+    expect(() => cloneFirewallPolicy(topology, policy.id, 'copy', '')).toThrow('bounded nonempty text')
+    expect(topology).toEqual(original)
+    topology.inventory!.firewallPolicies!.push(...Array.from({ length: 63 }, (_, index) => createFirewallPolicy(`other-${index}`, `Other ${index}`)))
+    const full = structuredClone(topology)
+    expect(() => cloneFirewallPolicy(topology, policy.id, 'copy', 'Copy')).toThrow('at most 64')
+    expect(topology).toEqual(full)
+  })
+
+  it('does not grant copied public IP bindings to another Firewall or silently remap them', () => {
+    const { topology, policy } = declared(applicationHttpFirewallTopology('dnat'))
+    const second = structuredClone(topology.vnets.find(entry => entry.id === 'proxy')!)
+    second.id = 'second-vnet'; second.prefixes = ['10.97.0.0/16']
+    second.subnets = [{ id: 'second-subnet', name: 'AzureFirewallSubnet', prefix: '10.97.1.0/26' }]
+    second.appliances = [{ ...second.appliances[0], id: 'second-firewall', subnetId: 'second-subnet', privateIp: '10.97.1.4' }]
+    topology.vnets.push(second)
+    const cloned = cloneFirewallPolicy(topology, policy.id, 'bound-copy', 'Bound copy')
+    const original = structuredClone(cloned)
+    expect(() => parseAzNetTopology(attachFirewallPolicy(cloned, 'second-firewall', 'bound-copy'))).toThrow('uniquely associated')
+    expect(cloned).toEqual(original)
+    expect(parseAzNetTopology(attachFirewallPolicy(cloned, 'firewall', 'bound-copy')).inventory!.firewallPolicyAttachments)
+      .toEqual([{ applianceId: 'firewall', policyId: 'bound-copy' }])
+    expect(cloned.inventory!.firewallPolicies![1].snat.publicIpIds).toEqual(policy.snat.publicIpIds)
+  })
+
   it('roundtrips DNS proxy servers, unknown controls, SNAT ranges and public IPs without mutating input', () => {
     const original = applicationFirewallTopology(), { topology, policy } = declared(original)
     topology.inventory!.publicIps.push({ id: 'public', name: 'Firewall public IP', sku: 'Standard', allocation: 'Static', address: '203.0.113.20' })
