@@ -559,7 +559,9 @@ describe('browser-free platform contract', () => {
       expect(result.document?.topology.name).toBe('Live unsaved Node edit')
     } finally { jobs.close() }
     Object.assign(topology, { unsafeUnset: undefined })
-    expect(() => validateRequest(input)).toThrow('Plain JSON')
+    expect(() => validateRequest(input)).toThrow('Plain JSON data required. Field path: ["document","topology","unsafeUnset"] (undefined).')
+    Object.assign(topology, { unsafeUnset: { nested: [new Date(0)] } })
+    expect(() => validateRequest(input)).toThrow('Plain JSON data required. Field path: ["document","topology","unsafeUnset","nested",0] (object).')
     delete (topology as unknown as Record<string, unknown>).unsafeUnset
     expect(() => validateRequest(createPlatformRequest({ ...input, unknownOption: true } as PlatformRequest))).toThrow('Unknown contract field')
     let accessed = false
