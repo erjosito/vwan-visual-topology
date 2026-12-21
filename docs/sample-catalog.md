@@ -25,10 +25,9 @@ Validation does not mean that every configuration in a fixture is healthy.
 Difficulty describes the knowledge needed to investigate the sample, not a
 qualification earned by loading it.
 
-The **Application Gateway** collection compares basic HTTPS proxying, parallel
-Firewall egress, and AppGW in front of Firewall with symmetric backend UDRs.
-The requested Premium application-rule/TLS-inspecting Firewall-before-AppGW
-example is pending shared provider support; the DNAT variant is not a substitute.
+The **Application Gateway** collection compares four designs: basic HTTPS
+proxying, parallel Firewall egress, AppGW behind a Premium TLS-inspecting
+application-rule Firewall, and AppGW in front of Firewall with symmetric backend UDRs.
 See the [sample downloads](../samples/README.md#application-gateway).
 
 Use **Inspect application flow**, choose **HTTP request matching**, service
@@ -38,6 +37,25 @@ Each example has an owned web VM at `192.168.1.4`, AppGW instance
 `192.168.200.7` and private frontend `192.168.200.4`. Firewall examples attach
 a canonical Firewall Policy to `192.168.100.4`. Gallery guides identify a
 single NSG or return-UDR edit and its expected failure.
+
+For **AppGW behind Firewall**, instead select workload
+`client-vm` / `client-nic` / `client-ip` (`192.168.10.4`), service `appgw`,
+frontend `private`, HTTPS `app.example.test:443`, path `/`, source port `49152`.
+This bounded adaptation uses the original private frontend, not public DNAT.
+The public frontend remains declared for traditional AppGW management.
+Client-to-Firewall, Firewall-to-AppGW and AppGW-to-workload are three separate
+connections. The canonical Premium policy enables TLS inspection and the exact
+HTTPS application rule sets `terminateTls: true`; neither certificate imports
+nor trust metadata are required. TLS is declared, not executed.
+
+The Firewall-to-AppGW connection has 59 independent reply witnesses for usable
+Firewall subnet addresses `192.168.100.4` through `192.168.100.62`. Dropping only
+`192.168.100.32/27` on the AppGW subnet leaves the representative peer reachable
+but makes the aggregate reply not assessed. AppGW appends the representative
+Firewall peer to X-Forwarded-For with source-subnet uncertainty, not the original
+client or a recovered header chain. The backend source is `192.168.200.7`.
+Changing `application-collection` from allow to deny blocks the configured
+application flow; restoring allow restores its modeled configuration.
 
 These are declared data-plane examples, not TLS or security-inspection tests.
 WAF is disabled; actual health, handshakes, trust, IDPS and application
@@ -110,6 +128,7 @@ not yet qualified, even where individual engine tests already exist.
 | `minimal-udr-next-hops` | Full Hybrid | Reference / foundations | Foundational | Reference / model-qualified | One VNet demonstrates four configured next-hop types without UC8's gateway-transit trap |
 | `appgw-only` | Full Hybrid | Application Gateway / inspection | Intermediate | Reference / model-qualified | Separate public client and HTTPS backend connections; no Firewall |
 | `appgw-firewall-parallel` | Full Hybrid | Application Gateway / inspection | Intermediate | Reference / model-qualified | Inbound HTTPS bypasses Firewall; workload default UDR selects Firewall |
+| `appgw-behind-firewall` | Full Hybrid | Application Gateway / inspection | Intermediate | Reference / model-qualified | Premium HTTPS application rule and original private frontend with three independent connections; actual inspection remains unassessed |
 | `appgw-before-firewall` | Full Hybrid | Application Gateway / inspection | Intermediate | Reference / model-qualified | Explicit network policy and symmetric backend UDRs preserve the AppGW source |
 | `firewall-return-asymmetry-risk` | Full Hybrid | Validation / diagnostics | Intermediate | Intentional fault lab / model-qualified | A selected broad spoke UDR exposes possible Firewall return asymmetry; narrow only to common services |
 | `gateway-subnet-hub-udr-risk` | Full Hybrid | Validation / diagnostics | Intermediate | Intentional fault lab / model-qualified | Diagnose a hub-wide GatewaySubnet UDR in ER/VPN coexistence without predicting an internal BGP failure |

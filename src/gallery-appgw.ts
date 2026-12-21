@@ -27,6 +27,19 @@ const examples: readonly Pick<SampleGalleryEntry, 'id' | 'title' | 'summary' | '
     suggestedExperiment: `${guide} ${deny}`,
   },
   {
+    id: 'appgw-behind-firewall', title: 'Application Gateway behind Azure Firewall',
+    summary: 'A private client reaches the private AppGW frontend through a Premium Firewall HTTPS application rule with declared TLS inspection.',
+    role: 'reference',
+    qualification: { status: 'model-qualified', reviewedOn: '2026-12-21', sources: [source],
+      adaptation: `${adaptation} This inspected-ingress variant uses a private client and the original private AppGW frontend, not public DNAT. The public frontend is retained for traditional AppGW management.`,
+      witnesses: [
+        'Three independent connections qualify: client-to-proxy, firewall-to-gateway and proxy-to-backend. All 59 usable Firewall-instance return addresses qualify; dropping only the upper /27 makes the aggregate return not assessed.',
+        'The canonical Premium policy enables TLS inspection and the selected HTTPS application rule declares terminateTls. TLS is declared, not executed; trust, handshakes and actual inspection remain not assessed. Denying the application rule violates configuration.',
+        'AppGW appends the representative Firewall peer to X-Forwarded-For with source-subnet uncertainty, not the original client or a recovered header chain. The backend source remains AppGW instance 192.168.200.7.',
+      ] },
+    suggestedExperiment: 'Inspect application flow with HTTP request matching: appgw, workload client-vm/client-nic/client-ip, frontend private, HTTPS app.example.test:443, path /, source port 49152. Change application-collection in Premium inspected AppGW ingress from allow to deny, inspect again, then restore allow.',
+  },
+  {
     id: 'appgw-before-firewall', title: 'Application Gateway in front of Azure Firewall',
     summary: 'Specific UDRs send the AppGW backend connection and its return through Firewall network rules without changing its source.',
     role: 'reference',

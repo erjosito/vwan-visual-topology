@@ -13,6 +13,7 @@ export const AZURE_NET_SAMPLE_OPTIONS: readonly Pick<SampleGalleryEntry, 'id' | 
   { id: 'minimal-udr-next-hops', title: 'What does each configured UDR next hop do?', category: 'flagship' },
   { id: 'appgw-only', title: 'Basic Application Gateway', category: 'application-gateway' },
   { id: 'appgw-firewall-parallel', title: 'Application Gateway in parallel with Azure Firewall', category: 'application-gateway' },
+  { id: 'appgw-behind-firewall', title: 'Application Gateway behind Azure Firewall', category: 'application-gateway' },
   { id: 'appgw-before-firewall', title: 'Application Gateway in front of Azure Firewall', category: 'application-gateway' },
   { id: 'firewall-return-asymmetry-risk', title: 'Can a hub-wide UDR make Firewall replies asymmetric?', category: 'validation' },
   { id: 'gateway-subnet-hub-udr-risk', title: 'Does a hub-wide GatewaySubnet UDR break coexistence rules?', category: 'validation' },

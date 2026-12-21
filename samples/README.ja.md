@@ -22,10 +22,12 @@
 | :--- | :--- |
 | [`appgw-only.json`](./azure-net/appgw-only.json) | 独立した HTTPS クライアント接続とバックエンド接続 |
 | [`appgw-firewall-parallel.json`](./azure-net/appgw-firewall-parallel.json) | AppGW の受信と Firewall 経由の送信を並列に配置 |
+| [`appgw-behind-firewall.json`](./azure-net/appgw-behind-firewall.json) | TLS 検査を宣言した Premium Firewall のアプリケーション ルールを、AppGW のプライベート フロントエンドの前段に配置 |
 | [`appgw-before-firewall.json`](./azure-net/appgw-before-firewall.json) | Firewall の前段に AppGW を配置し、ポリシーと対称なバックエンド UDR を構成 |
 
-TLS 検査を行うアプリケーション ルールによる Firewall-before-AppGW 構成は、
-共有プロバイダーの対応待ちであり、DNAT に置き換えていません。
+Firewall-before-AppGW 構成は、DNAT ではなくプライベート クライアントと
+元のプライベート フロントエンドを使用する 3 つの独立した接続です。
+TLS 検査は宣言のみで実行されません。
 シミュレーターでは CA や信頼されたルートのインポートは不要です。
 実際の TLS、WAF、アプリケーションの可用性は未評価です。
 実環境の証明書チェーンの信頼に関する注意と要求フィールドは
