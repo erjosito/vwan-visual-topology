@@ -15,6 +15,58 @@ import { applicationHttpRequest } from '../tests/fixtures/application-http'
 import { applicationHttpFirewallRequest, applicationHttpFirewallTopology, applicationInspectedFrontendTopology } from '../tests/fixtures/application-http-firewall'
 
 describe('bounded AppGW / Firewall compositions', () => {
+  it('qualifies the inspected gallery design without converting declared TLS into executed inspection', () => {
+    const raw = readFileSync(resolve('samples', 'azure-net', 'appgw-behind-firewall.json'), 'utf8')
+    expect(readFileSync(resolve('public', 'docs', 'samples', 'azure-net', 'appgw-behind-firewall.json'), 'utf8')).toBe(raw)
+    const topology = parseAzNetTopology(JSON.parse(raw))
+    const request: Extract<ApplicationRequest, { kind: 'http' }> = {
+      version: 1, kind: 'http', serviceId: 'appgw', frontendId: 'private', sourcePort: 49152,
+      client: { kind: 'workload', workloadId: 'client-vm', nicId: 'client-nic', ipConfigurationId: 'client-ip' },
+      scheme: 'https', host: 'app.example.test', port: 443, path: '/',
+    }
+    const result = evaluateApplication(topology, request)
+    expect(result.configuration).toBe('satisfied')
+    expect(result.availability).toBe('not-assessed')
+    expect(result.connections!.map(connection => connection.id)).toEqual(['client-to-proxy', 'firewall-to-gateway', 'proxy-to-backend'])
+    const [client, intermediate, backend] = result.connections!
+    expect(client.forward.tuple).toMatchObject({ sourceAddress: '192.168.10.4', destinationAddress: '192.168.200.4', sourcePort: 49152, destinationPort: 443 })
+    expect(client.forward.native).toMatchObject({ status: 'proxy-intercepted' })
+    expect(intermediate.forward.tuple).toMatchObject({ sourceAddress: '192.168.100.4', destinationAddress: '192.168.200.4', destinationPort: 443 })
+    expect(intermediate.returnVariants).toHaveLength(59)
+    expect(new Set(intermediate.returnVariants!.map(leg => leg.tuple!.destinationAddress)).size).toBe(59)
+    expect(intermediate.returnVariants!.every(leg => leg.routing === 'reachable')).toBe(true)
+    expect(backend.forward.tuple).toMatchObject({ sourceAddress: '192.168.200.7', destinationAddress: '192.168.1.4', destinationPort: 443 })
+    for (const connection of result.connections!) {
+      expect(connection.forward.routing).toBe('reachable')
+      expect(connection.reply.routing).toBe('reachable')
+      expect(connection.nsg.reply).toMatchObject({ outcome: 'allowed', conditionalResponse: true })
+    }
+    expect(result.http).toMatchObject({ backendScheme: 'https', backendPort: 443,
+      appendedXForwardedFor: '192.168.100.4', transportPeerUncertainty: ['192.168.100.0/26'] })
+    expect(result.decisions.find(decision => decision.id === 'frontend-firewall')).toMatchObject({
+      outcome: 'satisfied', evidence: { policyId: 'web-policy', ruleId: 'client-to-appgw', dnsBindingId: 'appgw-frontend-binding',
+        ruleType: 'application', sourceTranslation: 'instance', tlsInspection: 'declared-not-executed',
+        certificateTrust: 'not-assessed', handshake: 'not-assessed', inspectionOutcome: 'not-assessed' },
+    })
+    const policy = resolveFirewallPolicy(topology, 'firewall')!
+    expect(policy).toMatchObject({ sku: 'Premium', tlsInspection: 'enabled', dnat: 'none',
+      dnsBindings: [{ backend: { kind: 'application-frontend', serviceId: 'appgw', frontendId: 'private' } }] })
+    policy.collections[0].action = 'deny'
+    expect(evaluateApplication(topology, request).configuration).toBe('violated')
+    policy.collections[0].action = 'allow'
+    expect(evaluateApplication(topology, request).configuration).toBe('satisfied')
+
+    topology.udrTables.push({ id: 'partial-instance-return', name: 'Partial Firewall instance return', disableBgpRoutePropagation: false,
+      routes: [{ id: 'drop-upper-instances', name: 'Drop upper half of Firewall subnet', prefix: '192.168.100.32/27', nextHopType: 'None', enabled: true }] })
+    topology.vnets[0].subnets.find(subnet => subnet.id === 'appgw-subnet')!.routeTableId = 'partial-instance-return'
+    const partial = evaluateApplication(topology, request)
+    expect(partial.configuration).toBe('not-assessed')
+    const replies = partial.connections!.find(connection => connection.id === 'firewall-to-gateway')!
+    expect(replies.returnVariants!.find(leg => leg.tuple!.destinationAddress === '192.168.100.4')!.routing).toBe('reachable')
+    expect(replies.returnVariants!.find(leg => leg.tuple!.destinationAddress === '192.168.100.32')!.routing).toBe('unreachable')
+    expect(replies.reply.routing).toBe('not-assessed')
+  })
+
   it('composes declared inspected HTTPS through three original independent connections without trust imports', () => {
     const topology = applicationInspectedFrontendTopology()
     const result = evaluateApplication(topology, { ...applicationHttpRequest(), sourcePort: 55000 })

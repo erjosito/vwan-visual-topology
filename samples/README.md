@@ -24,13 +24,15 @@ These native v2 examples adapt the
 | :--- | :--- |
 | [`appgw-only.json`](./azure-net/appgw-only.json) | Basic AppGW with separate HTTPS client and backend connections |
 | [`appgw-firewall-parallel.json`](./azure-net/appgw-firewall-parallel.json) | AppGW inbound web traffic in parallel with Firewall egress |
+| [`appgw-behind-firewall.json`](./azure-net/appgw-behind-firewall.json) | Premium Firewall application rule with declared TLS inspection before the private AppGW frontend |
 | [`appgw-before-firewall.json`](./azure-net/appgw-before-firewall.json) | AppGW before Firewall with explicit policy and symmetric backend UDRs |
 
 Use the [application-flow walkthrough](../docs/sample-catalog.md#choosing-a-starting-point)
-for exact request fields and the certificate-trust note. The TLS-inspecting
-application-rule Firewall-before-AppGW design is pending shared provider support,
-not silently replaced by DNAT. Certificate or trusted-root imports are not
-simulator prerequisites; actual TLS, WAF and application availability are unassessed.
+for exact request fields and the certificate-trust note. The Firewall-before-AppGW
+design uses a private client and original private frontend, not DNAT, with three
+independent connections. TLS inspection is declared, not executed. Certificate or
+trusted-root imports are not simulator prerequisites; actual TLS, WAF and
+application availability are unassessed.
 
 ## Historical Virtual WAN fixtures
 
