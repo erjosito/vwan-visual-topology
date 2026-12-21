@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react'
 import { t } from './i18n'
 import { inventoryOwners, pruneDeletedInventory, sameInventoryOwner, validateInventory, type InventoryOwner, type InventoryTopology } from './inventory'
 import { pruneDeletedPrivateDns } from './dns-workspace-admission'
@@ -11,7 +11,6 @@ import { PrivateLinkEditor } from './PrivateLinkEditor'
 import { TcpProxyEditor } from './TcpProxyEditor'
 import { HttpProxyEditor } from './HttpProxyEditor'
 import { FirewallProxyEditor } from './FirewallProxyEditor'
-import { FirewallPolicyEditor } from './FirewallPolicyEditor'
 import './network-detail.css'
 import './network-detail-messages-ja'
 import { contains, ipv4 } from './validation'
@@ -30,6 +29,8 @@ import virtualNetworkIcon from './assets/azure/virtual-network.svg'
 import { guidanceAnchor } from './learning/guidance'
 import type { FlowLaunchContext as PacketTraceContext } from './flow-explorer'
 import { nvaBackendFailureAction } from './nva-backend-failure'
+
+const FirewallPolicyEditor = lazy(() => import('./FirewallPolicyEditor').then(module => ({ default: module.FirewallPolicyEditor })))
 
 export interface DetailBoundary { direction: 'forward' | 'reply'; destination: string; evidence: string; subnetIds: string[] }
 
@@ -485,7 +486,7 @@ export function NetworkDetail({ topology, owner, nvaBgpPeers, selectedId, select
                   <strong>{t('Managed VNRA')}: {device.name}</strong> · <code>{device.privateIp}</code> · <code>{device.id}</code>
                   <button type="button" onClick={() => leaveFor(() => onApplianceAction(owner.id, device.id, 'configure'))}>{t('Configure Managed VNRA')}</button>
                   <button type="button" onClick={() => leaveFor(() => onApplianceAction(owner.id, device.id, 'routes'))}>{t('Inspect Appliance Subnet Effective Routes')}</button>
-                </div> : device.kind === 'azure-firewall' ? <FirewallPolicyEditor topology={topology} applianceId={device.id} change={change} /> : <>
+                </div> : device.kind === 'azure-firewall' ? <Suspense fallback={null}><FirewallPolicyEditor topology={topology} applianceId={device.id} change={change} /></Suspense> : <>
                   <RouterSnatEditor topology={topology} owner={{ kind: 'appliance', id: device.id }} name={device.name}
                     kind="nva-snat" change={change} />
                   <DnatEditor topology={topology} owner={{ kind: 'appliance', id: device.id }} name={device.name}
@@ -512,8 +513,8 @@ export function NetworkDetail({ topology, owner, nvaBgpPeers, selectedId, select
       <HttpProxyEditor topology={topology} owner={owner} change={change} />
       <FirewallProxyEditor topology={topology} owner={owner} change={change} />
       </div>
-      {configuration?.kind === 'firewall' && configuration.applianceId && <FirewallPolicyEditor
-        key={configuration.applianceId} topology={topology} applianceId={configuration.applianceId} change={change} />}
+      {configuration?.kind === 'firewall' && configuration.applianceId && <Suspense fallback={null}><FirewallPolicyEditor
+        key={configuration.applianceId} topology={topology} applianceId={configuration.applianceId} change={change} /></Suspense>}
       <div hidden={configuration?.kind !== 'all' && configuration?.kind !== 'workload'}>
       {configuration?.kind === 'workload' && selected && nics.filter(nic => selected.nicIds.includes(nic.id)).map(nic =>
         <NsgEditor key={nic.id} topology={topology} owner={owner} target={{ kind: 'nic', id: nic.id }} change={change} />)}

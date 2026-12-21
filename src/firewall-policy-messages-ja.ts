@@ -1,9 +1,6 @@
 import { registerJapaneseMessages } from './messages'
 
 registerJapaneseMessages({
-  'Firewall policy match': 'Firewall ポリシーの一致',
-  'Policy ID': 'ポリシー ID',
-  'Matched rule type and action': '一致した規則の種類とアクション',
   'Configure Firewall Policy': 'Firewall ポリシーを構成',
   'Azure Firewall Policy': 'Azure Firewall ポリシー',
   'Attached policy': '関連付けられたポリシー',

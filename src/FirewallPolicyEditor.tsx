@@ -1,8 +1,6 @@
 import { useState } from 'react'
-import {
-  attachFirewallPolicy, createFirewallPolicy, detachFirewallPolicy, firewallPolicyDiagnostics, migrateFirewallPolicy, resolveFirewallPolicy,
-  type FirewallPolicy,
-} from './firewall-policy'
+import { resolveFirewallPolicy, type FirewallPolicy } from './firewall-policy'
+import { attachFirewallPolicy, createFirewallPolicy, detachFirewallPolicy, firewallPolicyDiagnostics, migrateFirewallPolicy } from './firewall-policy-edit'
 import type { InventoryTopology } from './inventory'
 import { FirewallFilterCollectionEditor } from './FirewallFilterCollectionEditor'
 import { FirewallDnsBindingEditor } from './FirewallDnsBindingEditor'

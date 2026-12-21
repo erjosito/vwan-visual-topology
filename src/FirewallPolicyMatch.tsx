@@ -1,5 +1,14 @@
 import { t } from './i18n'
-import './firewall-policy-messages-ja'
+import { registerJapaneseMessages } from './messages'
+
+registerJapaneseMessages({
+  'Firewall policy match': 'Firewall ポリシーの一致',
+  'Policy ID': 'ポリシー ID',
+  'Matched rule type and action': '一致した規則の種類とアクション',
+  'Rule collection group ID': '規則コレクション グループ ID',
+  'Collection ID': 'コレクション ID',
+  'Rule ID': '規則 ID',
+})
 
 export function FirewallPolicyMatch({ match }: { match: {
   policyId: string | null

@@ -4,8 +4,8 @@ import { applicationHttpFirewallRequest, applicationHttpFirewallTopology } from 
 import { evaluateApplication } from './application'
 import { parseAzNetTopology } from './azure-net/admission'
 import { tracePacket, type FiveTuple } from './packet-flow'
-import { attachFirewallPolicy, createFirewallPolicy, detachFirewallPolicy, matchFirewallNetworkRule, migrateFirewallPolicy,
-  resolveFirewallPolicy, resolveFirewallPolicyTopology, type FirewallPolicy } from './firewall-policy'
+import { matchFirewallNetworkRule, resolveFirewallPolicy, resolveFirewallPolicyTopology, type FirewallPolicy } from './firewall-policy'
+import { attachFirewallPolicy, createFirewallPolicy, detachFirewallPolicy, migrateFirewallPolicy } from './firewall-policy-edit'
 import { discoverSchema } from '../platform/schemas'
 
 function declared(topology = applicationFirewallTopology()) {

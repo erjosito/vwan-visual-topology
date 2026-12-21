@@ -11,7 +11,8 @@ import { applicationFirewallTopology, applicationFirewallRequest, applicationFir
 import { applicationHttpRequest, applicationHttpTopology } from '../tests/fixtures/application-http'
 import { applicationHttpFirewallRequest, applicationHttpFirewallTopology } from '../tests/fixtures/application-http-firewall'
 import { applicationHttpPathRequest, applicationHttpPathTopology } from '../tests/fixtures/application-http-path'
-import { migrateFirewallPolicy, resolveFirewallPolicy } from '../src/firewall-policy'
+import { resolveFirewallPolicy } from '../src/firewall-policy'
+import { migrateFirewallPolicy } from '../src/firewall-policy-edit'
 
 const compiled = createRequire(import.meta.url)('../platform-dist/service.cjs') as { executePlatform: typeof executePlatform }
 describe('shared application headless contracts', () => {
