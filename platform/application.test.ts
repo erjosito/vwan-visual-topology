@@ -11,9 +11,32 @@ import { applicationFirewallTopology, applicationFirewallRequest, applicationFir
 import { applicationHttpRequest, applicationHttpTopology } from '../tests/fixtures/application-http'
 import { applicationHttpFirewallRequest, applicationHttpFirewallTopology } from '../tests/fixtures/application-http-firewall'
 import { applicationHttpPathRequest, applicationHttpPathTopology } from '../tests/fixtures/application-http-path'
+import { resolveFirewallPolicy } from '../src/firewall-policy'
+import { migrateFirewallPolicy } from '../src/firewall-policy-edit'
 
 const compiled = createRequire(import.meta.url)('../platform-dist/service.cjs') as { executePlatform: typeof executePlatform }
 describe('shared application headless contracts', () => {
+  it.each(['application', 'network', 'dnat'] as const)('executes canonical %s Firewall Policy through source, compiled and worker providers', async (mode) => {
+    const topology = migrateFirewallPolicy(mode === 'application' ? applicationFirewallTopology() : applicationHttpFirewallTopology(mode), 'firewall')
+    const policy = resolveFirewallPolicy(topology, 'firewall')!
+    policy.dnsProxy = { enabled: true, servers: ['10.93.1.4'], configuration: 'complete' }
+    const request = { contractVersion: 2 as const, operation: 'application' as const, document: { mode: 'full' as const, topology },
+      application: mode === 'application' ? applicationFirewallRequest() : applicationHttpFirewallRequest() }
+    if (mode === 'network') request.application = applicationHttpRequest()
+    const jobs = new PlatformJobs(resolve('platform-dist', 'worker.cjs'))
+    try {
+      const expected = executePlatform(request)
+      expect(expected.errors).toEqual([])
+      expect(expected.application?.configuration).toBe('satisfied')
+      expect(compiled.executePlatform(request)).toEqual(expected)
+      expect(await jobs.run(request)).toEqual(expected)
+      policy.dnsProxy.enabled = 'unknown'
+      const unknownDns = executePlatform(request)
+      expect(unknownDns.application?.configuration).toBe(mode === 'application' ? 'not-assessed' : 'satisfied')
+      expect(compiled.executePlatform(request)).toEqual(unknownDns)
+      expect(await jobs.run(request)).toEqual(unknownDns)
+    } finally { jobs.close() }
+  })
   it('preserves ordered path/default identity, selected health and invalid-reference failures through source, compiled and worker execution', async () => {
     const topology = applicationHttpPathTopology()
     const request = { contractVersion: 2 as const, operation: 'application' as const, document: { mode: 'full' as const, topology },

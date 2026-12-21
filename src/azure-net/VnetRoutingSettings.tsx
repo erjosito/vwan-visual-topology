@@ -199,7 +199,7 @@ export function VpnGatewaySettings({ gateway, routeExchange, coexisting, onMode,
 }
 
 export default function VnetRoutingSettings({ topology, vnet, usesRemoteGateways, onTopologyChange, onDeleteVnet, onSubnet,
-  onAddGateway, onRemoveGateway, onAddRouteServer, onRemoveRouteServer, onAddFirewall, onAddNva, onAddVnra, onConfigureVnra, onRemoveAppliance }: {
+  onAddGateway, onRemoveGateway, onAddRouteServer, onRemoveRouteServer, onAddFirewall, onConfigureFirewall, onAddNva, onAddVnra, onConfigureVnra, onRemoveAppliance }: {
   topology: AzNetTopology
   vnet: AzVNet
   usesRemoteGateways: boolean
@@ -211,6 +211,7 @@ export default function VnetRoutingSettings({ topology, vnet, usesRemoteGateways
   onAddRouteServer: () => void
   onRemoveRouteServer: () => void
   onAddFirewall: () => void
+  onConfigureFirewall: (id: string) => void
   onAddNva: () => void
   onAddVnra: () => void
   onConfigureVnra: (id: string) => void
@@ -391,6 +392,8 @@ export default function VnetRoutingSettings({ topology, vnet, usesRemoteGateways
       style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 6, fontSize: 12 }}>
       <span>{appliance.kind === 'vnra' ? t('Managed VNRA') : '🔥'} {appliance.name} (<code>{appliance.privateIp}</code>)</span>
       <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        {appliance.kind === 'azure-firewall' && <button type="button" className="aznet-btn"
+          onClick={() => onConfigureFirewall(appliance.id)}>{t('Configure Firewall Policy')}</button>}
         {appliance.kind === 'vnra' ? <button type="button" className="aznet-btn"
           onClick={() => onConfigureVnra(appliance.id)}>{t('Configure Managed VNRA')}</button>
           : <label className="aznet-checkbox-row">
@@ -409,3 +412,4 @@ export default function VnetRoutingSettings({ topology, vnet, usesRemoteGateways
     </div>)}
   </>
 }
+import '../firewall-policy-messages-ja'

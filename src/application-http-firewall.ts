@@ -8,6 +8,7 @@ import { assessNsgPoint, nsgScope, type NsgCheck, type TupleUncertainty } from '
 import { cidr } from './validation'
 import type { FiveTuple, PacketLeg } from './packet-flow'
 import type { ApplicationFrontendReference } from './packet-service-point'
+import { firewallPolicyDnatMatch, resolveFirewallPolicy } from './firewall-policy'
 
 type Connection = NonNullable<ApplicationResult['connections']>[number]
 type Stage = Extract<ApplicationDecision, { kind: 'firewall-stage' }>
@@ -77,8 +78,9 @@ export function qualifyHttpFirewallBackend(topology: AzNetTopology, simulation: 
   const fw = ids.length === 1 && noOtherRouter(native, ids[0]) ? firewall(topology, ids[0]) : undefined
   const policy = stage('backend-firewall', fw?.service, references)
   const finish = (connections: Connection[] = []) => ({ connections, decisions: [policy] })
-  if (!fw?.supported || fw.config.dnat !== 'none'
-    || topology.inventory?.routerDnatPolicies?.some((entry) => entry.owner.kind === 'appliance' && entry.owner.id === ids[0])) return finish()
+  const attached = fw && resolveFirewallPolicy(topology, fw.appliance.id)
+  if (!fw?.supported || fw.config.dnat === 'unknown' || fw.config.dnat !== 'none' && !attached
+    || !attached && topology.inventory?.routerDnatPolicies?.some((entry) => entry.owner.kind === 'appliance' && entry.owner.id === ids[0])) return finish()
   policy.references = [...references, { kind: 'service', id: fw.service.id }, { kind: 'appliance', owner: fw.point.owner, id: fw.appliance.id }]
   const match = selectFirewallRule(fw.config, tuple, scheme, host)
   if (!match) return finish()
@@ -87,6 +89,10 @@ export function qualifyHttpFirewallBackend(topology: AzNetTopology, simulation: 
   policy.reasons = [httpFirewallMessages.match, httpFirewallMessages.snat]
   if (collection.action === 'deny') { policy.outcome = 'violated'; return finish() }
   if (collection.type === 'application') {
+    if (attached && (attached.dnsProxy.enabled === 'unknown' || attached.dnsProxy.configuration === 'unknown')) {
+      policy.reasons.push('Unknown Firewall DNS proxy settings cannot establish application proxy selection from a declared binding alone.')
+      return finish()
+    }
     const binding = fw.config.dnsBindings.find((entry) => entry.host === host && backend.kind === 'workload'
       && entry.backend.workloadId === backend.workloadId && entry.backend.nicId === backend.nicId && entry.backend.ipConfigurationId === backend.ipConfigurationId)
     if (!binding) { policy.reasons.push(httpFirewallMessages.dns); return finish() }
@@ -151,6 +157,9 @@ export function qualifyHttpFirewallIngress(topology: AzNetTopology, simulation: 
   if (fw?.supported && fw.config.dnat === 'declared' && original?.rulesStatus !== 'unknown') {
     Object.assign(policy.evidence, { ruleId: mapping?.routeId ?? null, ruleType: 'dnat', action: mapping ? 'allow' : null,
       sourceTranslation: mapping ? 'instance' : 'unknown' })
+    const attached = resolveFirewallPolicy(topology, fw.appliance.id)
+    const match = attached && mapping?.routeId && firewallPolicyDnatMatch(attached, mapping.routeId)
+    if (match) Object.assign(policy.evidence, { policyId: match.policyId, groupId: match.groupId, collectionId: match.collectionId })
     policy.outcome = mapping ? 'satisfied' : packet.ingress === 'blocked' ? 'violated' : 'not-assessed'
     policy.reasons = [httpFirewallMessages.ingress]
   }

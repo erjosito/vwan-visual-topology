@@ -10,9 +10,11 @@ export function FirewallProxyEditor({ topology, owner, change }: {
   const [selectedId, select] = useState('')
   const [error, setError] = useState(false)
   if (topology.version !== 2 || owner.kind !== 'vnet') return null
-  const appliances = topology.vnets.find((entry) => entry.id === owner.id)!.appliances.filter((entry) => entry.kind === 'azure-firewall')
+  const attached = new Set(topology.inventory?.firewallPolicyAttachments?.map(entry => entry.applianceId))
+  const appliances = topology.vnets.find((entry) => entry.id === owner.id)!.appliances.filter((entry) => entry.kind === 'azure-firewall' && !attached.has(entry.id))
   if (!appliances.length) return null
-  const services = (topology.application?.services ?? []).filter((entry) => entry.kind === 'azure-firewall' && entry.owner && sameInventoryOwner(entry.owner, owner))
+  const services = (topology.application?.services ?? []).filter((entry) => entry.kind === 'azure-firewall' && entry.owner && sameInventoryOwner(entry.owner, owner)
+    && (!entry.firewallProxy || !attached.has(entry.firewallProxy.applianceId)))
   const selected = services.find((entry) => entry.id === selectedId), config = selected?.firewallProxy
   const complete = config?.configuration === 'complete' && config.parentPolicy === 'none'
     && config.threatIntelligence === 'off' && config.idps === 'off' && config.tlsInspection === 'off'

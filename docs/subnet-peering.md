@@ -209,14 +209,60 @@ and [gateway connection/source-address behavior](https://learn.microsoft.com/en-
 These support a bounded synthetic configuration model, not a live Azure
 qualification claim.
 
+### Azure Firewall Policy configuration
+
+Open **VNet configuration > Configure Firewall Policy** on the actual Firewall
+row, or the same action on the Firewall in VNet detail. The structured editor
+creates and attaches a first-class policy, or reuses an existing compatible
+policy. Configure DNS proxy enabled/disabled/unknown state and upstream IPv4
+servers, network-rule SNAT exclusions/public addresses, and DNAT, network and
+application rule collections without writing JSON. Group and collection
+priorities are explicit. Rules retain their IDs and editable order. Application
+rules use separate, explicit hostname-to-workload DNS bindings.
+
+Native JSON stores `inventory.firewallPolicies` and
+`inventory.firewallPolicyAttachments`. The canonical policy adapts into the
+existing packet and application providers at evaluation time, not into another
+saved, independently editable rule source. DNAT is processed before network
+rules, then application rules. Evidence identifies the policy, collection group,
+collection and rule. A network allow remains network forwarding with its SNAT
+policy; an application allow creates separate client and upstream connections.
+
+Existing designs with router NAT and embedded `application.services[].firewallProxy`
+declarations remain supported. **Migrate existing Firewall configuration** moves
+these declarations together into one attached policy, retaining original rule,
+target and DNS-binding identities and unknown controls. In particular, legacy
+DNS proxy settings are unknown, not silently disabled. Declare them explicitly
+before qualifying the application policy. Conflicting legacy and attached
+configurations are diagnosed and only the attached policy executes. Detaching
+is blocked until competing legacy declarations are resolved, preserving their
+saved rules. Normal detachment preserves the policy and rules for reuse
+but removes their assessment binding from that Firewall; it does not restore an
+old, competing configuration.
+
+Generic filter/settings policies can be reused. Policies containing original
+public IPs, DNAT targets or workload DNS bindings cannot be shared across
+Firewalls without compatible per-appliance bindings; attachment reports an
+error instead of copying another Firewall's addresses. Changes to a shared
+policy affect every attachment.
+
+DNS proxy settings are configuration, not DNS packet execution, upstream
+reachability or answer proof ([#711](https://github.com/erjosito/vwan-visual-topology/issues/711)).
+Explicit complete settings with no custom servers mean Azure DNS; unknown
+settings remain unknown. SNAT private ranges apply to network forwarding only,
+not application-proxy source translation. Inheritance, TLS inspection, IDPS,
+threat intelligence, public/hybrid proxy upstreams and arbitrary compositions
+remain outside the qualified policy slice. The existing bounded provider
+restrictions below still apply.
+
 ### Firewall explicit HTTP/HTTPS proxy
 
-Open **VNet detail > Original Firewall proxy policy** to bind an existing
+Use the structured policy editor above to bind an existing
 `azure-firewall` appliance in its dedicated `AzureFirewallSubnet` to an original
-Standard/Premium policy. Declare the original policy groups, collections and
-rules as bounded JSON and DNS bindings to original workload/NIC/IP identities.
-Saving rejects malformed JSON, dangling references and ambiguous priorities.
-Editing preserves the original identities; native JSON retains the policy.
+Standard/Premium policy. The legacy **VNet detail > Original Firewall proxy
+policy** JSON editor remains available for unattached legacy designs. Saving
+rejects malformed configuration, dangling references and ambiguous priorities.
+Editing preserves original identities; native JSON retains the policy.
 
 Use the **Firewall explicit proxy** application operation, or
 `{version: 1, kind: "firewall-proxy", mode: "explicit", serviceId, client,

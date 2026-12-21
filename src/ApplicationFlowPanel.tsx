@@ -13,6 +13,8 @@ import { FlowPath, FlowPathEvidence, FlowPathHop, FlowPathLane } from './FlowPat
 import type { FiveTuple } from './packet-flow'
 import type { NsgCheck, TupleUncertainty } from './packet-security'
 import './application-messages-ja'
+import { resolveFirewallPolicyTopology } from './firewall-policy'
+import { FirewallPolicyMatch } from './FirewallPolicyMatch'
 
 export function ApplicationFlowPanel({ topology, owner, result, onResult }: {
   topology: AzNetTopology
@@ -28,15 +30,16 @@ export function ApplicationFlowPanel({ topology, owner, result, onResult }: {
   const controlId = useId()
   const job = useRef<AbortController | null>(null)
   const sources = packetEndpointOptions(topology, t('Address unknown'))
-  const services = (topology.application?.services ?? []).filter((service) => !service.owner || sameInventoryOwner(service.owner, owner))
-  const profiles = topology.application?.dnsProfiles ?? []
+  const resolved = resolveFirewallPolicyTopology(topology)
+  const services = (resolved.application?.services ?? []).filter((service) => !service.owner || sameInventoryOwner(service.owner, owner))
+  const profiles = resolved.application?.dnsProfiles ?? []
   const applianceKinds = new Map(topology.vnets.flatMap((vnet) => vnet.appliances.map(({ id, kind }) => [id, kind] as const)))
   const selectedService = services.find((service) => service.id === serviceId) ?? services[0]
   const frontends = selectedService?.httpProxy?.frontends ?? []
-  const ingressIds = new Set((topology.inventory?.routerDnatPolicies ?? []).filter((policy) => policy.kind === 'firewall-dnat').flatMap((policy) => policy.publicIpIds))
+  const ingressIds = new Set((resolved.inventory?.routerDnatPolicies ?? []).filter((policy) => policy.kind === 'firewall-dnat').flatMap((policy) => policy.publicIpIds))
   const ingressIps = (topology.inventory?.publicIps ?? []).filter((ip) => ingressIds.has(ip.id))
   useEffect(() => () => { job.current?.abort(); job.current = null }, [])
-  if (!topology.application) return null
+  if (!resolved.application) return null
   const originalId = (ref: ApplicationReference) => ref.kind === 'workload'
     ? `${ref.workloadId} / ${ref.nicId} / ${ref.ipConfigurationId}`
     : ref.kind === 'load-balancer-frontend' || ref.kind === 'load-balancer-pool' ? `${ref.loadBalancerId} / ${ref.id}` : ref.id
@@ -158,6 +161,7 @@ export function ApplicationFlowPanel({ topology, owner, result, onResult }: {
         <strong>{t(applicationDecisionLabels[decision.kind])}</strong>: <span tabIndex={0} title={t(assessmentStatusDescriptions[decision.outcome])}
           aria-description={t(assessmentStatusDescriptions[decision.outcome])}>{t(decision.outcome)}</span>
         {decision.reasons.map((reason) => <p key={reason}>{t(reason)}</p>)}
+        {(decision.kind === 'firewall-policy' || decision.kind === 'firewall-stage') && <FirewallPolicyMatch match={decision.evidence} />}
         {decision.kind === 'request-route' && decision.evidence.pathMapId && <section data-testid="application-path-selection" aria-label={t('Ordered URL-path selection')}>
           <h4>{t('Ordered URL-path selection')}</h4>
           <p>{t('Original path map ID')}: <code>{decision.evidence.pathMapId}</code></p>
@@ -187,6 +191,7 @@ export function ApplicationFlowPanel({ topology, owner, result, onResult }: {
               identity={{ kind: step.entity.kind === 'appliance' && applianceKinds.get(step.entity.id) === 'azure-firewall' ? 'firewall' : step.entity.kind,
                 id: step.entity.id, name: step.entity.id }}>
               <p>{t(step.evidence)}</p>
+              {step.firewallPolicy && <FirewallPolicyMatch match={step.firewallPolicy} />}
               <p>{t(step.uncertainty ? 'Model / representative values; not observed' : 'Model / input; not observed')}</p>
               <div className="packet-translation flow-path-tuples">
                 <strong>{t('Before')} ({step.before.protocol.toUpperCase()})</strong><ConnectionTuple tuple={step.before}

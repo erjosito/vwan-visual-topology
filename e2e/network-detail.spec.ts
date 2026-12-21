@@ -1490,9 +1490,21 @@ for (const kind of ['azure-firewall', 'nva-vm'] as const) {
     const editor = dialog.getByTestId('router-snat-editor')
     await openNetworkConfiguration(page)
     await dialog.locator('[data-configuration-subnet="router-subnet"] > summary').click()
-    await editor.locator('summary').click()
-    await editor.getByLabel('Router public IPv4 pool (comma-separated; ? means unknown; blank means no declared pool)', { exact: true }).fill('20.40.50.70')
-    await editor.getByRole('button', { name: 'Save router SNAT', exact: true }).click()
+    if (kind === 'azure-firewall') {
+      const policy = dialog.getByTestId('firewall-policy-editor')
+      await policy.getByRole('button', { name: 'Create and attach policy', exact: true }).click()
+      await policy.getByLabel('Router public IPv4 pool (comma-separated; ? means unknown; blank means no declared pool)', { exact: true }).fill('20.40.50.70')
+      await policy.getByRole('button', { name: 'Save policy settings', exact: true }).click()
+      const filters = policy.getByTestId('firewall-filter-collections')
+      await filters.getByLabel('Collection ID', { exact: true }).fill('egress')
+      await filters.getByRole('button', { name: 'Save collection', exact: true }).click()
+      await filters.getByLabel('Rule ID', { exact: true }).fill('allow-egress')
+      await filters.getByRole('button', { name: 'Save rule', exact: true }).click()
+    } else {
+      await editor.locator('summary').click()
+      await editor.getByLabel('Router public IPv4 pool (comma-separated; ? means unknown; blank means no declared pool)', { exact: true }).fill('20.40.50.70')
+      await editor.getByRole('button', { name: 'Save router SNAT', exact: true }).click()
+    }
     const nat = dialog.locator('[data-configuration-subnet="router-subnet"]').getByTestId('nat-gateway-editor')
     await nat.locator('summary').click()
     await nat.getByLabel('NAT Gateway name', { exact: true }).fill('Router egress')
@@ -1512,7 +1524,11 @@ for (const kind of ['azure-firewall', 'nva-vm'] as const) {
     await expect(tuples.nth(0)).toContainText('10.1.2.4:')
     await expect(tuples.nth(1)).toContainText('20.40.50.60:')
     const persisted = await page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology)
-    expect(persisted.inventory.routerSnatPolicies[0]).toMatchObject({ owner: { kind: 'appliance', id: 'router' } })
+    if (kind === 'azure-firewall') {
+      expect(persisted.inventory.firewallPolicyAttachments).toEqual([{ applianceId: 'router', policyId: persisted.inventory.firewallPolicies[0].id }])
+      expect(persisted.inventory.firewallPolicies[0].snat.publicIpIds).toHaveLength(1)
+      expect(persisted.inventory.routerSnatPolicies ?? []).toHaveLength(0)
+    } else expect(persisted.inventory.routerSnatPolicies[0]).toMatchObject({ owner: { kind: 'appliance', id: 'router' } })
     expect(persisted.inventory.natGateways[0].subnetIds).toEqual(['router-subnet'])
     const input: PlatformRequest = { contractVersion: 1, operation: 'simulate', document: { mode: 'full', topology: persisted },
       packet: { source: { kind: 'workload', workloadId: 'vm:a', nicId: 'nic-a', ipConfigurationId: 'ip-a' },

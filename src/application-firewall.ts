@@ -5,6 +5,7 @@ import { traceInventoryPacketLeg } from './packet-ingress'
 import { assessEndpointNsg, assessNsgPoint, endpointNsg, nsgScope, type NsgAssessment, type NsgCheck, type TupleUncertainty } from './packet-security'
 import { cidr, contains, formatIpv4, ipv4 } from './validation'
 import type { FiveTuple, PacketLeg, WorkloadEndpoint } from './packet-flow'
+import { resolveFirewallPolicy } from './firewall-policy'
 
 const reverse = (tuple: FiveTuple): FiveTuple => ({ ...tuple, sourceAddress: tuple.destinationAddress, destinationAddress: tuple.sourceAddress,
   sourcePort: tuple.destinationPort, destinationPort: tuple.sourcePort })
@@ -87,6 +88,7 @@ export function selectFirewallRule(config: FirewallProxyConfiguration, tuple: Fi
 
 export function evaluateFirewallProxy(topology: InventoryTopology, request: Extract<ApplicationRequest, { kind: 'firewall-proxy' }>, service: ApplicationService): ApplicationResult {
   const config = service.firewallProxy, selected: ApplicationReference = { kind: 'service', id: service.id }
+  const attachedPolicy = config && resolveFirewallPolicy(topology, config.applianceId)
   const references = [selected, ...service.references, ...(request.client.kind === 'workload' ? [request.client] : [])]
   const policy: Extract<ApplicationDecision, { kind: 'firewall-policy' }> = { id: 'firewall-policy', kind: 'firewall-policy', outcome: 'not-assessed',
     reasons: [], references, provenance: 'declared-configuration', evidence: { applianceId: config?.applianceId ?? null, policyId: config?.policyId ?? null,
@@ -110,10 +112,10 @@ export function evaluateFirewallProxy(topology: InventoryTopology, request: Extr
   }
   if (topology.version !== 2 || service.kind !== 'azure-firewall' || !config || service.owner?.kind !== 'vnet'
     || request.client.kind !== 'workload' || service.unsupportedFeatures.length
-    || config.configuration !== 'complete' || config.parentPolicy !== 'none' || config.dnat !== 'none'
+    || config.configuration !== 'complete' || config.parentPolicy !== 'none' || config.dnat === 'unknown' || config.dnat === 'declared' && !attachedPolicy
     || config.threatIntelligence !== 'off' || config.idps !== 'off' || config.tlsInspection !== 'off'
     || config.provisioningState !== 'succeeded' || topology.inventory?.capture?.configurationComplete === false
-    || topology.inventory?.routerDnatPolicies?.some((entry) => entry.owner.kind === 'appliance' && entry.owner.id === config.applianceId)) {
+    || !attachedPolicy && topology.inventory?.routerDnatPolicies?.some((entry) => entry.owner.kind === 'appliance' && entry.owner.id === config.applianceId)) {
     return finish('Complete original supported Firewall proxy configuration and policy evidence are required; unknown or unsupported controls cannot pass.')
   }
   const owner = service.owner, vnet = topology.vnets.find((entry) => entry.id === owner.id)!
@@ -139,6 +141,14 @@ export function evaluateFirewallProxy(topology: InventoryTopology, request: Extr
   references.push(appliance, { kind: 'subnet', owner, id: subnet.id }, target)
   policy.evidence.dnsBindingId = binding.id; policy.evidence.backend = target
   const clientIp = client.config.privateIp!, backendIp = backend.config.privateIp!
+  if (attachedPolicy) {
+    policy.reasons.push('DNS proxy enabled state and DNS servers are declared configuration only. This evaluation uses the explicit policy hostname-to-workload binding; upstream DNS availability, cache and resolver answers are not assessed.')
+    if (request.mode === 'transparent' && attachedPolicy.collections.some((collection) => collection.type === 'dnat' && collection.rules.some((rule) =>
+      topology.inventory?.publicIps.some((ip) => ip.id === rule.publicIpId && ip.address === request.destinationAddress)
+      && rule.protocol === 'tcp' && rule.frontendPort === request.port && rule.sourcePrefixes.some((prefix) => contains(prefix, ipv4(clientIp)!))))) {
+      return finish('A policy DNAT rule selects this original destination. DNAT followed by application proxy interception is not assessed.')
+    }
+  }
   const match = selectFirewallRule(config, { protocol: 'tcp', sourceAddress: clientIp,
     destinationAddress: request.mode === 'transparent' ? request.destinationAddress : backendIp, sourcePort: request.sourcePort, destinationPort: request.port }, request.scheme, request.host)
   if (match) {
@@ -148,6 +158,9 @@ export function evaluateFirewallProxy(topology: InventoryTopology, request: Extr
       if (request.mode === 'transparent' && collection.action === 'deny') policy.outcome = 'violated'
       return finish('A network rule takes precedence. It cannot be relabeled as an application-rule proxy or granted application-rule SNAT by this provider.')
     }
+    if (attachedPolicy && (attachedPolicy.dnsProxy.enabled === 'unknown' || attachedPolicy.dnsProxy.configuration === 'unknown')) {
+      return finish('The attached Firewall DNS proxy configuration is unknown. A declared workload binding does not establish missing DNS proxy controls or live resolution.')
+    }
     policy.outcome = collection.action === 'allow' ? 'satisfied' : 'violated'
   }
   if (policy.outcome !== 'satisfied') return finish(policy.outcome === 'violated' ? 'The first matching original application collection denies this request.'
@@ -156,7 +169,7 @@ export function evaluateFirewallProxy(topology: InventoryTopology, request: Extr
     policy.outcome = 'not-assessed'
     return finish('Non-inspected HTTPS matches declared SNI but retains the original destination. A different Firewall DNS answer cannot substitute a new upstream address.')
   }
-  policy.reasons = ['Declared original policy selection only: network rules precede application rules, then group priority, collection priority and original rule order. DNS is declared, not queried.']
+  policy.reasons.push('Declared original policy selection only: network rules precede application rules, then group priority, collection priority and original rule order. DNS is declared, not queried.')
   const simulation = simulateAzNet(topology)
   const gateway: ProxyConnectionPoint = { owner, subnetId: subnet.id, appliance: firewall }
   const clientPoint: ProxyConnectionPoint = { owner: client.nic.owner, subnetId: client.config.subnetId, endpoint: source }

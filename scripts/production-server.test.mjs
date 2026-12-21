@@ -85,6 +85,23 @@ test('Limits remains outside the full workspace startup dependency graph', async
   assert.ok(!graph.files.some(({ path }) => /\/LimitsView-/.test(path)), 'Limits must load only when opened')
 })
 
+test('Firewall Policy authoring remains outside the full workspace startup dependency graph', async () => {
+  const files = await readdir('dist/assets')
+  const workspace = files.find(file => /^AzureNetApp-.*\.js$/.test(file))
+  assert.ok(workspace)
+  assert.ok(files.some(file => /^FirewallPolicyEditor-.*\.js$/.test(file)), 'Firewall Policy authoring must have a lazy bundle')
+  const graph = await assetGraph([`/assets/${workspace}`])
+  assert.ok(!graph.files.some(({ path }) => /\/(?:FirewallPolicyEditor|FirewallFilterCollectionEditor|FirewallDnatCollectionEditor|FirewallDnsBindingEditor|firewall-policy-edit|firewall-policy-messages-ja)-/.test(path)),
+    'Firewall Policy authoring and its metadata must load only when opened')
+  for (const { path } of graph.files.filter(({ path }) => path.endsWith('.js'))) {
+    const source = await readFile(`dist${path}`, 'utf8')
+    assert.ok(!source.includes('Changes affect every Firewall attached to this policy.'),
+      'Editor-only localization metadata must not enter the startup graph')
+    assert.ok(!source.includes('Migrate legacy Firewall declarations before attaching a policy'),
+      'Editor-only migration and attachment actions must not enter the startup graph')
+  }
+})
+
 test('Best-practice review remains outside full workspace and Japanese startup graphs', async () => {
   const files = await readdir('dist/assets')
   assert.ok(files.some(file => /^BestPracticeReview-.*\.js$/.test(file)), 'Review must have a lazy bundle')

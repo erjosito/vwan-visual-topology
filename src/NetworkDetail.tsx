@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react'
 import { t } from './i18n'
 import { inventoryOwners, pruneDeletedInventory, sameInventoryOwner, validateInventory, type InventoryOwner, type InventoryTopology } from './inventory'
 import { pruneDeletedPrivateDns } from './dns-workspace-admission'
@@ -30,9 +30,11 @@ import { guidanceAnchor } from './learning/guidance'
 import type { FlowLaunchContext as PacketTraceContext } from './flow-explorer'
 import { nvaBackendFailureAction } from './nva-backend-failure'
 
+const FirewallPolicyEditor = lazy(() => import('./FirewallPolicyEditor').then(module => ({ default: module.FirewallPolicyEditor })))
+
 export interface DetailBoundary { direction: 'forward' | 'reply'; destination: string; evidence: string; subnetIds: string[] }
 
-export function NetworkDetail({ topology, owner, nvaBgpPeers, selectedId, selectedTargetId, initialLoadBalancerId, initialWorkloadSubnetId, boundaries = [], returnFocus, suspended = false, onSelect, onSelectTarget, onApplianceAction, onTracePacket, onExploreFlow, getContextActions, commit, onClose }: {
+export function NetworkDetail({ topology, owner, nvaBgpPeers, selectedId, selectedTargetId, initialLoadBalancerId, initialWorkloadSubnetId, initialFirewallId, boundaries = [], returnFocus, suspended = false, onSelect, onSelectTarget, onApplianceAction, onTracePacket, onExploreFlow, getContextActions, commit, onClose }: {
   topology: InventoryTopology
   owner: InventoryOwner
   nvaBgpPeers?: Record<string, AzNvaBgpPeer[]>
@@ -40,6 +42,7 @@ export function NetworkDetail({ topology, owner, nvaBgpPeers, selectedId, select
   selectedTargetId?: string
   initialLoadBalancerId?: string
   initialWorkloadSubnetId?: string
+  initialFirewallId?: string
   boundaries?: DetailBoundary[]
   returnFocus?: Element | null
   suspended?: boolean
@@ -60,10 +63,11 @@ export function NetworkDetail({ topology, owner, nvaBgpPeers, selectedId, select
   const configurationDialog = useRef<HTMLDialogElement>(null)
   const configurationCloseButton = useRef<HTMLButtonElement>(null)
   const configurationOpener = useRef<Element | null>(null)
-  type Configuration = { kind: 'all' | 'workload' | 'new-workload' | 'load-balancer' | 'subnet' | 'application'; subnetId?: string; selector?: string }
+  type Configuration = { kind: 'all' | 'workload' | 'new-workload' | 'load-balancer' | 'subnet' | 'application' | 'firewall'; subnetId?: string; selector?: string; applianceId?: string }
   const [configuration, setConfiguration] = useState<Configuration | undefined>(() => initialLoadBalancerId
     ? { kind: 'load-balancer', selector: `[data-learning-anchor=${JSON.stringify(guidanceAnchor('load-balancer-health', owner.id, initialLoadBalancerId))}]` }
-    : initialWorkloadSubnetId ? { kind: 'new-workload', selector: '[data-testid="add-workload-form"] input[name="name"]' } : undefined)
+    : initialWorkloadSubnetId ? { kind: 'new-workload', selector: '[data-testid="add-workload-form"] input[name="name"]' }
+      : initialFirewallId ? { kind: 'firewall', applianceId: initialFirewallId } : undefined)
   const pendingAction = useRef<(() => void) | undefined>(undefined)
   const openConfiguration = (value: Configuration) => {
     if (!configurationDialog.current?.open) configurationOpener.current = document.activeElement
@@ -253,6 +257,9 @@ export function NetworkDetail({ topology, owner, nvaBgpPeers, selectedId, select
       } : undefined })
     }
     if (entity.kind === 'appliance') {
+      if (topology.version === 2 && topology.vnets.find(vnet => vnet.id === owner.id)?.appliances.some(device => device.id === entity.id && device.kind === 'azure-firewall')) {
+        actions.unshift({ label: t('Configure Firewall Policy'), run: () => openConfiguration({ kind: 'firewall', applianceId: entity.id }) })
+      }
       const fault = nvaBackendFailureAction(topology, owner, entity.id, t, change)
       if (fault) {
         // Keep this edit in the current dialog rather than leaving for the overview action.
@@ -479,11 +486,11 @@ export function NetworkDetail({ topology, owner, nvaBgpPeers, selectedId, select
                   <strong>{t('Managed VNRA')}: {device.name}</strong> · <code>{device.privateIp}</code> · <code>{device.id}</code>
                   <button type="button" onClick={() => leaveFor(() => onApplianceAction(owner.id, device.id, 'configure'))}>{t('Configure Managed VNRA')}</button>
                   <button type="button" onClick={() => leaveFor(() => onApplianceAction(owner.id, device.id, 'routes'))}>{t('Inspect Appliance Subnet Effective Routes')}</button>
-                </div> : <>
+                </div> : device.kind === 'azure-firewall' ? <Suspense fallback={null}><FirewallPolicyEditor topology={topology} applianceId={device.id} change={change} /></Suspense> : <>
                   <RouterSnatEditor topology={topology} owner={{ kind: 'appliance', id: device.id }} name={device.name}
-                    kind={device.kind === 'azure-firewall' ? 'firewall-network-rules' : 'nva-snat'} change={change} />
+                    kind="nva-snat" change={change} />
                   <DnatEditor topology={topology} owner={{ kind: 'appliance', id: device.id }} name={device.name}
-                    kind={device.kind === 'azure-firewall' ? 'firewall-dnat' : 'nva-dnat'} change={change} />
+                    kind="nva-dnat" change={change} />
                 </>}
               </div>)}
           </details>)}
@@ -506,6 +513,8 @@ export function NetworkDetail({ topology, owner, nvaBgpPeers, selectedId, select
       <HttpProxyEditor topology={topology} owner={owner} change={change} />
       <FirewallProxyEditor topology={topology} owner={owner} change={change} />
       </div>
+      {configuration?.kind === 'firewall' && configuration.applianceId && <Suspense fallback={null}><FirewallPolicyEditor
+        key={configuration.applianceId} topology={topology} applianceId={configuration.applianceId} change={change} /></Suspense>}
       <div hidden={configuration?.kind !== 'all' && configuration?.kind !== 'workload'}>
       {configuration?.kind === 'workload' && selected && nics.filter(nic => selected.nicIds.includes(nic.id)).map(nic =>
         <NsgEditor key={nic.id} topology={topology} owner={owner} target={{ kind: 'nic', id: nic.id }} change={change} />)}

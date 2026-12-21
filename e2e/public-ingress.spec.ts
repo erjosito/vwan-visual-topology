@@ -52,6 +52,12 @@ for (const kind of ['direct', 'azure-firewall', 'nva-vm'] as const) {
       const editor = dialog.getByTestId('router-dnat-editor')
       await openNetworkConfiguration(page)
       await dialog.locator('[data-configuration-subnet="router-subnet"] > summary').click()
+      if (kind === 'azure-firewall') {
+        const policy = dialog.getByTestId('firewall-policy-editor')
+        await policy.getByRole('button', { name: 'Create and attach policy', exact: true }).click()
+        await policy.getByLabel('DNAT collection ID', { exact: true }).fill('ingress')
+        await policy.getByRole('button', { name: 'Save DNAT collection', exact: true }).click()
+      }
       await editor.locator('summary').first().click()
       await editor.getByLabel('DNAT public IPv4 frontends (comma-separated; ? means unknown)', { exact: true }).fill('20.40.50.60')
       if (kind === 'nva-vm') await editor.getByLabel('Guest DNAT source translation', { exact: true }).selectOption('interface')
@@ -64,7 +70,9 @@ for (const kind of ['direct', 'azure-firewall', 'nva-vm'] as const) {
     }
     const readSaved = async () => JSON.parse((await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1')))!).topology
     const saved = await readSaved()
-    const frontendId = kind === 'direct' ? 'frontend' : saved.inventory.routerDnatPolicies[0].publicIpIds[0]
+    const frontendId = kind === 'direct' ? 'frontend' : kind === 'azure-firewall'
+      ? saved.inventory.firewallPolicies[0].snat.publicIpIds[0] : saved.inventory.routerDnatPolicies[0].publicIpIds[0]
+    if (kind === 'azure-firewall') expect(saved.inventory.routerDnatPolicies ?? []).toHaveLength(0)
     const packet = await openPacketTrace(page)
     await packet.getByLabel('Packet source', { exact: true }).selectOption('external')
     await packet.getByLabel('Packet destination', { exact: true }).selectOption(`public:${frontendId}`)
@@ -101,6 +109,7 @@ for (const kind of ['direct', 'azure-firewall', 'nva-vm'] as const) {
     if (kind !== 'direct') {
       await openNetworkConfiguration(page, 'ja')
       await dialog.locator('[data-configuration-subnet="router-subnet"] > summary').click()
+      if (kind === 'azure-firewall') await dialog.getByRole('button', { name: 'DNAT コレクションを編集', exact: true }).click()
       await dialog.getByTestId('router-dnat-editor').locator('summary').first().click()
       await expect(dialog.getByRole('button', { name: 'DNAT ルールを保存', exact: true })).toBeVisible()
     }
