@@ -2,7 +2,8 @@ import { t, localizeDiagnostic } from './i18n'
 import type { RoutingFlowResult } from './flow-explorer'
 import type { AzFlowTrace } from './azure-net/engine'
 import type { NodePath } from './paths'
-import { FlowPath, FlowPathEvidence, FlowPathHop, FlowPathLane, pathAlternativeLimit, pathHopLimit } from './FlowPath'
+import type { InventoryTopology } from './inventory'
+import { FlowPath, FlowPathEvidence, FlowPathHop, FlowPathLane, flowPathKind, pathAlternativeLimit, pathHopLimit } from './FlowPath'
 
 export interface FlowPathQueryContext {
   source?: string
@@ -33,12 +34,15 @@ function nativeSource(trace: AzFlowTrace) {
   }
 }
 
-function AzureLane({ trace, direction, context }: { trace?: AzFlowTrace | null; direction: string; context: FlowPathQueryContext }) {
+function AzureLane({ trace, direction, context, topology }: {
+  trace?: AzFlowTrace | null; direction: string; context: FlowPathQueryContext; topology?: InventoryTopology
+}) {
   const query = { ...context, source: context.source ?? (trace ? nativeSource(trace) : undefined), destination: trace?.destinationIp ?? context.destination }
   return <FlowPathLane title={t(direction)} outcome={trace?.status ?? 'not-assessed'}>
     {trace && <><p><code>{trace.destinationIp}</code>: {localizeDiagnostic(trace.summaryReason)}</p>
       <ol className="packet-hop-chain">{trace.hops.slice(0, pathHopLimit).map((hop, index) => <FlowPathHop index={index} key={index}
-        identity={{ kind: hop.nodeKind, id: hop.nodeId, name: `${hop.nodeName}${hop.subnetName ? ` / ${hop.subnetName}` : ''}` }}>
+        identity={{ kind: flowPathKind(hop.nodeKind, hop.nodeId, hop.vnetId, topology),
+          id: hop.nodeId, name: `${hop.nodeName}${hop.subnetName ? ` / ${hop.subnetName}` : ''}` }}>
         <QueryContext {...query} />
         <FlowPathEvidence>
         <p><code>{hop.nodeKind}: {hop.nodeId}</code> · {t(hop.action)}</p>
@@ -74,7 +78,9 @@ function VwanLane({ paths, direction, context }: { paths: NodePath[]; direction:
   </FlowPathLane>
 }
 
-export function FlowHopDiagram({ result, queryContext = {} }: { result: RoutingFlowResult; queryContext?: FlowPathQueryContext }) {
+export function FlowHopDiagram({ result, queryContext = {}, topology }: {
+  result: RoutingFlowResult; queryContext?: FlowPathQueryContext; topology?: InventoryTopology
+}) {
   const reverseContext: FlowPathQueryContext = { source: queryContext.destination, destination: queryContext.source,
     sourceIsRepresentative: queryContext.destinationIsRepresentative, destinationIsRepresentative: queryContext.sourceIsRepresentative }
   return <section aria-label={t('Route hop diagram')} data-testid="flow-route-hops">
@@ -85,8 +91,8 @@ export function FlowHopDiagram({ result, queryContext = {} }: { result: RoutingF
       ? t('Representative paths; real path symmetry is not assessed.')
       : t(result.pair.symmetricInspection ? 'symmetric' : 'asymmetric')}. {t('Symmetry compares stateful inspection, not identical geometry.')}</p>}
     <FlowPath>{result.kind === 'aznet' ? <>
-      <AzureLane trace={result.forward} direction="Forward routing" context={queryContext} />
-      <AzureLane trace={result.reverse} direction="Return routing" context={reverseContext} />
+      <AzureLane trace={result.forward} direction="Forward routing" context={queryContext} topology={topology} />
+      <AzureLane trace={result.reverse} direction="Return routing" context={reverseContext} topology={topology} />
     </> : <><VwanLane paths={result.paths} direction="Forward routing" context={queryContext} />
       <VwanLane paths={result.reverse} direction="Return routing" context={reverseContext} /></>}</FlowPath>
   </section>
