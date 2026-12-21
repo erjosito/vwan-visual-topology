@@ -6,6 +6,8 @@ type Evidence = NonNullable<Input['evidence']>
 function scenario(): Input & { evidence: Evidence } {
   const subject: Evidence['subject'] = {
     applianceId: 'original-firewall', policyId: 'original-policy',
+    serviceId: 'firewall-service', dnsBindingId: 'dns-binding',
+    backend: { workloadId: 'backend', nicId: 'backend-nic', ipConfigurationId: 'backend-ip' },
     client: { workloadId: 'client', nicId: 'client-nic', ipConfigurationId: 'client-ip' },
     tuple: { protocol: 'tcp', sourceAddress: '100.64.1.4', destinationAddress: '10.93.1.4', sourcePort: 49152, destinationPort: 80 },
     mode: 'explicit', proxyPort: 3128, host: 'app.example.test', scheme: 'http',
@@ -169,6 +171,9 @@ describe('isolated offline Firewall control assessment', () => {
   })
 
   it.each([
+    (value: Evidence['subject']) => { value.serviceId = 'other-service' },
+    (value: Evidence['subject']) => { value.dnsBindingId = 'other-binding' },
+    (value: Evidence['subject']) => { value.backend = { kind: 'site', siteId: 'other-site', address: '10.93.1.4' } },
     (value: Evidence['subject']) => { value.applianceId = 'other-firewall' },
     (value: Evidence['subject']) => { value.policyId = 'other-policy' },
     (value: Evidence['subject']) => { value.client.workloadId = 'other-workload' },

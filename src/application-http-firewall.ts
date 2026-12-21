@@ -1,7 +1,8 @@
 import type { ApplicationDecision, ApplicationReference, ApplicationResult, ApplicationService } from './application'
 import type { AzNetTopology } from './azure-net/model'
 import type { AzSimulationResult } from './azure-net/engine'
-import { traceProxyConnection, selectFirewallRule, type ProxyConnectionPoint } from './application-firewall'
+import { traceProxyConnection, type ProxyConnectionPoint } from './application-firewall'
+import { selectFirewallRule } from './application-firewall-controls'
 import { traceInventoryPacketLeg, tracePublicIngress } from './packet-ingress'
 import { firewallNetworkSnatExcluded } from './packet-snat'
 import { assessNsgPoint, nsgScope, type NsgCheck, type TupleUncertainty } from './packet-security'
@@ -90,6 +91,10 @@ export function qualifyHttpFirewallBackend(topology: AzNetTopology, simulation: 
   policy.reasons = [httpFirewallMessages.match, httpFirewallMessages.snat]
   if (collection.action === 'deny') { policy.outcome = 'violated'; return finish() }
   if (collection.type === 'application') {
+    if ('terminateTls' in rule && rule.terminateTls !== undefined && rule.terminateTls !== false) {
+      policy.outcome = 'not-assessed'
+      return finish()
+    }
     if (attached && (attached.dnsProxy.enabled === 'unknown' || attached.dnsProxy.configuration === 'unknown')) {
       policy.reasons.push('Unknown Firewall DNS proxy settings cannot establish application proxy selection from a declared binding alone.')
       return finish()

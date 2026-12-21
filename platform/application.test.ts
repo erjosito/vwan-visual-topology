@@ -7,7 +7,7 @@ import { applicationPlatformRequest } from '../tests/fixtures/application'
 import { executePlatform } from '../src/platform/service'
 import { PlatformJobs } from './jobs'
 import { applicationTcpTopology, applicationTcpRequest } from '../tests/fixtures/application-tcp'
-import { applicationFirewallTopology, applicationFirewallRequest, applicationFirewallTransparentTopology, applicationFirewallTransparentRequest, applicationFirewallRemoteTopology } from '../tests/fixtures/application-firewall'
+import { applicationFirewallTopology, applicationFirewallRequest, applicationFirewallTransparentTopology, applicationFirewallTransparentRequest, applicationFirewallRemoteTopology, applicationFirewallControlScenario } from '../tests/fixtures/application-firewall'
 import { applicationHttpRequest, applicationHttpTopology } from '../tests/fixtures/application-http'
 import { applicationHttpFirewallRequest, applicationHttpFirewallTopology } from '../tests/fixtures/application-http-firewall'
 import { applicationHttpPathRequest, applicationHttpPathTopology } from '../tests/fixtures/application-http-path'
@@ -16,6 +16,29 @@ import { migrateFirewallPolicy } from '../src/firewall-policy-edit'
 
 const compiled = createRequire(import.meta.url)('../platform-dist/service.cjs') as { executePlatform: typeof executePlatform }
 describe('shared application headless contracts', () => {
+  it('preserves conditional control sidecars, stale subjects and strict admission through source, compiled and worker providers', async () => {
+    const { topology, application } = applicationFirewallControlScenario()
+    const request = { contractVersion: 2 as const, operation: 'application' as const, document: { mode: 'full' as const, topology }, application }
+    const jobs = new PlatformJobs(resolve('platform-dist', 'worker.cjs'))
+    try {
+      for (const state of ['matched', 'stale', 'malformed'] as const) {
+        if (state === 'stale') application.sourcePort++
+        if (state === 'malformed') Object.assign(application.controlEvidence!, { observedDetection: true })
+        const expected = executePlatform(request)
+        if (state === 'malformed') {
+          expect(expected.errors.length).toBeGreaterThan(0)
+          expect(expected.application).toBeUndefined()
+        } else {
+          expect(expected.errors).toEqual([])
+          expect(expected.application).toMatchObject({ configuration: 'not-assessed', availability: 'not-assessed', connections: [] })
+          expect(expected.application!.firewallControls!.controls[1].conditionalAction).toBe(state === 'matched' ? 'deny' : 'not-assessed')
+        }
+        expect(compiled.executePlatform(request)).toEqual(expected)
+        if (state === 'malformed') await expect(jobs.run(request)).rejects.toThrow('observedDetection')
+        else expect(await jobs.run(request)).toEqual(expected)
+      }
+    } finally { jobs.close() }
+  })
   it.each(['application', 'network', 'dnat'] as const)('executes canonical %s Firewall Policy through source, compiled and worker providers', async (mode) => {
     const topology = migrateFirewallPolicy(mode === 'application' ? applicationFirewallTopology() : applicationHttpFirewallTopology(mode), 'firewall')
     const policy = resolveFirewallPolicy(topology, 'firewall')!
@@ -199,7 +222,9 @@ describe('shared application headless contracts', () => {
         document: { mode: 'full' as const, topology: applicationHttpPathTopology() }, application: applicationHttpPathRequest() }
       const remote = (['external', 'vpn', 'er'] as const).map(kind => ({ ...firewall,
         document: { mode: 'full' as const, topology: applicationFirewallRemoteTopology(kind) } }))
-      for (const input of [request, tcp, firewall, transparent, http, dnat, paths, ...remote]) {
+      const controls = applicationFirewallControlScenario()
+      const conditional = { ...firewall, document: { mode: 'full' as const, topology: controls.topology }, application: controls.application }
+      for (const input of [request, tcp, firewall, transparent, http, dnat, paths, ...remote, conditional]) {
         const expected = executePlatform(input)
         const started = (await call('start_simulation', { request: input })).structuredContent as { handle: string }
         let completed: Record<string, unknown> | undefined

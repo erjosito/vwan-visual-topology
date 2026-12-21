@@ -102,6 +102,25 @@ test('Firewall Policy authoring remains outside the full workspace startup depen
   }
 })
 
+test('optional Firewall control evaluation, scenarios and localization stay outside startup graphs', async () => {
+  const files = await readdir('dist/assets')
+  for (const prefix of ['AzureNetApp', 'japanese-catalog']) {
+    const entry = files.find(file => file.startsWith(`${prefix}-`) && file.endsWith('.js'))
+    assert.ok(entry)
+    const graph = await assetGraph([`/assets/${entry}`])
+    assert.ok(!graph.files.some(({ path }) => /\/(?:FirewallControlAssessment|firewall-control-assessment|firewall-control-messages-ja)-/.test(path)))
+    for (const { path } of graph.files.filter(({ path }) => path.endsWith('.js'))) {
+      const source = await readFile(`dist${path}`, 'utf8')
+      assert.ok(!source.includes('Original destination IPv4') || !source.includes('Bind scenario to current request'),
+        'Control scenario authoring must remain optional')
+      assert.ok(!source.includes('Firewall controls: exact IPv4 address required.'),
+        'Control evaluator/admission must remain optional')
+      assert.ok(!source.includes('The original request must select a supported HTTPS application allow rule'),
+        'Control evidence semantics must remain optional')
+    }
+  }
+})
+
 test('Best-practice review remains outside full workspace and Japanese startup graphs', async () => {
   const files = await readdir('dist/assets')
   assert.ok(files.some(file => /^BestPracticeReview-.*\.js$/.test(file)), 'Review must have a lazy bundle')

@@ -141,7 +141,7 @@ export function validateFirewallProxyInventory(topology: InventoryTopology, serv
   if (topology.version !== 2 || service.kind !== 'azure-firewall' || scope.kind !== 'vnet') return fail('Firewall proxy requires an original native-v2 Firewall VNet owner')
   const owner = { kind: 'vnet' as const, id: text(scope.id) }
   const config = object(service.firewallProxy, ['applianceId', 'policyId', 'sku', 'configuration', 'parentPolicy', 'dnat',
-    'threatIntelligence', 'idps', 'tlsInspection', 'provisioningState', 'explicitProxy', 'collections', 'dnsBindings'])
+    'threatIntelligence', 'idps', 'tlsInspection', 'provisioningState', 'explicitProxy', 'collections', 'dnsBindings', 'assessment'])
   const network = topology.vnets.find((entry) => entry.id === owner.id)
   const device = network?.appliances.find((entry) => entry.id === config.applianceId && entry.kind === 'azure-firewall')
   const subnet = network?.subnets.find((entry) => entry.id === device?.subnetId && entry.name === 'AzureFirewallSubnet')

@@ -7,6 +7,7 @@ import { FirewallDnsBindingEditor } from './FirewallDnsBindingEditor'
 import { FirewallDnatCollectionEditor } from './FirewallDnatCollectionEditor'
 import { t } from './i18n'
 import './firewall-policy-messages-ja'
+import './firewall-control-messages-ja'
 
 const split = (value: FormDataEntryValue | null) => String(value ?? '').split(',').map(value => value.trim()).filter(Boolean)
 
@@ -98,9 +99,13 @@ export function FirewallPolicyEditor({ topology, applianceId, change }: {
           next.sku = data.get('sku') === 'Premium' ? 'Premium' : 'Standard'
           next.configuration = data.has('complete') ? 'complete' : 'unknown'
           next.parentPolicy = data.has('parentNone') ? 'none' : 'unknown'
-          next.threatIntelligence = data.has('threatOff') ? 'off' : 'unknown'
-          next.idps = data.has('idpsOff') ? 'off' : 'unknown'
-          next.tlsInspection = data.has('tlsOff') ? 'off' : 'unknown'
+          next.threatIntelligence = data.get('threatMode') === 'off' ? 'off' : data.get('threatMode') === 'alert' ? 'alert' : data.get('threatMode') === 'deny' ? 'deny' : 'unknown'
+          next.idps = data.get('idpsMode') === 'off' ? 'off' : data.get('idpsMode') === 'alert' ? 'alert' : data.get('idpsMode') === 'deny' ? 'deny' : 'unknown'
+          next.tlsInspection = data.get('tlsMode') === 'off' ? 'off' : data.get('tlsMode') === 'enabled' ? 'enabled' : 'unknown'
+          if (next.assessment || data.get('tiAllowlist') === 'none' || data.get('idpsBypass') === 'none') {
+            next.assessment = { threatIntelligenceAllowlist: data.get('tiAllowlist') === 'none' ? 'none' : 'unknown',
+              idpsBypass: data.get('idpsBypass') === 'none' ? 'none' : 'unknown' }
+          }
           next.provisioningState = data.has('provisioned') ? 'succeeded' : 'unknown'
           next.explicitProxy = { enabled: data.has('explicit'), httpPort: Number(data.get('proxyPort')) }
           next.dnat = data.has('dnatKnown') ? next.collections.some(collection => collection.type === 'dnat' && collection.rules.length) ? 'declared' : 'none' : 'unknown'
@@ -126,9 +131,20 @@ export function FirewallPolicyEditor({ topology, applianceId, change }: {
         <label>{t('Firewall SKU')}<select name="sku" defaultValue={policy.sku}><option>Standard</option><option>Premium</option></select></label>
         <label><input name="complete" type="checkbox" defaultChecked={policy.configuration === 'complete'} />{t('Declare complete policy configuration')}</label>
         <label><input name="parentNone" type="checkbox" defaultChecked={policy.parentPolicy === 'none'} />{t('Declare no inherited policy')}</label>
-        <label><input name="threatOff" type="checkbox" defaultChecked={policy.threatIntelligence === 'off'} />{t('Declare threat intelligence off')}</label>
-        <label><input name="idpsOff" type="checkbox" defaultChecked={policy.idps === 'off'} />{t('Declare IDPS off')}</label>
-        <label><input name="tlsOff" type="checkbox" defaultChecked={policy.tlsInspection === 'off'} />{t('Declare TLS inspection off')}</label>
+        {([['threatMode', 'Threat intelligence mode', policy.threatIntelligence], ['idpsMode', 'IDPS mode', policy.idps]] as const).map(([name, label, value]) =>
+          <label key={name}>{t(label)}<select name={name} defaultValue={value}>
+            <option value="unknown">{t('unknown')}</option><option value="off">{t('off')}</option>
+            <option value="alert">{t('alert')}</option><option value="deny">{t('deny')}</option>
+          </select></label>)}
+        <label>{t('TLS inspection mode')}<select name="tlsMode" defaultValue={policy.tlsInspection}>
+          <option value="unknown">{t('unknown')}</option><option value="off">{t('off')}</option><option value="enabled">{t('Enabled')}</option>
+        </select></label>
+        <p>{t('TLS inspection and IDPS require Premium; threat intelligence supports Standard and Premium. TLS declarations require no CA or trust import. Actual inspection, trust and handshakes remain not assessed.')}</p>
+        {([['tiAllowlist', 'Threat intelligence allowlist state', policy.assessment?.threatIntelligenceAllowlist],
+          ['idpsBypass', 'IDPS bypass state', policy.assessment?.idpsBypass]] as const).map(([name, label, value]) =>
+          <label key={name}>{t(label)}<select name={name} defaultValue={value ?? 'unknown'}>
+            <option value="unknown">{t('Unknown or unsupported exclusions')}</option><option value="none">{t('Explicitly empty')}</option>
+          </select></label>)}
         <label><input name="provisioned" type="checkbox" defaultChecked={policy.provisioningState === 'succeeded'} />{t('Declare successful service provisioning (unverified)')}</label>
         <label><input name="dnatKnown" type="checkbox" defaultChecked={policy.dnat !== 'unknown'} />{t('Declare DNAT collections complete')}</label>
         <label><input name="explicit" type="checkbox" defaultChecked={policy.explicitProxy.enabled} />{t('Enable explicit proxy in the declared policy')}</label>
@@ -153,7 +169,7 @@ export function FirewallPolicyEditor({ topology, applianceId, change }: {
         <p>{t('Network-rule private ranges do not disable application-proxy source translation.')}</p>
         <button type="submit">{t('Save policy settings')}</button>
       </form>
-      <FirewallFilterCollectionEditor collections={policy.collections.filter(collection => collection.type !== 'dnat')}
+      <FirewallFilterCollectionEditor premium={policy.sku === 'Premium'} collections={policy.collections.filter(collection => collection.type !== 'dnat')}
         defaultGroup={policy.collections[0]} nextPriority={Math.min(65000, Math.max(0, ...policy.collections.map(collection => collection.priority)) + 100)}
         save={collections => update(next => { next.collections = [...next.collections.filter(collection => collection.type === 'dnat'), ...collections] })} />
       <FirewallDnatCollectionEditor topology={topology} policy={policy} applianceId={applianceId} change={change} />

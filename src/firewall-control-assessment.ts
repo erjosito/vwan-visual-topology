@@ -1,18 +1,23 @@
 import { normalizeApplicationHost, object, text } from './application-admission'
 import { ipv4 } from './ipv4'
+import type { FirewallProxyBackend } from './firewall-proxy-endpoint'
 
 type Assessment = 'satisfied' | 'violated' | 'not-assessed'
 type ControlMode = 'off' | 'alert' | 'deny' | 'unknown'
 type Match = 'matched' | 'not-matched' | 'unknown'
-type Subject = {
+export type FirewallControlSubject = {
   applianceId: string
   policyId: string
+  serviceId: string
+  dnsBindingId: string
+  backend: FirewallProxyBackend
   client: { workloadId: string; nicId: string; ipConfigurationId: string }
   tuple: { protocol: 'tcp'; sourceAddress: string; destinationAddress: string; sourcePort: number; destinationPort: number }
   host: string
   scheme: 'http' | 'https'
 } & ({ mode: 'explicit'; proxyPort: number } | { mode: 'transparent'; destinationAddress: string })
-type ScenarioEvidence = {
+type Subject = FirewallControlSubject
+export type FirewallControlEvidence = {
   provenance: 'scenario-assumption'
   subject: Subject
   threatIntelligence?: {
@@ -23,6 +28,7 @@ type ScenarioEvidence = {
   }
   idps?: { id: string; match: Match; signatureId: string; effectiveAction: ControlMode; visibility: 'plaintext' | 'unknown' }
 }
+type ScenarioEvidence = FirewallControlEvidence
 type SelectedRule = {
   policyId: string; groupId: string; collectionId: string; ruleId: string
   ruleType: 'network' | 'application' | 'dnat'; action: 'allow' | 'deny' | 'dnat'
@@ -60,7 +66,7 @@ type Control = {
   evidenceIds: string[]
   reasons: string[]
 }
-type Result = {
+export type FirewallControlResult = {
   version: 1
   provenance: 'scenario-assumption'
   applianceId: string
@@ -71,6 +77,7 @@ type Result = {
     Control & { control: 'threat-intelligence' },
   ]
 }
+type Result = FirewallControlResult
 
 function oneOf<T extends string>(value: unknown, values: readonly T[]): T {
   if (typeof value !== 'string' || !values.includes(value as T)) throw new Error(`Firewall controls: expected ${values.join(' or ')}.`)
@@ -90,11 +97,12 @@ function host(value: unknown): string {
   return result
 }
 function subject(value: unknown): Subject {
-  const entry = object(value, ['applianceId', 'policyId', 'client', 'tuple', 'host', 'scheme', 'mode', 'proxyPort', 'destinationAddress'])
+  const entry = object(value, ['applianceId', 'policyId', 'serviceId', 'dnsBindingId', 'backend', 'client', 'tuple', 'host', 'scheme', 'mode', 'proxyPort', 'destinationAddress'])
   const client = object(entry.client, ['workloadId', 'nicId', 'ipConfigurationId'])
   const tuple = object(entry.tuple, ['protocol', 'sourceAddress', 'destinationAddress', 'sourcePort', 'destinationPort'])
   const common = {
     applianceId: text(entry.applianceId), policyId: text(entry.policyId),
+    serviceId: text(entry.serviceId), dnsBindingId: text(entry.dnsBindingId), backend: backend(entry.backend),
     client: { workloadId: text(client.workloadId), nicId: text(client.nicId), ipConfigurationId: text(client.ipConfigurationId) },
     tuple: { protocol: oneOf(tuple.protocol, ['tcp']), sourceAddress: address(tuple.sourceAddress), destinationAddress: address(tuple.destinationAddress),
       sourcePort: port(tuple.sourcePort), destinationPort: port(tuple.destinationPort) },
@@ -106,6 +114,20 @@ function subject(value: unknown): Subject {
   }
   if (entry.mode !== 'transparent' || entry.proxyPort !== undefined) throw new Error('Firewall controls: explicit or transparent scenario required.')
   return { ...common, mode: 'transparent', destinationAddress: address(entry.destinationAddress) }
+}
+
+function backend(value: unknown): FirewallProxyBackend {
+  const entry = object(value, ['kind', 'address', 'siteId', 'workloadId', 'nicId', 'ipConfigurationId'])
+  if (entry.kind === 'external') {
+    object(entry, ['kind', 'address'])
+    return { kind: 'external', address: address(entry.address) }
+  }
+  if (entry.kind === 'site') {
+    object(entry, ['kind', 'siteId', 'address'])
+    return { kind: 'site', siteId: text(entry.siteId), address: address(entry.address) }
+  }
+  object(entry, ['workloadId', 'nicId', 'ipConfigurationId'])
+  return { workloadId: text(entry.workloadId), nicId: text(entry.nicId), ipConfigurationId: text(entry.ipConfigurationId) }
 }
 
 export function validateFirewallControlEvidence(value: unknown): ScenarioEvidence {
@@ -136,7 +158,12 @@ export function validateFirewallControlEvidence(value: unknown): ScenarioEvidenc
 }
 
 function sameSubject(a: Subject, b: Subject): boolean {
+  const sameBackend = 'kind' in a.backend ? 'kind' in b.backend && a.backend.kind === b.backend.kind && a.backend.address === b.backend.address
+    && (a.backend.kind !== 'site' || b.backend.kind === 'site' && a.backend.siteId === b.backend.siteId)
+    : !('kind' in b.backend) && a.backend.workloadId === b.backend.workloadId && a.backend.nicId === b.backend.nicId
+      && a.backend.ipConfigurationId === b.backend.ipConfigurationId
   return a.applianceId === b.applianceId && a.policyId === b.policyId
+    && a.serviceId === b.serviceId && a.dnsBindingId === b.dnsBindingId && sameBackend
     && a.client.workloadId === b.client.workloadId && a.client.nicId === b.client.nicId && a.client.ipConfigurationId === b.client.ipConfigurationId
     && a.host === b.host && a.scheme === b.scheme && a.mode === b.mode
     && a.tuple.protocol === b.tuple.protocol && a.tuple.sourceAddress === b.tuple.sourceAddress && a.tuple.destinationAddress === b.tuple.destinationAddress
@@ -189,6 +216,11 @@ export function assessFirewallControls(input: Input): Result {
       tls.reasons.push('Only the declared Premium HTTPS application-rule configuration is assessed. No CA import, certificate or identity reference, or trust import is required for this modeled configuration. Certificate validity, client/server trust, Key Vault access, handshakes and actual inspection remain not assessed.')
     }
   }
+  if (policy.tlsInspection === 'off' && selected?.terminateTls !== undefined && selected.terminateTls !== false) {
+    tls.configuration = selected.terminateTls === true ? 'violated' : 'not-assessed'
+    tls.conditionalAction = 'not-assessed'
+    tls.reasons.push('The selected rule requests or leaves TLS termination unknown while policy TLS inspection is off; this cannot qualify forwarding.')
+  }
   if (initialize(ti, policy.threatIntelligence, false)) {
     if (policy.assessment?.threatIntelligenceAllowlist !== 'none') {
       ti.reasons.push('An explicitly empty threat-intelligence allowlist is required; missing or unsupported exclusions are not treated as empty.')
@@ -223,7 +255,7 @@ export function assessFirewallControls(input: Input): Result {
         idps.reasons.push('A supplied effective deny action conflicts with the alert-only policy; no override semantics are inferred.')
       } else {
         idps.conditionalAction = event.effectiveAction === 'off' ? 'disabled' : event.effectiveAction
-        idps.reasons.push(`Conditional signature action for supplied signature ${event.signatureId} only. The effective action is a scenario premise, not derived from policy mode or a signature engine; other signatures and actual inspection remain not assessed.`)
+        idps.reasons.push('Conditional action uses only the supplied signature match and effective action. These are scenario premises, not derived from policy mode or a signature engine; other signatures and actual inspection remain not assessed.')
       }
     }
   }

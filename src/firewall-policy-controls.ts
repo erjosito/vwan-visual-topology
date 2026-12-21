@@ -4,8 +4,8 @@ import { cidr, formatIpv4 } from './ipv4'
 import { fail, object, text, list, normalizeApplicationHost } from './application-admission'
 import { validateFirewallProxyBackend } from './firewall-proxy-endpoint'
 
-const oneOf = (value: unknown, values: readonly string[]) => {
-  if (typeof value !== 'string' || !values.includes(value)) fail(`expected ${values.join(' or ')}`)
+const oneOf = (value: unknown, values: readonly unknown[]) => {
+  if (!values.includes(value)) fail(`expected ${values.join(' or ')}`)
 }
 const integer = (value: unknown, min: number, max: number) => {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) fail(`integer ${min}-${max} required`)
@@ -23,7 +23,12 @@ export function validateFirewallPolicyControls(topology: InventoryTopology, conf
   oneOf(config.configuration, ['complete', 'unknown'])
   oneOf(config.parentPolicy, ['none', 'unknown'])
   oneOf(config.dnat, ['none', 'declared', 'unknown'])
-  for (const field of ['threatIntelligence', 'idps', 'tlsInspection'] as const) oneOf(config[field], ['off', 'unknown'])
+  for (const field of ['threatIntelligence', 'idps'] as const) oneOf(config[field], ['off', 'alert', 'deny', 'unknown'])
+  oneOf(config.tlsInspection, ['off', 'enabled', 'unknown'])
+  if (config.assessment !== undefined) {
+    const assessment = object(config.assessment, ['threatIntelligenceAllowlist', 'idpsBypass'])
+    for (const value of Object.values(assessment)) oneOf(value, ['none', 'unknown'])
+  }
   oneOf(config.provisioningState, ['succeeded', 'unknown'])
   const explicit = object(config.explicitProxy, ['enabled', 'httpPort'])
   if (typeof explicit.enabled !== 'boolean') fail('explicit proxy enabled boolean required')
@@ -47,7 +52,7 @@ export function validateFirewallPolicyControls(topology: InventoryTopology, conf
     for (const value of list(collection.rules, 64)) {
       const rule = object(value, collection.type === 'network'
         ? ['id', 'sourcePrefixes', 'destinationPrefixes', 'destinationPorts', 'protocol']
-        : ['id', 'sourcePrefixes', 'targetFqdns', 'protocol', 'port'])
+        : ['id', 'sourcePrefixes', 'targetFqdns', 'protocol', 'port', 'terminateTls'])
       const id = text(rule.id)
       if (rules.has(id)) fail('duplicate original Firewall rule ID within collection')
       rules.add(id); prefixes(rule.sourcePrefixes)
@@ -57,6 +62,7 @@ export function validateFirewallPolicyControls(topology: InventoryTopology, conf
         if (!ports.length) fail('nonempty Firewall destination port list required')
         for (const port of ports) if (port !== '*') integer(port, 1, 65535)
       } else {
+        if (rule.terminateTls !== undefined) oneOf(rule.terminateTls, [true, false, 'unknown'])
         oneOf(rule.protocol, ['http', 'https']); integer(rule.port, 1, 65535)
         const hosts = list(rule.targetFqdns, 64)
         if (!hosts.length) fail('nonempty Firewall FQDN list required')

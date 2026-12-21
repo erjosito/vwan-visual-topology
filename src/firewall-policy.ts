@@ -80,7 +80,7 @@ export function resolveFirewallPolicyTopology<T extends InventoryTopology>(topol
     if (policy.dnat !== 'none' || rules.length) inventory.routerDnatPolicies.push({ kind: 'firewall-dnat', owner,
       publicIpIds: [...new Set([...policy.snat.publicIpIds, ...rules.map((rule) => rule.publicIpId)])], rules,
       ...(policy.dnat === 'unknown' || policy.configuration === 'unknown' || policy.parentPolicy === 'unknown'
-        || policy.provisioningState === 'unknown' || policy.threatIntelligence === 'unknown' || policy.idps === 'unknown' || policy.tlsInspection === 'unknown'
+        || policy.provisioningState === 'unknown' || policy.threatIntelligence !== 'off' || policy.idps !== 'off' || policy.tlsInspection !== 'off'
         ? { rulesStatus: 'unknown' as const } : {}) })
     next.application ??= { version: 1, services: [], dnsProfiles: [] }
     const existing = next.application.services.find((entry) => entry.firewallProxy?.applianceId === owner.id
@@ -102,7 +102,7 @@ export function validateFirewallPolicyInventory(topology: InventoryTopology): vo
   const ids = new Set<string>()
   for (const value of policies) {
     const entry = object(value, ['id', 'name', 'sku', 'configuration', 'parentPolicy', 'dnat', 'threatIntelligence', 'idps', 'tlsInspection',
-      'provisioningState', 'explicitProxy', 'collections', 'dnsBindings', 'dnsProxy', 'snat'])
+      'provisioningState', 'explicitProxy', 'collections', 'dnsBindings', 'dnsProxy', 'snat', 'assessment'])
     const id = text(entry.id, 120); text(entry.name)
     if (ids.has(id)) fail('duplicate policy ID')
     ids.add(id)
