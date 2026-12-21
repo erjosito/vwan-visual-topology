@@ -40,7 +40,6 @@ type Input = {
     idps: ControlMode
     threatIntelligence: ControlMode
     assessment?: {
-      tls?: { configuration: 'complete' | 'unknown'; caReferenceId?: string; managedIdentityReferenceId?: string }
       threatIntelligenceAllowlist?: 'none' | 'unknown'
       idpsBypass?: 'none' | 'unknown'
     }
@@ -182,15 +181,12 @@ export function assessFirewallControls(input: Input): Result {
     return false
   }
   if (initialize(tls, policy.tlsInspection, true)) {
-    const metadata = policy.assessment?.tls
-    if (!metadata || metadata.configuration !== 'complete' || !metadata.caReferenceId?.trim() || !metadata.managedIdentityReferenceId?.trim()) {
-      tls.reasons.push('Complete non-secret CA and managed-identity reference metadata is required; references do not validate certificates or access.')
-    } else if (!context || context.scheme !== 'https' || !supportedRule || selected.ruleType !== 'application'
+    if (!context || context.scheme !== 'https' || !supportedRule || selected.ruleType !== 'application'
       || selected.action !== 'allow' || selected.terminateTls !== true) {
       tls.reasons.push('The original request must select a supported HTTPS application allow rule with explicit TLS termination; network precedence and unknown selection cannot qualify it.')
     } else {
       tls.configuration = 'satisfied'
-      tls.reasons.push('Only the declared Premium HTTPS rule and reference prerequisites are complete. Certificate validity, client/server trust, Key Vault access and handshakes remain not assessed.')
+      tls.reasons.push('Only the declared Premium HTTPS application-rule configuration is assessed. No CA import, certificate or identity reference, or trust import is required for this modeled configuration. Certificate validity, client/server trust, Key Vault access, handshakes and actual inspection remain not assessed.')
     }
   }
   if (initialize(ti, policy.threatIntelligence, false)) {

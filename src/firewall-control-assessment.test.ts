@@ -26,7 +26,6 @@ function https(input: ReturnType<typeof scenario>) {
   input.subject!.scheme = input.evidence.subject.scheme = 'https'
   input.subject!.tuple.destinationPort = input.evidence.subject.tuple.destinationPort = 443
   input.policy.tlsInspection = 'enabled'
-  input.policy.assessment!.tls = { configuration: 'complete', caReferenceId: 'ca-reference', managedIdentityReferenceId: 'identity-reference' }
   input.selectedRule!.terminateTls = true
   return input
 }
@@ -49,7 +48,7 @@ describe('isolated offline Firewall control assessment', () => {
     expect(result).not.toHaveProperty('connections')
   })
 
-  it('qualifies only declared TLS prerequisites and never upgrades HTTPS payload visibility', () => {
+  it('qualifies declared TLS configuration without CA references/imports and never upgrades HTTPS payload visibility', () => {
     const result = assessFirewallControls(https(scenario()))
     expect(result.controls[0]).toMatchObject({ configuration: 'satisfied', conditionalAction: 'not-assessed',
       certificateTrust: 'not-assessed', handshake: 'not-assessed', inspectionOutcome: 'not-assessed' })
@@ -57,12 +56,18 @@ describe('isolated offline Firewall control assessment', () => {
     expect(result.controls[2].conditionalAction).toBe('deny')
   })
 
+  it('does not require any optional control assessment metadata or scenario events for modeled TLS configuration', () => {
+    const input: Input = https(scenario())
+    delete input.policy.assessment
+    delete input.evidence
+    const [tls, idps, ti] = assessFirewallControls(input).controls
+    expect(tls).toMatchObject({ configuration: 'satisfied', conditionalAction: 'not-assessed', certificateTrust: 'not-assessed',
+      handshake: 'not-assessed', inspectionOutcome: 'not-assessed', securityVerdict: 'not-assessed' })
+    expect(idps).toMatchObject({ configuration: 'not-assessed', conditionalAction: 'not-assessed' })
+    expect(ti).toMatchObject({ configuration: 'not-assessed', conditionalAction: 'not-assessed' })
+  })
+
   it.each([
-    (input: Input) => { delete input.policy.assessment },
-    (input: Input) => { input.policy.assessment!.tls!.configuration = 'unknown' },
-    (input: Input) => { delete input.policy.assessment!.tls!.caReferenceId },
-    (input: Input) => { delete input.policy.assessment!.tls!.managedIdentityReferenceId },
-    (input: Input) => { input.policy.assessment!.tls!.caReferenceId = ' ' },
     (input: Input) => { input.subject = null },
     (input: Input) => { input.subject!.scheme = 'http' },
     (input: Input) => { delete input.selectedRule },
