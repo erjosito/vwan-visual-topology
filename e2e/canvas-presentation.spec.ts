@@ -7,6 +7,52 @@ import AxeBuilder from '@axe-core/playwright'
 import { denseVisualizationTopology } from '../tests/fixtures/dense-visualization'
 import { loadLanguage, translate } from '../src/messages'
 import '../src/route-map-messages-ja'
+import { composedNat } from '../tests/fixtures/composed-nat'
+import { openPacketTrace, closePacketTrace, setExactTraffic } from './packet-trace-helpers'
+
+for (const width of [1440, 921, 390]) {
+  test(`packet summary stays readable above the canvas controls at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await page.addInitScript(topology => {
+      localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
+    }, composedNat())
+    await page.goto('/?mode=full')
+    const panel = await openPacketTrace(page, 'en', false)
+    await panel.getByLabel('Packet source', { exact: true }).selectOption(JSON.stringify(['workload', 'client-vm', 'client-nic', 'client-ip']))
+    await panel.getByLabel('Packet destination', { exact: true }).selectOption(JSON.stringify(['workload', 'server-vm', 'server-nic', 'server-ip']))
+    await setExactTraffic(panel)
+    await panel.getByRole('button', { name: 'Run', exact: true }).click()
+    await expect(panel.getByTestId('packet-flow-result')).toBeVisible()
+    await closePacketTrace(page)
+    const summary = page.locator('.flow-canvas-summary')
+    for (const maximized of [false, true]) {
+      if (maximized) await page.getByRole('button', { name: 'Maximize canvas', exact: true }).click()
+      await expect(summary).toContainText('Application delivery')
+      const bounds = await summary.boundingBox()
+      const controls = await page.getByRole('group', { name: 'Canvas controls', exact: true }).boundingBox()
+      expect(bounds).not.toBeNull()
+      expect(controls).not.toBeNull()
+      expect(bounds!.y).toBeGreaterThanOrEqual(0)
+      expect(bounds!.x).toBeGreaterThanOrEqual(0)
+      expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width)
+      expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(controls!.y)
+      expect(controls!.y + controls!.height).toBeLessThanOrEqual(900)
+      expect(await summary.evaluate(element => {
+        const nodes = [element.querySelector('strong')!, element.querySelector('p')!]
+        return nodes.every(node => {
+          const range = document.createRange()
+          range.selectNodeContents(node)
+          return [...range.getClientRects()].every(rect => {
+            const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)
+            return !!hit?.closest('.flow-canvas-summary')
+          })
+        })
+      })).toBe(true)
+      await expect(page.getByRole('button', { name: 'Reset view', exact: true })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Fit view', exact: true })).toBeVisible()
+    }
+  })
+}
 
 
 for (const mode of ['full']) for (const width of [1366, 1024, 800, 390]) for (const language of ['en', 'ja']) {

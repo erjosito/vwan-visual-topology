@@ -17,7 +17,7 @@
 .flow-routing .flow-export { margin-block: .75rem; }
 .flow-all-evidence { margin-block: .75rem; }
 .flow-refinement-toggle { margin-block: .75rem; }
-.flow-canvas-summary { position: absolute; inset-inline-start: .75rem; bottom: .75rem; max-width: min(440px, calc(100% - 1.5rem)); padding: .6rem; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: .5rem; pointer-events: none; }
+.flow-canvas-summary { max-width: min(440px, 100%); padding: .6rem; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: .5rem; overflow-wrap: anywhere; }
 .flow-canvas-summary p { margin: .25rem 0 0; }
 @media (max-width: 700px) {
   .canvas-stage:has(.canvas-overlay:not(.flow-suspended) .flow-explorer) { z-index: 51; }

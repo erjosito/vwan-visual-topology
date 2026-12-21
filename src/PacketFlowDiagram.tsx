@@ -3,7 +3,7 @@ import type { FiveTuple, PacketLeg, PacketResult, PacketStep } from './packet-fl
 import { packetStepBeforeUncertainty } from './packet-flow'
 import type { NsgCheck, TupleUncertainty } from './packet-security'
 import type { InventoryTopology } from './inventory'
-import { FlowPath, FlowPathEvidence, FlowPathHop, FlowPathLane, pathHopLimit } from './FlowPath'
+import { FlowPath, FlowPathEvidence, FlowPathHop, FlowPathLane, flowPathKind, pathHopLimit } from './FlowPath'
 
 function Tuple({ tuple, uncertainty }: { tuple: FiveTuple; uncertainty?: TupleUncertainty }) {
   const address = (prefixes: string[] | undefined, scalar: string) => prefixes === undefined ? scalar : prefixes.join(', ') || t('Unknown range')
@@ -93,7 +93,8 @@ export function PacketFlowDiagram({ topology, result, onHighlight, summary = tru
         {result.nsg && <p>{t('NSG filtering')}: <strong>{t(result.nsg[leg.direction].outcome)}</strong></p>}
         <ol className="packet-hop-chain">
           {leg.steps.slice(0, pathHopLimit).map((step, index) => <FlowPathHop key={index} index={index}
-            identity={{ kind: step.entity.kind, id: step.entity.id, name: resourceName(topology, step.entity) }} boundary={step.after === null}
+            identity={{ kind: flowPathKind(step.entity.kind, step.entity.id, step.entity.vnetId, topology),
+              id: step.entity.id, name: resourceName(topology, step.entity) }} boundary={step.after === null}
             action={step.entity.kind === 'workload' && onHighlight && <button type="button" onClick={() => {
                 const endpoint = [result.source, result.target].find((endpoint) => endpoint.kind === 'workload' && endpoint.workloadId === step.entity.id)
                 onHighlight(step.entity.id, result.loadBalancer?.selected?.workloadId === step.entity.id ? result.loadBalancer.selected.nicId
