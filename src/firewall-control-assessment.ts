@@ -10,7 +10,7 @@ export type FirewallControlSubject = {
   policyId: string
   serviceId: string
   dnsBindingId: string
-  backend: FirewallProxyBackend
+  backend: Exclude<FirewallProxyBackend, { kind: 'application-frontend' }>
   client: { workloadId: string; nicId: string; ipConfigurationId: string }
   tuple: { protocol: 'tcp'; sourceAddress: string; destinationAddress: string; sourcePort: number; destinationPort: number }
   host: string
@@ -116,7 +116,7 @@ function subject(value: unknown): Subject {
   return { ...common, mode: 'transparent', destinationAddress: address(entry.destinationAddress) }
 }
 
-function backend(value: unknown): FirewallProxyBackend {
+function backend(value: unknown): Subject['backend'] {
   const entry = object(value, ['kind', 'address', 'siteId', 'workloadId', 'nicId', 'ipConfigurationId'])
   if (entry.kind === 'external') {
     object(entry, ['kind', 'address'])

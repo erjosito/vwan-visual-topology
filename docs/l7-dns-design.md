@@ -104,7 +104,7 @@ For #610, at most **one original Firewall stage on one chosen leg** is qualified
   external client. An accompanying original Firewall policy must explicitly
   declare `dnat: "declared"`; standalone proxy operations still reject DNAT.
 
-Unknown policy, extra routers, TLS inspection/IDPS/threat-intelligence controls,
+Unknown policy, extra routers, unsupported TLS inspection/IDPS/threat-intelligence controls,
 Private Link, public/DNS/hybrid backends, rewrites, redirects and arbitrary proxy
 chains remain unassessed. A passed client leg never certifies backend delivery.
 Availability is always unassessed: no HTTP 200, certificate/handshake validation,
@@ -112,6 +112,47 @@ WAF threat inspection, live health or session/capacity guarantees are synthesize
 Native JSON/Undo and shared browser/Node/MCP workers preserve the same original
 identities and evidence. Azure capture and equivalent Bicep deployment are not
 implemented for this slice.
+
+### Declared inspected HTTPS before AppGW
+
+The bounded additional `http` path supports a workload client intercepted by
+one original Firewall before the selected private HTTP AppGW frontend.
+The request explicitly selects `serviceId`, `frontendId`, `sourcePort`, HTTPS
+port 443 and a canonical hostname shared as the declared Host/SNI assumption.
+That exact host must match the listener and the selected original HTTPS
+application allow rule, with `terminateTls: true`. Wildcards, a prior network
+rule and differing Host/SNI declarations do not qualify. The selected original
+backend must use HTTPS 443; supported path selection is unchanged.
+
+Canonical policy DNS bindings add
+`{kind: "application-frontend", serviceId, frontendId}`. Only original private
+HTTP AppGW frontends are admitted, with strict identity and no guessed NIC.
+Unknown allocation stays admitted but incomplete. The policy must be attached
+to the native intercepted Firewall, complete, provisioned and non-inherited,
+with policy-derived Premium SKU, TLS enabled and TI/IDPS off. There is no second
+appliance SKU authority. Native routing, not the DNS binding, selects interception.
+
+The result contains `client-to-proxy`, `firewall-to-gateway` and
+`proxy-to-backend`. Each independently qualifies routing, filtering and its own
+conditional reply. The intermediate connection reaches the original frontend;
+its uncertain Firewall source port and instance-subnet source are not the
+original client's transport. Every usable instance address in the bounded
+/24-/26 Firewall subnet must independently return. AppGW backend replies target
+its separately declared instance. A second Firewall stage is not supported.
+
+The original policy/group/collection/rule stage carries
+`tlsInspection: "declared-not-executed"` and unassessed `certificateTrust`,
+`handshake` and `inspectionOutcome`. This is modeled declared data-plane
+configuration, not decryption, a trusted TLS session or security effectiveness.
+No CA, identity or trust imports are prerequisites. AppGW-added X-Forwarded-For
+uses the representative Firewall-origin peer with subnet uncertainty, never a
+recovered client address or a validated full header chain.
+
+Standalone `firewall-proxy` requests cannot forward to frontend bindings.
+Their scenario sidecar remains standalone-only. Canonical copying does not
+copy attachments; binding identity survives JSON/Undo, and deleting the
+referenced original frontend prunes its DNS references rather than rebinding
+to a same-address replacement.
 
 Document-derived references (reviewed 2026-12-09, not live-Azure qualification):
 [architectures and packet walks](https://learn.microsoft.com/en-us/azure/architecture/example-scenario/gateway/firewall-application-gateway),

@@ -28,6 +28,7 @@ export function firewallControlSubject(topology: InventoryTopology, request: Ext
   const endpoints = namedEndpoints(topology)
   const client = endpoints.find(entry => entry.workload.id === source.workloadId && entry.nic.id === source.nicId && entry.config.id === source.ipConfigurationId)
   const ref = binding?.backend
+  if (ref && 'kind' in ref && ref.kind === 'application-frontend') return null
   const backend = ref && isFirewallWorkloadBackend(ref) ? endpoints.find(entry =>
     entry.workload.id === ref.workloadId && entry.nic.id === ref.nicId && entry.config.id === ref.ipConfigurationId) : undefined
   if (!binding || !ref || !client || !ownsInventoryAddress(topology, client.nic.owner, client.config.subnetId, client.config.privateIp)

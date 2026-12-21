@@ -3,16 +3,185 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { evaluateApplication } from './application'
+import { aggregateApplicationDecisions, evaluateApplication } from './application'
 import type { ApplicationRequest } from './application'
 import { ApplicationFlowPanel } from './ApplicationFlowPanel'
 import { parseAzNetTopology } from './azure-net/admission'
 import { lookupSubnetEffectiveRoute, simulateAzNet } from './azure-net/engine'
 import { resolveFirewallPolicy } from './firewall-policy'
+import { attachFirewallPolicy, cloneFirewallPolicy } from './firewall-policy-edit'
+import { pruneDeletedInventory } from './inventory'
 import { applicationHttpRequest } from '../tests/fixtures/application-http'
-import { applicationHttpFirewallRequest, applicationHttpFirewallTopology } from '../tests/fixtures/application-http-firewall'
+import { applicationHttpFirewallRequest, applicationHttpFirewallTopology, applicationInspectedFrontendTopology } from '../tests/fixtures/application-http-firewall'
 
 describe('bounded AppGW / Firewall compositions', () => {
+  it('composes declared inspected HTTPS through three original independent connections without trust imports', () => {
+    const topology = applicationInspectedFrontendTopology()
+    const result = evaluateApplication(topology, { ...applicationHttpRequest(), sourcePort: 55000 })
+    expect(result.configuration).toBe('satisfied')
+    expect(result.availability).toBe('not-assessed')
+    expect(result).not.toHaveProperty('firewallControls')
+    expect(result.connections!.map(connection => connection.id)).toEqual(['client-to-proxy', 'firewall-to-gateway', 'proxy-to-backend'])
+    const [client, intermediate, backend] = result.connections!
+    expect(client.forward.native).toMatchObject({ status: 'proxy-intercepted' })
+    expect(client.forward.tuple).toMatchObject({ sourceAddress: '100.64.1.4', sourcePort: 55000, destinationAddress: '10.92.1.10', destinationPort: 443 })
+    expect(intermediate.forward.tuple).toMatchObject({ sourceAddress: '10.92.2.4', sourcePort: 49152, destinationAddress: '10.92.1.10', destinationPort: 443 })
+    expect(intermediate.forward.steps.at(-1)).toMatchObject({ entity: { kind: 'application-frontend', id: 'appgw/private' },
+      uncertainty: { sourceAddressPrefixes: ['10.92.2.0/26'], sourcePorts: [1024, 65535] } })
+    expect(intermediate.returnVariants).toHaveLength(59)
+    expect(new Set(intermediate.returnVariants!.map(leg => leg.tuple!.destinationAddress)).size).toBe(59)
+    expect(intermediate.returnVariants!.every(leg => leg.routing === 'reachable')).toBe(true)
+    expect(backend.forward.tuple).toMatchObject({ sourceAddress: '10.92.1.4', destinationAddress: '10.93.1.4', destinationPort: 443 })
+    for (const connection of result.connections!) {
+      expect(connection.forward.routing).toBe('reachable')
+      expect(connection.reply.routing).toBe('reachable')
+      expect(connection.nsg.reply).toMatchObject({ outcome: 'allowed', conditionalResponse: true })
+    }
+    expect(result.decisions.find(decision => decision.kind === 'firewall-stage')).toMatchObject({
+      outcome: 'satisfied', evidence: { applianceId: 'firewall', policyId: 'original-policy', ruleId: 'inspected-rule',
+        dnsBindingId: 'frontend-dns', ruleType: 'application', sourceTranslation: 'instance', tlsInspection: 'declared-not-executed',
+        certificateTrust: 'not-assessed', handshake: 'not-assessed', inspectionOutcome: 'not-assessed' },
+    })
+    expect(result.http).toMatchObject({ appendedXForwardedFor: '10.92.2.4', transportPeerUncertainty: ['10.92.2.0/26'], backendScheme: 'https' })
+    expect(aggregateApplicationDecisions('http', result.decisions.filter(decision => decision.id !== 'firewall-to-gateway'))).toBe('not-assessed')
+    expect(aggregateApplicationDecisions('http', result.decisions, result.connections!.filter(connection => connection.id !== 'firewall-to-gateway'))).toBe('not-assessed')
+  })
+
+  it('preserves ordered path-selected HTTPS identity and rejects independent wire-SNI inputs', () => {
+    const topology = applicationInspectedFrontendTopology(), gateway = topology.application!.services[0].httpProxy!
+    gateway.pathMap = { id: 'original-path-map', backends: [{ poolId: 'original-path-pool', backend: { ...gateway.backend },
+      backendScheme: 'https', backendPort: 443, declaredHealth: 'healthy' }],
+    rules: [{ id: 'original-path-rule', paths: ['/Images/*'], poolId: 'original-path-pool' }] }
+    const request = { ...applicationHttpRequest(), path: '/IMAGES/unchanged' }
+    const result = evaluateApplication(topology, request)
+    expect(result.configuration).toBe('satisfied')
+    expect(result.http!.path).toBe('/IMAGES/unchanged')
+    expect(result.decisions.find(decision => decision.kind === 'request-route')).toMatchObject({
+      evidence: { poolId: 'original-path-pool', pathRuleId: 'original-path-rule', selection: 'path-rule' },
+    })
+    Object.assign(request, { sni: 'different.example.test' })
+    expect(() => evaluateApplication(topology, request)).toThrow()
+  })
+
+  it.each(['standard', 'unknown-tls', 'off-tls', 'unknown-rule', 'false-rule', 'nonselected-rule', 'wildcard', 'idps', 'ti',
+    'parent', 'incomplete', 'dns-unknown', 'dnat', 'no-host', 'wrong-host', 'no-source-port', 'no-frontend', 'unknown-allocation', 'http-backend'] as const)(
+    'does not qualify inspected frontend composition with %s', field => {
+      const topology = applicationInspectedFrontendTopology(), request = applicationHttpRequest()
+      const policy = resolveFirewallPolicy(topology, 'firewall')!, collection = policy.collections[0]
+      const gateway = topology.application!.services[0].httpProxy!
+      if (collection.type !== 'application') throw new Error('Expected application fixture')
+      if (field === 'standard') policy.sku = 'Standard'
+      if (field === 'unknown-tls') policy.tlsInspection = 'unknown'
+      if (field === 'off-tls') policy.tlsInspection = 'off'
+      if (field === 'unknown-rule') collection.rules[0].terminateTls = 'unknown'
+      if (field === 'false-rule') collection.rules[0].terminateTls = false
+      if (field === 'nonselected-rule') collection.rules.unshift({ ...collection.rules[0], id: 'first-uninspected', terminateTls: false })
+      if (field === 'wildcard') collection.rules[0].targetFqdns = ['*']
+      if (field === 'idps') policy.idps = 'alert'
+      if (field === 'ti') policy.threatIntelligence = 'deny'
+      if (field === 'parent') policy.parentPolicy = 'unknown'
+      if (field === 'incomplete') policy.configuration = 'unknown'
+      if (field === 'dns-unknown') policy.dnsProxy.enabled = 'unknown'
+      if (field === 'dnat') policy.dnat = 'declared'
+      if (field === 'no-host') delete gateway.listener.host
+      if (field === 'wrong-host') gateway.listener.host = 'other.example.test'
+      if (field === 'no-source-port') delete request.sourcePort
+      if (field === 'no-frontend') delete request.frontendId
+      if (field === 'unknown-allocation') delete gateway.frontends.find(frontend => frontend.kind === 'private')!.address
+      if (field === 'http-backend') gateway.backendScheme = 'http'
+      const result = evaluateApplication(topology, request)
+      expect(result.configuration).not.toBe('satisfied')
+      expect(result.connections?.some(connection => connection.id === 'firewall-to-gateway')).not.toBe(true)
+    })
+
+  it('keeps network precedence, native interception and original DNS/frontend identity independent', () => {
+    const topology = applicationInspectedFrontendTopology(), policy = resolveFirewallPolicy(topology, 'firewall')!
+    policy.collections.push({ id: 'network-first', groupId: 'original-group', groupPriority: 100, priority: 200, action: 'allow', type: 'network',
+      rules: [{ id: 'network-first-rule', sourcePrefixes: ['100.64.1.0/24'], destinationPrefixes: ['10.92.1.0/24'], destinationPorts: [443], protocol: 'tcp' }] })
+    expect(evaluateApplication(topology, applicationHttpRequest()).configuration).toBe('not-assessed')
+    policy.collections.pop()
+    const foreign = structuredClone(topology.application!.services[0])
+    foreign.id = 'foreign-appgw'; foreign.owner = { kind: 'vnet', id: 'foreign' }; foreign.references = []
+    foreign.httpProxy!.subnetId = 'foreign-subnet'
+    const network = structuredClone(topology.vnets.find(vnet => vnet.id === 'proxy')!)
+    network.id = 'foreign'; network.appliances = []; network.subnets = [{ ...network.subnets[0], id: 'foreign-subnet' }]
+    topology.vnets.push(network); topology.application!.services.push(foreign)
+    policy.dnsBindings[0].backend = { kind: 'application-frontend', serviceId: foreign.id, frontendId: 'private' }
+    expect(evaluateApplication(topology, applicationHttpRequest()).configuration).toBe('not-assessed')
+    policy.dnsBindings[0].backend = { kind: 'application-frontend', serviceId: 'appgw', frontendId: 'private' }
+    topology.udrTables.find(table => table.id === 'client-interception')!.routes[0].enabled = false
+    const direct = evaluateApplication(topology, applicationHttpRequest())
+    expect(direct.decisions.some(decision => decision.kind === 'firewall-stage')).toBe(false)
+    expect(direct.connections?.map(connection => connection.id)).not.toContain('firewall-to-gateway')
+  })
+
+  it.each(['client-reply', 'instance-reply', 'backend-reply', 'filtering', 'second-stage'] as const)(
+    'requires the independent %s witness rather than reversing another connection', failure => {
+      const topology = applicationInspectedFrontendTopology()
+      if (failure === 'filtering') topology.inventory!.networkSecurityGroups![0].rules[0].action = 'deny'
+      if (failure === 'second-stage') {
+        topology.udrTables.push({ id: 'backend-interception', name: 'Unsupported second stage', disableBgpRoutePropagation: false,
+          routes: [{ id: 'second', name: 'Second Firewall stage', prefix: '10.93.1.0/24', nextHopType: 'VirtualAppliance', nextHopIp: '10.92.2.4', enabled: true }] })
+        topology.vnets.find(vnet => vnet.id === 'proxy')!.subnets[0].routeTableId = 'backend-interception'
+      }
+      if (failure === 'client-reply' || failure === 'instance-reply' || failure === 'backend-reply') {
+        const [ownerId, subnetId, prefix] = failure === 'client-reply' ? ['proxy', 'firewall-subnet', '100.64.1.4/32']
+          : failure === 'instance-reply' ? ['proxy', 'proxy-subnet', '10.92.2.32/27'] : ['backend', 'backend-subnet', '10.92.1.4/32']
+        topology.udrTables.push({ id: 'failed-reply', name: 'Independent reply failure', disableBgpRoutePropagation: false,
+          routes: [{ id: 'drop-reply', name: 'Drop independent response', prefix, nextHopType: 'None', enabled: true }] })
+        topology.vnets.find(vnet => vnet.id === ownerId)!.subnets.find(subnet => subnet.id === subnetId)!.routeTableId = 'failed-reply'
+      }
+      const result = evaluateApplication(topology, applicationHttpRequest())
+      expect(result.configuration).not.toBe('satisfied')
+      if (failure === 'instance-reply') {
+        const connection = result.connections!.find(connection => connection.id === 'firewall-to-gateway')!
+        expect(connection.returnVariants!.find(leg => leg.tuple!.destinationAddress === '10.92.2.4')!.routing).toBe('reachable')
+        expect(connection.returnVariants!.find(leg => leg.tuple!.destinationAddress === '10.92.2.32')!.routing).toBe('unreachable')
+        expect(connection.reply.routing).toBe('not-assessed')
+      }
+      if (failure === 'second-stage') expect(result.connections!.map(connection => connection.id)).not.toContain('proxy-to-backend')
+    })
+
+  it('retains exact frontend bindings through copied-policy attachment and JSON while pruning removed originals', () => {
+    const topology = applicationInspectedFrontendTopology()
+    const copied = cloneFirewallPolicy(topology, 'original-policy', 'copied', 'Copied frontend policy')
+    expect(resolveFirewallPolicy(copied, 'firewall')!.id).toBe('original-policy')
+    const attached = attachFirewallPolicy(copied, 'firewall', 'copied')
+    expect(evaluateApplication(parseAzNetTopology(JSON.parse(JSON.stringify(attached))), applicationHttpRequest()).configuration).toBe('satisfied')
+    const deleted = structuredClone(attached)
+    deleted.application!.services[0].httpProxy!.frontends[0].id = 'replacement'
+    deleted.application!.services[0].httpProxy!.listener.frontendId = 'replacement'
+    expect(() => parseAzNetTopology(JSON.parse(JSON.stringify(deleted)))).toThrow('original private HTTP')
+    pruneDeletedInventory(deleted, attached)
+    expect(deleted.inventory!.firewallPolicies!.every(policy => policy.dnsBindings.length === 0)).toBe(true)
+    expect(evaluateApplication(parseAzNetTopology(JSON.parse(JSON.stringify(deleted))), { ...applicationHttpRequest(), frontendId: 'replacement' }).configuration).toBe('not-assessed')
+    const invalid = structuredClone(attached)
+    Object.assign(resolveFirewallPolicy(invalid, 'firewall')!.dnsBindings[0].backend, { address: '10.92.1.10' })
+    expect(() => parseAzNetTopology(invalid)).toThrow()
+  })
+
+  it('does not silently attach a copied frontend policy or widen standalone frontend forwarding', () => {
+    const topology = applicationInspectedFrontendTopology(), second = structuredClone(topology.vnets.find(vnet => vnet.id === 'proxy')!)
+    second.id = 'second-vnet'; second.prefixes = ['10.97.0.0/16']
+    second.subnets = [{ id: 'second-subnet', name: 'AzureFirewallSubnet', prefix: '10.97.1.0/26' }]
+    second.appliances = [{ ...second.appliances[0], id: 'second-firewall', subnetId: 'second-subnet', privateIp: '10.97.1.4' }]
+    topology.vnets.push(second)
+    expect(() => attachFirewallPolicy(topology, 'second-firewall', 'original-policy')).toThrow('appliance-specific')
+    const copied = cloneFirewallPolicy(topology, 'original-policy', 'copied', 'Copied')
+    copied.inventory!.firewallPolicyAttachments = []
+    const foreign = attachFirewallPolicy(copied, 'second-firewall', 'copied')
+    expect(evaluateApplication(foreign, applicationHttpRequest()).configuration).not.toBe('satisfied')
+    const policy = resolveFirewallPolicy(topology, 'firewall')!
+    policy.tlsInspection = 'off'
+    const collection = policy.collections[0]
+    if (collection.type !== 'application') throw new Error('Expected application fixture')
+    collection.rules[0].terminateTls = false
+    const result = evaluateApplication(topology, { version: 1, kind: 'firewall-proxy', client: applicationHttpRequest().client,
+      scheme: 'https', host: 'app.example.test', port: 443, serviceId: 'firewall-service', mode: 'transparent', destinationAddress: '10.92.1.10', sourcePort: 49152 })
+    expect(result.configuration).toBe('not-assessed')
+    expect(result.connections).toEqual([])
+  })
+
   it.each(['application', 'network', 'dnat'] as const)('does not widen %s composition from enabled inspection declarations', mode => {
     for (const field of ['tlsInspection', 'idps', 'threatIntelligence'] as const) {
       const topology = applicationHttpFirewallTopology(mode), config = topology.application!.services.find(service => service.firewallProxy)!.firewallProxy!

@@ -178,6 +178,10 @@ export function ApplicationFlowPanel({ topology, owner, result, onResult }: {
           aria-description={t(assessmentStatusDescriptions[decision.outcome])}>{t(decision.outcome)}</span>
         {decision.reasons.map((reason) => <p key={reason}>{t(reason)}</p>)}
         {(decision.kind === 'firewall-policy' || decision.kind === 'firewall-stage') && <FirewallPolicyMatch match={decision.evidence} />}
+        {decision.kind === 'firewall-stage' && decision.evidence.tlsInspection && <section data-testid="application-declared-tls">
+          <p>{t('TLS inspection: declared, not executed')}</p>
+          <p>{t('Certificate trust, handshake and inspection outcome: not assessed')}</p>
+        </section>}
         {decision.kind === 'request-route' && decision.evidence.pathMapId && <section data-testid="application-path-selection" aria-label={t('Ordered URL-path selection')}>
           <h4>{t('Ordered URL-path selection')}</h4>
           <p>{t('Original path map ID')}: <code>{decision.evidence.pathMapId}</code></p>

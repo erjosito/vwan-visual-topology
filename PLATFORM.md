@@ -286,6 +286,28 @@ Existing off-only requests with no new evidence retain the previous result shape
 Enabled controls and selected unknown/enabled rule TLS still cannot qualify
 standalone or composed forwarding through this sidecar.
 
+The separate bounded inspected-frontend HTTP provider requires an explicit
+workload request selecting the original `serviceId`, `frontendId`, `sourcePort`,
+HTTPS 443 and exact declared Host/SNI/listener hostname, plus an HTTPS 443
+workload backend. A canonical DNS binding uses
+`{id, host, backend: {kind: "application-frontend", serviceId, frontendId}}`;
+only original private HTTP AppGW frontends qualify. No frontend or NIC is inferred.
+The native route must intercept the original attached Firewall with complete
+non-inherited policy-derived Premium configuration, TLS enabled, TI/IDPS off
+and selected exact HTTPS application allow `terminateTls: true`.
+
+Its three original connections are `client-to-proxy`, `firewall-to-gateway`,
+and `proxy-to-backend`, each with independent forward/reply/filtering evidence.
+Intermediate replies cover every usable bounded /24-/26 Firewall instance
+address. All three are required by the HTTP aggregate. Stage evidence adds
+`tlsInspection: "declared-not-executed"` with `certificateTrust`, `handshake`
+and `inspectionOutcome` fixed to `not-assessed`. Actual TLS and availability
+remain unassessed without being certificate/trust-import prerequisites.
+X-Forwarded-For describes only AppGW-added metadata for the representative
+Firewall peer and its subnet uncertainty, not a validated full header chain.
+Standalone Firewall frontend forwarding and second Firewall stages remain
+unsupported. See [the detailed boundary](docs/l7-dns-design.md#declared-inspected-https-before-appgw).
+
 The ordered evidence separates the applicable DNS selection, listener matching,
 request routing or Firewall policy decisions, original IPv4 TCP network legs,
 and conditional response assumptions. HTTP additionally gates declared deployment
