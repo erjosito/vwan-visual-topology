@@ -431,6 +431,7 @@ for (const language of ['en', 'ja'] as const) {
     await expect(table.locator('[data-prefix="10.142.0.0/16"]')).toBeVisible()
     if (repaired) {
       await expect(sidebar.getByTestId('learning-feedback')).toContainText('WORKER_FAILURE', { timeout: 15_000 })
+      await expect(sidebar.getByTestId('learning-feedback')).toContainText(runnerLabels.inspectionUnassessed[language])
       await expect(sidebar.getByTestId('learning-debrief')).toHaveCount(0)
       expect(await topology(page)).toEqual(practice)
       expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)!).completions, guidedProgressKey)).toEqual(completions)
