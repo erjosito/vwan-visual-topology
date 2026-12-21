@@ -36,8 +36,8 @@ const topics = {
     references: [peerConnectivity, peeringAccess, routeSources],
   },
   override: {
-    introduction: l('An enabled connection and a usable route are different things. A user-defined route (UDR) is a routing policy attached to a subnet through a route table. It can change where that subnet sends traffic even when peering remains healthy.',
-      '接続が有効であることと、使用可能なルートがあることは別です。ユーザー定義ルート (UDR) は、ルート テーブルを介してサブネットに適用するポリシーです。ピアリングが正常でも、通信の転送先を変えられます。'),
+    introduction: l('An enabled connection and a usable route are different things. A user-defined route (UDR) is an entry in a route table associated with a subnet. It can change where that subnet sends traffic even when peering remains healthy.',
+      '接続が有効であることと、使用可能なルートがあることは別です。ユーザー定義ルート (UDR) は、サブネットに関連付いたルート テーブル内のエントリです。ピアリングが正常でも、通信の転送先を変えられます。'),
     takeaway: l('For the equal-prefix UDR and peering candidates in this exercise, the UDR wins. Next hop None means discard, not “no preference.” Repairing a connection flag alone cannot fix a selected drop route. Compare prefix length before reasoning about route-source preference.',
       'この演習の同じプレフィックスの UDR とピアリング ルートでは、UDR が優先されます。ネクストホップ None は「優先度なし」ではなく破棄を意味します。接続の設定だけでは、選択された破棄ルートは修復できません。生成元の優先順位を考える前に、プレフィックス長を比較してください。'),
     references: [selection, customRoutes],
@@ -52,8 +52,8 @@ const topics = {
   chain: {
     introduction: l('A network virtual appliance (NVA) forwards traffic to another stage, such as a firewall or an SD-WAN router. Each appliance subnet needs an onward route appropriate to its role. A VNet boundary does not by itself define the service chain.',
       'ネットワーク仮想アプライアンス (NVA) は、ファイアウォールや SD-WAN ルーターなどの次の段階へ通信を転送します。各装置のサブネットには、その役割に合った後続ルートが必要です。VNet の境界だけでは、サービス チェーンは定まりません。'),
-    takeaway: l('A VirtualAppliance next hop directs traffic to an appliance; the appliance must also forward it onward. Copying one subnet’s routing policy to every stage can cause a bypass or a loop. Trace the required stage order in each direction, because the reply performs independent route lookups.',
-      'VirtualAppliance のネクストホップは装置へ通信を送りますが、装置自身にも後続の転送が必要です。同じサブネット ポリシーをすべての段階にコピーすると、迂回やループを起こす場合があります。復路でも独立したルート検索が行われるため、各方向の通過順を確認してください。'),
+    takeaway: l('A VirtualAppliance next hop directs traffic to an appliance; the appliance must also forward it onward. Copying one subnet’s UDRs to every stage can cause a bypass or a loop. Trace the required stage order in each direction, because the reply performs independent route lookups.',
+      'VirtualAppliance のネクストホップは装置へ通信を送りますが、装置自身にも後続の転送が必要です。同じサブネットの UDR をすべての段階にコピーすると、迂回やループを起こす場合があります。復路でも独立したルート検索が行われるため、各方向の通過順を確認してください。'),
     references: [serviceChaining, customRoutes],
   },
   gateway: {
@@ -148,8 +148,8 @@ const taskTeaching: Record<string, { paragraphs: Localized[]; references: Return
     l('Partner owns a separate 10.22.0.0/16 range. Both networks use private addresses, but that does not connect them. Next, look for Partner’s range in the application’s routes before deciding how to connect it.',
       'Partner は別の 10.22.0.0/16 を所有します。両ネットワークがプライベート アドレスを使っていても、それだけで接続されるわけではありません。次に、接続方法を判断する前に、アプリのルートで Partner の範囲を探します。'),
   ], references: [routeSources, peerConnectivity] },
-  'inspection-bypass.load': { paragraphs: [hubPurpose, l('This mission adds Inspection hub, its firewall and two empty workload policy tables to your existing application–partner network. Your existing nodes and peering are retained. First connect each spoke to the hub; next add the routing rules yourself. Later missions separate inspection from transport services.',
-    'このミッションでは、既存のアプリとパートナーのネットワークに Inspection hub、そのファイアウォール、空のワークロード用ポリシー テーブル 2 つを追加します。既存のノードとピアリングは保持します。まず各スポークをハブに接続し、次にルーティング規則を追加します。後のミッションでは、検査と転送サービスを分離します。')],
+  'inspection-bypass.load': { paragraphs: [hubPurpose, l('This mission adds Inspection hub, its firewall and two empty workload route tables to your existing application–partner network. Your existing nodes and peering are retained. First connect each spoke to the hub; next add the routing rules yourself. Later missions separate inspection from transport services.',
+    'このミッションでは、既存のアプリとパートナーのネットワークに Inspection hub、そのファイアウォール、空のワークロード用ルート テーブル 2 つを追加します。既存のノードとピアリングは保持します。まず各スポークをハブに接続し、次にルーティング規則を追加します。後のミッションでは、検査と転送サービスを分離します。')],
     references: [serviceChaining] },
   'inspection-bypass.connect': { paragraphs: [l('Both spokes can now reach the hub, but their existing direct peering can still carry application–partner traffic. The hub is a place to share a service, not an automatic transit switch. Next you will tell the workload subnets when to send traffic to the firewall.',
     '両方のスポークがハブに到達できるようになりましたが、アプリとパートナーの通信は既存の直接ピアリングを通れます。ハブはサービスを共有する場所であり、自動的な中継スイッチではありません。次に、ファイアウォールへ送る条件をワークロードのサブネットに指定します。'),
@@ -251,8 +251,8 @@ const taskTeaching: Record<string, { paragraphs: Localized[]; references: Return
   'tiered-incident.return': { paragraphs: [l('Inspection hub’s route for 10.25.0.0/16 must lead toward the original Indirect workload owner, not simply toward the transport service used for Partner. Compare the destination and next-stage owner here with the earlier 10.22.0.0/16 source lookup.',
     'Inspection hub の 10.25.0.0/16 は、Partner 向けの転送サービスへ単に向けるのではなく、元の Indirect workload の所有先へ導く必要があります。この宛先と次の段階の所有先を、先ほどの 10.22.0.0/16 の送信元検索と比較します。')],
     references: [serviceChaining, selection] },
-  'ha-return-path.load': { paragraphs: [l('This new snapshot changes names and prefixes and introduces a load-balanced NVA pair: client 10.81.1.10, server 10.82.1.10, transit frontend 10.80.3.10. A frontend can select the request’s backend without controlling the remote subnet’s reply route. Read the original packet tuple and both selected appliances before editing.',
-    'この新しいスナップショットでは、名前とプレフィックスを変え、負荷分散された 2 台の NVA を導入します。クライアントは 10.81.1.10、サーバーは 10.82.1.10、転送フロントエンドは 10.80.3.10 です。フロントエンドが要求のバックエンドを選んでも、リモート サブネットの復路は制御しません。編集前に元のタプルと両方向の装置を読みます。')],
+  'ha-return-path.load': { paragraphs: [l('This new snapshot changes names and prefixes and introduces a load-balanced NVA pair: client 10.81.1.10, server 10.82.1.10, transit frontend 10.80.1.10. The two original NVAs (.4 and .5) and internal VIP (.10) share NVA transit 10.80.1.0/24. A frontend can select the request’s backend without controlling the remote subnet’s reply route. The separate public outbound-only LB prepares NVA-originated SNAT, independently of private probe health, not workload Internet HA or session resilience. Read the original packet tuple and both selected appliances before editing.',
+    'この新しいスナップショットでは、名前とプレフィックスを変え、負荷分散された 2 台の NVA を導入します。クライアントは 10.81.1.10、サーバーは 10.82.1.10、転送フロントエンドは 10.80.1.10 です。元の 2 NVA（.4 と .5）と内部 VIP（.10）は NVA transit 10.80.1.0/24 を共有します。フロントエンドが要求のバックエンドを選んでも、リモート サブネットの復路は制御しません。別の送信専用パブリック LB は、プライベート プローブのヘルスと独立した NVA 自身が開始する通信の SNAT 用で、ワークロードのインターネット HA やセッション回復性を意味しません。編集前に元のタプルと両方向の装置を読みます。')],
     references: topics.ha.references },
   'ha-return-path.inspect': { paragraphs: [l('The application route sends the server destination toward the transit frontend. That tells you where the request enters HA steering, not which appliance the reply will reach. The packet probe next distinguishes the original client/server tuple from the frontend and backend identities.',
     'アプリのルートは、サーバー宛てを転送フロントエンドへ送ります。これは要求が HA 転送に入る場所であり、復路がどの装置へ届くかは示しません。次のパケット プローブで、元のクライアントとサーバーのタプルを、フロントエンドおよびバックエンドの識別子と区別します。')],
@@ -323,8 +323,8 @@ const taskHints: Record<string, Localized[]> = {
   'inspection-bypass.repair': [
     l('You prepared the request’s steering. Now consider Partner’s separate lookup for the reply to Application; the request’s route does not select that next hop.',
       '要求の転送先は準備しました。次に、Application への応答を Partner が独立して検索することを考えます。要求のルートでは、そのネクストホップは選ばれません。'),
-    l('On the reply, /16 peering matches more specifically than the /8 summary. A destination-specific UDR toward the firewall is one possible repair; compare Partner’s policy with the request you prepared.',
-      '応答でも、/16 のピアリングは /8 の集約ルートより具体的です。ファイアウォールへの宛先別 UDR は修復の一例です。Partner のポリシーを、準備済みの要求の転送先と比較します。'),
+    l('On the reply, /16 peering matches more specifically than the /8 summary. A destination-specific UDR toward the firewall is one possible repair; compare Partner’s route table with the request you prepared.',
+      '応答でも、/16 のピアリングは /8 の集約ルートより具体的です。ファイアウォールへの宛先別 UDR は修復の一例です。Partner のルート テーブルを、準備済みの要求の転送先と比較します。'),
   ],
   'colocated-chain.repair': [
     l('Reaching the first appliance does not establish the next stage. Follow the firewall subnet’s lookup toward Partner, then the transport subnet’s lookup for the reply.',
@@ -359,8 +359,8 @@ const taskHints: Record<string, Localized[]> = {
   'ha-return-path.repair': [
     l('Each direction can be routable while a stateful conversation is asymmetric. Compare the NVA chosen for the original packet with the appliance targeted by the reply.',
       '各方向にルートがあっても、ステートフルな通信が非対称になる場合があります。元のパケットが選んだ NVA と、応答の転送先装置を比較します。'),
-    l('Inspect Remote workload’s return steering policy. Compare its next hop with the transit frontend at 10.80.3.10; do not change the original packet or backend ownership.',
-      'Remote workload の復路ポリシーを確認し、ネクストホップを転送フロントエンド 10.80.3.10 と比較します。元のパケットやバックエンドの所有関係は変更しません。'),
+    l('Inspect Remote workload’s return steering policy. Compare its next hop with the transit frontend at 10.80.1.10; do not change the original packet or backend ownership.',
+      'Remote workload の復路ポリシーを確認し、ネクストホップを転送フロントエンド 10.80.1.10 と比較します。元のパケットやバックエンドの所有関係は変更しません。'),
   ],
   'hybrid-preference.repair': [
     l('Enabling the backup connection and accepting its BGP advertisements are separate from choosing the preferred route.',
@@ -404,7 +404,7 @@ export function teachCourse(bundle: CourseBundle) {
     }
     lesson.context ??= teaching.context
     const document = bundle.scenarios.find((scenario) => scenario.id === lesson.scenarioId)!.document
-    const topology = document.mode === 'vwan' ? undefined : document.topology
+    const topology = document.topology
     let inspected: { vnetId: string; subnetId: string } | undefined
     for (const id of lesson.taskOrder) {
       const task = lesson.tasks.find((entry) => entry.id === id)!

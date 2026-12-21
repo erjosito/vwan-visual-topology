@@ -5,7 +5,7 @@ import { resolve } from 'node:path'
 import { createHash } from 'node:crypto'
 import { executePlatform } from '../src/platform/service'
 import { vpnNatFixture } from '../tests/fixtures/vpn-nat'
-import { hubFirewallTopology, azHubFirewallTopology } from '../tests/fixtures/hub-firewall'
+import { azHubFirewallTopology } from '../tests/fixtures/hub-firewall'
 import { scenarioTopologies } from '../src/learning/scenario-topologies'
 import { scenarioBundle } from '../src/learning/scenario-course'
 import { haRoutingRequirements, haRoutingTopology } from '../tests/fixtures/ha-routing'
@@ -18,6 +18,113 @@ import { privateLinkTopology, privateLinkRequest } from '../tests/fixtures/priva
 import { connectedGroupTopology } from '../tests/fixtures/connected-groups'
 import { erRouteLearningTopology } from '../tests/fixtures/coexistence'
 import { vpnGatewayModeTopology } from '../tests/fixtures/vpn-gateway-mode'
+import { discoverSchema, schemaTopics } from './schemas'
+import type { PlatformRequest } from '../src/platform/contract'
+
+it('retains failed/restored NVA VM evidence, original configuration and unavailable neighbors over stdio', async () => {
+  const client = new Client({ name: 'whole-vm-failure-test', version: '1' })
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [serverPath], stderr: 'pipe' }))
+  const call = async (name: string, args: Record<string, unknown> = {}): Promise<Record<string, unknown>> => {
+    const response = await client.callTool({ name, arguments: args })
+    if (response.isError || !response.structuredContent || typeof response.structuredContent !== 'object'
+      || Array.isArray(response.structuredContent)) throw new Error(JSON.stringify(response.content))
+    return response.structuredContent as Record<string, unknown>
+  }
+  const retrieve = async (handle: unknown, section: string): Promise<unknown> => {
+    let text = ''
+    for (let offset = 0; offset < 1_000_000;) {
+      const chunk = await call('get_evidence', { handle, section, offset, limit: 16000 })
+      if (typeof chunk.jsonText !== 'string' || !chunk.jsonText.length) throw new Error('Missing evidence chunk.')
+      text += chunk.jsonText
+      if (chunk.complete) return JSON.parse(text)
+      offset += chunk.jsonText.length
+    }
+    throw new Error('Evidence retrieval limit exceeded.')
+  }
+  try {
+    expect(await call('get_capabilities')).toHaveProperty('nvaBgp.vmFailure')
+    expect(await call('get_capabilities')).toHaveProperty('haPorts.vmFailure')
+    expect(await call('get_schema', { mode: 'full' })).toHaveProperty('inventoryShapes.nvaVmFailure.appliance.simulatedVmFailure', true)
+    for (const kind of ['ha', 'ars'] as const) {
+      const topology = kind === 'ha' ? haPortsTopology() : nvaBgpTopology()
+      if (kind === 'ha') {
+        topology.inventory!.loadBalancers![0].probes[0].health[1].status = 'healthy'
+        topology.udrTables[1].routes[0].nextHopIp = topology.vnets[0].appliances[0].privateIp
+      }
+      const original = structuredClone(topology)
+      const request: PlatformRequest = {
+        contractVersion: 2, operation: kind === 'ha' ? 'evaluate' : 'simulate', document: { mode: 'full', topology },
+        ...(kind === 'ha' ? { requirements: [{ id: 'original-ha', kind: 'packet' as const, packet: haPacket,
+          sourceAddress: '10.81.1.10', destinationAddress: '10.82.1.10', expectation: 'configured' as const }] } : {}),
+      }
+      const baseline = executePlatform(request)
+      for (const failed of [true, false]) {
+        if (failed) topology.vnets[0].appliances[0].simulatedVmFailure = true
+        else delete topology.vnets[0].appliances[0].simulatedVmFailure
+        const expected = executePlatform(request)
+        const { handle } = await call('start_simulation', { request })
+        let state
+        for (let attempt = 0; attempt < 100; attempt++) {
+          state = await call('get_job', { handle })
+          if (state.status === 'finished') break
+          await new Promise(resolve => setTimeout(resolve, 50))
+        }
+        expect(state).toMatchObject({ status: 'finished', resultStatus: 'complete', revision: expected.revision })
+        for (const section of ['document', 'simulation', 'bgpNeighbors', 'assessments'] as const) {
+          expect(await retrieve(handle, section)).toEqual(JSON.parse(JSON.stringify(expected[section])))
+        }
+        if (failed) {
+          expect(expected.revision).not.toBe(baseline.revision)
+          if (kind === 'ha') {
+            expect(expected.assessments[0].outcome).toBe('violated')
+            expect(JSON.stringify(expected.assessments)).toContain('dropped-vm-failed')
+            const query = await call('query_evidence', { handle, query: { kind: 'assessment', assessmentId: 'original-ha' }, limit: 16000 })
+            expect(query).toMatchObject({ available: true, scopeComplete: true, revision: expected.revision })
+          } else {
+            expect(expected.simulation).toHaveProperty('nvaBgpPeers.west-source.0.state', 'vm-failed')
+            expect(expected.simulation).toHaveProperty('routeServerInbound.west-ars.nva:west-source', [])
+          }
+        } else {
+          expect(topology).toEqual(original)
+          expect(expected).toEqual(baseline)
+        }
+        expect(topology.inventory).toEqual(original.inventory)
+        await call('release_job', { handle })
+      }
+    }
+  } finally { await client.close() }
+}, 20_000)
+
+it('exposes every server tool in repository registration and serves bounded topic schemas over stdio', async () => {
+  const client = new Client({ name: 'schema-discovery-test', version: '1' })
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [serverPath], stderr: 'pipe' }))
+  try {
+    const inventory = await client.listTools()
+    const registration = JSON.parse(readFileSync(resolve('.github', 'mcp.json'), 'utf8'))
+    expect(registration.mcpServers['azure-network-simulator'].tools.toSorted())
+      .toEqual(inventory.tools.map(tool => tool.name).toSorted())
+    expect(inventory.tools.find(tool => tool.name === 'get_schema')?.inputSchema.required).toEqual(['mode'])
+    for (const mode of ['full'] as const) {
+      for (const topic of schemaTopics) {
+        const response = await client.callTool({ name: 'get_schema', arguments: { mode, topic } })
+        expect(response.isError).not.toBe(true)
+        expect(response.structuredContent).toEqual(discoverSchema(mode, topic))
+      }
+      const example = await client.callTool({ name: 'get_schema', arguments: { mode } })
+      expect(example.isError).not.toBe(true)
+      expect(example.structuredContent).toHaveProperty('example.version', 2)
+      expect(example.structuredContent).not.toHaveProperty('topic')
+    }
+    for (const mode of ['vwan', 'hub-spoke']) {
+      expect((await client.callTool({ name: 'get_schema', arguments: { mode } })).isError).toBe(true)
+      expect((await client.callTool({ name: 'start_simulation', arguments: {
+        request: { contractVersion: 1, operation: 'simulate', document: { mode, topology: azHubFirewallTopology() } },
+      } })).isError).toBe(true)
+    }
+    const invalid = await client.callTool({ name: 'get_schema', arguments: { mode: 'full', topic: 'invented' } })
+    expect(invalid.isError).toBe(true)
+  } finally { await client.close() }
+}, 15_000)
 
 it('retains ER controls, filtered route evidence and the unknown-upgrade caveat through real MCP workers', async () => {
   const client = new Client({ name: 'er-route-learning-test', version: '1' })
@@ -30,7 +137,7 @@ it('retains ER controls, filtered route evidence and the unknown-upgrade caveat 
   }
   try {
     expect((await call('get_capabilities')).erRouteLearning).toMatchObject({
-      standaloneGateway: ['allowRemoteVnetTraffic', 'allowVirtualWanTraffic'], modes: ['hub-spoke', 'full', 'vwan'],
+      standaloneGateway: ['allowRemoteVnetTraffic', 'allowVirtualWanTraffic'], modes: ['full'],
     })
     expect((await call('get_schema', { mode: 'full' })).optionalErRouteLearning).toMatchObject({
       standaloneGateway: { allowRemoteVnetTraffic: false, allowVirtualWanTraffic: false },
@@ -101,11 +208,11 @@ it('queries exact assessment and owned route evidence through stdio with bounded
     throw new Error('Targeted evidence exceeded the test bound.')
   }
   try {
-    for (const mode of ['vwan', 'hub-spoke', 'full'] as const) {
+    for (const mode of ['full'] as const) {
       const request = { contractVersion: 1, operation: 'evaluate', document: {
-        mode, topology: mode === 'vwan' ? hubFirewallTopology() : erRouteLearningTopology(),
+        mode, topology: erRouteLearningTopology(),
       }, requirements: [
-        { id: 'wanted', kind: 'route', table: mode === 'vwan' ? 'hub-local' : 'a-subnet', prefix: '10.10.0.0/16', expectation: 'absent' },
+        { id: 'wanted', kind: 'route', table: 'a-subnet', prefix: '10.10.0.0/16', expectation: 'absent' },
         { id: 'other', kind: 'route', table: 'missing', prefix: '10.99.0.0/16', expectation: 'absent' },
       ] }
       const expected = JSON.parse(JSON.stringify(executePlatform(request)))
@@ -122,19 +229,17 @@ it('queries exact assessment and owned route evidence through stdio with bounded
       const full = await call('get_evidence', { handle, section: 'assessments', limit: 16000 })
       expect(full.complete).toBe(true)
       expect(JSON.parse(String(full.jsonText))).toEqual(expected.assessments)
-      const table = mode === 'vwan' ? { kind: 'hub', hubId: 'hub-local', tableId: 'defaultRouteTable' }
-        : { kind: 'subnet', vnetId: 'a', subnetId: 'a-subnet' }
+      const table = { kind: 'subnet', vnetId: 'a', subnetId: 'a-subnet' }
       const routes = await read(handle, { kind: 'routes', table })
       expect(routes).toMatchObject({ available: true, scopeComplete: true, revision: expected.revision })
-      if (mode === 'vwan') expect(routes.data.routes).toEqual(expected.simulation.hubTables['hub-local'].defaultRouteTable)
-      else {
+      {
         expect(routes.data.table).toEqual(expected.simulation.subnetTables['a-subnet'])
         const hub = await read(handle, { kind: 'routes', table: { kind: 'hub', hubId: 'hub', tableId: 'defaultRouteTable' } })
         expect(hub.data.routes).toEqual(expected.simulation.vwanHubTables.hub.defaultRouteTable)
       }
       const empty = await read(handle, { kind: 'routes', table, prefix: '203.0.113.0/24' })
       expect(empty).toMatchObject({ available: true, scopeComplete: true })
-      expect(mode === 'vwan' ? empty.data.routes : empty.data.table.routes).toEqual([])
+      expect(empty.data.table.routes).toEqual([])
       expect(await read(handle, { kind: 'assessment', assessmentId: 'unknown' })).toMatchObject({ available: false, scopeComplete: false })
       for (const query of [
         { ...assessmentQuery, prefix: '10.0.0.0/8' }, { kind: 'routes', table, prefix: '10.0.0.1/8' },
@@ -159,7 +264,7 @@ it('reclaims finished, cancelled and running job slots through stdio without los
     if (response.isError || !data || typeof data !== 'object' || Array.isArray(data)) throw new Error(JSON.stringify(response.content))
     return data as Record<string, unknown>
   }
-  const request = { contractVersion: 1, operation: 'validate', document: { mode: 'vwan', topology: hubFirewallTopology() } }
+  const request = { contractVersion: 1, operation: 'validate', document: { mode: 'full', topology: azHubFirewallTopology() } }
   const start = async () => {
     const { handle } = await call('start_simulation', { request })
     if (typeof handle !== 'string') throw new Error('Missing simulation handle.')
@@ -259,7 +364,7 @@ it('validates, evaluates and round-trips original connected groups through real 
   try {
     const schema = await call('get_schema', { mode: 'full' })
     expect(schema.optionalConnectedGroups).toMatchObject({
-      connectedGroups: [{ scope: 'regional' }], boundary: { modes: ['hub-spoke', 'full'] },
+      connectedGroups: [{ scope: 'regional' }], boundary: { modes: ['full'] },
     })
     const example = schema.optionalConnectedGroups
     if (!example || typeof example !== 'object' || !('example' in example)) throw new Error('Missing native connected-group example.')
@@ -269,7 +374,6 @@ it('validates, evaluates and round-trips original connected groups through real 
       { id: 'no-bridging', kind: 'route', table: 'apps-workload', prefix: '10.82.0.0/16', expectation: 'absent' },
     ] })
     expect(sample.assessments.map((assessment) => assessment.outcome)).toEqual(['satisfied', 'satisfied', 'satisfied'])
-    expect((await call('get_schema', { mode: 'vwan' })).optionalConnectedGroups).toBeUndefined()
     const topology = connectedGroupTopology()
     for (const operation of ['validate', 'evaluate'] as const) {
       const request = { contractVersion: 2 as const, operation, document: { mode: 'full' as const, topology },
@@ -424,7 +528,7 @@ it('qualifies subnet-peering route visibility separately from forwarding through
     return response.structuredContent as Record<string, any>
   }
   try {
-    expect((await call('get_schema', { mode: 'full' })).subnetPeering.modes).toEqual(['hub-spoke', 'full'])
+    expect((await call('get_schema', { mode: 'full' })).subnetPeering.modes).toEqual(['full'])
     const topology = JSON.parse(readFileSync(resolve('public', 'docs', 'samples', 'azure-net', 'subnet-peering.json'), 'utf8'))
     const request = { contractVersion: 1 as const, operation: 'evaluate' as const, document: { mode: 'full' as const, topology }, requirements: [
       { id: 'preview-visibility', kind: 'route' as const, table: 'a2', prefix: '10.81.1.0/24', expectation: 'present' as const },
@@ -559,7 +663,7 @@ it('qualifies owned HA-port forwarding and fail-closed alternatives through the 
     return response.structuredContent as Record<string, any>
   }
   try {
-    expect((await call('get_capabilities')).haPorts.modes).toEqual(['hub-spoke', 'full'])
+    expect((await call('get_capabilities')).haPorts.modes).toEqual(['full'])
     expect((await call('get_schema', { mode: 'full' })).inventoryShapes.haPortsRule.haPortsForwarding).toBe('preserve-tuple')
     for (const variant of ['healthy', 'unknown', 'unhealthy', 'wrong-return'] as const) {
       const topology = haPortsTopology()
@@ -608,16 +712,18 @@ it('serves actual stdio discovery, validation, grading, bounded evidence and can
   try {
     const list = await client.listTools()
     expect(list.tools.map((tool) => tool.name).sort()).toEqual(['cancel_job', 'cancel_render', 'get_artifact', 'get_capabilities', 'get_evidence', 'get_job', 'get_render_job', 'get_schema', 'query_evidence', 'release_job', 'release_render', 'start_render', 'start_simulation'])
-    expect((await call('get_capabilities')).modes).toEqual(['vwan', 'hub-spoke', 'full'])
+    expect((await call('get_capabilities')).modes).toEqual(['full'])
     const topology = {
-      version: 1, name: 'MCP owned spokes',
-      hubs: [{ id: 'a', name: 'A', region: 'swedencentral', preference: 'ExpressRoute', routingIntent: { private: false, internet: false, privatePrefixes: [] } }],
-      spokes: [{ id: 's', name: 'S', hubId: 'a', prefixes: ['10.1.0.0/16'] }, { id: 't', name: 'T', hubId: 'a', prefixes: ['10.2.0.0/16'] }],
-      sites: [], connections: [], siteLinks: [],
+      version: 2, kind: 'azure-network-topology', name: 'MCP owned VNets',
+      vwanHubs: [{ id: 'a', name: 'A', region: 'swedencentral', preference: 'ExpressRoute', routingIntent: { private: false, internet: false } }],
+      vnets: ['s', 't'].map((id, index) => ({ id, name: id, role: 'spoke', region: 'swedencentral', prefixes: [`10.${index + 1}.0.0/16`],
+        subnets: [{ id: `subnet-${id}`, name: 'App', prefix: `10.${index + 1}.0.0/24` }], gateways: [], appliances: [],
+        vwanHubAttachment: { hubId: 'a', enabled: true } })),
+      sites: [], vpnConnections: [], siteLinks: [], udrTables: [], vnetPeerings: [], erLocations: [], erLinks: [], erGlobalReachLinks: [],
     }
     const request = {
-      contractVersion: 1, operation: 'evaluate', document: { mode: 'vwan', topology },
-      requirements: [{ id: 'goal', kind: 'flow', source: { kind: 'spoke', id: 's' }, target: { kind: 'spoke', id: 't' }, sourceAddress: '10.1.0.4', destinationAddress: '10.2.0.4', expectation: 'allow' }],
+      contractVersion: 1, operation: 'evaluate', document: { mode: 'full', topology },
+      requirements: [{ id: 'goal', kind: 'flow', source: { kind: 'subnet', vnetId: 's', subnetId: 'subnet-s' }, target: { kind: 'subnet', vnetId: 't', subnetId: 'subnet-t' }, sourceAddress: '10.1.0.4', destinationAddress: '10.2.0.4', expectation: 'allow' }],
     }
     const schema = await call('get_schema', { mode: 'full' })
     expect(schema.example.kind).toBe('azure-network-topology')
@@ -666,11 +772,11 @@ it('serves actual stdio discovery, validation, grading, bounded evidence and can
     expect(chunk.jsonText.length).toBeLessThanOrEqual(100)
     expect(chunk.complete).toBe(false)
     const packetRequest = {
-      contractVersion: 1, operation: 'simulate', document: { mode: 'vwan', topology: {
-        ...topology, spokes: topology.spokes.map((spoke) => ({ ...spoke, subnets: [{ id: `subnet-${spoke.id}`, name: 'App', prefix: spoke.prefixes[0] }] })),
+      contractVersion: 1, operation: 'simulate', document: { mode: 'full', topology: {
+        ...topology,
         inventory: {
           workloads: [{ id: 'mcp-vm', name: 'MCP workload', nicIds: ['mcp-nic'] }],
-          nics: [{ id: 'mcp-nic', name: 'MCP NIC', owner: { kind: 'spoke', id: 's' },
+          nics: [{ id: 'mcp-nic', name: 'MCP NIC', owner: { kind: 'vnet', id: 's' },
             ipConfigurations: [{ id: 'primary', name: 'Primary', subnetId: 'subnet-s', privateIp: '10.1.0.4' }] }],
           publicIps: [],
         },
@@ -743,15 +849,15 @@ it('exports real custom-routing bypass and inspected GIF artifacts through bound
   }
   try {
     const requirements = [
-      { id: 'vnet-bypass', target: { kind: 'spoke', id: 'trusted-b' }, destinationAddress: '10.20.0.4', inspect: false },
-      { id: 'branch-bypass', target: { kind: 'site', id: 'branch-a' }, destinationAddress: '10.50.0.4', inspect: false },
-      { id: 'inspected', target: { kind: 'spoke', id: 'untrusted-a' }, destinationAddress: '10.30.0.4', inspect: true },
+      { id: 'vnet-bypass', target: { kind: 'subnet', vnetId: 'trusted-b', subnetId: 'sub-trusted-b' }, destinationAddress: '10.20.0.4', inspect: false },
+      { id: 'branch-bypass', target: { kind: 'site', siteId: 'branch-a' }, destinationAddress: '10.50.0.4', inspect: false },
+      { id: 'inspected', target: { kind: 'subnet', vnetId: 'untrusted-a', subnetId: 'sub-untrusted-a' }, destinationAddress: '10.30.0.4', inspect: true },
     ].map(({ inspect, ...goal }) => ({
-      ...goal, kind: 'flow', source: { kind: 'spoke', id: 'trusted-a' }, sourceAddress: '10.10.0.4', expectation: 'allow',
+      ...goal, kind: 'flow', source: { kind: 'subnet', vnetId: 'trusted-a', subnetId: 'sub-trusted-a' }, sourceAddress: '10.10.0.4', expectation: 'allow',
       firewallPolicy: { hubId: 'hub-local', forward: inspect ? 'required' : 'bypassed', reverse: inspect ? 'required' : 'bypassed' },
     }))
     const { handle } = await call('start_simulation', { request: {
-      contractVersion: 1, operation: 'evaluate', document: { mode: 'vwan', topology: hubFirewallTopology() }, requirements,
+      contractVersion: 1, operation: 'evaluate', document: { mode: 'full', topology: azHubFirewallTopology() }, requirements,
     } })
     const evaluation = await wait('get_job', handle)
     expect(evaluation.assessments.every((a: any) => a.outcome === 'satisfied')).toBe(true)
@@ -816,14 +922,14 @@ it('assesses static hub Firewall required/bypassed legs through actual stdio wit
   }
   try {
     expect((await call('get_capabilities')).staticHubFirewall.scope).toContain('Single hub')
-    for (const mode of ['vwan', 'full'] as const) {
+    for (const mode of ['full'] as const) {
       const schema = await call('get_schema', { mode })
       expect(schema.optionalStaticHubFirewall.staticRoute.nextHop).toBe(schema.optionalStaticHubFirewall.firewall.id)
       const request = { contractVersion: 1, operation: 'evaluate', document: { mode,
-        topology: mode === 'vwan' ? hubFirewallTopology('published-branch') : azHubFirewallTopology('published-branch') },
+        topology: azHubFirewallTopology('published-branch') },
       requirements: [{ id: 'asymmetric', kind: 'flow',
-        source: mode === 'vwan' ? { kind: 'spoke', id: 'untrusted-a' } : { kind: 'subnet', vnetId: 'untrusted-a', subnetId: 'sub-untrusted-a' },
-        target: mode === 'vwan' ? { kind: 'spoke', id: 'trusted-a' } : { kind: 'subnet', vnetId: 'trusted-a', subnetId: 'sub-trusted-a' },
+        source: { kind: 'subnet', vnetId: 'untrusted-a', subnetId: 'sub-untrusted-a' },
+        target: { kind: 'subnet', vnetId: 'trusted-a', subnetId: 'sub-trusted-a' },
         sourceAddress: '10.30.0.4', destinationAddress: '10.10.0.4', expectation: 'allow',
         firewallPolicy: { hubId: 'hub-local', forward: 'bypassed', reverse: 'required' } }] }
       const { handle } = await call('start_simulation', { request })

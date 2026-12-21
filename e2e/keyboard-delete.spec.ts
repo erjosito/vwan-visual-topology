@@ -1,6 +1,6 @@
-import { expect, test } from './vwan-example-fixture'
+import { expect, test } from '@playwright/test'
+import { revealInDisclosures } from './document-action-helpers'
 import type { Page } from '@playwright/test'
-import { example, type Topology } from '../src/model'
 import { createEmptyAzNetTopology, type AzNetTopology } from '../src/azure-net/model'
 
 function hybridTopology(): AzNetTopology {
@@ -42,80 +42,7 @@ async function selectAndDelete(page: Page, testId: string) {
   await page.keyboard.press('Delete')
 }
 
-test('VWAN Delete confirms the selected node, supports cancellation and undo, and ignores stale selection', async ({ page }) => {
-  await page.goto('/?mode=vwan')
-  const hub = page.getByLabel('Select hub Europe hub', { exact: true })
-  await page.keyboard.press('Delete')
-  await expect(confirmation(page, 'Delete hub')).toHaveCount(0)
-  await hub.focus()
-  await page.keyboard.press('Enter')
-  await page.keyboard.press('Control+Delete')
-  await expect(confirmation(page, 'Delete hub')).toHaveCount(0)
-  await page.keyboard.press('Delete')
-  await expect(confirmation(page, 'Delete hub')).toContainText('Europe hub')
-  await confirmation(page, 'Delete hub').getByRole('button', { name: 'Cancel', exact: true }).click()
-  await expect(hub).toBeVisible()
-  await hub.focus()
-  await page.keyboard.press('Delete')
-  await page.keyboard.press('Escape')
-  await expect(confirmation(page, 'Delete hub')).toHaveCount(0)
-  await hub.focus()
-  await page.keyboard.press('Delete')
-  await confirmation(page, 'Delete hub').getByRole('button', { name: 'Confirm deletion', exact: true }).click()
-  await expect(hub).toHaveCount(0)
-  const stored: Topology = await page.evaluate(() => JSON.parse(localStorage.getItem('vwan-visual-topology:v1')!))
-  expect(stored.connections.some((c) => c.hubId === 'eu')).toBe(false)
-  expect(stored.spokes.some((s) => s.hubId === 'eu')).toBe(false)
-  expect(stored.sites).toHaveLength(example.sites.length)
-  await page.keyboard.press('Delete')
-  await expect(confirmation(page, 'Delete hub')).toHaveCount(0)
-  await page.getByRole('button', { name: 'Undo', exact: true }).click()
-  await expect(hub).toBeVisible()
-})
-
-test('VWAN selected connections use the same confirmed deletion as context menus', async ({ page }) => {
-  await page.goto('/?mode=vwan')
-  const link = page.getByLabel('Edit connection London primary', { exact: true })
-  await link.focus()
-  await page.keyboard.press('Enter')
-  await page.keyboard.press('Delete')
-  await expect(confirmation(page, 'Delete connection')).toContainText('London primary')
-  await confirmation(page, 'Delete connection').getByRole('button', { name: 'Confirm deletion', exact: true }).click()
-  await expect(link).toHaveCount(0)
-  await expect(page.getByLabel('Select site London datacenter', { exact: true })).toBeVisible()
-})
-
-test('Delete ignores composition, repeat, modal search and unsaved configuration fields', async ({ page }) => {
-  await page.goto('/?mode=vwan')
-  const site = page.getByLabel('Select site London datacenter', { exact: true })
-  await site.focus()
-  await page.keyboard.press('Enter')
-  await site.evaluate((node) => {
-    node.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, repeat: true }))
-    node.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, isComposing: true }))
-  })
-  await expect(confirmation(page, 'Delete site')).toHaveCount(0)
-  await page.getByTestId('vwan-topbar-er-locations-btn').click()
-  const search = page.getByTestId('er-catalog-search')
-  await search.fill('Paris')
-  await search.press('Home')
-  await search.press('Delete')
-  await expect(search).toHaveValue('aris')
-  await expect(confirmation(page, 'Delete site')).toHaveCount(0)
-  await page.getByTestId('close-er-location-info-modal').click()
-  await site.focus()
-  await page.keyboard.press('Shift+F10')
-  await page.getByRole('menuitem', { name: 'Edit configuration', exact: true }).click()
-  const name = confirmation(page, 'Edit site').getByRole('textbox', { name: 'Name', exact: true })
-  await name.fill('Unsaved name')
-  await name.press('Home')
-  await name.press('Delete')
-  await expect(name).toHaveValue('nsaved name')
-  await expect(confirmation(page, 'Delete site')).toHaveCount(0)
-  await expect(site).toBeVisible()
-})
-
-for (const mode of ['hub-spoke', 'full']) {
+for (const mode of ['full']) {
   test(`${mode} Delete requires explicit selection and confirmation, protects editing, and preserves undo`, async ({ page }) => {
     await loadHybrid(page, mode)
     const node = page.getByTestId('aznet-vnet-hub')
@@ -133,6 +60,7 @@ for (const mode of ['hub-spoke', 'full']) {
     await page.keyboard.press('Shift+F10')
     await page.getByRole('menuitem', { name: 'Configure VNet & Elements', exact: true }).click()
     const label = page.getByTestId('aznet-node-label-input-hub')
+    await revealInDisclosures(label)
     await label.fill('Label')
     await label.press('Home')
     await label.press('Delete')

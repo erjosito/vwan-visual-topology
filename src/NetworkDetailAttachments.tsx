@@ -18,7 +18,7 @@ import vnetAppliance from './assets/azure/vnet-appliance.svg'
 function resourceIcon(entity: DetailEntity) {
   const kind = 'kind' in entity.original ? entity.original.kind : undefined
   switch (entity.kind) {
-    case 'nic': return entity.workloadIds.length ? virtualMachine : networkInterface
+    case 'nic': return networkInterface
     case 'appliance': return kind === 'azure-firewall' ? firewall : kind === 'vnra' ? vnetAppliance : virtualMachine
     case 'gateway': return gateway
     case 'route-server': return routeServer
@@ -29,7 +29,7 @@ function resourceIcon(entity: DetailEntity) {
   }
 }
 
-export function NetworkDetailAttachments({ entities, workloads, selectedId, selectedTargetId, subnetId, focusRequest, onRevealOriginal, onRevealSubnet, subnetNames, onSelect, onActions }: {
+export function NetworkDetailAttachments({ entities, workloads, selectedId, selectedTargetId, subnetId, focusRequest, onRevealOriginal, onRevealSubnet, subnetNames, compactLoadBalancers, onSelect, onActions }: {
   entities: DetailEntity[]
   workloads: Workload[]
   selectedId?: string
@@ -39,6 +39,7 @@ export function NetworkDetailAttachments({ entities, workloads, selectedId, sele
   onRevealOriginal?: (entity: DetailEntity) => void
   onRevealSubnet?: (id: string) => void
   subnetNames?: Map<string, string>
+  compactLoadBalancers?: boolean
   onSelect: (id: string) => void
   onActions: (entity: DetailEntity, invoker: HTMLElement, x: number, y: number) => void
 }) {
@@ -57,7 +58,16 @@ export function NetworkDetailAttachments({ entities, workloads, selectedId, sele
     setPage(Math.floor(index / 12))
     setPendingFocus(focusRequest.key)
   }, [focusRequest])
-  const matches = entities.filter((entity) => [entity.id, entity.name, ...entity.addresses,
+  const backingDevices = new Map(entities.filter(entity => entity.kind === 'appliance').map(entity => [entity.id, entity]))
+  const nestedDevice = (nic: DetailEntity) => {
+    const device = backingDevices.get(nic.backingDeviceId ?? '')
+    return subnetId && device?.nicIds?.length === 1 && device.subnetIds.length === 1 ? device : undefined
+  }
+  const roots = entities.filter(entity => !(subnetId && entity.kind === 'appliance'
+    && entities.some(nic => nic.kind === 'nic' && nic.backingDeviceId === entity.id)))
+  const matches = roots.filter((entity) => [entity.id, entity.name, ...entity.addresses,
+    backingDevices.get(entity.backingDeviceId ?? '')?.name ?? '', entity.backingDeviceId ?? '',
+    ...(backingDevices.get(entity.backingDeviceId ?? '')?.addresses ?? []),
     ...workloads.filter((workload) => entity.workloadIds.includes(workload.id)).flatMap((workload) => [workload.id, workload.name])]
     .join(' ').toLocaleLowerCase().includes(query.toLocaleLowerCase()))
   const currentPage = Math.min(page, Math.max(0, Math.ceil(matches.length / 12) - 1))
@@ -79,7 +89,7 @@ export function NetworkDetailAttachments({ entities, workloads, selectedId, sele
     const measure = () => {
       const bounds = element.getBoundingClientRect()
       const start = subnet.querySelector('.detail-subnet-target')!.getBoundingClientRect().bottom - bounds.top
-      setEdges([...element.querySelectorAll<HTMLElement>('[data-entity-id]')].map((node) => {
+      setEdges([...element.querySelectorAll<HTMLElement>(':scope > .detail-device-grid > [data-entity-id]')].map((node) => {
         const target = node.querySelector('.detail-resource-icon')!.getBoundingClientRect()
         const end = target.top - bounds.top, x = target.left - bounds.left + target.width / 2
         return { key: `${node.dataset.entityKind}:${node.dataset.entityId}`, path: `M 40 ${start} V ${end - 16} H ${x} V ${end}` }
@@ -88,7 +98,7 @@ export function NetworkDetailAttachments({ entities, workloads, selectedId, sele
     const observer = new ResizeObserver(measure)
     observer.observe(element)
     observer.observe(subnet)
-    for (const node of element.querySelectorAll<HTMLElement>('[data-entity-id]')) observer.observe(node)
+    for (const node of element.querySelectorAll<HTMLElement>(':scope > .detail-device-grid > [data-entity-id]')) observer.observe(node)
     measure()
     return () => observer.disconnect()
   }, [subnetId, visibleKeys])
@@ -107,19 +117,33 @@ export function NetworkDetailAttachments({ entities, workloads, selectedId, sele
         {edges.map((edge) => <path key={edge.key} d={edge.path} data-attachment-edge={edge.key} />)}
       </svg>
     </>}
-    {entities.length > 12 && <label>{t('Search attached entities')}<input type="search" value={query} onChange={(event) => { setQuery(event.target.value); setPage(0) }} /></label>}
+    {roots.length > 12 && <label>{t('Search attached entities')}<input type="search" value={query} onChange={(event) => { setQuery(event.target.value); setPage(0) }} /></label>}
     <div className="detail-device-grid">
       {visible.map((entity) => {
-        const reference = !!subnetId && entity.subnetIds.length > 1
+        const reference = !!subnetId && (entity.subnetIds.length > 1 || (entity.nicIds?.length ?? 0) > 1)
+        const child = nestedDevice(entity)
+        const backing = backingDevices.get(entity.backingDeviceId ?? '')
+        const health = entity.backendHealth ?? []
+        const simulatedFailure = health.some(entry => entry.simulated)
+        const vmFailure = entity.simulatedVmFailure || backing?.simulatedVmFailure
+        const declaredHealth = health.some(entry => entry.status === 'unhealthy')
+          ? health.every(entry => entry.status === 'unhealthy') ? 'unhealthy' : 'mixed' : undefined
+        const healthDescription = declaredHealth ? health.map(entry =>
+          `${entry.loadBalancerName} / ${entry.probeName}: ${t(entry.status === 'unhealthy' ? 'Declared unhealthy'
+            : entry.status === 'healthy' ? 'Declared healthy' : 'Unknown')}`).join('; ') : undefined
         return <div key={`${entity.kind}:${entity.id}`}
         className="detail-device" data-entity-id={entity.id} data-entity-kind={entity.kind}
-        data-original-entity={!reference ? `${entity.kind}:${entity.id}` : undefined}
+        data-declared-health={declaredHealth}
+        data-simulated-nva-failure={simulatedFailure || undefined}
+        data-simulated-vm-failure={vmFailure || undefined}
+        data-original-entity={!reference && (!entity.loadBalancer || compactLoadBalancers) ? `${entity.kind}:${entity.id}` : undefined}
         data-attachment-reference={reference ? `${entity.kind}:${entity.id}` : undefined}
         onContextMenu={(event) => menu(event, entity)}
         onKeyDown={(event) => { if (event.key === 'ContextMenu' || event.key === 'F10' && event.shiftKey) menu(event, entity) }}
         data-selected={entity.workloadIds.includes(selectedId ?? '') || !!entity.target && entity.target.id === selectedTargetId} data-testid="detail-device">
         <button type="button" className="detail-device-target" aria-label={`${t(entity.label)}: ${entity.name}`} title={`${entity.name} · ${entity.id}`}
-          aria-description={[entity.id, ...(entity.subnetIds.length > 1 ? [t('Original entity; {0} declared subnet associations', entity.subnetIds.length)] : [])].join(' · ')}
+          aria-description={[entity.id, ...(entity.subnetIds.length > 1 ? [t('Original entity; {0} declared subnet associations', entity.subnetIds.length)] : []),
+            ...(healthDescription ? [healthDescription] : [])].join(' · ')}
           aria-pressed={entity.target ? entity.target.id === selectedTargetId : undefined}
           onClick={(event) => {
             if (entity.kind === 'nic' && entity.workloadIds[0]) onSelect(entity.workloadIds[0])
@@ -130,9 +154,46 @@ export function NetworkDetailAttachments({ entities, workloads, selectedId, sele
           <img className="detail-resource-icon" src={resourceIcon(entity)} alt="" />
           <span><small>{t(entity.label)}:</small><strong>{entity.name}</strong></span>
         </button>
+        {(vmFailure || declaredHealth) && <span className="detail-backend-health" title={healthDescription}>
+          <span aria-hidden="true">&times; </span>{t(vmFailure ? 'Simulated VM failure' : simulatedFailure ? 'Simulated failure (LB health only)'
+            : declaredHealth === 'unhealthy' ? 'LB probes declared unhealthy' : 'Some LB probes declared unhealthy')}
+        </span>}
         {(subnetId && entity.subnetAddresses ? entity.subnetAddresses.filter((entry) => entry.subnetId === subnetId).map((entry) => entry.address) : entity.addresses)
           .map((address, index) => <code className="detail-device-address" key={index}>{address}</code>)}
-        {entity.subnetIds.length > 1 && <>
+        {entity.loadBalancer && compactLoadBalancers && <div className="detail-lb-summary">
+          {entity.loadBalancer.frontends.map(frontend => <code key={frontend.id}>{frontend.address ?? t('IP address unknown')}</code>)}
+          <small>{t('Backend membership')}: {[...new Set(entity.loadBalancer.pools.flatMap(pool => pool.members.map(member => member.nicId)))].length}</small>
+          {entity.loadBalancer.pools.some(pool => pool.unknown) && <small>{t('Backend membership unknown')}</small>}
+        </div>}
+        {entity.loadBalancer && !compactLoadBalancers && <div className="detail-lb-relationships">
+          <strong>{t('Frontend placement')}</strong>
+          {!entity.loadBalancer.frontends.length && <p>{t('Frontend scope unknown')}</p>}
+          {entity.loadBalancer.frontends.map((frontend) => <div key={frontend.id} className="detail-lb-endpoint">
+            <span>{frontend.name} · {t(frontend.kind === 'private' ? 'Internal frontend' : 'Public frontend')}</span>
+            <code>{frontend.address ?? t('IP address unknown')}</code>
+            <small>{frontend.id}</small>
+            {frontend.subnetId && <button type="button" onClick={() => onRevealSubnet?.(frontend.subnetId!)}>
+              {t('Subnet')}: {subnetNames?.get(frontend.subnetId) ?? frontend.subnetId}
+            </button>}
+            {frontend.publicIpId && <small>{t('Public IP')}: <code>{frontend.publicIpId}</code></small>}
+          </div>)}
+          <strong>{t('Backend membership')}</strong>
+          {entity.loadBalancer.pools.map((pool) => <div key={pool.id}>
+            <span>{pool.name}</span> <small>{pool.id}</small>
+            {pool.unknown && <p>{t('Backend membership unknown')}</p>}
+            {!pool.unknown && !pool.members.length && <p>{t('No declared backend members')}</p>}
+            {pool.members.map((member) => <div key={member.key} className="detail-lb-endpoint">
+              <button type="button" aria-label={`${t('Backend membership')}: ${member.name} · ${member.workloadId} · ${member.nicId} · ${member.ipConfigurationId}`}
+                aria-pressed={selectedId === member.workloadId} onClick={() => onSelect(member.workloadId)}>{member.name}</button>
+              <code>{member.address ?? t('IP address unknown')}</code>
+              <small>{member.workloadId} · {member.nicId} · {member.ipConfigurationId}</small>
+              {member.subnetId && <button type="button" onClick={() => onRevealSubnet?.(member.subnetId!)}>
+                {t('Subnet')}: {subnetNames?.get(member.subnetId) ?? member.subnetId}
+              </button>}
+            </div>)}
+          </div>)}
+        </div>}
+        {!entity.loadBalancer && entity.subnetIds.length > 1 && <>
           {reference ? <button type="button" className="detail-original-link" title={t('Attachment reference → original entity')}
             aria-label={t('Attachment reference → original entity')} onClick={() => onRevealOriginal?.(entity)}>
             {t('Attachment reference → original entity')}
@@ -143,15 +204,24 @@ export function NetworkDetailAttachments({ entities, workloads, selectedId, sele
             </button>)}
           </div>}
         </>}
-        {workloads.filter((workload) => entity.workloadIds.includes(workload.id)).map((workload) => <button key={workload.id}
+        {backing && !child && <button type="button" className="detail-original-link"
+          data-backing-reference={backing.id} onClick={() => onRevealOriginal?.(backing)}
+          aria-label={`${t('Backing device → original')}: ${backing.name}`}>
+          {t('Backing device → original')}: {backing.name}
+        </button>}
+        {!child && workloads.filter((workload) => entity.workloadIds.includes(workload.id)).map((workload) => <button key={workload.id}
           type="button" className="detail-workload-reference" title={`${t('Workload')}: ${workload.name} · ${workload.id}`}
           aria-label={`${t('Workload')}: ${workload.name} · ${workload.id}`}
           aria-pressed={selectedId === workload.id} onClick={() => onSelect(workload.id)}>
           {workload.name}
         </button>)}
+        {child && <div className="detail-backed-device" data-backing-relationship={`${entity.id}:${child.id}`}>
+          <NetworkDetailAttachments entities={[child]} workloads={workloads} selectedId={selectedId} selectedTargetId={selectedTargetId}
+            onSelect={onSelect} onActions={onActions} onRevealOriginal={onRevealOriginal} onRevealSubnet={onRevealSubnet} subnetNames={subnetNames} />
+        </div>}
       </div>})}
     </div>
-    {entities.length > 12 && <div className="row detail-pagination">
+    {roots.length > 12 && <div className="row detail-pagination">
       <button type="button" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>{t('Previous attachments')}</button>
       <span role="status">{t('Showing {0} of {1} attachments', Math.min(12, Math.max(0, matches.length - currentPage * 12)), matches.length)}</span>
       <button type="button" disabled={(currentPage + 1) * 12 >= matches.length} onClick={() => setPage(currentPage + 1)}>{t('Next attachments')}</button>

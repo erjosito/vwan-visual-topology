@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Topology } from './model'
-import { createEmptyAzNetTopology, sampleHubSpokeFirewallUdr } from './azure-net/model'
+import { createEmptyAzNetTopology } from './azure-net/model'
+import { sampleHubSpokeFirewallUdr } from './azure-net/samples'
 import { simulate } from './routing'
 import { traceNodePath } from './paths'
 import { simulateAzNet, traceAzNetPair } from './azure-net/engine'
@@ -252,6 +253,11 @@ describe('actual N-1 domain routing rather than degree heuristics', () => {
   for (const full of [false, true]) it(`separates shared-domain circuits, baseline faults and surviving-site alternate (${full ? 'full' : 'hub-spoke'})`, () => {
     const t = azFailureFixture(full)
     t.erLinks.push({ ...t.erLinks[1], id: 'apparent-backup' })
+    const tied = analyzeAzResilience(t)
+    expect(tied.baselineWorking).toBe(1)
+    expect(tied.baselineUnknown).toBe(2)
+    expect(tied.gaps.every((gap) => gap.baseline.assessed)).toBe(true)
+    t.erLinks = t.erLinks.filter((link) => link.id !== 'apparent-backup')
     const report = analyzeAzResilience(t)
     expect(report.endpointExclusions.length).toBe(report.endpointUnavailable)
     expect(report.gaps.every((g) => g.scenarioId === `${g.fault.kind}:${g.fault.id}` && g.category === 'n-1-resilience-gap')).toBe(true)

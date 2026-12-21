@@ -1,9 +1,10 @@
+import { openWorkspaceMenu, revealInDisclosures } from './document-action-helpers'
 import { expect, test } from '@playwright/test'
 import { azHubFirewallTopology, hubFirewallTopology } from '../tests/fixtures/hub-firewall'
 import { executePlatform } from '../src/platform/service'
 import type { PlatformRequest } from '../src/platform/contract'
 
-for (const mode of ['vwan', 'full'] as const) {
+for (const mode of ['full'] as const) {
   test(`${mode}: ID-only propagation retains bidirectional Firewall inspection in the browser worker`, async ({ page }) => {
     const document = mode === 'vwan'
       ? { mode, topology: hubFirewallTopology('published-vnet') }
@@ -58,7 +59,9 @@ for (const mode of ['vwan', 'full'] as const) {
       return mode === 'vwan' ? value : value.topology
     }, { key, mode })
     await expect.poll(async () => (await saved()).name).toContain('Selective Firewall')
+    await openWorkspaceMenu(page, 'View')
     await page.getByLabel('Theme', { exact: true }).selectOption(mode === 'full' ? 'dark' : 'light')
+    await page.keyboard.press('Escape')
     if (mode === 'vwan') {
       await page.getByLabel('Select hub Local secure hub', { exact: true }).focus()
       await page.keyboard.press('Shift+F10')
@@ -66,9 +69,10 @@ for (const mode of ['vwan', 'full'] as const) {
     } else {
       await page.getByTestId('aznet-vwanhub-hub-local').focus()
       await page.keyboard.press('Shift+F10')
-      await page.getByRole('menuitem', { name: 'Configure Hub & Labels', exact: true }).click()
+      await page.getByRole('menuitem', { name: 'Configure virtual hub', exact: true }).click()
     }
     const editor = page.getByRole('region', { name: 'Static hub Firewall routing', exact: true })
+    await revealInDisclosures(page.getByRole('region', { name: 'Static hub Firewall routing', exact: true, includeHidden: true }))
     await expect(editor.getByRole('checkbox', { name: 'Declare local Azure Firewall', exact: true })).toBeChecked()
     await expect(editor.getByRole('textbox', { name: 'Local Firewall ID', exact: true })).toHaveValue('fw-local')
     await editor.getByRole('textbox', { name: 'Destination prefixes defaultRouteTable 1', exact: true }).fill('10.1.0.1/8')
@@ -116,8 +120,12 @@ for (const mode of ['vwan', 'full'] as const) {
     await page.keyboard.press('Escape')
     await page.reload()
     expect(await saved()).toEqual(topology)
+    await openWorkspaceMenu(page, 'View')
     await page.getByRole('combobox', { name: 'Language / 言語', exact: true }).selectOption('ja')
+    await page.keyboard.press('Escape')
+    await openWorkspaceMenu(page, 'View')
     await expect(page.getByRole('combobox', { name: '言語 / Language', exact: true })).toBeVisible()
+    await page.keyboard.press('Escape')
     if (mode === 'vwan') {
       await page.locator('[data-node-id="hub-local"]').focus()
       await page.keyboard.press('Shift+F10')
@@ -126,9 +134,10 @@ for (const mode of ['vwan', 'full'] as const) {
     } else {
       await page.getByTestId('aznet-vwanhub-hub-local').focus()
       await page.keyboard.press('Shift+F10')
-      const label = await page.evaluate(async () => (await import('/src/i18n.ts')).t('Configure Hub & Labels'))
+      const label = await page.evaluate(async () => (await import('/src/i18n.ts')).t('Configure virtual hub'))
       await page.getByRole('menuitem', { name: label, exact: true }).click()
     }
+    await revealInDisclosures(page.getByRole('region', { name: '静的ハブ Firewall ルーティング', exact: true, includeHidden: true }))
     await expect(page.getByRole('region', { name: '静的ハブ Firewall ルーティング', exact: true })).toContainText('配信を保証しません')
     expect(errors).toEqual([])
   })

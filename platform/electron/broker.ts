@@ -5,9 +5,10 @@ import { join } from 'node:path'
 import { admitJson } from '../../src/platform/service'
 import { importAzureCapture } from '../../src/azure-import'
 import { importAzNetCapture } from '../../src/azure-net/azure-import'
+import { MAX_DOCUMENT_BYTES } from '../../src/json-limits'
 
 export type Scope = { subscriptionId: string; tenantId: string }
-export type Collection = Scope & { mode: 'vwan' | 'hub-spoke' | 'full'; target: string }
+export type Collection = Scope & { mode: 'vwan' | 'full'; target: string }
 export type Executor = (args: string[], timeout: number, signal?: AbortSignal) => Promise<string>
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
 
@@ -107,7 +108,7 @@ export class AzureBroker {
 
   collect(input: Collection) { return this.track(async () => {
     if (this.collecting) throw new Error('A collection is already running.')
-    if (!input || !['vwan', 'hub-spoke', 'full'].includes(input.mode) || Object.keys(input).some((key) => !['subscriptionId','tenantId','mode','target'].includes(key))) throw new Error('Invalid collection request.')
+    if (!input || !['vwan', 'full'].includes(input.mode) || Object.keys(input).some((key) => !['subscriptionId','tenantId','mode','target'].includes(key))) throw new Error('Explicit WAN or resource-group collection scope required.')
     const args = scopeArguments({ subscriptionId: input.subscriptionId, tenantId: input.tenantId })
     if (typeof input.target !== 'string' || input.target.length > 512 || /["\r\n\0]/.test(input.target)) throw new Error('Invalid collection target.')
     if (input.mode === 'vwan') {
@@ -122,7 +123,7 @@ export class AzureBroker {
         join(this.scriptRoot, 'azure-read.ps1'), '-Operation', 'collect', ...args,
         '-Mode', input.mode, '-Target', input.target, '-OutputFile', file, '-CollectorRoot', this.collectorRoot,
       ], 20 * 60_000, this.controller.signal)
-      if ((await stat(file)).size > 4_000_000) throw new Error('Capture exceeds the desktop import limit.')
+      if ((await stat(file)).size > MAX_DOCUMENT_BYTES) throw new Error('Capture exceeds the desktop import limit.')
       const raw = JSON.parse((await readFile(file, 'utf8')).replace(/^\uFEFF/, ''))
       admitJson(raw)
       const capture = stripSecrets(raw)

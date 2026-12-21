@@ -1,7 +1,10 @@
 import { implicitWanId, resolvedWanId, resolvedWans } from '../wan-scopes'
 import type { AzNetTopology } from './model'
 import { t } from '../i18n'
+import { interWanVpnErrors } from '../inter-wan-vpn'
 import type { AzSelectedEntity } from './AzureNetDiagram'
+import { moveAzNode, normalizeAzWans, occupiedAzIds } from './node-position'
+export { moveAzWan, normalizeAzWans } from './node-position'
 export { azWanBranchTransit } from './wan-ownership'
 
 export type AzWanAction =
@@ -20,15 +23,7 @@ export function applyAzWanAction(action: AzWanAction, topology: AzNetTopology,
     return
   }
   if (action.kind === 'move-node') {
-    commit((draft) => {
-      if (action.nodeKind === 'wan') {
-        moveAzWan(draft, action.nodeId, action.x, action.y)
-      } else {
-        const nodes = { vnet: draft.vnets, 'vwan-hub': draft.vwanHubs, 'er-location': draft.erLocations, site: draft.sites }
-        const node = nodes[action.nodeKind].find((entry) => entry.id === action.nodeId)
-        if (node) Object.assign(node, { x: action.x, y: action.y })
-      }
-    })
+    commit(draft => moveAzNode(draft, action.nodeKind, action.nodeId, action.x, action.y))
     return
   }
   if (action.kind === 'attach-vnet') {
@@ -51,38 +46,6 @@ export function applyAzWanAction(action: AzWanAction, topology: AzNetTopology,
   if (created) onCreated(action.kind === 'add-wan' ? { kind: 'wan', wanId: id } : { kind: 'vwan-hub', hubId: id })
 }
 
-function occupiedAzIds(topology: AzNetTopology): Set<string> {
-  const ids = new Set<string>()
-  const visit = (value: unknown) => {
-    if (!value || typeof value !== 'object') return
-    if ('id' in value && typeof value.id === 'string') ids.add(value.id)
-    for (const child of Object.values(value)) visit(child)
-  }
-  visit(topology)
-  return ids
-}
-
-export function normalizeAzWans(topology: AzNetTopology) {
-  if (topology.wans === undefined) {
-    const occupied = occupiedAzIds(topology)
-    let id = implicitWanId
-    while (occupied.has(id)) id += '-wan'
-    topology.wans = resolvedWans(undefined, topology.vwanHubs).map((wan) => ({
-      ...wan, id, allowBranchToBranchTraffic: topology.allowBranchToBranchTraffic,
-    }))
-    for (const hub of topology.vwanHubs) hub.wanId = id
-  }
-  return topology.wans
-}
-
-export function moveAzWan(topology: AzNetTopology, wanId: string, x: number, y: number) {
-  const legacy = topology.wans === undefined
-  const wans = normalizeAzWans(topology)
-  topology.layout ??= { mode: 'layered', positions: {} }
-  const positions = topology.layout.positions[topology.layout.mode] ??= {}
-  positions[legacy ? wans[0].id : wanId] = { x, y }
-}
-
 export function createAzWan(topology: AzNetTopology) {
   const wans = normalizeAzWans(topology)
   if (wans.length >= 2) throw new Error('A maximum of two Virtual WANs is supported.')
@@ -101,6 +64,8 @@ export function assignAzHubWan(topology: AzNetTopology, hubId: string, wanId: st
   if (!wans.some((wan) => wan.id === wanId)) throw new Error('Select a Virtual WAN.')
   const hub = topology.vwanHubs.find((entry) => entry.id === hubId)
   if (!hub) throw new Error('Virtual WAN hub not found.')
+  const errors = interWanVpnErrors(topology.wans, topology.vwanHubs.map((entry) => entry.id === hubId ? { ...entry, wanId } : entry), topology.interWanVpns)
+  if (errors.length) throw new Error(errors.join(' '))
   hub.wanId = wanId
 }
 

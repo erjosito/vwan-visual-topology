@@ -211,17 +211,17 @@ export function analyzeAzResilience(topology: AzNetTopology, budget: ResilienceB
     if (a.ref.kind === 'site' && b.ref.kind === 'site' && a.ref.siteId === b.ref.siteId) continue
     totalPairs++
     if (pairs.length >= (budget.maxPairs ?? 200)) continue
-    const ids = [a, b].map((e) => e.ref.kind === 'subnet' ? e.ref.vnetId : e.ref.kind === 'site' ? e.ref.siteId : '')
+    const ids = [a, b].map((e) => e.ref.kind === 'subnet' || e.ref.kind === 'vnet' ? e.ref.vnetId : e.ref.kind === 'site' ? e.ref.siteId : '')
     pairs.push({
       id: `${a.key}>${b.key}`, name: `${a.label} ↔ ${b.label}`, endpointIds: ids,
       remediation: (fault) => independentPathGuidance(fault, [...topology.vwanHubs, ...topology.vnets.filter((v) => v.gateways.some((g) => g.enabled))], topology.erLocations),
       trace: (active, simulation) => {
         const t = active as AzNetTopology
         const pair = traceAzNetPair(t, simulation as ReturnType<typeof simulateAzNet>, a.ref, a.defaultIp, b.ref, b.defaultIp)
-        const validOwner = (endpoint: typeof a) => new Set(getAzNetEndpoints(t).filter((e) => e.group === 'site' || e.ref.kind === 'subnet')
+        const validOwner = (endpoint: typeof a) => new Set(getAzNetEndpoints(t).filter((e) => e.group === 'site' || e.ref.kind === 'subnet' || e.ref.kind === 'vnet')
           .filter((e) => contains(e.prefix, ipv4(endpoint.defaultIp)!)).map((e) => azEndpointKey(e.ref))).size === 1
         return {
-          assessed: validOwner(a) && validOwner(b) &&
+          assessed: !pair.representativePaths && validOwner(a) && validOwner(b) &&
             ![pair.forward, pair.reverse].some((trace) => trace.summaryReason.startsWith('No complete forwarding path')),
           working: pair.forward.status === 'delivered' && pair.reverse.status === 'delivered' && pair.symmetricInspection,
           forward: [pair.forward.status, pair.forward.summaryReason, ...pair.forward.hops.map((h) => `${h.nodeName}: ${h.detail}`)],
@@ -231,7 +231,7 @@ export function analyzeAzResilience(topology: AzNetTopology, budget: ResilienceB
     })
   }
   const report = evaluate(topology, pairs, projectAzFailures, simulateAzNet,
-    ['No declared connectivity exclusions in this mode: full landscape connectivity assumed for workload subnets and distinct site prefixes. Intentional isolation is a baseline fault under this assumption, not an N-1 gap.',
+    ['No declared connectivity exclusions in this mode: full landscape connectivity assumed for workload endpoints (known subnets or subnet-free VNet address spaces) and distinct site prefixes. Intentional isolation is a baseline fault under this assumption, not an N-1 gap.',
       'Infrastructure-only subnets and Internet endpoints are excluded. Effective routes/UDRs and independently traced return paths are checked. Stateless path differences alone are not faults; modeled stateful inspection must be symmetric.'], budget, totalPairs)
   const errors = validationErrors
   if (errors.length) { report.complete = false; report.limitations.push(`Invalid baseline configuration: ${errors.join(' ')}`) }

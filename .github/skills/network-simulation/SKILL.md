@@ -20,8 +20,16 @@ to an open simulator canvas. No generic shell or collection tool is provided.
 
 ## Workflow
 
-1. Discover `get_capabilities` and `get_schema` for the selected mode. Preserve
-   native topology versions and explicit unsupported behavior.
+1. Use only `mode: full` with a native v2 topology. Virtual WAN and hub-and-spoke
+   are architectures within Full Hybrid, not separate modes. Do not alias retired
+   mode values or convert legacy VWAN v1 JSON.
+   Discover `get_capabilities` and `get_schema` for Full Hybrid. When
+   offered, add `topic` (`request`, `requirements`, `endpoints`, `packet` or
+   `evidence-query`) for a compact Draft 7 JSON Schema. Omit topic for authored
+   examples. Coverage is structural: topology, application and previousTopology
+   remain explicitly opaque; ownership, IPv4 and operation/waypoint compatibility
+   still require native validation. Schema acceptance is not modeled support.
+   Preserve native v2 topology identities and explicit unsupported behavior.
 2. Record every user requirement and assumption. Translate supported goals
    into uniquely identified `flow` or exact-table `route` assertions; list
    interpretive, bandwidth, SLA, firewall-policy and other unsupported goals
@@ -54,6 +62,36 @@ The simulator models steady-state routing, not elapsed Azure convergence,
 traffic delivery, firewall rules/NAT/session enforcement or vendor internals.
 It reevaluates HRP changes immediately and does not require route bouncing.
 
+## Azure discovery to native topology
+
+Treat Azure inventory, captured route observations and an authored simulation
+as different evidence sources. Structural Azure capture import does not
+reconstruct external advertisements, spoke NVA BGP peers, interface IPs or
+downstream routing. An ASN, hub `ASPath` preference or Routing Intent is not
+an observed BGP route or an NVA declaration.
+
+- Preserve one native spoke per original VNet, its hub attachment and every
+  known canonical IPv4 prefix. Do not silently combine VNets, truncate arrays,
+  drop connections or change VPN/ExpressRoute transports to make validation pass.
+- Preserve each original VNet and every known canonical prefix in native v2.
+  Retain explicit unknown-address capture uncertainty; an unread address space
+  cannot establish modeled reachability. Obtain missing inventory or describe
+  the unresolved scope; never invent addresses. Native admission limits are
+  application budgets, not Azure quotas.
+- Preserve supplied `learnSiteRoutes` settings in a structural correction.
+  A separate simulation candidate may enable learning of supplied site prefixes
+  only as an explicit assumption. Sites with no prefixes or downstream exports
+  cannot generate advertisements merely by enabling learning. Do not substitute
+  model-default ASNs for captured ASN evidence or invent observed AS paths.
+- Compare resource IDs, attachments, prefix sets, connection transports and
+  learning settings before and after transformation. Report every difference,
+  including omitted resources and native defaults applied during admission.
+- Validate the exact output through `start_simulation`, then use uniquely
+  identified route assertions for the intended modeled advertisements.
+  Import success establishes structural validity, not live routing parity.
+
+See `docs/azure-files.md` for the customer-facing discovery checklist.
+
 ## Targeted evidence
 
 When `query_evidence` is offered, prefer it for a specific failed/unknown
@@ -65,7 +103,7 @@ typed `query`:
 - `{kind:"routes",table:{kind:"hub",hubId:"original-hub",tableId:"original-table"}}`
 
 The optional prefix is an exact canonical IPv4 CIDR, never an address lookup.
-Standalone VWAN supports hub tables only. Subnet owners must match; hub queries
+Full Hybrid supports original hub and subnet tables. Subnet owners must match; hub queries
 never fall back to Default. No BGP peer or arbitrary JSON-path selectors exist.
 All selected/non-selected candidates and suppressed subnet routes are retained.
 Concatenate bounded `jsonText` pages in offset order, following `nextOffset`;

@@ -23,6 +23,9 @@ const unavailable = (reason: string): Projection => ({
 })
 
 function projectEvidence(result: PlatformResult, query: EvidenceQuery): Projection {
+  if (result.document && (result.document.mode !== 'full' || result.document.topology.version !== 2)) {
+    throw new Error('Only full mode with native topology v2 is supported.')
+  }
   if (query.kind === 'assessment') {
     const assessment = result.assessments.find(assessment => assessment.id === query.assessmentId)
     if (!assessment) return unavailable('No assessment with that exact requirement ID exists in this result.')
@@ -43,24 +46,6 @@ function projectEvidence(result: PlatformResult, query: EvidenceQuery): Projecti
   if (!document) return unavailable('No admitted document is available to establish table ownership.')
   const { table, prefix } = query
   const matches = (route: { prefix: string }) => prefix === undefined || route.prefix === prefix
-  if (document.mode === 'vwan') {
-    if (table.kind !== 'hub') throw new Error('Standalone VWAN route queries require an owned hub table, not a subnet.')
-    const hub = document.topology.hubs.find(hub => hub.id === table.hubId)
-    if (!hub || !hubRouteTables(hub).some(entry => entry.id === table.tableId)) throw new Error('Unknown owned hub table.')
-    if (!simulation) return unavailable('No simulation evidence is available for this owned table.')
-    if ('subnetTables' in simulation) throw new Error('Stored simulation provider does not match the document.')
-    const routes = simulation.hubTables?.[hub.id]?.[table.tableId]
-    if (!routes) return unavailable('No route evidence is available for this owned table.')
-    const coverage = simulation.hubTableCoverage?.[hub.id]?.[table.tableId]
-    return {
-      available: true, scopeComplete: simulation.converged && coverage?.complete === true,
-      data: {
-        routeShape: 'vwan-decisions', routes: routes.filter(matches),
-        coverage: coverage ?? null, converged: simulation.converged,
-        limitationScope: 'document', limitations: result.limitations,
-      },
-    }
-  }
   if (table.kind === 'hub') {
     const hub = document.topology.vwanHubs.find(hub => hub.id === table.hubId)
     if (!hub || !hubRouteTables(hub).some(entry => entry.id === table.tableId)) throw new Error('Unknown owned hub table.')

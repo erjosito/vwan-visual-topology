@@ -33,6 +33,7 @@ function component(topology: AzNetTopology, owner: { kind: 'vnet' | 'hub'; id: s
   }
   for (const link of topology.erLinks) connect(key('er', link.locationId), target(link.targetKind, link.targetId))
   for (const link of topology.vpnConnections) connect(key('site', link.siteId), target(link.targetKind, link.targetId))
+  for (const link of topology.interWanVpns ?? []) connect(key('hub', link.aHubId), key('hub', link.bHubId))
   for (const link of topology.siteLinks) connect(key('site', link.siteAId), key('site', link.siteBId))
   for (const kind of ['hub', 'er']) {
     const resources = kind === 'hub' ? topology.vwanHubs : topology.erLocations

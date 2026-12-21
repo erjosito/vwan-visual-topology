@@ -4,8 +4,9 @@ import { confirmConfigurationSwitch } from './configuration-selection'
 import './vpn-nat-messages-ja'
 import type { AzNetTopology, AzVpnConnection } from './azure-net/model'
 import { VpnGatewaySettings } from './azure-net/VnetRoutingSettings'
-import { VPN_NAT_CAPABILITIES, validateVpnNat, vpnNatGateway, type ClassicVpnNatGateway, type VpnNatRule } from './vpn-nat'
-import { traceVpnNatPacket, type VpnNatPacketResult } from './vpn-nat-packet'
+import { VPN_NAT_CAPABILITIES, isClassicVpnNatSku, validateVpnNat, vpnNatGateway, type VpnNatRule } from './vpn-nat'
+import { traceVpnNatPacket, type VpnNatPacketRequest, type VpnNatPacketResult } from './vpn-nat-packet'
+import { VpnNatFlowDiagram } from './VpnNatFlowDiagram'
 
 type Props = { topology: AzNetTopology; commit: (edit: (draft: AzNetTopology) => void) => void }
 const updateChecked = (topology: AzNetTopology, commit: Props['commit'], edit: (draft: AzNetTopology) => void) => {
@@ -49,22 +50,18 @@ export function VpnNatGatewayEditor({ topology, targetKind, targetId, commit, sh
         updateChecked(topology, commit, (draft) => {
           if (classic) {
             const target = draft.vnets.flatMap((vnet) => vnet.gateways).find((gateway) => gateway.id === targetId)!
-            const sku = String(data.get('sku')) as ClassicVpnNatGateway['sku']
+            const sku = target.sku
+            if (!isClassicVpnNatSku(sku)) throw new Error(t('Select a NAT-supported Gateway SKU above before saving NAT capability.'))
             target.vpnNat = { sku, bgpRouteTranslation: data.has('bgpTranslation') }
-            target.sku = sku
-            if (/^VpnGw[45](AZ)?$/.test(sku)) target.vpnGatewayGeneration = 'Generation2'
           }
           else draft.vwanHubs.find((hub) => hub.id === targetId)!.vpnNat = { bgpRouteTranslation: data.has('bgpTranslation') }
         })
         setError('')
       } catch (error) { setError(error instanceof Error ? error.message : String(error)) }
     }}>
-      {classic && <label className="field">{t('Classic VPN NAT SKU')}<select name="sku" defaultValue={config && 'sku' in config ? config.sku : 'kind' in gateway && /^VpnGw[2-5](AZ)?$/.test(gateway.sku ?? '') ? gateway.sku : 'VpnGw2AZ'}>
-        {['VpnGw2', 'VpnGw3', 'VpnGw4', 'VpnGw5', 'VpnGw2AZ', 'VpnGw3AZ', 'VpnGw4AZ', 'VpnGw5AZ'].map((sku) => <option key={sku}>{sku}</option>)}
-      </select></label>}
-      {classic && <p>{t('VPN NAT requires VpnGw2–5 or their AZ variants; VpnGw1 and VpnGw1AZ do not support NAT. Saving this capability also sets the actual gateway SKU above.')}</p>}
+      {classic && <p>{t('NAT uses the Gateway SKU above, not a separate SKU. VPN NAT requires VpnGw2–5 or their AZ variants; VpnGw1 and VpnGw1AZ do not support NAT. With NAT capability configured, only NAT-supported SKUs can be selected.')}</p>}
       {classic && config && 'sku' in config && 'kind' in gateway && gateway.sku && gateway.sku !== config.sku &&
-        <p role="status">{t('The actual gateway SKU differs from the declared NAT capability. Select a supported NAT SKU and save the capability to align them.')}</p>}
+        <p role="status">{t('Legacy NAT capability differs from the gateway SKU. Save NAT capability to align it with the Gateway SKU above.')}</p>}
       <label><input type="checkbox" name="bgpTranslation" defaultChecked={config?.bgpRouteTranslation ?? false} />{t('Enable gateway BGP route translation')}</label>
       <p>{t('Gateway-wide setting; only exact prefixes with matching connection-owned NAT rules are translated. Unmatched connections and prefixes stay unchanged. Static routing requires explicit post-NAT routes.')}</p>
       <button type="submit">{t('Save VPN NAT gateway capability')}</button>
@@ -176,22 +173,22 @@ export function VpnNatConnectionEditor({ topology, connectionId, commit, showGat
 }
 
 function VpnNatPacketInspector({ topology, connection }: { topology: AzNetTopology; connection: AzVpnConnection }) {
-  const [assessment, setAssessment] = useState<{ topology: AzNetTopology; result: VpnNatPacketResult }>()
+  const [assessment, setAssessment] = useState<{ topology: AzNetTopology; request: VpnNatPacketRequest; result: VpnNatPacketResult }>()
   const result = assessment?.topology === topology ? assessment.result : undefined
   const [error, setError] = useState('')
-  const tupleText = (tuple: NonNullable<VpnNatPacketResult['forward']['tuple']>) => `${tuple.sourceAddress}:${tuple.sourcePort} → ${tuple.destinationAddress}:${tuple.destinationPort} (${tuple.protocol})`
   return <section className="aznet-card" data-testid="vpn-nat-packet-inspector">
     <h3>{t('VPN NAT packet assessment')}</h3>
     <p>{t('Enter the initiator-visible destination, using the external mapping when required. Native route tables, UDRs, peering and hub association still decide the path; NAT does not create routes.')}</p>
-    <form onSubmit={(event) => {
+    <form onChange={() => { setAssessment(undefined); setError('') }} onSubmit={(event) => {
       event.preventDefault()
       try {
         const data = new FormData(event.currentTarget)
-        setAssessment({ topology, result: traceVpnNatPacket(topology, { connectionId: connection.id, direction: String(data.get('direction')) as 'ingress' | 'egress', tuple: {
+        const request: VpnNatPacketRequest = { connectionId: connection.id, direction: String(data.get('direction')) as 'ingress' | 'egress', tuple: {
           sourceAddress: String(data.get('source')).trim(), destinationAddress: String(data.get('destination')).trim(),
           sourcePort: Number(data.get('sourcePort')), destinationPort: Number(data.get('destinationPort')),
           protocol: String(data.get('protocol')) as 'tcp' | 'udp',
-        } }) })
+        } }
+        setAssessment({ topology, request, result: traceVpnNatPacket(topology, request) })
         setError('')
       } catch (error) { setAssessment(undefined); setError(error instanceof Error ? error.message : String(error)) }
     }}>
@@ -204,24 +201,6 @@ function VpnNatPacketInspector({ topology, connection }: { topology: AzNetTopolo
       <button type="submit">{t('Assess VPN NAT packet')}</button>
     </form>
     {error && <p role="alert">{error}</p>}
-    {result && <div data-testid="vpn-nat-packet-result" aria-live="polite">
-      <p>{t('VPN routing and translation only; security and application delivery are not assessed.')}</p>
-      {[result.forward, result.reply].map((leg) => <section key={leg.direction} data-testid={`vpn-nat-${leg.direction}`}>
-        <h4>{t(leg.direction === 'forward' ? 'Forward VPN routing' : 'Conditional VPN reply')}: {t(leg.routing)}</h4>
-        {leg.tuple && <code>{tupleText(leg.tuple)}</code>}
-        <ol>{leg.steps.map((step, index) => {
-          const rule = connection.nat?.rules.find((rule) => rule.id === step.entity.id)
-          return <li key={index}><p>{rule?.name}: <code>{rule?.mode} {rule?.type} {rule?.internalMapping} ↔ {rule?.externalMapping}</code></p>
-            <p>{t(leg.direction === 'reply' ? 'Paired reverse mapping; no separate DNAT rule.'
-              : rule?.type === 'Dynamic' ? 'Illustrative dynamic source allocation; internal-side initiation only.'
-                : 'Static 1:1 address offset mapping; either side may initiate.')}</p>
-            <code>{tupleText(step.before)} / {step.after && tupleText(step.after)}</code></li>
-        })}</ol>
-        {leg.native && !Array.isArray(leg.native) && <details><summary>{t('Native VPN forwarding evidence')}</summary><ol>{leg.native.hops.map((hop) =>
-          <li key={hop.index}>{hop.detail}</li>)}</ol></details>}
-        {leg.reasons.map((reason) => <p key={reason}>{reason}</p>)}
-      </section>)}
-      <p>{t('Dynamic allocations are illustrative and isolated to this assessment; no capacity, timeout or live session state is predicted.')}</p>
-    </div>}
+    {result && assessment && <VpnNatFlowDiagram connection={connection} request={assessment.request} result={result} />}
   </section>
 }

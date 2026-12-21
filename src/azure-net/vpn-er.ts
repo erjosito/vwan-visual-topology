@@ -2,7 +2,7 @@ import { cidr, contains, ipv4 } from '../validation'
 import { usableSubnetAddress } from './addressing'
 import { lookupCpeRoutes } from './cpe-routing'
 import type { AzBgpRibEntry, AzSimulationResult } from './engine'
-import type { AzNetTopology, AzVpnConnection, AzVpnInstance } from './model'
+import { isScalableErGateway, type AzNetTopology, type AzVpnConnection, type AzVpnInstance } from './model'
 
 export interface VpnErAssessment {
   state: 'available' | 'unavailable' | 'not-assessed'
@@ -39,6 +39,12 @@ export function assessVpnEr(topology: AzNetTopology, connection: AzVpnConnection
     return result('not-assessed', 'VPN over ER supports classic VPN gateways only, not Virtual WAN, SD-WAN or NVA endpoints.')
   }
   if (!gateway.enabled) return result('unavailable', 'VPN gateway is disabled.')
+  const azureLink = topology.erLinks.find((link) => link.id === path.azureLinkId)
+  const siteLink = topology.erLinks.find((link) => link.id === path.siteLinkId)
+  const erGateway = owner!.gateways.find((gateway) => gateway.id === azureLink?.targetId && gateway.kind === 'ExpressRoute')
+  if (azureLink?.targetKind === 'vnet-gateway' && erGateway?.enabled && isScalableErGateway(erGateway)) {
+    return result('unavailable', `Selected ExpressRoute gateway "${erGateway.name}" uses ErGwScale, which does not support IPsec over ExpressRoute. Independent Internet VPN coexistence is not affected.`)
+  }
   if ((!instance && gateway.activeActive !== false) || gateway.vpnType !== 'RouteBased' || gateway.publicIpSku !== 'Standard') {
     return result('not-assessed', 'Declare active/standby, RouteBased and Standard public-IP capability explicitly. Active/active endpoint ownership is not assessed.')
   }
@@ -57,9 +63,6 @@ export function assessVpnEr(topology: AzNetTopology, connection: AzVpnConnection
     || !privateAddress(path.azureEndpoint) || !privateAddress(path.onPremEndpoint)) {
     return result('unavailable', 'Enable private gateway IPs and Use Azure Private IP Address; declare RFC1918 endpoints with the Azure endpoint owned by GatewaySubnet.')
   }
-  const azureLink = topology.erLinks.find((link) => link.id === path.azureLinkId)
-  const siteLink = topology.erLinks.find((link) => link.id === path.siteLinkId)
-  const erGateway = owner!.gateways.find((gateway) => gateway.id === azureLink?.targetId && gateway.kind === 'ExpressRoute')
   if (!azureLink?.enabled || !siteLink?.enabled || !erGateway?.enabled || azureLink.targetKind !== 'vnet-gateway'
     || siteLink.targetKind !== 'site' || siteLink.targetId !== connection.siteId || siteLink.locationId !== azureLink.locationId) {
     return result('unavailable', 'Both selected ER links must be enabled on one circuit, connecting this site and an enabled ER gateway in the VPN VNet.')

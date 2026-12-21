@@ -1,17 +1,87 @@
 import { describe, expect, it } from 'vitest'
 import { cloudFixture, testOwner } from '../../tests/user-cloud-fixture'
 import { createEmptyAzNetTopology } from '../../src/azure-net/model'
-import { example } from '../../src/model'
 import type { CloudShare } from '../../src/cloud/contracts'
 import type { ContainerClient } from '@azure/storage-blob'
 import { Readable } from 'node:stream'
 import { blobStore } from './index'
+import { collectLearningStatistics, learningConsentPrefix } from './learning-statistics'
+import { curriculum } from '../../src/learning/curriculum'
 
 const id = '11111111-1111-4111-8111-111111111111'
 const path = `/api/cloud/topologies/${id}`
 const headers = (user = 'alice', version?: string) => ({
   Authorization: `Bearer ${user}`, 'Content-Type': 'application/json',
   ...(version ? { 'If-Match': version } : { 'If-None-Match': '*' }),
+})
+
+describe('optional learning statistics', () => {
+  const consentPath = '/api/cloud/learning-statistics'
+  it('requires explicit owner consent, protects its version and supports withdrawal', async () => {
+    const cloud = cloudFixture()
+    expect((await cloud.request(consentPath)).status).toBe(401)
+    expect((await cloud.request(consentPath, { headers: headers() })).status).toBe(404)
+    expect((await cloud.request(consentPath, { method: 'PUT', headers: headers(),
+      body: JSON.stringify({ version: 1, consent: false }) })).status).toBe(400)
+    const enabled = await cloud.request(consentPath, { method: 'PUT', headers: headers(),
+      body: JSON.stringify({ version: 1, consent: true }) })
+    expect(enabled.status).toBe(200)
+    const etag = (enabled.headers as Record<string, string>).ETag
+    expect((await cloud.request(consentPath, { headers: headers('bob') })).status).toBe(404)
+    expect((await cloud.request(consentPath, { method: 'DELETE', headers: headers('alice', '"stale"') })).status).toBe(412)
+    expect((await cloud.request(consentPath, { method: 'DELETE', headers: headers('alice', etag) })).status).toBe(204)
+    expect((await cloud.request(consentPath, { headers: headers() })).status).toBe(404)
+  })
+
+  it('counts only consenting accounts and uses completed challenges and checkpoint-gated Black Belt', async () => {
+    const cloud = cloudFixture()
+    const enable = (user: string) => cloud.request(consentPath, { method: 'PUT', headers: headers(user),
+      body: JSON.stringify({ version: 1, consent: true }) })
+    const saved = await enable('alice')
+    const completions = curriculum.assessments.map((assessment, index) => ({
+      courseId: curriculum.course.id, contentVersion: 10, lessonId: curriculum.course.lessonOrder[index],
+      lessonVersion: 1, lessonCompleted: true, taskId: assessment.taskId,
+      assessmentVersion: assessment.assessmentVersion, checkId: assessment.checkId,
+      awardId: `award-${index}`, points: 120, title: { en: 'Award', ja: 'Award' }, sessionId: 'session',
+      revision: 1, scope: 1, engineVersion: '1', completedAt: '2026-12-01T00:00:00Z',
+    }))
+    const progress = (user: string, records: typeof completions) => cloud.request('/api/cloud/progress', {
+      method: 'PUT', headers: headers(user), body: JSON.stringify({ version: 1, policyVersion: 1, completions: records }),
+    })
+    expect((await progress('alice', completions)).status).toBe(200)
+    expect((await progress('bob', completions)).status).toBe(200)
+    async function* names() { for (const key of cloud.data.keys()) if (key.startsWith(learningConsentPrefix)) yield key }
+    expect(await collectLearningStatistics(cloud.store, names())).toEqual({
+      version: 1, participants: 1, completedChallenge: 1, blackBelt: 1,
+    })
+    await enable('bob')
+    expect((await collectLearningStatistics(cloud.store, names())).participants).toBe(2)
+    await cloud.request(consentPath, { method: 'DELETE', headers: headers('alice', (saved.headers as Record<string, string>).ETag) })
+    expect(await collectLearningStatistics(cloud.store, names())).toEqual({
+      version: 1, participants: 1, completedChallenge: 1, blackBelt: 1,
+    })
+    for (const owner of ['c', 'd', 'e'].map(value => value.repeat(64))) {
+      await cloud.store.put(`${learningConsentPrefix}${owner}.json`, '{"version":1,"consent":true}', null)
+    }
+    const raw = (records: typeof completions) => JSON.stringify({ version: 1, policyVersion: 1, completions: records })
+    await cloud.store.put(`users/${'d'.repeat(64)}/progress.json`, raw(completions.slice(0, -1)), null)
+    await cloud.store.put(`users/${'e'.repeat(64)}/progress.json`,
+      raw([{ ...completions[0], lessonCompleted: false, taskId: 'unfinished', points: 1 }]), null)
+    expect(await collectLearningStatistics(cloud.store, names())).toEqual({
+      version: 1, participants: 4, completedChallenge: 2, blackBelt: 1,
+    })
+  })
+
+  it('skips withdrawn consent and rejects corrupt consent rather than publishing partial counts', async () => {
+    const cloud = cloudFixture()
+    const name = `${learningConsentPrefix}${testOwner('alice')}.json`
+    async function* names() { yield name }
+    expect(await collectLearningStatistics(cloud.store, names())).toEqual({
+      version: 1, participants: 0, completedChallenge: 0, blackBelt: 0,
+    })
+    await cloud.store.put(name, '{"consent":false}', null)
+    await expect(collectLearningStatistics(cloud.store, names())).rejects.toThrow('Invalid learning statistics consent')
+  })
 })
 
 describe('saved topology metadata', () => {
@@ -246,7 +316,7 @@ describe('user-isolated, conditional cloud operations', () => {
     expect(cloud.data.size).toBe(0)
     expect((await cloud.request('/api/cloud/progress', { method: 'OPTIONS', headers: { Origin: 'https://app.test' } })).status).toBe(204)
   })
-  it.each([createEmptyAzNetTopology(), example])('round-trips an admitted native topology without exposing another owner', async topology => {
+  it.each([createEmptyAzNetTopology()])('round-trips an admitted native topology without exposing another owner', async topology => {
     const cloud = cloudFixture(), value = { version: 1, name: 'Private design', topology }
     const saved = await cloud.request(path, { method: 'PUT', headers: headers(), body: JSON.stringify(value) })
     expect(saved.status).toBe(200)
@@ -258,6 +328,15 @@ describe('user-isolated, conditional cloud operations', () => {
     expect(JSON.stringify([...cloud.data.keys()])).toContain(testOwner('alice'))
     expect((await cloud.request(path, { method: 'DELETE', headers: headers('bob', (saved.headers as Record<string, string>).ETag) })).status).toBe(404)
     expect((await cloud.request(path, { headers: headers() })).status).toBe(200)
+  })
+  it('rejects legacy VWAN JSON without replacing the native saved record', async () => {
+    const cloud = cloudFixture(), value = { version: 1, name: 'Native design', topology: createEmptyAzNetTopology() }
+    const saved = await cloud.request(path, { method: 'PUT', headers: headers(), body: JSON.stringify(value) })
+    const replacement = await cloud.request(path, { method: 'PUT',
+      headers: headers('alice', (saved.headers as Record<string, string>).ETag),
+      body: JSON.stringify({ ...value, topology: { version: 1, name: 'Legacy WAN', hubs: [], spokes: [], sites: [], connections: [], siteLinks: [] } }) })
+    expect(replacement.status).toBe(400)
+    expect((await cloud.request(path, { headers: headers() })).jsonBody).toEqual(value)
   })
   it('rejects stale overwrites/deletes, unconditioned writes and invalid record ownership fields', async () => {
     const cloud = cloudFixture()

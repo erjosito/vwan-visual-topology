@@ -18,8 +18,8 @@ export function appendTransferLesson(bundle: CourseBundle) {
     ...[{ vnetId: 'orders', subnetId: 'orders-app', routeTableId: 'orders-policy' },
       { vnetId: 'supplier', subnetId: 'supplier-api', routeTableId: 'service-policy' }].map((params) => ({
       id: `${id}.${params.vnetId}-policy`, action: 'route-table.configure' as const, params,
-      instruction: params.vnetId === 'orders' ? l('Open the routing policy attached to the Application subnet in VNet Orders.', 'VNet Orders の Application サブネットに関連付いたルーティング ポリシーを開く。')
-        : l('Open the routing policy attached to the Service subnet in VNet Supplier.', 'VNet Supplier の Service サブネットに関連付いたルーティング ポリシーを開く。'),
+      instruction: params.vnetId === 'orders' ? l('Open the route table attached to the Application subnet in VNet Orders.', 'VNet Orders の Application サブネットに関連付いたルート テーブルを開く。')
+        : l('Open the route table attached to the Service subnet in VNet Supplier.', 'VNet Supplier の Service サブネットに関連付いたルート テーブルを開く。'),
     })),
   )
   bundle.checks.push(
@@ -70,8 +70,8 @@ export function appendTransferLesson(bundle: CourseBundle) {
       ['orders-routes', 'supplier-routes', 'orders-policy', 'supplier-policy'],
       [l('Compare the exact failing conversation with the working Operations conversation. Consider destination range, route source and each direction separately.',
         '失敗する通信と、正常な Operations の通信を比較します。宛先範囲、生成元、各方向を分けて考えます。'),
-      l('For each destination address, compare the longest matching prefix, including a candidate with next hop None. Navigation can open either policy table; it does not identify which rule to change.',
-        '各宛先で、None の候補も含め最長一致を比較します。案内では両方のポリシーを開けますが、変更すべき規則は指定しません。')]),
+      l('For each destination address, compare the longest matching prefix, including a candidate with next hop None. Navigation can open either route table; it does not identify which rule to change.',
+        '各宛先で、None の候補も含め最長一致を比較します。案内では両方のルート テーブルを開けますが、変更すべき規則は指定しません。')]),
     task('verify', 10, l('Revisit the repaired reply lookup', '修復後の復路を再確認する'),
       l('Reopen Effective routes for subnet Service in VNet Supplier at 10.141.0.0/16. Compare the candidate that now handles 10.141.3.10 with your starting observation.',
         'VNet Supplier の Service サブネットで有効なルートの 10.141.0.0/16 を再度開き、現在 10.141.3.10 を処理する候補と初期の観察を比較します。'), 'reply-check',

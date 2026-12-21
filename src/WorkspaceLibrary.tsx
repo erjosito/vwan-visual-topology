@@ -2,6 +2,8 @@ import { useEffect, useRef } from 'react'
 import { t, useLanguage } from './i18n'
 import { workspaceOriginals, workspaceStorageKeys, type WorkspaceProvider } from './workspace-session'
 import { readWorkspaceTabs, workspaceTabsKey, workspaceTabKey, type WorkspaceTab } from './workspace-tabs'
+import { MAX_DOCUMENT_BYTES } from './json-limits'
+import { ReportProblem, type FeedbackFailure } from './FeedbackEntry'
 
 function download(raw: string, name: string) {
   const url = URL.createObjectURL(new Blob([raw], { type: 'application/json' }))
@@ -10,9 +12,10 @@ function download(raw: string, name: string) {
   URL.revokeObjectURL(url)
 }
 
-export function WorkspaceLibrary({ required, notice, onOpen, onNew, onClose, onResumePractice, onReopen, onCloseAll, onResetTabs }: {
+export function WorkspaceLibrary({ required, notice, noticeFailure, onOpen, onNew, onClose, onResumePractice, onReopen, onCloseAll, onResetTabs }: {
   required: boolean
   notice?: string
+  noticeFailure?: FeedbackFailure
   onOpen: (provider: WorkspaceProvider) => void
   onNew: () => void
   onClose: () => void
@@ -44,13 +47,12 @@ export function WorkspaceLibrary({ required, notice, onOpen, onNew, onClose, onR
       const id = key?.match(/^network-simulator:workspace-tab:v1:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):topology$/)?.[1]
       if (!key || !id || open.has(id)) continue
       const raw = localStorage.getItem(key)
-      if (raw === null || raw.length > 4_000_000) continue
+      if (raw === null || raw.length > MAX_DOCUMENT_BYTES + 4096) continue
       let tab: WorkspaceTab | undefined
       let name = text('Unreadable recovery copy', '読み取れない復元用コピー')
       try {
         const parsed = JSON.parse(raw), topology = parsed.topology ?? parsed
-        const provider = topology.version === 1 && !topology.kind ? 'vwan'
-          : topology.version === 2 && topology.kind === 'azure-network-topology' ? 'azure-net' : undefined
+        const provider = topology.version === 2 && topology.kind === 'azure-network-topology' ? 'azure-net' : undefined
         if (typeof topology.name === 'string') name = topology.name.slice(0, 120)
         if (provider) tab = { id, provider, name }
       } catch {}
@@ -72,7 +74,7 @@ export function WorkspaceLibrary({ required, notice, onOpen, onNew, onClose, onR
     <header className="row dialog-heading"><h2 id="workspace-library-title">{text('Workspace', 'ワークスペース')}</h2>
       {!required && <button type="button" onClick={onClose}>{text('Close', '閉じる')}</button>}</header>
     <p>{text('Open topologies in separate tabs; your existing topologies stay open. New topologies can combine Virtual WAN and VNet-based networking. Saved topologies keep their original data format and routing behavior.', 'トポロジは別々のタブで開き、既存のトポロジはそのまま保持します。新しいトポロジでは Virtual WAN と VNet ベースのネットワークを組み合わせられます。保存済みトポロジの元のデータ形式とルーティング動作は維持されます。')}</p>
-    {notice && <p role="alert">{t(notice)}</p>}
+    {notice && <><p role="alert">{t(notice)}</p>{noticeFailure && <ReportProblem failure={noticeFailure} />}</>}
     {required && <p role="status">{text('Open a saved topology or create a new one. Saved topologies are not opened or overwritten automatically.', '保存済みトポロジを開くか、新しいトポロジを作成してください。保存済みトポロジは自動で開いたり上書きしたりしません。')}</p>}
     <button type="button" onClick={onNew}>{text('New topology', '新しいトポロジ')}</button>
     {onCloseAll && <button type="button" onClick={onCloseAll}>{text('Close all topology tabs', 'すべてのトポロジ タブを閉じる')}</button>}
@@ -84,7 +86,7 @@ export function WorkspaceLibrary({ required, notice, onOpen, onNew, onClose, onR
     {onResumePractice && <button type="button" onClick={onResumePractice}>{text('Resume practice', '練習を再開')}</button>}
     {choices.map((choice) => <section key={choice.provider}>
       <h3>{choice.name}</h3>
-      <p>{choice.provider === 'vwan' ? text('Virtual WAN topology · original format retained', 'Virtual WAN トポロジ・元の形式を維持') : text('Saved topology · original format retained', '保存済みトポロジ・元の形式を維持')}</p>
+      <p>{text('Full Hybrid topology', 'Full Hybrid トポロジ')}</p>
       <button type="button" onClick={() => onOpen(choice.provider)}>{text('Open saved topology', '保存済みトポロジを開く')}: {choice.name}</button>
       <button type="button" onClick={() => download(choice.raw, `${choice.provider}-saved-original.json`)}>{text('Export saved original', '保存済みの原本をエクスポート')}: {choice.name}</button>
     </section>)}

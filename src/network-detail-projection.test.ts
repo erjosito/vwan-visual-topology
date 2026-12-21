@@ -1,10 +1,111 @@
 import { describe, expect, it } from 'vitest'
 import { createEmptyAzNetTopology } from './azure-net/model'
 import type { Topology } from './model'
-import { networkDetailProjection } from './network-detail-projection'
+import { networkDetailBgpRelationships, networkDetailProjection } from './network-detail-projection'
 import type { ApplicationReference, ApplicationService } from './application'
+import { haLessonTopology } from './learning/ha-scenario'
+import { arsNvaHaTopology } from '../tests/fixtures/ars-nva-ha'
+import { simulateAzNet } from './azure-net/engine'
 
 describe('network detail identity projection', () => {
+  it('keeps configured BGP relationships during VM failure, without inventing availability or remote endpoints', () => {
+    const topology = arsNvaHaTopology(), owner = { kind: 'vnet' as const, id: 'hub' }
+    const relationships = () => networkDetailBgpRelationships(topology, owner, simulateAzNet(topology).nvaBgpPeers)
+    expect(relationships()).toMatchObject([
+      { applianceId: 'primary', routeServerId: 'ars', availability: 'available', peerState: 'available' },
+      { applianceId: 'standby', routeServerId: 'ars', availability: 'available', peerState: 'available' },
+    ])
+    topology.vnets[0].appliances[0].simulatedVmFailure = true
+    expect(relationships()[0]).toMatchObject({ applianceId: 'primary', availability: 'unavailable', peerState: 'vm-failed' })
+    expect(networkDetailBgpRelationships(topology, owner)[0]).toMatchObject({ availability: 'unknown', peerState: undefined })
+    delete topology.vnets[0].appliances[0].simulatedVmFailure
+    topology.vnets[0].routeServer!.peerApplianceIds = ['standby', 'missing', 'remote-nva']
+    expect(relationships().map(link => link.applianceId)).toEqual(['standby'])
+    expect(networkDetailBgpRelationships(topology, { kind: 'vnet', id: 'remote' })).toEqual([])
+  })
+
+  it('projects declared probe health only through original NVA backend identities without mutating them', () => {
+    const topology = haLessonTopology(true), lb = topology.inventory!.loadBalancers![0]
+    lb.probes[0].health[0].status = 'unhealthy'
+    lb.pools.push({ id: 'another-pool', name: 'Same original backend', members: [structuredClone(lb.pools[0].members[0])] })
+    topology.vnets[0].appliances[1].name = topology.vnets[0].appliances[0].name
+    const before = structuredClone(topology)
+    const entities = networkDetailProjection(topology, { kind: 'vnet', id: 'hub' })
+    expect(entities.find(entity => entity.kind === 'appliance' && entity.id === 'primary')!.backendHealth).toEqual([{
+      loadBalancerId: 'transit-lb', loadBalancerName: 'Transit LB',
+      probeId: 'transit-probe', probeName: 'Declared transit health', status: 'unhealthy',
+    }])
+    expect(entities.find(entity => entity.kind === 'appliance' && entity.id === 'standby')!.backendHealth).toMatchObject([{ status: 'healthy' }])
+    expect(entities.find(entity => entity.kind === 'nic' && entity.id === 'primary-nic')!.backendHealth).toBeUndefined()
+    expect(topology).toEqual(before)
+  })
+
+  it('keeps missing probe health unknown and ignores declarations for a different IP configuration or owner', () => {
+    const topology = haLessonTopology(true), lb = topology.inventory!.loadBalancers![0]
+    const original = structuredClone(lb.probes[0].health[0])
+    lb.probes[0].health[0] = { target: { ...original.target, ipConfigurationId: 'other-ip' }, status: 'unhealthy' }
+    const project = () => networkDetailProjection(topology, { kind: 'vnet', id: 'hub' })
+      .find(entity => entity.kind === 'appliance' && entity.id === 'primary')!.backendHealth
+    expect(project()).toMatchObject([{ status: 'unknown' }])
+    lb.probes[0].health[0] = original
+    expect(project()).toMatchObject([{ status: 'healthy' }])
+    lb.owner = { kind: 'vnet', id: 'remote' }
+    expect(project()).toEqual([])
+  })
+
+  it('uses explicit backing identity for multiple NICs in one subnet, without merging lookalike devices', () => {
+    const topology = haLessonTopology()
+    const hub = topology.vnets.find(vnet => vnet.id === 'hub')!
+    const primary = hub.appliances.find(device => device.id === 'primary')!
+    const nic = topology.inventory!.nics.find(nic => nic.id === 'primary-nic')!
+    topology.inventory!.nics.push({
+      ...structuredClone(nic), id: 'primary-extra-nic', name: 'Additional NIC',
+      ipConfigurations: [{ ...nic.ipConfigurations[0], id: 'extra-ip', privateIp: '10.80.1.6' }],
+    })
+    topology.inventory!.workloads.find(workload => workload.id === 'primary-vm')!.nicIds.push('primary-extra-nic')
+    hub.appliances.find(device => device.id === 'standby')!.name = primary.name
+    const entities = networkDetailProjection(topology, { kind: 'vnet', id: 'hub' })
+    expect(entities.find(entity => entity.kind === 'appliance' && entity.id === 'primary')).toMatchObject({
+      nicIds: ['primary-nic', 'primary-extra-nic'], subnetIds: [primary.subnetId],
+    })
+    expect(entities.filter(entity => entity.kind === 'nic' && entity.backingDeviceId === 'primary').map(entity => entity.id))
+      .toEqual(['primary-nic', 'primary-extra-nic'])
+    expect(entities.find(entity => entity.kind === 'nic' && entity.id === 'standby-nic')!.backingDeviceId).toBe('standby')
+  })
+
+  it('separates the HA frontend placement from original backend identities without changing the model', () => {
+    const topology = haLessonTopology(), before = structuredClone(topology)
+    const lb = networkDetailProjection(topology, { kind: 'vnet', id: 'hub' }).find((entity) => entity.id === 'transit-lb')!
+    expect(lb.label).toBe('Internal Standard Load Balancer')
+    expect(lb.subnetIds).toEqual(['nva-subnet'])
+    expect(lb.original).toBe(topology.inventory!.loadBalancers![0])
+    expect(lb.loadBalancer!.frontends).toMatchObject([{ kind: 'private', address: '10.80.1.10', subnetId: 'nva-subnet' }])
+    expect(lb.loadBalancer!.pools[0].members).toMatchObject([
+      { workloadId: 'primary-vm', name: 'Preferred NVA', subnetId: 'nva-subnet', address: '10.80.1.4' },
+      { workloadId: 'standby-vm', name: 'Standby NVA', subnetId: 'nva-subnet', address: '10.80.1.5' },
+    ])
+    expect(topology).toEqual(before)
+  })
+
+  it('retains multiple public/private frontends and explicitly unknown addresses and membership', () => {
+    const topology = haLessonTopology(), original = topology.inventory!.loadBalancers![0]
+    topology.inventory!.publicIps.push({ id: 'pip', name: 'Original public IP', address: '203.0.113.8' })
+    original.frontends.push({ id: 'public', name: 'Public', kind: 'public', publicIpId: 'pip' },
+      { id: 'unknown', name: 'Unresolved public', kind: 'public', publicIpId: 'missing' })
+    original.pools[0].membersStatus = 'unknown'
+    const project = () => networkDetailProjection(topology, { kind: 'vnet', id: 'hub' }).find((entity) => entity.id === original.id)!
+    expect(project().label).toBe('Standard Load Balancer · internal and public frontends')
+    expect(project().loadBalancer!.frontends).toMatchObject([
+      { id: 'transit-vip', address: '10.80.1.10' }, { id: 'public', address: '203.0.113.8', publicIpId: 'pip' },
+      { id: 'unknown', address: undefined, publicIpId: 'missing' },
+    ])
+    expect(project().loadBalancer!.pools[0].unknown).toBe(true)
+    original.frontends = original.frontends.filter((frontend) => frontend.kind === 'public')
+    expect(project().label).toBe('Public Standard Load Balancer')
+    expect(project().subnetIds).toEqual([])
+    original.frontends = []
+    expect(project().label).toBe('Standard Load Balancer · frontend scope unknown')
+  })
   it('attaches coexisting gateways only to their owning VNet GatewaySubnet without mutating originals', () => {
     const topology = createEmptyAzNetTopology()
     topology.vnets = [
@@ -107,7 +208,7 @@ describe('network detail identity projection', () => {
     expect(entities.find((entity) => entity.id === 'ars')!.subnetIds).toEqual(['two'])
     expect(entities.find((entity) => entity.id === 'pe')!.subnetIds).toEqual(['one'])
     expect(entities.find((entity) => entity.id === 'router')!.workloadIds).toEqual(['vm'])
-    expect(entities.find((entity) => entity.id === 'lb')!.subnetIds).toEqual(['two', 'one'])
+    expect(entities.find((entity) => entity.id === 'lb')!.subnetIds).toEqual(['two'])
     expect(entities.find((entity) => entity.id === 'app')!.subnetIds).toEqual(['two'])
     expect(topology).toEqual(before)
     topology.vnets[0].routeServer!.subnetId = undefined

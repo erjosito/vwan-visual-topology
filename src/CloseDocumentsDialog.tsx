@@ -2,6 +2,7 @@ import { Suspense, useEffect, useRef, useState } from 'react'
 import { useLanguage } from './i18n'
 import { DestinationDialog, DocumentDialogBoundary } from './DocumentActions'
 import type { WorkspaceDocument } from './workspace-documents'
+import { ReportProblem } from './FeedbackEntry'
 
 export function CloseDocumentsDialog({ documents, onClose, onDiscard }: {
   documents: WorkspaceDocument[]; onClose: () => void; onDiscard: () => void
@@ -12,7 +13,7 @@ export function CloseDocumentsDialog({ documents, onClose, onDiscard }: {
   const returnFocus = useRef(document.activeElement)
   const [choosing, setChoosing] = useState<WorkspaceDocument>()
   const [busy, setBusy] = useState(false)
-  const [notice, setNotice] = useState('')
+  const [notice, setNotice] = useState<{ message: string; failed?: boolean }>()
   useEffect(() => {
     if (choosing) return
     const previous = returnFocus.current
@@ -21,11 +22,11 @@ export function CloseDocumentsDialog({ documents, onClose, onDiscard }: {
     return () => { element?.close(); if (previous instanceof HTMLElement && previous.isConnected) previous.focus() }
   }, [choosing])
   const save = async () => {
-    setBusy(true); setNotice('')
+    setBusy(true); setNotice(undefined)
     try {
       if (documents.some(document => document.hasPendingConfiguration())) {
-        setNotice(text('Apply pending configuration changes in their tab before saving, or explicitly discard them.',
-          '保存する前に各タブで保留中の設定を適用するか、明示的に破棄してください。'))
+        setNotice({ message: text('Apply pending configuration changes in their tab before saving, or explicitly discard them.',
+          '保存する前に各タブで保留中の設定を適用するか、明示的に破棄してください。') })
         return
       }
       for (const document of documents) {
@@ -33,15 +34,15 @@ export function CloseDocumentsDialog({ documents, onClose, onDiscard }: {
         const result = await document.commands?.save()
         if (result === 'needs-destination') { setChoosing(document); return }
         if (result !== 'saved' || !document.commands?.canClose()) {
-          setNotice(document.commands?.getSnapshot().error ?? text(
+          setNotice({ failed: result === 'failed', message: document.commands?.getSnapshot().error ?? text(
             'The latest edits are not confirmed saved. Save again or explicitly discard them.',
-            '最新の編集の保存を確認できません。もう一度保存するか、明示的に破棄してください。'))
+            '最新の編集の保存を確認できません。もう一度保存するか、明示的に破棄してください。') })
           return
         }
       }
       if (documents.some(document => !document.commands?.canClose())) {
-        setNotice(text('The latest edits are not confirmed saved. Save again or explicitly discard them.',
-          '最新の編集の保存を確認できません。もう一度保存するか、明示的に破棄してください。'))
+        setNotice({ message: text('The latest edits are not confirmed saved. Save again or explicitly discard them.',
+          '最新の編集の保存を確認できません。もう一度保存するか、明示的に破棄してください。') })
         return
       }
       onDiscard()
@@ -55,9 +56,9 @@ export function CloseDocumentsDialog({ documents, onClose, onDiscard }: {
       if (saved) void save()
     }}
     onResult={result => {
-      if (result === 'downloaded') setNotice(text(
+      if (result === 'downloaded') setNotice({ message: text(
         'A download cannot confirm a durable save. Keep the tab open or explicitly discard it after checking your file.',
-        'ダウンロードでは保存を確認できません。ファイルを確認してタブを保持するか、明示的に破棄してください。'))
+        'ダウンロードでは保存を確認できません。ファイルを確認してタブを保持するか、明示的に破棄してください。') })
     }} /></Suspense></DocumentDialogBoundary>
   return <dialog ref={dialog} className="object-dialog" aria-labelledby="close-documents-title"
     onCancel={event => { event.preventDefault(); if (!busy) onClose() }}>
@@ -65,7 +66,7 @@ export function CloseDocumentsDialog({ documents, onClose, onDiscard }: {
     <p>{text('Profile recovery is not a saved file or cloud artifact. Choose Save, Discard, or Cancel.',
       'プロファイルの復元用コピーはファイルやクラウドへの保存ではありません。保存、破棄、キャンセルを選択してください。')}</p>
     <p>{documents.map(document => document.history?.topology.name ?? 'Topology').join(', ')}</p>
-    {notice && <p role="alert">{notice}</p>}
+    {notice && <><p role="alert">{notice.message}</p>{notice.failed && <ReportProblem failure="document-save-failed" />}</>}
     <button type="button" disabled={busy} onClick={() => { void save() }}>{text('Save and close', '保存して閉じる')}</button>
     <button type="button" disabled={busy} onClick={onDiscard}>{text('Discard and close', '破棄して閉じる')}</button>
     <button type="button" disabled={busy} autoFocus onClick={onClose}>{text('Cancel', 'キャンセル')}</button>

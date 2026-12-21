@@ -1,6 +1,8 @@
+import { openWorkspaceMenu, runWorkspaceHistory } from './document-action-helpers'
 import { expect, test, type Page } from '@playwright/test'
 import { replaceActiveSavedTopology } from './workspace-storage-helpers'
-import { AZURE_NET_SAMPLES, createEmptyAzNetTopology, type AzNetTopology } from '../src/azure-net/model'
+import { createEmptyAzNetTopology, type AzNetTopology } from '../src/azure-net/model'
+import { AZURE_NET_SAMPLES } from '../src/azure-net/samples'
 
 function missingTransitTopology() {
   const topology = createEmptyAzNetTopology()
@@ -24,7 +26,7 @@ function missingTransitTopology() {
   return topology
 }
 
-async function load(page: Page, topology: AzNetTopology, mode = 'hub-spoke') {
+async function load(page: Page, topology: AzNetTopology, mode = 'full') {
   await page.addInitScript((value) => {
     localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology: value }))
   }, topology)
@@ -44,6 +46,7 @@ async function createPeering(page: Page) {
   await page.keyboard.press('Shift+F10')
   await page.getByRole('menuitem', { name: 'Peer with VNet', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Spoke (West Europe)', exact: true }).click()
+  await page.getByRole('button', { name: 'Fit view', exact: true }).click()
   await page.getByTestId('aznet-peering-pill-peer-hub-spoke').hover({ force: true })
   return page.getByTestId('aznet-peering-hover-card')
 }
@@ -90,7 +93,7 @@ test('hover sharing requires the remote provider and transit; disabling transit 
   await transit.uncheck()
   await expect(remote).not.toBeChecked()
   await expect(remote).toBeDisabled()
-  await page.getByRole('button', { name: /Undo/, exact: false }).click()
+  await runWorkspaceHistory(page, 'Undo')
   await page.getByTestId('aznet-peering-pill-peer').hover({ force: true })
   await expect(transit).toBeChecked()
   await expect(remote).toBeChecked()
@@ -114,6 +117,7 @@ test('a second gateway peering cannot select remote gateways until the original 
   await page.getByRole('menuitem', { name: 'Spoke (West Europe)', exact: true }).click()
   const hover = page.getByTestId('aznet-peering-hover-card')
   const remote = hover.getByLabel('Use Remote GW', { exact: true }).last()
+  await page.getByRole('button', { name: 'Fit view', exact: true }).click()
   await page.getByTestId('aznet-peering-pill-peer-second-spoke').hover({ force: true })
   await expect(remote).not.toBeChecked()
   await expect(remote).toBeDisabled()
@@ -153,12 +157,14 @@ test('Auto-Fix clears unshareable remote use rather than enabling transit on a r
   topology.vnetPeerings[0].aToB.allowGatewayTransit = false
   topology.vnetPeerings[0].bToA.useRemoteGateways = true
   await load(page, topology)
+  await openWorkspaceMenu(page, 'Checks')
   await page.getByRole('button', { name: 'Check routing', exact: true }).click()
   await page.getByTestId('aznet-review-routing-issues').click()
   const finding = page.getByTestId('aznet-finding-remote-gateway-transit-mismatch')
   await finding.getByTestId('aznet-autofix-remote-gateway-transit-mismatch').click()
   await page.getByRole('button', { name: 'Close Topology analysis', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Close Topology analysis', exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Fit view', exact: true }).click()
   await page.getByTestId('aznet-peering-pill-peer').hover({ force: true })
   const hover = page.getByTestId('aznet-peering-hover-card')
   await hover.hover()
@@ -186,6 +192,7 @@ test('queued diagnosis replies cannot cross document owners and interrupted runs
   const first = missingTransitTopology()
   first.name = 'Diagnosis owner A'
   await load(page, first, 'full')
+  await openWorkspaceMenu(page, 'Checks')
   await page.getByTestId('aznet-check-routing-btn').click()
   const pending = () => page.evaluate(() => (window as unknown as { pendingDiagnosisReplies: () => number }).pendingDiagnosisReplies())
   const flush = () => page.evaluate(() => (window as unknown as { flushDiagnosisReplies: () => void }).flushDiagnosisReplies())
@@ -202,6 +209,7 @@ test('queued diagnosis replies cannot cross document owners and interrupted runs
   await flush()
   await expect(page.getByTestId('aznet-routing-check-status')).toHaveCount(0)
   await expect(page.locator('[data-testid^="aznet-finding-badge-"]')).toHaveCount(0)
+  await openWorkspaceMenu(page, 'Checks')
   await page.getByTestId('aznet-check-routing-btn').click()
   await expect.poll(pending).toBe(1)
   await flush()
@@ -211,10 +219,11 @@ test('queued diagnosis replies cannot cross document owners and interrupted runs
   await expect(page.locator('[data-testid^="aznet-finding-badge-"]')).toHaveCount(0)
 })
 
-for (const mode of ['hub-spoke', 'full']) {
+for (const mode of ['full']) {
   test(`${mode} checks the landscape in one click, navigates endpoint badges and refreshes repaired routing`, async ({ page }) => {
     await load(page, missingTransitTopology(), mode)
     await expect(page.getByRole('dialog')).toHaveCount(0)
+    await openWorkspaceMenu(page, 'Checks')
     await page.getByRole('button', { name: 'Check routing', exact: true }).click()
     const status = page.getByTestId('aznet-routing-check-status')
     await expect(status).toContainText('1 connectivity failures')
@@ -234,7 +243,7 @@ for (const mode of ['hub-spoke', 'full']) {
     await expect(failure).toContainText('useRemoteGateways / allowGatewayTransit')
     await failure.getByRole('button', { name: /Trace Flow/ }).click()
     await expect(page.getByTestId('aznet-symmetry-verdict')).toContainText('Flow Blocked')
-    await page.getByRole('button', { name: 'Close Path explorer', exact: true }).click()
+    await page.getByRole('button', { name: 'Close Flow explorer', exact: true }).click()
     await page.getByTestId('aznet-peering-pill-peer').hover({ force: true })
     await page.getByTestId('aznet-peering-hover-card').getByLabel('Use Remote GW', { exact: true }).last().check()
     await page.mouse.move(10, 10)
@@ -253,6 +262,7 @@ for (const mode of ['hub-spoke', 'full']) {
 
 test('one-click checks expose stateful asymmetry and link its marker to independent path evidence', async ({ page }) => {
   await load(page, AZURE_NET_SAMPLES[0].topology)
+  await openWorkspaceMenu(page, 'Checks')
   await page.getByTestId('aznet-check-routing-btn').click()
   await expect(page.getByTestId('aznet-routing-check-status')).toContainText(/[1-9]\d* stateful asymmetries/)
   const badge = page.getByTestId('aznet-finding-badge-vnet-spoke-data')
@@ -260,6 +270,7 @@ test('one-click checks expose stateful asymmetry and link its marker to independ
   await expect(page.getByTestId('aznet-review-finding-scope')).toBeVisible()
   await page.getByTestId('aznet-finding-asymmetric-firewall-bypass').first().getByRole('button', { name: /Trace Flow/ }).click()
   await expect(page.getByTestId('aznet-symmetry-verdict')).toContainText('Asymmetric')
+  await page.getByText('All route evidence', { exact: true }).click()
   await expect(page.getByTestId('aznet-forward-hops')).toBeVisible()
   await expect(page.getByTestId('aznet-reverse-hops')).toBeVisible()
 })
@@ -271,6 +282,7 @@ test('checks site-only landscapes and marks both disconnected sites without sele
     { id: 'b', name: 'Site B', asn: 65002, prefixes: ['10.20.0.0/24'] },
   ]
   await load(page, topology)
+  await openWorkspaceMenu(page, 'Checks')
   await page.getByTestId('aznet-check-routing-btn').click()
   await expect(page.getByTestId('aznet-routing-check-status')).toContainText('2 connectivity failures')
   await expect(page.getByTestId('aznet-routing-check-status')).toContainText('Checked 2 of 2')
@@ -284,7 +296,8 @@ test('checks site-only landscapes and marks both disconnected sites without sele
 })
 
 test('never claims success for empty, invalid or pair-limited coverage', async ({ page }) => {
-  await page.goto('/?mode=hub-spoke')
+  await page.goto('/?mode=full')
+  await openWorkspaceMenu(page, 'Checks')
   await page.getByTestId('aznet-check-routing-btn').click()
   const status = page.getByTestId('aznet-routing-check-status')
   await expect(status).toContainText('No eligible endpoint pairs were checked')
@@ -295,6 +308,7 @@ test('never claims success for empty, invalid or pair-limited coverage', async (
   }))
   await replaceActiveSavedTopology(page, 'azure-net', JSON.stringify({ sampleId: '', topology }))
   await page.reload()
+  await openWorkspaceMenu(page, 'Checks')
   await page.getByTestId('aznet-check-routing-btn').click()
   await expect(status).toContainText('Routing check incomplete; unchecked pairs are not verified')
   await expect(status).toContainText('Checked 200 of 231')
@@ -302,6 +316,7 @@ test('never claims success for empty, invalid or pair-limited coverage', async (
   topology.sites = [{ id: 'invalid', name: 'Invalid site', asn: 65001, prefixes: ['not-a-prefix'] }]
   await replaceActiveSavedTopology(page, 'azure-net', JSON.stringify({ sampleId: '', topology }))
   await page.reload()
+  await openWorkspaceMenu(page, 'Checks')
   await page.getByTestId('aznet-check-routing-btn').click()
   await expect(status).not.toContainText('No routing issues found')
   await expect(status).toContainText(/validation errors|No eligible endpoint pairs/)

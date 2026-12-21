@@ -5,6 +5,16 @@ review checklist, see [Curriculum review guidelines](../../docs/curriculum-revie
 Use that document for the current review baseline; edition-specific descriptions
 below also include historical implementation details.
 
+Name Azure resource types explicitly in learner actions: edit a **route table**
+or a **UDR**, not an invented subnet "policy" resource. If a route table's display
+name contains "policy", identify it as a name (for example, the route table named
+"app inspection policy"). Keep real Virtual WAN routing-policy terminology distinct.
+
+For edits that require an explicit Save/Apply action, name that action in the
+task instructions and explain that unsaved fields do not satisfy the task.
+Distinguish local configuration saving from cloud saving. Do not prescribe a
+Save button for immediate or save-on-blur controls.
+
 For curriculum readiness criteria and learner-experience guidelines, including
 requested changes that may not yet be implemented, see
 [Curriculum readiness](../../docs/curriculum-readiness.md).
@@ -25,13 +35,101 @@ engine payload is shown; legacy storage stays untouched.
 
 ## Revised Azure networking journey
 
-`curriculum-v2.ts` publishes `azure-routing-v2`: 79 assessed tasks in twelve
-linear chapters, 1,445 available XP and a checkpoint after every chapter. The order is
+Tasks may include localized `orientation` text for optional, ungraded native-tool
+exploration before the assessed instruction. C01's first task requires native
+local Forward/Return paths and the related effective route; peering highlight
+exploration remains optional. Same-VNet paths have no inter-VNet line to animate.
+Orientation never records an observation or awards credit; preserve
+task/check/award identities, assessment versions and XP when changing it.
+Inspection failures must remain visible after restoring a saved network:
+recognizing the requested view does not waive configuration or routing checks.
+The shared configuration matcher supplies mismatch diagnostics; an unexpected
+saved UDR table is named with the route-table-library action needed to remove it.
+
+The twelve historical chapters of `azure-routing-v2` supply 81 assessed tasks,
+1,480 available XP and their original checkpoints. Their relative order is
 private peering, Azure Firewall/UDRs, introductory Standard Virtual WAN,
 secured private Virtual WAN, static VPN, VPN BGP, ExpressRoute foundations,
 ExpressRoute location resilience, ER/VPN backup, two-snapshot NVA HA,
 multi-hub segmentation and an independent-fault handover.
-Azure Route Server is an ungraded architectural comparison in the HA chapter.
+Azure Route Server also has the regular guided C10b chapter after HA. Course
+version 12 inserts `v2-ars-nva-ha` with 20 new assessed tasks and 200 first-time
+XP; the twelve historical chapters still supply 81 tasks and 1,480 XP. C11/C12
+IDs, display numbers, existing awards and all belt gates remain unchanged.
+The inserted lesson declares `introducedInVersion: 12`; returning learners can
+retain later access and explicitly take it without compulsory reassessment.
+Its native starter keeps the original workload/NVA identities, uses ARS
+propagation and prepares one unattached disabled direct-pin UDR table.
+VM failure is the saved original-appliance flag; native restoration removes it,
+so configuration checks treat missing and false as restored. Independent
+effective route and packet inspections assess bounded exact-address flows, not
+unknown security/application readiness. Equal-ranked representatives cannot
+certify ECMP or stateful symmetry; SNAT/stateless alternatives are interpretation
+only.
+
+The previous course content version 11 kept the 81 task/check/award identities, 1,480 XP,
+final checkpoints and first-earned prices. C01, C06, C07, C08 and C09 lesson
+versions are 2; C10 remains 4 and C11 remains 2. C01 `inspect-local`, C06
+`inspect-workload`/`propagate`, and all non-checkpoint C08/C09 tasks use assessment
+version 2. C07 changes visible Amsterdam labels only. Completed challenges stay
+accessible; revised editions are optional replay, legacy editions remain unknown,
+and replay never silently replaces active practice.
+
+C01 requires independently visible native Forward/Return evidence for
+Application Workload `10.21.1.10` to Operations `10.21.2.10`, then its local
+effective route. C06 binds the exact `bgp-suppressed:app-work` indication to a
+visible original-subnet route inspection, the native propagation repair, and
+fresh clearance of that same indication. Other findings remain visible. A panel
+opening, total count, unrelated repair or historical completion is not proof.
+The cause observation is session-local; after reloading repaired practice,
+explicitly replay/restart C06 to collect cause and clearance again.
+
+Native path roots expose read-only `data-learning-observation` status for the
+current matching observation: `pending` or `accepted`. Acceptance comes from the
+runner's current-binding acknowledgement, not observer emission or elapsed time.
+Browser helpers wait for acceptance with existing assertion timeouts before
+closing the path explorer; never set this metadata or inject acknowledgement.
+The continuous-visible dwell and revision/failure guards remain unchanged.
+
+C08 and C09 use native **Simulate failure of ER location Amsterdam** and
+**Restore ER location Amsterdam**, not disabled baseline attachments. The runner
+matches exact active failure keys and a monotonic session revision, applies
+`projectAzFailures()` only to the evaluation copy, and rejects wrong/restored
+faults, lost overlays and late asynchronous evidence. Every original baseline
+attachment must remain enabled with its original location and target ownership.
+C08 requires the surviving London path, independent Warehouse return table and
+London export. C09 requires the prepared BGP VPN, original packet addresses,
+workload VPN selection and separately visible Warehouse return route. Restore
+is explicit after outage evidence; it invalidates unfinished outage proof.
+Reload does not persist the failure: reapply it and inspect fresh evidence.
+Guidance reveals controls without operating them. Metro can provide two-location
+redundancy within one circuit; circuit count alone is not location diversity.
+These are steady-state route checks, not firewall permission, physical-facility
+validation, elapsed convergence or session continuity.
+
+C11 keeps two same-WAN hubs throughout. Red and Blue each have local West
+peers and an East peer, with only Red East's cross-hub publication initially
+missing. Establish and inspect same-color connectivity and both directions of
+Red/Blue isolation before connecting the prepared, unattached Shared services
+VNet. Its otherwise unused West table supplies a separate return lookup.
+Publish the service to both colors, then publish the six client prefixes to
+the `shared` label without adding it to either color table. Native checks
+cover all client pairs, opposite-color route absence in both hubs, all four
+service-facing tables and all six independent service return prefixes.
+This combines the documented isolation and shared-service patterns for teaching;
+it is not a verbatim copy of either documented arrangement.
+
+Course content version 10 and C11 lesson version 2 retain the seven existing
+task/check/award identities and prices. The six changed evidence/diagnosis tasks
+use assessment version 2; the conceptual scoped-publication checkpoint keeps
+version 1, its original answer identity and compatible mastery objective.
+Two new awards add 35 XP for service onboarding and remote Blue verification.
+Historical awards, belt thresholds, earned checkpoints and completed-challenge
+access remain unchanged; the updated edition is optional replay for returning
+graduates, without duplicate XP. Incomplete challenges still require current
+assessments. Existing saved practice is not converted:
+restart C11 explicitly to load the new topology. C12 keeps its separate starter,
+bindings and grading unchanged.
 
 Preparation is explicitly `ungraded`: loading and consent cannot earn XP.
 After explicit Next, the same-course protected workspace prepares the next
@@ -124,12 +222,70 @@ original packet and VIP steering in both declared health snapshots, not live
 health probes, measured failover or stateful session continuity. All exercises
 assess modeled routing, not firewall policy enforcement or application delivery.
 
+The C10 HA starter uses `nva-subnet` / NVA transit `10.80.1.0/24` for
+NVA 1 `.4`, NVA 2 `.5` and internal Transit VIP `.10`. Both backends start healthy
+in an active/active pool. The second snapshot marks only NVA 1 unhealthy, leaving
+the already healthy NVA 2 eligible: it is degraded active/active, not a standby
+promotion. Stable-ID selection is illustrative, not Azure per-flow hashing or a
+load-distribution test. Active/standby remains an alternative needing
+role-aware health coordination. The legacy scenario retains its single-eligible
+starter and Preferred/Standby labels.
+C10's repair debrief and checkpoint explain the Azure platform rationale:
+in the supported single internal Standard LB, one frontend/pool and
+single-NIC/single-IP backend layout, HA-ports flow-symmetric hashing maps a TCP
+five-tuple and its reverse to the same healthy NVA while configuration and
+eligibility remain stable. Both UDRs must steer through that shared VIP;
+health determines eligibility, not symmetry by itself. This is not a guarantee
+across LBs, backend pools or frontend IP configurations. The separate public
+outbound-only LB is not in this private flow. See the lesson's
+[official flow-symmetry reference](https://learn.microsoft.com/en-us/azure/load-balancer/load-balancer-ha-ports-overview#flow-symmetry).
+This EN/JA explanation revision increments course content version to 9 and
+C10 lesson content version to 4, preserving assessment versions, choice IDs,
+task/award identities, points, earned history and exact-submission safeguards.
+C10 keeps GatewaySubnet separate. This is a chosen teaching layout, not a
+universal Azure subnet requirement. A separate public outbound-only Standard LB
+shares the original two NIC/IP tuples and prepares NVA-originated TCP/UDP SNAT
+with illustrative static IP `203.0.113.80`; implicit subnet outbound is disabled.
+That ungraded path is independent of private probe health, provides no public
+inbound rule and does not qualify workload-transit Internet HA or vendor sessions.
+
+Course `azure-routing-v2` content version 7 and C10 lesson version 3 retain all
+task/award IDs and prices. C10 `inspect-packet`, `predict-reply`, `repair-return`,
+`standby-snapshot` and `inspect-standby` use assessment version 3 for changed
+starter/binding evidence. Unchanged conceptual `responsibilities`, `diagnose`
+and `checkpoint` remain version 1. Scenario course content version 10 and
+`ha-return-path` lesson version 2 intentionally adopt the same helper:
+`load`, `inspect`, `repair` and `return` use assessment version 2; conceptual
+`diagnose`/`explain` stay compatible. Reassessment retains historical awards/XP,
+never converts saved designs, and does not award the same identity twice.
+The legacy mission still accepts a primary return pin for its single snapshot;
+C10 requires unchanged VIP steering across both health snapshots.
+
+The #219 bilingual quiz review publishes revised/original content version 8
+and scenario content version 11. These are wording/feedback revisions only:
+all task, lesson, choice, correct-answer, assessment and award identities,
+authored positions, first-earned XP, belt requirements and free retries remain
+unchanged. HTTPS permission wording allows the applicable Firewall rule type,
+not an implied requirement for a network rule rather than an application rule.
+
+Generate a read-only, answer-separated review pack without progressing a course:
+`node scripts/export-quiz-review.mjs <output.html>`.
+Open the generated file locally. It includes all three editions in EN and JA,
+direct quiz/task links, scenario context, starter topology facts and the ordered
+instructions that lead to each question. The starter is explicitly not an
+evaluated post-edit state. Correct answers, mnemonic choice IDs and feedback
+stay inside closed reveal sections; no script, account, learner storage or XP
+mutation is involved. Record provisional answers/style concerns before reveal.
+The pack records its source revision and flags uncommitted learning changes.
+The 57-pair AI/source review and any generated pack do not fulfill independent
+human SME, native-speaker or participant acceptance under #219/#160.
+
 ## Track scope and compatibility
 
 The playable track is displayed as **Routing foundations**. Its historical
 `azure-networking-preview` course ID, award/check identities,
 40 tasks, 1,325 points and stored practice/progress formats remain unchanged.
-The original edition publishes presentation version 7; scenario version 9 includes
+The original edition publishes presentation version 8; scenario version 11 includes
 foundational practice, staged repairs, a changed-address completion challenge and
 explicit belt-stage introductions.
 Checkpoint assessment versions and first-earned awards remain compatible.
@@ -463,10 +619,13 @@ old task/award identities or first-earned points.
 Native guidance can reveal VNet configuration (`network.configure`), an
 associated UDR table including an empty one (`route-table.configure` without
 `routeId`), hub configuration (`hub.configure`) or an exact hub route table
-(`hub-routes.open`). `packet-probe.open` opens an owned VNet detail dialog and
-highlights its native packet form, including inside the dialog top layer. It
-does not select endpoints, submit a probe or modify the topology; learners
-choose and run their own tuple and close the detail dialog to resume the lesson.
+(`hub-routes.open`). `packet-probe.open` opens the shared Flow explorer with
+the owning VNet context. It does not select endpoints, submit a probe or modify
+the topology; learners choose and run their own tuple, then return to the
+topology to resume the lesson. The packet form selects endpoints across the
+topology. A fresh exact-tuple
+result can satisfy `packet.inspected` from any VNet detail, not just the
+guidance entry point; task tokens, current revisions and visible dwell still apply.
 These actions locate controls without making repairs.
 Hub-route guidance can name an exact prefix: all matching candidates in the
 original hub/table scope are highlighted, with the exact table as the fallback
@@ -698,7 +857,7 @@ pool, NVA and workload identities and has its own shared-engine counterexamples.
 The earlier authoring candidate below also covers branch routing; do not confuse
 its branch prefix with the learner mission's `10.82.0.0/16`. Inspect the application
 `work` subnet's route to `10.82.0.0/16`: the user route keeps the next hop
-`10.80.3.10`, owned by `transit-lb` / `transit-vip`. A packet probe between the
+`10.80.1.10`, owned by `transit-lb` / `transit-vip`. A packet probe between the
 original client/server workloads retains the destination `10.82.1.10` and TCP
 ports 49152/443 while showing the selected original `primary-vm` identity.
 The VIP's owning subnet is context, not an extra subnet route lookup.
@@ -708,7 +867,7 @@ Route inspection uses existing exact-scope guidance. Scoped packet guidance and
 mounted EN/JA control tests now cover the learner mission. Do not expose fixture
 JSON to learners or substitute a menu of tools.
 
-Seed the remote subnet's independent return UDR with next hop `10.80.2.4`.
+Seed the remote subnet's independent return UDR with next hop `10.80.1.5`.
 Both legs can be routable while the packet check fails for different NVAs.
 Repair that return route to the transit VIP; retain the forward VIP route and
 verify both the original selected backend and the unaffected local witness.
@@ -885,20 +1044,72 @@ guidance target must be used so its scenario scope is actually validated.
 The policy is exported as `courseCompatibilityPolicy` for downstream stages.
 The runner and persistent ledger consume these stable identities.
 
+### Live learning telemetry preflight
+
+Before each challenge or curriculum compatibility decision, check the private
+[Learning progress dashboard](https://telemetry.aznet-simulator.com/). Record
+the snapshot's UTC timestamp, opted-in account count, and count of accounts that
+completed at least one challenge in the review decision. For belt changes, also
+record the Black Belt account count. Check the dashboard's freshness and coverage;
+do not reuse a previous review's counts as current evidence.
+
+These aggregates cover only opted-in, cloud-synced accounts in the current
+curriculum, not local-only or non-consenting learners or archived curricula.
+A fresh zero lowers observed impact within that coverage; it does not establish
+that no learners are affected and does not authorize silently discarding earned
+progress. Keep the compatibility and migration decision explicit.
+
+If the dashboard or relevant metrics are unavailable, stale, or inaccessible,
+record the affected counts as **unknown** and default to preserving compatibility.
+Do not change access controls or telemetry consent to obtain a count. Record
+telemetry evidence in the specific review, not as enduring counts in this guide.
+
 | Change | Required action |
 | --- | --- |
 | Typo, translation, presentational wording or reorder | Keep task ID, assessment version and award ID; increment content version for publication |
-| New starter assumptions, bindings, correct answer or grading | Increment affected tasks' `assessmentVersion`; reevaluate required mastery before further advance |
+| New starter assumptions, bindings, correct answer or grading | Increment lesson content version and affected tasks' `assessmentVersion`; require current mastery for incomplete challenges and offer optional replay for completed challenges |
 | Changed point values or belt thresholds | Change content config; retain points recorded at original award and disclose changed targets |
-| New task inserted before current/completed content | Keep history; require unmet inserted prerequisites before the next uncompleted task; do not silently auto-complete it |
+| New task inserted before current/completed content | Keep history; require inserted prerequisites in incomplete challenges; offer optional updated-edition replay in completed challenges without fabricating task passes |
+| New chapter inserted into an existing journey | Set `introducedInVersion` to its first course content version. Existing profiles with earlier current-course completion records keep their progression; new learners take the regular sequence. Offer explicit entry to the added chapter after its prerequisites |
+| Exceptional mandatory reassessment | Set lesson `reassessmentPolicy: 'required'` explicitly; revised task prerequisites then gate progression, but historical XP and belts remain |
 | Removed task/lesson | Archive its completion/award; never transfer credit to replacement IDs |
 | Deliberately new credit | New award ID plus explicit migration policy; a version bump alone cannot award twice |
+
+New completion records additionally bind `lessonVersion` to the published
+lesson content version and `lessonCompleted` to successful completion of its
+final task. This atomically records challenge completion, edition and date in
+the existing ledger; no separate "next challenge" pointer is persisted.
+Ordinary updates derive access from historical challenge completion, independently
+of strict current-task passes. History UI labels the available edition and
+offers explicit current-edition replay, keeping old records and first awards.
+Replaying the same recorded task/assessment/edition does not append duplicates.
+
+The sidebar offers a non-modal update notice and a permanent challenge table
+inside its options. The table shows completed edition/date, current edition,
+status and an explicit Start/Replay action for each chapter. Starting an added
+chapter is separate from loading its network: neither navigation nor the notice
+silently replaces active practice. A returning learner can return to ordinary
+progression after visiting added content. Added chapters have real tasks and
+new first-earned awards, not fabricated completion or repeated historical XP.
+`introducedInVersion` establishes chapter availability, not a legacy lesson
+edition; never use it to infer which edition a learner completed.
+
+Legacy ledger records remain unchanged. A legacy completion for the lesson's
+stable final task establishes previous challenge completion with **edition not
+recorded**; never infer a lesson edition from the course content version. Preserve
+that final-task identity when updating legacy lessons. New explicit completion
+markers retain history even if the final task is subsequently replaced.
+Saved practice envelopes optionally record their starter's `lessonVersion`;
+older envelopes remain valid and are not silently upgraded or replaced.
 
 Completion records bind course/task identity, assessment version and
 document revision. First awards derive `(courseId, awardId, pointsAtAward)`;
 unique award identity is independent of task ordering and assessment version.
 Historical awards never disappear or reprice when current content changes.
-An older pass can remain history without satisfying a revised current checkpoint.
+An older pass can remain history without satisfying a revised current task.
+Historical checkpoint credit still counts toward belts unless a belt checkpoint
+descriptor explicitly requests `required: true`; this is separate from mandatory
+lesson reassessment and must have its own compatibility review.
 If historical points do not reach a newly raised threshold, show the gap honestly;
 any additional credit/top-up needs an explicit migration, not synthetic completions.
 
@@ -908,6 +1119,15 @@ and paths for affected existing learners under the retained historical awards.
 Keep legacy `aznet-simulator:practice:v1` entries unchanged as independent history;
 none prove completion of new guided tasks. Status details offer a download of the
 original legacy bytes rather than inventing guided credit or rewriting old data.
+
+The C10 and legacy HA lessons recognize their previous three-subnet practice
+layouts by original object IDs and addressing, including edited or repaired saves.
+These documents stay editable, exportable and resumable, but are excluded from
+current grading. This derived compatibility state is separate from save notices
+and is rechecked against live edits, imports and refreshed storage. An explicit
+restart downloads the original saved practice envelope before replacing it with
+the current starter; export subsequent edits from the editor first. The backup
+envelope can be imported into a practice canvas. Restart never resets award history.
 
 The guided ledger uses `network-simulator:learning-progress:v1`, envelope version
 1 and award policy version 1. Its immutable first completion for each

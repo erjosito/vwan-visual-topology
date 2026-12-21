@@ -1,0 +1,178 @@
+import { expect, test, type Page } from '@playwright/test'
+import AxeBuilder from '@axe-core/playwright'
+import { applicationFirewallTopology, applicationFirewallRequest } from '../tests/fixtures/application-firewall'
+import { applicationHttpFirewallTopology } from '../tests/fixtures/application-http-firewall'
+import { executePlatform } from '../src/platform/service'
+import { resolveFirewallPolicy } from '../src/firewall-policy'
+import { migrateFirewallPolicy } from '../src/firewall-policy-edit'
+import type { AzNetTopology } from '../src/azure-net/model'
+import { loadLanguage, translate } from '../src/messages'
+import '../src/firewall-policy-messages-ja'
+import '../src/packet-messages-ja'
+import { revealInDisclosures } from './document-action-helpers'
+import { closeNetworkConfiguration, openNetworkConfiguration } from './packet-trace-helpers'
+
+async function prepare(page: Page, topology: AzNetTopology, language: 'en' | 'ja' = 'en') {
+  await page.setViewportSize({ width: language === 'ja' ? 390 : 1440, height: 1000 })
+  await page.addInitScript(({ topology, language }) => {
+    if (!localStorage.getItem('aznet-visual-topology:v1')) localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
+    localStorage.setItem('vwan-visual-topology:language:v1', language)
+  }, { topology, language })
+  await page.goto('/?mode=full')
+}
+async function openFromFirewallRow(page: Page, language: 'en' | 'ja' = 'en') {
+  await page.getByTestId('aznet-select-vnet-proxy').focus()
+  await page.keyboard.press('Shift+F10')
+  await page.getByRole('menuitem', { name: 'Configure VNet & Elements', exact: true }).click()
+  const configure = page.getByTestId('aznet-vnet-config-proxy').getByRole('button', { name: translate(language, 'Configure Firewall Policy'), exact: true, includeHidden: true })
+  await revealInDisclosures(configure)
+  await configure.click()
+  const editor = page.getByTestId('network-configuration-dialog').getByTestId('firewall-policy-editor')
+  await expect(editor).toBeVisible()
+  return editor
+}
+const read = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology as AzNetTopology)
+
+for (const language of ['en', 'ja'] as const) {
+  test(`${language}: Firewall row migrates original policy, configures DNS/SNAT and preserves proxy evidence`, async ({ page }) => {
+    await loadLanguage(language)
+    const t = (text: string) => translate(language, text)
+    const topology = applicationFirewallTopology(), original = structuredClone(topology.application!.services[0].firewallProxy!)
+    await prepare(page, topology, language)
+    const editor = await openFromFirewallRow(page, language)
+    await editor.getByRole('button', { name: t('Migrate existing Firewall configuration'), exact: true }).click()
+    const settings = editor.getByTestId('firewall-policy-settings')
+    await expect(settings.getByRole('combobox', { name: t('DNS proxy state'), exact: true })).toHaveValue('unknown')
+    const migrated = await read(page)
+    expect(migrated.inventory!.firewallPolicies![0].collections).toEqual(original.collections)
+    expect(migrated.inventory!.firewallPolicies![0].dnsBindings).toEqual(original.dnsBindings)
+    const inspect = async () => executePlatform({ contractVersion: 2, operation: 'application', document: { mode: 'full', topology: await read(page) }, application: applicationFirewallRequest() })
+    expect((await inspect()).application!.configuration).toBe('not-assessed')
+    await settings.getByRole('combobox', { name: t('DNS proxy state'), exact: true }).selectOption('enabled')
+    await settings.getByRole('combobox', { name: t('DNS server configuration'), exact: true }).selectOption('complete')
+    await settings.getByLabel(t('DNS servers (comma-separated IPv4; blank uses Azure DNS)'), { exact: true }).fill('invalid')
+    await settings.getByRole('button', { name: t('Save policy settings'), exact: true }).click()
+    await expect(page.getByTestId('network-configuration-dialog').getByRole('alert')).toContainText('DNS servers must be unique IPv4 addresses')
+    await settings.getByLabel(t('DNS servers (comma-separated IPv4; blank uses Azure DNS)'), { exact: true }).fill('10.92.0.10')
+    await settings.getByRole('combobox', { name: t('SNAT configuration'), exact: true }).selectOption('complete')
+    await settings.getByLabel(t('Firewall private/shared SNAT exclusions'), { exact: true }).fill('0.0.0.0/0')
+    await settings.getByRole('button', { name: t('Save policy settings'), exact: true }).click()
+    await expect(page.getByTestId('network-configuration-dialog').getByRole('alert')).toHaveCount(0)
+    const result = await inspect()
+    expect(result.application!.configuration).toBe('satisfied')
+    const policy = (await read(page)).inventory!.firewallPolicies![0]
+    expect(policy.dnsProxy).toEqual({ enabled: true, configuration: 'complete', servers: ['10.92.0.10'] })
+    expect(policy.snat.privateRanges).toEqual(['0.0.0.0/0'])
+    expect(result.application!.connections).toHaveLength(2)
+    expect(result.application!.connections![1].forward.steps.some(step => step.before.sourceAddress === '10.92.1.4')).toBe(true)
+    const filters = editor.getByTestId('firewall-filter-collections')
+    await filters.getByRole('button', { name: t('Edit collection'), exact: true }).click()
+    await filters.getByRole('button', { name: t('Edit rule'), exact: true }).click()
+    await filters.getByLabel(t('Target FQDNs (comma-separated)'), { exact: true }).fill('different.example.test')
+    await filters.getByRole('button', { name: t('Save rule'), exact: true }).click()
+    expect((await inspect()).application!.configuration).toBe('not-assessed')
+    await filters.getByLabel(t('Target FQDNs (comma-separated)'), { exact: true }).fill('*')
+    await filters.getByRole('button', { name: t('Save rule'), exact: true }).click()
+    expect((await inspect()).application!.configuration).toBe('satisfied')
+    await filters.getByRole('button', { name: t('New collection'), exact: true }).click()
+    await filters.getByLabel(t('Collection ID'), { exact: true }).fill('network-first')
+    await filters.getByRole('button', { name: t('Save collection'), exact: true }).click()
+    await filters.getByLabel(t('Rule ID'), { exact: true }).fill('network-allow')
+    await filters.getByRole('button', { name: t('Save rule'), exact: true }).click()
+    expect((await inspect()).application!.configuration).toBe('not-assessed')
+    await filters.getByRole('combobox', { name: t('Collection action'), exact: true }).selectOption('deny')
+    await filters.getByRole('button', { name: t('Save collection'), exact: true }).click()
+    const denied = (await inspect()).application!
+    expect(denied.configuration).toBe('not-assessed')
+    expect(denied.decisions.find(decision => decision.kind === 'firewall-policy')?.evidence).toMatchObject({
+      collectionId: 'network-first', ruleId: 'network-allow', ruleType: 'network', action: 'deny',
+    })
+    expect((await new AxeBuilder({ page }).include('[data-testid="firewall-policy-editor"]').analyze()).violations).toEqual([])
+    expect(await page.getByTestId('network-configuration-dialog').evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true)
+    const saved = await read(page)
+    await page.reload()
+    await openFromFirewallRow(page, language)
+    expect(await read(page)).toEqual(saved)
+  })
+}
+
+test('canonical policy appears in the application tracer with matched rules and separate proxy connections', async ({ page }) => {
+  const topology = migrateFirewallPolicy(applicationFirewallTopology(), 'firewall')
+  resolveFirewallPolicy(topology, 'firewall')!.dnsProxy = { enabled: true, configuration: 'complete', servers: [] }
+  await prepare(page, topology)
+  await openFromFirewallRow(page)
+  await closeNetworkConfiguration(page)
+  await openNetworkConfiguration(page)
+  const panel = page.getByTestId('application-flow-panel')
+  await panel.getByLabel('Application operation', { exact: true }).selectOption('firewall-proxy')
+  await panel.getByLabel('Original client or resolver', { exact: true }).selectOption({
+    label: 'client VM / client NIC / Primary (100.64.1.4) [Client / client]',
+  })
+  await panel.getByRole('button', { name: 'Inspect application contract', exact: true }).click()
+  await expect(panel.getByTestId('application-decisions').getByRole('heading', {
+    name: 'Configuration: satisfied · Application availability: not-assessed', exact: true,
+  })).toBeVisible()
+  await expect(panel.getByTestId('application-decisions')).toContainText('original-https-rule')
+  await expect(panel.getByTestId('application-connection-client-to-proxy')).toBeVisible()
+  await expect(panel.getByTestId('application-connection-proxy-to-backend')).toBeVisible()
+  await expect(panel.getByTestId('application-connection-proxy-to-backend')).toContainText('10.92.1.4')
+  await expect(panel.getByTestId('firewall-instance-returns').locator('summary')).toContainText('59')
+})
+
+test('new reusable policy attaches, detaches and keeps independent rules without legacy duplication', async ({ page }) => {
+  const topology = applicationFirewallTopology()
+  delete topology.application
+  await prepare(page, topology)
+  const editor = await openFromFirewallRow(page)
+  await editor.getByLabel('Policy name', { exact: true }).fill('Reusable filters')
+  await editor.getByRole('button', { name: 'Create and attach policy', exact: true }).click()
+  const filters = editor.getByTestId('firewall-filter-collections')
+  await filters.getByLabel('Collection ID', { exact: true }).fill('network')
+  await filters.getByRole('button', { name: 'Save collection', exact: true }).click()
+  await filters.getByLabel('Rule ID', { exact: true }).fill('allow-private')
+  await filters.getByLabel('Destination IPv4 prefixes', { exact: true }).fill('10.0.0.0/8')
+  await filters.getByRole('button', { name: 'Save rule', exact: true }).click()
+  const policyId = (await read(page)).inventory!.firewallPolicies![0].id
+  await editor.getByRole('button', { name: 'Detach policy', exact: true }).click()
+  expect((await read(page)).inventory!.firewallPolicyAttachments).toHaveLength(0)
+  await editor.getByRole('combobox', { name: 'Reuse existing policy', exact: true }).selectOption(policyId)
+  await editor.getByRole('button', { name: 'Attach policy', exact: true }).click()
+  expect((await read(page)).inventory!.firewallPolicies![0].collections[0].rules[0].id).toBe('allow-private')
+  expect((await read(page)).inventory!.routerSnatPolicies ?? []).toHaveLength(0)
+  expect((await read(page)).inventory!.routerDnatPolicies ?? []).toHaveLength(0)
+  const dnat = editor.getByTestId('firewall-dnat-collections')
+  await dnat.getByLabel('DNAT collection ID', { exact: true }).fill('new-dnat')
+  await dnat.getByRole('button', { name: 'Save DNAT collection', exact: true }).click()
+  await expect(page.getByTestId('network-configuration-dialog').getByRole('alert')).toHaveCount(0)
+  const rules = dnat.getByTestId('router-dnat-editor')
+  await rules.locator('summary').click()
+  await rules.getByLabel('DNAT public IPv4 frontends (comma-separated; ? means unknown)', { exact: true }).fill('203.0.113.12')
+  await rules.getByRole('button', { name: 'Save DNAT frontends', exact: true }).click()
+  await rules.getByLabel('DNAT rule name', { exact: true }).fill('Private workload')
+  await rules.getByLabel('DNAT original backend', { exact: true }).selectOption(JSON.stringify(['workload', 'backend-vm', 'backend-nic', 'backend-ip']))
+  await rules.getByRole('button', { name: 'Save DNAT rule', exact: true }).click()
+  await expect(page.getByTestId('network-configuration-dialog').getByRole('alert')).toHaveCount(0)
+  expect((await read(page)).inventory!.firewallPolicies![0]).toMatchObject({ dnat: 'declared',
+    collections: expect.arrayContaining([expect.objectContaining({ id: 'new-dnat', rules: [expect.objectContaining({ name: 'Private workload' })] })]) })
+})
+
+test('structured DNAT editing migrates the original target and retains collection identity', async ({ page }) => {
+  const topology = applicationHttpFirewallTopology('dnat')
+  await prepare(page, topology)
+  const editor = await openFromFirewallRow(page)
+  await editor.getByRole('button', { name: 'Migrate existing Firewall configuration', exact: true }).click()
+  const dnat = editor.getByTestId('firewall-dnat-collections')
+  await dnat.getByRole('button', { name: 'Edit DNAT collection', exact: true }).click()
+  const original = (await read(page)).inventory!.firewallPolicies![0].collections.find(collection => collection.type === 'dnat')!
+  const rules = dnat.getByTestId('router-dnat-editor')
+  await rules.locator('summary').click()
+  await rules.getByRole('button', { name: 'Edit DNAT rule', exact: true }).click()
+  await rules.getByLabel('DNAT backend port', { exact: true }).fill('8443')
+  await rules.getByRole('button', { name: 'Save DNAT rule', exact: true }).click()
+  const saved = (await read(page)).inventory!.firewallPolicies![0].collections.find(collection => collection.type === 'dnat')!
+  expect(saved.id).toBe(original.id)
+  expect(saved.rules[0]).toMatchObject({ translatedPort: 8443, target: original.rules[0].target })
+  await page.reload()
+  await openFromFirewallRow(page)
+  expect((await read(page)).inventory!.firewallPolicies![0].collections.find(collection => collection.type === 'dnat')).toEqual(saved)
+})

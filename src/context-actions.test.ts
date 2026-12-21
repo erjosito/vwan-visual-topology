@@ -1,6 +1,42 @@
 import { describe, expect, it, vi } from 'vitest'
-import { contextActionDisabled, previewSubnetActions, previewVnetActions } from './context-actions'
+import { contextActionDisabled, contextActionGroup, orderContextActions, previewSubnetActions, previewVnetActions } from './context-actions'
 import type { ContextAction } from './TopologyContextMenu'
+
+describe('context menu ordering', () => {
+  it('groups inspection, troubleshooting, configuration and deletion without changing original actions', () => {
+    const configure = { label: '設定', onSelect: vi.fn() }
+    const remove: ContextAction = { label: 'Delete', danger: true, menuGroup: 'inspect', run: vi.fn() }
+    const routes: ContextAction = { label: 'Routes', selectionAction: 'inspect', run: vi.fn() }
+    const warning: ContextAction = { label: 'Unknown region', menuGroup: 'troubleshoot', disabled: true }
+    const path: ContextAction = { label: 'Trace', selectionAction: 'trace', run: vi.fn() }
+    const detail: ContextAction = { label: 'Details', menuGroup: 'inspect', onSelect: vi.fn() }
+    const targets = { label: 'Destinations', children: [{ label: 'Z', run: vi.fn() }, { label: 'A', disabled: true }] }
+    const original = Object.freeze([configure, remove, routes, path, warning, detail, targets])
+    const ordered = orderContextActions(original)
+    expect(ordered).toEqual([routes, detail, path, warning, configure, targets, remove])
+    expect(ordered.every((action) => original.includes(action))).toBe(true)
+    expect(new Set(ordered).size).toBe(original.length)
+    expect(ordered[5].children).toBe(targets.children)
+    expect(targets.children.map((action) => action.label)).toEqual(['Z', 'A'])
+    expect(contextActionDisabled(ordered[3])).toBe(true)
+    expect(contextActionGroup(remove)).toBe('danger')
+    ordered[0].run?.()
+    ordered[1].onSelect?.()
+    ordered[6].run?.()
+    expect(routes.run).toHaveBeenCalledOnce()
+    expect(detail.onSelect).toHaveBeenCalledOnce()
+    expect(remove.run).toHaveBeenCalledOnce()
+    expect(original).toEqual([configure, remove, routes, path, warning, detail, targets])
+  })
+
+  it('keeps restore-only menus and unclassified destination choices in their authored order', () => {
+    const restore = { label: 'Restore region', onSelect: vi.fn() }
+    expect(orderContextActions([restore])).toEqual([restore])
+    const destinations = [{ label: 'Z' }, { label: 'A', disabled: true }]
+    expect(orderContextActions(destinations)).toEqual(destinations)
+    expect(orderContextActions([])).toEqual([])
+  })
+})
 
 describe('preview VNet actions', () => {
   it('keeps original primary and destructive handlers and exposes the untouched full catalog', () => {

@@ -1,4 +1,4 @@
-import { DEFAULT_HUB_TABLE, hubRouteTables, hubTableCoverage, propagatesLocally } from '../hub-routing'
+import { DEFAULT_HUB_TABLE, hubRouteTables, hubTableCoverage, propagatesLocally, p2sAttachments } from '../hub-routing'
 import type { HubRoutingConfiguration, Topology } from '../model'
 import type { AzNetTopology, AzVwanHub } from './model'
 import { connectionStaticLimitations, connectionStaticRoutes } from './vnet-connection-routes'
@@ -34,6 +34,7 @@ export function azHubAttachments(topology: AzNetTopology, hubId: string) {
       .map((vnet) => ({ id: `vhub-attach:${vnet.id}:${hubId}`, name: vnet.name, hubRouting: vnet.vwanHubAttachment!.hubRouting })),
     ...topology.erLinks.filter((link) => link.enabled && link.targetKind === 'vwan-hub' && link.targetId === hubId),
     ...topology.vpnConnections.filter((link) => link.enabled && link.targetKind === 'vwan-hub' && link.targetId === hubId),
+    ...p2sAttachments(topology).filter(config => config.enabled && config.hubId === hubId),
   ]
 }
 
@@ -49,11 +50,14 @@ export function azHubTableCoverage(topology: AzNetTopology) {
   const projection: Topology = {
     version: 1, name: topology.name,
     wans: topology.wans,
+    azureImport: topology.azureImport,
     hubs: topology.vwanHubs.map((hub) => ({
       ...hub, routingIntent: { ...hub.routingIntent, privatePrefixes: hub.routingIntent.privatePrefixes ?? [] },
     })),
     spokes: topology.vwanHubs.flatMap((hub) => azHubAttachments(topology, hub.id).map((attachment) => ({
       ...attachment, hubId: hub.id, prefixes: [],
+      ...(topology.vnets.some(vnet => vnet.addressSpaceStatus === 'unknown'
+        && attachment.id === `vhub-attach:${vnet.id}:${hub.id}`) ? { addressSpaceStatus: 'unknown' as const } : {}),
     }))),
     sites: [], connections: [], siteLinks: [],
   }
@@ -62,6 +66,14 @@ export function azHubTableCoverage(topology: AzNetTopology) {
     return hubTableCoverage({ ...projection, hubs, spokes: projection.spokes.filter((spoke) => hubs.some((hub) => hub.id === spoke.hubId)) })
   })) as ReturnType<typeof hubTableCoverage>
   const limitationsByWan = new Map<string, string[]>()
+  for (const gateway of topology.p2sGateways ?? []) {
+    if (!gateway.enabled || gateway.status !== 'unknown') continue
+    const hub = topology.vwanHubs.find(hub => hub.id === gateway.hubId)
+    if (hub) {
+      const wanId = resolvedWanId(hub)
+      limitationsByWan.set(wanId, [...(limitationsByWan.get(wanId) ?? []), 'P2S gateway configuration is unknown; pool route presence and absence are not established.'])
+    }
+  }
   for (const vnet of topology.vnets) {
     const hub = topology.vwanHubs.find((hub) => hub.id === vnet.vwanHubAttachment?.hubId)
     if (!hub) continue
@@ -92,6 +104,15 @@ export function azHubTableCoverage(topology: AzNetTopology) {
     for (const tables of Object.values(coverage)) for (const entry of Object.values(tables)) {
       entry.complete = false
       entry.limitations = ['Retained mixed hub policy configuration is not modeled; reachability is not established.']
+    }
+  }
+  for (const link of topology.interWanVpns ?? []) {
+    if (!link.enabled) continue
+    if (link.status === 'unknown' || [link.aHubId, link.bHubId].some((id) => !coverage[id]?.[DEFAULT_HUB_TABLE]?.complete)) {
+      for (const tables of Object.values(coverage)) for (const entry of Object.values(tables)) {
+        entry.complete = false
+        entry.limitations = [...entry.limitations, 'Inter-WAN VPN provenance or endpoint Default-table routing is incomplete; reachability and isolation are not established.']
+      }
     }
   }
   return coverage

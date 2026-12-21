@@ -8,6 +8,7 @@ import './cloud-panel.css'
 import { CloudSharing } from './CloudSharing'
 import { DocumentSaveStatus } from './DocumentSaveStatus'
 import { progressStatusLabel } from './progress-status'
+import { ProgressRecovery } from './ProgressRecovery'
 import { CloudLibraryButton, CloudLibraryIcon } from './CloudLibraryButton'
 import { CloudMetadataEditor } from './CloudMetadataEditor'
 const CloudLibraryBackup = lazy(() => import('./CloudLibraryBackup'))
@@ -24,6 +25,8 @@ export function CloudPanel({ onClose, returnFocus }: { onClose: () => void; retu
   const [entries, setEntries] = useState<CloudEntry[]>([])
   const [busy, setBusy] = useState(!!cloud.api)
   const [notice, setNotice] = useState('')
+  const [connecting, setConnecting] = useState(false)
+  const connectingRef = useRef(false)
   const [listError, setListError] = useState('')
   const [listed, setListed] = useState(false)
   const [query, setQuery] = useState('')
@@ -33,12 +36,24 @@ export function CloudPanel({ onClose, returnFocus }: { onClose: () => void; retu
   const [backup, setBackup] = useState<CloudClient>()
   const [listedApi, setListedApi] = useState<CloudClient>()
   const [description, setDescription] = useState('')
+  const [learningState, setLearningState] = useState<{ api: CloudClient; etag?: string | null; error?: boolean }>()
   const desktop = !!window.desktopSimulator
   const search = useRef<HTMLInputElement>(null)
   const refreshButton = useRef<HTMLButtonElement>(null)
   const restoreFocus = useRef(false)
   const [name, setName] = useState(() => documentState?.cloud?.name ?? session?.getEditorHistory?.()?.topology.name ?? '')
   const api = cloud.api, progress = session?.cloudProgress
+  const learningConsent = learningState && learningState.api === api ? learningState.etag : undefined
+  const learningConsentError = learningState && learningState.api === api && learningState.error
+  useEffect(() => {
+    let active = true
+    if (api) {
+      void api.getLearningStatisticsConsent().then(value => {
+        if (active) setLearningState({ api, etag: value?.etag ?? null })
+      }).catch(() => { if (active) setLearningState({ api, error: true }) })
+    }
+    return () => { active = false }
+  }, [api])
   useEffect(() => {
     if (!busy && restoreFocus.current) { restoreFocus.current = false; refreshButton.current?.focus() }
   }, [busy])
@@ -99,12 +114,15 @@ export function CloudPanel({ onClose, returnFocus }: { onClose: () => void; retu
         : { kind: 'choose-cloud', accountId: cloud.account.id, name: name.trim() || history.topology.name, description })
       if (result === 'failed' || result === 'busy' || result === 'revoked') throw new Error(session.artifactCommands.getSnapshot().error ?? 'Cloud save did not complete.')
       if (result === 'saved') {
+        if (entry) {
+          if (dialog.current?.open) onClose()
+          return
+        }
         const destination = session.artifactCommands.getSnapshot().destination
         if (destination?.kind === 'cloud') setEntries(values => [...values.filter(item => item.id !== destination.id),
           { id: destination.id, name: destination.name, etag: destination.etag, updatedAt: '' }])
         setNotice(text('Topology saved to your cloud library.', 'トポロジをクラウドに保存しました。'))
         await refresh()
-        if (entry) search.current?.focus()
       }
       return
     }
@@ -133,10 +151,13 @@ export function CloudPanel({ onClose, returnFocus }: { onClose: () => void; retu
       documentSave.failed(ticket, error instanceof CloudHttpError && error.status === 412)
       throw error
     }
+    if (entry) {
+      if (dialog.current?.open) onClose()
+      return
+    }
     setEntries(values => [...values.filter(item => item.id !== id), { id, name: value.name, etag, updatedAt: '' }])
     setNotice(text('Topology saved to your cloud library.', 'トポロジをクラウドに保存しました。'))
     await refresh()
-    if (entry) search.current?.focus()
   }
   const load = async (entry: CloudEntry) => {
     if (!api || !session) return
@@ -163,6 +184,24 @@ export function CloudPanel({ onClose, returnFocus }: { onClose: () => void; retu
     const date = new Date(value)
     return Number.isNaN(date.getTime()) ? text('Not available', '不明') : date.toLocaleString(language)
   }
+  const connect = async () => {
+    if (connectingRef.current) return
+    if (session?.practice && !window.confirm(text(
+      'Sign-in discards this practice workspace and its network edits. Your normal designs and earned learning progress are kept. Discard practice and continue to sign-in?',
+      'サインインすると、この練習ワークスペースとネットワークの編集内容を破棄します。通常の設計と獲得済みの学習進捗は保持します。練習を破棄してサインインを続けますか？'))) return
+    connectingRef.current = true; setConnecting(true); setNotice('')
+    try {
+      if (session?.practice) {
+        if (!await session.discardPractice?.()) {
+          setNotice(text('Practice could not be discarded. Sign-in was not started. Resolve the practice workspace warning and retry.',
+            '練習を破棄できなかったため、サインインを開始しませんでした。練習ワークスペースの警告を解決して再試行してください。'))
+          return
+        }
+        session.setLearningView?.({ open: false })
+      }
+      await cloud.connect()
+    } finally { connectingRef.current = false; setConnecting(false) }
+  }
   return <dialog ref={dialog} className="object-dialog cloud-panel" aria-labelledby="cloud-account-title" onClose={onClose}>
     <header role="presentation" className="row dialog-heading"><h2 id="cloud-account-title">{text('Cloud account', 'クラウド アカウント')}</h2>
       <button type="button" onClick={onClose}>{text('Close', '閉じる')}</button></header>
@@ -171,9 +210,9 @@ export function CloudPanel({ onClose, returnFocus }: { onClose: () => void; retu
     {cloud.account ? <p>{text('Signed in as', 'サインイン中')}: <strong>{cloud.account.name}</strong></p>
       : <p>{text('Not signed in. Signing in does not upload local designs or import anonymous learning history.',
         '未サインインです。サインインだけではローカルのデザインや匿名の学習履歴をアップロードしません。')}</p>}
-    {cloud.status === 'error' && <p role="alert">{text('Microsoft sign-in did not complete. Your local workspace is unchanged. Retry from this button.',
-      'Microsoft サインインが完了しませんでした。ローカルのワークスペースは変更されていません。再試行してください。')}</p>}
-    <button type="button" disabled={busy || cloud.status === 'connecting' || !!session?.practice} onClick={() => { void cloud.connect() }}>
+    {cloud.status === 'error' && <p role="alert">{text('Microsoft sign-in did not complete. Your normal designs and earned learning progress are kept. Retry from this button.',
+      'Microsoft サインインが完了しませんでした。通常の設計と獲得済みの学習進捗は保持します。このボタンから再試行してください。')}</p>}
+    <button type="button" disabled={busy || connecting || cloud.status === 'connecting'} onClick={() => { void connect() }}>
       {cloud.account ? text('Sign in again / switch account', '再サインイン / アカウントの切り替え') : text('Sign in with Microsoft', 'Microsoft でサインイン')}
     </button>
     {desktop && cloud.status === 'connecting' && <button type="button" onClick={() => { void cloud.disconnect() }}>
@@ -184,8 +223,27 @@ export function CloudPanel({ onClose, returnFocus }: { onClose: () => void; retu
     {cloud.account && <button type="button" disabled={!!session?.practice} onClick={() => { void cloud.disconnect() }}>
       {text('Sign out of this app', 'このアプリからサインアウト')}
     </button>}
-    {session?.practice && <p>{text('Return to your design before switching accounts or saving a topology.', 'アカウントの切り替えや保存の前に、自分のデザインに戻ってください。')}</p>}
+    {session?.practice && <p>{text('Sign-in asks before discarding practice. Return to your design before saving a topology.',
+      'サインイン時は練習を破棄する前に確認します。トポロジを保存する前に自分の設計に戻ってください。')}</p>}
     {api && <>
+      <section><h3>{text('Learning statistics', '学習統計')}</h3>
+        <p>{text('Optional: include this account’s cloud-synced challenge and belt progress in private aggregate statistics. Local-only progress and topology data are not included. You can withdraw consent, but previous aggregate snapshots are retained indefinitely and an in-flight collection may finish.',
+          '任意：このアカウントのクラウド同期された課題と帯の進捗を非公開の集計統計に含めます。ローカルのみの進捗とトポロジ データは含まれません。同意は取り消せますが、過去の集計スナップショットは無期限に保持され、進行中の収集が完了する場合があります。')}</p>
+        {learningConsentError ? <p role="alert">{text('Learning statistics settings could not be loaded or changed. Reopen this panel to retry.',
+          '学習統計の設定を読み込みまたは変更できませんでした。再試行するにはこのパネルを開き直してください。')}</p>
+          : learningConsent === undefined ? <p role="status">{text('Loading learning statistics setting…', '学習統計の設定を読み込み中…')}</p>
+            : <><p>{learningConsent ? text('Included in learning statistics.', '学習統計に含まれています。')
+              : text('Not included in learning statistics.', '学習統計には含まれていません。')}</p>
+              <button type="button" disabled={busy} onClick={() => {
+                void run(async () => {
+                  try {
+                    if (learningConsent) { await api.disableLearningStatistics(learningConsent); setLearningState({ api, etag: null }) }
+                    else setLearningState({ api, etag: await api.enableLearningStatistics() })
+                  } catch (error) { setLearningState({ api, error: true }); throw error }
+                })
+              }}>{learningConsent ? text('Stop sharing learning statistics', '学習統計の共有を停止')
+                : text('Include my learning statistics', '学習統計を含める')}</button></>}
+      </section>
       <section><h3>{text('Current design', '現在のデザイン')}</h3>
         <DocumentSaveStatus detail />
         {linked && <button type="button" disabled={saving || !!session?.practice || ['changed', 'missing', 'checking'].includes(linked.state)}
@@ -207,23 +265,10 @@ export function CloudPanel({ onClose, returnFocus }: { onClose: () => void; retu
         <p>{text('Your account uses its own local cache and automatically synchronizes curriculum history while signed in. Awards remain self-reported, not verified certification. Sign-out does not erase this device cache.',
           'アカウント別のローカル キャッシュを使用し、サインイン中は学習履歴を自動で同期します。達成記録は自己申告であり認定ではありません。サインアウトしても端末のキャッシュは削除されません。')}</p>
         <p role="status" data-testid="cloud-progress-status">{progressStatusLabel(status, language)}</p>
-        <button type="button" disabled={busy || status === 'loading' || status === 'saving'} onClick={() => { void run(async () => { await progress?.refresh() }) }}>
+        <ProgressRecovery />
+        {!['conflict', 'offline'].includes(status ?? '') && <button type="button" disabled={busy || status === 'loading' || status === 'saving'} onClick={() => { void run(async () => { await progress?.refresh() }) }}>
           {text('Refresh cloud progress', 'クラウドの進捗を再取得')}
-        </button>
-        {status === 'conflict' && <>
-          <p>{text('The cloud and this device differ. Download a learning backup before choosing which history to keep.',
-            'クラウドと端末の履歴が異なります。残す履歴を選ぶ前に、学習のバックアップを保存してください。')}</p>
-          <button type="button" disabled={busy} onClick={() => {
-            if (window.confirm(text('Replace this account cache with cloud history? Export a learning backup first.', 'このアカウントのキャッシュをクラウドの履歴に置き換えますか。先にバックアップしてください。'))) {
-              void run(async () => { await progress?.refresh('cloud') })
-            }
-          }}>{text('Use cloud history', 'クラウドの履歴を使用')}</button>
-          <button type="button" disabled={busy} onClick={() => {
-            if (window.confirm(text('Replace cloud history with this account cache? This affects your other devices.', 'クラウドの履歴をこのアカウントのキャッシュで置き換えますか。他の端末にも影響します。'))) {
-              void run(async () => { await progress?.refresh('local') })
-            }
-          }}>{text('Use this account cache', 'このアカウントのキャッシュを使用')}</button>
-        </>}
+        </button>}
         {progress?.hasAnonymousProgress && <div>
           <p>{text('Anonymous learning history is still separate. Import it only if it belongs to you.',
             '匿名の学習履歴は別に保持されています。自分の履歴である場合だけ取り込んでください。')}</p>

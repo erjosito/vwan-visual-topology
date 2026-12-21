@@ -13,7 +13,7 @@ import { appendTransferLesson } from './transfer-course'
 const scenarioLessonOrder = ['private-link', 'inspection-bypass', 'colocated-chain', 'dedicated-chain', 'branch-advertisement', 'wan-isolation', 'tiered-incident', 'ha-return-path', 'hybrid-preference', 'multihub-labels', 'routing-handover']
 export const scenarioAssessments = scenarioLessonOrder.map((id) => ({ taskId: `${id}.explain`, assessmentVersion: 1, checkId: `${id}.quiz` }))
 const scenarioCourse: CourseBundle['course'] = {
-  id: 'azure-routing-scenarios', contentVersion: 9, publication: 'complete',
+  id: 'azure-routing-scenarios', contentVersion: 11, publication: 'complete',
   title: previewCourse.title, lessonOrder: scenarioLessonOrder,
   belts: previewCourse.belts.map((belt, index) => ({
     ...belt, pointsRequired: [0, 100, 225, 425, 675, 1075, 1575][index],
@@ -87,7 +87,7 @@ const definitions = [
     before: { vnetId: 'hub', subnetId: 'hub-work', prefix: '10.22.0.0/16' },
     after: { vnetId: 'hub', subnetId: 'transport-work', prefix: '10.21.0.0/16' },
     requirements: [{ ...pair('service-chain'), applianceChain: { forward: ['fw', 'sdwan'], reverse: ['sdwan', 'fw'] } }, witness, isolation],
-    question: l('Why do these two appliance subnets need different onward routing policies?', 'この 2 つの装置のサブネットに、異なる後続ルーティング ポリシーが必要な理由は何ですか。'),
+    question: l('Why do these two appliance subnets need different onward routes?', 'この 2 つの装置のサブネットに、異なる後続ルートが必要な理由は何ですか。'),
     answers: [
       [l('The workload’s policy controls the lookup at every onward appliance.', 'ワークロードのポリシーが、後続の全装置での検索を制御します。'), l('A subnet policy applies at that subnet’s departure. Each appliance subnet performs its own onward lookup.', 'サブネットのポリシーは、そのサブネットからの送信に適用されます。各装置のサブネットは独立して後続を検索します。')],
       [l('Each appliance subnet forwards toward its own next service stage.', '各装置のサブネットは、それぞれの次のサービス段階へ転送します。'), l('A copied subnet policy can skip a stage or send traffic back to an earlier one. Both directions need explicit reasoning.', 'サブネット ポリシーのコピーは、段階の迂回や前の段階への逆戻りを招きます。双方向を考える必要があります。')],
@@ -162,14 +162,14 @@ const definitions = [
     id: 'ha-return-path', points: 250,
     title: l('HA transit: an independent return path', 'HA 転送: 独立した復路'),
     objective: l('Diagnose asymmetric NVA transit without confusing a declared health snapshot with live failover.', '宣言された正常性のスナップショットとライブ フェールオーバーを区別し、NVA 転送の非対称性を診断します。'),
-    repair: l('In VNet Remote workload, edit the existing Application return UDR (10.81.0.0/16) in Independent remote return, the route table attached to subnet Remote workload. Restore the original client/server conversation through the same eligible NVA in both directions. Keep forward HA-ports steering, the original primary backend, endpoints and Operations reachability. Compare a VirtualAppliance next hop through Transit VIP 10.80.3.10 with pinning the currently selected NVA: either must meet this snapshot, but a pin does not follow later backend selection. This is a configuration repair, not automated failover.',
-      'VNet Remote workload の Remote workload サブネットに関連付いた Independent remote return ルート テーブルで、既存の Application return UDR (10.81.0.0/16) を編集します。元の通信を双方向とも同じ適格 NVA 経由に復旧し、往路 HA ポート転送、元のプライマリ、エンドポイント、Operations を保持します。VirtualAppliance 次ホップを Transit VIP 10.80.3.10 にする方法と現在選択中の NVA に固定する方法を比較します。どちらもこのスナップショットを満たす必要がありますが、固定は後の選択に追従しません。これは構成の修復であり、自動フェールオーバーではありません。'),
+    repair: l('In VNet Remote workload, edit the existing Application return UDR (10.81.0.0/16) in Independent remote return, the route table attached to subnet Remote workload. Restore the original client/server conversation through the same eligible NVA in both directions. Keep forward HA-ports steering, the original primary backend, endpoints and Operations reachability. Preferred NVA 10.80.1.4, Standby NVA 10.80.1.5 and Transit VIP 10.80.1.10 share NVA transit 10.80.1.0/24 in this teaching layout. Compare a VirtualAppliance next hop through Transit VIP with pinning the currently selected NVA: either must meet this snapshot, but a pin does not follow later backend selection. The separate public LB provides ungraded TCP/UDP outbound SNAT for each NVA’s own traffic using illustrative IP 203.0.113.80, independently of private probe health. No public inbound or workload-transit Internet HA is supplied; guest NAT/steering and session resilience need separate qualification. This is a configuration repair, not automated failover.',
+      'VNet Remote workload の Remote workload サブネットに関連付いた Independent remote return ルート テーブルで、既存の Application return UDR (10.81.0.0/16) を編集します。元の通信を双方向とも同じ適格 NVA 経由に復旧し、往路 HA ポート転送、元のプライマリ、エンドポイント、Operations を保持します。この教材では Preferred NVA 10.80.1.4、Standby NVA 10.80.1.5、Transit VIP 10.80.1.10 が NVA transit 10.80.1.0/24 を共有します。VirtualAppliance 次ホップを Transit VIP にする方法と現在選択中の NVA に固定する方法を比較します。どちらもこのスナップショットを満たす必要がありますが、固定は後の選択に追従しません。別のパブリック LB は無採点の準備済み構成として、例示 IP 203.0.113.80 で各 NVA 自身が開始する TCP/UDP 通信の送信 SNAT を提供します。プライベート プローブのヘルスとは独立しており、パブリック受信やワークロード中継のインターネット HA は提供しません。ゲスト NAT・誘導とセッション回復性は別途検証が必要です。これは構成の修復であり、自動フェールオーバーではありません。'),
     before: { vnetId: 'application', subnetId: 'work', prefix: '10.82.0.0/16' },
     after: { vnetId: 'remote', subnetId: 'remote-work', prefix: '10.81.0.0/16' },
     requirements: haLessonRequirements,
     guidance: [{ id: 'ha-return-path.packet', action: 'packet-probe.open', params: { vnetId: 'hub' },
-      instruction: l('In the native packet probe, choose Application client as source and Remote server as destination, TCP 49152 to 443. Run the trace and compare forward/reply tuples, backend identities and symmetry. Close VNet detail to return to the lesson. No configuration is applied for you.',
-        '標準のパケット プローブで、送信元に Application client、宛先に Remote server、TCP 49152 から 443 を選びます。トレースを実行し、往復のタプル、バックエンドの識別子、対称性を比較します。VNet 詳細を閉じると課題に戻れます。構成は自動で変更されません。') }] satisfies CourseGuidance[],
+      instruction: l('Open Flow explorer, add traffic details, choose Application client as source and Remote server as destination, and enter TCP 49152 to 443. Choose Run and compare the shared Path’s forward/reply lanes, tuples, backend identities and inspection symmetry. Return to the topology to resume the lesson. No configuration is applied for you.',
+        'フロー エクスプローラーを開き、トラフィックの詳細を追加して、送信元に Application client、宛先に Remote server、TCP 49152 から 443 を入力します。「実行」を選び、共有 Path の往路・復路レーン、タプル、バックエンド識別子、検査対称性を比較します。トポロジに戻ると課題を再開できます。構成は自動で変更されません。') }] satisfies CourseGuidance[],
     diagnosis: {
       question: l('In the unchanged starter trace, what explains the reported asymmetry?', '変更していない初期構成のトレースで、非対称と報告される理由は何ですか。'),
       answers: [
@@ -182,7 +182,7 @@ const definitions = [
     answers: [
       [l('Whether the original flow’s source and destination tuple are preserved.', '元のフローの送信元と宛先のタプルが保持されるかどうか。'), l('Tuple preservation is part of this bounded declaration and its packet evidence.', 'タプルの保持は、この限定された宣言とパケットの根拠に含まれます。')],
       [l('Whether the return reaches the same declared appliance as the request.', '復路が、要求と同じ宣言済みの装置へ到達するかどうか。'), l('Both directions and the original backend are checked separately in this configuration.', 'この構成では、双方向と元のバックエンドを個別に確認しています。')],
-      [l('Whether established sessions survive a real change in backend health.', '実際の装置障害でも、既存セッションが維持されるかどうか。'), l('Declared eligibility and steady-state routing do not prove live probes, convergence, Azure hashing or vendor state replication. Session continuity needs separate live evidence.', '宣言された適格性と定常状態のルーティングは、ライブ プローブ、収束、Azure のハッシュ処理、ベンダーの状態複製を証明しません。セッション継続には別の実環境の根拠が必要です。')],
+      [l('Whether established sessions survive a real change in backend health.', 'バックエンドの正常性が実際に変化したとき、既存セッションが維持されるかどうか。'), l('Declared eligibility and steady-state routing do not prove live probes, convergence, Azure hashing or vendor state replication. Session continuity needs separate live evidence.', '宣言された適格性と定常状態のルーティングは、ライブ プローブ、収束、Azure のハッシュ処理、ベンダーの状態複製を証明しません。セッション継続には別の実環境の根拠が必要です。')],
     ], correct: 2,
   },
 ]
@@ -213,7 +213,7 @@ for (const [index, definition] of definitions.entries()) {
       const subnet = vnet.subnets.find((entry) => entry.id === subnetId)!
       repairGuidance.push({ id: `${id}.table-${subnet.id}`, action: 'route-table.configure',
         params: { vnetId: vnet.id, subnetId: subnet.id, routeTableId: subnet.routeTableId! },
-        instruction: l(`Open the routing policy attached to the ${subnet.name} subnet in VNet ${vnet.name}.`, `VNet ${vnet.name} の ${subnet.name} サブネットに関連付いたルーティング ポリシーを開く。`) })
+        instruction: l(`Open the route table attached to the ${subnet.name} subnet in VNet ${vnet.name}.`, `VNet ${vnet.name} の ${subnet.name} サブネットに関連付いたルート テーブルを開く。`) })
     } else repairGuidance.push({ id: `${id}.configure-${vnet.id}`, action: 'network.configure', params: { vnetId: vnet.id },
       instruction: l(`Open ${vnet.name} appliance settings.`, `${vnet.name} の装置設定を開く。`) })
   }
@@ -268,7 +268,9 @@ for (const [index, definition] of definitions.entries()) {
     { suffix: 'explain', points: 20, title: l('Explain the architectural consequence', '設計上の意味を説明する'),
       instruction: definition.question,
       checkId: `${id}.quiz`, guidanceIds: [] },
-  ].map(({ suffix, ...task }) => ({ ...task, id: `${id}.${suffix}`, assessmentVersion: 1, awardId: `${id}.${suffix}`, hints: [] }))
+  ].map(({ suffix, ...task }) => ({ ...task, id: `${id}.${suffix}`,
+    assessmentVersion: id === 'ha-return-path' && ['load', 'inspect', 'repair', 'return'].includes(suffix) ? 2 : 1,
+    awardId: `${id}.${suffix}`, hints: [] }))
   if (id === 'inspection-bypass') {
     scenarioBundle.guidance.push(...['a', 'b'].map((vnetId) => ({
       id: `${id}.peer-${vnetId}`, action: 'peering.command' as const, params: { vnetAId: vnetId, vnetBId: 'hub' },
@@ -286,16 +288,16 @@ for (const [index, definition] of definitions.entries()) {
     tasks.splice(1, 0,
       { id: `${id}.connect`, assessmentVersion: 1, awardId: `${id}.connect`, points: 10,
         title: l('Connect the spokes to the inspection hub', 'スポークを検査ハブに接続する'),
-        instruction: l('Create Application–Inspection hub and Partner–Inspection hub peerings. Leave the existing Application–Partner peering in place for now. Connecting spokes to a hub does not make the hub forward between them. Warning/error indicators about unfinished inspection routing are expected while the policy tables are empty. You do not need to resolve those yet; the upcoming routing and path-check steps explain and address them.',
-          'Application–Inspection hub と Partner–Inspection hub のピアリングを作ります。比較のため、既存の Application–Partner ピアリングは残します。スポークをハブに接続するだけでは、ハブ経由の転送は始まりません。ポリシー テーブルが空の間は、未完成の検査ルーティングに関する警告やエラーの表示があっても想定内です。今はそれらを解消する必要はありません。後続のルーティングと経路確認のステップで説明し、対処します。'),
+        instruction: l('Create Application–Inspection hub and Partner–Inspection hub peerings. Leave the existing Application–Partner peering in place for now. Connecting spokes to a hub does not make the hub forward between them. Warning/error indicators about unfinished inspection routing are expected while the route tables are empty. You do not need to resolve those yet; the upcoming routing and path-check steps explain and address them.',
+          'Application–Inspection hub と Partner–Inspection hub のピアリングを作ります。比較のため、既存の Application–Partner ピアリングは残します。スポークをハブに接続するだけでは、ハブ経由の転送は始まりません。ルート テーブルが空の間は、未完成の検査ルーティングに関する警告やエラーの表示があっても想定内です。今はそれらを解消する必要はありません。後続のルーティングと経路確認のステップで説明し、対処します。'),
         checkId: `${id}.connect-check`, guidanceIds: [`${id}.peer-a`, `${id}.peer-b`], hints: [] },
       { id: `${id}.summary`, assessmentVersion: 1, awardId: `${id}.summary`, points: 15,
-        title: l('Add the first routing policies', '最初のルーティング ポリシーを追加する'),
+        title: l('Add the first user-defined routes', '最初のユーザー定義ルートを追加する'),
         instruction: l('A route table groups UDRs for traffic leaving its associated subnet; it is not a firewall ruleset. Add one enabled UDR to each empty route table: application-policy attached to Workload in VNet Application, and partner-policy attached to Workload in VNet Partner. Use destination 10.0.0.0/8, next hop VirtualAppliance, IP 10.20.1.4 (Inspection firewall). Do not add a /16 yet; next compare these overlapping routes.',
           'ルート テーブルは関連付いたサブネットから出る通信の UDR をまとめるもので、ファイアウォール規則ではありません。VNet Application の Workload に関連付いた application-policy と、VNet Partner の Workload に関連付いた partner-policy の空のルート テーブルに、有効な UDR を各 1 つ追加します。宛先 10.0.0.0/8、次ホップ VirtualAppliance、IP 10.20.1.4 (Inspection firewall) とします。/16 はまだ追加せず、次に重複ルートを比較します。'),
         checkId: `${id}.summary-check`, guidanceIds: [`${id}.table-a-work`, `${id}.table-b-work`], hints: [] })
   }
-  scenarioBundle.lessons.push({ id, contentVersion: id === 'inspection-bypass' ? 2 : 1, scenarioId: id, title: definition.title, objective: definition.objective,
+  scenarioBundle.lessons.push({ id, contentVersion: ['inspection-bypass', 'ha-return-path'].includes(id) ? 2 : 1, scenarioId: id, title: definition.title, objective: definition.objective,
     prerequisites: index ? [definitions[index - 1].id] : [], taskOrder: tasks.map((task) => task.id), tasks })
 }
 appendHybridLesson(scenarioBundle)

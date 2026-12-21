@@ -3,14 +3,21 @@ import { t } from '../i18n'
 import { registerJapaneseMessages } from '../messages'
 import { InspectorSection } from '../WorkspacePresentation'
 import { AzureRegionSelect } from '../AzureRegionSelect'
-import { validateAdvertisedGatewayPrefixes, type AzArsPreference, type AzNetTopology, type AzVNet, type AzVnetGateway } from './model'
+import { isScalableErGateway, validateAdvertisedGatewayPrefixes, type AzArsPreference, type AzNetTopology, type AzVNet, type AzVnetGateway } from './model'
 import { addNva, nvaSubnetError } from './subnet-allocation'
 import { ErGatewayLearningSettings } from '../ErRouteLearningSettings'
+import { isClassicVpnNatSku } from '../vpn-nat'
 
 const VnetPrefixEditor = lazy(() => import('./AddressPrefixEditors').then((module) => ({ default: module.VnetPrefixEditor })))
 const VnetCommunityEditor = lazy(() => import('../VnetCommunityEditor'))
 
 registerJapaneseMessages({
+  'Advanced VNet settings': 'VNet の詳細設定',
+  'Edit first subnet': '最初のサブネットを編集',
+  'Add subnet': 'サブネットを追加',
+  'ExpressRoute public IP SKU (explicit capability)': 'ExpressRoute パブリック IP SKU (明示的な機能)',
+  'ErGwScale requires IPv4 GatewaySubnet /26 or shorter and Standard public IP. IPsec over ExpressRoute is unsupported; independent Internet VPN backup is separate. FastPath and autoscaling capacity are not simulated.': 'ErGwScale には IPv4 GatewaySubnet /26 以下のプレフィックス長と Standard パブリック IP が必要です。ExpressRoute 上の IPsec は非対応です。独立したインターネット VPN バックアップとは別です。FastPath と自動スケール容量はシミュレーションしません。',
+  'Unknown (not captured)': '不明 (未取得)',
   'Virtual WAN VNet connection enabled': 'Virtual WAN VNet 接続を有効化',
   'The subnet has no available usable IPv4 addresses.': 'サブネットに使用可能な空き IPv4 アドレスがありません。',
   'VNet no longer exists.': 'VNet は存在しません。',
@@ -112,7 +119,7 @@ export function VpnGatewaySettings({ gateway, routeExchange, coexisting, onMode,
   routeExchange: boolean
   coexisting: boolean
   onMode: (mode: boolean | undefined) => void
-  onConfiguration: (configuration: Pick<AzVnetGateway, 'sku' | 'vpnType' | 'vpnGatewayGeneration' | 'allowRemoteVnetTraffic' | 'allowVirtualWanTraffic'>) => void
+  onConfiguration: (configuration: Pick<AzVnetGateway, 'sku' | 'publicIpSku' | 'vpnNat' | 'vpnType' | 'vpnGatewayGeneration' | 'allowRemoteVnetTraffic' | 'allowVirtualWanTraffic'>) => void
 }) {
   const skus = gateway.kind === 'Vpn'
     ? ['VpnGw1AZ', 'VpnGw2AZ', 'VpnGw3AZ', 'VpnGw4AZ', 'VpnGw5AZ', 'VpnGw1', 'VpnGw2', 'VpnGw3', 'VpnGw4', 'VpnGw5', 'Basic', 'Standard', 'HighPerformance']
@@ -128,15 +135,27 @@ export function VpnGatewaySettings({ gateway, routeExchange, coexisting, onMode,
         style={unsupportedSku ? { borderColor: 'var(--error)', color: 'var(--error)' } : undefined}
         onChange={(event) => {
           const sku = event.target.value || undefined
-          onConfiguration({ sku, ...(/^VpnGw1(AZ)?$/.test(sku ?? '')
+          onConfiguration({ sku, ...(gateway.vpnNat && isClassicVpnNatSku(sku)
+            ? { vpnNat: { ...gateway.vpnNat, sku } } : {}), ...(/^VpnGw1(AZ)?$/.test(sku ?? '')
             ? { vpnGatewayGeneration: 'Generation1' }
             : /^VpnGw[45](AZ)?$/.test(sku ?? '') ? { vpnGatewayGeneration: 'Generation2' } : {}) })
         }}>
-        <option value="">{t('Unspecified (not captured)')}</option>
+        <option value="" disabled={!!gateway.vpnNat}>{t('Unspecified (not captured)')}</option>
         {!!gateway.sku && !skus.includes(gateway.sku) && <option value={gateway.sku}>{gateway.sku}</option>}
-        {skus.map((sku) => <option key={sku} value={sku}>{sku}</option>)}
+        {skus.map((sku) => <option key={sku} value={sku} disabled={!!gateway.vpnNat && !isClassicVpnNatSku(sku)}>{sku}</option>)}
       </select>
     </label>
+    {isScalableErGateway(gateway) && <>
+      <label className="field"><span>{t('ExpressRoute public IP SKU (explicit capability)')}</span>
+        <select value={gateway.publicIpSku ?? ''} aria-invalid={gateway.publicIpSku === 'Basic'}
+          onChange={(event) => onConfiguration({ publicIpSku: event.target.value as AzVnetGateway['publicIpSku'] || undefined })}>
+          <option value="">{t('Unknown (not captured)')}</option>
+          <option value="Standard">Standard</option>
+          <option value="Basic">Basic</option>
+        </select>
+      </label>
+      <p role="status">{t('ErGwScale requires IPv4 GatewaySubnet /26 or shorter and Standard public IP. IPsec over ExpressRoute is unsupported; independent Internet VPN backup is separate. FastPath and autoscaling capacity are not simulated.')}</p>
+    </>}
     {gateway.kind === 'Vpn' && <>
     <label className="field"><span>{t('VPN gateway routing type')}</span>
       <select aria-label={t('VPN gateway routing type')} value={gateway.vpnType ?? ''}
@@ -179,19 +198,20 @@ export function VpnGatewaySettings({ gateway, routeExchange, coexisting, onMode,
   </fieldset>
 }
 
-export default function VnetRoutingSettings({ topology, vnet, preview, usesRemoteGateways, onTopologyChange, onDeleteVnet,
-  onAddGateway, onRemoveGateway, onAddRouteServer, onRemoveRouteServer, onAddFirewall, onAddNva, onAddVnra, onConfigureVnra, onRemoveAppliance }: {
+export default function VnetRoutingSettings({ topology, vnet, usesRemoteGateways, onTopologyChange, onDeleteVnet, onSubnet,
+  onAddGateway, onRemoveGateway, onAddRouteServer, onRemoveRouteServer, onAddFirewall, onConfigureFirewall, onAddNva, onAddVnra, onConfigureVnra, onRemoveAppliance }: {
   topology: AzNetTopology
   vnet: AzVNet
-  preview?: boolean
   usesRemoteGateways: boolean
   onTopologyChange: (update: (target: AzNetTopology) => void) => void
   onDeleteVnet: () => void
+  onSubnet: (subnetId?: string) => void
   onAddGateway: (kind: AzVnetGateway['kind']) => void
   onRemoveGateway: (gatewayId: string) => void
   onAddRouteServer: () => void
   onRemoveRouteServer: () => void
   onAddFirewall: () => void
+  onConfigureFirewall: (id: string) => void
   onAddNva: () => void
   onAddVnra: () => void
   onConfigureVnra: (id: string) => void
@@ -207,14 +227,14 @@ export default function VnetRoutingSettings({ topology, vnet, preview, usesRemot
   return <>
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
       <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-        <label className="presentation-vnet-field"><span hidden={!preview}>{t('VNet name')}</span>
+        <label className="presentation-vnet-field"><span>{t('VNet name')}</span>
           <input type="text" className="aznet-input" value={vnet.name} aria-label={t('VNet name {0}', vnet.name)}
             onChange={(event) => {
               const value = event.target.value
               onChange((target) => { target.name = value })
             }} style={{ fontWeight: 700, width: 145 }} />
         </label>
-        <label className="presentation-vnet-field"><span hidden={!preview}>{t('VNet region')}</span>
+        <label className="presentation-vnet-field"><span>{t('VNet region')}</span>
           <AzureRegionSelect className="aznet-select" data-testid={`aznet-vnet-region-${vnet.id}`}
             aria-label={t('VNet region {0}', vnet.name)} title="Azure Region / Location (e.g. westeurope, eastus)"
             value={vnet.region} onChange={(event) => {
@@ -228,12 +248,24 @@ export default function VnetRoutingSettings({ topology, vnet, preview, usesRemot
               })
             }} style={{ width: 130, fontSize: 11.5 }} />
         </label>
-        <Suspense fallback={null}><VnetPrefixEditor topology={topology} vnet={vnet} preview={preview} onChange={onTopologyChange} /></Suspense>
+        <Suspense fallback={null}><VnetPrefixEditor topology={topology} vnet={vnet} onChange={onTopologyChange} /></Suspense>
+      </div>
+    </div>
+    <div className="vnet-basic-subnet">
+      <strong>{t('Subnet configuration')}</strong>
+      {vnet.subnets[0] && <span>{vnet.subnets[0].name} · {vnet.subnets[0].prefix}</span>}
+      <button type="button" className="aznet-btn" onClick={() => onSubnet(vnet.subnets[0]?.id)}>
+        {t(vnet.subnets.length ? 'Edit first subnet' : 'Add subnet')}
+      </button>
+    </div>
+    <InspectorSection title={t('Advanced VNet settings')}
+      summary={[`${t('Canvas layout role')}: ${vnet.role}`, ...Object.values(vnet.bgpCommunities ?? {})].join(' · ')}
+      initialOpen={false}>
         <Suspense fallback={null}><VnetCommunityEditor key={vnet.id} value={vnet.bgpCommunities} onChange={(value) => onChange((target) => {
           if (value) target.bgpCommunities = value
           else delete target.bgpCommunities
         })} /></Suspense>
-        <label className="presentation-vnet-field"><span hidden={!preview}>{t('Canvas layout role')}</span>
+        <label className="presentation-vnet-field"><span>{t('Canvas layout role')}</span>
           <select className="aznet-select" value={vnet.role}
             title="Simulator topology role (controls canvas column layout & default gateway transit heuristics)"
             onChange={(event) => {
@@ -243,11 +275,10 @@ export default function VnetRoutingSettings({ topology, vnet, preview, usesRemot
             <option value="hub">Hub Layout Role</option><option value="spoke">Spoke Layout Role</option>
           </select>
         </label>
-      </div>
       <button type="button" className="aznet-btn" data-testid={`aznet-delete-vnet-${vnet.id}`}
         style={{ padding: '2px 8px', fontSize: 11, color: 'var(--error)', borderColor: 'var(--border)' }}
         onClick={onDeleteVnet}>Delete VNet</button>
-    </div>
+    </InspectorSection>
     <InspectorSection title={t('Gateway route advertisements')}
       summary={vnet.summarizedGatewayPrefixes?.length ? t('{0} configured prefixes', vnet.summarizedGatewayPrefixes.length) : t('Automatic advertisements')}
       initialOpen={!!vnet.summarizedGatewayPrefixes?.length}>
@@ -361,6 +392,8 @@ export default function VnetRoutingSettings({ topology, vnet, preview, usesRemot
       style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 6, fontSize: 12 }}>
       <span>{appliance.kind === 'vnra' ? t('Managed VNRA') : '🔥'} {appliance.name} (<code>{appliance.privateIp}</code>)</span>
       <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        {appliance.kind === 'azure-firewall' && <button type="button" className="aznet-btn"
+          onClick={() => onConfigureFirewall(appliance.id)}>{t('Configure Firewall Policy')}</button>}
         {appliance.kind === 'vnra' ? <button type="button" className="aznet-btn"
           onClick={() => onConfigureVnra(appliance.id)}>{t('Configure Managed VNRA')}</button>
           : <label className="aznet-checkbox-row">
@@ -379,3 +412,4 @@ export default function VnetRoutingSettings({ topology, vnet, preview, usesRemot
     </div>)}
   </>
 }
+import '../firewall-policy-messages-ja'

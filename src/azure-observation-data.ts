@@ -3,6 +3,7 @@ export { armKey } from './azure-identity'
 import type { AzureObservedTable, HubRouteTable, HubRoutingConfiguration, Preference, Topology } from './model'
 import { ipv4 } from './validation'
 import { VWAN_MAX_SPOKES } from './topology-limits'
+import { MAX_DOCUMENT_BYTES } from './json-limits'
 
 export type ObservationStatus = 'complete' | 'empty' | 'denied' | 'failed' | 'truncated' | 'unsupported'
 export interface ObservedRoute {
@@ -101,7 +102,7 @@ export function normalizeObservedAsPath(value: string): string | undefined {
 export function azureObservationEnvelope(input: unknown) {
   const root = record(input)
   if (root.kind !== 'azure-vwan-capture' || root.version !== 2) return invalid()
-  if (new TextEncoder().encode(JSON.stringify(input)).length > 8_000_000) return invalid()
+  if (new TextEncoder().encode(JSON.stringify(input)).length > MAX_DOCUMENT_BYTES) return invalid()
   return root
 }
 

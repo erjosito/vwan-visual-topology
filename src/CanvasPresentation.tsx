@@ -7,6 +7,12 @@ import './canvas-presentation.css'
 const storageKey = 'aznet-canvas-style:v1'
 const connectionStorageKey = 'aznet-connection-style:v1'
 const selectionActionsStorageKey = 'aznet-selection-actions:v1'
+const spokeGroupingStorageKey = 'aznet-spoke-grouping:v1'
+
+function readSpokeGrouping() {
+  try { return localStorage.getItem(spokeGroupingStorageKey) === 'true' }
+  catch { return false }
+}
 
 function readSelectionActionsVisible() {
   try { return localStorage.getItem(selectionActionsStorageKey) !== 'false' }
@@ -32,6 +38,7 @@ export function CanvasPresentationProvider({ children }: { children: ReactNode }
   const [headerActionsOpen, setHeaderActionsOpen] = useState(false)
   const [connectionStyle, setConnectionStyle] = useState(readConnectionStyle)
   const [selectionActionsVisible, setSelectionActionsVisible] = useState(readSelectionActionsVisible)
+  const [groupEquivalentSpokes, setGroupEquivalentSpokes] = useState(readSpokeGrouping)
   const selectionActionsPosition = useRef<CanvasPanelPosition | undefined>(undefined)
   const getSelectionActionsPosition = useCallback(() => selectionActionsPosition.current, [])
   const rememberSelectionActionsPosition = useCallback((position: CanvasPanelPosition) => {
@@ -55,6 +62,7 @@ export function CanvasPresentationProvider({ children }: { children: ReactNode }
       if (event.key === storageKey || event.key === null) setStyle(readStyle())
       if (event.key === connectionStorageKey || event.key === null) setConnectionStyle(readConnectionStyle())
       if (event.key === selectionActionsStorageKey || event.key === null) setSelectionActionsVisible(readSelectionActionsVisible())
+      if (event.key === spokeGroupingStorageKey || event.key === null) setGroupEquivalentSpokes(readSpokeGrouping())
     }
     window.addEventListener('storage', sync)
     return () => window.removeEventListener('storage', sync)
@@ -70,6 +78,11 @@ export function CanvasPresentationProvider({ children }: { children: ReactNode }
     toggleHeaderActions: () => setHeaderActionsOpen(value => !value),
     connectionStyle,
     selectionActionsVisible,
+    groupEquivalentSpokes,
+    setGroupEquivalentSpokes: (next) => {
+      setGroupEquivalentSpokes(next)
+      try { localStorage.setItem(spokeGroupingStorageKey, String(next)) } catch { /* Keep the in-session choice. */ }
+    },
     setSelectionActionsVisible: (next) => {
       setSelectionActionsVisible(next)
       try { localStorage.setItem(selectionActionsStorageKey, String(next)) } catch { /* Keep the in-session choice. */ }
@@ -122,9 +135,11 @@ export function CanvasStartActions({ onAdd, onExamples }: { onAdd: () => void; o
   </nav>
 }
 
-export function CanvasEdgeSelection({ selected, path }: { selected: boolean; path: string }) {
+export function CanvasEdgeSelection({ selected, path, dotted = false }: { selected: boolean; path: string; dotted?: boolean }) {
+  // Disabled halos scale with the base path so their gaps stay aligned while zooming.
   return selected ? <path className="canvas-edge-selection" d={path} fill="none" stroke="var(--focus)"
-    strokeWidth={8} strokeDasharray="1 5" strokeLinecap="round" vectorEffect="non-scaling-stroke"
+    strokeWidth={dotted ? 6 : 8} strokeDasharray={dotted ? '0 9' : '1 5'} strokeDashoffset={dotted ? -1 : undefined}
+    strokeLinecap="round" vectorEffect={dotted ? undefined : 'non-scaling-stroke'}
     pointerEvents="none" aria-hidden="true" /> : null
 }
 
@@ -139,7 +154,6 @@ export function CanvasControls({ zoom, onZoom, onResetView, onFitView, minZoom =
   children?: ReactNode
   status?: ReactNode
 }) {
-  const preview = useWorkspaceSession()?.presentationPreview
   const zoomLevels = [...new Set([minZoom, 0.75, 1, 1.25, 1.5, maxZoom, zoom])]
     .filter((level) => level === zoom || (level >= minZoom && level <= maxZoom)).sort((a, b) => a - b)
   return <div className="canvas-controls-stack">{status}<div className="canvas-controls" role="group" aria-label={t('Canvas controls')}>
@@ -155,13 +169,11 @@ export function CanvasControls({ zoom, onZoom, onResetView, onFitView, minZoom =
     <button type="button" onClick={onResetView}>{t('Reset view')}</button>
     {onFitView && <button type="button" onClick={onFitView}>{t('Fit view')}</button>}
     {children}
-    {!preview && <CanvasStyleSettings labeled={false} />}
   </div></div>
 }
 
 export function CanvasStyleSettings({ labeled = true }: { labeled?: boolean }) {
   const { style, setStyle, connectionStyle, setConnectionStyle, selectionActionsVisible, setSelectionActionsVisible } = useCanvasPresentation()
-  const preview = useWorkspaceSession()?.presentationPreview
   return <>
     <label>{labeled && t('Canvas style')}<select aria-label={t('Canvas style')} value={style} onChange={(event) => setStyle(event.target.value as CanvasStyle)}>
       <option value="grid">{t('Grid / edge-to-edge')}</option>
@@ -173,9 +185,18 @@ export function CanvasStyleSettings({ labeled = true }: { labeled?: boolean }) {
       <option value="curved">{t('Curved links')}</option>
       <option value="straight">{t('Straight links')}</option>
     </select></label>
-    {preview && <label className="row"><input type="checkbox" checked={selectionActionsVisible}
-      onChange={event => setSelectionActionsVisible(event.target.checked)} />{t('Show selection actions')}</label>}
+    <SpokeGroupingSetting />
+    <label className="row"><input type="checkbox" checked={selectionActionsVisible}
+      onChange={event => setSelectionActionsVisible(event.target.checked)} />{t('Show selection actions')}</label>
   </>
+}
+
+export function SpokeGroupingSetting() {
+  const { groupEquivalentSpokes, setGroupEquivalentSpokes } = useCanvasPresentation()
+  return <label className="row" title={t('Visual group only. Original resources, prefixes and routing are unchanged.')}>
+    <input type="checkbox" checked={groupEquivalentSpokes} onChange={event => setGroupEquivalentSpokes(event.target.checked)} />
+    {t('Group equivalent spokes and sites')}
+  </label>
 }
 
 export function CanvasMaximizeButton() {

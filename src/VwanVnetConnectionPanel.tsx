@@ -3,6 +3,7 @@ import { CanvasOverlay } from './CanvasOverlay'
 import { t } from './i18n'
 import { registerJapaneseMessages } from './messages'
 import type { HubRouteTable, HubRoutingConfiguration } from './model'
+import { hubRouteTableLabel } from './hub-routing'
 import './RoutingIntentNotice'
 
 registerJapaneseMessages({
@@ -15,7 +16,7 @@ registerJapaneseMessages({
 })
 
 export default function VwanVnetConnectionPanel({ vnetName, hubName, tables, config, propagateDefaultRoute,
-  enabled, conflict, managedConfig, onRoutingChange, onDefaultRouteChange, onEnabledChange, onClose, children }: {
+  enabled, conflict, managedConfig, learningAnchor, onRoutingChange, onDefaultRouteChange, onEnabledChange, onClose, children }: {
   vnetName: string
   hubName: string
   tables: HubRouteTable[]
@@ -24,6 +25,7 @@ export default function VwanVnetConnectionPanel({ vnetName, hubName, tables, con
   enabled?: boolean
   conflict?: boolean
   managedConfig?: HubRoutingConfiguration
+  learningAnchor?: string
   onRoutingChange: (config: HubRoutingConfiguration) => void
   onDefaultRouteChange: (enabled: boolean) => void
   onEnabledChange?: (enabled: boolean) => void
@@ -49,21 +51,23 @@ export default function VwanVnetConnectionPanel({ vnetName, hubName, tables, con
       {managedConfig?.propagatedTableIds.includes('noneRouteTable') && <p>{t('Private routing intent uses None for connection propagation while Azure programs the security appliance routing domain. This is not manual connection isolation.')}</p>}
       <p>{t('Association selects the ingress lookup table. Propagation controls where routes are advertised. Labels are case-sensitive; None suppresses propagation.')}</p>
       <fieldset disabled={!!managedConfig}><legend>{t('Hub routing tables')}</legend>
-      <label>{t('Associated table')} <select aria-label={t('Associated table')} value={config.associatedTableId ?? ''}
+      <div data-learning-anchor={learningAnchor}>
+      <label data-learning-evidence>{t('Associated table')} <select aria-label={t('Associated table')} value={config.associatedTableId ?? ''}
         onChange={(event) => change({ associatedTableId: event.target.value })}>
         <option value="" disabled>{t('Unknown')}</option>
         {config.associatedTableId && !tables.some((table) => table.id === config.associatedTableId) &&
           <option value={config.associatedTableId}>{config.associatedTableId} ({t('Unknown')})</option>}
-        {tables.map((table) => <option key={table.id} value={table.id}>{table.name} · {table.id}</option>)}
+        {tables.map((table) => <option key={table.id} value={table.id}>{hubRouteTableLabel(hubName, table)} · {table.id}</option>)}
       </select></label>
-      <fieldset><legend>{t('Propagated tables')}</legend>
-        {tables.map((table) => <label key={table.id} className="aznet-toggle-row">
-          <input type="checkbox" checked={config.propagatedTableIds.includes(table.id)} onChange={(event) => change({
+      <div data-learning-evidence><fieldset><legend>{t('Propagated tables')}</legend>
+        {tables.map((table) => <label key={table.id} className="aznet-toggle-row" title={table.id}>
+          <input type="checkbox" aria-description={table.id} checked={config.propagatedTableIds.includes(table.id)} onChange={(event) => change({
             propagatedTableIds: event.target.checked ? [...config.propagatedTableIds, table.id]
               : config.propagatedTableIds.filter((id) => id !== table.id),
-          })} />{table.name}
+          })} />{hubRouteTableLabel(hubName, table)}
         </label>)}
-      </fieldset>
+      </fieldset></div>
+      </div>
       <label>{t('Propagation labels')}<input aria-label={t('Propagation labels')} key={JSON.stringify(config.labels)}
         defaultValue={config.labels.join(', ')} data-configuration-saved={config.labels.join(', ')}
         onBlur={(event) => {

@@ -10,12 +10,12 @@ import { Explain } from './Explain'
 import { GuidanceHighlight } from './GuidanceHighlight'
 import { LearningInspection } from './LearningInspection'
 import { focusGuidanceTarget } from './guidance-anchors'
-import { resolveGuidance, resolvePeeringGuidance, selectPrimaryGuidance } from './task-guidance'
+import { inspectionScope, resolveGuidance, resolvePeeringGuidance, selectPrimaryGuidance } from './task-guidance'
 import { sidebarLabels as labels } from './sidebar-content'
 import { learningLabels, practiceLabels } from './practice-content'
-import { practiceConflict, practiceReadFailure, practiceSaveFailure } from './practice-workspace'
+import { practiceConflict, practiceObsoleteFailure, practiceReadFailure, practiceSaveFailure } from './practice-workspace'
 import { practiceOwnershipFailure } from './practice-ownership'
-import { orderedTasks, taskCompleted } from './runner'
+import { lessonAddedForReturningLearner, lessonCanBeStarted, lessonHistory, orderedTasks, taskAccessibleAsCompleted, taskCompleted } from './runner'
 import { requirementDescription, runnerLabels as runnerText } from './runner-content'
 import { TrackOverview } from './TrackOverview'
 import { prepareCourseScenario, scenarioTransitionConflict } from './course-transition'
@@ -41,6 +41,10 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
   const runner = session!.learning!, state = session!.learningState!
   const bundle = runner.bundle
   const instructions = orderedTasks(bundle)
+  const availableUpdates = bundle.lessons.filter((item) => {
+    const history = lessonHistory(bundle, state.completions, item)
+    return history.status === 'updated' || !history.completed && lessonAddedForReturningLearner(bundle, state.completions, item)
+  }).length
   const done = !state.taskId && !state.reviewId
   const reviewing = !!state.reviewId
   const index = done ? instructions.length - 1 : Math.max(0, instructions.findIndex((item) => item.task.id === (state.reviewId ?? state.taskId)))
@@ -54,6 +58,7 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
   const requirements = 'requirements' in check.params ? check.params.requirements ?? [] : []
   const [answerId, setAnswerId] = useState<string>()
   const [replayConfirm, setReplayConfirm] = useState(false)
+  const [replayTarget, setReplayTarget] = useState<string>()
   const [confirm, setConfirm] = useState(false)
   const [running, setRunning] = useState(false)
   const [error, setError] = useState('')
@@ -78,12 +83,13 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
       if (target) focusedGuide.current = { request: guideRequest, target }
     }
   }, [anchorKey, guideRequest])
+  const inspectionBlocked = !!inspectionScope(check) && state.feedback === 'requirements'
   const showFeedback = !reviewing && state.feedback && (['passed', 'incorrect', 'unassessed', 'progress'].includes(state.feedback)
-    || workspace.topology !== initialTopology && ['requirements', 'peering'].includes(state.feedback))
+    || (workspace.topology !== initialTopology || inspectionBlocked) && ['requirements', 'peering'].includes(state.feedback))
   useEffect(() => {
-    runner.setAutomatic(foreground && !reviewing && !state.awaitingNext && !running && !confirm && !replayConfirm && !optionsOpen)
+    runner.setAutomatic(foreground && !reviewing && !state.awaitingNext && !running && !confirm && !replayConfirm && !optionsOpen && !session?.obsoletePractice)
     return () => runner.setAutomatic(false)
-  }, [runner, foreground, reviewing, state.awaitingNext, running, confirm, replayConfirm, optionsOpen])
+  }, [runner, foreground, reviewing, state.awaitingNext, running, confirm, replayConfirm, optionsOpen, session?.obsoletePractice])
   useEffect(() => {
     const visibilityChanged = () => {
       if (document.visibilityState !== 'visible') runner.setAutomatic(false)
@@ -116,10 +122,12 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
       const admitted = await runBrowserSimulation({ contractVersion, engineVersion, operation: 'validate', document: prepared }, controller.signal)
       if (controller.signal.aborted) return
       if (admitted.status !== 'complete' || !admitted.document) throw new Error('Invalid scenario')
-      await session.openPractice({ courseId: bundle.course.id, scenarioId: lesson.scenarioId, document: admitted.document }, controller.signal)
+      await session.openPractice({ courseId: bundle.course.id, scenarioId: lesson.scenarioId, lessonVersion: lesson.contentVersion,
+        document: admitted.document }, controller.signal, confirm)
       if (!controller.signal.aborted) setConfirm(false)
     } catch (error) {
-      if (!controller.signal.aborted) setError(text(error instanceof Error && error.message === practiceReadFailure ? practiceLabels.practiceReadFailure
+      if (!controller.signal.aborted) setError(text(error instanceof Error && error.message === practiceObsoleteFailure ? practiceLabels.obsoleteHa
+        : error instanceof Error && error.message === practiceReadFailure ? practiceLabels.practiceReadFailure
         : error instanceof Error && error.message === practiceConflict ? practiceLabels.practiceConflict
         : error instanceof Error && error.message === practiceOwnershipFailure ? practiceLabels.practiceOwnership
         : error instanceof Error && error.message === practiceSaveFailure ? practiceLabels.practiceStartFailure
@@ -128,15 +136,15 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
   }
   const loadAutomatically = useEffectEvent(() => { void load(true) })
   useEffect(() => {
-    if (foreground && !done && !reviewing && !state.awaitingNext && !inPractice
+    if (foreground && !done && !reviewing && !state.replayLessonId && !state.awaitingNext && !inPractice && !session?.obsoletePractice
       && (check.kind === 'scenario.loaded' || bundle.course.preparation === 'ungraded' && task.id === lesson.taskOrder[0])
       && session?.practice?.active && session.practice.courseId === bundle.course.id) {
       let controller: AbortController | undefined
       const timer = setTimeout(() => { loadAutomatically(); controller = job.current }, 0)
       return () => { clearTimeout(timer); controller?.abort() }
     }
-  }, [foreground, done, reviewing, state.awaitingNext, inPractice, check.kind, task.id, lesson.taskOrder, bundle.course.preparation,
-    session?.practice?.active, session?.practice?.courseId, bundle.course.id])
+  }, [foreground, done, reviewing, state.replayLessonId, state.awaitingNext, inPractice, check.kind, task.id, lesson.taskOrder, bundle.course.preparation,
+    session?.practice?.active, session?.practice?.courseId, session?.obsoletePractice, bundle.course.id])
   const guideButton = (id: string, primary = false) => {
     const guidance = resolvePeeringGuidance(workspace, bundle.guidance.find((item) => item.id === id)!)
     return <span className="learning-guide" key={id}
@@ -170,7 +178,21 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
       <p data-testid="learning-active-track"><strong>{text(bundle.course.title, language)}</strong></p>
       <p data-testid="learning-completion-count">{instructions.filter(({ task }) => taskCompleted(bundle, state.completions, task)).length} / {instructions.length} {text(runnerText.completed, language)}</p>
       <BeltProgressSummary lessonId={lesson.id} />
-      {state.replayLessonId && <p>{text(runnerText.replaying, language)}</p>}
+      {!!availableUpdates && <div className="learning-notice" data-testid="learning-updates-notice">
+        <p>{language === 'ja' ? `新しいチャレンジまたは更新された版: ${availableUpdates} 件`
+          : `${availableUpdates} new challenges or editions available`}</p>
+        <button type="button" onClick={() => {
+          setOptionsOpen(true)
+          if (options.current) options.current.open = true
+          requestAnimationFrame(() => panel.current?.querySelector<HTMLElement>('[data-testid="learning-challenge-history"]')?.focus())
+        }}>{language === 'ja' ? 'チャレンジの履歴と更新を表示' : 'View challenge history and updates'}</button>
+      </div>}
+      {state.replayLessonId && <div className="learning-notice">
+        <p>{lessonHistory(bundle, state.completions, lesson).completed ? text(runnerText.replaying, language)
+          : (language === 'ja' ? 'このチャレンジを練習中です。以前の進捗は保持されます。'
+            : 'Practicing this challenge. Your previous progress is preserved.')}</p>
+        <button type="button" onClick={() => runner.resumeCurrent()}>{text(runnerText.return, language)}</button>
+      </div>}
       {reviewing && <div className="learning-notice"><p>{text(runnerText.review, language)}</p>
         <button type="button" onClick={() => runner.review()}>{text(runnerText.return, language)}</button></div>}
       {done ? <section><h3 id="learning-task" tabIndex={-1}>{text(runnerText.done, language)}</h3><p>{text(runnerText.doneDetail, language)}</p></section> : <>
@@ -183,6 +205,11 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
         {text(runnerText.scenarioProgress, language)}: {scenarioCompleted} / {lesson.tasks.length} {text(runnerText.completed, language)}
         {' · '}{text(runnerText.remaining, language)}: {lesson.tasks.length - scenarioCompleted}
       </p>
+      {task.orientation && !state.awaitingNext && !reviewing
+        && <section data-testid="learning-orientation" aria-labelledby="learning-orientation-title">
+          <h4 id="learning-orientation-title">{text(runnerText.orientation, language)}</h4>
+          <p>{text(task.orientation, language)}</p>
+        </section>}
       <section aria-labelledby="learning-task" data-testid="learning-task" data-task-id={task.id} aria-busy={state.running || running}>
         <h4 id="learning-task" tabIndex={-1} aria-live="polite">{text(task.title, language)}</h4>
         {(check.kind !== 'quiz.answered' || text(task.instruction, language) !== text(check.params.question, language))
@@ -213,14 +240,18 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
           </li>)}</ul>
         </div> : <>
         <p>{task.points} {text(runnerText.points, language)}</p>
-        {!reviewing && !inPractice && !confirm && <button type="button" disabled={running} onClick={() => { runner.cancel(); setConfirm(true); setError('') }}>{text(labels.load, language)}</button>}
+        {!reviewing && !inPractice && !confirm && <button type="button" disabled={running} onClick={() => {
+          runner.cancel(); setError('')
+          if (session?.hasPractice) setConfirm(true)
+          else void load()
+        }}>{text(running ? labels.loading : labels.load, language)}</button>}
         {confirm && <div className="learning-notice" data-learning-confirm>
-          <p>{text(labels.replace, language)}</p>
-          <button type="button" disabled={running} onClick={() => { void load() }}>{text(running ? labels.loading : labels.confirm, language)}</button>
+          <p>{text(session?.obsoletePractice ? practiceLabels.restartHaConfirm : labels.replace, language)}</p>
+          <button type="button" disabled={running} onClick={() => { void load() }}>{text(running ? labels.loading : session?.obsoletePractice ? practiceLabels.replaceHaConfirm : labels.confirm, language)}</button>
           <button type="button" onClick={() => { job.current?.abort(); setRunning(false); setConfirm(false) }}>{text(labels.cancel, language)}</button>
         </div>}
         {error && <p role="alert">{error}</p>}
-        {check.kind === 'quiz.answered' && !state.awaitingNext && !reviewing && <fieldset disabled={state.running || state.canContinue || running || !inPractice}>
+        {check.kind === 'quiz.answered' && !state.awaitingNext && !reviewing && <fieldset disabled={state.running || state.canContinue || running || !inPractice || session?.obsoletePractice}>
           <legend>{text(check.params.question, language)}</legend>
           {check.params.choices.map((choice) => <label className="learning-choice" key={choice.id}>
             <input type="radio" name={`answer-${task.id}`} value={choice.id} checked={answerId === choice.id}
@@ -235,6 +266,7 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
         {task.hints.reduceRight<ReactNode>((next, hint, index) =>
           <details data-testid={`learning-hint-${index + 1}`}><summary>{text(learningLabels.hint, language)} {index + 1}</summary><p>{text(hint, language)}</p>{next}</details>, null)}
         {showFeedback && <div role="status" data-testid="learning-feedback">
+          {inspectionBlocked && <p>{text(runnerText.inspectionBlocked, language)}</p>}
           <p>{text(state.feedback === 'requirements' && !state.unmet.length
             ? runnerText.configuration : runnerText[state.feedback!], language)}</p>
           {state.explanation && state.feedback !== 'passed' && <p>{text(state.explanation, language)}</p>}
@@ -265,25 +297,68 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
       </details>}
       <button type="button" onClick={() => session?.setLearningDetailsOpen?.(true)}>{language === 'ja' ? '学習の進捗とデータ' : 'Learning progress & data'}</button>
       <TrackOverview />
+      <section tabIndex={-1} data-testid="learning-challenge-history" aria-label={language === 'ja' ? 'チャレンジの履歴と更新' : 'Challenge history and updates'}>
+        <h4>{language === 'ja' ? 'チャレンジの履歴と更新' : 'Challenge history and updates'}</h4>
+        <p>{language === 'ja' ? '完了済みのチャレンジは通常の更新後も次のチャレンジへのアクセスを保持します。再練習しても同じ報酬は重複しません。'
+          : 'Completed challenges keep access to later challenges after ordinary updates. Replay does not repeat earned awards.'}</p>
+        <p>{language === 'ja' ? 'タスク数は現在の評価の合格数であり、過去のチャレンジの完了数ではありません。'
+          : 'Task counts reflect current assessment passes, not historical challenge completion.'}</p>
+        <p>{language === 'ja' ? '追加されたチャレンジを開始したり、更新された版を再練習できます。以前の進捗をリセットする必要はありません。'
+          : 'Start newly added challenges or replay updated editions without resetting your previous progress.'}</p>
+        <div className="learning-history-scroll" tabIndex={0} role="region" aria-label={language === 'ja' ? 'チャレンジ一覧' : 'Challenge table'}>
+        <table className="learning-history-table">
+          <thead><tr>{(language === 'ja' ? ['チャレンジ', '完了した版', '現在の版', '状態', '操作']
+            : ['Challenge', 'Completed edition', 'Current edition', 'Status', 'Action']).map((heading) => <th scope="col" key={heading}>{heading}</th>)}</tr></thead>
+          <tbody>{bundle.lessons.map((item) => {
+          const history = lessonHistory(bundle, state.completions, item)
+          const added = lessonAddedForReturningLearner(bundle, state.completions, item)
+          const blocked = !lessonCanBeStarted(bundle, state.completions, item.id)
+          return <tr key={item.id} data-testid={`learning-challenge-history-${item.id}`}>
+            <th scope="row">{text(item.title, language)}</th>
+            <td>{!history.completed ? (language === 'ja' ? '未完了' : 'Not completed')
+              : history.version === undefined ? (language === 'ja' ? '過去に完了 · 版の記録なし' : 'Previously completed · edition not recorded')
+                : (language === 'ja' ? `第 ${history.version} 版を完了` : `Edition ${history.version} completed`)}
+              {history.completedAt && <><br /><time dateTime={history.completedAt}>
+                {new Date(history.completedAt).toLocaleDateString(language)}
+              </time></>}</td>
+            <td>{language === 'ja' ? `第 ${item.contentVersion} 版` : `Edition ${item.contentVersion}`}</td>
+            <td>{history.status === 'updated' ? (language === 'ja' ? '新版が利用可能' : 'New edition available')
+              : !history.completed && added ? (blocked
+                ? (language === 'ja' ? '新しいチャレンジ · 前提チャレンジが未完了' : 'New challenge · prerequisites not completed')
+                : (language === 'ja' ? '新しいチャレンジ' : 'New challenge'))
+                : history.completed ? (language === 'ja' ? '完了済み' : 'Completed')
+                  : blocked ? (language === 'ja' ? '前提チャレンジが未完了' : 'Prerequisites not completed')
+                    : (language === 'ja' ? '開始可能' : 'Available')}</td>
+            <td><button type="button" disabled={state.running || running || blocked} onClick={() => { setReplayTarget(item.id); setReplayConfirm(true) }}>
+              {!history.completed ? (language === 'ja' ? 'チャレンジを開始' : 'Start challenge')
+                : (language === 'ja' ? '現在の版を再練習' : 'Replay current edition')}
+            </button></td>
+          </tr>
+        })}</tbody></table></div>
+      </section>
       <div className="learning-actions">
         {cue && <button type="button" onClick={() => setCue(undefined)}>{text(labels.stop, language)}</button>}
         {inPractice && !reviewing && !done && <button type="button" disabled={running} onClick={() => {
           runner.cancel(); setConfirm(true); setError('')
           requestAnimationFrame(() => panel.current?.querySelector<HTMLButtonElement>('[data-learning-confirm] button')?.focus())
         }}>{text(labels.restart, language)}</button>}
-        <button type="button" disabled={state.running || running} onClick={() => setReplayConfirm(true)}>{text(runnerText.replay, language)}</button>
-        {state.replayLessonId && <button type="button" onClick={() => runner.resumeCurrent()}>{text(runnerText.return, language)}</button>}
+        <button type="button" disabled={state.running || running} onClick={() => { setReplayTarget(lesson.id); setReplayConfirm(true) }}>{text(runnerText.replay, language)}</button>
       </div>
       {replayConfirm && <div className="learning-notice"><p>{text(runnerText.replayNotice, language)}</p>
-        <button type="button" onClick={() => { setReplayConfirm(false); runner.replayLesson(lesson.id) }}>{text(runnerText.replayConfirm, language)}</button>
+        <p>{language === 'ja' ? 'チャレンジの開始だけでは、現在の練習キャンバスは置き換わりません。読み込みまたは再開始時に確認します。'
+          : 'Starting this challenge does not replace your current practice canvas. Loading or restarting its network requires confirmation.'}</p>
+        <p>{text(bundle.lessons.find((item) => item.id === replayTarget)?.title ?? lesson.title, language)}</p>
+        <button type="button" onClick={() => { setReplayConfirm(false); runner.replayLesson(replayTarget ?? lesson.id) }}>{text(runnerText.replayConfirm, language)}</button>
         <button type="button" onClick={() => setReplayConfirm(false)}>{text(labels.cancel, language)}</button>
       </div>}
       <nav aria-label={text(runnerText.outline, language)}><details><summary>{text(runnerText.outline, language)}</summary><ol>{instructions.map((item) => {
         const completed = taskCompleted(bundle, state.completions, item.task)
+        const optional = !completed && taskAccessibleAsCompleted(bundle, state.completions, item.task)
         const current = item.task.id === state.taskId
         return <li key={item.task.id} aria-current={current ? 'step' : undefined}>
           {completed ? <button type="button" onClick={() => runner.review(item.task.id)}>{text(item.task.title, language)} — {text(runnerText.completed, language)}</button>
-            : <span>{text(item.task.title, language)} — {text(current ? runnerText.current : runnerText.locked, language)}</span>}
+            : <span>{text(item.task.title, language)} — {optional ? (language === 'ja' ? '任意の更新' : 'Optional update')
+              : text(current ? runnerText.current : runnerText.locked, language)}</span>}
         </li>
       })}</ol></details>
       </nav>

@@ -7,7 +7,8 @@ import { vwanWarningToken } from './warning-triage'
 import { canAcknowledgeWarning, orderWarningFindings, parseWarningAcknowledgements, setWarningAcknowledgement } from './warning-acknowledgements'
 import { warningFingerprint } from './warning-evidence'
 import { parseAzNetTopology } from './azure-net/admission'
-import { createEmptyAzNetTopology, AZURE_NET_SAMPLES } from './azure-net/model'
+import { createEmptyAzNetTopology } from './azure-net/model'
+import { AZURE_NET_SAMPLES } from './azure-net/samples'
 import { analyzeAzNetConnectivity, runAzNetDiagnostics, groupAzNetFindings } from './azure-net/diagnostics'
 import { simulateAzNet } from './azure-net/engine'
 import { azWarningToken } from './azure-net/warning-triage'
@@ -76,7 +77,7 @@ describe('warning triage identity and admission', () => {
     setWarningAcknowledgement(topology, token, true)
     const restored = validateTopology(JSON.parse(JSON.stringify(topology)))
     expect(restored.warningAcknowledgements).toEqual([token])
-    expect((parseCloudTopology({ version: 1, name: 'Saved', topology }).topology as typeof topology).warningAcknowledgements).toEqual([token])
+    expect(() => parseCloudTopology({ version: 1, name: 'Retired', topology })).toThrow('expected 2')
     expect(routingRevision(topology)).toBe(revision)
     expect(simulate(topology)).toEqual(routes)
     expect(analyzeRouting(topology, { version: 1, intents: [], failureAnalysis: false })).toEqual(report)

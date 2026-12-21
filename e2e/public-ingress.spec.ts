@@ -1,4 +1,6 @@
+import { openWorkspaceMenu } from './document-action-helpers'
 import { expect, test } from '@playwright/test'
+import { openPacketTrace, closePacketTrace, openNetworkConfiguration, setExactTraffic, openSelectedVnetDetail } from './packet-trace-helpers'
 import { createEmptyAzNetTopology } from '../src/azure-net/model'
 import { executePlatform } from '../src/platform/service'
 import type { PlatformRequest } from '../src/platform/contract'
@@ -39,14 +41,23 @@ for (const kind of ['direct', 'azure-firewall', 'nva-vm'] as const) {
     }, design(kind))
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto('/?mode=full')
+    await openWorkspaceMenu(page, 'View')
     await page.getByLabel('Theme', { exact: true }).selectOption('dark')
-    const node = page.getByTestId('aznet-vnet-network')
-    await node.click()
-    await page.getByRole('button', { name: 'VNet detail', exact: true }).click()
-    const dialog = page.getByTestId('network-detail-dialog'), packet = dialog.getByTestId('packet-flow-panel')
+    await page.keyboard.press('Escape')
+    const node = page.getByTestId('aznet-select-vnet-network')
+    await node.locator('rect').nth(1).click()
+    await openSelectedVnetDetail(page)
+    const dialog = page.getByTestId('network-detail-dialog')
     if (kind !== 'direct') {
       const editor = dialog.getByTestId('router-dnat-editor')
-      await dialog.locator('[data-subnet-id="router-subnet"] .detail-subnet-policies > summary').click()
+      await openNetworkConfiguration(page)
+      await dialog.locator('[data-configuration-subnet="router-subnet"] > summary').click()
+      if (kind === 'azure-firewall') {
+        const policy = dialog.getByTestId('firewall-policy-editor')
+        await policy.getByRole('button', { name: 'Create and attach policy', exact: true }).click()
+        await policy.getByLabel('DNAT collection ID', { exact: true }).fill('ingress')
+        await policy.getByRole('button', { name: 'Save DNAT collection', exact: true }).click()
+      }
       await editor.locator('summary').first().click()
       await editor.getByLabel('DNAT public IPv4 frontends (comma-separated; ? means unknown)', { exact: true }).fill('20.40.50.60')
       if (kind === 'nva-vm') await editor.getByLabel('Guest DNAT source translation', { exact: true }).selectOption('interface')
@@ -59,16 +70,23 @@ for (const kind of ['direct', 'azure-firewall', 'nva-vm'] as const) {
     }
     const readSaved = async () => JSON.parse((await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1')))!).topology
     const saved = await readSaved()
-    const frontendId = kind === 'direct' ? 'frontend' : saved.inventory.routerDnatPolicies[0].publicIpIds[0]
+    const frontendId = kind === 'direct' ? 'frontend' : kind === 'azure-firewall'
+      ? saved.inventory.firewallPolicies[0].snat.publicIpIds[0] : saved.inventory.routerDnatPolicies[0].publicIpIds[0]
+    if (kind === 'azure-firewall') expect(saved.inventory.routerDnatPolicies ?? []).toHaveLength(0)
+    const packet = await openPacketTrace(page)
     await packet.getByLabel('Packet source', { exact: true }).selectOption('external')
     await packet.getByLabel('Packet destination', { exact: true }).selectOption(`public:${frontendId}`)
     await packet.getByLabel('External IPv4 address', { exact: true }).fill('8.8.8.8')
-    await packet.getByRole('button', { name: 'Trace packet routing', exact: true }).click()
+    await setExactTraffic(packet)
+    await packet.getByRole('button', { name: 'Run', exact: true }).click()
+    await packet.getByText('All evidence', { exact: true }).click()
     await expect(packet.getByTestId('packet-flow-result')).toContainText('Public ingress: configured')
     await expect(packet.getByRole('heading', { name: 'Reply routing: reachable', exact: true })).toBeVisible()
     await packet.getByRole('button', { name: 'Highlight original backend', exact: true }).click()
+    await openNetworkConfiguration(page)
     await expect(dialog.locator('.detail-workload[data-selected="true"]')).toContainText('Server')
-    await packet.locator('details').first().locator('summary').click()
+    await openPacketTrace(page)
+    await packet.getByRole('region', { name: 'Forward routing', exact: true }).locator('summary').click()
     await expect(packet.getByTestId('packet-step-tuples').first()).toContainText('20.40.50.60:443')
     const input: PlatformRequest = { contractVersion: 1, operation: 'simulate', document: { mode: 'full', topology: saved }, packet: {
       source: { kind: 'external', address: '8.8.8.8' }, target: { kind: 'public-ip', publicIpId: frontendId },
@@ -78,16 +96,20 @@ for (const kind of ['direct', 'azure-firewall', 'nva-vm'] as const) {
       const module = await import(/* @vite-ignore */ '/src/platform/browser.ts')
       return module.runBrowserSimulation(input)
     }, input)).toEqual(executePlatform(input))
-    expect(await dialog.evaluate((dialog) => dialog.scrollWidth <= dialog.clientWidth + 1)).toBe(true)
+    expect(await page.getByTestId('flow-explorer').evaluate((explorer) => explorer.scrollWidth <= explorer.clientWidth + 1)).toBe(true)
     await page.reload()
     expect(await readSaved()).toEqual(saved)
     await page.evaluate(() => localStorage.setItem('vwan-visual-topology:language:v1', 'ja'))
     await page.reload()
-    await node.click()
-    await page.getByRole('button', { name: 'VNet の詳細', exact: true }).click()
+    await node.locator('rect').nth(1).click()
+    await openSelectedVnetDetail(page)
+    await openPacketTrace(page, 'ja')
     await expect(packet.getByLabel('パケット宛先', { exact: true })).toBeVisible()
+    await closePacketTrace(page, 'ja')
     if (kind !== 'direct') {
-      await dialog.locator('[data-subnet-id="router-subnet"] .detail-subnet-policies > summary').click()
+      await openNetworkConfiguration(page, 'ja')
+      await dialog.locator('[data-configuration-subnet="router-subnet"] > summary').click()
+      if (kind === 'azure-firewall') await dialog.getByRole('button', { name: 'DNAT コレクションを編集', exact: true }).click()
       await dialog.getByTestId('router-dnat-editor').locator('summary').first().click()
       await expect(dialog.getByRole('button', { name: 'DNAT ルールを保存', exact: true })).toBeVisible()
     }

@@ -1,7 +1,9 @@
+import { runWorkspaceHistory } from './document-action-helpers'
 import { expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
-import { AZURE_NET_SAMPLES, type AzNetTopology } from '../src/azure-net/model'
-import type { Topology } from '../src/model'
+import { type AzNetTopology } from '../src/azure-net/model'
+import { AZURE_NET_SAMPLES } from '../src/azure-net/samples'
+import { coexistenceTopology } from '../tests/fixtures/coexistence'
 
 const nativeKey = 'aznet-visual-topology:v1'
 const nativeTopology = () => {
@@ -31,7 +33,35 @@ async function openNativeDiagnostics(page: Page) {
   await action.click()
 }
 
-for (const mode of ['hub-spoke', 'full']) for (const preview of [false, true]) {
+for (const mode of ['full']) {
+  test(`native diagnostic headings expose missing SKU without generic learning disclaimers in ${mode}`, async ({ page }) => {
+    const topology = coexistenceTopology()
+    const gateway = topology.vnets[0].gateways[0]
+    delete gateway.sku
+    const conceptRequests: string[] = []
+    page.on('request', (request) => {
+      if (request.url().includes('concept-bodies')) conceptRequests.push(request.url())
+    })
+    await page.goto(`/?mode=${mode}`)
+    await importNative(page, topology)
+    await openNativeDiagnostics(page)
+    const card = warningCard(page, `coexistence:${topology.vnets[0].id}:sku:${gateway.id}`)
+    await expect(card.getByRole('heading')).toContainText(`Gateway "${gateway.name}" SKU is unknown`)
+    const severity = card.locator('.aznet-badge.warning')
+    await expect(severity).toHaveAttribute('title', /potential risk or missing information/)
+    await severity.focus()
+    await expect(severity).toHaveAccessibleDescription(/not a confirmed outage/)
+    const explanation = card.locator('.learning-explain')
+    await expect(explanation.locator('summary')).toHaveText('Explain this')
+    await explanation.locator('summary').click()
+    await expect(explanation.getByRole('listitem')).toContainText('SKU is unknown')
+    await expect(explanation).not.toContainText('Satisfied means')
+    await expect(explanation).not.toContainText('Local practice badges')
+    expect(conceptRequests).toEqual([])
+  })
+}
+
+for (const mode of ['full']) for (const preview of [true]) {
   test(`warning triage persists independent native findings, history and changed evidence in ${mode}, preview=${preview}`, async ({ page }) => {
     await page.addInitScript((value) => localStorage.setItem('aznet-ui-preview:v1', String(value)), preview)
     await page.addInitScript(() => { window.__AZNET_METRICS__ = { counts: {}, durations: {} } })
@@ -59,9 +89,9 @@ for (const mode of ['hub-spoke', 'full']) for (const preview of [false, true]) {
     const errors = page.locator('[data-finding-id]').filter({ has: page.locator('.aznet-badge.error') })
     expect(await errors.count()).toBeGreaterThan(0)
     await expect(errors.getByTestId('warning-acknowledgement')).toHaveCount(0)
-    await page.getByRole('button', { name: /Undo/ }).click()
+    await runWorkspaceHistory(page, 'Undo')
     await expect(card).not.toHaveClass(/acknowledged-warning/)
-    await page.getByRole('button', { name: /Redo/ }).click()
+    await runWorkspaceHistory(page, 'Redo')
     await expect(card).toHaveClass(/acknowledged-warning/)
     await page.reload()
     await openNativeDiagnostics(page)
@@ -89,73 +119,5 @@ for (const mode of ['hub-spoke', 'full']) for (const preview of [false, true]) {
     await importNative(page, nativeTopology())
     await openNativeDiagnostics(page)
     await expect(card).not.toHaveClass(/acknowledged-warning/)
-  })
-}
-
-function asymmetricTopology(): Topology {
-  return {
-    version: 1, name: 'Warning triage',
-    hubs: [{ id: 'h', name: 'Hub', region: 'westeurope', preference: 'ExpressRoute', routingIntent: { private: false, internet: false, privatePrefixes: [] } }],
-    spokes: [],
-    sites: [
-      { id: 'one', name: 'First site', asn: 65001, prefixes: ['10.1.0.0/24'] },
-      { id: 'two', name: 'Second site', asn: 65002, prefixes: ['10.2.0.0/24'], routeMapAssignments: [{ connectionId: 'return', outboundMapId: 'prepend-return' }] },
-    ],
-    connections: [
-      { id: 'first', name: 'First VPN', hubId: 'h', siteId: 'one', transport: 'VPN', enabled: true, learnSiteRoutes: true, inbound: [], outbound: [] },
-      { id: 'outward', name: 'Outbound VPN', hubId: 'h', siteId: 'two', transport: 'VPN', enabled: true, learnSiteRoutes: true, inbound: [], outbound: [], outboundMapId: 'drop' },
-      { id: 'return', name: 'Return VPN', hubId: 'h', siteId: 'two', transport: 'VPN', enabled: true, learnSiteRoutes: true, inbound: [], outbound: [] },
-    ],
-    siteLinks: [],
-    routeMaps: [
-      { id: 'drop', name: 'Return filter', hubId: 'h', rules: [{ id: 'rule', prefixes: ['10.1.0.0/24'], match: 'equals', action: 'drop', summaryPrefixes: [], prepend: [], nextStep: 'terminate' }] },
-      { id: 'prepend-return', name: 'Prepend return', siteId: 'two', rules: [{ id: 'rule-p', prefixes: ['10.2.0.0/24'], match: 'equals', action: 'prepend', summaryPrefixes: [], prepend: [65002], nextStep: 'terminate' }] },
-    ],
-  }
-}
-async function importVwan(page: Page, topology: Topology) {
-  await page.getByLabel('Import topology file').setInputFiles({
-    name: 'warning-triage.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(topology)),
-  })
-}
-for (const advanced of [false, true]) {
-  test(`VWAN warning attention is reversible and survives reanalysis/localization, advanced=${advanced}`, async ({ page }) => {
-    await page.goto('/')
-    await importVwan(page, asymmetricTopology())
-    await page.getByRole('button', { name: 'Check routing', exact: true }).click()
-    const marker = page.locator('.routing-issue-marker[data-issue-id^="asymmetric:"]').first()
-    await marker.click()
-    const dialog = page.getByRole('dialog', { name: advanced ? 'Routing diagnostics' : 'Routing issues', exact: true })
-    if (advanced) {
-      await page.getByRole('button', { name: 'Advanced checks', exact: true }).click()
-      await dialog.getByRole('button', { name: 'Add flow requirement', exact: true }).click()
-      await dialog.getByLabel('Diagnostic source', { exact: true }).selectOption('site:one')
-      await dialog.getByLabel('Diagnostic destination', { exact: true }).selectOption('site:two')
-      await dialog.getByRole('button', { name: 'Run diagnostics', exact: true }).click()
-    }
-    const card = dialog.locator('.diagnostic-finding.warning').filter({ has: page.getByRole('button', { name: 'Acknowledge warning', exact: true }) }).first()
-    await expect(card).toBeVisible()
-    const id = (await card.getAttribute('data-finding-id'))!
-    const accepted = warningCard(page, id)
-    await accepted.getByTestId('warning-acknowledgement').click()
-    await expect(accepted).toHaveClass(/acknowledged-warning/)
-    await expect(dialog.getByTestId('warning-attention-count')).toContainText('1 acknowledged')
-    if (!advanced) await expect(page.locator('.routing-issue-marker[data-issue-id^="asymmetric:"]')).toHaveCount(0)
-    await expect(page.locator('.path-flow')).toHaveCount(0)
-    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('vwan-visual-topology:v1')!).warningAcknowledgements?.length)).toBe(1)
-    if (advanced) {
-      await dialog.getByRole('button', { name: 'Run diagnostics', exact: true }).click()
-    } else {
-      await page.getByRole('button', { name: 'Check routing', exact: true }).click()
-      await page.getByRole('button', { name: 'Review routing issues', exact: true }).click()
-    }
-    await expect(accepted).toHaveClass(/acknowledged-warning/)
-    await page.locator('header [data-language-selector]').selectOption('ja')
-    await expect(accepted.getByRole('button', { name: '要確認に戻す', exact: true })).toBeVisible()
-    await expect(accepted.getByText('確認済みの警告 — 修正済みではありません', { exact: true })).toBeVisible()
-    await accepted.getByRole('button', { name: '要確認に戻す', exact: true }).click()
-    await expect(accepted).not.toHaveClass(/acknowledged-warning/)
-    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('vwan-visual-topology:v1')!).warningAcknowledgements)).toBeUndefined()
-    if (!advanced) await expect(page.locator('.routing-issue-marker[data-issue-id^="asymmetric:"]').first()).toBeVisible()
   })
 }

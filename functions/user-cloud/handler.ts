@@ -2,6 +2,7 @@ import type { HttpRequest, HttpResponseInit } from '@azure/functions'
 import { cloudLimits, parseCloudMetadata, parseCloudTopology, parseProgressLedger } from '../../src/cloud/contracts'
 import { createSharingHandler } from './sharing'
 import { body, CloudError, type CloudStore } from './http'
+import { learningConsent, learningConsentPrefix } from './learning-statistics'
 export { body, CloudError, type CloudStore, type StoredValue } from './http'
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const validEtag = (value: string | null) => !!value && /^"[\x21\x23-\x7e]{1,160}"$/.test(value)
@@ -39,6 +40,34 @@ export function createCloudHandler(options: {
     try {
       const resource = request.params.resource, id = request.params.id
       if (resource === 'shares') return await sharing.manage(request, headers, owner)
+      if (resource === 'learning-statistics' && !id) {
+        const key = `${learningConsentPrefix}${owner}.json`
+        if (request.method === 'GET') {
+          const found = await options.store.get(key)
+          if (!found) throw new CloudError(404, 'Learning statistics are not enabled.')
+          if (found.raw !== learningConsent) throw new Error('Invalid learning statistics consent.')
+          return { status: 200, headers: { ...headers, ETag: found.etag }, jsonBody: { version: 1, consent: true } }
+        }
+        if (request.method === 'PUT') {
+          if (request.headers.get('if-none-match') !== '*' || request.headers.get('if-match')) {
+            throw new CloudError(428, 'A create-only condition is required.')
+          }
+          const input = await body(request, 1024)
+          if (!input || typeof input !== 'object' || Array.isArray(input)
+            || Object.keys(input).length !== 2 || input.version !== 1 || input.consent !== true) {
+            throw new CloudError(400, 'Explicit learning statistics consent is required.')
+          }
+          const etag = await options.store.put(key, learningConsent, null)
+          return { status: 200, headers: { ...headers, ETag: etag }, jsonBody: { version: 1, consent: true } }
+        }
+        if (request.method === 'DELETE') {
+          const match = request.headers.get('if-match')
+          if (!validEtag(match) || request.headers.get('if-none-match')) throw new CloudError(428, 'An exact cloud version is required.')
+          await options.store.delete(key, match!)
+          return { status: 204, headers }
+        }
+        throw new CloudError(405, 'Method not allowed.')
+      }
       if (!['progress', 'topologies'].includes(resource) || (resource === 'progress' ? !!id : id !== undefined && !uuid.test(id))) {
         throw new CloudError(404, 'Cloud item not found.')
       }

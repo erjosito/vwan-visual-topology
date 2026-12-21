@@ -22,6 +22,7 @@ export type AzDiagnosticSeverity = 'error' | 'warning' | 'info'
 export type AzDiagnosticCategory =
   | 'udr-region-association'
   | 'gateway-coexistence'
+  | 'gateway-configuration'
   | 'gateway-subnet-missing-udr'
   | 'gateway-subnet-bgp-disabled'
   | 'bgp-routes-suppressed'
@@ -111,7 +112,7 @@ export function azFindingImpact(findings: AzDiagnosticFinding[], endpoints: AzEn
     const endpointKeys = refs.map((ref, index) => {
       const endpoint = endpoints.find((entry) => keys[index] ? entry.key === keys[index]
         : azEndpointKey(entry.ref) === azEndpointKey(ref) && contains(entry.prefix, ipv4(ips[index]) ?? -1))
-      if (ref.kind === 'subnet') workloads.add(azEndpointKey(ref))
+      if (ref.kind === 'subnet' || ref.kind === 'vnet') workloads.add(azEndpointKey(ref))
       if (ref.kind === 'site') sites.add(ref.siteId)
       if (endpoint) prefixes.add(endpoint.prefix)
       return endpoint?.key ?? `${azEndpointKey(ref)}:${ips[index]}`
@@ -1063,9 +1064,10 @@ export function createAzNetConnectivityAnalysis(
   input: AzNetTopology, inputSimulation: AzSimulationResult, inputScope: AzConnectivityScope,
 ) {
   const { topology, simulation, scope } = structuredClone({ topology: input, simulation: inputSimulation, scope: inputScope })
+  const unknownAddresses = topology.vnets.some(vnet => vnet.addressSpaceStatus === 'unknown')
   const endpoints = getAzNetEndpoints(topology)
   const workloads = endpoints.filter((e) => e.group === 'workload')
-  const sites = endpoints.filter((e) => e.group === 'site')
+  const sites = endpoints.filter((e) => e.group === 'site' || scope.scope === 'landscape' && e.group === 'p2s-client')
   const findings: AzDiagnosticFinding[] = []
   let total = 0
   let checked = 0
@@ -1073,12 +1075,16 @@ export function createAzNetConnectivityAnalysis(
   const check = (a: AzEndpointOption, b: AzEndpointOption) => {
     checked++
     const pair = traceAzNetPair(topology, simulation, a.ref, a.defaultIp, b.ref, b.defaultIp)
-    if ([pair.forward, pair.reverse].some((trace) => trace.status === 'not-assessed')) {
+    if (pair.representativePaths || [pair.forward, pair.reverse].some((trace) => trace.status === 'not-assessed')) {
       findings.push({
         id: `flow:${a.key}:${b.key}`, severity: 'warning', category: 'routing-not-assessed',
         title: `Routing not assessed: ${a.label} ↔ ${b.label}`,
-        summary: 'Unknown or unsupported hub routing scope prevents a reachability or isolation conclusion.',
-        remediation: 'Capture complete supported hub table, association and propagation configuration before assessing this flow.',
+        summary: pair.representativePaths
+          ? 'Equal-ranked BGP candidates yield representative paths only; real path selection, reachability and return-path symmetry are not assessed.'
+          : 'Unknown or unsupported hub routing scope prevents a reachability or isolation conclusion.',
+        remediation: pair.representativePaths
+          ? 'Resolve the competing route preferences or provide qualified path-selection evidence before assessing this flow.'
+          : 'Capture complete supported hub table, association and propagation configuration before assessing this flow.',
         sourceKey: a.key, destinationKey: b.key,
         sampleFlow: { source: a.ref, sourceIp: a.defaultIp, destination: b.ref, destinationIp: b.defaultIp },
       })
@@ -1086,7 +1092,8 @@ export function createAzNetConnectivityAnalysis(
     }
     const failed = pair.forward.status !== 'delivered' || pair.reverse.status !== 'delivered'
     if (!failed && pair.symmetricInspection) return
-    const vnetId = a.ref.kind === 'subnet' ? a.ref.vnetId : b.ref.kind === 'subnet' ? b.ref.vnetId : undefined
+    const vnetId = a.ref.kind === 'subnet' || a.ref.kind === 'vnet' ? a.ref.vnetId
+      : b.ref.kind === 'subnet' || b.ref.kind === 'vnet' ? b.ref.vnetId : undefined
     const siteIp = a.group === 'site' ? ipv4(a.defaultIp) : b.group === 'site' ? ipv4(b.defaultIp) : undefined
     const transitCandidates = siteIp === undefined ? [] : topology.vnetPeerings.filter((p) => {
       if (!p.enabled || (p.vnetAId !== vnetId && p.vnetBId !== vnetId)) return false
@@ -1193,8 +1200,8 @@ export function createAzNetConnectivityAnalysis(
   let pending = iterator.next()
   let cancelled = false
   const snapshot = (limitsReached: string[] = []): AzConnectivityReport => ({
-    findings: structuredClone(findings), checked, total, complete: checked === total && !cancelled,
-    limitsReached,
+    findings: structuredClone(findings), checked, total, complete: checked === total && !cancelled && !unknownAddresses,
+    limitsReached: [...limitsReached, ...(unknownAddresses ? ['VNet address space is unknown; routing coverage is incomplete.'] : [])],
     continuation: {
       status: cancelled ? 'cancelled' : limitsReached.includes('maxStoredFindings') ? 'capacity'
         : !pending.done ? 'paused' : checked === total ? 'complete' : 'unavailable',

@@ -39,7 +39,7 @@ jobs:
       - run: npm ci
       - run: npm ci --prefix functions/user-cloud
       - run: npm run build:user-cloud
-      - run: node --test scripts/dependency-boundaries.test.mjs scripts/release-candidate.test.mjs scripts/ci-qualification.test.mjs scripts/benchmark-interactive.test.mjs scripts/collect-github-statistics.test.mjs scripts/github-statistics-function.test.mjs scripts/github-statistics-dashboard.test.mjs scripts/github-statistics-swa.test.mjs scripts/github-statistics-cloud.test.mjs scripts/external-reports.test.mjs
+      - run: node --test scripts/dependency-boundaries.test.mjs scripts/release-candidate.test.mjs scripts/ci-qualification.test.mjs scripts/benchmark-interactive.test.mjs scripts/collect-github-statistics.test.mjs scripts/github-statistics-function.test.mjs scripts/github-statistics-dashboard.test.mjs scripts/github-statistics-swa.test.mjs scripts/github-statistics-cloud.test.mjs scripts/github-statistics-learning.test.mjs scripts/external-reports.test.mjs
       - run: npm run lint
       - run: npm run test:evaluation
       - run: npm test
@@ -47,6 +47,7 @@ jobs:
         run: |
           az bicep install --version v0.40.2
           az bicep build --file test-artifacts/azure-files/bicep/main.bicep --stdout > test-artifacts/azure-files/bicep/main.json
+          az bicep build --file test-artifacts/azure-files/bicep/full-hybrid-wan.bicep --stdout > test-artifacts/azure-files/bicep/full-hybrid-wan.json
           az bicep build --file test-artifacts/azure-files/bicep/single-hub.bicep --stdout > test-artifacts/azure-files/bicep/single-hub.json
           az bicep build --file test-artifacts/azure-files/bicep/ars-policies.bicep --stdout > test-artifacts/azure-files/bicep/ars-policies.json
           az bicep build --file test-artifacts/azure-files/bicep/nat-egress.bicep --stdout > test-artifacts/azure-files/bicep/nat-egress.json

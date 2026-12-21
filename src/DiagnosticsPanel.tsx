@@ -13,6 +13,7 @@ import { topologyObject } from './model'
 import { isolationLinkName } from './resilience'
 import { canAcknowledgeWarning, orderWarningFindings } from './warning-acknowledgements'
 import { WarningAcknowledgement } from './WarningAcknowledgement'
+import { findingSeverityDescriptions } from './status-descriptions'
 import { useWorkspaceEditorState, useWorkspaceStorage } from './workspace-context'
 
 const storageKey = 'vwan-visual-topology:diagnostics:v1'
@@ -239,7 +240,9 @@ export function DiagnosticsPanel({ topology, onFinding, onInspect, onEditObject,
         <div className="flow-results">{visible.map((finding, index) => <div key={finding.id}>
           {isAcknowledged(finding) && (index === 0 || !isAcknowledged(visible[index - 1])) && <h3 className="warning-acknowledged-heading">{t('Acknowledged warnings')}</h3>}
           <article data-finding-id={finding.id} className={`diagnostic-finding ${finding.severity}${isAcknowledged(finding) ? ' acknowledged-warning' : ''}`}>
-          <div className="row"><span className="diagnostic-severity">{t(severities[finding.severity])}</span><button className="finding-title" onClick={() => onFinding(finding)}>{t(finding.title)}</button></div>
+          <div className="row"><span className="diagnostic-severity" tabIndex={0}
+            title={t(findingSeverityDescriptions[finding.severity])}
+            aria-description={t(findingSeverityDescriptions[finding.severity])}>{t(severities[finding.severity])}</span><button className="finding-title" onClick={() => onFinding(finding)}>{t(finding.title)}</button></div>
           {canAcknowledgeWarning(finding) && <WarningAcknowledgement acknowledged={isAcknowledged(finding)} onChange={(acknowledged) => onAcknowledge(finding, acknowledged)} />}
           <p>{t(finding.detail)}</p>
           <FindingFlows finding={finding} topology={topology} onFinding={onFinding} />

@@ -1,6 +1,16 @@
 import type { ContextAction } from './TopologyContextMenu'
 import { t } from './i18n'
 
+export function contextActionGroup(action: ContextAction): 'inspect' | 'troubleshoot' | 'configure' | 'danger' {
+  if (action.danger) return 'danger'
+  return action.menuGroup ?? (action.selectionAction === 'inspect' ? 'inspect' : action.selectionAction === 'trace' ? 'troubleshoot' : 'configure')
+}
+
+export function orderContextActions(actions: readonly ContextAction[]): ContextAction[] {
+  const rank = { inspect: 0, troubleshoot: 1, configure: 2, danger: 3 }
+  return [...actions].sort((a, b) => rank[contextActionGroup(a)] - rank[contextActionGroup(b)])
+}
+
 export function previewVnetActions(actions: ContextAction[], openAll: () => void): ContextAction[] {
   return [
     ...actions.filter((action) => action.previewPrimary),

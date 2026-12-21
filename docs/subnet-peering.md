@@ -1,6 +1,7 @@
 # Subnet peering
 
-H&S and Full Hybrid support direct IPv4 subnet peering. Open a peering's
+H&S and Full Hybrid support direct IPv4 subnet peering and bounded classical
+ExpressRoute gateway transit. Open a peering's
 **Configure Peering State & Flags** action, choose **Selected subnets**, select
 participating subnets on both ends, and explicitly apply the scope.
 Selections remain draft until applied. Original subnet IDs, not display names,
@@ -25,6 +26,33 @@ preview, not a prediction of future GA behavior:
 This is neither an NSG nor `disablePeeringRoutePropagation`. Existing whole-VNet
 peerings retain full remote address-space routes and their prior access behavior.
 Local VNet routes, subnet ownership and manually saved coordinates are unchanged.
+
+## ExpressRoute gateway transit
+
+Select the original **GatewaySubnet** on the classical ExpressRoute gateway
+VNet and the participating original spoke subnets. Keep ordinary directional
+VNet-access, gateway-transit and remote-gateway flags explicit. No new native
+fields or alternate gateway identities are needed.
+
+Both participating and nonparticipating spoke subnets learn eligible remote
+ExpressRoute BGP routes. Their peering routes contain only the selected remote
+subnet prefixes. Route visibility does not grant transit: forwarding requires
+the original source/destination subnet membership, including the selected
+GatewaySubnet, and an eligible gateway handoff. Return routes are independent.
+Disabling gateway route propagation through a subnet's route table suppresses
+that subnet's BGP routes without suppressing another subnet's routes.
+
+The ER boundary exports the gateway VNet's own address spaces and only the
+participating spoke prefixes, subject to ordinary gateway/export controls.
+Gateway summaries remain export policy, not permission to deliver to an
+unselected subnet. Changing membership recalculates both exports and forwarding;
+disabling the gateway or either required transit flag withdraws the corresponding
+remote learning/exports.
+
+The [blog qualification](../verification/blog-qualification/subnet-er.md)
+compares both NIC tables and the logical Megaport export prefix sets before/after
+selected-subnet scope. Its additional forwarding and mitigation tests are
+model-only controls, not measured Azure traffic or physical BGP-session fidelity.
 
 ## Native contract and validation
 
@@ -181,14 +209,60 @@ and [gateway connection/source-address behavior](https://learn.microsoft.com/en-
 These support a bounded synthetic configuration model, not a live Azure
 qualification claim.
 
+### Azure Firewall Policy configuration
+
+Open **VNet configuration > Configure Firewall Policy** on the actual Firewall
+row, or the same action on the Firewall in VNet detail. The structured editor
+creates and attaches a first-class policy, or reuses an existing compatible
+policy. Configure DNS proxy enabled/disabled/unknown state and upstream IPv4
+servers, network-rule SNAT exclusions/public addresses, and DNAT, network and
+application rule collections without writing JSON. Group and collection
+priorities are explicit. Rules retain their IDs and editable order. Application
+rules use separate, explicit hostname-to-workload DNS bindings.
+
+Native JSON stores `inventory.firewallPolicies` and
+`inventory.firewallPolicyAttachments`. The canonical policy adapts into the
+existing packet and application providers at evaluation time, not into another
+saved, independently editable rule source. DNAT is processed before network
+rules, then application rules. Evidence identifies the policy, collection group,
+collection and rule. A network allow remains network forwarding with its SNAT
+policy; an application allow creates separate client and upstream connections.
+
+Existing designs with router NAT and embedded `application.services[].firewallProxy`
+declarations remain supported. **Migrate existing Firewall configuration** moves
+these declarations together into one attached policy, retaining original rule,
+target and DNS-binding identities and unknown controls. In particular, legacy
+DNS proxy settings are unknown, not silently disabled. Declare them explicitly
+before qualifying the application policy. Conflicting legacy and attached
+configurations are diagnosed and only the attached policy executes. Detaching
+is blocked until competing legacy declarations are resolved, preserving their
+saved rules. Normal detachment preserves the policy and rules for reuse
+but removes their assessment binding from that Firewall; it does not restore an
+old, competing configuration.
+
+Generic filter/settings policies can be reused. Policies containing original
+public IPs, DNAT targets or workload DNS bindings cannot be shared across
+Firewalls without compatible per-appliance bindings; attachment reports an
+error instead of copying another Firewall's addresses. Changes to a shared
+policy affect every attachment.
+
+DNS proxy settings are configuration, not DNS packet execution, upstream
+reachability or answer proof ([#711](https://github.com/erjosito/vwan-visual-topology/issues/711)).
+Explicit complete settings with no custom servers mean Azure DNS; unknown
+settings remain unknown. SNAT private ranges apply to network forwarding only,
+not application-proxy source translation. Inheritance, TLS inspection, IDPS,
+threat intelligence, public/hybrid proxy upstreams and arbitrary compositions
+remain outside the qualified policy slice. The existing bounded provider
+restrictions below still apply.
+
 ### Firewall explicit HTTP/HTTPS proxy
 
-Open **VNet detail > Original Firewall proxy policy** to bind an existing
+Use the structured policy editor above to bind an existing
 `azure-firewall` appliance in its dedicated `AzureFirewallSubnet` to an original
-Standard/Premium policy. Declare the original policy groups, collections and
-rules as bounded JSON and DNS bindings to original workload/NIC/IP identities.
-Saving rejects malformed JSON, dangling references and ambiguous priorities.
-Editing preserves the original identities; native JSON retains the policy.
+Standard/Premium policy. The legacy **VNet detail > Original Firewall proxy
+policy** JSON editor remains available for unattached legacy designs. Saving
+rejects malformed configuration, dangling references and ambiguous priorities.
+Editing preserves original identities; native JSON retains the policy.
 
 Use the **Firewall explicit proxy** application operation, or
 `{version: 1, kind: "firewall-proxy", mode: "explicit", serviceId, client,
@@ -259,11 +333,13 @@ identities and unsupported controls described above apply.
 
 ## Supported boundaries
 
-Gateway/ARS/VWAN/appliance composition, private endpoints, delegated-subnet
-over-advertisement, IPv6 and AVNM orchestration are not qualified by this feature.
-When an enabled subnet peering involves a declared gateway, ARS, appliance,
-VWAN attachment, private endpoint or delegated subnet, control-plane coverage
-is explicitly incomplete and flow/route requirements are **not assessed**.
+Except for the bounded ExpressRoute case above, gateway/ARS/VWAN/appliance
+composition, private endpoints, delegated-subnet over-advertisement, IPv6 and
+AVNM orchestration are not qualified by this feature. ER composition requires
+a uniquely owned original GatewaySubnet selected on each gateway-owning endpoint
+and no VPN gateway, ARS, appliance, VWAN attachment, private endpoint or delegated
+subnet on either endpoint. Outside that scope, control-plane coverage is
+explicitly incomplete and flow/route requirements are **not assessed**.
 Partial route displays are not complete effective-table evidence.
 Remote ARS peers over subnet peering are explicitly unassessed, and ARS VNet
 route-map connections are not offered for these links.
@@ -304,3 +380,8 @@ Reviewed 2026-11-18:
   exact exported property names and types.
 - [Route Server FAQ](https://learn.microsoft.com/en-us/azure/route-server/route-server-faq#can-i-apply-a-route-map-to-a-spoke-thats-connected-by-subnet-peering):
   ARS VNet connections/route maps are unsupported for subnet-peered spokes.
+
+Additional recorded-output source reviewed 2026-12-15:
+[Subnet peering and ExpressRoute](https://blog.cloudtrooper.net/2025/12/05/subnet-peering-and-expressroute/).
+The qualification report preserves its publication/update dates and the exact
+CLI/screenshot observation boundaries; this is not a new live Azure observation.

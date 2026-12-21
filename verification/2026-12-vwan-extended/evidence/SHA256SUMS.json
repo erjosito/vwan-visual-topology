@@ -1,0 +1,106 @@
+[
+  {
+    "file": "baseline-v2-cli-matrix.json",
+    "sha256": "b5b613cc4d93154a9e15198ec4957a0d50a32de1fe0c12ae622d2687eeb8a3cb"
+  },
+  {
+    "file": "baseline-v2-comparison.json",
+    "sha256": "110930a9d1ebc52c4e5e40ac31b0f317a9012348376a380bff46fed1d278300c"
+  },
+  {
+    "file": "baseline-v2-exact-matrix.json",
+    "sha256": "d09ffaa0b1bb0cd15d438ca852c0683c8e7b237a34779f1ebc24c6cc4f4720a7"
+  },
+  {
+    "file": "baseline-v2-requirements.json",
+    "sha256": "da32e1061b7f9fad2a3773a2c2787d03224a12979bb374dcfdd2bf163059e116"
+  },
+  {
+    "file": "er-prefix-withdrawn-request.json",
+    "sha256": "1fa50b2ac8d840d7bf459972d6dac9ff58d3db344b7258d51d1aa41183a83dad"
+  },
+  {
+    "file": "er-prefix-withdrawn-result.json",
+    "sha256": "295f0e03c43726f701b33d9d01da33bbcacda6546098094bbec4d161c915de1d"
+  },
+  {
+    "file": "exact-secured-export-review.json",
+    "sha256": "36ce99018ff0b213fd80b0ba4d9ced691ee7cea0d6e813cce140a40cdd0967fd"
+  },
+  {
+    "file": "hrp-ASPath-request.json",
+    "sha256": "8d1079c71f91b2327b5e7a56605f50a342436806ef07e1c66f3a7dcfddaff9ac"
+  },
+  {
+    "file": "hrp-ASPath-result.json",
+    "sha256": "076c56a2da1b6c11eb4f1775791a39650952a647ab4b7f0f0dfea2bb2a10115e"
+  },
+  {
+    "file": "hrp-ExpressRoute-request.json",
+    "sha256": "d510f83ede71ea343a8d7670ddb07f7383d08385c6a8811746f353614bbdfbad"
+  },
+  {
+    "file": "hrp-ExpressRoute-result.json",
+    "sha256": "0611b9b5715ccb53b1fd084dbf7074237255a5e3aa37f5178f898aef37e14b4b"
+  },
+  {
+    "file": "hrp-VPN-request.json",
+    "sha256": "db99a808b01573bf738cc7f0c54f10fbc426fb08803a43247b59ae951d3a3609"
+  },
+  {
+    "file": "hrp-VPN-result.json",
+    "sha256": "d5deef1966fa778a697f4c0d52a282390719a196549c8d7934377ae3f63d449f"
+  },
+  {
+    "file": "isolated-v2-cli-matrix.json",
+    "sha256": "3dc77728a425b2415cc2ae5086ae5d4c6f0942dad99231a7a66daa808c91b200"
+  },
+  {
+    "file": "isolated-v2-comparison.json",
+    "sha256": "9318eb2a44f114b47ff94cd2d78fa99bd2cff086bbabcba3f62c84d84bf98959"
+  },
+  {
+    "file": "isolated-v2-exact-matrix.json",
+    "sha256": "23babfa3b3d1ff02629247ad98955e3f777ea967004373705fba5e1ae55f82a0"
+  },
+  {
+    "file": "isolated-v2-requirements.json",
+    "sha256": "adcdd4e73a8649f6df999b811aa101de31134ff8b1deacf9bc6222d26b6843f3"
+  },
+  {
+    "file": "private-routing-intent-request.json",
+    "sha256": "2da976458049e3836e95855db391ca40a9fcaa78b210d66334c4140f619eac1e"
+  },
+  {
+    "file": "private-routing-intent-result.json",
+    "sha256": "4961387c24e01f6b9cedc954e7b2b211ffb6ce37c582b34594ac464ba5b3dbb8"
+  },
+  {
+    "file": "public-bootstrap-prices.json",
+    "sha256": "5b6f6c642b7c97d7e71ea9f6acfc767b8ab18d7405ed57e006f1910473343018"
+  },
+  {
+    "file": "read-only-preflight.json",
+    "sha256": "f4dbe0156c408bb465b452e159893aea950e39e116cb3eec43df5d651eea5a08"
+  },
+  {
+    "file": "summary.json",
+    "sha256": "11623c66ebb4487acdf5e10ea5e47304688f1815828c38b3a9241c86f60fd7cc"
+  },
+  {
+    "file": "supported-export-review.json",
+    "sha256": "9b9671ec72c9177fd4ce6f7562e2ed18e4a5fa11825f6d6f5bc3d5ba5549d58d"
+  },
+  {
+    "file": "supported-starter.bicep",
+    "sha256": "51abbdfcde97d4d76fabc27bb55655768414e45a90e10ff1d5ca9f3824647b60"
+  },
+  {
+    "file": "synthetic-gateway-import-boundary.json",
+    "sha256": "9c9bdb16af395b339ef9cdb06ecdce4b96e7f12aabdf0345a1f84313b6612332"
+  },
+  {
+    "file": "validation.json",
+    "sha256": "f7efb4dd1e816974bccf23641aebd4aea7c1ea6f7ec62650113cf57b87970db4"
+  }
+]

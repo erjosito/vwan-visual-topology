@@ -1,10 +1,40 @@
+import { openWorkspaceMenu, revealInDisclosures, runWorkspaceHistory } from './document-action-helpers'
 import { expect, test } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { parseAzNetJson } from '../src/azure-net/admission'
 import { simulateAzNet, traceAzNetFlow } from '../src/azure-net/engine'
 
-for (const mode of ['hub-spoke', 'full']) {
+test('shows ExpressRoute routes in unselected subnets without granting them gateway transit', async ({ page }) => {
+  const topology = parseAzNetJson(readFileSync(resolve('verification', 'blog-qualification', 'subnet-er.native.json'), 'utf8'))
+  await page.addInitScript(value => {
+    localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology: value }))
+  }, topology)
+  await page.goto('/?mode=full')
+  await page.getByTestId('aznet-subnet-subnetB').focus()
+  await page.keyboard.press('Shift+F10')
+  await page.getByRole('menuitem', { name: 'Inspect Subnet Effective Routes', exact: true }).click()
+  const table = page.getByTestId('aznet-effective-route-table')
+  await expect(table).toContainText('1.1.1.1/32')
+  await expect(table).toContainText('2.2.2.0/24')
+  await expect(table).toContainText('10.1.0.0/27')
+  await expect(table).not.toContainText('10.1.0.0/24')
+  await page.getByTestId('aznet-subnet-subnetB').focus()
+  await page.keyboard.press('Shift+F10')
+  await page.getByRole('menuitem', { name: 'Open path explorer', exact: true }).click()
+  await page.getByTestId('aznet-trace-source-select').selectOption('subnet:spoke2:subnetB')
+  await page.getByTestId('aznet-trace-dest-select').selectOption('site:megaport:1.1.1.1/32')
+  await page.getByTestId('aznet-run-trace-btn').click()
+  await page.getByText('All route evidence', { exact: true }).click()
+  await expect(page.getByTestId('aznet-forward-hops')).toContainText('both source and destination subnets participate')
+  await page.getByTestId('aznet-trace-source-select').selectOption('subnet:spoke2:subnetA')
+  await page.getByTestId('aznet-run-trace-btn').click()
+  await page.getByText('All route evidence', { exact: true }).click()
+  await expect(page.getByTestId('aznet-forward-hops')).toContainText('Uses Remote Gateway Transit')
+  await expect(page.getByTestId('aznet-forward-hops')).toContainText('Delivered to on-premises site')
+})
+
+for (const mode of ['full']) {
   test(`${mode} authors selected subnet scope, keeps stable IDs and original flags, and restores scope through history and reload`, async ({ page }) => {
     const topology = parseAzNetJson(readFileSync(resolve('public', 'docs', 'samples', 'azure-net', 'subnet-peering.json'), 'utf8'))
     delete topology.vnetPeerings[0].scope
@@ -16,6 +46,7 @@ for (const mode of ['hub-spoke', 'full']) {
     await page.keyboard.press('Shift+F10')
     await page.getByRole('menuitem', { name: 'Configure Peering State & Flags', exact: true }).click()
     const editor = page.getByTestId('peering-scope-editor')
+    await revealInDisclosures(editor)
     await expect(editor.getByLabel('Peering scope', { exact: true })).toHaveValue('whole-vnet')
     await editor.getByLabel('Peering scope', { exact: true }).selectOption('subnets')
     await expect(editor.getByRole('button', { name: 'Apply peering scope', exact: true })).toBeDisabled()
@@ -42,16 +73,19 @@ for (const mode of ['hub-spoke', 'full']) {
     await page.getByRole('menuitem', { name: 'Open path explorer', exact: true }).click()
     await page.getByTestId('aznet-trace-source-select').selectOption('subnet:vnet-a:a2')
     await page.getByTestId('aznet-trace-dest-select').selectOption('subnet:vnet-b:b1')
+    await page.getByTestId('aznet-run-trace-btn').click()
+    await page.getByText('All route evidence', { exact: true }).click()
     await expect(page.getByTestId('aznet-forward-hops')).toContainText('both source and destination subnets participate')
-    await page.getByRole('button', { name: '↶ Undo', exact: true }).click()
+    await runWorkspaceHistory(page, 'Undo')
     await expect.poll(async () => (await saved()).vnetPeerings[0].scope).toBeUndefined()
-    await page.getByRole('button', { name: '↷ Redo', exact: true }).click()
+    await runWorkspaceHistory(page, 'Redo')
     await expect.poll(async () => (await saved()).vnetPeerings[0].scope).toEqual(selected.vnetPeerings[0].scope)
     await page.reload()
     expect((await saved()).vnetPeerings[0].scope).toEqual(selected.vnetPeerings[0].scope)
     await page.getByTestId('aznet-peering-peer-a-b').focus()
     await page.keyboard.press('Shift+F10')
     await page.getByRole('menuitem', { name: 'Configure Peering State & Flags', exact: true }).click()
+    await revealInDisclosures(editor)
     await expect(editor.getByRole('checkbox', { name: 'VNet A: Participating A (a1)', exact: true })).toBeChecked()
     await editor.getByRole('checkbox', { name: 'VNet A: Unselected A (a2)', exact: true }).check()
     await editor.getByRole('button', { name: 'Apply peering scope', exact: true }).click()
@@ -63,13 +97,20 @@ test('localizes subnet authoring in a narrow dark workspace without accessibilit
   const { default: AxeBuilder } = await import('@axe-core/playwright')
   await page.setViewportSize({ width: 700, height: 900 })
   await page.goto('/?mode=full')
+  await openWorkspaceMenu(page, 'Learn')
   await page.getByRole('combobox', { name: 'Sample Topology:', exact: true }).selectOption('subnet-peering')
+  await page.keyboard.press('Escape')
   await page.getByTestId('aznet-peering-peer-a-b').focus()
   await page.keyboard.press('Shift+F10')
   await page.getByRole('menuitem', { name: 'Configure Peering State & Flags', exact: true }).click()
+  await openWorkspaceMenu(page, 'View')
   await page.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('dark')
+  await page.keyboard.press('Escape')
+  await openWorkspaceMenu(page, 'View')
   await page.getByRole('combobox', { name: 'Language / 言語', exact: true }).selectOption('ja')
+  await page.keyboard.press('Escape')
   const editor = page.getByTestId('peering-scope-editor')
+  await revealInDisclosures(editor)
   await expect(editor.getByLabel('ピアリングの範囲', { exact: true })).toHaveValue('subnets')
   await expect(editor.getByRole('button', { name: 'ピアリングの範囲を適用', exact: true })).toBeVisible()
   expect((await new AxeBuilder({ page }).include('[data-testid="peering-scope-editor"]').analyze()).violations).toEqual([])

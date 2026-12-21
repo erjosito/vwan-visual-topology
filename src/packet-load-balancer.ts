@@ -1,4 +1,4 @@
-import { inventoryOwners, namedEndpoints, ownsInventoryAddress, workloadEndpointKey, type InventoryOwner, type InventoryTopology, type WorkloadIpReference } from './inventory'
+import { failedWorkloadVm, inventoryOwners, namedEndpoints, ownsInventoryAddress, workloadEndpointKey, type InventoryOwner, type InventoryTopology, type WorkloadIpReference } from './inventory'
 import { contains, ipv4 } from './validation'
 import { simulate, type Simulation } from './routing'
 import { simulateAzNet, type AzSimulationResult } from './azure-net/engine'
@@ -13,7 +13,7 @@ export interface LoadBalancerPacketAssessment {
   kind: 'load-balancing' | 'inbound-nat'
   eligible: WorkloadIpReference[]
   selected?: WorkloadIpReference
-  probes: { target: WorkloadIpReference; declared: 'healthy' | 'unhealthy' | 'unknown'; eligibility: 'eligible' | 'ineligible' | 'unknown'; checks: NsgCheck[] }[]
+  probes: { target: WorkloadIpReference; declared: 'healthy' | 'unhealthy' | 'unknown'; eligibility: 'eligible' | 'ineligible' | 'unknown'; checks: NsgCheck[]; vmFailure?: boolean }[]
 }
 const reverse = (tuple: FiveTuple): FiveTuple => ({ ...tuple, sourceAddress: tuple.destinationAddress,
   destinationAddress: tuple.sourceAddress, sourcePort: tuple.destinationPort, destinationPort: tuple.sourcePort })
@@ -112,7 +112,8 @@ export function traceLoadBalancer(topology: InventoryTopology, request: PacketRe
           ...nsgScope(topology, entry.nic.owner, entry.config.subnetId, native), purpose: 'health-probe',
           standardPublicIngress: true, uncertainty: { sourcePorts: [1, 65535] },
         }) : { outcome: 'not-assessed' as const, checks: [] }
-      return { target, declared, checks: checks.checks, eligibility: declared === 'unhealthy' || checks.outcome === 'denied' ? 'ineligible' as const
+      const vmFailure = !!failedWorkloadVm(topology, target.workloadId)
+      return { target, declared, checks: checks.checks, ...(vmFailure ? { vmFailure: true } : {}), eligibility: vmFailure || declared === 'unhealthy' || checks.outcome === 'denied' ? 'ineligible' as const
         : declared === 'healthy' && checks.outcome === 'allowed' ? 'eligible' as const : 'unknown' as const }
     })
     assessment.eligible = assessment.probes.filter((probe) => probe.eligibility === 'eligible').map((probe) => probe.target)
@@ -133,6 +134,7 @@ export function traceLoadBalancer(topology: InventoryTopology, request: PacketRe
   }
   const target = ref(assessment.selected!), entry = namedEndpoints(topology).find(({ workload, nic, config }) => same(target,
     { workloadId: workload.id, nicId: nic.id, ipConfigurationId: config.id }))!
+  if (failedWorkloadVm(topology, target.workloadId)) return stop('The original backend VM is unavailable in the simulated VM failure.', true)
   if (!ownsInventoryAddress(topology, entry.nic.owner, entry.config.subnetId, entry.config.privateIp)) return stop('The original selected backend NIC allocation is unknown or ambiguous.')
   const mapped: FiveTuple = { ...original, destinationAddress: entry.config.privateIp!, destinationPort: selectedRule.backendPort }
   result.forward.steps.push({ entity: { kind: 'load-balancer', id: lb.id }, before: original, after: mapped, routeId: selectedRule.id,

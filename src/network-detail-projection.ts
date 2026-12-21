@@ -1,5 +1,31 @@
-import { sameInventoryOwner, type InventoryOwner, type InventoryTopology } from './inventory'
+import { failedWorkloadVm, sameInventoryOwner, workloadEndpointKey, type InventoryOwner, type InventoryTopology } from './inventory'
 import type { ApplicationReference } from './application'
+import type { AzNvaBgpPeer } from './azure-net/engine'
+
+export interface DetailBgpRelationship {
+  applianceId: string
+  routeServerId: string
+  label: string
+  availability: 'available' | 'unavailable' | 'unknown'
+  peerState?: AzNvaBgpPeer['state']
+}
+
+export function networkDetailBgpRelationships(topology: InventoryTopology, owner: InventoryOwner,
+  peers?: Record<string, AzNvaBgpPeer[]>): DetailBgpRelationship[] {
+  if (topology.version !== 2 || owner.kind !== 'vnet') return []
+  const vnet = topology.vnets.find(vnet => vnet.id === owner.id)
+  const ars = vnet?.routeServer
+  if (!ars) return []
+  return (vnet.appliances ?? []).filter(app => app.kind === 'nva-vm' && ars.peerApplianceIds.includes(app.id)).map(app => {
+    const peer = peers?.[app.id]?.find(peer => peer.routeServerId === ars.id
+      && peer.routeServerVnetId === vnet.id && peer.applianceVnetId === vnet.id)
+    return {
+      applianceId: app.id, routeServerId: ars.id, label: `${app.name} (${app.id}) - ${ars.name} (${ars.id})`,
+      availability: peer ? peer.state === 'available' ? 'available' : 'unavailable' : 'unknown',
+      peerState: peer?.state,
+    }
+  })
+}
 
 export type DetailTarget =
   | { kind: 'network' | 'subnet' | 'appliance' | 'gateway' | 'route-server' | 'site'; id: string }
@@ -13,8 +39,23 @@ export interface DetailEntity {
   addresses: string[]
   subnetAddresses?: { subnetId: string; address: string }[]
   workloadIds: string[]
+  backingDeviceId?: string
+  simulatedVmFailure?: boolean
+  nicIds?: string[]
   target?: DetailTarget
   original: object
+  backendHealth?: {
+    loadBalancerId: string
+    loadBalancerName: string
+    probeId: string
+    probeName: string
+    status: 'healthy' | 'unhealthy' | 'unknown'
+    simulated?: boolean
+  }[]
+  loadBalancer?: {
+    frontends: { id: string; name: string; kind: 'private' | 'public'; address?: string; subnetId?: string; publicIpId?: string }[]
+    pools: { id: string; name: string; unknown: boolean; members: { key: string; workloadId: string; name: string; nicId: string; ipConfigurationId: string; subnetId?: string; address?: string }[] }[]
+  }
 }
 
 /** Project declared references, including gateways hosted in their VNet's existing GatewaySubnet. */
@@ -47,6 +88,7 @@ export function networkDetailProjection(topology: InventoryTopology, owner: Inve
     subnetIds: [device.subnetId], addresses: [device.privateIp],
     workloadIds: workloads.filter((workload) => workload.backingDeviceId === device.id).map((workload) => workload.id),
     target: { kind: 'appliance', id: device.id }, original: device,
+    simulatedVmFailure: device.simulatedVmFailure,
   })
   const gatewaySubnet = vnet?.subnets.find((subnet) => subnet.name === 'GatewaySubnet')
   for (const gateway of vnet?.gateways ?? []) entities.push({
@@ -70,10 +112,27 @@ export function networkDetailProjection(topology: InventoryTopology, owner: Inve
     workloads.find((workload) => workload.id === ref.workloadId)?.nicIds.includes(ref.nicId)
       ? nics.find((nic) => nic.id === ref.nicId)?.ipConfigurations.filter((config) => config.id === ref.ipConfigurationId).map((config) => config.subnetId) ?? [] : []
   for (const lb of inventory?.loadBalancers ?? []) if (sameInventoryOwner(lb.owner, owner)) entities.push({
-    id: lb.id, name: lb.name, kind: 'load-balancer', label: 'Standard Load Balancer',
-    subnetIds: [...new Set([...lb.frontends.flatMap((frontend) => frontend.kind === 'private' ? [frontend.subnetId] : []),
-      ...lb.pools.flatMap((pool) => pool.members.flatMap(memberSubnets))])],
+    id: lb.id, name: lb.name, kind: 'load-balancer',
+    label: !lb.frontends.length ? 'Standard Load Balancer · frontend scope unknown'
+      : lb.frontends.every((frontend) => frontend.kind === 'private') ? 'Internal Standard Load Balancer'
+        : lb.frontends.every((frontend) => frontend.kind === 'public') ? 'Public Standard Load Balancer' : 'Standard Load Balancer · internal and public frontends',
+    subnetIds: [...new Set(lb.frontends.flatMap((frontend) => frontend.kind === 'private' ? [frontend.subnetId] : []))],
     addresses: [], workloadIds: [], original: lb,
+    loadBalancer: {
+      frontends: lb.frontends.map((frontend) => frontend.kind === 'private'
+        ? { ...frontend, address: frontend.privateIp }
+        : { ...frontend, address: inventory?.publicIps.find((ip) => ip.id === frontend.publicIpId)?.address }),
+      pools: lb.pools.map((pool) => ({ id: pool.id, name: pool.name, unknown: pool.membersStatus === 'unknown',
+        members: pool.members.map((ref) => {
+          const workload = workloads.find((workload) => workload.id === ref.workloadId)
+          const config = workload?.nicIds.includes(ref.nicId)
+            ? nics.find((nic) => nic.id === ref.nicId)?.ipConfigurations.find((config) => config.id === ref.ipConfigurationId) : undefined
+          return { ...ref, key: JSON.stringify([ref.workloadId, ref.nicId, ref.ipConfigurationId]),
+            name: vnet?.appliances.find((device) => device.id === workload?.backingDeviceId)?.name ?? workload?.name ?? ref.workloadId,
+            subnetId: config?.subnetId, address: config?.privateIp }
+        }),
+      })),
+    },
   })
   const applications = [...(topology.application?.services ?? []), ...(topology.application?.dnsProfiles ?? [])]
   const applicationsById = new Map(applications.map((application) => [application.id, application]))
@@ -108,6 +167,31 @@ export function networkDetailProjection(topology: InventoryTopology, owner: Inve
       id: application.id, name: application.name, kind: 'application', label: 'Application reference',
       subnetIds, addresses: [], workloadIds: [], original: application,
     })
+  }
+  for (const entity of entities.filter(entity => entity.kind === 'appliance')) {
+    const backingWorkloads = workloads.filter(workload => entity.workloadIds.includes(workload.id))
+    const backingNics = nics.filter(nic => backingWorkloads.some(workload => workload.nicIds.includes(nic.id)))
+    entity.nicIds = backingNics.map(nic => nic.id)
+    entity.subnetIds = [...new Set([...entity.subnetIds, ...backingNics.flatMap(nic => nic.ipConfigurations.map(config => config.subnetId))])]
+    entity.backendHealth = (inventory?.loadBalancers ?? []).filter(lb => sameInventoryOwner(lb.owner, owner)).flatMap(lb => {
+      const members = new Map(lb.pools.flatMap(pool => pool.members)
+        .filter(member => entity.workloadIds.includes(member.workloadId) && memberSubnets(member).length)
+        .map(member => [workloadEndpointKey({ kind: 'workload', ...member }), member]))
+      return lb.probes.flatMap(probe => [...members.keys()].map(key => {
+        const state = probe.health.find(entry => workloadEndpointKey({ kind: 'workload', ...entry.target }) === key)
+        return {
+          loadBalancerId: lb.id, loadBalancerName: lb.name, probeId: probe.id, probeName: probe.name,
+          status: state?.status ?? 'unknown',
+          ...(state?.simulatedNvaFailure?.applianceId === entity.id ? { simulated: true } : {}),
+        }
+      }))
+    })
+  }
+  for (const entity of entities.filter(entity => entity.kind === 'nic')) {
+    const backingIds = entities.filter(candidate => candidate.kind === 'appliance'
+      && candidate.nicIds?.includes(entity.id)).map(candidate => candidate.id)
+    if (backingIds.length === 1) entity.backingDeviceId = backingIds[0]
+    if (entity.workloadIds.some(id => failedWorkloadVm(topology, id))) entity.simulatedVmFailure = true
   }
   return entities
 }

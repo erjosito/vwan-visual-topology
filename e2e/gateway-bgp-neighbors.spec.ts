@@ -1,9 +1,10 @@
+import { openWorkspaceMenu } from './document-action-helpers'
 import { expect, test } from '@playwright/test'
 import { resolve } from 'node:path'
 import AxeBuilder from '@axe-core/playwright'
 import { readFileSync } from 'node:fs'
 
-for (const mode of ['hub-spoke', 'full']) {
+for (const mode of ['full']) {
   test(`${mode} keeps gateway advertisements scoped to the requested peer and one local endpoint`, async ({ page }) => {
     await page.goto(`/?mode=${mode}`)
     await page.locator('input[data-desktop-import]').setInputFiles(resolve('tests', 'fixtures', 'gateway-advertised-capture.json'))
@@ -46,8 +47,12 @@ for (const mode of ['hub-spoke', 'full']) {
 test('gateway advertisement disclosure and peer selection work with a keyboard in narrow Japanese dark mode', async ({ page }) => {
   await page.setViewportSize({ width: 700, height: 1000 })
   await page.goto('/?mode=full')
+  await openWorkspaceMenu(page, 'View')
   await page.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('dark')
+  await page.keyboard.press('Escape')
+  await openWorkspaceMenu(page, 'View')
   await page.getByRole('combobox', { name: 'Language / 言語', exact: true }).selectOption('ja')
+  await page.keyboard.press('Escape')
   await page.locator('input[data-desktop-import]').setInputFiles(resolve('tests', 'fixtures', 'gateway-advertised-capture.json'))
   const panel = page.getByTestId('captured-bgp-neighbors')
   await panel.getByText('取得済みゲートウェイ通知ルート', { exact: true }).focus()
@@ -67,8 +72,12 @@ test('gateway advertisement disclosure and peer selection work with a keyboard i
 test('retains native configuration-only endpoint associations without inventing sessions in a narrow Japanese workspace', async ({ page }) => {
   await page.setViewportSize({ width: 700, height: 1000 })
   await page.goto('/?mode=full')
+  await openWorkspaceMenu(page, 'View')
   await page.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('dark')
+  await page.keyboard.press('Escape')
+  await openWorkspaceMenu(page, 'View')
   await page.getByRole('combobox', { name: 'Language / 言語', exact: true }).selectOption('ja')
+  await page.keyboard.press('Escape')
   await page.locator('input[data-desktop-import]').setInputFiles(resolve('tests', 'fixtures', 'gateway-native-endpoints-capture.json'))
   const panel = page.getByTestId('captured-bgp-neighbors')
   const endpoint = panel.getByRole('combobox', { name: 'ローカル BGP エンドポイント', exact: true })
@@ -99,7 +108,7 @@ test('retains native configuration-only endpoint associations without inventing 
   expect((await new AxeBuilder({ page }).include('[data-testid="captured-bgp-neighbors"]').analyze()).violations).toEqual([])
 })
 
-for (const mode of ['hub-spoke', 'full']) {
+for (const mode of ['full']) {
   test(`${mode} scopes captured gateway neighbors to one local endpoint without inventing instance mappings or counters`, async ({ page }) => {
     await page.goto(`/?mode=${mode}`)
     await page.locator('input[data-desktop-import]').setInputFiles(resolve('tests', 'fixtures', 'gateway-bgp-capture.json'))
@@ -134,8 +143,12 @@ for (const mode of ['hub-spoke', 'full']) {
 test('keeps captured gateway neighbors readable and keyboard-operable in a narrow dark Japanese workspace', async ({ page }) => {
   await page.setViewportSize({ width: 700, height: 900 })
   await page.goto('/?mode=full')
+  await openWorkspaceMenu(page, 'View')
   await page.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('dark')
+  await page.keyboard.press('Escape')
+  await openWorkspaceMenu(page, 'View')
   await page.getByRole('combobox', { name: 'Language / 言語', exact: true }).selectOption('ja')
+  await page.keyboard.press('Escape')
   await page.locator('input[data-desktop-import]').setInputFiles(resolve('tests', 'fixtures', 'gateway-bgp-capture.json'))
   const panel = page.getByTestId('captured-bgp-neighbors')
   await expect(panel.getByRole('heading', { name: '取得済みゲートウェイ BGP ネイバー' })).toBeVisible()
@@ -148,7 +161,7 @@ test('keeps captured gateway neighbors readable and keyboard-operable in a narro
   expect((await new AxeBuilder({ page }).include('[data-testid="captured-bgp-neighbors"]').analyze()).violations).toEqual([])
 })
 
-for (const mode of ['hub-spoke', 'full']) {
+for (const mode of ['full']) {
   test(`${mode} inspects gateway learned routes only for the captured endpoint and explicit source peer`, async ({ page }) => {
     await page.goto(`/?mode=${mode}`)
     await page.locator('input[data-desktop-import]').setInputFiles(resolve('tests', 'fixtures', 'gateway-route-capture.json'))
@@ -210,8 +223,12 @@ test('bounds route-only gateway inspection and keeps malformed coverage unknown 
   capture.sections['vngLearnedRoutes:er-gateway'] = { state: 'succeeded', complete: true }
   await page.setViewportSize({ width: 700, height: 1000 })
   await page.goto('/?mode=full')
+  await openWorkspaceMenu(page, 'View')
   await page.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('dark')
+  await page.keyboard.press('Escape')
+  await openWorkspaceMenu(page, 'View')
   await page.getByRole('combobox', { name: 'Language / 言語', exact: true }).selectOption('ja')
+  await page.keyboard.press('Escape')
   await page.locator('input[data-desktop-import]').setInputFiles({
     name: 'route-only.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(capture)),
   })

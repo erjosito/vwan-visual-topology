@@ -6,7 +6,7 @@ It accepts an already-admitted native v1/v2 document as read-only identity conte
 and a separate, strictly validated version-1 DNS request/configuration.
 
 The native web and Electron editors separate **Checks > DNS assessment** from
-**Tools / Workspace controls > DNS configuration**. Assessment is read-only and
+**Tools > DNS configuration**. Assessment is read-only and
 uses saved configuration. Choose a client VNet and a modeled target from
 dropdowns; lookup never requires typing an FQDN. **Configure DNS** opens the
 configuration view for deliberate edits. Missing client DNS settings, including
@@ -23,6 +23,10 @@ the entire DNS band. Click a zone, or focus it and press Enter or Space, to open
 its records and VNet links in the existing DNS manager. Changes reach the canvas
 only after **Apply DNS changes**, with the usual Undo, Redo and reload behavior.
 Documents without saved zones do not load the optional DNS canvas scene.
+Zones display the official Azure DNS Zones icon. Drag a zone to reposition it,
+or focus it and use the arrow keys (Shift for a larger step). Positions are saved
+per layout with Undo, Redo and reload support; resetting the layout restores
+automatic placement. Moving a zone keeps its declared VNet links attached.
 An answer does not establish DNS transport, packet reachability or application
 availability. Results invalidate when their configuration or original resources
 change. Apply saves one normal, undoable configuration edit.
@@ -65,12 +69,16 @@ asset-size measurement, not an observed browser delay or Azure transfer size.
 
 In VNet-based workspaces, **Add private endpoint** opens the same authoring
 dialog from the subnet context menu, Workspace controls/Tools, or subnet
-configuration. Select the VNet/subnet, name and private IPv4 address, then choose
+configuration. Select the VNet/subnet and name, then choose
 **Generic / unknown** or **Azure Storage Blob** explicitly. A generic endpoint's
 service label never implies a Blob account or creates DNS configuration.
 
-**Suggest available IP** fills the first unused address in the selected modeled
-subnet. It skips Azure's first four reserved addresses (including the network
+New endpoints automatically prefill the first unused private IPv4 address in the
+selected modeled subnet, using the same allocator as Azure Firewall. You can
+overwrite it; selecting a different subnet replaces it with that subnet's default.
+Editing an existing endpoint preserves its saved address. No suggestion button
+or extra click is required.
+Allocation skips Azure's first four reserved addresses (including the network
 address), the last address, and addresses assigned to modeled NICs, private
 endpoints, appliances and private load-balancer frontends. A subnet starting at
 `10.2.2.0` therefore starts allocating at `10.2.2.4`, not `.1`. Suggestions are

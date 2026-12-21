@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { AzNetTopology } from './azure-net/model'
 import { blobPrivateZone } from './dns-workspace-admission'
 import { nextSubnetAddress } from './azure-net/subnet-allocation'
@@ -27,7 +27,7 @@ export default function PrivateEndpointDialog({ topology, initialTarget, commit,
   const [vnetId, setVnetId] = useState(initialVnet?.id ?? '')
   const [subnetId, setSubnetId] = useState(initialSubnet?.id ?? '')
   const [name, setName] = useState(endpoint?.name ?? '')
-  const [ipAddress, setIpAddress] = useState(endpoint?.ipAddress ?? '')
+  const [addressOverride, setAddressOverride] = useState<string | null>(endpoint?.ipAddress ?? null)
   const [kind, setKind] = useState<'generic' | 'blob'>(identity?.kind === 'blob' ? 'blob' : 'generic')
   const [serviceName, setServiceName] = useState(endpoint?.serviceName ?? '')
   const [accountName, setAccountName] = useState(identity?.kind === 'blob' ? identity.accountName : '')
@@ -37,11 +37,20 @@ export default function PrivateEndpointDialog({ topology, initialTarget, commit,
   const [review, setReview] = useState<{ signature: string; updated: AzNetTopology }>()
   const [error, setError] = useState('')
   const [discard, setDiscard] = useState(false)
+  const vnet = topology.vnets.find((entry) => entry.id === vnetId)
+  const subnet = vnet?.subnets.find((entry) => entry.id === subnetId)
+  const { ipAddress, allocationError } = useMemo(() => {
+    if (addressOverride !== null || !vnet || !subnet) return { ipAddress: addressOverride ?? '', allocationError: '' }
+    try {
+      return { ipAddress: nextSubnetAddress(topology, vnet, subnet.prefix), allocationError: '' }
+    } catch (error) {
+      return { ipAddress: '', allocationError: error instanceof Error ? error.message : String(error) }
+    }
+  }, [addressOverride, topology, vnet, subnet])
   const signature = JSON.stringify([vnetId, subnetId, name, ipAddress, kind, serviceName, accountName, state, zoneId, linkVnetIds])
   const [initialSignature] = useState(signature)
   const dirty = signature !== initialSignature
   useWorkspaceConfigurationPending(dirty)
-  const vnet = topology.vnets.find((entry) => entry.id === vnetId)
   const zones = topology.application?.privateDns?.configuration.zones.filter((zone) => zone.name === blobPrivateZone) ?? []
   const reviewed = review?.signature === signature ? review.updated : undefined
   useEffect(() => {
@@ -89,19 +98,6 @@ export default function PrivateEndpointDialog({ topology, initialTarget, commit,
       onClose()
     } catch (error) { setError(error instanceof Error ? error.message : String(error)) }
   }
-  const suggestAddress = () => {
-    const subnet = vnet?.subnets.find((entry) => entry.id === subnetId)
-    if (!vnet || !subnet) {
-      setError(l('Choose a VNet and subnet before suggesting an address.', 'IP アドレスを提案する前に VNet とサブネットを選択してください。'))
-      return
-    }
-    try {
-      setIpAddress(nextSubnetAddress(topology, vnet, subnet.prefix))
-      setError('')
-    } catch (error) {
-      setError(error instanceof Error ? error.message : String(error))
-    }
-  }
   return <dialog ref={dialog} className="object-dialog private-dns-dialog private-endpoint-dialog" data-testid="private-endpoint-dialog"
     aria-label={editing ? l('Edit private endpoint', 'プライベート エンドポイントを編集') : l('Add private endpoint', 'プライベート エンドポイントを追加')}
     onCancel={(event) => { event.preventDefault(); close() }}>
@@ -112,7 +108,7 @@ export default function PrivateEndpointDialog({ topology, initialTarget, commit,
         'エンドポイントと DNS の変更を確認してから「保存して閉じる」を選択してください。確認中は保存されません。')
       : l('Choose Save and close to create or update this endpoint. Cancel discards unsaved changes.',
         '「保存して閉じる」でエンドポイントを作成または更新します。キャンセルすると未保存の変更を破棄します。')}</p>
-    {error && <p role="alert">{error}</p>}
+    {(error || allocationError) && <p role="alert">{error || allocationError}</p>}
     {discard && <div role="alert"><p>{l('Discard private endpoint changes?', 'プライベート エンドポイントの変更を破棄しますか？')}</p>
       <button type="button" onClick={() => setDiscard(false)}>{l('Keep editing', '編集を続ける')}</button>
       <button type="button" onClick={onClose}>{l('Discard changes', '変更を破棄')}</button></div>}
@@ -121,17 +117,16 @@ export default function PrivateEndpointDialog({ topology, initialTarget, commit,
       <p>{l('Choose a target service explicitly. Only Azure Storage Blob has integrated DNS identity authoring.',
         '対象サービスを明示的に選択してください。DNS 情報の統合設定は Azure Storage Blob のみ対応しています。')}</p>
       <div className="dns-fields">
-        <label>{l('VNet', 'VNet')}<select aria-label="VNet" required disabled={editing} value={vnetId} onChange={(event) => { setVnetId(event.target.value); setSubnetId('') }}>
+        <label>{l('VNet', 'VNet')}<select aria-label="VNet" required disabled={editing} value={vnetId} onChange={(event) => { setVnetId(event.target.value); setSubnetId(''); setAddressOverride(null); setError('') }}>
           <option value="">{l('Choose a VNet', 'VNet を選択')}</option>
           {topology.vnets.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
         </select></label>
-        <label>{l('Subnet', 'サブネット')}<select aria-label={l('Subnet', 'サブネット')} required disabled={editing} value={subnetId} onChange={(event) => setSubnetId(event.target.value)}>
+        <label>{l('Subnet', 'サブネット')}<select aria-label={l('Subnet', 'サブネット')} required disabled={editing} value={subnetId} onChange={(event) => { setSubnetId(event.target.value); setAddressOverride(null); setError('') }}>
           <option value="">{l('Choose a subnet', 'サブネットを選択')}</option>
           {vnet?.subnets.map((entry) => <option key={entry.id} value={entry.id}>{entry.name} ({entry.prefix})</option>)}
         </select></label>
         <label>{l('Private endpoint name', 'プライベート エンドポイント名')}<input required value={name} onChange={(event) => setName(event.target.value)} /></label>
-        <label>{l('Private IPv4 address', 'プライベート IPv4 アドレス')}<input required value={ipAddress} onChange={(event) => setIpAddress(event.target.value)} /></label>
-        <button type="button" disabled={!subnetId} onClick={suggestAddress}>{l('Suggest available IP', '使用可能な IP を提案')}</button>
+        <label>{l('Private IPv4 address', 'プライベート IPv4 アドレス')}<input required value={ipAddress} onChange={(event) => setAddressOverride(event.target.value)} /></label>
         <label>{l('Target service', '対象サービス')}<select aria-label={l('Target service', '対象サービス')} value={kind} onChange={(event) => setKind(event.target.value === 'blob' ? 'blob' : 'generic')}>
           <option value="generic">{l('Generic / unknown', '汎用 / 不明')}</option><option value="blob">Azure Storage Blob</option>
         </select></label>
@@ -147,8 +142,8 @@ export default function PrivateEndpointDialog({ topology, initialTarget, commit,
           </select></label>
         </>}
       </div>
-      <p>{l('The suggestion uses the first available address in the modeled subnet, skipping the first four addresses, the last address and modeled resource IPs. For example, 10.2.2.0/26 starts at 10.2.2.4. You can enter a different address; live Azure availability is not checked.',
-        'サブネットの先頭 4 個と最後のアドレス、およびモデル内の使用済み IP を除外して、最初の使用可能なアドレスを提案します。例: 10.2.2.0/26 は 10.2.2.4 から開始します。別のアドレスも入力できます。Azure 上の空き状況は確認しません。')}</p>
+      <p>{l('New endpoints default to the first available address in the modeled subnet, skipping the first four addresses, the last address and modeled resource IPs. For example, 10.2.2.0/26 starts at 10.2.2.4. You can overwrite it; changing the subnet selects a new default. Live Azure availability is not checked.',
+        '新しいエンドポイントには、サブネットの先頭 4 個と最後のアドレス、およびモデル内の使用済み IP を除外して、最初の使用可能なアドレスを自動入力します。例: 10.2.2.0/26 は 10.2.2.4 から開始します。変更も可能です。サブネットを変更すると新しい既定値を選択します。Azure 上の空き状況は確認しません。')}</p>
       {kind === 'blob' && zoneId && <fieldset><legend>{l('Private DNS VNet links', 'プライベート DNS VNet リンク')}</legend>
         <p>{l('Select VNets to link to this private zone. Existing links are retained with their current settings.',
           'このプライベート ゾーンにリンクする VNet を選択してください。既存のリンクと設定は保持されます。')}</p>

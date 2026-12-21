@@ -7,6 +7,10 @@ resource selected. Elements without BGP inspection do not offer the action.
 The inspector is available in both native workspace providers, on the
 web and in offline Electron. Inspection never edits topology or coordinates.
 
+Context menus put route inspection first, followed by troubleshooting,
+configuration and destructive actions, separated into groups. Subnet menus
+start with **Inspect Subnet Effective Routes**, including in VNet detail.
+
 Select one **Local BGP resource**, then one **Local BGP instance**. The summary
 contains only that instance's neighbors. Changing canvas selection does not
 silently repoint this read-only inspector; explicitly opening **BGP neighbors**

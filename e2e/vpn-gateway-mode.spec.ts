@@ -1,9 +1,33 @@
+import { openWorkspaceMenu, revealInDisclosures, runWorkspaceHistory } from './document-action-helpers'
 import { expect, test } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { vpnGatewayModeTopology } from '../tests/fixtures/vpn-gateway-mode'
 import { coexistenceTopology, erRouteLearningTopology } from '../tests/fixtures/coexistence'
 
-for (const mode of ['hub-spoke', 'full']) {
+test('ErGwScale exposes explicit public-IP evidence without guessing Standard or resizing GatewaySubnet', async ({ page }) => {
+  const topology = erRouteLearningTopology()
+  await page.goto('/?mode=full')
+  await page.locator('input[data-desktop-import]').setInputFiles({
+    name: 'scalable-er.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(topology)),
+  })
+  await page.getByTestId('aznet-chip-a-gw').focus()
+  await page.keyboard.press('Shift+F10')
+  await page.getByRole('menuitem', { name: 'Configure Gateway & Peerings', exact: true }).click()
+  const settings = page.getByTestId('vpn-gateway-settings-a-gw')
+  await settings.getByRole('combobox', { name: 'Gateway SKU', exact: true }).selectOption('ErGwScale')
+  const publicIp = settings.getByRole('combobox', { name: 'ExpressRoute public IP SKU (explicit capability)', exact: true })
+  await expect(publicIp).toHaveValue('')
+  await expect(settings).toContainText('requires IPv4 GatewaySubnet /26')
+  await publicIp.selectOption('Basic')
+  await expect(publicIp).toHaveAttribute('aria-invalid', 'true')
+  await publicIp.selectOption('Standard')
+  await expect(publicIp).toHaveAttribute('aria-invalid', 'false')
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology)
+  expect(saved.vnets[0].gateways[0]).toMatchObject({ sku: 'ErGwScale', publicIpSku: 'Standard' })
+  expect(saved.vnets[0].subnets).toEqual(topology.vnets[0].subnets)
+})
+
+for (const mode of ['full']) {
   test(`${mode} authors receiving ExpressRoute filters and restores route learning through Undo and reload`, async ({ page }) => {
     const topology = erRouteLearningTopology()
     if (mode === 'hub-spoke') {
@@ -37,24 +61,29 @@ for (const mode of ['hub-spoke', 'full']) {
     await expect(rib.locator('[data-prefix="10.2.0.0/16"]')).toHaveCount(0)
     await expect(rib.locator('[data-prefix="10.90.0.0/16"]')).toBeVisible()
     await page.getByRole('button', { name: 'Close BGP table', exact: true }).click()
-    await page.getByRole('button', { name: /^(↶ )?Undo$/, exact: true }).click()
+    await runWorkspaceHistory(page, 'Undo')
     await inspect()
     await expect(rib.locator('[data-prefix="10.2.0.0/16"]')).toBeVisible()
     await page.getByRole('button', { name: 'Close BGP table', exact: true }).click()
-    await page.getByRole('button', { name: /^(↷ )?Redo$/, exact: true }).click()
+    await runWorkspaceHistory(page, 'Redo')
     await page.reload()
     await configure()
     await expect(remote).not.toBeChecked()
     await expect(wan).toBeChecked()
+    await expect(settings).not.toContainText('Upgraded VWAN hubs')
+    await wan.uncheck()
     await expect(settings).toContainText('Upgraded VWAN hubs')
+    await wan.check()
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology)
     expect(saved.vnets[0].gateways[0].allowRemoteVnetTraffic).toBe(false)
     expect(saved.vnets[1].gateways[0].allowRemoteVnetTraffic).toBeUndefined()
     expect(saved.erLinks).toEqual(topology.erLinks)
+    await revealInDisclosures(page.getByTestId('aznet-remove-gw-a-gw'))
     await page.getByTestId('aznet-remove-gw-a-gw').click()
     await page.getByRole('button', { name: /^VNet VNet a / }).focus()
     await page.keyboard.press('Shift+F10')
     await page.getByRole('menuitem', { name: 'Configure VNet & Elements', exact: true }).click()
+    await revealInDisclosures(page.getByTestId('aznet-add-ergw-a'))
     await page.getByTestId('aznet-add-ergw-a').click()
     await expect.poll(() => page.evaluate(() =>
       JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.vnets[0].gateways[0]),
@@ -62,7 +91,7 @@ for (const mode of ['hub-spoke', 'full']) {
   })
 }
 
-for (const mode of ['hub-spoke', 'full']) {
+for (const mode of ['full']) {
   test(`${mode} selects gateway SKUs by keyboard and clears only the corrected coexistence warning`, async ({ page }) => {
     const topology = coexistenceTopology()
     Object.assign(topology.vnets[0].gateways[0], { sku: 'Basic', vpnGatewayGeneration: 'Generation2' })
@@ -79,6 +108,7 @@ for (const mode of ['hub-spoke', 'full']) {
     }
     const inspect = async () => {
       await page.locator('summary').filter({ hasText: /^Checks$/ }).click()
+      await openWorkspaceMenu(page, 'Checks')
       await page.getByTestId('aznet-run-diagnostics-btn').click()
     }
     await configure('vpn')
@@ -101,9 +131,9 @@ for (const mode of ['hub-spoke', 'full']) {
     await erSku.selectOption('ErGw1AZ')
     await inspect()
     await expect(erFinding).toHaveCount(0)
-    await page.getByRole('button', { name: 'Undo', exact: true }).click()
+    await runWorkspaceHistory(page, 'Undo')
     await expect(erFinding).toContainText('SKU is unknown')
-    await page.getByRole('button', { name: 'Redo', exact: true }).click()
+    await runWorkspaceHistory(page, 'Redo')
     await expect(erFinding).toHaveCount(0)
     await page.reload()
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology)
@@ -163,6 +193,7 @@ for (const mode of ['hub-spoke', 'full']) {
     await page.locator('input[data-desktop-import]').setInputFiles({
       name: 'basic.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(topology)),
     })
+    await openWorkspaceMenu(page, 'Checks')
     await page.getByRole('button', { name: /^Advanced checks/ }).click()
     const finding = page.locator('[data-finding-id="coexistence:hub:sku:vpn"]')
     await expect(finding).toContainText('uses Basic')
@@ -173,7 +204,7 @@ for (const mode of ['hub-spoke', 'full']) {
       sku: 'VpnGw1AZ', vpnGatewayGeneration: 'Generation1',
     })
     expect((await saved()).vnets[0].gateways[1]).toEqual(topology.vnets[0].gateways[1])
-    await page.getByRole('button', { name: '↶ Undo', exact: true }).click()
+    await runWorkspaceHistory(page, 'Undo')
     await expect(finding).toContainText('uses Basic')
     await finding.getByTestId('aznet-autofix-gateway-coexistence').click()
     await page.reload()
@@ -185,6 +216,7 @@ for (const mode of ['hub-spoke', 'full']) {
     await page.getByTestId('aznet-chip-er-gw').focus()
     await page.keyboard.press('Shift+F10')
     await page.getByRole('menuitem', { name: 'Configure Gateway & Peerings', exact: true }).click()
+    await revealInDisclosures(page.getByTestId('aznet-add-vpngw-hub'))
     await page.getByTestId('aznet-add-vpngw-hub').click()
     await expect.poll(async () => (await saved()).vnets[0].gateways.find((gateway: { kind: string }) => gateway.kind === 'Vpn')).toMatchObject({
       sku: 'VpnGw1AZ', vpnGatewayGeneration: 'Generation1',
@@ -222,8 +254,12 @@ for (const mode of ['hub-spoke', 'full']) {
     expect((await saved()).vwanHubs).toEqual(topology.vwanHubs)
     expect((await saved()).vpnConnections).toEqual(topology.vpnConnections)
     await page.setViewportSize({ width: 700, height: 900 })
+    await openWorkspaceMenu(page, 'View')
     await page.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('dark')
+    await page.keyboard.press('Escape')
+    await openWorkspaceMenu(page, 'View')
     await page.getByRole('combobox', { name: 'Language / 言語', exact: true }).selectOption('ja')
+    await page.keyboard.press('Escape')
     await expect(settings.getByRole('combobox', { name: 'スタンドアロン VPN ゲートウェイのモード', exact: true })).toBeVisible()
     expect((await new AxeBuilder({ page }).include('[data-testid="vpn-gateway-settings-vpn"]').analyze()).violations).toEqual([])
   })

@@ -3,6 +3,9 @@ import { cidr, contains, validateTopology } from './validation'
 import { DEFAULT_HUB_TABLE, NONE_HUB_TABLE, attachmentHubRouting, hubRouteTables } from './hub-routing'
 import { generateConnectivityBicep } from './connectivity-bicep'
 import { canonicalLocation } from './deployment-location'
+import type { AzNetTopology } from './azure-net/model'
+import { parseAzNetTopology } from './azure-net/admission'
+import { wanFileProjection } from './azure-net/wan-files'
 export { canonicalLocation } from './deployment-location'
 
 export interface HubDeployment {
@@ -114,10 +117,19 @@ export function spokeExportBlocker(topology: Topology, spokeId: string): string 
   }
 }
 
-export function generateBicep(input: Topology, settings: BicepSettings): BicepExport {
+export function generateBicep(source: Topology | AzNetTopology, settings: BicepSettings): BicepExport {
+  const admitted = source.version === 1 ? source : parseAzNetTopology(source)
+  const native = admitted.version === 2 ? admitted : undefined
+  const input = admitted.version === 1 ? admitted : wanFileProjection(admitted)
+  if (native?.vnets.some(vnet => vnet.vwanHubAttachment?.staticRoutes?.length
+    || vnet.vwanHubAttachment?.propagateStaticRoutes || vnet.appliances.some(appliance => appliance.vwanBgpEnabled))) {
+    throw new Error('VNet-connection static routes and spoke NVA BGP are not deployed by the VWAN Bicep starter. Preserve native JSON.')
+  }
+  if (input.spokes.some(spoke => spoke.addressSpaceStatus === 'unknown')) throw new Error('Bicep export is unavailable while VNet address spaces are unknown. Supply the missing prefixes first.')
   if (input.p2sGateways?.length || input.p2sClients?.length) throw new Error('P2S Bicep export is unsupported; preserve the native configuration rather than omit remote access.')
   if ((input.wans?.length ?? 0) > 1 || input.interWanVpns?.length) throw new Error('Federated WAN Bicep export is unsupported; exporting as one WAN would change connectivity.')
-  const topology = validateTopology(input)
+  // Native ownership was validated before projection; the lossy legacy view cannot validate it.
+  const topology = native ? input : validateTopology(input)
   const name = (value: string) => {
     if (!/^[a-zA-Z0-9](?:[a-zA-Z0-9_-]{0,48}[a-zA-Z0-9])?$/.test(value)) throw new Error('Resource names must be 1-50 letters/digits/hyphens/underscores, starting and ending with a letter or digit.')
     return value
@@ -208,7 +220,9 @@ export function generateBicep(input: Topology, settings: BicepSettings): BicepEx
     securedHubs.length || sortedSpokes.length
       ? 'Creates one Standard Virtual WAN, selected hubs, and explicitly configured AZFW_Hub firewalls / routingIntent / existing-VNet connections. No VNets, gateways, ER resources, VPN/on-premises sites, NVAs, route maps, firewall policies or observed routes are created.'
       : 'Only one Standard Virtual WAN and selected bare hubs are created. No gateways, ER resources, VPN/on-premises sites, NVAs, VNet attachments, route maps, firewall policies or observed routes are emitted.',
-    `Omitted simulator objects: ${omittedSpokesCount} spokes, ${topology.sites.length} sites, ${topology.connections.length} hub/site connections, ${topology.siteLinks.length} site links, ${topology.erLocations?.length ?? 0} ER locations, ${topology.erLinks?.length ?? 0} ER attachments, ${topology.routeMaps?.length ?? 0} route maps.`,
+    native
+      ? `Omitted simulator objects: ${omittedSpokesCount} VNets not attached by this starter, ${native.sites.length} sites, ${native.vpnConnections.length} VPN/SD-WAN connections, ${native.siteLinks.length} site links, ${native.erLocations.length} ER locations, ${native.erLinks.length} ER links, ${native.routeMaps?.length ?? 0} route maps.`
+      : `Omitted simulator objects: ${omittedSpokesCount} spokes, ${topology.sites.length} sites, ${topology.connections.length} hub/site connections, ${topology.siteLinks.length} site links, ${topology.erLocations?.length ?? 0} ER locations, ${topology.erLinks?.length ?? 0} ER attachments, ${topology.routeMaps?.length ?? 0} route maps.`,
     `Excluded hubs: ${topology.hubs.filter((hub) => !selected.some((entry) => entry.hubId === hub.id)).map((hub) => hub.name).join(', ') || 'none'}.`,
     ...(sortedSpokes.length ? [`Excluded spoke attachments: ${excludedSpokes.join(', ') || 'none'}.`] : []),
     'Hub router minimum capacity defaults to 2 routing infrastructure units. Deployed resources incur Azure charges; quotas, regions, target resources and address ownership are not verified offline.',

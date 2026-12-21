@@ -2,6 +2,133 @@ import { expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { graphicalDetailTopology } from '../tests/fixtures/network-detail'
 import { openWorkspaceActions } from './document-action-helpers'
+import { haLessonTopology } from '../src/learning/ha-scenario'
+import { loadLanguage, translate } from '../src/messages'
+import '../src/network-detail-messages-ja'
+import '../src/packet-messages-ja'
+import { closeNetworkConfiguration, openNetworkConfiguration, closePacketTrace, openSelectedVnetDetail } from './packet-trace-helpers'
+
+async function detailIcon(page: Page, name: string) {
+  return page.evaluate(async (name) =>
+    (await import(/* @vite-ignore */ `/src/assets/azure/${name}.svg?import`)).default as string, name)
+}
+
+for (const language of ['en', 'ja'] as const) {
+  test(`${language}: HA LBs sit beside their NIC backends with scoped configuration and tracing dialogs`, async ({ page }, info) => {
+    await loadLanguage(language)
+    const t = (message: string) => translate(language, message)
+    const topology = haLessonTopology(true)
+    topology.vnets[0].subnets.push({ id: 'gateway-subnet', name: 'GatewaySubnet', prefix: '10.80.255.0/27' })
+    const outboundLb = topology.inventory!.loadBalancers!.find(lb => lb.frontends.some(frontend => frontend.kind === 'public'))!
+    await page.addInitScript(({ topology, language }) => {
+      localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
+      localStorage.setItem('aznet-ui-preview:v1', 'false')
+      localStorage.setItem('aznet-language', language)
+    }, { topology, language })
+    await page.setViewportSize({ width: language === 'ja' ? 390 : 1440, height: 1000 })
+    await page.goto('/?mode=full')
+    await page.evaluate(async (language) => { const { setLanguage } = await import('/src/i18n.ts'); await setLanguage(language) }, language)
+    await page.getByTestId('aznet-vnet-hub').click()
+    await openSelectedVnetDetail(page)
+    const dialog = page.getByTestId('network-detail-dialog')
+    const lb = dialog.locator('[data-original-entity="load-balancer:transit-lb"]')
+    await expect(lb).toHaveCount(1)
+    await expect(lb).toContainText(t('Internal Standard Load Balancer'))
+    await expect(lb).toContainText('10.80.1.10')
+    await expect(lb).toContainText(`${t('Backend membership')}: 2`)
+    await expect(dialog.getByRole('region', { name: t('Shared original entities'), exact: true })).toHaveCount(0)
+    await expect(dialog.locator('[data-subnet-id="nva-subnet"] [data-entity-kind="load-balancer"]')).toHaveCount(2)
+    await expect(dialog.getByTestId('network-configuration-dialog')).not.toBeVisible()
+    await expect(dialog.getByTestId('selected-workload-form')).not.toBeVisible()
+    await expect(dialog.locator('[data-lb-relationship="backend"]')).toHaveCount(4)
+    await expect(dialog.locator('[data-lb-relationship="frontend"]')).toHaveCount(1)
+    await expect(dialog.locator('[data-lb-relationship="public"]')).toHaveCount(1)
+    await expect(dialog.getByLabel(t('Public Internet'), { exact: true })).toBeVisible()
+    await expect(dialog.getByLabel(t('Public Internet'), { exact: true })).toHaveText(t('Public Internet'))
+    const geometry = await dialog.evaluate(element => {
+      const rect = (selector: string) => element.querySelector(selector)!.getBoundingClientRect().toJSON()
+      return { internal: rect('.detail-internal-lbs'), nics: rect('.detail-lb-cluster > .detail-attachments'),
+        public: rect('.detail-public-lbs'), internet: rect('.detail-internet-boundary'), subnets: rect('.detail-subnet-list'),
+        subnetBars: [...element.querySelectorAll('.detail-subnet-target')].map(bar => bar.getBoundingClientRect().toJSON()) }
+    })
+    expect(geometry.internal.right).toBeLessThanOrEqual(geometry.nics.left)
+    expect(geometry.nics.right).toBeLessThanOrEqual(geometry.public.left)
+    expect(geometry.public.right).toBeLessThan(geometry.internet.left)
+    expect(geometry.internet.bottom).toBeGreaterThanOrEqual(geometry.subnets.bottom - 24)
+    for (const bar of geometry.subnetBars) {
+      expect(bar.width).toBeCloseTo(geometry.subnetBars[0].width, 1)
+      expect(geometry.internet.width).toBeCloseTo(bar.height, 1)
+    }
+    await expect(dialog.locator('[data-original-entity^="appliance:"]')).toHaveCount(2)
+    await expect(dialog.locator('[data-original-entity^="nic:"]')).toHaveCount(2)
+    const [vmIcon, nicIcon] = await Promise.all([detailIcon(page, 'virtual-machine'), detailIcon(page, 'network-interface')])
+    for (const id of ['primary', 'standby']) {
+      await expect(dialog.locator(`[data-backing-relationship="${id}-nic:${id}"] [data-original-entity="appliance:${id}"]`)).toHaveCount(1)
+      await expect(dialog.locator(`[data-original-entity="appliance:${id}"] > .detail-device-target > img`)).toHaveAttribute('src', vmIcon)
+      await expect(dialog.locator(`[data-original-entity="nic:${id}-nic"] > .detail-device-target > img`)).toHaveAttribute('src', nicIcon)
+    }
+    await expect(dialog.locator('[data-attachment-graph="nva-subnet"] > svg > path')).toHaveCount(2)
+    await info.attach(`ha-relationships-${language}`, { body: await dialog.screenshot({ path: info.outputPath(`ha-${language}.png`) }), contentType: 'image/png' })
+    const backendPaths = dialog.locator('[data-lb-relationship="backend"]')
+    const publicPath = dialog.locator('[data-lb-relationship="public"]')
+    const beforeResize = await publicPath.getAttribute('d')
+    await page.setViewportSize({ width: language === 'ja' ? 520 : 960, height: 1000 })
+    await expect(publicPath).not.toHaveAttribute('d', beforeResize!)
+    await dialog.locator('[data-subnet-id="nva-subnet"] > details > summary').click()
+    await expect(backendPaths).toHaveCount(0)
+    await dialog.locator('[data-subnet-id="nva-subnet"] > details > summary').click()
+    await expect(backendPaths).toHaveCount(4)
+    await dialog.getByLabel(t('Search subnets'), { exact: true }).fill('GatewaySubnet')
+    await expect(dialog.locator('[data-lb-relationship]')).toHaveCount(0)
+    await dialog.getByLabel(t('Search subnets'), { exact: true }).fill('')
+    await expect(backendPaths).toHaveCount(4)
+    await page.setViewportSize({ width: language === 'ja' ? 390 : 1440, height: 1000 })
+    await lb.locator('.detail-device-target').focus()
+    await page.keyboard.press('Shift+F10')
+    await dialog.getByRole('menuitem', { name: t('Standard Load Balancers'), exact: true }).click()
+    await expect(dialog.getByTestId('load-balancer-editor').locator('summary').first()).toBeFocused()
+    await expect(dialog.getByTestId('load-balancer-editor').getByLabel(t('Select original LB'), { exact: true })).toHaveValue('transit-lb')
+    const popup = page.getByTestId('network-configuration-dialog')
+    await expect(popup).toBeVisible()
+    await expect(popup).toContainText('NVA 1')
+    await expect(popup).toContainText('NVA 2')
+    await popup.locator('.detail-device-target').focus()
+    await page.keyboard.press('Shift+F10')
+    await expect(popup.getByRole('menu')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(popup.locator('.detail-device-target')).toBeFocused()
+    expect((await new AxeBuilder({ page }).include('[data-testid="network-configuration-dialog"]').analyze()).violations).toEqual([])
+    await popup.getByRole('button', { name: `${t('Subnet')}: NVA transit`, exact: true }).first().click()
+    await expect(dialog.locator('[data-subnet-id="nva-subnet"] .detail-subnet-target')).toBeFocused()
+    const publicLb = dialog.locator(`[data-original-entity="load-balancer:${outboundLb.id}"]`)
+    await expect(publicLb).toContainText(t('Public Standard Load Balancer'))
+    await expect(publicLb).toContainText(topology.inventory!.publicIps[0].address!)
+    await expect(publicLb).toContainText(`${t('Backend membership')}: 2`)
+    await dialog.locator('[data-original-entity="nic:primary-nic"] > .detail-device-target').focus()
+    await page.keyboard.press('Shift+F10')
+    await expect(dialog.getByRole('menuitem', { name: t('NIC NSG'), exact: true })).toBeVisible()
+    await dialog.getByRole('menuitem', { name: t('Trace packets from this workload'), exact: true }).click()
+    const tracer = page.getByTestId('flow-explorer')
+    await expect(tracer).toBeVisible()
+    await expect(tracer.getByLabel(t('Packet source'), { exact: true })).toHaveValue(JSON.stringify(['workload', 'primary-vm', 'primary-nic', 'primary-ip']))
+    await closePacketTrace(page, language)
+    await expect(dialog.locator('[data-original-entity="nic:primary-nic"] > .detail-device-target')).toBeFocused()
+    await page.keyboard.press('Shift+F10')
+    await dialog.getByRole('menuitem', { name: t('Edit workload: {0}').replace('{0}', 'NVA 1 VM'), exact: true }).click()
+    await expect(popup.getByTestId('selected-workload-form').getByLabel(t('Workload name'), { exact: true })).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(popup).not.toBeVisible()
+    await expect(dialog).toBeVisible()
+    await expect(dialog.locator('[data-original-entity="nic:primary-nic"] > .detail-device-target')).toBeFocused()
+    await dialog.locator('[data-original-entity="appliance:primary"] > .detail-device-target').focus()
+    await page.keyboard.press('Shift+F10')
+    await expect(dialog.getByRole('menuitem', { name: t('Disable NIC IP Forwarding'), exact: true })).toBeVisible()
+    await page.keyboard.press('Escape')
+    expect((await new AxeBuilder({ page }).include('[data-testid="network-detail-dialog"]').analyze()).violations).toEqual([])
+    expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology)).toEqual(topology)
+  })
+}
 
 async function openDetail(page: Page, preview = true, japanese = false) {
   await openWorkspaceActions(page)
@@ -59,6 +186,45 @@ test('preview shared references reveal the original subnet across subnet pages a
   await original.getByRole('button', { name: 'Subnet: Application subnet · first', exact: true }).click()
   await expect(dialog.getByRole('button', { name: 'Subnet: Application subnet 10.10.1.0/24', exact: true })).toBeFocused()
   await expect(dialog.getByLabel('Search subnets', { exact: true })).toHaveValue('')
+  const popup = await openNetworkConfiguration(page)
+  await expect(popup.locator('[data-configuration-subnet]')).toHaveCount(100)
+  await popup.getByRole('button', { name: 'Next subnets', exact: true }).click()
+  await expect(popup.locator('[data-configuration-subnet="subnet-105"]')).toHaveCount(1)
+  await popup.getByLabel('Search subnets', { exact: true }).fill('Subnet 105')
+  await expect(popup.locator('[data-configuration-subnet]')).toHaveCount(1)
+  await closeNetworkConfiguration(page)
+  expect(await read()).toEqual(before)
+})
+
+test('same-subnet multi-NIC NVA has one canonical VM, searchable NIC references and independent native actions', async ({ page }) => {
+  const topology = graphicalDetailTopology('full', 15)
+  if (topology.version !== 2) throw new Error('Expected native VNet fixture')
+  const inventory = topology.inventory!, nic = inventory.nics[0]
+  inventory.workloads[0].backingDeviceId = 'original-nva'
+  inventory.workloads[0].nicIds.push('additional-nic')
+  nic.ipConfigurations = [{ ...nic.ipConfigurations[0], privateIp: '10.10.1.8' }]
+  inventory.nics.splice(1, 0, {
+    ...structuredClone(nic), id: 'additional-nic', name: 'Additional NIC',
+    ipConfigurations: [{ ...nic.ipConfigurations[0], id: 'additional-ip', privateIp: '10.10.1.9' }],
+  })
+  const { dialog, read } = await openDiagram(page, 'full', 0, topology)
+  const before = await read()
+  const original = dialog.locator('[data-original-entity="appliance:original-nva"]')
+  const branch = dialog.locator('[data-subnet-id="first"]')
+  await branch.getByLabel('Search attached entities', { exact: true }).fill('Original NVA')
+  await expect(branch.locator('[data-backing-reference="original-nva"]')).toHaveCount(2)
+  await branch.locator('[data-backing-reference="original-nva"]').first().click()
+  await expect(original).toHaveCount(1)
+  await expect(original.locator(':scope > .detail-device-target > img')).toHaveAttribute('src', await detailIcon(page, 'virtual-machine'))
+  await expect(dialog.locator('[data-subnet-id] [data-entity-kind="appliance"]')).toHaveCount(0)
+  await expect(original.locator(':scope > .detail-device-target')).toBeFocused()
+  await page.keyboard.press('Shift+F10')
+  await expect(dialog.getByRole('menuitem', { name: 'Disable NIC IP Forwarding', exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await branch.locator('[data-original-entity="nic:additional-nic"] > .detail-device-target').focus()
+  await page.keyboard.press('Shift+F10')
+  await expect(dialog.getByRole('menuitem', { name: 'NIC NSG', exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
   expect(await read()).toEqual(before)
 })
 
@@ -104,7 +270,7 @@ test('preview Japanese narrow detail retains translated graph relationships', as
     localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
   }, topology)
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto('/?mode=hub-spoke')
+  await page.goto('/?mode=full')
   await page.getByTestId('aznet-vnet-detail-network').click()
   await openDetail(page, true, true)
   const dialog = page.getByTestId('network-detail-dialog')
@@ -118,7 +284,7 @@ test('preview Japanese narrow detail retains translated graph relationships', as
   await info.attach('Japanese-narrow-detail', { body: await dialog.screenshot({ path: info.outputPath('diagram-ja.png') }), contentType: 'image/png' })
 })
 
-for (const preview of [true, false]) {
+for (const preview of [true]) {
   test(`diagram first, colored subnet pipes, Azure icons and resource menus (${preview ? 'current' : 'legacy'} UI)`, async ({ page }, info) => {
     const topology = graphicalDetailTopology('full')
     if (topology.version !== 2) throw new Error('Expected native VNet fixture')
@@ -136,8 +302,7 @@ for (const preview of [true, false]) {
     const { dialog, read } = await openDiagram(page, 'full', 0, topology, preview)
     const before = await read(), diagram = dialog.getByTestId('vnet-detail-diagram')
     await expect(dialog.locator(':scope > header + [data-testid="vnet-detail-diagram"]')).toBeVisible()
-    const graphBounds = await diagram.boundingBox(), configurationBounds = await dialog.locator('.detail-configuration').boundingBox()
-    expect(configurationBounds!.y).toBeGreaterThanOrEqual(graphBounds!.y + graphBounds!.height)
+    await expect(dialog.getByTestId('network-configuration-dialog')).not.toBeVisible()
     await expect(dialog.locator('.detail-subnet-policies[open]')).toHaveCount(0)
     const pipes = diagram.locator('.detail-subnet-target')
     const dimensions = await pipes.evaluateAll((elements) => elements.map((element) => {
@@ -146,13 +311,12 @@ for (const preview of [true, false]) {
     }))
     expect(dimensions.every((pipe) => pipe.width > pipe.height * 5 && pipe.radius >= pipe.height / 2)).toBe(true)
     expect(dimensions[0].color).not.toBe(dimensions[1].color)
-    for (const [id, icon] of [['original-nic', 'virtual-machine'], ['original-nva', 'virtual-machine'], ['firewall-device', 'firewall'],
+    for (const [id, icon] of [['original-nic', 'network-interface'], ['original-nva', 'virtual-machine'], ['firewall-device', 'firewall'],
       ['original-gateway', 'virtual-network-gateway'], ['route-server', 'route-server'], ['original-nat', 'nat-gateway'],
       ['original-lb', 'load-balancer'], ['endpoint', 'private-endpoint'], ['service', 'application-gateway'],
       ['unassigned-nic', 'network-interface']]) {
       const resource = diagram.locator(`[data-entity-id="${id}"]`).first()
-      const expectedIcon = await page.evaluate(async (name) =>
-        (await import(/* @vite-ignore */ `/src/assets/azure/${name}.svg?import`)).default as string, icon)
+      const expectedIcon = await detailIcon(page, icon)
       await expect(resource.locator('img')).toHaveAttribute('src', expectedIcon)
       await expect.poll(() => resource.locator('img').evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true)
       const target = resource.locator('.detail-device-target')
@@ -168,6 +332,7 @@ for (const preview of [true, false]) {
     await dialog.getByRole('menuitem', { name: 'Application and DNS contracts', exact: true }).click()
     await expect(dialog.getByTestId('application-flow-panel').getByLabel('Application operation', { exact: true })).toBeFocused()
     await dialog.getByTestId('application-flow-panel').getByRole('button', { name: 'Inspect application contract', exact: true }).click()
+    await closeNetworkConfiguration(page)
     await expect(diagram.locator('[data-subnet-id="first"]').getByTestId('application-subnet-reference')).toBeVisible()
     const connectorGap = () => diagram.locator('[data-subnet-id="first"] [data-attachment-edge="nic:original-nic"]')
       .evaluate((path: SVGPathElement) => {
@@ -176,7 +341,9 @@ for (const preview of [true, false]) {
         return Math.abs(path.getPointAtLength(0).y - (pipe.bottom - graph.top))
       })
     await expect.poll(connectorGap).toBeLessThan(.5)
+    await openNetworkConfiguration(page)
     await dialog.getByTestId('application-flow-panel').getByLabel('Request host', { exact: true }).fill('invalid/host')
+    await closeNetworkConfiguration(page)
     await expect(diagram.getByTestId('application-subnet-reference')).toHaveCount(0)
     await expect.poll(connectorGap).toBeLessThan(.5)
     await expect(diagram.locator('[data-subnet-id="empty"] [data-entity-id]')).toHaveCount(0)
@@ -186,14 +353,14 @@ for (const preview of [true, false]) {
   })
 }
 
-for (const mode of ['vwan', 'hub-spoke', 'full']) {
+for (const mode of ['full']) {
   test(`preview ${mode}: graphical branches, one original, keyboard actions and undo`, async ({ page }, info) => {
     const { dialog, opener, read } = await openDiagram(page, mode)
     const before = await read()
     const first = dialog.locator('[data-subnet-id="first"]')
     const second = dialog.locator('[data-subnet-id="second"]')
     const originals = dialog.getByRole('region', { name: 'Shared original entities', exact: true })
-    for (const id of ['original-nic', 'original-nat', 'original-lb']) {
+    for (const id of ['original-nic', 'original-nat']) {
       await expect(originals.locator(`[data-original-entity$=":${id}"]`)).toHaveCount(1)
       for (const subnet of [first, second]) {
         await expect(subnet.locator(`[data-attachment-reference$=":${id}"]`)).toHaveCount(1)
@@ -215,6 +382,8 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
       }
 
     }
+    await expect(dialog.locator('[data-original-entity="load-balancer:original-lb"]')).toHaveCount(1)
+    await expect(dialog.locator('[data-subnet-id] [data-entity-kind="load-balancer"]')).toHaveCount(1)
     await expect(first.locator('[data-entity-id="original-nic"]')).toContainText('10.10.1.4')
     await expect(first.locator('[data-entity-id="original-nic"]')).not.toContainText('10.10.2.4')
     if (mode !== 'vwan') {
@@ -228,7 +397,8 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
     await dialog.getByLabel('Search subnets', { exact: true }).fill('Data subnet')
     await originals.locator('[data-original-entity="nat:original-nat"]').getByRole('button', { name: 'NAT Gateway: Original shared NAT', exact: true }).click({ button: 'right' })
     await dialog.getByRole('menuitem', { name: 'Internet egress', exact: true }).click()
-    await expect(first.locator('.nat-gateway-editor > summary')).toBeFocused()
+    await expect(dialog.locator('[data-configuration-subnet="first"] .nat-gateway-editor > summary')).toBeFocused()
+    await closeNetworkConfiguration(page)
     const reference = first.locator('[data-attachment-reference="nic:original-nic"]')
     await reference.getByRole('button', { name: 'Attachment reference → original entity', exact: true }).click()
     const original = originals.locator('[data-original-entity="nic:original-nic"]')
@@ -248,6 +418,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
     await expect(form.getByLabel('Workload name', { exact: true })).toBeFocused()
     await form.getByLabel('Workload name', { exact: true }).fill('Edited original')
     await form.getByRole('button', { name: 'Save workload', exact: true }).click()
+    await closeNetworkConfiguration(page)
     await expect(original).toContainText('Edited original')
     await expect(reference).toContainText('Edited original')
     await target.click({ button: 'right' })
@@ -263,10 +434,12 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
     expect(await read()).toEqual(before)
     await runHistory(page, 'Redo')
     await openDetail(page)
+    await openNetworkConfiguration(page)
     await expect(dialog.getByTestId('selected-workload-form').getByLabel('Workload name', { exact: true })).toHaveValue('Edited original')
     const expected = structuredClone(before)
     expected.inventory.workloads[0].name = 'Edited original'
     expect(await read()).toEqual(expected)
+    await closeNetworkConfiguration(page)
     await page.keyboard.press('Escape')
     await expect(opener).toBeFocused()
   })
@@ -291,6 +464,7 @@ for (const mode of ['vwan', 'hub-spoke', 'full']) {
     await page.keyboard.press('ContextMenu')
     await dialog.getByRole('menuitem', { name: 'NIC NSG', exact: true }).click()
     await expect(dialog.getByTestId('nsg-editor-nic-nic-144').locator('summary').first()).toBeFocused()
+    await closeNetworkConfiguration(page)
     await first.locator('.detail-subnet-content > summary').click()
     await expect(target).not.toBeVisible()
     await first.locator('.detail-subnet-content > summary').click()

@@ -64,6 +64,7 @@ test('entry graph retains the measured local gzip budget without eagerly referen
   assert.ok(!graph.files.some(({ path }) => /\/(?:App|AzureNetApp)-/.test(path)))
   assert.ok(!graph.files.some(({ path }) => /\/flow-gif-codec-/.test(path)))
   assert.ok(!graph.files.some(({ path }) => /\/japanese-catalog-/.test(path)))
+  assert.ok(!graph.files.some(({ path }) => /\/(?:FlowExplorer|packet-flow|ha-packet-preset)-/.test(path)))
 })
 
 test('Japanese localization does not eagerly load optional gallery evidence', async () => {
@@ -73,4 +74,59 @@ test('Japanese localization does not eagerly load optional gallery evidence', as
   const graph = await assetGraph([`/assets/${catalog}`])
   assert.ok(!graph.files.some(({ path }) => /\/(?:sample-catalog|gallery-(?:aznet|vwan)-evidence)-/.test(path)),
     'Localized startup must not pull in the English gallery catalog or evidence')
+})
+
+test('Limits remains outside the full workspace startup dependency graph', async () => {
+  const files = await readdir('dist/assets')
+  const workspace = files.find(file => /^AzureNetApp-.*\.js$/.test(file))
+  assert.ok(workspace)
+  assert.ok(files.some(file => /^LimitsView-.*\.js$/.test(file)), 'Limits must have a lazy bundle')
+  const graph = await assetGraph([`/assets/${workspace}`])
+  assert.ok(!graph.files.some(({ path }) => /\/LimitsView-/.test(path)), 'Limits must load only when opened')
+})
+
+test('Firewall Policy authoring remains outside the full workspace startup dependency graph', async () => {
+  const files = await readdir('dist/assets')
+  const workspace = files.find(file => /^AzureNetApp-.*\.js$/.test(file))
+  assert.ok(workspace)
+  assert.ok(files.some(file => /^FirewallPolicyEditor-.*\.js$/.test(file)), 'Firewall Policy authoring must have a lazy bundle')
+  const graph = await assetGraph([`/assets/${workspace}`])
+  assert.ok(!graph.files.some(({ path }) => /\/(?:FirewallPolicyEditor|FirewallFilterCollectionEditor|FirewallDnatCollectionEditor|FirewallDnsBindingEditor|firewall-policy-edit|firewall-policy-messages-ja)-/.test(path)),
+    'Firewall Policy authoring and its metadata must load only when opened')
+  for (const { path } of graph.files.filter(({ path }) => path.endsWith('.js'))) {
+    const source = await readFile(`dist${path}`, 'utf8')
+    assert.ok(!source.includes('Changes affect every Firewall attached to this policy.'),
+      'Editor-only localization metadata must not enter the startup graph')
+    assert.ok(!source.includes('Migrate legacy Firewall declarations before attaching a policy'),
+      'Editor-only migration and attachment actions must not enter the startup graph')
+  }
+})
+
+test('Best-practice review remains outside full workspace and Japanese startup graphs', async () => {
+  const files = await readdir('dist/assets')
+  assert.ok(files.some(file => /^BestPracticeReview-.*\.js$/.test(file)), 'Review must have a lazy bundle')
+  for (const prefix of ['AzureNetApp', 'japanese-catalog']) {
+    const entry = files.find(file => file.startsWith(`${prefix}-`) && file.endsWith('.js'))
+    assert.ok(entry)
+    const graph = await assetGraph([`/assets/${entry}`])
+    assert.ok(!graph.files.some(({ path }) => /\/(?:BestPracticeReview|best-practice-review)-/.test(path)),
+      `${prefix} must not eagerly load the review or curated guidance`)
+  }
+})
+
+test('embedded native samples remain a local lazy asset outside both startup graphs', async () => {
+  const files = await readdir('dist/assets')
+  assert.ok(files.some(file => /^samples-[\w-]+\.js$/.test(file)), 'Embedded samples must have a lazy bundle')
+  for (const prefix of ['AzureNetApp', 'japanese-catalog']) {
+    const entry = files.find(file => file.startsWith(`${prefix}-`) && file.endsWith('.js'))
+    assert.ok(entry)
+    const graph = await assetGraph([`/assets/${entry}`])
+    assert.ok(!graph.files.some(({ path }) => /\/samples-[\w-]+\.js$/.test(path)), `${prefix} must not eagerly import sample data`)
+  }
+})
+
+test('the production artifact contains no standalone VWAN editor bundle', async () => {
+  const files = await readdir('dist/assets')
+  assert.ok(files.some(file => /^AzureNetApp-.*\.js$/.test(file)))
+  assert.ok(!files.some(file => /^(?:App|TopologyDiagram|AzureFilesPanel|AzureComparisonPanel)-.*\.js$/.test(file)))
 })

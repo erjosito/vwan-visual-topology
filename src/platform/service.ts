@@ -1,18 +1,16 @@
-import { cidr, ipv4, contains, validateTopology } from '../validation'
-import { simulate } from '../routing'
-import { analyzeRouting, validateDiagnosticsProfile } from '../diagnostics'
+import { cidr, ipv4, contains } from '../validation'
 import { parseAzNetTopology } from '../azure-net/admission'
 import { validateAzNetTopology } from '../azure-net/model'
 import { simulateAzNet, traceAzNetPair } from '../azure-net/engine'
 import { getAzNetEndpoints, azEndpointKey } from '../azure-net/endpoints'
 import { contractVersion, engineVersion, platformLimits, platformModes, platformOperations, supportedContractVersions } from './contract'
-import type { Assessment, FlowRequirement, PlatformDocument, PlatformRequest, PlatformResult, Requirement } from './contract'
+import type { Assessment, PlatformDocument, PlatformRequest, PlatformResult, Requirement } from './contract'
 import type { AzEndpointRef } from '../azure-net/engine'
 import { tracePacket, validatePacketRequest } from '../packet-flow'
 import { traceVpnNatPacket, validateVpnNatPacketRequest } from '../vpn-nat-packet'
 import { assessPacket } from './packet-assessment'
 import { evaluateApplication, validateApplicationRequest } from '../application'
-import { inspectAzBgp, inspectVwanBgp } from '../bgp-neighbors'
+import { inspectAzBgp } from '../bgp-neighbors'
 import { routeCoverage } from './routing-coverage'
 import { unscopedRoutingLimitations } from '../routing-evidence'
 import { revisionOf } from './revision'
@@ -67,14 +65,14 @@ export function validateRequest(input: unknown): PlatformRequest {
     if (request.operation !== 'simulate') throw new Error('Packet tracing requires the simulate operation.')
     validatePacketRequest(request.packet)
   }
-  if (!request.document || !platformModes.includes(request.document.mode)) throw new Error('Explicit supported mode required.')
+  if (!request.document || !platformModes.includes(request.document.mode)) throw new Error('Only full mode with native topology v2 is supported.')
   if (request.vpnPacket !== undefined) {
-    if (request.operation !== 'simulate' || request.document.mode === 'vwan') throw new Error('VPN NAT packet assessment requires simulate and the Azure/Full Hybrid native provider.')
+    if (request.operation !== 'simulate') throw new Error('VPN NAT packet assessment requires simulate.')
     validateVpnNatPacketRequest(request.vpnPacket)
   }
   if (request.vpnTransition !== undefined) {
     const transition = request.vpnTransition
-    if (request.document.mode === 'vwan' || !['simulate', 'evaluate'].includes(request.operation)
+    if (!['simulate', 'evaluate'].includes(request.operation)
       || !transition || typeof transition !== 'object' || Array.isArray(transition)) throw new Error('VPN snapshot comparison requires a native Azure/Full Hybrid simulate/evaluate request.')
     keys(transition, ['previousTopology', 'event'])
     if (!transition.event || typeof transition.event !== 'object' || Array.isArray(transition.event)) throw new Error('Explicit VPN snapshot event required.')
@@ -136,18 +134,19 @@ export function validateRequest(input: unknown): PlatformRequest {
       if (ipv4(requirement.sourceAddress) === undefined || ipv4(requirement.destinationAddress) === undefined) throw new Error('Flow requirement needs IPv4 addresses.')
       if (!requirement.source || !requirement.target) throw new Error('Flow endpoints required.')
       for (const endpoint of [requirement.source, requirement.target]) {
-        if (request.document.mode === 'vwan') {
-          keys(endpoint, ['kind', 'id'])
-          if (!['spoke', 'site', 'hub', 'p2sClient'].includes(endpoint.kind) || !('id' in endpoint) || typeof endpoint.id !== 'string') throw new Error('Invalid VWAN endpoint.')
-        } else {
           if (endpoint.kind === 'subnet') {
             keys(endpoint, ['kind', 'vnetId', 'subnetId'])
             if (typeof endpoint.vnetId !== 'string' || typeof endpoint.subnetId !== 'string') throw new Error('Invalid subnet endpoint.')
+          } else if (endpoint.kind === 'vnet' && 'vnetId' in endpoint) {
+            keys(endpoint, ['kind', 'vnetId'])
+            if (typeof endpoint.vnetId !== 'string') throw new Error('Invalid VNet address-space endpoint.')
           } else if (endpoint.kind === 'site' && 'siteId' in endpoint) {
             keys(endpoint, ['kind', 'siteId'])
             if (typeof endpoint.siteId !== 'string') throw new Error('Invalid site endpoint.')
-          } else throw new Error('Only owned subnet/site endpoints are supported for Azure-network assertions.')
-        }
+          } else if (endpoint.kind === 'p2sClient' && 'clientId' in endpoint) {
+            keys(endpoint, ['kind', 'clientId'])
+            if (typeof endpoint.clientId !== 'string') throw new Error('Invalid P2S client endpoint.')
+          } else throw new Error('Only owned subnet/VNet address-space/site/P2S client endpoints are supported for Azure-network assertions.')
       }
       if ([requirement.requiredFirewallHubId, requirement.requiredApplianceId].some((id) => id !== undefined && (typeof id !== 'string' || !id))) throw new Error('Invalid inspection waypoint.')
       if (requirement.applianceChain !== undefined) {
@@ -175,25 +174,19 @@ export function validateRequest(input: unknown): PlatformRequest {
   return request
 }
 
-function normalize(document: PlatformDocument): PlatformDocument {
+function normalize(document: PlatformDocument, allowUnknownAddressInventory = false): PlatformDocument {
   const checkNodes = (count: number, inventory?: { workloads: unknown[]; nics: unknown[]; publicIps: unknown[]; natGateways?: unknown[]; publicIpPrefixes?: unknown[];
     networkSecurityGroups?: unknown[]; loadBalancers?: unknown[] }) => {
     if (count + (inventory ? inventory.workloads.length + inventory.nics.length + inventory.publicIps.length
       + (inventory.natGateways?.length ?? 0) + (inventory.publicIpPrefixes?.length ?? 0)
       + (inventory.networkSecurityGroups?.length ?? 0) + (inventory.loadBalancers?.length ?? 0) : 0) > platformLimits.maxNodes) throw new Error('Topology node limit exceeded.')
   }
-  if (document.mode === 'vwan') {
-    const topology = validateTopology(document.topology)
-    checkNodes((topology.wans?.length ?? 0) + topology.hubs.length + topology.spokes.length + topology.sites.length
-      + (topology.p2sGateways?.length ?? 0) + (topology.p2sClients?.length ?? 0)
-      + (topology.application?.services.length ?? 0) + (topology.application?.dnsProfiles.length ?? 0)
-      + (topology.application?.privateDns?.resources.length ?? 0) + (topology.application?.privateDns?.configuration.zones.length ?? 0), topology.inventory)
-    return { mode: 'vwan', topology }
-  }
+  if (document.mode !== 'full') throw new Error('Only full mode with native topology v2 is supported.')
   const topology = parseAzNetTopology(document.topology)
-  const errors = validateAzNetTopology(topology)
+  const errors = validateAzNetTopology(topology, { allowUnknownAddressInventory })
   if (errors.length) throw new Error(errors.slice(0, 20).join('\n'))
   checkNodes((topology.connectedGroups?.length ?? 0) + (topology.wans?.length ?? 0) + topology.vnets.length + topology.sites.length + topology.vwanHubs.length
+    + (topology.p2sGateways?.length ?? 0) + (topology.p2sClients?.length ?? 0)
     + (topology.application?.services.length ?? 0) + (topology.application?.dnsProfiles.length ?? 0)
     + (topology.application?.privateDns?.resources.length ?? 0) + (topology.application?.privateDns?.configuration.zones.length ?? 0), topology.inventory)
   return { mode: document.mode, topology }
@@ -202,32 +195,12 @@ function normalize(document: PlatformDocument): PlatformDocument {
 const unknown = (requirement: Requirement, reason: string, evidence: unknown = null): Assessment =>
   ({ id: requirement.id, outcome: 'not assessed', reasons: [reason], evidence })
 
-function vwanFlow(document: Extract<PlatformDocument, { mode: 'vwan' }>, requirement: FlowRequirement): Assessment {
-  if (requirement.applianceChain) return unknown(requirement, 'Ordered appliance chains require the mixed-network provider.')
-  if (requirement.requiredApplianceId) return unknown(requirement, 'Use a VWAN firewall hub ID, not an appliance ID.')
-  const profile = validateDiagnosticsProfile({
-    version: 1, failureAnalysis: false, intents: [{
-      id: requirement.id, source: requirement.source, target: requirement.target,
-      sourcePrefix: `${requirement.sourceAddress}/32`, destinationPrefix: `${requirement.destinationAddress}/32`,
-      expectation: requirement.expectation,
-      ...(requirement.requiredFirewallHubId ? { requiredFirewallHubId: requirement.requiredFirewallHubId } : {}),
-      ...(requirement.firewallPolicy ? { firewallPolicy: requirement.firewallPolicy } : {}),
-    }],
-  })
-  const report = analyzeRouting(document.topology, profile, { maxCells: 100, maxProbes: 200, maxFindings: 100, maxMillis: 2000 })
-  const unknownFindings = report.findings.filter((finding) => finding.confidence === 'unknown')
-  if (!report.complete || unknownFindings.length) return unknown(requirement, 'Incomplete ownership, scope or analysis; no passing assessment.', report)
-  const success = report.findings.some((finding) => finding.rule === (requirement.expectation === 'allow' ? 'reachable' : 'denied'))
-  const violation = report.findings.some((finding) => finding.severity === 'error')
-  return { id: requirement.id, outcome: violation ? 'violated' : success ? 'satisfied' : 'not assessed', evidence: report, reasons: report.limitations }
-}
-
 export function executePlatform(input: unknown): PlatformResult {
   const result: PlatformResult = { contractVersion, engineVersion, revision: '', status: 'complete', assessments: [], errors: [], limitations: [] }
   try {
     const request = validateRequest(input)
     result.contractVersion = request.contractVersion
-    const document = normalize(request.document)
+    const document = normalize(request.document, request.operation !== 'validate')
     result.revision = revisionOf(document)
     result.document = document
     if (request.operation === 'validate') return result
@@ -238,29 +211,7 @@ export function executePlatform(input: unknown): PlatformResult {
       if (new TextEncoder().encode(JSON.stringify(result)).length > (request.budget?.maxOutputBytes ?? platformLimits.maxOutputBytes)) return incompletePlatformResult(request, 'OUTPUT_LIMIT')
       return result
     }
-    if (document.mode === 'vwan') {
-      const simulation = simulate(document.topology)
-      result.simulation = simulation
-      result.bgpNeighbors = inspectVwanBgp(document.topology)
-      if (request.packet) result.packet = tracePacket(document.topology, request.packet, simulation)
-      result.limitations = simulation.warnings
-      if (!simulation.converged) result.status = 'not assessed'
-      for (const requirement of request.requirements ?? []) {
-        if (requirement.kind === 'vpn-tunnel') result.assessments.push(unknown(requirement, 'Instance-bound classic VPN assertions require the Azure/Full Hybrid native provider.'))
-        else if (requirement.kind === 'packet') result.assessments.push(assessPacket(document.topology, simulation, requirement))
-        else if (requirement.kind === 'flow') result.assessments.push(vwanFlow(document, requirement))
-        else {
-          const tableId = requirement.hubTableId ?? 'defaultRouteTable'
-          const table = simulation.hubTables?.[requirement.table]?.[tableId]
-          const coverage = simulation.hubTableCoverage?.[requirement.table]?.[tableId]
-          if (!table || !coverage?.complete || !simulation.converged) result.assessments.push(unknown(requirement, 'Missing or incompletely modeled table.'))
-          else {
-            const routes = table.filter((row) => row.prefix === requirement.prefix && row.selected.length)
-            result.assessments.push({ id: requirement.id, outcome: (!!routes.length === (requirement.expectation === 'present')) ? 'satisfied' : 'violated', evidence: routes, reasons: [] })
-          }
-        }
-      }
-    } else {
+    {
       const simulation = simulateAzNet(document.topology)
       result.simulation = simulation
       result.bgpNeighbors = inspectAzBgp(document.topology, simulation)
@@ -269,7 +220,7 @@ export function executePlatform(input: unknown): PlatformResult {
       if (simulation.controlPlaneComplete === false) result.status = 'not assessed'
       if (request.packet) result.packet = tracePacket(document.topology, request.packet, simulation)
       result.limitations = simulation.warnings
-      const endpoints = getAzNetEndpoints(document.topology).filter((endpoint) => ['workload', 'site'].includes(endpoint.group))
+      const endpoints = getAzNetEndpoints(document.topology).filter((endpoint) => ['workload', 'site', 'p2s-client'].includes(endpoint.group))
       result.routingLimitations = unscopedRoutingLimitations(simulation.warnings, simulation.routingLimitations)
       const requestRevision = revisionOf(request.document)
       for (const requirement of request.requirements ?? []) {

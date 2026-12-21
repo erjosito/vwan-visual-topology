@@ -19,13 +19,9 @@ import {
   traceAzNetPair,
   type AzBgpRibEntry,
 } from './engine'
-import { chooseBgpWinners, chooseHubWinners } from './route-selection'
-import {
-  AZURE_NET_SAMPLES,
-  createEmptyAzNetTopology,
-  validateAzNetTopology,
-  type AzNetTopology,
-} from './model'
+import { chooseBgpWinners, chooseHubWinners, BGP_TIE_LIMIT } from './route-selection'
+import { createEmptyAzNetTopology, validateAzNetTopology, type AzNetTopology } from './model'
+import { AZURE_NET_SAMPLES } from './samples'
 import {
   ER_PEERING_LOCATIONS_CATALOG,
   evaluateErSkuRegionalCompatibility,
@@ -97,7 +93,7 @@ describe('native route-selection compatibility', () => {
       .filter((entry) => entry.preferred).map((entry) => entry.id)).toEqual(['vnet'])
   })
 
-  it('retains ECMP order, prefix ordering and summary/policy provenance without dropping losing routes', () => {
+  it('retains tie order, prefix ordering and summary/policy provenance without claiming unqualified ECMP', () => {
     const entries = [
       route('later-network', { prefix: '10.30.0.0/16' }),
       route('longer', { asPath: [12076, 64496, 65010] }),
@@ -109,9 +105,32 @@ describe('native route-selection compatibility', () => {
     expect(output.map((entry) => entry.id)).toEqual(['tie-b', 'tie-a', 'longer', 'more-specific', 'later-network'])
     expect(output[0]).toEqual({
       ...entries[2], preferred: true,
-      explanation: 'Won via ExpressRoute routing preference (AS path len 2). ECMP eligible; deterministic representative trace, not packet distribution. · Advertised gateway summary from Original gateway; not a local forwarding route · Inbound permit; Community retained',
+      tieSelection: 'unresolved',
+      explanation: `${BGP_TIE_LIMIT} · Advertised gateway summary from Original gateway; not a local forwarding route · Inbound permit; Community retained`,
     })
     expect(output[2].explanation).toBe('Longer AS path (3 > 2 hops)')
+  })
+
+  it('qualifies only standalone ER egress across distinct circuits and clears stale tie evidence on preference changes', () => {
+    const links = [{ id: 'a', locationId: 'amsterdam' }, { id: 'b', locationId: 'london' }]
+    const entries = [route('first', { connectionId: 'a' }), route('second', { connectionId: 'b' })]
+    const qualified = chooseBgpWinners(entries, 'ExpressRoute', false, links)
+    expect(qualified.map((entry) => entry.tieSelection)).toEqual(['ecmp-eligible', 'ecmp-eligible'])
+    expect(qualified.every((entry) => entry.explanation.includes('one path per flow'))).toBe(true)
+    expect(chooseHubWinners({ id: 'hub', preference: 'ExpressRoute' }, qualified)
+      .map((entry) => entry.tieSelection)).toEqual(['unresolved', 'unresolved'])
+    for (const result of [
+      chooseBgpWinners(entries, 'ASPath'),
+      chooseBgpWinners(entries, 'ASPath', true, links),
+      chooseBgpWinners(entries, 'ExpressRoute', false, links.map((link) => ({ ...link, locationId: 'one-circuit' }))),
+      chooseBgpWinners(entries.map((entry) => ({ ...entry, originProtocol: 'VPN' })), 'ExpressRoute', false, links),
+    ]) {
+      expect(result.map((entry) => entry.tieSelection)).toEqual(['unresolved', 'unresolved'])
+      expect(result.every((entry) => entry.explanation.includes('ECMP eligibility'))).toBe(false)
+    }
+    const preferred = chooseBgpWinners(qualified.map((entry, index) => ({ ...entry, weight: index })), 'ExpressRoute', false, links)
+    expect(preferred.map((entry) => entry.tieSelection)).toEqual([undefined, undefined])
+    expect(preferred.filter((entry) => entry.preferred).map((entry) => entry.id)).toEqual(['second'])
   })
 
   it('preserves native hub grouping, original route metadata and shared locality decisions', () => {
@@ -161,6 +180,13 @@ describe('dual ExpressRoute private peering', () => {
     expect(flow.status).toBe('delivered')
     expect(flow.traversedEdgeIds).toEqual(expect.arrayContaining(['azure-a', 'site-a']))
     expect(flow.hops.some((hop) => hop.detail.includes('deterministic representative'))).toBe(true)
+    expect(flow.hops.find((hop) => hop.nodeId === 'gateway' && hop.edgeId === 'azure-a')?.bgpTie).toBe('ecmp-eligible')
+    expect(flow.summaryReason).toContain('real selected path and return-path symmetry are not assessed')
+    const pair = traceAzNetPair(topology, result, source, '10.254.1.4', { kind: 'site', siteId: 'site' }, '172.31.100.1')
+    expect(pair.representativePaths).toBe(true)
+    expect(pair.reverse.hops.find((hop) => hop.nodeId === 'site' && hop.edgeId === 'site-a')?.bgpTie).toBe('unresolved')
+    expect(result.siteRibs.site.filter((entry) => entry.preferred && entry.prefix === '10.254.0.0/16')
+      .every((entry) => entry.tieSelection === 'unresolved' && !entry.explanation.includes('ECMP eligibility'))).toBe(true)
   })
 
   it.each([133937, 65010, 4200000010])('retains ASN %i prepends and applies Azure weight before path length', (asn) => {
@@ -623,7 +649,7 @@ describe('AzNetSim VNet Engine & Diagnostics', () => {
       expect(() => validateAzNetTopology(candidate)).not.toThrow()
       expect(validateAzNetTopology(candidate).length).toBeGreaterThan(0)
     }
-    expect(() => parseAzNetJson(' '.repeat(AZNET_MAX_JSON_LENGTH + 1))).toThrow('4 MB')
+    expect(() => parseAzNetJson(' '.repeat(AZNET_MAX_JSON_LENGTH + 1))).toThrow('8 MB')
     const incomplete = structuredClone(valid)
     incomplete.vnets[1].subnets[0].prefix = ''
     expect(parseAzNetTopology(incomplete)).toEqual(incomplete)
@@ -725,7 +751,8 @@ describe('AzNetSim VNet Engine & Diagnostics', () => {
     for (const id of ['firewall', 'work']) {
       const routes = result.subnetTables[id].routes.filter((route) => route.prefix === '172.16.10.0/24')
       expect(routes.find((route) => route.nextHopResourceId === 'gw')).toMatchObject({ active: true, asPath: [12076, 65010] })
-      expect(routes.find((route) => route.nextHopResourceId === 'vpn-gw')).toMatchObject({ active: false, asPath: [65010] })
+      expect(routes.find((route) => route.nextHopResourceId === 'vpn-gw')).toMatchObject({ active: false, asPath: [65010], controlPlaneAlternative: true })
+      expect(routes.find((route) => route.nextHopResourceId === 'gw')?.controlPlaneAlternative).not.toBe(true)
     }
     const trace = traceAzNetFlow(topology, result, { kind: 'subnet', vnetId: 'hub', subnetId: 'firewall' }, '172.16.10.4')
     expect(trace.status).toBe('delivered')
@@ -744,6 +771,7 @@ describe('AzNetSim VNet Engine & Diagnostics', () => {
     topology.erLinks.find((link) => link.id === 'er-gw')!.enabled = false
     result = simulateAzNet(topology)
     expect(lookupSubnetEffectiveRoute(result.subnetTables.firewall, '172.16.10.4')?.nextHopResourceId).toBe('vpn-gw')
+    expect(lookupSubnetEffectiveRoute(result.subnetTables.firewall, '172.16.10.4')?.controlPlaneAlternative).not.toBe(true)
     topology.erLinks.find((link) => link.id === 'er-gw')!.enabled = true
     result = simulateAzNet(topology)
     expect(lookupSubnetEffectiveRoute(result.subnetTables.firewall, '172.16.10.4')?.nextHopResourceId).toBe('gw')
@@ -754,6 +782,10 @@ describe('AzNetSim VNet Engine & Diagnostics', () => {
     topology.vnets[0].subnets.find((subnet) => subnet.id === 'firewall')!.routeTableId = 'override'
     result = simulateAzNet(topology)
     expect(lookupSubnetEffectiveRoute(result.subnetTables.firewall, '172.16.10.4')).toMatchObject({ source: 'User', nextHopType: 'None' })
+    expect(result.subnetTables.firewall.routes.find(route => route.prefix === '172.16.10.0/24' && route.nextHopResourceId === 'gw'))
+      .toMatchObject({ active: false, controlPlaneAlternative: undefined, suppressedReason: expect.stringContaining('User') })
+    expect(result.subnetTables.firewall.routes.find(route => route.prefix === '172.16.10.0/24' && route.nextHopResourceId === 'vpn-gw'))
+      .toMatchObject({ active: false, controlPlaneAlternative: true })
   })
 
   it('retains explicit ARS preference and restores ER coexistence preference when ARS is disabled', () => {
@@ -873,6 +905,71 @@ describe('AzNetSim VNet Engine & Diagnostics', () => {
     }
     return topology
   }
+
+  it.each(['local', 'remote'] as const)('preserves unresolved %s ARS ties without certifying representative symmetry', (scope) => {
+    const topology = arsTopology()
+    for (const app of topology.vnets[0].appliances) {
+      app.advertisedPrefixes = ['172.16.0.0/25']
+      app.inspectsTraffic = true
+      topology.vpnConnections.push({
+        id: `overlay-${app.id}`, name: `Overlay ${app.id}`, siteId: 'site',
+        targetKind: 'appliance', targetId: app.id, enabled: true, bgpEnabled: false,
+      })
+    }
+    const source = scope === 'local'
+      ? { kind: 'subnet', vnetId: 'hub', subnetId: 'nvas' } as const
+      : { kind: 'subnet', vnetId: 'spoke', subnetId: 'work' } as const
+    const sourceIp = scope === 'local' ? '10.0.2.10' : '10.1.1.4'
+    const destination = { kind: 'site', siteId: 'site' } as const
+    const simulation = simulateAzNet(topology)
+    const routes = simulation.subnetTables[source.subnetId].routes
+      .filter((route) => route.active && route.prefix === '172.16.0.0/25')
+    expect(routes).toHaveLength(2)
+    expect(routes.every((route) => route.bgpTie === 'unresolved')).toBe(true)
+    expect(lookupSubnetEffectiveRoute(simulation.subnetTables[source.subnetId], '172.16.0.4')?.bgpTie).toBe('unresolved')
+    // A representative reply through the same NVA must not certify all tied selections.
+    simulation.siteRibs.site = simulation.siteRibs.site.map((route) => route.preferred && route.prefix.startsWith('10.')
+      ? { ...route, nextHopKind: 'appliance', nextHopId: 'one', nextHopName: 'NVA one', connectionId: 'overlay-one',
+        tieSelection: undefined }
+      : route)
+    const pair = traceAzNetPair(topology, simulation, source, sourceIp, destination, '172.16.0.4')
+    expect(pair.forward.status).toBe('delivered')
+    expect(pair.reverse.status).toBe('delivered')
+    expect(pair.forward.traversedApplianceIds).toEqual(['one'])
+    expect(pair.reverse.traversedApplianceIds).toEqual(['one'])
+    expect(pair.forward.hops).toContainEqual(expect.objectContaining({ bgpTie: 'unresolved' }))
+    expect(pair.forward.summaryReason).toContain('real selected path and return-path symmetry are not assessed')
+    expect(pair.representativePaths).toBe(true)
+    expect(pair.symmetricInspection).toBe(false)
+    const reversed = traceAzNetPair(topology, simulation, destination, '172.16.0.4', source, sourceIp)
+    expect(reversed.reverse.hops).toContainEqual(expect.objectContaining({ bgpTie: 'unresolved' }))
+    expect(reversed.representativePaths).toBe(true)
+    expect(reversed.symmetricInspection).toBe(false)
+    expect(analyzeAzNetConnectivity(topology, simulation, {
+      scope: 'pair', sourceKey: `subnet:${source.vnetId}:${source.subnetId}`, destinationKey: expectedPair.destinationKey,
+    }).findings).toContainEqual(expect.objectContaining({
+      category: 'routing-not-assessed', summary: expect.stringContaining('Equal-ranked BGP candidates'),
+    }))
+
+    topology.vnets[0].appliances[1].advertisedRouteAttributes = [{ prefix: '172.16.0.0/25', asPath: [65011] }]
+    const preferred = simulateAzNet(topology)
+    const selected = lookupSubnetEffectiveRoute(preferred.subnetTables[source.subnetId], '172.16.0.4')
+    expect(selected).toMatchObject({ nextHopResourceId: 'one' })
+    expect(selected?.bgpTie).toBeUndefined()
+    expect(traceAzNetPair(topology, preferred, source, sourceIp, destination, '172.16.0.4').representativePaths).toBeUndefined()
+
+    topology.udrTables.push({
+      id: 'explicit', name: 'Explicit path', disableBgpRoutePropagation: false,
+      routes: [{ id: 'route', name: 'Choose NVA', prefix: '172.16.0.0/25', enabled: true,
+        nextHopType: 'VirtualAppliance', nextHopIp: '10.0.2.4' }],
+    })
+    topology.vnets.find((vnet) => vnet.id === source.vnetId)!.subnets
+      .find((subnet) => subnet.id === source.subnetId)!.routeTableId = 'explicit'
+    topology.vnets[0].appliances[1].advertisedRouteAttributes = []
+    const overridden = simulateAzNet(topology)
+    expect(lookupSubnetEffectiveRoute(overridden.subnetTables[source.subnetId], '172.16.0.4')?.source).toBe('User')
+    expect(traceAzNetPair(topology, overridden, source, sourceIp, destination, '172.16.0.4').representativePaths).toBeUndefined()
+  })
 
   it.each(['ExpressRoute', 'Vpn', 'RouteServer'] as const)(
     'protects local and directly peered system routes from equal and more-specific %s BGP routes',
@@ -2210,7 +2307,7 @@ describe('AzNetSim VNet Engine & Diagnostics', () => {
     const simulation = simulateAzNet(harmless)
     // Model an independent on-premises preference for the VPN return route.
     simulation.siteRibs.site = simulation.siteRibs.site.map((route) => ({
-      ...route, preferred: route.originProtocol === 'VPN' || route.originProtocol === 'VNet',
+      ...route, preferred: route.originProtocol === 'VPN' || route.originProtocol === 'VNet', tieSelection: undefined,
     }))
     const pair = traceAzNetPair(harmless, simulation,
       { kind: 'subnet', vnetId: 'spoke', subnetId: 'work' }, '10.1.1.4',

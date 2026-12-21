@@ -1,3 +1,4 @@
+import { openWorkspaceMenu } from './document-action-helpers'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { nvaBgpTopology } from '../tests/fixtures/nva-bgp'
 import { bgpNeighborTopology, bgpNeighborVwanTopology } from '../tests/fixtures/bgp-neighbors'
@@ -25,12 +26,8 @@ async function saved(page: Page) {
   return page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology)
 }
 
-for (const profile of [
-  { mode: 'vwan', preview: true, language: 'en', width: 1440 },
-  { mode: 'hub-spoke', preview: false, language: 'en', width: 1440 },
-  { mode: 'full', preview: true, language: 'ja', width: 390 },
-] as const) {
-  test(`${profile.mode}: contextual BGP inspection carries each supported resource without a generic top-bar action`, async ({ page }) => {
+for (const profile of [{ mode: 'full', preview: true, language: 'en', width: 1440 }, { mode: 'full', preview: true, language: 'ja', width: 390 }] as const) {
+  test(`${profile.language}: contextual BGP inspection carries each supported resource without a generic top-bar action`, async ({ page }) => {
     const native = bgpNeighborVwanTopology()
     native.spokes.push({ id: 'plain-vnet', name: 'Plain VNet', hubId: 'managed-hub', prefixes: ['10.80.0.0/16'] })
     const topology = profile.mode === 'vwan' ? native : bgpNeighborTopology()
@@ -80,7 +77,7 @@ for (const profile of [
   })
 }
 
-for (const mode of ['hub-spoke', 'full']) {
+for (const mode of ['full']) {
   test(`${mode} B2B gates peered-VNet reflection without losing neighbors, east control or source provenance`, async ({ page }) => {
     const topology = nvaBgpTopology()
     topology.vnets[0].routeServer!.branchToBranchTraffic = false
@@ -161,7 +158,9 @@ for (const mode of ['hub-spoke', 'full']) {
     await region.focus()
     await expect(region).toBeFocused()
     expect((await new AxeBuilder({ page }).include('.bgp-neighbors-panel').analyze()).violations).toEqual([])
+    await openWorkspaceMenu(page, 'View')
     await page.locator('header [data-language-selector]').selectOption('ja')
+    await page.keyboard.press('Escape')
     const translated = page.getByRole('dialog', { name: 'BGP ネイバー', exact: true })
     await expect(translated.getByRole('combobox', { name: 'ローカル BGP インスタンス' })).toBeVisible()
     await expect(translated.getByTestId('bgp-neighbor-rows')).toContainText('受信（論理）')
@@ -228,6 +227,7 @@ for (const mode of ['hub-spoke', 'full']) {
     const inspector = page.getByRole('dialog', { name: 'NVA learned BGP routes · Dual-region NVA', exact: true })
     await expect(capture).toHaveCount(0)
     await expect(inspector).toBeVisible()
+    await openWorkspaceMenu(page, 'File')
     await page.getByRole('button', { name: /Azure & Bicep$/ }).click()
     await expect(capture).toBeVisible()
     await inspector.focus()
@@ -243,7 +243,9 @@ for (const mode of ['hub-spoke', 'full']) {
   test(`${mode} compact NVA rows disclose provenance by keyboard and remain usable narrow, themed and Japanese`, async ({ page }) => {
     const topology = nvaBgpTopology()
     await load(page, mode, topology)
+    await openWorkspaceMenu(page, 'View')
     await page.getByRole('combobox', { name: 'Theme', exact: true }).selectOption(mode === 'full' ? 'dark' : 'light')
+    await page.keyboard.press('Escape')
     await open(page, 'reader', 'Inspect NVA Learned BGP Routes')
     const inspector = page.getByRole('dialog', { name: 'NVA learned BGP routes · Dual-region NVA', exact: true })
     const routes = inspector.getByTestId('nva-bgp-routes')
@@ -278,7 +280,9 @@ for (const mode of ['hub-spoke', 'full']) {
     await page.keyboard.press('Enter')
     await expect(routes.locator('td > details')).toHaveAttribute('open', '')
     expect((await new AxeBuilder({ page }).include('.nva-bgp-panel .compact-bgp').analyze()).violations).toEqual([])
+    await openWorkspaceMenu(page, 'View')
     await page.locator('header [data-language-selector]').selectOption('ja')
+    await page.keyboard.press('Escape')
     await expect(page.getByTestId('nva-bgp-routes').locator('thead th')).toHaveText(['状態', 'ネットワーク', '広告元 ARS / ネイバー', 'ネクスト ホップ', 'AS パス', 'ルートの詳細'])
     await expect(page.getByText('コピー用ルートテキスト', { exact: true })).toBeVisible()
     expect(await saved(page)).toEqual(topology)
@@ -378,7 +382,7 @@ for (const mode of ['hub-spoke', 'full']) {
   })
 }
 
-for (const mode of ['vwan', 'full']) test(`${mode} managed BGP relationships show known hub, MSEE and VPN peers without invented sessions`, async ({ page }) => {
+for (const mode of ['full']) test(`${mode} managed BGP relationships show known hub, MSEE and VPN peers without invented sessions`, async ({ page }) => {
   const vwan = bgpNeighborVwanTopology()
   const full = bgpNeighborTopology()
   full.vwanHubs = vwan.hubs
@@ -409,8 +413,12 @@ for (const mode of ['vwan', 'full']) test(`${mode} managed BGP relationships sho
   await expect(rows.filter({ hasText: 'managed-vpn' })).toContainText('65515')
   await expect(rows.filter({ hasText: 'er-site' })).toContainText('12076')
   await page.setViewportSize({ width: 390, height: 844 })
+  await openWorkspaceMenu(page, 'View')
   await page.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('dark')
+  await page.keyboard.press('Escape')
+  await openWorkspaceMenu(page, 'View')
   await page.locator('header [data-language-selector]').selectOption('ja')
+  await page.keyboard.press('Escape')
   const translated = page.getByRole('dialog', { name: 'BGP ネイバー', exact: true })
   const region = translated.getByRole('region', { name: 'マネージド ピア関係', exact: true })
   await region.focus()
@@ -425,7 +433,7 @@ for (const mode of ['vwan', 'full']) test(`${mode} managed BGP relationships sho
     .toEqual(mode === 'vwan' ? topology : { sampleId: '', topology })
 })
 
-for (const mode of ['vwan', 'full']) test(`${mode} static VWAN routing and disabled ER remain visible without implying BGP sessions`, async ({ page }) => {
+for (const mode of ['full']) test(`${mode} static VWAN routing and disabled ER remain visible without implying BGP sessions`, async ({ page }) => {
   const vwan = bgpNeighborVwanTopology()
   vwan.connections[0].learnSiteRoutes = false
   vwan.sites[0].vpnStaticRoutes = [{ id: 'static', prefix: '203.0.113.0/24', connectionId: 'managed-vpn' }]
@@ -460,9 +468,15 @@ test('localizes the NVA inspector on a narrow dark workspace and enforces the AR
   topology.vnets[1].routeServer!.enabled = false
   await page.setViewportSize({ width: 700, height: 900 })
   await load(page, 'full', topology)
+  await openWorkspaceMenu(page, 'View')
   await page.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('dark')
+  await page.keyboard.press('Escape')
+  await openWorkspaceMenu(page, 'View')
   await page.getByRole('combobox', { name: 'Language / 言語', exact: true }).selectOption('ja')
+  await page.keyboard.press('Escape')
+  await openWorkspaceMenu(page, 'File')
   await expect(page.getByRole('button', { name: 'ワークスペース', exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
   await open(page, 'reader', 'NVA が学習した BGP ルートを確認')
   const inspector = page.getByRole('dialog', { name: 'NVA が学習した BGP ルート · Dual-region NVA', exact: true })
   await expect(inspector.getByTestId('nva-bgp-peers')).toContainText('ARS が無効')

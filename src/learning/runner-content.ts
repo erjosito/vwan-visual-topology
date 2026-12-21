@@ -8,6 +8,7 @@ export const runnerLabels = {
   transitionConflict: { en: 'Your practice changes conflict with the next exercise’s additions. Your draft was kept. Load a fresh practice network only if you want to restart.', ja: '練習中の変更が、次の演習で追加する構成と競合しています。下書きは保持しました。最初からやり直す場合だけ、新しい練習ネットワークを読み込んでください。' },
   learned: { en: 'What you learned', ja: '学んだこと' },
   preparation: { en: 'Before you begin', ja: '始める前に' },
+  orientation: { en: 'Try the path tools first (ungraded)', ja: '先に経路ツールを試す（採点対象外）' },
   scenarioBackground: { en: 'Scenario background', ja: 'シナリオの背景' },
   scenarioProgress: { en: 'This scenario', ja: 'このシナリオ' },
   remaining: { en: 'Remaining', ja: '残り' },
@@ -29,6 +30,7 @@ export const runnerLabels = {
   scope: { en: 'Open this lesson’s protected practice canvas first. Normal designs and other scenarios cannot satisfy this task.', ja: '先にこのレッスンの保護された練習キャンバスを開いてください。通常の設計や別のシナリオでは達成できません。' },
   inspect: { en: 'Open the requested route table and view the specified prefix, or its absence. Inspection is detected when the exact view is visible.', ja: '指定されたルート テーブルを開き、対象のプレフィックスまたはその不在を確認してください。正確な画面が表示されると、自動で確認を検出します。' },
   observed: { en: 'Requested routes are visible. Verifying this inspection…', ja: '指定されたルートが表示されています。確認内容を検証しています…' },
+  inspectionBlocked: { en: 'The requested inspection was recognized, but the practice network still needs changes. Compare its configuration with the scenario background and task instructions; reopening the same table alone will not satisfy these conditions.', ja: '指定された確認操作は認識されましたが、練習ネットワークにはまだ変更が必要です。シナリオの背景とタスクの説明を現在の構成と比較してください。同じテーブルを開き直すだけでは、次の条件は満たせません。' },
   peering: { en: 'Create a direct enabled peering between the requested VNets, allowing virtual network access in both directions. An unrelated peering or a disabled direction does not meet this skill check.', ja: '指定された VNet 間に直接ピアリングを作成して有効にし、両方向の仮想ネットワーク アクセスを許可してください。別のピアリングや無効な方向では達成できません。' },
   requirements: { en: 'The current configuration does not yet meet these networking conditions:', ja: '現在の構成は次のネットワーク条件をまだ満たしていません:' },
   configuration: { en: 'The required configuration is not in place yet. Check the named resource and settings in the task instructions; changing another resource does not satisfy this task.', ja: '必要な構成がまだ整っていません。タスクの説明にあるリソース名と設定を確認してください。別のリソースを変更しても、このタスクは達成できません。' },
@@ -51,6 +53,14 @@ export const runnerLabels = {
   current: { en: 'Current task', ja: '現在のタスク' },
   points: { en: 'points', ja: 'ポイント' },
 } satisfies Record<string, Localized>
+
+export function unexpectedUdrTables(tables: readonly { id: string; name: string }[]): Localized {
+  const names = tables.map((table) => `${table.name} (${table.id})`).join(', ')
+  return {
+    en: `This scenario requires no custom UDR tables. Unexpected saved tables: ${names}. Open the route-table library to remove them, or explicitly reload the starter only if you want to discard your practice edits.`,
+    ja: `このシナリオではカスタム UDR テーブルを使用しません。想定外の保存済みテーブル: ${names}。ルート テーブル ライブラリで削除するか、練習中の変更を破棄してよい場合だけ初期構成を明示的に再読み込みしてください。`,
+  }
+}
 
 export function requirementDescription(requirement: Requirement): Localized {
   if (requirement.kind === 'route') return {

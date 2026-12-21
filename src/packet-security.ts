@@ -4,6 +4,8 @@ import { attachmentHubRouting } from './hub-routing'
 import type { Simulation } from './routing'
 import type { AzSimulationResult } from './azure-net/engine'
 import type { FiveTuple, PacketEndpoint, PacketLeg } from './packet-flow'
+import type { ServiceConnectionPoint } from './packet-service-point'
+import { subnetHostError } from './subnet-host'
 
 export interface TupleUncertainty {
   sourceAddressPrefixes?: string[]
@@ -17,6 +19,8 @@ export interface NsgContext {
   purpose?: 'data' | 'health-probe'
   uncertainty?: TupleUncertainty
   standardPublicIngress?: boolean
+  sourceServiceTag?: 'GatewayManager'
+  destinationServiceTag?: 'Internet'
 }
 export interface NsgCheck {
   owner: InventoryOwner
@@ -39,6 +43,11 @@ export interface NsgAssessment {
 type Match = boolean | undefined
 const all = (values: Match[]): Match => values.includes(false) ? false : values.includes(undefined) ? undefined : true
 const any = (values: Match[]): Match => values.includes(true) ? true : values.includes(undefined) ? undefined : false
+const privateAddressRanges = ['0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8', '169.254.0.0/16', '172.16.0.0/12', '192.168.0.0/16', '224.0.0.0/3']
+const nonPublicDomain = (prefix: string) => {
+  const range = cidr(prefix)
+  return !!range && privateAddressRanges.some((privateRange) => cidr(privateRange)!.length <= range.length && contains(privateRange, range.network))
+}
 
 export function defaultNsgRules(direction: NetworkSecurityRule['direction']): NetworkSecurityRule[] {
   const rule = (id: string, priority: number, action: NetworkSecurityRule['action'], sources: string[], destinations: string[]): NetworkSecurityRule =>
@@ -53,6 +62,13 @@ export function defaultNsgRules(direction: NetworkSecurityRule['direction']): Ne
 }
 
 function addressMatch(selectors: string[], address: string, context: NsgContext, source: boolean): Match {
+  const serviceTag = source ? context.sourceServiceTag : context.destinationServiceTag
+  if (serviceTag) return any(selectors.map((selector): Match => {
+    if (selector === '*' || selector.toLowerCase() === 'any' || selector === serviceTag) return true
+    const literal = ipv4(selector) !== undefined ? `${selector}/32` : selector
+    if (nonPublicDomain(literal) || selector === 'VirtualNetwork' && context.virtualNetworkComplete && context.virtualNetworkPrefixes.every(nonPublicDomain)) return false
+    return undefined
+  }))
   const domains = context.uncertainty?.[source ? 'sourceAddressPrefixes' : 'destinationAddressPrefixes'] ?? [`${address}/32`]
   const againstPrefixes = (prefixes: string[]): Match => {
     const results = domains.map((domain): Match => {
@@ -76,6 +92,7 @@ function addressMatch(selectors: string[], address: string, context: NsgContext,
     if (selector === 'AzureLoadBalancer') {
       return context.purpose === 'health-probe' ? againstPrefixes(['168.63.129.16/32']) : false
     }
+    if (selector === 'GatewayManager') return domains.every(nonPublicDomain) ? false : undefined
     if (selector === 'Internet') {
       const local = againstPrefixes(context.virtualNetworkPrefixes)
       if (local === true) return false
@@ -175,6 +192,15 @@ export function nsgScope(topology: InventoryTopology, owner: InventoryOwner, sub
 
 export function endpointNsg(topology: InventoryTopology, endpoint: PacketEndpoint, direction: NsgCheck['direction'],
   tuple: FiveTuple, simulation: Simulation | AzSimulationResult, uncertainty?: TupleUncertainty, standardPublicIngress = false): NsgAssessment {
+  if (endpoint.kind === 'subnet-host') {
+    if (subnetHostError(topology, endpoint)) return { outcome: 'not-assessed', checks: [] }
+    const check = assessNsgPoint(topology, endpoint.owner, { kind: 'subnet', id: endpoint.subnetId }, direction, tuple,
+      { ...nsgScope(topology, endpoint.owner, endpoint.subnetId, simulation), ...(uncertainty ? { uncertainty } : {}) })
+    return { outcome: check.outcome === 'denied' ? 'denied' : 'not-assessed', checks: [check, {
+      owner: endpoint.owner, target: { kind: 'interface-unknown', id: endpoint.subnetId }, direction, tuple,
+      outcome: 'not-assessed', reason: 'Hypothetical host: no NIC exists in inventory, so NIC filtering and host readiness are not assessed.',
+    }] }
+  }
   if (endpoint.kind !== 'workload') return { outcome: 'not-assessed', checks: [] }
   const original = namedEndpoints(topology).find(({ workload, nic, config }) => workload.id === endpoint.workloadId
     && nic.id === endpoint.nicId && config.id === endpoint.ipConfigurationId)
@@ -251,23 +277,29 @@ function transitNsg(topology: InventoryTopology, forward: PacketLeg, simulation:
 
 export function completePacketNsg(topology: InventoryTopology, target: PacketEndpoint, forward: PacketLeg, reply: PacketLeg,
   source: NsgAssessment, simulation: Simulation | AzSimulationResult, translation: 'snat' | 'none' | 'not-assessed',
-  standardPublicIngress = false, publicIngressApplianceId?: string) {
+  standardPublicIngress = false, publicIngressApplianceId?: string, serviceTarget?: ServiceConnectionPoint) {
   const checks = [...source.checks]
   const unknownRouter = Array.isArray(forward.native)
     ? forward.native.some((path) => path.firewalls?.length || path.sourceNvaSpokeId || path.nvaSpokeId)
     : forward.native?.hops.some((hop) => hop.nodeKind === 'appliance' || hop.nodeKind === 'vnet-gateway'
       || hop.nodeKind === 'vwan-hub' && hop.action === 'inspect-firewall')
   if (source.outcome !== 'denied') checks.push(...transitNsg(topology, forward, simulation, translation, publicIngressApplianceId))
-  if (!checks.some((check) => check.outcome === 'denied') && forward.routing === 'reachable' && target.kind === 'workload' && forward.tuple) {
+  if (!checks.some((check) => check.outcome === 'denied') && forward.routing === 'reachable'
+    && (target.kind === 'workload' || target.kind === 'subnet-host') && forward.tuple) {
     const last = forward.steps.at(-1)
     const translated = forward.steps.some((step) => step.after && step.before.sourceAddress !== step.after.sourceAddress)
     const uncertainty = last?.uncertainty ?? (translation !== 'none' && !translated && unknownRouter
       ? { sourceAddressPrefixes: ['0.0.0.0/0'], sourcePorts: [0, 65535] as [number, number] } : undefined)
     checks.push(...endpointNsg(topology, target, 'inbound', last?.after ?? forward.tuple, simulation, uncertainty, standardPublicIngress).checks)
   }
+  if (serviceTarget && !checks.some((check) => check.outcome === 'denied') && forward.routing === 'reachable' && forward.tuple) {
+    const last = forward.steps.at(-1)
+    checks.push(assessNsgPoint(topology, serviceTarget.owner, { kind: 'subnet', id: serviceTarget.subnetId }, 'inbound',
+      last?.after ?? forward.tuple, { ...nsgScope(topology, serviceTarget.owner, serviceTarget.subnetId, simulation), uncertainty: last?.uncertainty }))
+  }
   const outcome = checks.some((check) => check.outcome === 'denied') ? 'denied' as const
     : source.outcome === 'not-assessed' || checks.some((check) => check.outcome === 'not-assessed')
-      || target.kind === 'workload' && forward.routing !== 'reachable' ? 'not-assessed' as const : 'allowed' as const
+      || (target.kind === 'workload' || target.kind === 'subnet-host') && forward.routing !== 'reachable' ? 'not-assessed' as const : 'allowed' as const
   const established = outcome === 'allowed' && forward.routing === 'reachable'
     && !reply.steps.some((step) => step.after === null)
     && (reply.session === 'conditional-response' || target.kind === 'workload' && (!unknownRouter || translation === 'none'))
@@ -291,7 +323,9 @@ export function completePacketNsg(topology: InventoryTopology, target: PacketEnd
     }
     forward.steps = sourceDenied || denied.waypointId && index < 0 ? forward.steps.slice(0, 1)
       : index >= 0 ? forward.steps.slice(0, index + 1) : forward.steps.slice(0, -1)
-    forward.steps.push({ entity: { kind: denied.target.kind, id: denied.target.id }, before: denied.tuple, after: null, evidence: denied.reason })
+    forward.steps.push({ entity: { kind: denied.target.kind, id: denied.target.id,
+      ...(denied.owner.kind === 'vnet' ? { vnetId: denied.owner.id } : {}) },
+    before: denied.tuple, after: null, evidence: denied.reason })
     delete reply.session
     reply.steps = []
     reply.reasons.push('The new flow is NSG-denied; no established response permission is inferred.')

@@ -47,6 +47,8 @@ it('overrides inherited telemetry and file logging settings in the actual PowerS
 it('rejects malformed scope, wrong subscription, shell arguments and concurrent collection before process execution', async () => {
   let invoked = 0
   const broker = new AzureBroker('internal', 'collectors', async () => { invoked++; throw new Error('CLI unavailable') })
+  // @ts-expect-error Deliberately reproduce the untyped preload input used by the cloud-free native check.
+  await expect(broker.collect({})).rejects.toThrow('Explicit WAN or resource-group collection scope required.')
   expect(() => scopeArguments({ subscriptionId: '& az login', tenantId })).toThrow()
   expect(() => scopeArguments({ subscriptionId, tenantId, command: 'login' } as any)).toThrow()
   await expect(broker.collect({ subscriptionId, tenantId, mode: 'vwan', target: target.replace(subscriptionId, tenantId) })).rejects.toThrow('selected subscription')
@@ -97,7 +99,7 @@ it('rejects oversized captures and serializes collection, while still cleaning t
   let file = ''
   const oversized = new AzureBroker('internal', 'collectors', async (args) => {
     file = args[args.indexOf('-OutputFile') + 1]
-    await writeFile(file, Buffer.alloc(4_000_001))
+    await writeFile(file, Buffer.alloc(8_000_001))
     return '{}'
   })
   const input = { subscriptionId, tenantId, mode: 'vwan' as const, target }

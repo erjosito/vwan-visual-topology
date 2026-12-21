@@ -1,5 +1,54 @@
+import { openWorkspaceMenu, runWorkspaceHistory, revealInDisclosures } from './document-action-helpers'
 import { expect, test, type Page } from '@playwright/test'
 import { createEmptyAzNetTopology } from '../src/azure-net/model'
+import { dualExpressRouteTopology } from '../tests/fixtures/dual-expressroute'
+
+for (const language of ['en', 'ja'] as const) {
+  test(`${language} qualified ER ties remain neutral and visibly disclose per-flow and symmetry uncertainty`, async ({ page }) => {
+    const text = (english: string, japanese: string) => language === 'ja' ? japanese : english
+    await page.addInitScript((value) => localStorage.setItem('vwan-visual-topology:language:v1', value), language)
+    await load(page, 'full', dualExpressRouteTopology())
+    await page.getByTestId('aznet-chip-gateway').focus()
+    await page.keyboard.press('Shift+F10')
+    await page.getByRole('menuitem', { name: text('Inspect Gateway BGP table', 'ゲートウェイ BGP テーブルを検査'), exact: true }).click()
+    const rib = page.getByTestId('aznet-control-rib-card')
+    const rows = rib.locator('tr[data-prefix="172.31.100.0/24"]')
+    await expect(rows).toHaveCount(2)
+    await expect(rows.getByRole('cell', { name: text('ECMP eligible (model)', 'ECMP の条件を満たす候補 (モデル)'), exact: true })).toHaveCount(2)
+    await expect(rows.locator('.bgp-tie-label')).toHaveText(Array(2).fill(text('ECMP eligible (model)', 'ECMP の条件を満たす候補 (モデル)')))
+    expect(await rows.evaluateAll((elements) => elements.every((element) => element.classList.contains('tied-route') && !element.classList.contains('preferred-route')))).toBe(true)
+    await expect(rib.getByRole('status')).toContainText(text('one path per flow', 'フローごとに 1 つのパス'))
+    await rib.getByText(text('Copyable route text', 'コピー用ルートテキスト'), { exact: true }).click()
+    await expect(rib.getByRole('textbox', { name: text('Select route text to copy', 'コピーするルートテキストを選択') }))
+      .toHaveValue(new RegExp(text('ECMP eligible \\(model\\)', 'ECMP の条件を満たす候補 \\(モデル\\)')))
+    if (language === 'en') {
+      await page.keyboard.press('Escape')
+      await page.getByTestId('aznet-subnet-workload').focus()
+      await page.keyboard.press('Shift+F10')
+      await page.getByRole('menuitem', { name: 'Open path explorer', exact: true }).click()
+      await page.getByTestId('aznet-trace-dest-select').selectOption('site:site:172.31.100.0/24')
+      await page.getByTestId('aznet-run-trace-btn').click()
+      await expect(page.getByTestId('aznet-symmetry-verdict')).toHaveText('Representative paths; real path symmetry is not assessed.')
+      await expect(page.getByTestId('aznet-forward-hops')).toContainText('one path per flow')
+    }
+    await page.keyboard.press('Escape')
+    await page.getByTestId('aznet-subnet-workload').focus()
+    await page.keyboard.press('Shift+F10')
+    await page.getByRole('menuitem', { name: 'Inspect Subnet Effective Routes', exact: true }).click()
+    const table = page.getByTestId('aznet-effective-route-table')
+    const subnetRow = table.getByTestId('aznet-route-row-172.31.100.0/24-VirtualNetworkGateway')
+    await expect(subnetRow).toHaveCount(1)
+    const disclosure = subnetRow.locator(':scope > td > details')
+    await expect(disclosure).not.toHaveAttribute('open')
+    await disclosure.locator('summary').focus()
+    await page.keyboard.press('Enter')
+    await expect(disclosure.getByRole('table')).toBeVisible()
+    await expect(disclosure.locator('.as-path')).toHaveText(['12076 65010', '12076 65010'])
+    await expect(disclosure.getByRole('button', { name: text('View ER gateway BGP table', 'ER gateway の BGP テーブルを表示'), exact: true })).toBeVisible()
+    await disclosure.getByRole('button').click()
+    await expect(page.getByTestId('aznet-control-rib-card').locator('tr[data-prefix="172.31.100.0/24"]')).toHaveCount(2)
+  })
+}
 
 function bgpTopology() {
   const topology = createEmptyAzNetTopology()
@@ -171,7 +220,7 @@ test('site table retains locally prepended VPN alternatives and tied ER rows thr
   expect(keyErrors).toEqual([])
 })
 
-for (const mode of ['hub-spoke', 'full']) {
+for (const mode of ['full']) {
   test(`${mode} supports sixteen ARS peers with late-peer policy evidence and persistent membership`, async ({ page }) => {
     const topology = bgpTopology()
     const hub = topology.vnets[0]
@@ -243,6 +292,7 @@ for (const mode of ['hub-spoke', 'full']) {
     await policy.getByRole('textbox', { name: 'Route map name', exact: true }).fill('Advanced ARS attributes')
     await policy.getByRole('button', { name: 'Add rule', exact: true }).click()
     await policy.getByRole('textbox', { name: 'Rule 1 prefixes', exact: true }).fill('192.168.10.0/24')
+    await revealInDisclosures(policy.getByRole('button', { name: 'Add match condition', exact: true, includeHidden: true }))
     for (let index = 0; index < 3; index++) await policy.getByRole('button', { name: 'Add match condition', exact: true }).click()
     await policy.getByRole('textbox', { name: 'Rule 1 condition 1 values', exact: true }).fill('65099')
     await policy.getByRole('textbox', { name: 'Rule 1 condition 2 values', exact: true }).fill('65010 65020')
@@ -274,6 +324,7 @@ for (const mode of ['hub-spoke', 'full']) {
     await open()
     await expect(policy.getByRole('combobox', { name: 'Inbound route map', exact: true })).toHaveValue(mapId!)
     await policy.getByRole('button', { name: /Advanced ARS attributes/ }).click()
+    await revealInDisclosures(policy.getByRole('textbox', { name: 'Rule 1 condition 1 values', exact: true, includeHidden: true }))
     await expect(policy.getByRole('textbox', { name: 'Rule 1 condition 1 values', exact: true })).toHaveValue('65010 65020')
     await expect(policy.getByRole('textbox', { name: 'Rule 1 modification 4 values', exact: true })).toHaveValue('65001:300')
     await policy.getByRole('button', { name: 'Close Route maps · Route Server', exact: true }).click()
@@ -405,7 +456,9 @@ for (const mode of ['hub-spoke', 'full']) {
     const marker = (owner: string, connection: string, direction: string) => page.locator(`.policy-marker[data-router-id="${owner}"][data-connection-id="${connection}"][data-direction="${direction}"]`)
     await expect(markers).toHaveCount(10)
     for (const style of ['default', 'curved', 'straight']) {
+      await openWorkspaceMenu(page, 'View')
       await page.getByLabel('Connection style', { exact: true }).selectOption(style)
+      await page.keyboard.press('Escape')
       const primary = page.getByTestId('aznet-vpnconn-primary').locator('.aznet-edge-path')
       const backup = page.getByTestId('aznet-vpnconn-backup').locator('.aznet-edge-path')
       expect(await primary.getAttribute('d')).not.toBe(await backup.getAttribute('d'))
@@ -574,7 +627,7 @@ for (const mode of ['hub-spoke', 'full']) {
     await policy.getByRole('button', { name: 'Confirm route map deletion', exact: true }).click()
     await expect(policy.getByRole('combobox', { name: 'Outbound route map', exact: true })).toHaveValue('')
     await policy.getByRole('button', { name: 'Close Route maps · Site A', exact: true }).click()
-    await page.getByRole('button', { name: /Undo/ }).click()
+    await runWorkspaceHistory(page, 'Undo')
     await page.getByTestId('aznet-site-a').focus()
     await page.keyboard.press('Shift+F10')
     await page.getByRole('menuitem', { name: 'Manage Site Route Maps', exact: true }).click()
@@ -599,20 +652,38 @@ for (const mode of ['hub-spoke', 'full']) {
     await page.keyboard.press('Shift+F10')
     await page.getByRole('menuitem', { name: 'Inspect Subnet Effective Routes', exact: true }).click()
     const table = page.getByTestId('aznet-effective-route-table')
-    const active = table.locator('tbody tr:not(.suppressed)').filter({ hasText: '172.16.10.0/24' })
+    const active = table.locator(':scope > tbody > tr:not(.suppressed)').filter({ hasText: '172.16.10.0/24' })
     await expect(active).toHaveCount(1)
-    await expect(active.getByRole('cell').nth(3)).toContainText('ExpressRoute gateway')
-    await expect(active.locator('.as-path')).toHaveText('12076 65010')
-    await expect(table.locator('tr.suppressed').filter({ hasText: '172.16.10.0/24' }).locator('.as-path')).toHaveText('65010')
+    await expect(active.getByRole('cell').nth(3).locator('strong')).toHaveText('VirtualNetworkGateway')
+    await expect(active.getByRole('cell').nth(3).locator('code')).toHaveText('ExpressRoute gateway (Hub)')
+    await expect(table.locator(':scope > tbody > tr.suppressed').filter({ hasText: '172.16.10.0/24' })).toHaveCount(0)
+    const details = active.locator('details')
+    await expect(details).not.toHaveAttribute('open')
+    const collapsedHeight = (await active.boundingBox())!.height
+    expect(collapsedHeight).toBeLessThanOrEqual(48)
+    await details.locator('summary').click()
+    await expect(details.locator('.as-path')).toHaveText(['12076 65010', '65010'])
+    await expect(details).toContainText('Not selected')
+    await expect(details).toContainText('Overridden by VirtualNetworkGateway route')
+    await details.locator('summary').click()
+    expect((await active.boundingBox())!.height).toBeLessThanOrEqual(collapsedHeight + 1)
     await page.getByTestId('aznet-lpm-input').fill('172.16.10.4')
     await expect(active).toContainText('LPM Winner')
+    if (mode === 'full') {
+      await page.getByTitle('Workspace controls', { exact: true }).click()
+      await page.getByRole('dialog', { name: 'Effective routes', exact: true })
+        .screenshot({ path: test.info().outputPath('compact-effective-routes.png') })
+    }
   })
 
-  test(`${mode} separates effective-route AS paths from origins and suppression details`, async ({ page }) => {
+  test(`${mode} keeps effective routes compact with collapsed model evidence and genuine invalid rows`, async ({ page }) => {
     const topology = bgpTopology()
     topology.udrTables.push({
       id: 'override', name: 'Override BGP', disableBgpRoutePropagation: false,
-      routes: [{ id: 'discard', name: 'Discard site traffic', prefix: '172.16.0.0/24', nextHopType: 'None', enabled: true }],
+      routes: [
+        { id: 'discard', name: 'Discard site traffic', prefix: '172.16.0.0/24', nextHopType: 'None', enabled: true },
+        { id: 'ordinary', name: 'Uncontested UDR', prefix: '8.8.8.0/24', nextHopType: 'None', enabled: true },
+      ],
     })
     topology.vnets[0].subnets[0].routeTableId = 'override'
     await load(page, mode, topology)
@@ -620,21 +691,26 @@ for (const mode of ['hub-spoke', 'full']) {
     await page.keyboard.press('Shift+F10')
     await page.getByRole('menuitem', { name: 'Inspect Subnet Effective Routes', exact: true }).click()
     const table = page.getByTestId('aznet-effective-route-table')
-    await expect(table.locator('thead th')).toHaveText(['State', 'Source', 'Prefix', 'Next Hop', 'AS path', 'Origin / Tie-Breaker'])
+    await expect(table.locator(':scope > thead th')).toHaveText(['State', 'Source', 'Prefix', 'Next Hop', 'Model evidence'])
+    await expect(table.locator(':scope > tbody > tr[data-testid$="-System"] details')).toHaveCount(0)
+    await expect(table.getByTestId('aznet-route-row-8.8.8.0/24-User').locator('details')).toHaveCount(0)
     const bgp = table.getByTestId('aznet-route-row-172.16.0.0/24-VirtualNetworkGateway').first()
-    await expect(bgp.locator('.as-path')).toHaveText('65001')
-    await expect(bgp.getByRole('cell').nth(5)).toContainText('BGP')
-    await expect(bgp.getByRole('cell').nth(5)).toContainText('Overridden by User route')
-    await expect(bgp.getByRole('cell').nth(5)).not.toContainText('65001')
-    await expect(table).not.toContainText('AS Path:')
-    await expect(table.getByTestId('aznet-route-row-172.16.0.0/24-User').locator('.as-path')).toHaveText('—')
-    await expect(table.getByTestId('aznet-route-row-10.0.0.0/16-System').locator('.as-path')).toHaveText('—')
+    await expect(bgp.locator(':scope > td').first()).toHaveText('Invalid')
+    const details = bgp.locator('details')
+    await expect(details).not.toHaveAttribute('open')
+    await expect(details.locator('.subnet-route-evidence')).not.toBeVisible()
+    await details.locator('summary').click()
+    await expect(details.locator('.as-path').filter({ hasText: /^65001$/ })).toHaveCount(1)
+    await expect(details).toContainText('BGP')
+    await expect(details).toContainText('Overridden by User route')
+    await expect(details).toContainText('not an Azure NIC capture')
+    await details.locator('summary').click()
     const dialog = page.getByRole('dialog', { name: 'Effective routes', exact: true })
     await page.getByTitle('Workspace controls', { exact: true }).click()
     expect((await dialog.boundingBox())!.width).toBeGreaterThan(1000)
     const scroller = table.locator('..')
     expect(await scroller.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true)
-    const lastHeading = table.getByRole('columnheader', { name: 'Origin / Tie-Breaker', exact: true })
+    const lastHeading = table.getByRole('columnheader', { name: 'Model evidence', exact: true })
     await expect(lastHeading).toBeInViewport()
     await page.setViewportSize({ width: 640, height: 900 })
     expect(await dialog.evaluate((element) => {
@@ -644,8 +720,8 @@ for (const mode of ['hub-spoke', 'full']) {
     expect(await scroller.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true)
     await lastHeading.scrollIntoViewIfNeeded()
     await expect(lastHeading).toBeInViewport()
-    await bgp.locator('.as-path').scrollIntoViewIfNeeded()
-    await expect(bgp.locator('.as-path')).toBeInViewport()
+    await bgp.locator('summary').click()
+    await expect(bgp.locator('.as-path').filter({ hasText: /^65001$/ })).toBeVisible()
   })
 
   test(`${mode} distinguishes equal-ranked ER and VPN site routes from a unique preference`, async ({ page }) => {
@@ -661,7 +737,9 @@ for (const mode of ['hub-spoke', 'full']) {
     const rib = page.getByTestId('aznet-control-rib-card')
     const routes = rib.locator('[data-prefix="10.0.0.0/16"]')
     await expect(routes.locator('.route-state')).toHaveText(['=', '=', '-'])
-    await expect(routes.getByRole('cell', { name: 'Model tie', exact: true })).toHaveCount(2)
+    await expect(routes.getByRole('cell', { name: 'Best path unresolved', exact: true })).toHaveCount(2)
+    await expect(routes.locator('.bgp-tie-label')).toHaveText(['Best path unresolved', 'Best path unresolved'])
+    await expect(rib.locator('tr[data-prefix="10.0.0.0/16"].preferred-route')).toHaveCount(0)
     await expect(routes.locator('.as-path')).toHaveText(['12076', '65515', '65010 65515'])
     await expect(rib.locator('[data-prefix="172.16.0.0/24"] .route-state')).toHaveText('*')
     await expect(rib).toContainText('Ties do not confirm a unique BGP best path or real-router ECMP.')
@@ -740,7 +818,7 @@ for (const mode of ['hub-spoke', 'full']) {
     await page.getByRole('button', { name: 'Confirm deletion', exact: true }).click()
     await expect(page.getByTestId('aznet-rib-unavailable')).toBeVisible()
     await expect(page.getByTestId('aznet-subnet-routes-card')).toHaveCount(0)
-    await page.getByRole('button', { name: /Undo/ }).click()
+    await runWorkspaceHistory(page, 'Undo')
     await expect(rib.getByRole('heading')).toContainText('Empty site')
     await expect(page.getByTestId('aznet-rib-empty')).toBeVisible()
     await expect(page.getByTestId('aznet-rib-unavailable')).toHaveCount(0)
@@ -764,10 +842,14 @@ test('all full-mode router inspectors use the same grouped table without a subne
     await expect(page.getByRole('dialog', { name: 'BGP table', exact: true })).toBeVisible()
     await expect(rib.getByRole('heading')).toContainText(heading)
     if (id === 'aznet-chip-gw') {
+      await openWorkspaceMenu(page, 'View')
       await page.getByRole('combobox', { name: 'Language / 言語', exact: true }).selectOption('ja')
+      await page.keyboard.press('Escape')
       await expect(page.getByRole('dialog', { name: 'BGP テーブル', exact: true })).toBeVisible()
       await expect(rib.getByRole('heading')).toContainText('仮想ネットワーク ゲートウェイ BGP テーブル')
+      await openWorkspaceMenu(page, 'View')
       await page.getByRole('combobox', { name: '言語 / Language', exact: true }).selectOption('en')
+      await page.keyboard.press('Escape')
       await expect(rib.getByRole('heading')).toContainText('Virtual Network Gateway BGP table')
     }
     await expect(rib.locator('thead th')).toHaveText(['Status', 'Network', 'Next hop', 'AS path', 'Route details'])

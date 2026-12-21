@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { hubFirewallTopology, azHubFirewallTopology } from '../tests/fixtures/hub-firewall'
 
-for (const mode of ['vwan', 'full'] as const) {
+for (const mode of ['full'] as const) {
   test(`${mode}: exports a short GIF and an inspected SVG from the selected independent flow`, async ({ page }) => {
     test.setTimeout(45000)
     await page.addInitScript(({ mode, topology }) => {
@@ -38,6 +38,7 @@ for (const mode of ['vwan', 'full'] as const) {
       await page.getByRole('button', { name: 'Show preferred path', exact: true }).click()
     } else {
       await page.getByTestId('aznet-trace-dest-select').selectOption('subnet:untrusted-a:sub-untrusted-a')
+      await page.getByTestId('aznet-run-trace-btn').click()
     }
     await page.getByLabel('Flow export format', { exact: true }).selectOption('svg')
     const second = page.waitForEvent('download')

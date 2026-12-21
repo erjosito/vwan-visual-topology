@@ -7,7 +7,9 @@
 
 **Azure Network Simulator (AzNetSim)** is a local-first topology designer and explainable planning simulator for classic Azure VNets, hub-and-spoke, Virtual WAN, and hybrid/on-premises networks. Browser and Windows desktop clients share the simulation platform; no Azure credentials are needed for simulation. Explore effective routes, BGP/UDRs, Route Server, Firewall/NVA paths, and supported packet-flow declarations. It is not a live Azure control plane or a guarantee of packet delivery.
 
-The examples cover **Virtual WAN, classic VNets and mixed networks**. Start with the [controlled experiments](#worked-experiments), then explore the [sample catalog](./sample-catalog.md) and [current routing reference](./routing-reference.md). `vwan-simulator.com` and legacy files/links remain supported; browser saves remain separate per website origin.
+The examples cover **Virtual WAN, classic VNets and mixed networks** in the sole **Full Hybrid** provider. Start with the [controlled experiments](#worked-experiments), then explore the [sample catalog](./sample-catalog.md) and [current routing reference](./routing-reference.md). `vwan-simulator.com` remains supported; browser saves remain separate per website origin.
+
+**Provider retirement:** use native v2 designs and `?mode=full`. Standalone VWAN and separate hub-and-spoke entry points are no longer supported. Legacy v1 VWAN JSON is rejected without conversion or modification of saved originals. The historical v1 examples below document routing mechanisms, not importable designs; use the native Sample topologies gallery for runnable examples. WAN captures and the reviewed selected-WAN Bicep starter remain available through Azure & Bicep.
 
 The [capability/documentation map](./capability-documentation-map.md) links current
 provider support, UI/headless assessment, capture/export limits and focused evidence.
@@ -22,7 +24,7 @@ provider support, UI/headless assessment, capture/export limits and focused evid
 4. [Example 2: Secured Virtual Hub & Azure Firewall Routing Intent](#4-example-2-secured-virtual-hub--azure-firewall-routing-intent)
 5. [Example 3: Spoke BGP NVA Transit to Downstream VNet & Partner Site](#5-example-3-spoke-bgp-nva-transit-to-downstream-vnet--partner-site)
 6. [Example 4: 3-Hub All-Features Enterprise Showcase (with Asymmetric Routing)](#6-example-4-3-hub-all-features-enterprise-showcase-with-asymmetric-routing)
-7. [Inspecting Effective Routes, Path Explorer & Automated Diagnostics](#7-inspecting-effective-routes-path-explorer--automated-diagnostics)
+7. [Inspecting Effective Routes, Flow Explorer & Automated Diagnostics](#7-inspecting-effective-routes-flow-explorer--automated-diagnostics)
 8. [Azure Bicep Export & Observed Snapshot Comparison](#8-azure-bicep-export--observed-snapshot-comparison)
 9. [Current Workspace and Modeling Workflows](#9-current-workspace-and-modeling-workflows)
 10. [Local MCP Setup](#10-local-mcp-setup)
@@ -38,17 +40,61 @@ This does not select the VNets or prove packet delivery. Membership links remain
 distinct from eligible direct links; selecting a VNet emphasizes its membership
 links across all of its groups.
 
-The compact interface is the default, with one primary row: **File**, **Edit**,
+The compact interface is the only presentation, with one primary row: **File**, **Edit**,
 **View**, **Tools**, **Checks**, **Learn** and **Help**. **File** contains New,
 Workspace, Load, Save, Save As and Azure files (plus sharing where available).
 **Edit** contains Undo, Redo, selected-resource configuration/deletion and Clear.
 **Tools** contains resource creation, search, specialized actions and ER locations.
 **Learn** groups sample topologies and learning/practice. Account
 and belt controls have separate targets. **View** holds theme, language,
-canvas styles and **Use legacy UI**. **Help** opens **Docs** and **Feedback**;
+canvas styles. Old presentation preferences are ignored without changing saved designs.
+**Help** opens **Docs** and **Feedback**;
 desktop Docs opens the bundled offline guide and feedback stays disabled.
-**Checks** groups **Check routing** and **Advanced checks**. Zoom, view and
+**Checks** groups **Limits**, **Check routing** and **Advanced checks**. Zoom, view and
 layout controls stay beside the canvas; tabs and save status remain distinct.
+
+Closing a resource-free topology tab does not ask to save, even after its last
+resource is deleted. Resources outside the canvas and unapplied configuration
+changes still require the usual save/discard decision. Closing the final empty
+tab opens a fresh empty topology.
+
+Flow animation and export controls load on demand and show a loading message
+while pending. Canvas movement is saved immediately without waiting for these
+optional features. Forward and return flow sections both have solid top borders;
+their titles identify direction, not a difference in connectivity status.
+
+Use **+ VM** beside **+ Private Endpoint** in a subnet's actions or inspector to
+open workload authoring with that subnet and an unused usable IPv4 address
+preselected. Nothing is added until **Add workload and NIC** is submitted;
+the existing validation and Undo apply.
+
+**Checks > Limits** lists selected topology-measurable Azure limits with the object,
+dimension, current count, documented maximum and utilization percentage, sorted
+highest first. Search by object name, ID or dimension. Each dimension links to
+its Microsoft reference (checked December 15, 2026). Object cells omit repeated names
+and IDs while retaining distinct parent/location context and identifiers.
+
+Coverage includes user-defined routes per UDR table (not system/BGP effective
+routes), explicit VNet peerings, subnets and gateway resources, Route Server
+peers and per-peer IPv4 advertisements, both directions of ExpressRoute IPv4
+advertisement, and selected Virtual WAN connection/address-space limits.
+Azure-to-ExpressRoute advertisements have a **1,000 IPv4-prefix limit per
+connection**, including Premium circuits; this is separate from the higher
+on-premises-to-ExpressRoute prefix limit.
+Configured counts include disabled entries; route counts use the baseline engine
+result, not temporary failure scenarios. ExpressRoute counts reflect outbound
+filtering and summarization and use the modeled circuit tier; Route Server
+per-peer counts are before its inbound policy. Duplicate route paths count once.
+Missing or incomplete route evidence is **Not assessed**, sorted last. Counts
+above the maximum retain percentages above 100%.
+
+This view is **not comprehensive**, does not query live quotas and covers only
+objects represented in the current design; captured inventories can be partial.
+It does not assess bandwidth, throughput, SNAT port usage, concurrent flows or
+other traffic-load/data-plane capacity limits. Being below the listed maxima
+does not establish deployment eligibility or packet delivery. Subscription-wide
+quotas, unmodeled SKUs/features and per-location ExpressRoute connection limits
+are outside this view.
 
 On compact windows, **Workspace actions** shows or hides the tools row.
 Secondary commands adapt to the available width. Empty-canvas **Add a resource**,
@@ -56,11 +102,19 @@ Secondary commands adapt to the available width. Empty-canvas **Add a resource**
 when resources are added. Selected-resource configuration, route inspection,
 trace and connection shortcuts can be minimized without losing selection.
 Drag the selection panel's title to move it, or focus the title and use arrow keys
-(Home resets its position). It stays inside the canvas and keeps its position
-when selection changes during the session. Use its **x** button to hide it;
+to reposition it (Home resets its position). The panel avoids the selected object and canvas controls; when
+there is no clear floating space, it docks outside the SVG without panning the
+design. A remembered position is reused whenever it is unobstructed.
+It stays inside the canvas. Use its **x** button to hide it;
 **View > Show selection actions** restores it. Visibility is remembered locally
 across reloads, without changing the saved design.
 **All actions** opens the searchable Tools drawer; right-click remains available.
+
+VNet configuration opens directly to name, region and address-space editing.
+**Edit first subnet** opens that original subnet; subnet-free VNets offer
+**Add subnet** through the existing authoring action. BGP communities, layout
+role and deletion remain in **Advanced VNet settings**, with configured values
+visible in its summary.
 
 In the mixed-network inspector, on-premises advertised prefixes, site ASNs and
 VNet address-space lists **save on blur** (click outside the field or press Tab).
@@ -81,6 +135,13 @@ empty canvas, and leave the current design unchanged.
    - **Spoke VNets**: Attach a **BGP NVA**, connect downstream standalone Azure VNets or downstream on-premises sites behind that NVA, or configure spoke connection route maps.
    - **On-Premises Sites**: Connect to hubs via **ExpressRoute**, **VPN** (BGP or Static), or **SD-WAN**; add site-to-site WAN links; or configure site route maps and static routing tables.
 5. **Save, Share, or Load JSON Topologies**: Use **Load**, **Save** and **Save As** for explicit artifact operations; recovery storage is not a JSON backup. See the [document lifecycle](./document-lifecycle.md) for destination and close behavior. Web users can explicitly save a cloud copy and enable a revocable read-only link through [Cloud account](./cloud-accounts.md#read-only-sharing). Old `#s=...` links remain read-only embedded snapshots; new full-topology links are no longer generated. Desktop users can share local JSON files.
+
+Virtual WAN connection association and explicit propagation targets use
+`<hub name>/<table name>`, including `hub1/default` and `hub1/none`.
+Original table IDs remain in association options and propagation tooltips and
+accessible descriptions. Propagation labels remain separate, case-sensitive
+subscriptions. This naming change does not add remote-table target support;
+invalid or unresolved saved references retain the existing admission errors.
 
 ---
 
@@ -162,7 +223,7 @@ in the [gallery evidence](../src/gallery-vwan-evidence.ts).
 
 ---
 
-## 7. Inspecting Effective Routes, Path Explorer & Automated Diagnostics
+## 7. Inspecting Effective Routes, Flow Explorer & Automated Diagnostics
 
 ### Effective Routes & BGP Table Inspector
 Right-click any hub, site, or ExpressRoute location and select **BGP table**, **Learned routes**, or **Advertised routes** to inspect all candidate routes, AS paths, and selection tie-breakers:
@@ -198,14 +259,20 @@ decisions are retained; restore existing decisions to free space. Existing files
 without the field remain supported. Informational peering-bypass messages keep
 their existing severity and are not promoted to warnings by this feature.
 
-### Interactive Path Explorer
-Right-click any node and select **Open path explorer** to trace specific source-to-destination flows and expand **"Why this path?"** for hop-by-hop explanations:
-
-![Interactive Path Explorer](./images/07-trace-flow-canvas.png)
+### Interactive Flow Explorer
+Right-click a node and select **Open path explorer** (an existing route-context action) to open the shared, document-scoped Flow workspace. Choose the source and destination once; **Run** evaluates routing without ports. Enable **Add traffic details** and complete the protocol and both ports before explicitly running a supported packet check. One numbered **Path** presents the result and its main-canvas projection; expand hop or all-evidence details for forwarding explanations, provenance, ranges and unknown boundaries. Input or topology edits invalidate evidence until the next **Run**:
 
 ---
 
 ## 8. Azure Bicep Export & Observed Snapshot Comparison
+
+Full Hybrid **Load file** accepts original WAN captures and explicit two-WAN
+capture envelopes as native-v2 documents, retaining VNet prefixes, hub contexts
+and optional P2S pools without fabricating subnets or clients. **Azure & Bicep**
+also offers Virtual WAN collection scope, bounded native hub-next-hop comparison
+and a selected single-WAN Bicep starter for reviewed hubs, secured-hub Routing
+Intent and existing-VNet attachments. Preview and cost acknowledgment are
+required. See [supported resources and evidence limits](azure-files.md#full-hybrid-wan-files).
 
 Open **Azure**, then the applicable **Azure files** or **Azure & Bicep** panel to:
 - **Download a scoped Azure Bicep starter (`.bicep`)**. Review prerequisites, supported resources and omissions before deployment; it is not a complete production design. The VWAN attachment starter does not modify existing VNets.
@@ -315,6 +382,29 @@ Evidence: [native gallery experiment](../src/gallery-aznet-evidence.test.ts) and
 
 ## 9. Current Workspace and Modeling Workflows
 
+**VNet detail** connects visible original NVA and ARS icons with long dashed,
+**BGP**-labeled control-plane links. A configured link remains red when its
+modeled peer is unavailable, including whole-VM failure; it disappears when
+either endpoint is hidden. These are not packet paths or live adjacencies.
+Use **BGP neighbors** for the exact peer evidence and peers in other VNets.
+
+To configure active/standby advertisements, right-click the NVA and choose
+**Configure Appliance**, then expand **Advertised route attributes**. Set the
+**AS-path suffix** for each advertised prefix: with ASN `65080`, leave the
+primary suffix empty and enter `65080 65080` on the standby, then **Save peer
+route attributes**. The engine adds the NVA ASN first, yielding `[65080]`
+versus `[65080, 65080, 65080]`. With other ranking inputs equal, the shorter
+path wins. These source attributes apply to the original NVA's advertisements,
+not to one specific ARS peer; inspect ARS routes to confirm the result.
+
+Equal-ranked Route Server NVA advertisements remain unresolved candidates, not
+qualified ECMP. Effective subnet routes and traces retain that uncertainty.
+Forward and reply traces are independent deterministic representatives: even
+when both traverse the same NVA, they do not certify real return-path symmetry.
+Connectivity and resilience assessments keep such paths unassessed. An explicit
+preferred AS path or selected UDR can resolve the modeled route choice; Azure
+flow hashing, convergence and live session continuity remain outside this evidence.
+
 The [bilingual documentation site](https://aznet-simulator.com/docs/) also ships
 with Electron. These stable sections contain the same user-facing workflows:
 
@@ -354,11 +444,15 @@ shares local JSON, not cloud links. See [cloud account details](./cloud-accounts
 
 ### Resource-selected DNS
 
-Open **Tools > DNS** (legacy: **Workspace controls > DNS**). In **DNS
+Open **Tools > DNS**. In **DNS
 configuration**, add a private zone, exact A/CNAME records and explicit VNet
 links. Declare the client VNet's DNS setting; legacy settings are not silently
 assumed to be Azure-provided. Select a modeled target and choose **Resolve
 selected resource**; no FQDN is typed for lookup.
+
+Canvas DNS links use a dedicated rose color for DNS visibility relationships,
+not packet paths. Completed links are dashed; unknown links are dotted and
+explicitly labeled. State does not rely on color alone.
 
 Bind a Blob storage account name to an original private endpoint to derive its
 service FQDN; optionally select its private DNS zone group. Bind a VM host label
@@ -402,6 +496,30 @@ Private Application Gateway TCP and Standard/Premium Firewall explicit or
 intercepted application proxies model separate client/upstream connections using
 original declarations. HTTP Host and non-inspected HTTPS SNI have different
 destination semantics. These contracts do not promise UI editors for every field.
+Packet and Application Paths show before/after addresses at every modeled
+stage, including unchanged stages; translated ranges do not overwrite original
+input fields. In **Flow > Add traffic details**, **Assess connection-owned VPN
+NAT** uses the same Run with an explicit original connection, crossing direction
+and initiator-visible tuple. Original site/subnet/workload identity remains
+separate from aliases; dynamic ranges are not observed allocations and native
+VPN route hops are not packet tuples. See [VPN overlap NAT](VPN-OVERLAP-NAT.md)
+for supported crossings and negative controls.
+Basic v2 HTTP(S) additionally supports an explicitly selected public/private AppGW
+frontend, one original private backend and independently routed responses.
+Optional ordered URL-path rules select additional original private pools, each
+with its own protocol/port/declared health. In the HTTP configuration, keep the
+existing backend as default and order specific paths before terminal `*` patterns.
+First listed case-insensitive match wins, not longest-prefix or outer rule priority;
+no match selects default and unknown/unhealthy health never falls through.
+Use absolute ASCII path components only (no query/fragment); admitted encoded,
+non-ASCII or normalization-dependent paths stay unassessed. No rewrites/redirects.
+See the [bounded ordered-path contract](l7-dns-design.md#ordered-url-path-increment-157).
+Provisioned traditional/enhanced deployment capability and unknown WAF policy are
+separate gates. At most one original Firewall stage on one chosen leg is qualified:
+network-rule forwarding with declared private SNAT ranges, application-rule
+interception with a third connection, or public Firewall DNAT to the selected
+private frontend. X-Forwarded-For remains metadata, never an NSG source identity.
+See [the exact HTTP/Firewall contract](l7-dns-design.md#basic-https-and-firewall-composition-157-610).
 Generic HTTP delivery, Front Door, live DNS, TLS inspection, arbitrary extra-router
 composition, capacity and application availability remain unavailable/unassessed.
 Use the [current application contract](../src/application-capabilities.ts) and
@@ -433,35 +551,70 @@ compatible editor. The simulator supports at most two WAN scopes, not an Azure q
 
 This is a simulator edit, not an Azure resource move or negotiated gateway
 session. Unknown provenance stays unassessed; Full Hybrid does not author or infer
-this inter-WAN VPN. Native JSON and Undo/Redo retain fabric edits. Native VWAN
-multi-WAN and Full Hybrid explicit-WAN Bicep export are blocked rather than
+this inter-WAN VPN automatically. Full Hybrid supports explicit authoring from a
+hub's **Create inter-WAN VPN** context action. Native JSON and Undo/Redo retain fabric edits. Native VWAN
+multi-WAN and Full Hybrid inter-WAN Bicep export are blocked rather than
 flattening ownership. See [the full contract](./azure-files.md#authoring-vwan-fabrics).
+
+<a id="vnet-address-space-endpoints"></a>
+
+### Trace a VNet without subnet inventory
+
+In Full Hybrid, a VNet with declared IPv4 prefixes and an empty `subnets` array
+offers one routing endpoint per address-space prefix. Right-click the original
+VNet, choose **Open path explorer**, then select the source and destination
+prefixes in **Routing**. Review forward and return separately. Known subnet
+inventory keeps its existing subnet endpoints; no aggregate endpoint replaces it.
+
+The result reaches declared address space, not a fabricated subnet, NIC or
+workload. The bounded slice supports local address space, attached virtual hubs
+(including explicit inter-WAN and P2S routing) and ordinary whole-VNet peering.
+Subnet-scoped peering, connected-group, classic-gateway, appliance and Internet
+handoffs from an address-space cursor remain explicitly not assessed. Hub
+Routing Intent can still traverse its original Firewall. No packet/application
+endpoint or new address-space route-table query is inferred. Unknown evidence
+cannot certify delivery or isolation.
+
+Native-v2 headless flows use `{kind:"vnet",vnetId:"original ID"}` with explicit
+source/destination addresses. Require `capabilities.vnetAddressSpaceEndpoints`;
+older builds cannot assess this endpoint. Native JSON keeps its original VNet
+and empty subnet inventory. This is not a legacy converter or saved-design
+migration.
 
 <a id="p2s-remote-access"></a>
 
 ### Configure bounded P2S remote access
 
-**Prerequisite:** native VWAN, not Classic or Full Hybrid. Open a native VWAN
-file/sample explicitly if your current design uses the mixed native-v2 provider.
+**Prerequisite:** an explicit virtual hub. Full Hybrid native v2 and legacy
+native VWAN both support declared P2S remote access. No classic VNet P2S gateway
+or automatic provider conversion is implied.
 
-1. Right-click a hub, choose **Configure P2S gateway**, then **Add P2S gateway**.
+1. In Full Hybrid, choose **Configure virtual hub**, expand **P2S remote access**
+   and choose **Add P2S gateway**. In legacy VWAN, use **Configure P2S gateway**.
    Review gateway provenance, connection configurations and non-overlapping IPv4
-   **Client address pools**. Save the hub first.
-2. Choose **Add P2S client** from the hub menu. Select its gateway/configuration,
-   one exact pool address and **Declared connected client**.
+   **Client address pools**. Choose **Save P2S gateway** in Full Hybrid, or save the
+   legacy hub.
+2. In Full Hybrid, complete **Add representative P2S client** below the saved
+   gateway, then **Save P2S client**. Legacy VWAN uses **Add P2S client** in the hub
+   menu. Select one configuration, one exact pool address and
+   **Declared connected client**. Addresses are explicit, not automatically assigned.
 3. Set **Client route evidence**: **predicted** derives non-default routes from
    the hub's Default domain as an assumption; **configured** declares installed
    routes; **observed** also requires a capture timestamp; **unknown** cannot
-   certify forwarding. Use **Client routes** to inspect the resulting prefixes.
+   certify forwarding. The client editor shows the resulting prefixes.
 4. Trace client-to-destination and destination-to-client independently. Across
    an explicit inter-WAN VPN, destination exports and reply exports for the P2S
    pool are both required. A delivered forward trace alone is insufficient.
 
-Native JSON retains clients and evidence modes. Opt-in collector
+Native JSON retains clients and evidence modes. The legacy VWAN opt-in collector
 `-IncludeP2s` reads allowlisted gateway/configuration/pool facts, not authentication,
-sessions, representative clients or installed client routes. Bicep export is
-blocked. Automatic landscape diagnostics still enumerate spokes/sites; headless
-clients should request explicit `p2sClient` flow requirements. Split-tunnel IPv4
+sessions, representative clients or installed client routes. Full Hybrid WAN
+capture import retains P2S configurations and pools without inventing clients. Bicep export is
+blocked. Full Hybrid landscape diagnostics include representative clients;
+legacy landscape diagnostics still enumerate spokes/sites. Native-v2 headless
+endpoints use `{kind:"p2sClient",clientId:"original ID"}`; v1 uses `id`.
+Older native-v2 readers may retain these fields without modeling them, so require
+advertised P2S capability. Split-tunnel IPv4
 only: no profile download, authentication, automatic geographic hub selection,
 client-to-client, forced tunneling, OS metrics, live sessions or packet-delivery
 certification. See [P2S boundaries](./azure-files.md#bounded-p2s-remote-access).
@@ -510,10 +663,12 @@ and are route-learning controls, not packet ACLs.
    Virtual WAN networks** (`allowNonVirtualWanTraffic`). Native VWAN retains
    this setting but has no standalone VNet gateway source class; it does not
    filter hub-to-hub or customer routes there.
-3. For VWAN-to-standalone filtering, review source-hub **VWAN ExpressRoute route
-   tagging**: `legacy` is an explicit assumption, `upgraded` carries a known
-   filtering-bypass caveat, and `unknown` cannot certify filtering when the
-   receiver's remote-VWAN control is disabled.
+3. Disabling the receiver's remote-VWAN control shows a known route-map upgrade
+   filtering caveat. For qualified reproductions only, expand the source hub's
+   **Advanced simulation evidence** and set **Source hub route-map upgrade status**.
+   This is not an Azure setting or an editable BGP community: `legacy` is an explicit
+   not-upgraded assumption, `upgraded` carries a filtering-bypass caveat, and
+   `unknown` cannot certify filtering.
 4. Disable one receiver, inspect the imported Azure prefixes and trace both
    directions; restore it and repeat. Customer routes and reverse receiver
    settings are separate. Same-circuit directly attached VWAN/standalone VNet
@@ -533,7 +688,27 @@ transitive routing or change HRP. See [the field and evidence contract](./azure-
 **Prerequisite:** native v2, one internal Standard LB/frontend/pool and original
 single-NIC/single-IP `nva-vm` backends. Multiple NVAs alone do not configure HA.
 
-1. Open the owning **VNet detail > Standard Load Balancers**, choose **Select
+One separate public outbound-only Standard LB may share exactly those original
+NIC/IP tuples: one known public frontend/pool, a Standard static public IP and
+explicit TCP/UDP outbound rules, without probes or inbound rules. This supplies
+each NVA's own directly routed Internet SNAT independently of private probe
+health, not workload-transit Internet HA or session resilience.
+
+The VNet detail diagram places each LB once beside its backend NICs. Solid lines
+connect internal frontends to their declared subnet and public frontends to the
+right-hand **Public Internet** boundary; dashed lines connect declared NIC backends.
+The public LB is aligned with its backend group, not assigned to a subnet. The
+Internet bar is not a subnet, a global routing link or evidence of Internet access.
+Missing addresses stay unknown. Right-click (or Shift+F10) the LB for **Standard
+Load Balancers** or **Load Balancer relationships** in a focused configuration dialog.
+
+NICs use network-interface icons. A declared single-NIC NVA is connected beneath
+its NIC rather than shown as a second sibling VM. Devices backed by multiple NICs
+have one shared original, including when those NICs occupy the same subnet;
+NIC references reveal that original without copying it. NIC NSG and NVA actions
+remain separate. These are inventory relationships, not forwarding paths.
+
+1. Open the owning **VNet detail > Configuration and workload inventory > Standard Load Balancers**, choose **Select
    original LB**, then expand **Ordinary LB rules** and name the rule. Enable **Internal HA ports
    with Floating IP** and **Declare tuple-preserving NVA forwarding (unverified)**,
    bind the original frontend/pool/probe and choose **Save LB rule**.
@@ -543,10 +718,79 @@ single-NIC/single-IP `nva-vm` backends. Multiple NVAs alone do not configure HA.
 3. Associate a source-subnet UDR with next-hop type `VirtualAppliance` and the
    internal frontend's private IP. Configure the selected NVA's onward route and
    forwarding and an independent return path through the same required backend.
-4. In the packet panel choose original source/destination workloads and
-   **Trace packet routing**. Inspect both legs, selected backend, probe evidence
-   and symmetry; **Highlight original backend** locates the actual workload.
+4. Open **Checks > Flow explorer**; old packet/path shortcuts open the same
+   workspace. Choose the original source and destination once. **Run** first
+   evaluates routing without requiring ports; the displayed query addresses are
+   lookup context, not an observed packet tuple. To check a supported packet
+   flow, enable **Add traffic details**, complete the protocol and both ports,
+   then choose **Run**. **Exact curriculum probe** supplies the HA exercise
+   tuple but still requires an explicit run. A preset is not proof for every
+   port or client. The result uses one numbered **Path**, projected on the main
+   canvas; expand hop or all-evidence details to inspect directional tuples,
+   provenance, ranges, unknown boundaries, selected backend, probe evidence
+   and symmetry. Existing proxy client/backend connections stay separate, with
+   forward and conditional-response lanes; they are not one inferred end-to-end
+   packet session. **Highlight original backend** locates the actual workload.
+   Editing inputs or topology invalidates evidence and its canvas projection
+   until the next explicit **Run**. Existing export is **Route-only export**,
+   not a packet export.
+5. To declare an NVA backend healthy or unhealthy, right-click its representation
+   in **VNet detail** and choose **Declare LB backend health**. If it belongs to
+   multiple load balancers with probes, select the intended LB. This opens its
+   existing **Independent LB health probes** controls; declarations are per probe,
+   not a global NVA failure or a live health observation.
+   The NVA shows a crossed, red warning and dimmed icon when all its declared LB
+   probes are unhealthy. Mixed probe declarations use an amber warning instead.
+   Restoring health removes the warning; unknown health is not treated as failure.
+   For a whole-instance outage, choose **Simulate VM failure of …** instead.
+   This retains the NVA VM and all configuration, but makes every attached NIC
+   unavailable, excludes its load-balancer backends independently of declared
+   probe health, and withdraws its ARS/Virtual WAN BGP advertisements.
+   **Restore VM …** removes only that VM's fault; manual probe failures and other
+   failed VMs remain unchanged. This works without a load balancer or probe.
+   The saved topology carries `simulatedVmFailure: true` on the original NVA
+   appliance. Failure and restoration recalculate steady-state routing; they do
+   not model detection timers, convergence or existing-session continuity.
+
+VNet detail is diagram-first: subnet configuration, workload/NIC edits and
+application contracts open in separate dialogs through resource context menus.
+**Configuration and workload inventory** in its header retains the complete
+authoring entry point. Context actions open the same document-scoped **Flow
+explorer**. Escape closes the focused popup first and returns focus to its
+invoker without closing the diagram.
+Subnet **Trace from here** / **Trace to here** opens Flow with routing query
+context and no packet ports or workload inventory. Workload/NIC actions retain
+original identities; multiple IP configurations require a choice, and
+inventory configuration offers exact from/to actions beside each IP
+configuration. Group routing retains direction, shown/total coverage and
+individual-pair drill-down. Optional **Add traffic details** refines the shared
+endpoint draft to a supported packet check; it does not switch workspaces or
+fill an assumed tuple. An ordinary VNet subnet can instead use an explicitly
+labeled **Hypothetical subnet host**, without creating VM/NIC inventory. Its
+editable IPv4 suggestion starts at the subnet network address plus four and
+skips declared allocations; this is not a live availability check. Reserved,
+out-of-subnet, occupied, infrastructure and delegated addresses/subnets are
+rejected. Select **Run** to evaluate the complete request. Unknown NIC policy,
+translation, guest state, service membership and application delivery remain
+unassessed; Internet/service mappings and VWAN-only subnets are not supported
+for assumed hosts. A hypothetical host never satisfies an exact real-inventory
+curriculum probe. Hypothetical hosts are offered only for subnets without
+declared workload/NIC membership. Workloads with unknown addresses still make a
+subnet populated and require an explicit original workload IP configuration;
+no VM is selected automatically. The selectors include every eligible endpoint
+independently, without a shared search or a 100-choice cutoff. Routing query
+addresses are not presented as observed packet tuples. One numbered **Path**
+shows the result and its canvas projection; expandable hop and all-evidence
+sections retain provenance and make unknown values explicit. Input or topology
+edits invalidate evidence until **Run** is selected again. Use the outer close,
+**Back to topology**, or Escape to dismiss the investigation.
+Desktop investigations
+can resize or expand beside the canvas; narrow screens provide **Back to topology**.
    The route next hop stays the VIP and the packet tuple is preserved, not DNATed.
+   The diagram separates forward/reply hop chains, tuple changes, NSG outcomes
+   and conditional/unknown boundaries. Detailed evidence remains available.
+   Closing/reopening retains selections; topology or tuple edits invalidate the
+   prior result. This is modeled assessment, not live capture or delivery proof.
 
 Native JSON retains the rule and guest assumption; importing/capturing an HA rule
 alone does not establish that assumption or deployment support. No proprietary

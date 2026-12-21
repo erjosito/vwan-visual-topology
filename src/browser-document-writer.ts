@@ -1,5 +1,6 @@
 import type { ArtifactDestination, ArtifactWriter } from './document-commands'
 import { randomUUID } from './random-id'
+import { MAX_DOCUMENT_BYTES } from './json-limits'
 
 interface BrowserWritable {
   write(content: string): Promise<void>
@@ -30,7 +31,7 @@ async function revision(bytes: ArrayBuffer) {
 }
 async function fileRevision(handle: BrowserDocumentHandle) {
   const file = await handle.getFile()
-  if (file.size > 4_000_000) throw new Error('The file exceeds the supported document size.')
+  if (file.size > MAX_DOCUMENT_BYTES) throw new Error('The file exceeds the supported document size.')
   return revision(await file.arrayBuffer())
 }
 function browserPicker(): Picker | null {
@@ -91,7 +92,7 @@ export function createBrowserDocumentWriter(options: {
       throw new Error('The selected destination is not a browser file.')
     }
     const bytes = new TextEncoder().encode(content)
-    if (bytes.byteLength > 4_000_000) throw new Error('The topology exceeds the supported document size.')
+    if (bytes.byteLength > MAX_DOCUMENT_BYTES) throw new Error('The topology exceeds the supported document size.')
     if (choice.kind === 'download-copy') {
       downloadFile(content, choice.name)
       return { confirmed: false, name: choice.name }
@@ -157,7 +158,7 @@ export function createBrowserDocumentWriter(options: {
     bind,
     async read(handle: BrowserDocumentHandle) {
       const file = await handle.getFile()
-      if (file.size > 4_000_000) throw new Error('The file exceeds the supported document size.')
+      if (file.size > MAX_DOCUMENT_BYTES) throw new Error('The file exceeds the supported document size.')
       const bytes = await file.arrayBuffer()
       return { content: new TextDecoder('utf-8', { fatal: true }).decode(bytes), revision: await revision(bytes) }
     },

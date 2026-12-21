@@ -16,7 +16,7 @@ const repairedMatrix: [FirewallEndpoint, FirewallEndpoint, boolean][] = [
   ['branch-a', 'branch-b', false],
 ]
 
-describe.each(['vwan', 'full'] as const)('single-hub Firewall static forwarding (%s)', (mode) => {
+describe.each(['full'] as readonly ('vwan' | 'full')[])('single-hub Firewall static forwarding (%s)', (mode) => {
   const endpoint = (id: FirewallEndpoint) => mode === 'vwan'
     ? { kind: id.startsWith('branch') ? 'site' : 'spoke', id }
     : id.startsWith('branch') ? { kind: 'site', siteId: id } : { kind: 'subnet', vnetId: id, subnetId: `sub-${id}` }

@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { hubFirewallTopology } from '../tests/fixtures/hub-firewall'
+import { azHubFirewallTopology } from '../tests/fixtures/hub-firewall'
 import { executePlatform } from '../src/platform/service'
 import { renderFlow } from './render'
+import { RenderJobs } from './render-jobs'
+import type { PlatformResult } from '../src/platform/contract'
 
 export function renderFixture() {
   return executePlatform({
-    contractVersion: 1, operation: 'evaluate', document: { mode: 'vwan', topology: hubFirewallTopology() },
+    contractVersion: 1, operation: 'evaluate', document: { mode: 'full', topology: azHubFirewallTopology() },
     requirements: [{
-      id: 'trusted-bypass', kind: 'flow', source: { kind: 'spoke', id: 'trusted-a' }, target: { kind: 'site', id: 'branch-a' },
+      id: 'trusted-bypass', kind: 'flow', source: { kind: 'subnet', vnetId: 'trusted-a', subnetId: 'sub-trusted-a' }, target: { kind: 'site', siteId: 'branch-a' },
       sourceAddress: '10.10.0.4', destinationAddress: '10.50.0.4', expectation: 'allow',
       firewallPolicy: { hubId: 'hub-local', forward: 'bypassed', reverse: 'bypassed' },
     }],
@@ -40,6 +42,13 @@ export function gifFrames(bytes: Uint8Array) {
 }
 
 describe('local GIF/SVG/PNG flow encoding', () => {
+  it.each(['vwan', 'hub-spoke'] as const)('rejects retained %s results before rendering or dispatching a worker', async mode => {
+    const source = renderFixture()
+    const retired = { ...source, document: { ...source.document, mode } } as unknown as PlatformResult
+    await expect(renderFlow(retired, 'trusted-bypass')).rejects.toThrow('Only full mode')
+    expect(() => new RenderJobs().start(retired, 'trusted-bypass')).toThrow('Only full mode')
+  })
+
   it.each([1500, 2000] as const)('encodes a real %i ms loop with moving frames', async durationMs => {
     const result = await renderFlow(renderFixture(), 'trusted-bypass', { durationMs, width: 640 })
     expect(new TextDecoder().decode(result.bytes.slice(0, 6))).toBe('GIF89a')

@@ -1,10 +1,18 @@
 import { cidr, contains, formatIpv4, ipv4 } from './ipv4'
 import type { Topology } from './model'
 import type { AzNetTopology } from './azure-net/model'
+import { resolveFirewallPolicyTopology, validateFirewallPolicyInventory, type FirewallPolicy, type FirewallPolicyAttachment } from './firewall-policy'
 
 export interface InventorySubnet { id: string; name: string; prefix: string }
 export interface InventoryOwner { kind: 'spoke' | 'vnet'; id: string }
 export interface Workload { id: string; name: string; nicIds: string[]; backingDeviceId?: string }
+
+export function failedWorkloadVm(topology: InventoryTopology, workloadId: string) {
+  if (topology.version !== 2) return
+  const workload = topology.inventory?.workloads.find(workload => workload.id === workloadId)
+  return topology.vnets.flatMap(vnet => vnet.appliances)
+    .find(device => device.id === workload?.backingDeviceId && device.kind === 'nva-vm' && device.simulatedVmFailure)
+}
 export interface NicIpConfiguration { id: string; name: string; subnetId: string; privateIp?: string; publicIpId?: string; primary?: boolean }
 export interface NetworkNic { id: string; name: string; owner: InventoryOwner; ipConfigurations: NicIpConfiguration[] }
 export interface PublicIp { id: string; name: string; address?: string; sku?: 'Standard' | 'Basic' | 'StandardV2'; allocation?: 'Static' | 'Dynamic' }
@@ -45,7 +53,11 @@ export interface LoadBalancerProbe {
   protocol: 'tcp' | 'http' | 'https'
   port: number
   requestPath?: string
-  health: { target: WorkloadIpReference; status: 'healthy' | 'unhealthy' | 'unknown' }[]
+  health: {
+    target: WorkloadIpReference
+    status: 'healthy' | 'unhealthy' | 'unknown'
+    simulatedNvaFailure?: { applianceId: string; previousStatus: 'healthy' | 'unhealthy' | 'unknown' | 'absent' }
+  }[]
 }
 export interface LoadBalancerRule {
   id: string
@@ -103,7 +115,7 @@ export interface DnatRule {
   sourcePrefixes: string[]
   publicIpId: string
   frontendPort: number
-  target: WorkloadIpReference
+  target: WorkloadIpReference | import('./packet-service-point').ApplicationFrontendReference
   translatedPort: number
 }
 export type RouterDnatPolicy = {
@@ -158,6 +170,8 @@ export interface NetworkInventory {
   natGateways?: NatGateway[]
   routerSnatPolicies?: RouterSnatPolicy[]
   routerDnatPolicies?: RouterDnatPolicy[]
+  firewallPolicies?: FirewallPolicy[]
+  firewallPolicyAttachments?: FirewallPolicyAttachment[]
   privateLinkServices?: PrivateLinkService[]
   privateEndpointConnections?: PrivateEndpointConnection[]
   loadBalancers?: NetworkLoadBalancer[]
@@ -194,6 +208,8 @@ export function publicIpv4(address: string): boolean {
 }
 
 export function validateInventory(topology: InventoryTopology): void {
+  validateFirewallPolicyInventory(topology)
+  topology = resolveFirewallPolicyTopology(topology)
   if (topology.inventory === undefined && (topology.version === 2 || !topology.spokes.some((spoke) => spoke.subnets !== undefined))) return
   const fail = (message: string): never => { throw new Error(`Inventory: ${message}`) }
   const text = (value: unknown, label: string, isId = false): string => {
@@ -554,6 +570,13 @@ export function validateInventory(topology: InventoryTopology): void {
       const sources = list(rule.sourcePrefixes, 'DNAT source prefixes')
       if (!sources.length || sources.some((prefix) => !cidr(text(prefix, 'DNAT source prefix')))) fail('DNAT requires explicit IPv4 source prefixes')
       const target = object(rule.target)
+      if (target.kind === 'application-frontend') {
+        if (policy.kind !== 'firewall-dnat' || Object.keys(target).some((field) => !['kind', 'serviceId', 'frontendId'].includes(field))) fail('only Firewall DNAT supports original application frontend targets')
+        const serviceId = text(target.serviceId, 'DNAT service ID', true), frontendId = text(target.frontendId, 'DNAT service frontend ID', true)
+        const service = topology.application?.services.find((entry) => entry.id === serviceId && entry.kind === 'application-gateway')
+        if (topology.version !== 2 || !service?.httpProxy?.frontends.some((entry) => entry.id === frontendId && entry.kind === 'private')) fail('DNAT requires an original private HTTP service frontend')
+        continue
+      }
       if (Object.keys(target).some((field) => !['workloadId', 'nicId', 'ipConfigurationId'].includes(field))) fail('unsupported DNAT target field')
       for (const field of ['workloadId', 'nicId', 'ipConfigurationId']) text(target[field], `DNAT target ${field}`, true)
       const endpoint = namedEndpoints(topology).find(({ workload, nic, config }) => workload.id === target.workloadId
@@ -649,11 +672,20 @@ export function validateInventory(topology: InventoryTopology): void {
       const health = new Set<string>()
       for (const entry of list(probe.health, 'LB declared health')) {
         const state = object(entry)
-        supportedFields(state, ['target', 'status'], 'LB health')
+        supportedFields(state, ['target', 'status', 'simulatedNvaFailure'], 'LB health')
         const endpoint = endpointReference(state.target), key = workloadEndpointKey({ kind: 'workload', ...state.target as WorkloadIpReference })
         if (!sameInventoryOwner(endpoint.nic.owner, owner as unknown as InventoryOwner) || !pools.some((pool) => memberInPool(pool, state.target))
           || health.has(key) || !['healthy', 'unhealthy', 'unknown'].includes(String(state.status))) fail('invalid or duplicate original LB probe health')
         health.add(key)
+        if (state.simulatedNvaFailure !== undefined) {
+          const fault = object(state.simulatedNvaFailure)
+          supportedFields(fault, ['applianceId', 'previousStatus'], 'simulated NVA failure')
+          if (state.status !== 'unhealthy' || !['healthy', 'unhealthy', 'unknown', 'absent'].includes(String(fault.previousStatus))
+            || endpoint.workload.backingDeviceId !== fault.applianceId || topology.version !== 2
+            || !topology.vnets.some(vnet => vnet.id === owner.id && vnet.appliances.some(device => device.id === fault.applianceId && device.kind === 'nva-vm'))) {
+            fail('simulated NVA failure requires its original NVA backend and prior declared health')
+          }
+        }
       }
       return probe
     })
@@ -828,6 +860,8 @@ export function pruneDeletedInventory(next: InventoryTopology, previous: Invento
     !routerExists(previous, policy.owner) || routerExists(next, policy.owner))
   if (next.inventory.routerDnatPolicies) next.inventory.routerDnatPolicies = next.inventory.routerDnatPolicies.filter((policy) =>
     !routerExists(previous, policy.owner) || routerExists(next, policy.owner))
+  if (next.inventory.firewallPolicyAttachments) next.inventory.firewallPolicyAttachments = next.inventory.firewallPolicyAttachments.filter((attachment) =>
+    routerExists(next, { kind: 'appliance', id: attachment.applianceId }))
   if (next.inventory.natGateways) next.inventory.natGateways = next.inventory.natGateways.filter((gateway) => {
     const oldOwner = before.find((owner) => sameInventoryOwner(owner, gateway.owner))
     const newOwner = after.find((owner) => sameInventoryOwner(owner, gateway.owner))
@@ -866,8 +900,10 @@ export function pruneDeletedInventory(next: InventoryTopology, previous: Invento
     if (workload.backingDeviceId && oldDevices.has(workload.backingDeviceId) && !newDevices.has(workload.backingDeviceId)) delete workload.backingDeviceId
   }
   for (const policy of next.inventory.routerDnatPolicies ?? []) {
-    policy.rules = policy.rules.filter((rule) => namedEndpoints(next).some(({ workload, nic, config }) =>
-      workload.id === rule.target.workloadId && nic.id === rule.target.nicId && config.id === rule.target.ipConfigurationId))
+    policy.rules = policy.rules.filter(({ target }) => 'kind' in target ? next.application?.services.some((service) =>
+      service.id === target.serviceId && service.httpProxy?.frontends.some((frontend) => frontend.id === target.frontendId && frontend.kind === 'private'))
+      : namedEndpoints(next).some(({ workload, nic, config }) =>
+        workload.id === target.workloadId && nic.id === target.nicId && config.id === target.ipConfigurationId))
   }
   if (next.inventory.loadBalancers) next.inventory.loadBalancers = next.inventory.loadBalancers.filter((lb) => {
     const oldOwner = before.find((owner) => sameInventoryOwner(owner, lb.owner)), newOwner = after.find((owner) => sameInventoryOwner(owner, lb.owner))
@@ -879,6 +915,14 @@ export function pruneDeletedInventory(next: InventoryTopology, previous: Invento
     for (const pool of lb.pools) pool.members = pool.members.filter(exists)
     for (const probe of lb.probes) probe.health = probe.health.filter((state) => exists(state.target)
       && lb.pools.some((pool) => pool.members.some((member) => workloadEndpointKey({ kind: 'workload', ...member }) === workloadEndpointKey({ kind: 'workload', ...state.target }))))
+    for (const probe of lb.probes) probe.health = probe.health.flatMap(state => {
+      const fault = state.simulatedNvaFailure
+      if (!fault || next.inventory!.workloads.some(workload => workload.id === state.target.workloadId && workload.backingDeviceId === fault.applianceId)) return [state]
+      if (fault.previousStatus === 'absent') return []
+      const restored = { ...state, status: fault.previousStatus }
+      delete restored.simulatedNvaFailure
+      return [restored]
+    })
     lb.inboundNatRules = lb.inboundNatRules.filter((rule) => exists(rule.target) && lb.frontends.some((frontend) => frontend.id === rule.frontendId))
     lb.rules = lb.rules.filter((rule) => lb.frontends.some((frontend) => frontend.id === rule.frontendId))
     lb.outboundRules = lb.outboundRules.filter((rule) => {

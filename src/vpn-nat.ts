@@ -48,6 +48,10 @@ export function mappedVpnAddress(address: string, from: string, to: string) {
   return formatIpv4(cidr(to)!.network + ipv4(address)! - cidr(from)!.network)
 }
 
+export function isClassicVpnNatSku(sku: string | undefined): sku is ClassicVpnNatGateway['sku'] {
+  return /^VpnGw[2-5](AZ)?$/.test(sku ?? '')
+}
+
 /** Separate provider admission: never infer a classic SKU or NAT associations from transport alone. */
 export function validateVpnNat(topology: AzNetTopology): void {
   const fail = (message: string): never => { throw new Error(`VPN NAT: ${message}`) }

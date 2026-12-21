@@ -1,27 +1,25 @@
 import { createContext, useContext, useId, useLayoutEffect, useState, useSyncExternalStore, type Dispatch, type ReactNode, type SetStateAction } from 'react'
-import type { Topology } from './model'
 import type { AzNetTopology } from './azure-net/model'
 import type { PlatformDocument } from './platform/contract'
 import type { PracticeRequest, PracticeWorkspace } from './learning/practice-workspace'
 import type { CourseRunner, LearningObservation, RunnerState } from './learning/runner'
 import type { LedgerState } from './learning/progress-ledger'
-import type { SyncStatus } from './cloud/progress-sync'
+import type { ProgressConflict, SyncStatus } from './cloud/progress-sync'
 import type { CloudDocumentSource, DocumentSaveSnapshot, DocumentSaveState } from './cloud/document-state'
 import type { WorkspaceStorage } from './workspace-session'
 import type { createDocumentCommands, ArtifactDestination, ArtifactSnapshot } from './document-commands'
+import type { FailureDomain } from './failures'
 
 export type WorkspaceEditorHistory =
-  | { provider: 'vwan'; topology: Topology; past: Topology[]; future: Topology[]; error: string; saveError: string; backup: string }
-  | { provider: 'azure-net'; topology: AzNetTopology; sampleId: string; past: AzNetTopology[]; future: AzNetTopology[];
+  { provider: 'azure-net'; topology: AzNetTopology; sampleId: string; past: AzNetTopology[]; future: AzNetTopology[];
       recovery: { source: string; raw: string; message: string }[]; recoveryAcknowledged: boolean; pendingUrlSample: string }
 
 export const WorkspaceSessionContext = createContext<{
   tabId?: string
   openLibrary: () => void
   newDocument?: () => void
-  presentationPreview?: boolean
-  setPresentationPreview?: (preview: boolean) => void
   openDocument: (input: unknown, source?: CloudDocumentSource, options?: { sampleId?: string; candidateId?: string; destination?: ArtifactDestination }) => Promise<string | undefined>
+  reportImportError?: (error: unknown) => void
   artifactCommands?: ReturnType<typeof createDocumentCommands>
   loadFile?: () => Promise<void>
   clearDocument?: () => void
@@ -32,7 +30,10 @@ export const WorkspaceSessionContext = createContext<{
   getRequestVersion: () => number
   capture?: unknown
   consumeCapture?: () => void
-  openPractice?: (request: PracticeRequest, signal?: AbortSignal) => Promise<void>
+  openPractice?: (request: PracticeRequest, signal?: AbortSignal, replaceObsolete?: boolean) => Promise<void>
+  hasPractice?: boolean
+  obsoletePractice?: boolean
+  discardPractice?: () => Promise<boolean>
   practice?: PracticeWorkspace
   savePractice?: (document: PlatformDocument) => void
   getEditorHistory?: () => WorkspaceEditorHistory | undefined
@@ -45,12 +46,14 @@ export const WorkspaceSessionContext = createContext<{
   learning?: CourseRunner
   learningState?: RunnerState
   reportLearningObservation?: (event: LearningObservation) => void
+  reportLearningFailures?: (domains: FailureDomain[]) => void
   learningProgress?: LedgerState
   resetLearningProgress?: (expected: LedgerState) => Promise<boolean>
   retryLearningProgress?: () => Promise<boolean>
   backupLearningProgress?: (legacy: boolean) => string | null | undefined
   cloudProgress?: {
     status?: SyncStatus
+    conflict?: ProgressConflict
     refresh: (choice?: 'cloud' | 'local') => Promise<void> | undefined
     hasAnonymousProgress: boolean
     importAnonymous: () => Promise<boolean>

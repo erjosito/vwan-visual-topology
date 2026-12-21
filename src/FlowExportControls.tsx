@@ -42,6 +42,7 @@ function FlowExportContent({ document, flow }: Props) {
     }
   }
   return <div className="flow-export-controls">
+    <strong>{t('Route-only export')}</strong>
     <div className="row">
       <label>{t('Flow export format')} <select aria-label={t('Flow export format')} disabled={busy} value={format} onChange={event => setFormat(event.target.value as typeof format)}>
         <option value="gif">GIF</option><option value="svg">SVG</option><option value="png">PNG</option>

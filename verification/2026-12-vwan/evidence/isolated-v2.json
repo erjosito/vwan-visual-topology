@@ -1,0 +1,386 @@
+{
+  "hubs": [
+    {
+      "routeTablesStatus": "captured",
+      "virtualWanId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualWans/qualification-wan",
+      "name": "qualification-north",
+      "connections": [
+        {
+          "virtualNetworkId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualNetworks/north-blue",
+          "name": "north-blue",
+          "defaultRouting": false,
+          "id": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north/hubVirtualNetworkConnections/north-blue",
+          "routingConfiguration": {
+            "propagatedTableIds": [
+              "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north/hubRouteTables/blue",
+              "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north/hubRouteTables/defaultRouteTable"
+            ],
+            "labels": [
+              "blue",
+              "default"
+            ],
+            "associatedTableId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north/hubRouteTables/blue",
+            "unsupportedControls": [],
+            "status": "captured"
+          },
+          "addressPrefixes": [
+            "10.82.0.0/16"
+          ],
+          "enableInternetSecurity": false,
+          "bgpCommunities": null
+        },
+        {
+          "virtualNetworkId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualNetworks/north-red",
+          "name": "north-red",
+          "defaultRouting": false,
+          "id": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north/hubVirtualNetworkConnections/north-red",
+          "routingConfiguration": {
+            "propagatedTableIds": [
+              "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north/hubRouteTables/red",
+              "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north/hubRouteTables/defaultRouteTable"
+            ],
+            "labels": [
+              "red",
+              "default"
+            ],
+            "associatedTableId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north/hubRouteTables/red",
+            "unsupportedControls": [],
+            "status": "captured"
+          },
+          "addressPrefixes": [
+            "10.81.0.0/16"
+          ],
+          "enableInternetSecurity": false,
+          "bgpCommunities": null
+        }
+      ],
+      "addressPrefix": "10.245.0.0/23",
+      "unsupportedFeatures": [
+        "Hub branch-to-branch transit is disabled."
+      ],
+      "location": "swedencentral",
+      "id": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north",
+      "gatewayTypes": [],
+      "p2sGateway": null,
+      "hubRoutingPreference": "ExpressRoute",
+      "branchRoutingStatus": "captured",
+      "routingPolicies": [],
+      "expressRouteGateway": null,
+      "routeTables": [
+        {
+          "staticRoutes": [],
+          "id": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north/hubRouteTables/defaultRouteTable",
+          "labels": [
+            "default"
+          ],
+          "name": "defaultRouteTable"
+        },
+        {
+          "staticRoutes": [],
+          "id": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north/hubRouteTables/noneRouteTable",
+          "labels": [
+            "none"
+          ],
+          "name": "noneRouteTable"
+        },
+        {
+          "staticRoutes": [],
+          "id": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north/hubRouteTables/red",
+          "labels": [
+            "red"
+          ],
+          "name": "red"
+        },
+        {
+          "staticRoutes": [],
+          "id": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north/hubRouteTables/blue",
+          "labels": [
+            "blue"
+          ],
+          "name": "blue"
+        }
+      ]
+    },
+    {
+      "routeTablesStatus": "captured",
+      "virtualWanId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualWans/qualification-wan",
+      "name": "qualification-west",
+      "connections": [
+        {
+          "virtualNetworkId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualNetworks/west-red",
+          "name": "west-red",
+          "defaultRouting": false,
+          "id": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west/hubVirtualNetworkConnections/west-red",
+          "routingConfiguration": {
+            "propagatedTableIds": [
+              "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west/hubRouteTables/red",
+              "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west/hubRouteTables/defaultRouteTable"
+            ],
+            "labels": [
+              "red",
+              "default"
+            ],
+            "associatedTableId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west/hubRouteTables/red",
+            "unsupportedControls": [],
+            "status": "captured"
+          },
+          "addressPrefixes": [
+            "10.83.0.0/16"
+          ],
+          "enableInternetSecurity": false,
+          "bgpCommunities": null
+        },
+        {
+          "virtualNetworkId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualNetworks/west-blue",
+          "name": "west-blue",
+          "defaultRouting": false,
+          "id": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west/hubVirtualNetworkConnections/west-blue",
+          "routingConfiguration": {
+            "propagatedTableIds": [
+              "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west/hubRouteTables/blue",
+              "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west/hubRouteTables/defaultRouteTable"
+            ],
+            "labels": [
+              "blue",
+              "default"
+            ],
+            "associatedTableId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west/hubRouteTables/blue",
+            "unsupportedControls": [],
+            "status": "captured"
+          },
+          "addressPrefixes": [
+            "10.84.0.0/16"
+          ],
+          "enableInternetSecurity": false,
+          "bgpCommunities": null
+        }
+      ],
+      "addressPrefix": "10.246.0.0/23",
+      "unsupportedFeatures": [
+        "Hub branch-to-branch transit is disabled."
+      ],
+      "location": "northeurope",
+      "id": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west",
+      "gatewayTypes": [],
+      "p2sGateway": null,
+      "hubRoutingPreference": "ASPath",
+      "branchRoutingStatus": "captured",
+      "routingPolicies": [],
+      "expressRouteGateway": null,
+      "routeTables": [
+        {
+          "staticRoutes": [],
+          "id": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west/hubRouteTables/defaultRouteTable",
+          "labels": [
+            "default"
+          ],
+          "name": "defaultRouteTable"
+        },
+        {
+          "staticRoutes": [],
+          "id": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west/hubRouteTables/noneRouteTable",
+          "labels": [
+            "none"
+          ],
+          "name": "noneRouteTable"
+        },
+        {
+          "staticRoutes": [],
+          "id": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west/hubRouteTables/red",
+          "labels": [
+            "red"
+          ],
+          "name": "red"
+        },
+        {
+          "staticRoutes": [],
+          "id": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west/hubRouteTables/blue",
+          "labels": [
+            "blue"
+          ],
+          "name": "blue"
+        }
+      ]
+    }
+  ],
+  "warnings": [],
+  "context": {
+    "tenantId": "00000000-0000-4000-8000-000000000002",
+    "subscriptionId": "00000000-0000-4000-8000-000000000003",
+    "azureCliVersion": "2.94.1",
+    "cloud": "AzureCloud"
+  },
+  "wan": {
+    "allowVnetToVnetTraffic": null,
+    "location": "swedencentral",
+    "allowBranchToBranchTraffic": true,
+    "name": "qualification-wan",
+    "id": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualWans/qualification-wan",
+    "type": "Standard"
+  },
+  "complete": true,
+  "kind": "azure-vwan-capture",
+  "version": 2,
+  "collectorVersion": "2",
+  "observations": {
+    "startedAt": "2026-12-15T09:06:12.1731909Z",
+    "tables": [
+      {
+        "routes": [],
+        "resourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north/hubRouteTables/defaultRouteTable",
+        "hubResourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north",
+        "apiVersion": "az network vhub get-effective-routes",
+        "capturedAt": "2026-12-15T09:06:41.7958587Z",
+        "resourceType": "RouteTable",
+        "warnings": [],
+        "status": "empty"
+      },
+      {
+        "routes": [
+          {
+            "nextHopType": "Virtual Network Connection",
+            "routeOrigin": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north/hubVirtualNetworkConnections/north-blue",
+            "nextHops": [
+              "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north/hubVirtualNetworkConnections/north-blue"
+            ],
+            "asPath": "",
+            "addressPrefixes": [
+              "10.82.0.0/16"
+            ]
+          },
+          {
+            "nextHopType": "Remote Hub",
+            "routeOrigin": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west",
+            "nextHops": [
+              "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west"
+            ],
+            "asPath": "65520-65520",
+            "addressPrefixes": [
+              "10.84.0.0/16"
+            ]
+          }
+        ],
+        "resourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north/hubRouteTables/blue",
+        "hubResourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north",
+        "apiVersion": "az network vhub get-effective-routes",
+        "capturedAt": "2026-12-15T09:06:59.6244868Z",
+        "resourceType": "RouteTable",
+        "warnings": [],
+        "status": "complete"
+      },
+      {
+        "routes": [
+          {
+            "nextHopType": "Virtual Network Connection",
+            "routeOrigin": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north/hubVirtualNetworkConnections/north-red",
+            "nextHops": [
+              "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north/hubVirtualNetworkConnections/north-red"
+            ],
+            "asPath": "",
+            "addressPrefixes": [
+              "10.81.0.0/16"
+            ]
+          },
+          {
+            "nextHopType": "Remote Hub",
+            "routeOrigin": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west",
+            "nextHops": [
+              "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west"
+            ],
+            "asPath": "65520-65520",
+            "addressPrefixes": [
+              "10.83.0.0/16"
+            ]
+          }
+        ],
+        "resourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north/hubRouteTables/red",
+        "hubResourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north",
+        "apiVersion": "az network vhub get-effective-routes",
+        "capturedAt": "2026-12-15T09:07:16.8852310Z",
+        "resourceType": "RouteTable",
+        "warnings": [],
+        "status": "complete"
+      },
+      {
+        "routes": [],
+        "resourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west/hubRouteTables/defaultRouteTable",
+        "hubResourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west",
+        "apiVersion": "az network vhub get-effective-routes",
+        "capturedAt": "2026-12-15T09:08:01.6231385Z",
+        "resourceType": "RouteTable",
+        "warnings": [],
+        "status": "empty"
+      },
+      {
+        "routes": [
+          {
+            "nextHopType": "Remote Hub",
+            "routeOrigin": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north",
+            "nextHops": [
+              "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north"
+            ],
+            "asPath": "65520-65520",
+            "addressPrefixes": [
+              "10.82.0.0/16"
+            ]
+          },
+          {
+            "nextHopType": "Virtual Network Connection",
+            "routeOrigin": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west/hubVirtualNetworkConnections/west-blue",
+            "nextHops": [
+              "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west/hubVirtualNetworkConnections/west-blue"
+            ],
+            "asPath": "",
+            "addressPrefixes": [
+              "10.84.0.0/16"
+            ]
+          }
+        ],
+        "resourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west/hubRouteTables/blue",
+        "hubResourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west",
+        "apiVersion": "az network vhub get-effective-routes",
+        "capturedAt": "2026-12-15T09:08:20.4135687Z",
+        "resourceType": "RouteTable",
+        "warnings": [],
+        "status": "complete"
+      },
+      {
+        "routes": [
+          {
+            "nextHopType": "Remote Hub",
+            "routeOrigin": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north",
+            "nextHops": [
+              "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-north"
+            ],
+            "asPath": "65520-65520",
+            "addressPrefixes": [
+              "10.81.0.0/16"
+            ]
+          },
+          {
+            "nextHopType": "Virtual Network Connection",
+            "routeOrigin": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west/hubVirtualNetworkConnections/west-red",
+            "nextHops": [
+              "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west/hubVirtualNetworkConnections/west-red"
+            ],
+            "asPath": "",
+            "addressPrefixes": [
+              "10.83.0.0/16"
+            ]
+          }
+        ],
+        "resourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west/hubRouteTables/red",
+        "hubResourceId": "/subscriptions/00000000-0000-4000-8000-000000000003/resourceGroups/lab-aznetsim-vwan-20261215-3ab721ad/providers/Microsoft.Network/virtualHubs/qualification-west",
+        "apiVersion": "az network vhub get-effective-routes",
+        "capturedAt": "2026-12-15T09:08:40.6044626Z",
+        "resourceType": "RouteTable",
+        "warnings": [],
+        "status": "complete"
+      }
+    ],
+    "version": 1,
+    "completedAt": "2026-12-15T09:09:01.6154704Z"
+  },
+  "capturedAt": "2026-12-15T09:09:01.6082106Z",
+  "routingContextVersion": 1
+}

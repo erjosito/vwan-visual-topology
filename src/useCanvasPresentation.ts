@@ -14,6 +14,8 @@ export const CanvasPresentationContext = createContext({
   setConnectionStyle: (_style: ConnectionStyle) => {},
   selectionActionsVisible: true,
   setSelectionActionsVisible: (_visible: boolean) => {},
+  groupEquivalentSpokes: false,
+  setGroupEquivalentSpokes: (_group: boolean) => {},
   getSelectionActionsPosition: (): CanvasPanelPosition | undefined => undefined,
   rememberSelectionActionsPosition: (_position: CanvasPanelPosition) => {},
 })

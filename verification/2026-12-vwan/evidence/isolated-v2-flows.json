@@ -1,0 +1,122 @@
+[
+  {
+    "source": "north-blue",
+    "destination": "north-red",
+    "expected": "dropped-no-route",
+    "passed": false,
+    "forward": "not-assessed",
+    "reverse": "not-assessed",
+    "forwardReason": "Virtual hub routing scope is unknown or unsupported; reachability and isolation are not established.",
+    "reverseReason": "Virtual hub routing scope is unknown or unsupported; reachability and isolation are not established."
+  },
+  {
+    "source": "north-blue",
+    "destination": "west-red",
+    "expected": "dropped-no-route",
+    "passed": false,
+    "forward": "not-assessed",
+    "reverse": "not-assessed",
+    "forwardReason": "Virtual hub routing scope is unknown or unsupported; reachability and isolation are not established.",
+    "reverseReason": "Virtual hub routing scope is unknown or unsupported; reachability and isolation are not established."
+  },
+  {
+    "source": "north-blue",
+    "destination": "west-blue",
+    "expected": "delivered",
+    "passed": false,
+    "forward": "not-assessed",
+    "reverse": "not-assessed",
+    "forwardReason": "Virtual hub routing scope is unknown or unsupported; reachability and isolation are not established.",
+    "reverseReason": "Virtual hub routing scope is unknown or unsupported; reachability and isolation are not established."
+  },
+  {
+    "source": "north-red",
+    "destination": "north-blue",
+    "expected": "dropped-no-route",
+    "passed": false,
+    "forward": "not-assessed",
+    "reverse": "not-assessed",
+    "forwardReason": "Virtual hub routing scope is unknown or unsupported; reachability and isolation are not established.",
+    "reverseReason": "Virtual hub routing scope is unknown or unsupported; reachability and isolation are not established."
+  },
+  {
+    "source": "north-red",
+    "destination": "west-red",
+    "expected": "delivered",
+    "passed": false,
+    "forward": "not-assessed",
+    "reverse": "not-assessed",
+    "forwardReason": "Virtual hub routing scope is unknown or unsupported; reachability and isolation are not established.",
+    "reverseReason": "Virtual hub routing scope is unknown or unsupported; reachability and isolation are not established."
+  },
+  {
+    "source": "north-red",
+    "destination": "west-blue",
+    "expected": "dropped-no-route",
+    "passed": false,
+    "forward": "not-assessed",
+    "reverse": "not-assessed",
+    "forwardReason": "Virtual hub routing scope is unknown or unsupported; reachability and isolation are not established.",
+    "reverseReason": "Virtual hub routing scope is unknown or unsupported; reachability and isolation are not established."
+  },
+  {
+    "source": "west-red",
+    "destination": "north-blue",
+    "expected": "dropped-no-route",
+    "passed": false,
+    "forward": "not-assessed",
+    "reverse": "not-assessed",
+    "forwardReason": "Virtual hub routing scope is unknown or unsupported; reachability and isolation are not established.",
+    "reverseReason": "Virtual hub routing scope is unknown or unsupported; reachability and isolation are not established."
+  },
+  {
+    "source": "west-red",
+    "destination": "north-red",
+    "expected": "delivered",
+    "passed": false,
+    "forward": "not-assessed",
+    "reverse": "not-assessed",
+    "forwardReason": "Virtual hub routing scope is unknown or unsupported; reachability and isolation are not established.",
+    "reverseReason": "Virtual hub routing scope is unknown or unsupported; reachability and isolation are not established."
+  },
+  {
+    "source": "west-red",
+    "destination": "west-blue",
+    "expected": "dropped-no-route",
+    "passed": false,
+    "forward": "not-assessed",
+    "reverse": "not-assessed",
+    "forwardReason": "Virtual hub routing scope is unknown or unsupported; reachability and isolation are not established.",
+    "reverseReason": "Virtual hub routing scope is unknown or unsupported; reachability and isolation are not established."
+  },
+  {
+    "source": "west-blue",
+    "destination": "north-blue",
+    "expected": "delivered",
+    "passed": false,
+    "forward": "not-assessed",
+    "reverse": "not-assessed",
+    "forwardReason": "Virtual hub routing scope is unknown or unsupported; reachability and isolation are not established.",
+    "reverseReason": "Virtual hub routing scope is unknown or unsupported; reachability and isolation are not established."
+  },
+  {
+    "source": "west-blue",
+    "destination": "north-red",
+    "expected": "dropped-no-route",
+    "passed": false,
+    "forward": "not-assessed",
+    "reverse": "not-assessed",
+    "forwardReason": "Virtual hub routing scope is unknown or unsupported; reachability and isolation are not established.",
+    "reverseReason": "Virtual hub routing scope is unknown or unsupported; reachability and isolation are not established."
+  },
+  {
+    "source": "west-blue",
+    "destination": "west-red",
+    "expected": "dropped-no-route",
+    "passed": false,
+    "forward": "not-assessed",
+    "reverse": "not-assessed",
+    "forwardReason": "Virtual hub routing scope is unknown or unsupported; reachability and isolation are not established.",
+    "reverseReason": "Virtual hub routing scope is unknown or unsupported; reachability and isolation are not established."
+  }
+]

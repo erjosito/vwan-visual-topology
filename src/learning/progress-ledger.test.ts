@@ -29,6 +29,22 @@ const storage = () => {
 }
 
 describe('versioned completion and first-award ledger', () => {
+  it('appends challenge editions without rewriting legacy records or awarding the same task twice', () => {
+    const old = completion(), ledger = recordCompletion(empty(), old)
+    const first = { ...old, lessonVersion: 1, lessonCompleted: false }
+    const second = { ...old, lessonVersion: 2, lessonCompleted: false }
+    const updated = recordCompletion(recordCompletion(ledger, first), second)
+    expect(parseProgressLedger(JSON.stringify(updated))).toEqual(updated)
+    expect(updated.completions).toEqual([old, first, second])
+    expect(ledger.completions).toEqual([old])
+    expect(recordCompletion(updated, second)).toBe(updated)
+    expect(earnedAwards(updated, old.courseId)).toEqual([old])
+    for (const metadata of [{ lessonVersion: 0, lessonCompleted: true }, { lessonVersion: 1 },
+      { lessonCompleted: true }, { lessonVersion: 1, lessonCompleted: 'yes' }]) {
+      expect(() => parseProgressLedger(JSON.stringify({ ...empty(), completions: [{ ...old, ...metadata }] }))).toThrow()
+    }
+  })
+
   it.each([exampleCourse, scenarioBundle])('ignores retired $course.id enrollment and awards without corrupting stored history', (bundle) => {
     const raw = storage()
     const historical = { ...empty(), enrollment: bundle.course.id,
@@ -112,8 +128,8 @@ describe('versioned completion and first-award ledger', () => {
       points: 180, belt: { id: 'white' }, pointsRemaining: 0, checkpointsRemaining: ['peering.explain'],
     })
     const awaitingCheckpoint = beltProgress(ledger, course, checkpointAssessments)
-    expect(nextBeltLabel(awaitingCheckpoint, 'en')).toBe('0 points to Yellow belt · Finish the stage to earn it')
-    expect(nextBeltLabel(awaitingCheckpoint, 'ja')).toBe('黄帯まであと 0 ポイント · ステージを完了して帯を獲得')
+    expect(nextBeltLabel(awaitingCheckpoint, 'en')).toBe('Points target reached. Complete this stage to earn Yellow belt.')
+    expect(nextBeltLabel(awaitingCheckpoint, 'ja')).toBe('必要ポイントに到達しました。このステージを完了すると黄帯を獲得できます。')
     ledger = recordCompletion(ledger, completion(6))
     expect(beltProgress(ledger, course, checkpointAssessments)).toMatchObject({
       points: 200, belt: { id: 'yellow' }, next: undefined, pointsRemaining: 0,
@@ -121,7 +137,8 @@ describe('versioned completion and first-award ledger', () => {
     expect(nextBeltLabel(beltProgress(ledger, course, checkpointAssessments), 'en')).toBe('Core belts completed')
     expect(nextBeltLabel(beltProgress(ledger, course, checkpointAssessments), 'ja')).toBe('基礎コースの帯をすべて獲得')
     const revised = checkpointAssessments.map((entry) => ({ ...entry, assessmentVersion: 2 }))
-    expect(beltProgress(ledger, course, revised).belt.id).toBe('white')
+    expect(beltProgress(ledger, course, revised).belt.id).toBe('yellow')
+    expect(beltProgress(ledger, course, revised.map((entry) => ({ ...entry, required: true }))).belt.id).toBe('white')
     ledger = recordCompletion(ledger, completion(6, { assessmentVersion: 2, points: 500 }))
     expect(beltProgress(ledger, course, revised).points).toBe(200)
     expect(beltProgress(ledger, course, revised).belt.id).toBe('yellow')

@@ -16,7 +16,9 @@ function admit(input: unknown): DesktopCloudRequest {
     || Buffer.byteLength(JSON.stringify(args)) > cloudLimits.bytes) throw new Error('Invalid cloud operation.')
   const valid = (() => {
     switch (value.operation) {
-      case 'getProgress': case 'listTopologies': case 'listShares': return args.length === 0
+      case 'getProgress': case 'listTopologies': case 'listShares':
+      case 'getLearningStatisticsConsent': case 'enableLearningStatistics': return args.length === 0
+      case 'disableLearningStatistics': return args.length === 1 && etag(args[0])
       case 'getTopology': return args.length === 1 && id(args[0])
       case 'deleteTopology': case 'revokeShare': return args.length === 2 && id(args[0]) && etag(args[1])
       case 'createShare': return args.length === 3 && id(args[0]) && id(args[1]) && etag(args[2])

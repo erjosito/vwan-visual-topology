@@ -1,0 +1,523 @@
+{
+  "productRevision": "89b795f7c84cbe05c92e465b99d4cb36ca102403",
+  "packageVersion": "0.20.3",
+  "executedAt": "2026-12-15T13:08:11.692Z",
+  "qualificationHarnessSha256": "3aefd140d4e102c952033e3d84205e0818925524f08a0a4a15f23041ff6bc5f7",
+  "serviceBundleSha256": "b887a1c378287f19edd3763dc16e4e9b9302af65e3fe6174bcb4c95bdacf02db",
+  "serviceBuildInputsSha256": "982acfe29c6d8cf733f943f14f6a2bc273cc698fbdfa6b4c8e8be216cfc75487",
+  "provenance": "current checkout built native platform; no connected MCP used for evaluation",
+  "liveQualification": "blocked - concrete bootstrap approval unavailable; no cloud writes",
+  "authoredScenarios": [
+    {
+      "id": "hrp-ExpressRoute",
+      "source": "authored-model-only",
+      "liveQualified": false,
+      "assessments": [
+        {
+          "id": "shared-present",
+          "outcome": "satisfied",
+          "reasons": []
+        },
+        {
+          "id": "vpn-only-present",
+          "outcome": "satisfied",
+          "reasons": []
+        },
+        {
+          "id": "er-only",
+          "outcome": "satisfied",
+          "reasons": []
+        },
+        {
+          "id": "never-advertised-absent",
+          "outcome": "satisfied",
+          "reasons": []
+        },
+        {
+          "id": "spoke-a-present",
+          "outcome": "satisfied",
+          "reasons": []
+        },
+        {
+          "id": "spoke-b-present",
+          "outcome": "satisfied",
+          "reasons": []
+        }
+      ],
+      "selectedTransport": "ExpressRoute",
+      "competition": {
+        "outcome": "satisfied",
+        "reason": "Both opposing transport candidates retained; selected protocol checked independently."
+      },
+      "commonCandidates": [
+        {
+          "id": "vhub:hub:er:hub-er:172.30.100.0/24:er-site",
+          "prefix": "172.30.100.0/24",
+          "asPath": [
+            12076,
+            65010
+          ],
+          "nextHopName": "Provider peering hypothesis → ER advertiser hypothesis (Site ER)",
+          "nextHopKind": "site",
+          "nextHopId": "er-site",
+          "originProtocol": "ExpressRoute",
+          "preferred": true,
+          "explanation": "Selected: ExpressRoute wins the ExpressRoute versus S2S VPN comparison.",
+          "connectionId": "hub-er",
+          "weight": 0
+        },
+        {
+          "id": "vhub:hub:vpn:hub-vpn:172.30.100.0/24",
+          "prefix": "172.30.100.0/24",
+          "asPath": [
+            65020
+          ],
+          "nextHopName": "VPN advertiser hypothesis (Hub VPN)",
+          "nextHopKind": "site",
+          "nextHopId": "vpn-site",
+          "originProtocol": "VPN",
+          "preferred": false,
+          "explanation": "Not selected: ExpressRoute wins the ExpressRoute versus S2S VPN comparison.",
+          "connectionId": "hub-vpn",
+          "hubTransport": "VPN"
+        }
+      ],
+      "mseeCommonCandidates": [
+        {
+          "id": "erloc:msee:site:site-er:172.30.100.0/24",
+          "prefix": "172.30.100.0/24",
+          "asPath": [
+            12076,
+            65010
+          ],
+          "nextHopName": "ER advertiser hypothesis (Site ER)",
+          "nextHopKind": "site",
+          "nextHopId": "er-site",
+          "originProtocol": "ExpressRoute",
+          "preferred": true,
+          "explanation": "Selected as best BGP route",
+          "connectionId": "site-er",
+          "weight": 0
+        }
+      ],
+      "engineVersion": "2026.12.13.3",
+      "revision": "v1-6286778"
+    },
+    {
+      "id": "hrp-VPN",
+      "source": "authored-model-only",
+      "liveQualified": false,
+      "assessments": [
+        {
+          "id": "shared-present",
+          "outcome": "satisfied",
+          "reasons": []
+        },
+        {
+          "id": "vpn-only-present",
+          "outcome": "satisfied",
+          "reasons": []
+        },
+        {
+          "id": "er-only",
+          "outcome": "satisfied",
+          "reasons": []
+        },
+        {
+          "id": "never-advertised-absent",
+          "outcome": "satisfied",
+          "reasons": []
+        },
+        {
+          "id": "spoke-a-present",
+          "outcome": "satisfied",
+          "reasons": []
+        },
+        {
+          "id": "spoke-b-present",
+          "outcome": "satisfied",
+          "reasons": []
+        }
+      ],
+      "selectedTransport": "VPN",
+      "competition": {
+        "outcome": "not assessed",
+        "reason": "Opposing transport is missing from converged hub candidates. Expected winner alone cannot qualify competing-route HRP selection."
+      },
+      "commonCandidates": [
+        {
+          "id": "vhub:hub:vpn:hub-vpn:172.30.100.0/24",
+          "prefix": "172.30.100.0/24",
+          "asPath": [
+            65020
+          ],
+          "nextHopName": "VPN advertiser hypothesis (Hub VPN)",
+          "nextHopKind": "site",
+          "nextHopId": "vpn-site",
+          "originProtocol": "VPN",
+          "preferred": true,
+          "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+          "connectionId": "hub-vpn",
+          "hubTransport": "VPN"
+        }
+      ],
+      "mseeCommonCandidates": [
+        {
+          "id": "erloc:msee:vhub:hub-er:vpn-site:172.30.100.0/24",
+          "prefix": "172.30.100.0/24",
+          "asPath": [
+            12076
+          ],
+          "nextHopName": "Qualification hub (Hub ER)",
+          "nextHopKind": "vwan-hub",
+          "nextHopId": "hub",
+          "originProtocol": "ExpressRoute",
+          "preferred": true,
+          "explanation": "Won via shortest AS path (1 hops)",
+          "connectionId": "hub-er",
+          "hubTransport": "VPN",
+          "erVwanVnetOrigin": false,
+          "erOrigin": {
+            "kind": "transit",
+            "hubId": "hub"
+          },
+          "hubPath": [
+            "hub"
+          ],
+          "weight": 0
+        },
+        {
+          "id": "erloc:msee:site:site-er:172.30.100.0/24",
+          "prefix": "172.30.100.0/24",
+          "asPath": [
+            12076,
+            65010
+          ],
+          "nextHopName": "ER advertiser hypothesis (Site ER)",
+          "nextHopKind": "site",
+          "nextHopId": "er-site",
+          "originProtocol": "ExpressRoute",
+          "preferred": false,
+          "explanation": "Longer AS path (2 > 1 hops)",
+          "connectionId": "site-er",
+          "weight": 0
+        }
+      ],
+      "engineVersion": "2026.12.13.3",
+      "revision": "v1-a38ec933"
+    },
+    {
+      "id": "hrp-ASPath",
+      "source": "authored-model-only",
+      "liveQualified": false,
+      "assessments": [
+        {
+          "id": "shared-present",
+          "outcome": "satisfied",
+          "reasons": []
+        },
+        {
+          "id": "vpn-only-present",
+          "outcome": "satisfied",
+          "reasons": []
+        },
+        {
+          "id": "er-only",
+          "outcome": "satisfied",
+          "reasons": []
+        },
+        {
+          "id": "never-advertised-absent",
+          "outcome": "satisfied",
+          "reasons": []
+        },
+        {
+          "id": "spoke-a-present",
+          "outcome": "satisfied",
+          "reasons": []
+        },
+        {
+          "id": "spoke-b-present",
+          "outcome": "satisfied",
+          "reasons": []
+        }
+      ],
+      "selectedTransport": "VPN",
+      "competition": {
+        "outcome": "not assessed",
+        "reason": "Opposing transport is missing from converged hub candidates. Expected winner alone cannot qualify competing-route HRP selection."
+      },
+      "commonCandidates": [
+        {
+          "id": "vhub:hub:vpn:hub-vpn:172.30.100.0/24",
+          "prefix": "172.30.100.0/24",
+          "asPath": [
+            65020
+          ],
+          "nextHopName": "VPN advertiser hypothesis (Hub VPN)",
+          "nextHopKind": "site",
+          "nextHopId": "vpn-site",
+          "originProtocol": "VPN",
+          "preferred": true,
+          "explanation": "Selected: Only available path, or all paths have equal modeled preference.",
+          "connectionId": "hub-vpn",
+          "hubTransport": "VPN"
+        }
+      ],
+      "mseeCommonCandidates": [
+        {
+          "id": "erloc:msee:vhub:hub-er:vpn-site:172.30.100.0/24",
+          "prefix": "172.30.100.0/24",
+          "asPath": [
+            12076
+          ],
+          "nextHopName": "Qualification hub (Hub ER)",
+          "nextHopKind": "vwan-hub",
+          "nextHopId": "hub",
+          "originProtocol": "ExpressRoute",
+          "preferred": true,
+          "explanation": "Won via shortest AS path (1 hops)",
+          "connectionId": "hub-er",
+          "hubTransport": "VPN",
+          "erVwanVnetOrigin": false,
+          "erOrigin": {
+            "kind": "transit",
+            "hubId": "hub"
+          },
+          "hubPath": [
+            "hub"
+          ],
+          "weight": 0
+        },
+        {
+          "id": "erloc:msee:site:site-er:172.30.100.0/24",
+          "prefix": "172.30.100.0/24",
+          "asPath": [
+            12076,
+            65010
+          ],
+          "nextHopName": "ER advertiser hypothesis (Site ER)",
+          "nextHopKind": "site",
+          "nextHopId": "er-site",
+          "originProtocol": "ExpressRoute",
+          "preferred": false,
+          "explanation": "Longer AS path (2 > 1 hops)",
+          "connectionId": "site-er",
+          "weight": 0
+        }
+      ],
+      "engineVersion": "2026.12.13.3",
+      "revision": "v1-bff71fba"
+    },
+    {
+      "id": "er-prefix-withdrawn",
+      "source": "authored-model-only",
+      "liveQualified": false,
+      "assessments": [
+        {
+          "id": "shared-present",
+          "outcome": "satisfied",
+          "reasons": []
+        },
+        {
+          "id": "vpn-only-present",
+          "outcome": "satisfied",
+          "reasons": []
+        },
+        {
+          "id": "er-only",
+          "outcome": "satisfied",
+          "reasons": []
+        },
+        {
+          "id": "never-advertised-absent",
+          "outcome": "satisfied",
+          "reasons": []
+        },
+        {
+          "id": "spoke-a-present",
+          "outcome": "satisfied",
+          "reasons": []
+        },
+        {
+          "id": "spoke-b-present",
+          "outcome": "satisfied",
+          "reasons": []
+        }
+      ],
+      "selectedTransport": null,
+      "competition": null,
+      "commonCandidates": [
+        {
+          "id": "vhub:hub:er:hub-er:172.30.100.0/24:er-site",
+          "prefix": "172.30.100.0/24",
+          "asPath": [
+            12076,
+            65010
+          ],
+          "nextHopName": "Provider peering hypothesis → ER advertiser hypothesis (Site ER)",
+          "nextHopKind": "site",
+          "nextHopId": "er-site",
+          "originProtocol": "ExpressRoute",
+          "preferred": true,
+          "explanation": "Selected: ExpressRoute wins the ExpressRoute versus S2S VPN comparison.",
+          "connectionId": "hub-er",
+          "weight": 0
+        },
+        {
+          "id": "vhub:hub:vpn:hub-vpn:172.30.100.0/24",
+          "prefix": "172.30.100.0/24",
+          "asPath": [
+            65020
+          ],
+          "nextHopName": "VPN advertiser hypothesis (Hub VPN)",
+          "nextHopKind": "site",
+          "nextHopId": "vpn-site",
+          "originProtocol": "VPN",
+          "preferred": false,
+          "explanation": "Not selected: ExpressRoute wins the ExpressRoute versus S2S VPN comparison.",
+          "connectionId": "hub-vpn",
+          "hubTransport": "VPN"
+        }
+      ],
+      "mseeCommonCandidates": [
+        {
+          "id": "erloc:msee:site:site-er:172.30.100.0/24",
+          "prefix": "172.30.100.0/24",
+          "asPath": [
+            12076,
+            65010
+          ],
+          "nextHopName": "ER advertiser hypothesis (Site ER)",
+          "nextHopKind": "site",
+          "nextHopId": "er-site",
+          "originProtocol": "ExpressRoute",
+          "preferred": true,
+          "explanation": "Selected as best BGP route",
+          "connectionId": "site-er",
+          "weight": 0
+        }
+      ],
+      "engineVersion": "2026.12.13.3",
+      "revision": "v1-6ec1bfa2"
+    },
+    {
+      "id": "private-routing-intent",
+      "source": "authored-model-only",
+      "liveQualified": false,
+      "assessments": [
+        {
+          "id": "shared-present",
+          "outcome": "satisfied",
+          "reasons": []
+        },
+        {
+          "id": "vpn-only-present",
+          "outcome": "satisfied",
+          "reasons": []
+        },
+        {
+          "id": "er-only",
+          "outcome": "satisfied",
+          "reasons": []
+        },
+        {
+          "id": "never-advertised-absent",
+          "outcome": "satisfied",
+          "reasons": []
+        },
+        {
+          "id": "spoke-a-present",
+          "outcome": "satisfied",
+          "reasons": []
+        },
+        {
+          "id": "spoke-b-present",
+          "outcome": "satisfied",
+          "reasons": []
+        },
+        {
+          "id": "private-bidirectional-inspection",
+          "outcome": "satisfied",
+          "reasons": []
+        }
+      ],
+      "selectedTransport": null,
+      "competition": null,
+      "commonCandidates": [
+        {
+          "id": "vhub:hub:er:hub-er:172.30.100.0/24:er-site",
+          "prefix": "172.30.100.0/24",
+          "asPath": [
+            12076,
+            65010
+          ],
+          "nextHopName": "Provider peering hypothesis → ER advertiser hypothesis (Site ER)",
+          "nextHopKind": "site",
+          "nextHopId": "er-site",
+          "originProtocol": "ExpressRoute",
+          "preferred": true,
+          "explanation": "Selected: ExpressRoute wins the ExpressRoute versus S2S VPN comparison.",
+          "connectionId": "hub-er",
+          "weight": 0
+        },
+        {
+          "id": "vhub:hub:vpn:hub-vpn:172.30.100.0/24",
+          "prefix": "172.30.100.0/24",
+          "asPath": [
+            65020
+          ],
+          "nextHopName": "VPN advertiser hypothesis (Hub VPN)",
+          "nextHopKind": "site",
+          "nextHopId": "vpn-site",
+          "originProtocol": "VPN",
+          "preferred": false,
+          "explanation": "Not selected: ExpressRoute wins the ExpressRoute versus S2S VPN comparison.",
+          "connectionId": "hub-vpn",
+          "hubTransport": "VPN"
+        }
+      ],
+      "mseeCommonCandidates": [
+        {
+          "id": "erloc:msee:site:site-er:172.30.100.0/24",
+          "prefix": "172.30.100.0/24",
+          "asPath": [
+            12076,
+            65010
+          ],
+          "nextHopName": "ER advertiser hypothesis (Site ER)",
+          "nextHopKind": "site",
+          "nextHopId": "er-site",
+          "originProtocol": "ExpressRoute",
+          "preferred": true,
+          "explanation": "Selected as best BGP route",
+          "connectionId": "site-er",
+          "weight": 0
+        }
+      ],
+      "engineVersion": "2026.12.13.3",
+      "revision": "v1-8219b555"
+    }
+  ],
+  "historicalReplay": [
+    {
+      "capture": "baseline-v2",
+      "evidenceTime": "2026-12-15T08:40:59.1359046Z",
+      "captureSha256": "f1f7d1360fa4a422f78fc603827999e611572aee7c201be2498caceece9815bb",
+      "matched": 8,
+      "different": 0,
+      "unknown": 0,
+      "liveQualifiedByThisRun": false
+    },
+    {
+      "capture": "isolated-v2",
+      "evidenceTime": "2026-12-15T09:09:01.6082106Z",
+      "captureSha256": "a144a5db4b7c353189f2b9f81bfae9d908d03491b2482add2cdc7577c7fd8cd2",
+      "matched": 8,
+      "different": 0,
+      "unknown": 2,
+      "liveQualifiedByThisRun": false
+    }
+  ],
+  "newLiveErVpnRoutingIntentHrpEvidence": false
+}
