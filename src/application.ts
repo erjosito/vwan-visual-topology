@@ -148,9 +148,10 @@ export type ApplicationDecision =
   | Decision<'gateway-readiness', { deployment: HttpProxyConfiguration['deployment']; management: ApplicationOutcome; waf: 'disabled' | 'not-applicable' | 'unknown' }>
   | Decision<'request-route', { serviceId: string; path: string; poolId: string | null; candidates: ApplicationReference[]; unsupportedFeatures: string[];
       pathMapId?: string; pathRuleId?: string | null; matchedPattern?: string | null; selection?: 'path-rule' | 'default'; matchPath?: string }>
-  | Decision<'network-leg', { leg: 'client-to-proxy' | 'proxy-to-backend' | 'firewall-to-backend'; source: ApplicationClient | ApplicationReference | null; target: ApplicationReference | null; before: (FiveTuple & { protocol: 'tcp' }) | null; after: (FiveTuple & { protocol: 'tcp' }) | null; packetEvidence: { section: 'packet'; direction: 'forward' | 'reply'; stepIndexes: number[] } | { section: 'application-connections'; connectionId: string } | null }>
+  | Decision<'network-leg', { leg: 'client-to-proxy' | 'proxy-to-backend' | 'firewall-to-backend' | 'firewall-to-gateway'; source: ApplicationClient | ApplicationReference | null; target: ApplicationReference | null; before: (FiveTuple & { protocol: 'tcp' }) | null; after: (FiveTuple & { protocol: 'tcp' }) | null; packetEvidence: { section: 'packet'; direction: 'forward' | 'reply'; stepIndexes: number[] } | { section: 'application-connections'; connectionId: string } | null }>
   | Decision<'firewall-stage', { applianceId: string; policyId: string; groupId: string | null; collectionId: string | null; ruleId: string | null;
-      ruleType: 'network' | 'application' | 'dnat' | null; action: 'allow' | 'deny' | null; dnsBindingId?: string; sourceTranslation: 'preserve' | 'instance' | 'unknown' }>
+      ruleType: 'network' | 'application' | 'dnat' | null; action: 'allow' | 'deny' | null; dnsBindingId?: string; sourceTranslation: 'preserve' | 'instance' | 'unknown';
+      tlsInspection?: 'declared-not-executed'; certificateTrust?: 'not-assessed'; handshake?: 'not-assessed'; inspectionOutcome?: 'not-assessed' }>
   | Decision<'response-assumption', { conditional: true; owner: ApplicationReference | null; httpAvailability: 'not-assessed'; tlsAvailability: 'not-assessed' }>
   | Decision<'firewall-policy', { applianceId: string | null; policyId: string | null; groupId: string | null; collectionId: string | null;
       ruleId: string | null; ruleType: 'network' | 'application' | null; action: 'allow' | 'deny' | null;
@@ -164,7 +165,7 @@ export interface ApplicationResult {
   uncertainties: { decisionId: string; reasons: string[]; references: ApplicationReference[] }[]
   limitations: string[]
   firewallControls?: FirewallControlResult
-  connections?: { id: 'client-to-proxy' | 'proxy-to-backend' | 'firewall-to-backend'; forward: PacketLeg; reply: PacketLeg; returnVariants?: PacketLeg[]; nsg: { forward: NsgAssessment; reply: NsgAssessment } }[]
+  connections?: { id: 'client-to-proxy' | 'proxy-to-backend' | 'firewall-to-backend' | 'firewall-to-gateway'; forward: PacketLeg; reply: PacketLeg; returnVariants?: PacketLeg[]; nsg: { forward: NsgAssessment; reply: NsgAssessment } }[]
   http?: { path: string; backendScheme: 'http' | 'https'; backendPort: number; appendedXForwardedFor: string; transportPeerUncertainty?: string[] }
 }
 export const applicationDecisionLabels: Record<ApplicationDecision['kind'], string> = {
@@ -235,7 +236,7 @@ export function validateApplicationRequest(value: unknown): ApplicationRequest {
   }
   return fail('separate TCP, Firewall proxy, HTTP or DNS operation required')
 }
-export function aggregateApplicationDecisions(kind: ApplicationRequest['kind'], decisions: readonly ApplicationDecision[]): ApplicationOutcome {
+export function aggregateApplicationDecisions(kind: ApplicationRequest['kind'], decisions: readonly ApplicationDecision[], connections?: ApplicationResult['connections']): ApplicationOutcome {
   if (decisions.some((entry) => entry.outcome === 'violated')) return 'violated'
   if (!decisions.length || decisions.some((entry) => entry.outcome !== 'satisfied')) return 'not-assessed'
   if (decisions.some((entry) => {
@@ -249,6 +250,9 @@ export function aggregateApplicationDecisions(kind: ApplicationRequest['kind'], 
       case 'response-assumption': return false
       case 'gateway-readiness': return entry.evidence.management !== 'satisfied' || entry.evidence.waf === 'unknown'
       case 'firewall-stage': return entry.evidence.ruleId === null || entry.evidence.action !== 'allow' || entry.evidence.sourceTranslation === 'unknown'
+        || entry.evidence.tlsInspection === 'declared-not-executed' && (entry.evidence.ruleType !== 'application'
+          || entry.evidence.sourceTranslation !== 'instance' || !entry.evidence.dnsBindingId || entry.evidence.groupId === null || entry.evidence.collectionId === null
+          || entry.evidence.certificateTrust !== 'not-assessed' || entry.evidence.handshake !== 'not-assessed' || entry.evidence.inspectionOutcome !== 'not-assessed')
       case 'firewall-policy': return entry.evidence.applianceId === null || entry.evidence.policyId === null || entry.evidence.groupId === null
         || entry.evidence.collectionId === null || entry.evidence.ruleId === null || entry.evidence.ruleType !== 'application'
         || entry.evidence.action !== 'allow' || entry.evidence.dnsBindingId === null || entry.evidence.backend === null
@@ -260,6 +264,13 @@ export function aggregateApplicationDecisions(kind: ApplicationRequest['kind'], 
     && ['client-to-proxy', 'proxy-to-backend'].every((leg) => decisions.some((entry) => entry.kind === 'network-leg' && entry.evidence.leg === leg))
     && decisions.every((entry) => ['firewall-policy', 'network-leg', 'response-assumption'].includes(entry.kind)) ? 'satisfied' : 'not-assessed'
   if (kind === 'http' && !decisions.some((entry) => entry.kind === 'gateway-readiness')) return 'not-assessed'
+  if (decisions.some(entry => entry.kind === 'firewall-stage' && entry.evidence.tlsInspection === 'declared-not-executed')
+    && (kind !== 'http' || !decisions.some(entry => entry.kind === 'network-leg' && entry.evidence.leg === 'firewall-to-gateway')
+      || connections?.length !== 3 || new Set(connections.map(connection => connection.id)).size !== 3
+      || !['client-to-proxy', 'firewall-to-gateway', 'proxy-to-backend'].every(id => connections.some(connection => connection.id === id))
+      || connections.some(connection => connection.forward.routing !== 'reachable' || connection.reply.routing !== 'reachable'
+        || connection.nsg.forward.outcome !== 'allowed' || connection.nsg.reply.outcome !== 'allowed'
+        || connection.returnVariants?.some(leg => leg.routing !== 'reachable')))) return 'not-assessed'
   if (!['listener-match', 'request-route', 'response-assumption'].every((kind) => decisions.some((entry) => entry.kind === kind))
     || !['client-to-proxy', 'proxy-to-backend'].every((leg) => decisions.some((entry) => entry.kind === 'network-leg' && entry.evidence.leg === leg))
     || decisions.some((entry) => entry.kind === 'dns-selection')) return 'not-assessed'
@@ -294,7 +305,7 @@ export function evaluateApplication(topology: InventoryTopology, input: Applicat
   if (request.kind === 'tcp') return fail('TCP requires an original application service')
   if (request.kind === 'http' && entry.kind !== 'traffic-manager' && entry.httpProxy) {
     const result = evaluateHttpProxy(topology, request, entry)
-    result.configuration = aggregateApplicationDecisions('http', result.decisions)
+    result.configuration = aggregateApplicationDecisions('http', result.decisions, result.connections)
     result.limitations.unshift(applicationOffline)
     return result
   }

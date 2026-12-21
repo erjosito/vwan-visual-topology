@@ -1,8 +1,10 @@
 import type { WorkloadIpReference, InventoryTopology } from './inventory'
 import { contains, ipv4, publicIpv4 } from './ipv4'
 import { fail, object, text } from './application-admission'
+import type { ApplicationFrontendReference } from './packet-service-point'
 
 export type FirewallProxyBackend = WorkloadIpReference
+  | ApplicationFrontendReference
   | { kind: 'external'; address: string }
   | { kind: 'site'; siteId: string; address: string }
 
@@ -27,9 +29,18 @@ export function firewallSiteAddress(topology: InventoryTopology, siteId: string,
 }
 
 export function validateFirewallProxyBackend(topology: InventoryTopology, value: unknown): void {
-  const backend = object(value, ['kind', 'address', 'siteId', 'workloadId', 'nicId', 'ipConfigurationId'])
+  const backend = object(value, ['kind', 'address', 'siteId', 'workloadId', 'nicId', 'ipConfigurationId', 'serviceId', 'frontendId'])
   if ('kind' in backend) {
-    if (backend.kind === 'external') {
+    if (backend.kind === 'application-frontend') {
+      object(backend, ['kind', 'serviceId', 'frontendId'])
+      const serviceId = text(backend.serviceId), frontendId = text(backend.frontendId)
+      const service = topology.application?.services.find(entry => entry.id === serviceId)
+      if (topology.version !== 2 || service?.kind !== 'application-gateway' || service.owner?.kind !== 'vnet'
+        || !topology.vnets.some(vnet => vnet.id === service.owner!.id)
+        || !service.httpProxy?.frontends.some(frontend => frontend.id === frontendId && frontend.kind === 'private')) {
+        fail('Firewall frontend binding requires an original private HTTP Application Gateway frontend')
+      }
+    } else if (backend.kind === 'external') {
       object(backend, ['kind', 'address'])
       if (!firewallExternalAddress(topology, text(backend.address, 15))) fail('Firewall external backend requires an unowned public IPv4 address')
     } else if (backend.kind === 'site') {

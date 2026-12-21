@@ -1,5 +1,6 @@
 import { applicationHttpRequest, applicationHttpTopology } from './application-http'
 import type { ApplicationRequest, FirewallProxyConfiguration } from '../../src/application'
+import { migrateFirewallPolicy } from '../../src/firewall-policy-edit'
 
 export function applicationHttpFirewallTopology(mode: 'parallel' | 'network' | 'application' | 'dnat' = 'network') {
   const topology = applicationHttpTopology(), proxy = topology.vnets.find((entry) => entry.id === 'proxy')!
@@ -44,3 +45,23 @@ export function applicationHttpFirewallTopology(mode: 'parallel' | 'network' | '
 export const applicationHttpFirewallRequest = (): Extract<ApplicationRequest, { kind: 'http' }> => ({
   ...applicationHttpRequest(), client: { kind: 'external', address: '198.51.100.10' }, ingressPublicIpId: 'firewall-public', port: 8443,
 })
+
+export function applicationInspectedFrontendTopology() {
+  const topology = applicationHttpFirewallTopology('parallel')
+  const gateway = topology.application!.services.find(service => service.id === 'appgw')!.httpProxy!
+  gateway.listener.host = 'app.example.test'
+  gateway.backendScheme = 'https'; gateway.backendPort = 443
+  const config = topology.application!.services.find(service => service.firewallProxy)!.firewallProxy!
+  config.sku = 'Premium'; config.tlsInspection = 'enabled'
+  config.collections = [{ id: 'inspected-collection', groupId: 'original-group', groupPriority: 100, priority: 100, action: 'allow', type: 'application',
+    rules: [{ id: 'inspected-rule', protocol: 'https', port: 443, sourcePrefixes: ['100.64.1.0/24'], targetFqdns: ['app.example.test'], terminateTls: true }] }]
+  config.dnsBindings = [{ id: 'frontend-dns', host: 'app.example.test', backend: { kind: 'application-frontend', serviceId: 'appgw', frontendId: 'private' } }]
+  topology.udrTables.push({ id: 'client-interception', name: 'Client to original frontend via Firewall', disableBgpRoutePropagation: false,
+    routes: [{ id: 'frontend-firewall', name: 'Intercept original frontend', prefix: '10.92.1.0/24', nextHopType: 'VirtualAppliance',
+      nextHopIp: '10.92.2.4', enabled: true }] })
+  topology.vnets.find(vnet => vnet.id === 'client')!.subnets[0].routeTableId = 'client-interception'
+  topology.inventory!.networkSecurityGroups![0].rules[0].destinationPorts = ['443']
+  const canonical = migrateFirewallPolicy(topology, 'firewall')
+  canonical.inventory!.firewallPolicies![0].dnsProxy = { enabled: false, servers: [], configuration: 'complete' }
+  return canonical
+}

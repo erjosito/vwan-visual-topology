@@ -10,7 +10,7 @@ import { cidr, formatIpv4 } from './ipv4'
 import type { ProxyConnectionPoint } from './application-firewall'
 
 type Connection = NonNullable<ApplicationResult['connections']>[number]
-type RemoteBackend = Exclude<FirewallProxyBackend, { workloadId: string }>
+type RemoteBackend = Extract<FirewallProxyBackend, { kind: 'external' | 'site' }>
 const reverse = (tuple: FiveTuple): FiveTuple => ({ ...tuple, sourceAddress: tuple.destinationAddress, destinationAddress: tuple.sourceAddress,
   sourcePort: tuple.destinationPort, destinationPort: tuple.sourcePort })
 const scopeMessage = 'Only direct single-public-IP Firewall egress or one original classical VPN/ExpressRoute corridor is qualified; other egress, transit and translation compositions remain not assessed.'
