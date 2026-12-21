@@ -36,7 +36,7 @@ export function SampleGallery({ entries, currentId, hasWorkspace, testIdPrefix, 
   const lastChoice = useRef<HTMLButtonElement>(null)
   const request = useRef<AbortController | undefined>(undefined)
   const [query, setQuery] = useState('')
-  const [collection, setCollection] = useState<SampleGalleryEntry['category']>('flagship')
+  const [collection, setCollection] = useState<'all' | SampleGalleryEntry['category']>('all')
   const [trackFilter, setTrackFilter] = useState<'all' | SampleTrackId>('all')
   const [difficultyFilter, setDifficultyFilter] = useState<'all' | SampleDifficulty>('all')
   const [expandedId, setExpandedId] = useState<string>()
@@ -74,9 +74,9 @@ export function SampleGallery({ entries, currentId, hasWorkspace, testIdPrefix, 
     }
   }
   const search = query.trim().toLocaleLowerCase()
-  const availableTracks = SAMPLE_TRACKS.filter((track) => entries.some((entry) => entry.track === track.id))
-  const visible = entries.filter((entry) => {
-    if (entry.category !== collection) return false
+  const collectionEntries = collection === 'all' ? entries : entries.filter((entry) => entry.category === collection)
+  const availableTracks = SAMPLE_TRACKS.filter((track) => collectionEntries.some((entry) => entry.track === track.id))
+  const visible = collectionEntries.filter((entry) => {
     if (trackFilter !== 'all' && entry.track !== trackFilter) return false
     if (difficultyFilter !== 'all' && entry.difficulty !== difficultyFilter) return false
     if (!search) return true
@@ -122,7 +122,8 @@ export function SampleGallery({ entries, currentId, hasWorkspace, testIdPrefix, 
       : t('Browse reference designs and validation scenarios. Loading a sample replaces the current workspace; download a copy first to keep it.')}</p>
     <label className="field"><span>{t('Collection')}</span>
       <select value={collection} disabled={!!loadingId || !!pending}
-        onChange={(event) => { setCollection(event.target.value as SampleGalleryEntry['category']); setTrackFilter('all'); setDifficultyFilter('all') }}>
+        onChange={(event) => { setCollection(event.target.value as 'all' | SampleGalleryEntry['category']); setTrackFilter('all'); setDifficultyFilter('all') }}>
+        <option value="all">{t('All collections')}</option>
         {SAMPLE_COLLECTIONS.filter(({ id }) => entries.some((entry) => entry.category === id))
           .map(({ id, label }) => <option key={id} value={id}>{t(label)}</option>)}
       </select>

@@ -6,8 +6,9 @@ This directory contains ready-to-import **Azure Network Simulator (AzNetSim)** t
 
 For the curated concept tracks, prerequisites, limitations and the disposition
 of all gallery entries, see the [sample catalog](../docs/sample-catalog.md).
-The gallery opens with reference topologies; validation scenarios (including
-the two all-features diagnostic stress cases) are a separate collection.
+The gallery opens with all collections. Use the Collection selector for
+reference topologies, validation scenarios (including the two all-features
+diagnostic stress cases), or Application Gateway designs.
 Loading a sample is open-ended exploration, not an assessed practice session.
 
 Follow the [classic and mixed-network walkthroughs](../docs/README.md#worked-experiments)

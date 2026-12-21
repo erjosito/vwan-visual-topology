@@ -14,10 +14,14 @@ or [Japanese](README.ja.md#worked-experiments) guide. The same instructions,
 sample downloads and localized screenshots ship in the
 [web/offline guide](../public/docs/index.html#worked-experiments).
 
-The default **Reference topologies** collection contains focused reference
-architectures. **Validation scenarios** is a separate, explicitly selected
-collection containing small control/fault cases and two dense diagnostic stress
-cases. Validation does not mean that every configuration in a fixture is healthy.
+The gallery opens with **All collections**, so every concept track, including
+**Routing traps and diagnostics**, is discoverable without first knowing which
+collection contains it. Select **Reference topologies** for focused reference
+architectures, or **Validation scenarios** for small control/fault cases and dense
+diagnostic stress cases. The concept-track selector offers only tracks present
+in the selected collection. Card roles and qualification labels remain unchanged:
+visibility in the default view does not turn a fault lab into a reference design.
+Validation does not mean that every configuration in a fixture is healthy.
 Difficulty describes the knowledge needed to investigate the sample, not a
 qualification earned by loading it.
 
