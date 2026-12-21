@@ -108,7 +108,10 @@ export function resolveFirewallPolicyTopology<T extends InventoryTopology>(topol
     next.application ??= { version: 1, services: [], dnsProfiles: [] }
     const existing = next.application.services.find((entry) => entry.firewallProxy?.applianceId === owner.id
       || entry.kind === 'azure-firewall' && entry.references.some((ref) => ref.kind === 'appliance' && ref.id === owner.id))
-    const service: ApplicationService = existing ?? { id: `fw-service-${owner.id}`.slice(0, 120), name: vnet.appliances.find((entry) => entry.id === owner.id)!.name,
+    const baseId = `fw-service-${owner.id}`.slice(0, 110)
+    let serviceId = baseId, suffix = 1
+    while (!existing && next.application.services.some((entry) => entry.id === serviceId)) serviceId = `${baseId}-${suffix++}`
+    const service: ApplicationService = existing ?? { id: serviceId, name: vnet.appliances.find((entry) => entry.id === owner.id)!.name,
       kind: 'azure-firewall', owner: { kind: 'vnet', id: vnet.id }, references: [], unsupportedFeatures: [] }
     service.firewallProxy = resolvedFirewallProxyConfiguration(policy, owner.id)
     if (!existing) next.application.services.push(service)

@@ -73,6 +73,19 @@ describe('canonical Azure Firewall Policies', () => {
     expect(topology.application!.services[0].firewallProxy!.collections).toHaveLength(1)
   })
 
+  it('does not collide with an unrelated saved service when projecting a new Firewall binding', () => {
+    const topology = applicationFirewallTopology()
+    topology.application!.services = [{ id: 'fw-service-firewall', name: 'Unrelated service',
+      kind: 'front-door', references: [], unsupportedFeatures: [] }]
+    topology.inventory!.firewallPolicies = [createFirewallPolicy('new-policy', 'New policy')]
+    const attached = attachFirewallPolicy(topology, 'firewall', 'new-policy')
+    const projected = resolveFirewallPolicyTopology(attached)
+    expect(new Set(projected.application!.services.map(service => service.id)).size).toBe(2)
+    expect(projected.application!.services[0]).toEqual(topology.application!.services[0])
+    expect(resolveFirewallPolicyTopology(projected)).toEqual(projected)
+    expect(attached.application!.services).toHaveLength(1)
+  })
+
   it('resolves an attached policy canonically once rather than executing duplicated legacy declarations', () => {
     const { topology, policy } = declared()
     policy.snat = { publicIpIds: [], configuration: 'complete', privateRanges: ['192.168.0.0/16'] }
