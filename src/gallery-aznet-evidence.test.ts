@@ -91,7 +91,7 @@ describe('routing risk gallery experiments', () => {
     rt.routes[0].prefix = '10.90.1.5/32'
     expect(returnRisks(t)).toHaveLength(1)
     t.vnets[0].appliances.push({
-      id: 'other-appliance', name: 'Other NVA', kind: 'nva', subnetId: 'risk-services',
+      id: 'other-appliance', name: 'Other NVA', kind: 'nva-vm', subnetId: 'risk-services',
       privateIp: '10.90.2.5', enableIpForwarding: true, inspectsTraffic: false, staticRoutes: [],
     })
     rt.routes[0].nextHopIp = '10.90.2.5'
