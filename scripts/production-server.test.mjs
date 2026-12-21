@@ -104,6 +104,8 @@ test('Firewall Policy authoring remains outside the full workspace startup depen
   assert.ok(workspace)
   assert.ok(files.some(file => /^FirewallPolicyEditor-.*\.js$/.test(file)), 'Firewall Policy authoring must have a lazy bundle')
   const graph = await assetGraph([`/assets/${workspace}`])
+  assert.ok(!graph.files.some(({ path }) => /\/firewall-policy-[\w-]{8}\.js$/.test(path)),
+    'Already-eager Firewall Policy admission must share the core chunk rather than add a circular startup split')
   assert.ok(!graph.files.some(({ path }) => /\/(?:FirewallPolicyEditor|FirewallFilterCollectionEditor|FirewallDnatCollectionEditor|FirewallDnsBindingEditor|firewall-policy-edit|firewall-policy-messages-ja)-/.test(path)),
     'Firewall Policy authoring and its metadata must load only when opened')
   for (const { path } of graph.files.filter(({ path }) => path.endsWith('.js'))) {
