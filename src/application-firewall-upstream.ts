@@ -13,7 +13,7 @@ type Connection = NonNullable<ApplicationResult['connections']>[number]
 type RemoteBackend = Exclude<FirewallProxyBackend, { workloadId: string }>
 const reverse = (tuple: FiveTuple): FiveTuple => ({ ...tuple, sourceAddress: tuple.destinationAddress, destinationAddress: tuple.sourceAddress,
   sourcePort: tuple.destinationPort, destinationPort: tuple.sourcePort })
-const scopeMessage = 'Only direct single-public-IP Firewall egress or one original classical VPN/ExpressRoute site corridor is qualified. Extra routers, vWAN, site transit, VPN NAT and forced-tunnel Internet egress remain not assessed.'
+const scopeMessage = 'Only direct single-public-IP Firewall egress or one original classical VPN/ExpressRoute corridor is qualified; other egress, transit and translation compositions remain not assessed.'
 
 function hybridCorridor(topology: AzNetTopology, native: AzFlowTrace, firewallId: string, siteId: string): boolean {
   if (native.hops.some(hop => hop.bgpTie === 'unresolved' || hop.nodeKind === 'appliance' && hop.nodeId !== firewallId
@@ -69,7 +69,7 @@ export function traceFirewallRemoteUpstream(topology: AzNetTopology, simulation:
     reply = { ...(returnVariants.find(value => value.tuple?.destinationAddress === firewall.privateIp) ?? returnVariants[0]),
       routing: returnVariants.every(value => value.routing === 'reachable') ? 'reachable'
         : returnVariants.every(value => value.routing === 'unreachable') ? 'unreachable' : 'not-assessed',
-      reasons: ['Independent replies originate at the selected original site address and check every usable Firewall subnet address. The VIP is only representative; remote service and guest filtering are not verified.'] }
+      reasons: ['Independent replies from the original site address check every usable Firewall subnet address. VIP is representative; remote service and guest filtering are unverified.'] }
   } else {
     const policy = resolveFirewallPolicy(topology, firewall.id)
     const publicIp = policy?.snat.publicIpIds.length === 1

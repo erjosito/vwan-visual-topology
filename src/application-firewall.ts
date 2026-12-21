@@ -103,7 +103,7 @@ export function evaluateFirewallProxy(topology: InventoryTopology, request: Extr
     provenance: 'declared-configuration', evidence: { conditional: true, owner: selected, httpAvailability: 'not-assessed', tlsAvailability: 'not-assessed' } }]
   const result: ApplicationResult = { version: 1, kind: 'firewall-proxy', configuration: 'not-assessed', availability: 'not-assessed',
     decisions, connections: [], uncertainties: [], limitations: [
-      'Original native-v2 Standard/Premium Firewall policy and one declared DNS-bound workload, public IPv4 or original classical VPN/ExpressRoute site endpoint. Explicit HTTP/HTTPS CONNECT or natively intercepted HTTP/non-inspected HTTPS only; no live DNS, TLS, authentication, health or application availability is verified.',
+      'Native-v2 Standard/Premium Firewall with one declared DNS-bound workload, public IPv4 or original classical VPN/ExpressRoute endpoint. Explicit HTTP/HTTPS CONNECT or intercepted HTTP/non-inspected HTTPS only; DNS, TLS, authentication, health and application availability are unverified.',
       'Public upstreams require one canonical data-path public IP and direct egress; their replies are conditional mappings, not Internet return-route evidence. NAT Gateway, forced-tunnel Internet, vWAN, VPN NAT, site transit, extra routers and Private Link composition are not qualified.',
       'Firewall upstream private instance addresses and ephemeral ports are representative, not allocations. Private workload/site replies check every usable address within the bounded /24-/26 Firewall subnet; public replies qualify only the declared public mapping.',
     ] }
