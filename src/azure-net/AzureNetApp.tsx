@@ -2591,6 +2591,10 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
 
           <WorkspaceCanvasTabs />
           <AzureNetDiagram
+            status={showPacketProjection && packetProjection && <div className="flow-canvas-summary" role="status">
+              <strong>{t('Packet')}: {t('Forward routing')} {t(packetProjection.result.forward.routing)} · {t(packetProjection.result.reply.session ? 'Conditional response, not a new Internet initiation' : 'Reply routing')} {t(packetProjection.result.reply.routing)}</strong>
+              <p>{t('NSG filtering')}: {t(packetProjection.result.security)} · {t('Translation')}: {t(packetProjection.result.translation)} · {t('Application delivery')}: {t(packetProjection.result.delivery)}</p>
+            </div>}
             onOpenDns={openDns}
             selectionActions={selectionActionsVisible && canvasSelection && (() => {
               const spec = getContextMenuSpec(canvasSelection, true)
@@ -2680,10 +2684,6 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
             }}
             onOpenVnetConnection={openVnetConnection}
           />
-          {showPacketProjection && packetProjection && <div className="flow-canvas-summary" role="status">
-            <strong>{t('Packet')}: {t('Forward routing')} {t(packetProjection.result.forward.routing)} · {t(packetProjection.result.reply.session ? 'Conditional response, not a new Internet initiation' : 'Reply routing')} {t(packetProjection.result.reply.routing)}</strong>
-            <p>{t('NSG filtering')}: {t(packetProjection.result.security)} · {t('Translation')}: {t(packetProjection.result.translation)} · {t('Application delivery')}: {t(packetProjection.result.delivery)}</p>
-          </div>}
 
           {contextMenu && contextMenuSpec && (
             <Suspense fallback={null}><TopologyContextMenu

@@ -68,6 +68,7 @@ export interface AzRouteMapSelection {
 interface AzureNetDiagramProps {
   emptyActions?: ReactNode
   selectionActions?: ReactNode
+  status?: ReactNode
   readOnly?: boolean
   frameRequest?: { vnetId: string; revision: number }
   faults?: import('../failures').FaultMap
@@ -253,6 +254,7 @@ function computePositions(topology: AzNetTopology): {
 export function AzureNetDiagram({
   emptyActions,
   selectionActions,
+  status,
   readOnly = false,
   topology,
   vpnUnderlays,
@@ -2229,13 +2231,13 @@ export function AzureNetDiagram({
         <p>{t('Flow direction uses moving markers and Forward/Return labels, not base-line dashes. Ownership and placement lines are separate.')}</p>
       </details>
       <CanvasControls zoom={zoom} onZoom={setZoom} {...availableZoomLimits}
-        status={focusSelection && <div className="connection-focus-status" role="status" data-testid="connection-focus-status">
+        status={<>{status}{focusSelection && <div className="connection-focus-status" role="status" data-testid="connection-focus-status">
           <p>{focusTarget
             ? t('Focus: {0}. {1} rendered connections: {2} emphasized, {3} dimmed, 0 hidden.',
               focusTarget.name, connectionCurves.size, connectionCurves.size - dimmedConnections.size, dimmedConnections.size)
             : t('The focus target no longer exists. All {0} rendered connections are emphasized.', connectionCurves.size)}</p>
           <p>{t('View only, not a routed path. Inactive, failed and highlighted links stay prominent. Labels and policies stay visible; hover or focus a dimmed link to emphasize it.')}</p>
-        </div>}
+        </div>}</>}
         onFitView={() => {
           setZoom(fitZoom); setPan({ x: fitBounds.x, y: fitBounds.y })
         }}
