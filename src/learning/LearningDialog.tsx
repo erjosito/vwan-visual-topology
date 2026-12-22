@@ -140,13 +140,14 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
   useEffect(() => {
     if (foreground && !done && !reviewing && !state.replayLessonId && !state.awaitingNext && !inPractice && !session?.obsoletePractice
       && (check.kind === 'scenario.loaded' || bundle.course.preparation === 'ungraded' && task.id === lesson.taskOrder[0])
-      && session?.practice?.active && session.practice.courseId === bundle.course.id) {
+      && session?.practice?.active && session.practice.courseId === bundle.course.id
+      && bundle.scenarios.some((scenario) => scenario.id === session.practice?.scenarioId)) {
       let controller: AbortController | undefined
       const timer = setTimeout(() => { loadAutomatically(); controller = job.current }, 0)
       return () => { clearTimeout(timer); controller?.abort() }
     }
   }, [foreground, done, reviewing, state.replayLessonId, state.awaitingNext, inPractice, check.kind, task.id, lesson.taskOrder, bundle.course.preparation,
-    session?.practice?.active, session?.practice?.courseId, session?.obsoletePractice, bundle.course.id])
+    session?.practice?.active, session?.practice?.courseId, session?.practice?.scenarioId, session?.obsoletePractice, bundle.course.id, bundle.scenarios])
   const guideButton = (id: string, primary = false) => {
     const guidance = resolvePeeringGuidance(workspace, bundle.guidance.find((item) => item.id === id)!)
     return <span className="learning-guide" key={id}

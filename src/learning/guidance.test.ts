@@ -54,8 +54,6 @@ describe('semantic guidance admission', () => {
     const scopes: Array<[CourseBundle, string, string]> = [
       [scenarioBundle, 'wan-isolation.repair', 'b'],
       [curriculumV2Bundle, 'v2-segmentation.publish-local', 'red-east'],
-      [curriculumV2Bundle, 'v2-handover.repair-forward', 'east-service'],
-      [curriculumV2Bundle, 'v2-handover.repair-reply', 'west-app'],
     ]
     for (const [bundle, taskId, vnetId] of scopes) {
       const lesson = bundle.lessons.find((lesson) => lesson.tasks.some((task) => task.id === taskId))!

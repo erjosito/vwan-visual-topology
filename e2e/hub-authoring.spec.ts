@@ -12,12 +12,11 @@ import { ALL_KNOWN_AZURE_REGIONS } from '../src/er-locations-catalog'
 import { projectAzFailures, projectVwanFailures } from '../src/failures'
 import { openWorkspaceActions, openWorkspaceMenu, revealInDisclosures, runWorkspaceHistory } from './document-action-helpers'
 import '../src/ErRouteLearningSettings'
-import { curriculumV2Topologies } from '../src/learning/curriculum-v2-topologies'
 
 for (const intent of ['disabled', 'private', 'internet'] as const) {
   test(`routing intent ${intent}: custom hub tables only warn when intent is enabled`, async ({ page }) => {
-    const topology = structuredClone(curriculumV2Topologies['v2-handover'])
-    const hub = topology.vwanHubs.find(hub => hub.id === 'west-hub')!
+    const topology = azHubFirewallTopology()
+    const hub = topology.vwanHubs[0]
     hub.routingIntent = { private: intent === 'private', internet: intent === 'internet' }
     await page.addInitScript(topology => {
       localStorage.setItem('vwan-visual-topology:language:v1', 'en')
@@ -38,7 +37,7 @@ for (const intent of ['disabled', 'private', 'internet'] as const) {
       await expect(tables.getByTestId(`aznet-internet-routing-intent-${hub.id}`)).toBeDisabled()
     } else {
       await expect(warning).toContainText('Resolve incompatible hub tables and static routes before enabling routing intent.')
-      for (const name of ['Workloads', 'Local services', 'Restricted tenant'])
+      for (const name of ['Trusted', 'Untrusted'])
         await expect(warning).toContainText(`Custom hub table: ${name}`)
       await expect(status).toHaveAttribute('data-invalid', 'true')
       await expect(status).toContainText('Check configuration input.')

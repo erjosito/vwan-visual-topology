@@ -155,12 +155,43 @@ These counts describe this edition, not a prohibition on future revisions:
 | C09 | ExpressRoute preference and VPN backup | Blue/brown |
 | C10 | Customer-managed NVA HA | Brown |
 | C11 | Multi-hub routing tables, labels and segmentation | Brown/black |
-| C12 | Independent-fault troubleshooting and handover | Black |
+| C12 | SD-WAN/ARS to ExpressRoute with bidirectional Azure Firewall transit | Black |
 
 Earlier suggestions to place VPN directly after the firewall chapter, or to
 introduce Virtual WAN only after ExpressRoute/NVA HA, were superseded by this
 approved early-Virtual-WAN sequence. Keep the prerequisite reasoning, not both
 conflicting orders.
+
+Approved C12 replacement (2026-12-22): replace the repetitive two-hub
+checkout/order handover with an SD-WAN branch whose NVA advertises routes
+through ARS into ExpressRoute, plus independent bidirectional Azure Firewall
+steering. The selected difficulty is less-guided diagnosis: simultaneous
+faults, route and Flow evidence before repair credit, and optional progressive
+repair hints. Do not add a more-specific-route complication or extra appliances.
+Teach ARS/gateway exchange before asking the learner to diagnose its use.
+
+Progression critique: export evidence at the original aggregate ER location
+establishes a different boundary from NVA peering or received candidates.
+Restoring exchange deliberately exposes reachable but uninspected transit.
+The original NVA-subnet egress and GatewaySubnet ingress require separate
+repairs, followed by original-site ordered paths and an evidence-bounded
+handover. This integrates prerequisites from Firewall, ER and C10b without
+repeating HA/preference/failure drills or C11 label publication. Native subnet
+UDRs, not an unavailable NVA static-route editor, supply the forwarding repair.
+No vendor best path, policy/NAT enforcement or live convergence is inferred.
+The earlier ARS comparison-only suggestion below is superseded by assessed
+C10b and this approved capstone.
+
+Compatibility: historical C12 awards, prices and earned belts remain. New
+assessment versions do not inherit old task evidence; two new tasks add 35 XP.
+Old drafts retain their old scenario identity until explicit replacement.
+Fresh opted-in dashboard counts on 2026-12-22 reported zero participants,
+completed challenges and black belts (collection time 04:18:01.898Z); local-only
+and nonconsenting learners remain unknown, so history is still preserved.
+
+Public inspiration, with original teaching text:
+[NVA/ER exchange](https://blog.cloudtrooper.net/2021/03/08/connecting-your-nvas-to-expressroute-with-azure-route-server/)
+and [independent Firewall steering](https://blog.cloudtrooper.net/2024/03/25/do-not-let-expressroute-vpn-and-sdwan-traffic-bypass-your-firewall/).
 
 ## 5. Gamification, scope and progress
 

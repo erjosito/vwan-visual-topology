@@ -20,13 +20,15 @@ test.use({ storageState: currentCurriculumStorageState() })
 for (const language of ['en', 'ja'] as const) for (const width of [1280, 320, 800]) {
   test(`${language}, ${width}px: returning learners discover new challenges and updated editions without losing progress or practice`, async ({ page }) => {
     const added = curriculumV2Bundle.lessons.find((lesson) => lesson.id === 'v2-ars-nva-ha')!
-    const completions = completionFixture(curriculumV2Bundle).filter((entry) => entry.lessonId !== added.id).map((entry) => {
+    const completions = completionFixture(curriculumV2Bundle).filter((entry) => entry.lessonId !== added.id
+      && !['v2-handover.exchange', 'v2-handover.verify'].includes(entry.taskId)).map((entry) => {
       const lesson = curriculumV2Bundle.lessons.find((lesson) => lesson.id === entry.lessonId)!
       return { ...entry, contentVersion: added.introducedInVersion! - 1,
-        ...(lesson.id === 'v2-peering' ? {} : { lessonVersion: lesson.id === 'v2-segmentation' ? 1 : lesson.contentVersion,
+        assessmentVersion: lesson.id === 'v2-handover' ? 1 : entry.assessmentVersion,
+        ...(lesson.id === 'v2-peering' ? {} : { lessonVersion: ['v2-segmentation', 'v2-handover'].includes(lesson.id) ? 1 : lesson.contentVersion,
           lessonCompleted: entry.taskId === lesson.taskOrder.at(-1) }) }
     })
-    const saved = curriculumV2Bundle.scenarios.find((scenario) => scenario.id === 'v2-handover')!.document
+    const saved = curriculumV2Bundle.scenarios.find((scenario) => scenario.id === 'v2-segmentation')!.document
     const ledger = JSON.stringify({ version: 1, policyVersion: 1, completions })
     const practice = JSON.stringify({ version: 1, courseId: curriculumV2Bundle.course.id, scenarioId: 'v2-handover',
       returnProvider: 'azure-net', active: true, document: saved })
@@ -47,7 +49,7 @@ for (const language of ['en', 'ja'] as const) for (const width of [1280, 320, 80
     const retainedPractice = await page.evaluate((key) => localStorage.getItem(key), practiceWorkspaceKey)
     expect(JSON.parse(retainedPractice!).document).toEqual(saved)
     const notice = sidebar.getByTestId('learning-updates-notice')
-    await expect(notice).toContainText('2')
+    await expect(notice).toContainText('3')
     await notice.getByRole('button').click()
     const history = sidebar.getByTestId('learning-challenge-history')
     await expect(history).toBeFocused()
@@ -57,6 +59,9 @@ for (const language of ['en', 'ja'] as const) for (const width of [1280, 320, 80
     const revised = history.getByTestId('learning-challenge-history-v2-segmentation')
     await expect(revised).toContainText(language === 'ja' ? '第 1 版を完了' : 'Edition 1 completed')
     await expect(revised).toContainText(language === 'ja' ? '新版が利用可能' : 'New edition available')
+    const capstone = history.getByTestId('learning-challenge-history-v2-handover')
+    await expect(capstone).toContainText(language === 'ja' ? '第 1 版を完了' : 'Edition 1 completed')
+    await expect(capstone).toContainText(language === 'ja' ? '新版が利用可能' : 'New edition available')
     const historical = history.getByTestId('learning-challenge-history-v2-peering')
     await expect(historical).toContainText(language === 'ja' ? '過去に完了 · 版の記録なし' : 'Previously completed · edition not recorded')
     await expect(historical.locator('time')).toHaveAttribute('datetime', '2026-11-18T12:00:00.000Z')
@@ -108,7 +113,7 @@ for (const language of ['en', 'ja'] as const) for (const width of [1280, 320, 80
     expect(await page.evaluate((key) => localStorage.getItem(key), guidedProgressKey)).toBe(ledger)
     await page.reload()
     await openLearning(page)
-    await expect(sidebar.getByTestId('learning-updates-notice')).toContainText('2')
+    await expect(sidebar.getByTestId('learning-updates-notice')).toContainText('3')
     expect(await page.evaluate((key) => localStorage.getItem(key), guidedProgressKey)).toBe(ledger)
   })
 }

@@ -4,6 +4,8 @@ import type { Requirement } from '../platform/contract'
 import { curriculumV2Course } from './curriculum-v2-profile'
 import { arsNvaHaChapter } from './ars-nva-ha-course'
 import { arsNvaHaLessonId, arsNvaHaLessonTopology } from './ars-nva-ha-scenario'
+import { hybridCapstoneChapter } from './hybrid-capstone-course'
+import { hybridCapstoneScenarioId } from './hybrid-capstone-scenario'
 import {
   curriculumV2LessonIds, curriculumV2Topologies, curriculumV2Requirements, curriculumV2HaRequirements,
   curriculumV2Packet, curriculumV2RegionalRequirements, curriculumV2Segments,
@@ -34,8 +36,7 @@ const references: Record<CurriculumV2LessonId, Reference[]> = {
   'v2-segmentation': [ref('Association and propagation', '関連付けと伝達', 'virtual-wan/about-virtual-hub-routing#concepts'),
     ref('Red/Blue isolation across hubs', 'ハブ間の Red/Blue 分離', 'virtual-wan/scenario-isolate-vnets-custom#design'),
     ref('Isolated VNets and shared services', '分離 VNet と共有サービス', 'virtual-wan/scenario-shared-services-vnet#design')],
-  'v2-handover': [ref('Hub route propagation', 'ハブ ルートの伝達', 'virtual-wan/about-virtual-hub-routing#propagation'),
-    ref('Route selection and troubleshooting', 'ルート選択とトラブルシューティング', 'virtual-network/virtual-networks-udr-overview#how-azure-selects-routes-for-traffic-routing')],
+  'v2-handover': [ref('Route Server and ExpressRoute exchange', 'Route Server と ExpressRoute の交換', 'route-server/expressroute-vpn-support#how-does-it-work')],
 }
 
 function hybridChapters() {
@@ -397,10 +398,6 @@ const conceptualHints: Partial<Record<string, Localized>> = {
     'Shared services は専用のルックアップ テーブルを使います。各色のプレフィックスは他方の色ではなく、そのテーブルへ公開します。'),
   'v2-segmentation.checkpoint': l('A connection’s lookup association does not by itself prevent other tables from learning its prefixes.',
     '接続のルックアップ関連付けだけで、他のテーブルがそのプレフィックスを学習することを防げるわけではありません。'),
-  'v2-handover.diagnose': l('Use working Inventory, Operations and Warehouse as controls, then distinguish the source import from the reply publication.',
-    '正常な Inventory、Operations、Warehouse を対照にし、送信元のインポートと応答の公開を区別します。'),
-  'v2-handover.checkpoint': l('Keep routing observations separate from security-rule, live application and recovery-time evidence.',
-    'ルーティングの観測と、セキュリティ規則、実アプリケーション、回復時間の証拠を分けます。'),
 }
 function readableGuidance(lessonId: CurriculumV2LessonId, cue: NativeGuidance): NativeGuidance {
   const topology = curriculumV2Topologies[lessonId], params = cue.params
@@ -912,58 +909,12 @@ hybridChapters()
     ])
 }
 
-{
-  const id = 'v2-handover', t = (s: string, p: number, title: Localized, instruction: Localized, debrief: Localized, check: CheckSpec, anchors: NativeGuidance[] = [], hints: Localized[] = []) => task(id, s, p, title, instruction, debrief, check, anchors, hints)
-  const keep = { vnets: [
-    { id: 'west-app', vwanHubAttachment: { hubId: 'west-hub', enabled: true, hubRouting: { associatedTableId: 'workloads', propagatedTableIds: ['workloads', 'local-services', 'defaultRouteTable'] } } },
-    { id: 'east-service', vwanHubAttachment: { hubId: 'east-hub', enabled: true, hubRouting: { associatedTableId: 'regional-services', propagatedTableIds: ['regional-services'] } } },
-    { id: 'west-tenant', vwanHubAttachment: { hubRouting: { associatedTableId: 'tenant-only', propagatedTableIds: ['tenant-only'], labels: ['tenant'] } } },
-  ] }
-  const firstRequirements = curriculumV2Requirements[id].filter((r) => !['original-regional-service', 'independent-reply-route'].includes(r.id))
-  chapter(id, l('C12 · Take over the hybrid service', 'C12 · ハイブリッド サービスを引き継ぐ'),
-    l('Diagnose two independent familiar faults, repair them without widening boundaries, and hand over bounded evidence.', '既知の独立した 2 障害を診断し、境界を広げず修復して限定証拠を引き渡します。'),
-    l('An unfamiliar retailer deployment uses previously taught two-hub custom routing with working ExpressRoute warehouse connectivity. New checkout API 10.141.1.10 must converse with order service 10.143.1.10. Inventory 10.142.1.10 and Operations 10.144.1.10 work; tenant 10.145.1.10 must remain isolated in both initiation directions. The two service directions have independent routing faults. Original attachments, tables and gateway paths are prepared. Hybrid branches correctly use Default association; selective workload publication for their return is already prepared. No new technology is introduced. Inspect the original source and reply contexts before deciding on a repair.',
-      '未知の小売環境は既習の 2 ハブ カスタム ルーティングと正常な ExpressRoute 倉庫接続を使用します。新 checkout API 10.141.1.10 と order service 10.143.1.10 が通信する必要があります。Inventory 10.142.1.10 と Operations 10.144.1.10 は正常で、tenant 10.145.1.10 は両開始方向で分離を維持します。サービス両方向には独立したルーティング障害があります。元の接続、テーブル、ゲートウェイは準備済みです。ハイブリッド拠点は正しく Default に関連付けられ、応答用の選択ワークロード公開も準備済みです。新技術は導入しません。修復判断前に元の送信元と応答コンテキストを確認してください。'), [
-      t('inspect-source', 10, l('Inspect the original source boundary', '元の送信元境界を確認'),
-        l('Inspect Workloads table in West managed hub for the original order-service prefix 10.143.0.0/16. Compare with working Inventory and Operations without changing anything.', '変更せず、West managed hub の Workloads テーブルで元の order-service プレフィックス 10.143.0.0/16 を確認し、正常な Inventory と Operations と比較してください。'),
-        l('You inspected the original source context and working controls. A service-specific missing route is different from a general hub or gateway outage.', '元の送信元コンテキストと正常な対照を確認しました。サービス固有の不足ルートはハブ/ゲートウェイ全体の障害とは異なります。'),
-        control({ hubId: 'west-hub', tableId: 'workloads', prefix: '10.143.0.0/16' }), [hubRoutes('west-hub', 'workloads', '10.143.0.0/16')]),
-      t('inspect-reply', 10, l('Inspect the independent reply boundary', '独立した応答境界を確認'),
-        l('Inspect Regional services table in East managed hub for the original checkout prefix 10.141.0.0/16. Do not assume the source observation proves the reply.', 'East managed hub の Regional services テーブルで元の checkout プレフィックス 10.141.0.0/16 を確認してください。送信元の観測で応答を証明したと考えないでください。'),
-        l('You inspected a second, independent route context. The missing reply publication cannot be inferred solely from the source service lookup.', '2 つ目の独立ルート コンテキストを確認しました。応答公開不足は送信元サービス ルックアップだけから判断できません。'),
-        control({ hubId: 'east-hub', tableId: 'regional-services', prefix: '10.141.0.0/16' }), [hubRoutes('east-hub', 'regional-services', '10.141.0.0/16')]),
-      t('diagnose', 35, l('Commit an evidence-backed diagnosis', '証拠に基づく診断を確定'),
-        l('Use the two exact observations to identify the independent forward and reply boundaries and the working invariants to preserve.', '正確な 2 観測から独立した要求/応答境界と維持すべき正常不変条件を特定してください。'),
-        l('The missing regional service import and missing checkout return publication are independent. Working Inventory, Operations and Warehouse argue against replacing hubs or widening tenant routing.', 'リージョン サービス インポート不足と checkout 応答公開不足は独立しています。正常な Inventory、Operations、Warehouse はハブ置き換えやテナント経路拡大が不要な根拠です。'),
-        quiz(l('Which diagnosis fits both scoped observations?', '両対象の観測に適合する診断は？'),
-          l('Source import and reply publication both have gaps; repair them as separate boundaries.', '送信元インポートと応答公開の両方に不足があり、別々の境界として修復します。'),
-          l('Source import has a gap; repairing it will automatically install the missing reply publication.', '送信元インポートに不足があり、修復すると不足した応答公開も自動的に導入されます。'),
-          l('The two exact table gaps and working witnesses support two scoped repairs.', '正確な 2 テーブルの不足と正常対照が 2 つの限定修復を裏付けます。'), l('Restoring the source import does not publish the source prefix into the remote reply table. The two directions need separate repairs.', '送信元のインポートを復元しても、リモート応答テーブルに送信元プレフィックスが公開されるわけではありません。両方向に別々の修復が必要です。'), { id: 'choice-b', position: 'first' })),
-      t('repair-forward', 25, l('Repair the first observed boundary', '最初の観測境界を修復'),
-        l('In East managed hub, investigate the New order service VNet connection’s propagation scope. Repair its publication so the original 10.143.0.0/16 appears in Workloads in West managed hub; do not add a subnet UDR. Keep endpoint ownership, current associations, working local/hybrid paths and tenant scope unchanged. The reply problem remains for the next action.', 'East managed hub で New order service VNet 接続の伝達範囲を調べます。元の 10.143.0.0/16 が West managed hub の Workloads に現れるよう公開を修復し、サブネット UDR は追加しません。エンドポイント所有、現在の関連付け、正常ローカル/ハイブリッド経路、テナント範囲を維持してください。応答問題は次の操作で扱います。'),
-        l('The source now has its original service route. This intermediate check does not claim the full conversation works before the independent reply repair.', '送信元が元のサービス ルートを持ちます。この途中確認は、独立応答の修復前に全通信が正常だとは主張しません。'),
-        configured(id, { vnets: keep.vnets.map((v) => v.id === 'east-service'
-          ? { ...v, vwanHubAttachment: { ...v.vwanHubAttachment, hubRouting: { ...v.vwanHubAttachment.hubRouting, labels: ['shared'] } } } : v) }, firstRequirements),
-        [g('hub.configure', { hubId: 'east-hub' }, 'Open the original regional service publication controls.', '元のリージョン サービス公開設定を開きます。')], [l('Compare the original service connection’s publication scope with the destination Workloads label; do not move the source lookup.', '元のサービス接続の公開範囲と宛先 Workloads ラベルを比較し、送信元ルックアップを移さないでください。'),
-          l('The existing destination labels match shared. Restore the original New order service publication to shared while keeping its table association.', '既存の宛先ラベルは shared です。テーブル関連付けを維持して元の New order service の shared 公開を復元します。')]),
-      t('repair-reply', 25, l('Repair the independent reply boundary', '独立した応答境界を修復'),
-        l('In West managed hub, investigate the New checkout API VNet connection’s propagation scope. Repair its publication so 10.141.0.0/16 appears in Regional services in East managed hub; do not edit the remote table or add a subnet UDR. Retain the first repair and all working/invariant scopes; do not rename endpoints or move tenant.', 'West managed hub で New checkout API VNet 接続の伝達範囲を調べます。10.141.0.0/16 が East managed hub の Regional services に現れるよう公開を修復します。リモート テーブルの編集やサブネット UDR の追加は不要です。最初の修復と全正常/不変範囲を維持し、エンドポイント改名やテナント移動をしないでください。'),
-        l('Both original service directions now qualify alongside Inventory, Operations, Warehouse and both tenant initiation boundaries. Two different connection publications—not an endpoint substitution—were repaired.', '元のサービス両方向、Inventory、Operations、Warehouse、両テナント開始境界が合格しました。エンドポイント代用ではなく、異なる 2 接続の公開を修復しました。'),
-        configured(id, { vnets: keep.vnets.map((v) => v.id !== 'west-tenant'
-          ? { ...v, vwanHubAttachment: { ...v.vwanHubAttachment, hubRouting: { ...v.vwanHubAttachment.hubRouting, labels: ['shared'] } } } : v) }, curriculumV2Requirements[id]),
-        [g('hub.configure', { hubId: 'west-hub' }, 'Open the original checkout connection publication controls.', '元の checkout 接続の公開設定を開きます。')], [l('The reply uses Regional services table in East managed hub; inspect how the original New checkout API prefix reaches that labeled context.', '応答は East managed hub の Regional services テーブル を使用します。元の New checkout API がそのラベル対象へ届く公開方式を確認してください。'),
-          l('Restore New checkout API’s shared label publication without removing its prepared local table targets.', '準備済みローカル テーブル宛先を削除せず、New checkout API の shared ラベル公開を復元します。')]),
-      t('checkpoint', 50, l('Hand over bounded paired evidence', '限定された両方向証拠を引き渡す'),
-        l('Review the repaired original checkout/order pair, working Inventory/Operations/Warehouse and both blocked tenant initiations. Choose the defensible handover conclusion, including what still needs production validation.', '修復済みの元 checkout/order、正常 Inventory/Operations/Warehouse、両テナント開始の遮断を確認し、本番で追加検証すべき点を含む妥当な引き継ぎ結論を選んでください。'),
-        l('You diagnosed and repaired two independent familiar boundaries without changing ownership or widening the tenant. The modeled paired routing and preserved witnesses support a bounded handover—not production certification, security enforcement, physical diversity, live failover or application/session continuity.', '所有変更やテナント拡大なしで、既知の独立した 2 境界を診断・修復しました。モデル化された両方向ルーティングと維持した対照が限定引き継ぎを支えます。本番認定、セキュリティ強制、物理多様性、実フェイルオーバー、アプリ/セッション継続の証明ではありません。'),
-        quiz(l('Which handover claim is supported?', '裏付けられる引き継ぎ主張は？'),
-          l('Original two-way routes and tenant boundaries pass; security and live services still need checks.', '元の両方向ルートとテナント境界は合格ですが、セキュリティと実サービスには追加確認が必要です。'),
-          l('Original two-way routes and tenant boundaries pass; security and live services are also verified.', '元の両方向ルートとテナント境界が合格したため、セキュリティと実サービスも確認されています。'),
-          l('The conclusion names both what was evaluated and what was not.', '結論は評価済みと未評価の両方を明記します。'), l('A logical model cannot certify unexecuted production behavior.', '論理モデルは未実行の本番動作を認定できません。'), { id: 'choice-a', position: 'first' })),
-    ])
-}
+const capstone = hybridCapstoneChapter()
+lessons.push(capstone.lesson)
+checks.push(...capstone.checks)
+guidance.push(...capstone.guidance)
 
-const arsChapter = arsNvaHaChapter(curriculumV2Course.contentVersion)
+const arsChapter = arsNvaHaChapter(12)
 lessons.splice(lessons.findIndex(lesson => lesson.id === 'v2-nva-ha') + 1, 0, arsChapter.lesson)
 lessons.find(lesson => lesson.id === 'v2-segmentation')!.prerequisites = [arsNvaHaLessonId]
 checks.push(...arsChapter.checks)
@@ -972,7 +923,8 @@ guidance.push(...arsChapter.guidance)
 export const curriculumV2Bundle: CourseBundle = {
   schemaVersion: 1, course: curriculumV2Course, lessons,
   scenarios: [
-    ...curriculumV2LessonIds.map((id) => ({ id, document: { mode: 'full' as const, topology: curriculumV2Topologies[id] } })),
+    ...curriculumV2LessonIds.map((id) => ({ id: id === 'v2-handover' ? hybridCapstoneScenarioId : id,
+      document: { mode: 'full' as const, topology: curriculumV2Topologies[id] } })),
     { id: arsNvaHaLessonId, document: { mode: 'full', topology: arsNvaHaLessonTopology() } },
   ],
   checks, guidance,
