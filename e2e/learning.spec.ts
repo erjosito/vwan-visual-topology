@@ -53,8 +53,8 @@ for (const language of ['en', 'ja'] as const) {
     await expect(history.locator('td').nth(0)).toContainText(edition
       ? (language === 'ja' ? '第 1 版を完了' : 'Edition 1 completed')
       : (language === 'ja' ? '版の記録なし' : 'edition not recorded'))
-    await expect(history.locator('td').nth(1)).toHaveText(language === 'ja' ? '第 2 版' : 'Edition 2')
-    if (edition) await expect(history.locator('td').nth(2)).toHaveText(language === 'ja' ? '新版が利用可能' : 'New edition available')
+    await expect(history.getByRole('cell').nth(1)).toHaveAccessibleName(language === 'ja' ? '第 2 版' : 'Edition 2')
+    if (edition) await expect(history.getByRole('cell').nth(2)).toHaveAccessibleName(language === 'ja' ? '新版が利用可能' : 'New edition available')
     await expect(history.locator('time')).toHaveAttribute('dateTime', '2026-11-18T12:00:00.000Z')
     await history.getByRole('button').click()
     await sidebar(page).getByRole('button', { name: runnerLabels.replayConfirm[language], exact: true }).click()
