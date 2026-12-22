@@ -19,15 +19,17 @@ import { FirewallControlAssessment, FirewallControlScenario } from './FirewallCo
 import { firewallControlSubject } from './application-firewall-controls'
 import { validateFirewallControlEvidence } from './firewall-control-assessment'
 
-export function ApplicationFlowPanel({ topology, owner, result, onResult }: {
+export function ApplicationFlowPanel({ topology, owner, result, onResult, serviceId, onServiceChange, kind, onKindChange }: {
   topology: AzNetTopology
   owner: InventoryOwner
   result?: ApplicationResult
   onResult: (result: ApplicationResult | undefined) => void
+  serviceId: string
+  onServiceChange: (id: string) => void
+  kind: ApplicationRequest['kind']
+  onKindChange: (kind: ApplicationRequest['kind']) => void
 }) {
-  const [kind, setKind] = useState<ApplicationRequest['kind']>('http')
   const [proxyMode, setProxyMode] = useState<'explicit' | 'transparent'>('explicit')
-  const [serviceId, setServiceId] = useState('')
   const [running, setRunning] = useState(false)
   const [error, setError] = useState('')
   const controlId = useId()
@@ -39,6 +41,8 @@ export function ApplicationFlowPanel({ topology, owner, result, onResult }: {
   const profiles = resolved.application?.dnsProfiles ?? []
   const applianceKinds = new Map(topology.vnets.flatMap((vnet) => vnet.appliances.map(({ id, kind }) => [id, kind] as const)))
   const selectedService = services.find((service) => service.id === serviceId) ?? services[0]
+  const isApplicationGateway = kind === 'http' && selectedService?.kind === 'application-gateway'
+  const title = isApplicationGateway ? 'Application Gateway HTTP(S) flow' : 'Application and DNS testing'
   const frontends = selectedService?.httpProxy?.frontends ?? []
   const ingressIds = new Set((resolved.inventory?.routerDnatPolicies ?? []).filter((policy) => policy.kind === 'firewall-dnat').flatMap((policy) => policy.publicIpIds))
   const ingressIps = (topology.inventory?.publicIps ?? []).filter((ip) => ingressIds.has(ip.id))
@@ -47,13 +51,15 @@ export function ApplicationFlowPanel({ topology, owner, result, onResult }: {
   const originalId = (ref: ApplicationReference) => ref.kind === 'external' ? ref.address : ref.kind === 'site' ? `${ref.id} / ${ref.address}` : ref.kind === 'workload'
     ? `${ref.workloadId} / ${ref.nicId} / ${ref.ipConfigurationId}`
     : ref.kind === 'load-balancer-frontend' || ref.kind === 'load-balancer-pool' ? `${ref.loadBalancerId} / ${ref.id}` : ref.id
-  return <section className="packet-panel" aria-label={t('Application and DNS contracts')} data-testid="application-flow-panel">
-    <h3>{t('Application and DNS contracts')}</h3>
+  return <section className="packet-panel" aria-label={t(title)} data-testid="application-flow-panel">
+    <h3>{t(title)}</h3>
     {!services.some((service) => service.tcpProxy || service.httpProxy || service.firewallProxy) && <p>{t(applicationUnavailable)}</p>}<p>{t(applicationOffline)}</p>
-    <p>{t('TCP provider configuration is separate from HTTP matching and DNS selection. Unimplemented operations remain not assessed.')}</p>
+    <p>{t(isApplicationGateway
+      ? 'Application Gateway accepts the client connection on a listener and opens a separate connection to a backend pool member. Each connection and its return path are evaluated independently.'
+      : 'HTTP(S), TCP and DNS tests evaluate different operations. Unsupported operations remain not assessed.')}</p>
     <ul>{[...services, ...profiles].map((entry) => <li key={entry.id}>
       <strong>{entry.name}</strong>{' · '}<code>{entry.id}</code>{' · '}{t('firewallProxy' in entry && entry.firewallProxy ? 'Declared Firewall proxy provider'
-        : 'httpProxy' in entry && entry.httpProxy ? 'Declared basic HTTP(S) provider'
+        : 'httpProxy' in entry && entry.httpProxy ? 'HTTP(S) listeners and backend pools'
         : 'tcpProxy' in entry && entry.tcpProxy ? 'Declared private TCP provider' : 'Provider unavailable')}
       {entry.unsupportedFeatures.length > 0 && <p>{t('Unsupported declarations')}: {entry.unsupportedFeatures.join(', ')}</p>}
     </li>)}</ul>
@@ -99,28 +105,30 @@ export function ApplicationFlowPanel({ topology, owner, result, onResult }: {
         if (job.current === controller) { job.current = null; setRunning(false) }
       }
     }}>
-      <label htmlFor={`${controlId}-operation`}>{t('Application operation')}</label><select id={`${controlId}-operation`} value={kind} onChange={(event) => setKind(event.target.value as ApplicationRequest['kind'])}>
-        <option value="http">{t('HTTP request matching')}</option><option value="dns">{t('DNS answer selection')}</option>
+      <label htmlFor={`${controlId}-operation`}>{t('Application operation')}</label><select id={`${controlId}-operation`} value={kind} onChange={(event) => onKindChange(event.target.value as ApplicationRequest['kind'])}>
+        <option value="http">{t('HTTP(S) request')}</option><option value="dns">{t('DNS answer selection')}</option>
         <option value="tcp">{t('TCP proxy connections')}</option>
         <option value="firewall-proxy">{t('Firewall application proxy')}</option>
       </select>
-      <label htmlFor={`${controlId}-source`}>{t('Original client or resolver')}</label><select id={`${controlId}-source`} name="source">
+      <label htmlFor={`${controlId}-source`}>{t(kind === 'dns' ? 'DNS resolver' : 'Client')}</label><select id={`${controlId}-source`} name="source">
         <option value="external">{t('Explicit external IPv4')}</option>
         {sources.map((entry) => <option key={entry.key} value={entry.key}>{entry.label}</option>)}
       </select>
-      <label>{t('External client or resolver IPv4')}<input name="address" defaultValue="198.51.100.10" maxLength={15} /></label>
+      <label>{t('External IPv4 address')}<input name="address" defaultValue="198.51.100.10" maxLength={15} /></label>
       {kind !== 'dns' ? <>
-        <label htmlFor={`${controlId}-service`}>{t('Original application service')}</label><select id={`${controlId}-service`} name="service" required value={selectedService?.id ?? ''} onChange={(event) => setServiceId(event.target.value)}>{services.map((entry) => <option key={entry.id} value={entry.id}>{entry.name} ({entry.id})</option>)}</select>
+        <label htmlFor={`${controlId}-service`}>{t('Application service')}</label><select id={`${controlId}-service`} name="service" required value={selectedService?.id ?? ''} onChange={(event) => onServiceChange(event.target.value)}>{services.map((entry) => <option key={entry.id} value={entry.id}>{entry.name} ({entry.id})</option>)}</select>
         {kind === 'http' && <>
-          <label>{t('Original HTTP frontend')}<select name="frontend" aria-label={t('Original HTTP frontend')} key={selectedService?.id}>
-            <option value="">{t('Infer only a single frontend')}</option>
+          <label>{t('Frontend IP address')}<select name="frontend" aria-label={t('Frontend IP address')} key={selectedService?.id}>
+            <option value="">{t('Automatic (single frontend only)')}</option>
             {frontends.map((frontend) => <option key={frontend.id} value={frontend.id}>{frontend.id} · {t(frontend.kind)} · {frontend.kind === 'private'
               ? frontend.address ?? t('Address unknown') : `${frontend.publicIpId} (${topology.inventory?.publicIps.find((ip) => ip.id === frontend.publicIpId)?.address ?? t('Address unknown')})`}</option>)}
           </select></label>
-          <label>{t('Firewall DNAT ingress public IP')}<select name="ingress" aria-label={t('Firewall DNAT ingress public IP')}><option value="">{t('Direct frontend')}</option>
+          {ingressIps.length > 0 && <>
+          <label>{t('Azure Firewall public IP (DNAT)')}<select name="ingress" aria-label={t('Azure Firewall public IP (DNAT)')}><option value="">{t('Connect directly to the Application Gateway frontend')}</option>
             {ingressIps.map((ip) => <option key={ip.id} value={ip.id}>{ip.name} ({ip.id}) · {ip.address ?? t('Address unknown')}</option>)}
           </select></label>
-          <p>{t('With Firewall DNAT ingress, request port is the external Firewall port; the translated port must match the gateway listener.')}</p>
+          <p>{t('Optional Azure Firewall in front of Application Gateway. If selected, Azure Firewall performs DNAT to the listener; Application Gateway still uses separate client and backend connections.')}</p>
+          </>}
         </>}
         {kind === 'firewall-proxy' && <label>{t('Firewall proxy mode')}<select aria-label={t('Firewall proxy mode')} value={proxyMode}
           onChange={(event) => setProxyMode(event.target.value === 'transparent' ? 'transparent' : 'explicit')}>
@@ -156,7 +164,7 @@ export function ApplicationFlowPanel({ topology, owner, result, onResult }: {
             : { mode: proxyMode, destinationAddress: String(form.get('destinationAddress')) }) })
         return request.kind === 'firewall-proxy' ? firewallControlSubject(resolved, request, selectedService) : null
       }} />}
-      <button type="submit" disabled={running || (kind !== 'dns' ? !services.length : !profiles.length)}>{t('Inspect application contract')}</button>
+      <button type="submit" disabled={running || (kind !== 'dns' ? !services.length : !profiles.length)}>{t('Test application flow')}</button>
       {running && <button type="button" onClick={() => { job.current?.abort(); job.current = null; setRunning(false); onResult(undefined); setError('Application inspection cancelled; no decisions are verified.') }}>{t('Cancel application inspection')}</button>}
     </form>
     {error && <p role="alert">{t(error)}</p>}

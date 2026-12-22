@@ -1,7 +1,7 @@
 import type { SampleGalleryEntry } from './sample-catalog'
 
 const source = { title: 'Azure Firewall and Application Gateway for virtual networks', url: 'https://learn.microsoft.com/en-us/azure/architecture/example-scenario/gateway/firewall-application-gateway' }
-const guide = 'Inspect application flow with HTTP request matching: appgw, external client 198.51.100.10, frontend public, direct ingress, HTTPS app.example.test:443, path /, source port 49152.'
+const guide = 'Choose Test HTTP(S) flow on Application Gateway: appgw, external client 198.51.100.10, frontend IP address public, HTTPS app.example.test:443, path /, source port 49152. Click Test application flow.'
 const limits = 'Declared configuration only. WAF is disabled. Live health, TLS handshakes, certificate trust, IDPS and application availability are not assessed. Egress checks show route selection, not delivery.'
 export const appgwTrustNote = 'Real deployments must configure trust for the certificate chain presented by an inspecting Firewall, including on AppGW when it is the TLS client. This simulator requires no CA or trusted-root import.'
 const adaptation = 'Single-VNet adaptations of the Architecture Center AppGW designs, with an owned web VM and explicit NSG and Firewall Policy. Documentation public IPs and declared healthy backends are illustrative, not live Azure evidence.'
@@ -37,7 +37,7 @@ const examples: readonly Pick<SampleGalleryEntry, 'id' | 'title' | 'summary' | '
         'The canonical Premium policy enables TLS inspection and the selected HTTPS application rule declares terminateTls. TLS is declared, not executed; trust, handshakes and actual inspection remain not assessed. Denying the application rule violates configuration.',
         'AppGW appends the representative Firewall peer to X-Forwarded-For with source-subnet uncertainty, not the original client or a recovered header chain. The backend source remains AppGW instance 192.168.200.7.',
       ] },
-    suggestedExperiment: 'Inspect application flow with HTTP request matching: appgw, workload client-vm/client-nic/client-ip, frontend private, HTTPS app.example.test:443, path /, source port 49152. Change application-collection in Premium inspected AppGW ingress from allow to deny, inspect again, then restore allow.',
+    suggestedExperiment: 'Choose Test HTTP(S) flow on Application Gateway: appgw, workload client-vm/client-nic/client-ip, frontend IP address private, HTTPS app.example.test:443, path /, source port 49152. Click Test application flow. Change application-collection in Premium inspected AppGW ingress from allow to deny, test again, then restore allow.',
   },
   {
     id: 'appgw-before-firewall', title: 'Application Gateway in front of Azure Firewall',
