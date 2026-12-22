@@ -207,6 +207,29 @@ async function configure(page: Page, task: CourseTask, check: Extract<CourseChec
   await expect.poll(async () => matchesConfiguration(await topology(page), check.params.expected), { message: task.id }).toBe(true)
 }
 
+async function configureHybridCapstone(page: Page, task: CourseTask, language: Language) {
+  if (task.id.endsWith('.exchange')) {
+    await show(page, task, language, cue => cue.action === 'network.configure')
+    await page.getByRole('checkbox', { name: 'ARS Branch-to-Branch (ER ↔ VPN ↔ NVA)', exact: true }).check()
+    await page.keyboard.press('Escape')
+  } else if (task.id.endsWith('.repair-forward')) {
+    const cue = await show(page, task, language, cue => cue.action === 'route-table.configure')
+    if (cue.action !== 'route-table.configure') throw new Error('Expected native route table')
+    await learningAnchor(page, 'udr-route', cue.params.vnetId, cue.params.subnetId, cue.params.routeTableId, cue.params.routeId!)
+      .getByRole('checkbox').check()
+    await page.keyboard.press('Escape')
+  } else if (task.id.endsWith('.repair-reply')) {
+    await page.getByTestId('aznet-subnet-gateway').focus()
+    await page.keyboard.press('Shift+F10')
+    await page.getByRole('menuitem', { name: /^Configure Subnet/ }).click()
+    const routeTables = page.locator('details.presentation-inspector-section').filter({ has: page.getByTestId('aznet-udr-editor') })
+    if (await routeTables.getAttribute('open') === null) await routeTables.locator(':scope > summary').click()
+    await learningAnchor(page, 'udr-route', 'transit', 'gateway', 'gateway-inspection', 'branch-inspection')
+      .getByRole('checkbox').check()
+    await page.keyboard.press('Escape')
+  }
+}
+
 async function configureArsHa(page: Page, task: CourseTask, language: Language) {
   const suffix = task.id.replace('v2-ars-nva-ha.', '')
   if (suffix === 'prefer-primary') {
@@ -425,26 +448,7 @@ for (const language of ['en', 'ja'] as const) {
         await sidebar.getByRole('radio', { name: check.params.choices.find(choice => choice.id === check.params.correctChoiceId)!.text[language], exact: true }).check()
         await sidebar.getByRole('button', { name: runnerLabels.submit[language], exact: true }).click()
       } else {
-        if (task.id.endsWith('.exchange')) {
-          await show(page, task, language, cue => cue.action === 'network.configure')
-          await page.getByRole('checkbox', { name: 'ARS Branch-to-Branch (ER ↔ VPN ↔ NVA)', exact: true }).check()
-          await page.keyboard.press('Escape')
-        } else if (task.id.endsWith('.repair-forward')) {
-          const cue = await show(page, task, language, cue => cue.action === 'route-table.configure')
-          if (cue.action !== 'route-table.configure') throw new Error('Expected native route table')
-          await learningAnchor(page, 'udr-route', cue.params.vnetId, cue.params.subnetId, cue.params.routeTableId, cue.params.routeId!)
-            .getByRole('checkbox').check()
-          await page.keyboard.press('Escape')
-        } else if (task.id.endsWith('.repair-reply')) {
-          await page.getByTestId('aznet-subnet-gateway').focus()
-          await page.keyboard.press('Shift+F10')
-          await page.getByRole('menuitem', { name: /^Configure Subnet/ }).click()
-          const routeTables = page.locator('details.presentation-inspector-section').filter({ has: page.getByTestId('aznet-udr-editor') })
-          if (await routeTables.getAttribute('open') === null) await routeTables.locator(':scope > summary').click()
-          await learningAnchor(page, 'udr-route', 'transit', 'gateway', 'gateway-inspection', 'branch-inspection')
-            .getByRole('checkbox').check()
-          await page.keyboard.press('Escape')
-        }
+        await configureHybridCapstone(page, task, language)
         await nativeEvidence(page, task, check, language)
         if (check.kind === 'control-routes.inspected') await show(page, task, language, cue => cue.action === 'er-routes.open')
         if (check.kind === 'routes.inspected') await show(page, task, language, cue => cue.action === 'routes.open')
@@ -938,6 +942,8 @@ for (const language of ['en', 'ja'] as const) for (const firstChapterOnly of [tr
           const choice = check.params.choices.find((choice) => choice.id === check.params.correctChoiceId)!
           await sidebar.getByRole('radio', { name: choice.text[language], exact: true }).check()
           await sidebar.getByRole('button', { name: runnerLabels.submit[language], exact: true }).click()
+        } else if (task.id.startsWith('v2-handover.')) {
+          await configureHybridCapstone(page, task, language)
         } else if (check.kind === 'vnet.peered') {
           await createLessonPeering(page, language, check.params.vnetAId, check.params.vnetBId)
         } else if (check.kind === 'topology.configured') {
