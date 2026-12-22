@@ -2,6 +2,51 @@ import { test, expect } from '@playwright/test'
 import { executePlatform } from '../src/platform/service'
 import { readFileSync } from 'node:fs'
 
+test('native hub Firewall edits preserve absent optional fields at strict live request admission', async ({ page }) => {
+  await page.goto('/')
+  await page.evaluate(async () => {
+    const [{ default: React }, { default: ReactDOM }, { HubTablesEditor }, { validateRequest }] = await Promise.all([
+      import(/* @vite-ignore */ '/node_modules/.vite/deps/react.js'),
+      import(/* @vite-ignore */ '/node_modules/.vite/deps/react-dom_client.js'),
+      import(/* @vite-ignore */ '/src/azure-net/HubTablesEditor.tsx'),
+      import(/* @vite-ignore */ '/src/platform/service.ts'),
+    ])
+    let live = await fetch('/docs/samples/azure-net/hybrid-vwan-and-hub-spoke.json').then(response => response.json())
+    delete live.vwanHubs[0].firewall
+    delete live.vwanHubs[0].routeTables
+    live.vwanHubs[0].unknownExtension = { keep: true }
+    const container = document.createElement('div')
+    Object.assign(container.style, { position: 'fixed', inset: '0', zIndex: '10000', overflow: 'auto', background: 'white' })
+    document.body.append(container)
+    const root = ReactDOM.createRoot(container)
+    const render = () => root.render(React.createElement(HubTablesEditor, {
+      hub: live.vwanHubs[0], topology: live, initialOpen: true, onAttach: () => {},
+      commit: (edit: (draft: typeof live) => void) => {
+        live = structuredClone(live)
+        edit(live)
+        render()
+      },
+    }))
+    render()
+    Object.assign(window, { inspectLiveHubBoundary: () => {
+      const request = validateRequest({ contractVersion: 1, operation: 'validate', document: { mode: 'full', topology: live } })
+      const hub = request.document.topology.vwanHubs[0]
+      return { hasFirewall: Object.hasOwn(hub, 'firewall'), hasTables: Object.hasOwn(hub, 'routeTables'),
+        firewall: hub.firewall ?? null, extension: Reflect.get(hub, 'unknownExtension') }
+    } })
+  })
+  const declaration = page.getByRole('checkbox', { name: 'Declare local Azure Firewall', exact: true })
+  const inspect = () => page.evaluate(() => {
+    const host = window as unknown as { inspectLiveHubBoundary: () => unknown }
+    return host.inspectLiveHubBoundary()
+  })
+  await declaration.check()
+  expect(await inspect()).toMatchObject({ hasFirewall: true, hasTables: false,
+    firewall: { name: 'Azure Firewall' }, extension: { keep: true } })
+  await declaration.uncheck()
+  expect(await inspect()).toEqual({ hasFirewall: false, hasTables: false, firewall: null, extension: { keep: true } })
+})
+
 test('a real connection editor sends unsaved native edits to the worker without serializing away invalid fields', async ({ page }) => {
   await page.goto('/')
   await page.evaluate(async () => {
@@ -58,7 +103,9 @@ test('a real connection editor sends unsaved native edits to the worker without 
   }, invalid)
   expect(await inspect()).toMatchObject({ name: 'Unsaved connection edit', advertisedPresent: false, localePresent: false,
     status: 'complete', errors: [] })
-  expect(await inspect(true)).toMatchObject({ rejected: 'Plain JSON data required.' })
+  expect(await inspect(true)).toMatchObject({
+    rejected: 'Plain JSON data required. Field path: ["document","topology","vpnConnections",0,"advertisedPrefixes"] (undefined).',
+  })
 })
 
 test('malformed browser worker replies settle as unassessed instead of carrying fabricated success or hanging', async ({ page }) => {

@@ -92,6 +92,34 @@ companion. **Why does BGP bypass a broader inspection route?** and
 foundations. The original UC7 and UC8 remain separately addressable; neither
 dense fixture is silently redirected to a different design.
 
+Four bounded experiments are also cross-listed under **Routing traps and
+diagnostics**, using their existing IDs and guides: `minimal-bgp-lpm` for
+summary-route inspection bypass, `uc2-gateway-subnet-missing-udr-asymmetry`
+for the missing return UDR (with UC1 as a healthy comparison),
+`uc4-private-endpoint-udr-override` for hosting-subnet route policies, and
+`minimal-peering-route-override` for a single-address blackhole with a healthy
+neighbor. UC4's guide isolates one endpoint-policy edit and a cross-spoke control;
+it does not require another copy of the broader topology. Original collections,
+primary tracks, roles and qualifications remain intact. All-track browsing shows
+each design once in its primary track; selecting diagnostics includes its
+cross-listed designs without counting them twice.
+
+### Per-item visibility flags
+
+Set `enabled: false` on an individual `SampleGalleryEntry` in
+`src/sample-catalog.ts` or its imported gallery module to hide it. Omitted
+`enabled` means true; the four diagnostics above explicitly start enabled.
+These are author-controlled build-time metadata flags, independent for every
+item, not a user settings dashboard or simulation switches.
+
+Disabled items are excluded from gallery cards, search, collection and track
+choices, displayed totals and the compact sample selector. Empty collections
+and tracks disappear. A disabled current sample keeps a hidden selector option
+so its identity is retained without offering it as a new browsing choice.
+Stable IDs, aliases, direct `?sample=` links, JSON imports, saved workspaces and
+native simulation remain supported and unchanged. Do not remove topology files
+or aliases when disabling a card. Optional gallery metadata remains lazy.
+
 Each card provides purpose, prerequisites, key concepts, supported inspection
 tools, limits and a suggested experiment. Study guides are expandable to avoid
 making architecture selection depend on reading every implementation detail.

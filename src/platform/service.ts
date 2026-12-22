@@ -21,6 +21,7 @@ export { revisionOf } from './revision'
 
 export function admitJson(input: unknown): string {
   let items = 0
+  const path: (string | number)[] = []
   const visit = (value: unknown, depth: number) => {
     if (++items > 100_000 || depth > 32) throw new Error('JSON depth/item limit exceeded.')
     if (typeof value === 'number' && !Number.isFinite(value)) throw new Error('Finite JSON numbers required.')
@@ -32,14 +33,18 @@ export function admitJson(input: unknown): string {
       for (let index = 0; index < value.length; index++) {
         const descriptor = Object.getOwnPropertyDescriptor(value, String(index))
         if (!descriptor || !('value' in descriptor)) throw new Error('Unsafe JSON array accessor.')
+        path.push(index)
         visit(descriptor.value, depth + 1)
+        path.pop()
       }
     } else if (value && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
       for (const [key, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(value))) {
         if (['__proto__', 'prototype', 'constructor'].includes(key) || !('value' in descriptor)) throw new Error('Unsafe JSON key or accessor.')
+        path.push(key)
         visit(descriptor.value, depth + 1)
+        path.pop()
       }
-    } else throw new Error('Plain JSON data required.')
+    } else throw new Error(`Plain JSON data required. Field path: ${JSON.stringify(path)} (${typeof value}).`)
   }
   visit(input, 0)
   const text = JSON.stringify(input)

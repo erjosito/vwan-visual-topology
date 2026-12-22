@@ -26,6 +26,7 @@ export const FOUNDATION_SAMPLE_GALLERY: readonly SampleGalleryEntry[] = [
   },
   {
     id: 'minimal-peering-route-override', title: 'Why does one address fail across healthy peering?',
+    enabled: true, secondaryTracks: ['routing-traps-diagnostics'],
     summary: 'The direct-peering companion adds only one /32 blackhole UDR. A neighboring destination still works.',
     category: 'validation', track: 'foundations-selection', difficulty: 'foundational', disposition: 'kept', role: 'fault-lab',
     purpose: 'Separate a destination-specific route override from a failed peering connection.',
@@ -42,6 +43,7 @@ export const FOUNDATION_SAMPLE_GALLERY: readonly SampleGalleryEntry[] = [
   },
   {
     id: 'minimal-bgp-lpm', title: 'Why does BGP bypass a broader inspection route?',
+    enabled: true, secondaryTracks: ['routing-traps-diagnostics'],
     summary: 'One VNet isolates prefix length from route-source priority using a workload, an NVA and a branch VPN gateway.',
     category: 'flagship', track: 'foundations-selection', difficulty: 'foundational', disposition: 'kept', role: 'reference',
     purpose: 'Compare /16 BGP against /8 UDR, then restore a matching /16 inspection UDR without a Route Server or inherited showcase.',
