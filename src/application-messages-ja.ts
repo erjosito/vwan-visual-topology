@@ -1,6 +1,23 @@
 import { registerJapaneseMessages } from './messages'
 
 registerJapaneseMessages({
+  'Application Gateway HTTP(S) flow': 'Application Gateway の HTTP(S) フロー',
+  'Application and DNS testing': 'アプリケーションと DNS のテスト',
+  'Test HTTP(S) flow': 'HTTP(S) フローをテスト',
+  'Test application flow': 'アプリケーション フローをテスト',
+  'HTTP(S) request': 'HTTP(S) 要求',
+  'HTTP(S) listeners and backend pools': 'HTTP(S) リスナーとバックエンド プール',
+  'Client': 'クライアント',
+  'DNS resolver': 'DNS リゾルバー',
+  'External IPv4 address': '外部 IPv4 アドレス',
+  'Application service': 'アプリケーション サービス',
+  'Frontend IP address': 'フロントエンド IP アドレス',
+  'Automatic (single frontend only)': '自動（フロントエンドが一つの場合のみ）',
+  'Azure Firewall public IP (DNAT)': 'Azure Firewall のパブリック IP（DNAT）',
+  'Connect directly to the Application Gateway frontend': 'Application Gateway のフロントエンドに直接接続',
+  'Optional Azure Firewall in front of Application Gateway. If selected, Azure Firewall performs DNAT to the listener; Application Gateway still uses separate client and backend connections.': 'Application Gateway の前段に Azure Firewall がある場合の省略可能な設定です。選択すると Azure Firewall がリスナーへの DNAT を行います。Application Gateway のクライアント接続とバックエンド接続は別々のままです。',
+  'Application Gateway accepts the client connection on a listener and opens a separate connection to a backend pool member. Each connection and its return path are evaluated independently.': 'Application Gateway はリスナーでクライアント接続を受け付け、バックエンド プールのメンバーへの接続を別に開始します。各接続とその復路を個別に評価します。',
+  'HTTP(S), TCP and DNS tests evaluate different operations. Unsupported operations remain not assessed.': 'HTTP(S)、TCP、DNS のテストではそれぞれ異なる動作を評価します。未対応の動作は未評価のままです。',
   'Native-v2 Standard/Premium Firewall with one declared DNS-bound workload, public IPv4 or original classical VPN/ExpressRoute endpoint. Explicit HTTP/HTTPS CONNECT or intercepted HTTP/non-inspected HTTPS only; DNS, TLS, authentication, health and application availability are unverified.': '元の native-v2 Standard/Premium Firewall ポリシーと、DNS バインドで宣言されたワークロード、パブリック IPv4、または従来型 VPN/ExpressRoute サイトを評価します。明示的 HTTP/HTTPS CONNECT または捕捉された HTTP/検査なし HTTPS のみを対象とし、実際の DNS、TLS、認証、正常性、アプリケーション可用性は検証しません。',
   'Public upstreams require one canonical data-path public IP and direct egress; their replies are conditional mappings, not Internet return-route evidence. NAT Gateway, forced-tunnel Internet, vWAN, VPN NAT, site transit, extra routers and Private Link composition are not qualified.': 'パブリック上流には正規のデータ パス用パブリック IP 一つと直接の送信経路が必要です。応答は条件付きマッピングであり、インターネット復路の根拠ではありません。NAT Gateway、強制トンネルによるインターネット送信、vWAN、VPN NAT、サイト中継、追加ルーター、Private Link との組み合わせは未評価です。',
   'Firewall upstream private instance addresses and ephemeral ports are representative, not allocations. Private workload/site replies check every usable address within the bounded /24-/26 Firewall subnet; public replies qualify only the declared public mapping.': 'Firewall 上流のプライベート インスタンス アドレスと一時ポートは代表値であり、割り当て値ではありません。プライベート ワークロードとサイトの応答は /24 から /26 の Firewall サブネットの全使用可能アドレスを確認します。パブリック応答は宣言されたマッピングのみを評価します。',

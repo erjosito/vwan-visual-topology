@@ -30,9 +30,13 @@ proxying, parallel Firewall egress, AppGW behind a Premium TLS-inspecting
 application-rule Firewall, and AppGW in front of Firewall with symmetric backend UDRs.
 See the [sample downloads](../samples/README.md#application-gateway).
 
-Use **Inspect application flow**, choose **HTTP request matching**, service
-`appgw`, external client `198.51.100.10`, frontend `public`, direct ingress,
+Right-click Application Gateway and choose **Test HTTP(S) flow**. Use
+**HTTP(S) request**, service `appgw`, external client `198.51.100.10`,
+frontend IP address `public`,
 HTTPS host `app.example.test`, port `443`, path `/` and source port `49152`.
+Click **Test application flow**. The client-to-listener and gateway-to-backend
+connections are evaluated separately. Azure Firewall DNAT controls appear only
+when the topology declares Firewall DNAT public IPs, not for AppGW proxying.
 Each example has an owned web VM at `192.168.1.4`, AppGW instance
 `192.168.200.7` and private frontend `192.168.200.4`. Firewall examples attach
 a canonical Firewall Policy to `192.168.100.4`. Gallery guides identify a

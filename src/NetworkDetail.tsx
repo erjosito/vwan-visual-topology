@@ -17,7 +17,7 @@ import { contains, ipv4 } from './validation'
 import { subnetAddressError, vnetAddressError } from './azure-net/addressing'
 import { nextSubnetAddress } from './azure-net/subnet-allocation'
 import { ApplicationFlowPanel } from './ApplicationFlowPanel'
-import { applicationProjection, validateApplicationInventory, type ApplicationResult } from './application'
+import { applicationProjection, validateApplicationInventory, type ApplicationRequest, type ApplicationResult } from './application'
 import { revisionOf } from './platform/service'
 import { TopologyContextMenu, type ContextAction } from './TopologyContextMenu'
 import { networkDetailBgpRelationships, networkDetailProjection, type DetailEntity, type DetailTarget } from './network-detail-projection'
@@ -64,7 +64,7 @@ export function NetworkDetail({ topology, owner, nvaBgpPeers, selectedId, select
   const configurationDialog = useRef<HTMLDialogElement>(null)
   const configurationCloseButton = useRef<HTMLButtonElement>(null)
   const configurationOpener = useRef<Element | null>(null)
-  type Configuration = { kind: 'all' | 'workload' | 'new-workload' | 'load-balancer' | 'subnet' | 'application' | 'firewall'; subnetId?: string; selector?: string; applianceId?: string }
+  type Configuration = { kind: 'all' | 'workload' | 'new-workload' | 'load-balancer' | 'subnet' | 'application' | 'firewall'; subnetId?: string; selector?: string; applianceId?: string; applicationServiceId?: string }
   const [configuration, setConfiguration] = useState<Configuration | undefined>(() => initialLoadBalancerId
     ? { kind: 'load-balancer', selector: `[data-learning-anchor=${JSON.stringify(guidanceAnchor('load-balancer-health', owner.id, initialLoadBalancerId))}]` }
     : initialWorkloadSubnetId ? { kind: 'new-workload', selector: '[data-testid="add-workload-form"] input[name="name"]' }
@@ -111,6 +111,8 @@ export function NetworkDetail({ topology, owner, nvaBgpPeers, selectedId, select
   }
   const [newWorkload, setNewWorkload] = useState(() => workloadDraft(initialWorkloadSubnetId ?? ''))
   const [applicationEvidence, setApplicationEvidence] = useState<{ topology: InventoryTopology; result?: ApplicationResult }>()
+  const [applicationServiceId, setApplicationServiceId] = useState('')
+  const [applicationKind, setApplicationKind] = useState<ApplicationRequest['kind']>('http')
   const applicationResult = applicationEvidence?.topology === topology ? applicationEvidence.result : undefined
   const applicationSelection = applicationProjection(topology, owner, applicationResult)
   const network = inventoryOwners(topology).find((entry) => sameInventoryOwner(entry, owner))
@@ -291,7 +293,20 @@ export function NetworkDetail({ topology, owner, nvaBgpPeers, selectedId, select
       setLoadBalancerId(entity.id)
       openConfiguration({ kind: 'load-balancer' })
     } })
-    if (entity.kind === 'application') actions.push({ label: t('Application and DNS contracts'), run: () => openConfiguration({ kind: 'application', selector: '[data-testid="application-flow-panel"]' }) })
+    if (entity.kind === 'application') {
+      const isApplicationGateway = 'kind' in entity.original && entity.original.kind === 'application-gateway'
+      actions.push({ label: t(isApplicationGateway ? 'Test HTTP(S) flow' : 'Application and DNS testing'), run: () => {
+        if (isApplicationGateway) {
+          setApplicationKind('http')
+          setApplicationServiceId(entity.id)
+          setApplicationEvidence(undefined)
+        }
+        openConfiguration({
+          kind: 'application', selector: '[data-testid="application-flow-panel"]',
+          ...(isApplicationGateway ? { applicationServiceId: entity.id } : {}),
+        })
+      } })
+    }
     if (entity.kind === 'private-endpoint' && entity.subnetIds[0]) {
       const subnetId = entity.subnetIds[0], children = sharedActions({ kind: 'subnet', id: subnetId })
       if (children.length) actions.push({ label: t('Subnet actions: {0}', network?.subnets.find((subnet) => subnet.id === subnetId)?.name ?? subnetId), children })
@@ -431,7 +446,7 @@ export function NetworkDetail({ topology, owner, nvaBgpPeers, selectedId, select
         <header className="row dialog-heading"><h2 id="network-configuration-title">{t(configuration?.kind === 'workload' ? 'Selected workload'
           : configuration?.kind === 'new-workload' ? 'Add named workload'
           : configuration?.kind === 'subnet' ? 'Subnet configuration' : configuration?.kind === 'load-balancer' ? 'Standard Load Balancers'
-            : configuration?.kind === 'application' ? 'Application and DNS contracts' : 'Configuration and workload inventory')}</h2>
+            : configuration?.kind === 'application' ? configuration.applicationServiceId ? 'Application Gateway HTTP(S) flow' : 'Application and DNS testing' : 'Configuration and workload inventory')}</h2>
           {onTracePacket && <button type="button" onClick={() => tracePacket({ owner, ...(configuration?.kind === 'workload' && selected ? { workloadId: selected.id } : {}) })}>{t('Packet tracing')}</button>}
           <button ref={configurationCloseButton} type="button" onClick={closeConfiguration} aria-label={t('Close configuration')}>{t('Close')}</button></header>
         {error && <p role="alert" className="notice error">{error}</p>}
@@ -501,6 +516,8 @@ export function NetworkDetail({ topology, owner, nvaBgpPeers, selectedId, select
           </details>)}
       <div hidden={configuration?.kind !== 'all' && configuration?.kind !== 'application'}>
       {topology.version === 2 && <ApplicationFlowPanel key={revisionOf(topology)} topology={topology} owner={owner} result={applicationResult}
+        serviceId={applicationServiceId} onServiceChange={setApplicationServiceId}
+        kind={applicationKind} onKindChange={setApplicationKind}
         onResult={(result) => setApplicationEvidence({ topology, result })} />}
       </div>
       <div hidden={configuration?.kind !== 'all' && configuration?.kind !== 'load-balancer'}>

@@ -17,16 +17,16 @@ import { currentCurriculumStorageState, completionFixture, openLearning, openLea
 
 test.use({ storageState: currentCurriculumStorageState() })
 
-for (const language of ['en', 'ja'] as const) {
-  test(`${language}: returning learners discover new challenges and updated editions without losing progress or practice`, async ({ page }) => {
+for (const language of ['en', 'ja'] as const) for (const width of [1280, 320, 800]) {
+  test(`${language}, ${width}px: returning learners discover new challenges and updated editions without losing progress or practice`, async ({ page }) => {
     const added = curriculumV2Bundle.lessons.find((lesson) => lesson.id === 'v2-ars-nva-ha')!
     const completions = completionFixture(curriculumV2Bundle).filter((entry) => entry.lessonId !== added.id
       && !['v2-handover.exchange', 'v2-handover.verify'].includes(entry.taskId)).map((entry) => {
       const lesson = curriculumV2Bundle.lessons.find((lesson) => lesson.id === entry.lessonId)!
       return { ...entry, contentVersion: added.introducedInVersion! - 1,
-        lessonVersion: ['v2-segmentation', 'v2-handover'].includes(lesson.id) ? 1 : lesson.contentVersion,
         assessmentVersion: lesson.id === 'v2-handover' ? 1 : entry.assessmentVersion,
-        lessonCompleted: entry.taskId === lesson.taskOrder.at(-1) }
+        ...(lesson.id === 'v2-peering' ? {} : { lessonVersion: ['v2-segmentation', 'v2-handover'].includes(lesson.id) ? 1 : lesson.contentVersion,
+          lessonCompleted: entry.taskId === lesson.taskOrder.at(-1) }) }
     })
     const saved = curriculumV2Bundle.scenarios.find((scenario) => scenario.id === 'v2-segmentation')!.document
     const ledger = JSON.stringify({ version: 1, policyVersion: 1, completions })
@@ -40,7 +40,8 @@ for (const language of ['en', 'ja'] as const) {
         sessionStorage.setItem('returning-history-seeded', 'true')
       }
     }, { language, ledger, practice, progressKey: guidedProgressKey, practiceKey: practiceWorkspaceKey })
-    if (language === 'ja') await page.setViewportSize({ width: 390, height: 844 })
+    await page.setViewportSize({ width, height: 844 })
+    if (language === 'ja') await page.emulateMedia({ colorScheme: 'dark' })
     await page.goto('/?mode=full')
     await openLearning(page)
     const sidebar = learningSidebar(page)
@@ -61,8 +62,43 @@ for (const language of ['en', 'ja'] as const) {
     const capstone = history.getByTestId('learning-challenge-history-v2-handover')
     await expect(capstone).toContainText(language === 'ja' ? '第 1 版を完了' : 'Edition 1 completed')
     await expect(capstone).toContainText(language === 'ja' ? '新版が利用可能' : 'New edition available')
+    const historical = history.getByTestId('learning-challenge-history-v2-peering')
+    await expect(historical).toContainText(language === 'ja' ? '過去に完了 · 版の記録なし' : 'Previously completed · edition not recorded')
+    await expect(historical.locator('time')).toHaveAttribute('datetime', '2026-11-18T12:00:00.000Z')
+    expect(await history.evaluate((element) => {
+      const bounds = element.getBoundingClientRect()
+      return [...element.querySelectorAll<HTMLElement>('tbody th, tbody td, tbody button')].every((cell) => {
+        const rect = cell.getBoundingClientRect()
+        return rect.left >= bounds.left && rect.right <= bounds.right + 1
+          && cell.scrollWidth <= cell.clientWidth + 1 && cell.scrollHeight <= cell.clientHeight + 1
+          && parseFloat(getComputedStyle(cell).fontSize) >= 12
+      }) && element.scrollWidth <= element.clientWidth + 1
+    })).toBe(true)
+    const cells = historical.getByRole('cell')
+    if (width !== 800) {
+      const completedEdition = await cells.nth(0).boundingBox(), currentEdition = await cells.nth(1).boundingBox()
+      expect(completedEdition!.y).toBe(currentEdition!.y)
+      expect(Math.abs(completedEdition!.width - currentEdition!.width)).toBeLessThanOrEqual(1)
+      const rowWidth = (await historical.boundingBox())!.width
+      for (const fullWidth of [historical.getByRole('rowheader'), cells.nth(2), cells.nth(3)]) {
+        expect((await fullWidth.boundingBox())!.width).toBeCloseTo(rowWidth, 0)
+      }
+      await expect(cells.nth(0).locator('.learning-history-label')).toBeVisible()
+    } else await expect(cells.nth(0).locator('.learning-history-label')).toBeHidden()
+    await expect(cells.nth(0)).toContainText(language === 'ja' ? '完了した版' : 'Completed edition')
+    await expect(cells.nth(1)).toContainText(language === 'ja' ? '現在の版' : 'Current edition')
+    await expect(cells.nth(2)).toContainText(language === 'ja' ? '状態' : 'Status')
+    const action = row.getByRole('button')
+    await expect(action).toBeEnabled()
+    expect((await action.boundingBox())!.height).toBeGreaterThanOrEqual(width === 800 ? 32 : 44)
     expect((await new AxeBuilder({ page }).include('[data-testid="learning-challenge-history"]').analyze()).violations).toEqual([])
-    await row.getByRole('button').click()
+    await action.focus()
+    await expect(action).toBeInViewport()
+    await expect(action).toBeFocused()
+    const screenshot = test.info().outputPath(`challenge-history-${language}-${width}.png`)
+    await sidebar.screenshot({ path: screenshot })
+    await test.info().attach(`challenge-history-${language}-${width}`, { path: screenshot, contentType: 'image/png' })
+    await page.keyboard.press('Enter')
     await sidebar.getByRole('button', { name: runnerLabels.replayConfirm[language], exact: true }).click()
     await expect(sidebar.getByTestId('learning-task')).toHaveAttribute('data-task-id', added.taskOrder[0])
     expect(await page.evaluate((key) => localStorage.getItem(key), practiceWorkspaceKey)).toBe(retainedPractice)

@@ -40,6 +40,8 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
   const language = useLanguage(), session = useWorkspaceSession()
   const runner = session!.learning!, state = session!.learningState!
   const bundle = runner.bundle
+  const historyHeadings = language === 'ja' ? ['チャレンジ', '完了した版', '現在の版', '状態', '操作']
+    : ['Challenge', 'Completed edition', 'Current edition', 'Status', 'Action']
   const instructions = orderedTasks(bundle)
   const availableUpdates = bundle.lessons.filter((item) => {
     const history = lessonHistory(bundle, state.completions, item)
@@ -308,30 +310,33 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
         <p>{language === 'ja' ? '追加されたチャレンジを開始したり、更新された版を再練習できます。以前の進捗をリセットする必要はありません。'
           : 'Start newly added challenges or replay updated editions without resetting your previous progress.'}</p>
         <div className="learning-history-scroll" tabIndex={0} role="region" aria-label={language === 'ja' ? 'チャレンジ一覧' : 'Challenge table'}>
-        <table className="learning-history-table">
-          <thead><tr>{(language === 'ja' ? ['チャレンジ', '完了した版', '現在の版', '状態', '操作']
-            : ['Challenge', 'Completed edition', 'Current edition', 'Status', 'Action']).map((heading) => <th scope="col" key={heading}>{heading}</th>)}</tr></thead>
-          <tbody>{bundle.lessons.map((item) => {
+        <table className="learning-history-table" role="table">
+          <thead role="rowgroup"><tr role="row">{historyHeadings.map((heading) => <th role="columnheader" scope="col" key={heading}>{heading}</th>)}</tr></thead>
+          <tbody role="rowgroup">{bundle.lessons.map((item) => {
           const history = lessonHistory(bundle, state.completions, item)
           const added = lessonAddedForReturningLearner(bundle, state.completions, item)
           const blocked = !lessonCanBeStarted(bundle, state.completions, item.id)
-          return <tr key={item.id} data-testid={`learning-challenge-history-${item.id}`}>
-            <th scope="row">{text(item.title, language)}</th>
-            <td>{!history.completed ? (language === 'ja' ? '未完了' : 'Not completed')
+          return <tr role="row" key={item.id} data-testid={`learning-challenge-history-${item.id}`}>
+            <th role="rowheader" scope="row">{text(item.title, language)}</th>
+            <td role="cell"><span className="learning-history-label" aria-hidden="true">{historyHeadings[1]}</span>
+              {!history.completed ? (language === 'ja' ? '未完了' : 'Not completed')
               : history.version === undefined ? (language === 'ja' ? '過去に完了 · 版の記録なし' : 'Previously completed · edition not recorded')
                 : (language === 'ja' ? `第 ${history.version} 版を完了` : `Edition ${history.version} completed`)}
               {history.completedAt && <><br /><time dateTime={history.completedAt}>
                 {new Date(history.completedAt).toLocaleDateString(language)}
               </time></>}</td>
-            <td>{language === 'ja' ? `第 ${item.contentVersion} 版` : `Edition ${item.contentVersion}`}</td>
-            <td>{history.status === 'updated' ? (language === 'ja' ? '新版が利用可能' : 'New edition available')
+            <td role="cell"><span className="learning-history-label" aria-hidden="true">{historyHeadings[2]}</span>
+              {language === 'ja' ? `第 ${item.contentVersion} 版` : `Edition ${item.contentVersion}`}</td>
+            <td role="cell"><span className="learning-history-label" aria-hidden="true">{historyHeadings[3]}</span>
+              {history.status === 'updated' ? (language === 'ja' ? '新版が利用可能' : 'New edition available')
               : !history.completed && added ? (blocked
                 ? (language === 'ja' ? '新しいチャレンジ · 前提チャレンジが未完了' : 'New challenge · prerequisites not completed')
                 : (language === 'ja' ? '新しいチャレンジ' : 'New challenge'))
                 : history.completed ? (language === 'ja' ? '完了済み' : 'Completed')
                   : blocked ? (language === 'ja' ? '前提チャレンジが未完了' : 'Prerequisites not completed')
                     : (language === 'ja' ? '開始可能' : 'Available')}</td>
-            <td><button type="button" disabled={state.running || running || blocked} onClick={() => { setReplayTarget(item.id); setReplayConfirm(true) }}>
+            <td role="cell"><span className="learning-history-label" aria-hidden="true">{historyHeadings[4]}</span>
+              <button type="button" disabled={state.running || running || blocked} onClick={() => { setReplayTarget(item.id); setReplayConfirm(true) }}>
               {!history.completed ? (language === 'ja' ? 'チャレンジを開始' : 'Start challenge')
                 : (language === 'ja' ? '現在の版を再練習' : 'Replay current edition')}
             </button></td>
