@@ -20,7 +20,7 @@ import '../src/route-map-messages-ja'
 import '../src/network-detail-messages-ja'
 import '../src/flow-explorer-messages-ja'
 import '../src/azure-net/vpn-er-messages-ja'
-import { advanceLearningTask, completeLearningTasks, createLessonPeering, learningAnchor, learningOptions, learningSidebar, loadLearningNetwork, openLearning, seedCurrentTask, traceNativeLearningPath } from './learning-helpers'
+import { advanceLearningTask, completeLearningTasks, completionFixture, createLessonPeering, learningAnchor, learningOptions, learningSidebar, loadLearningNetwork, openLearning, seedCurrentTask, traceNativeLearningPath } from './learning-helpers'
 
 type Language = 'en' | 'ja'
 type CourseTask = CourseBundle['lessons'][number]['tasks'][number]
@@ -41,8 +41,12 @@ async function show(page: Page, task: CourseTask, language: Language, accepts: (
     if (!await navigation.evaluate((element) => (element.parentElement as HTMLDetailsElement).open)) await navigation.click()
   }
   await button.click()
-  if (cue.action === 'er-routes.open')
-    await learningAnchor(page, 'er-effective-prefix', cue.params.locationId, cue.params.prefix).scrollIntoViewIfNeeded()
+  if (cue.action === 'er-routes.open') {
+    const card = page.getByTestId('aznet-control-rib-card')
+    await expect(card).toBeVisible()
+    const row = learningAnchor(page, 'er-effective-prefix', cue.params.locationId, cue.params.prefix)
+    await (await row.count() ? row : card).scrollIntoViewIfNeeded()
+  }
   return cue
 }
 
@@ -54,7 +58,8 @@ async function nativeEvidence(page: Page, task: CourseTask, check: CourseCheck, 
     if (!/Restore/.test(await button.innerText())) await button.click()
     else await page.keyboard.press('Escape')
   }
-  if ('path' in check.params && check.params.path) await traceNativeLearningPath(page, check.params.path, language)
+  if ('path' in check.params && check.params.path) await traceNativeLearningPath(page, check.params.path, language,
+    task.id.startsWith('v2-handover.') ? 'sdwan-subnet' : 'app-work')
   if ('diagnostic' in check.params && check.params.diagnostic) {
     await show(page, task, language, (cue) => cue.action === 'diagnostics.open')
     const finding = learningAnchor(page, 'diagnostic', check.params.diagnostic.findingId)
@@ -403,57 +408,105 @@ for (const language of ['en', 'ja'] as const) {
       .map((entry: { taskId: string }) => entry.taskId)).toEqual(lesson.taskOrder)
   })
 
-  for (const [variant, title] of [
-    ['original', 'recognizes the visible original table with its service route absent'],
-    ['repaired', 'preserves a repaired draft through a visible verifier failure and retry'],
-    ['firewall', 'verifies live practice after declaring and removing a hub Firewall'],
-  ]) test(`${language}: C12 ${title}`, async ({ page }) => {
-    const repaired = variant === 'repaired'
+  test(`${language}: C12 diagnoses and repairs original SD-WAN ER Firewall transit through native controls`, async ({ page }) => {
+    test.setTimeout(180_000)
     await loadLanguage(language)
     await page.setViewportSize({ width: 1844, height: 904 })
+    if (language === 'ja') await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.addInitScript(() => localStorage.setItem('aznet-ui-preview:v1', 'true'))
-    await seedCurrentTask(page, 'v2-handover.inspect-source', language)
+    const { lesson } = await seedCurrentTask(page, 'v2-handover.inspect-source', language)
     await page.goto('/')
     await openLearning(page)
-    await expect(learningSidebar(page).getByTestId('learning-task')).toHaveAttribute('data-task-id', 'v2-handover.inspect-source')
-    if (variant === 'firewall') {
-      await page.getByTestId('aznet-vwanhub-west-hub').press('Shift+F10')
-      await page.getByRole('menuitem', { name: translate(language, 'Add Azure Firewall'), exact: true }).click()
-      const declaration = page.getByRole('checkbox', { name: translate(language, 'Declare local Azure Firewall'), exact: true })
-      await declaration.check()
-      await declaration.uncheck()
-      await page.keyboard.press('Escape')
+    const sidebar = learningSidebar(page), initial = await topology(page)
+    for (const task of lesson.tasks) {
+      await expect(sidebar.getByTestId('learning-task')).toHaveAttribute('data-task-id', task.id)
+      const check = curriculumV2Bundle.checks.find(check => check.id === task.checkId)!
+      if (check.kind === 'quiz.answered') {
+        await sidebar.getByRole('radio', { name: check.params.choices.find(choice => choice.id === check.params.correctChoiceId)!.text[language], exact: true }).check()
+        await sidebar.getByRole('button', { name: runnerLabels.submit[language], exact: true }).click()
+      } else {
+        if (task.id.endsWith('.exchange')) {
+          await show(page, task, language, cue => cue.action === 'network.configure')
+          await page.getByRole('checkbox', { name: 'ARS Branch-to-Branch (ER ↔ VPN ↔ NVA)', exact: true }).check()
+          await page.keyboard.press('Escape')
+        } else if (task.id.endsWith('.repair-forward')) {
+          const cue = await show(page, task, language, cue => cue.action === 'route-table.configure')
+          if (cue.action !== 'route-table.configure') throw new Error('Expected native route table')
+          await learningAnchor(page, 'udr-route', cue.params.vnetId, cue.params.subnetId, cue.params.routeTableId, cue.params.routeId!)
+            .getByRole('checkbox').check()
+          await page.keyboard.press('Escape')
+        } else if (task.id.endsWith('.repair-reply')) {
+          await page.getByTestId('aznet-subnet-gateway').focus()
+          await page.keyboard.press('Shift+F10')
+          await page.getByRole('menuitem', { name: /^Configure Subnet/ }).click()
+          const routeTables = page.locator('details.presentation-inspector-section').filter({ has: page.getByTestId('aznet-udr-editor') })
+          if (await routeTables.getAttribute('open') === null) await routeTables.locator(':scope > summary').click()
+          await learningAnchor(page, 'udr-route', 'transit', 'gateway', 'gateway-inspection', 'branch-inspection')
+            .getByRole('checkbox').check()
+          await page.keyboard.press('Escape')
+        }
+        await nativeEvidence(page, task, check, language)
+        if (check.kind === 'control-routes.inspected') await show(page, task, language, cue => cue.action === 'er-routes.open')
+        if (check.kind === 'routes.inspected') await show(page, task, language, cue => cue.action === 'routes.open')
+      }
+      await expect(sidebar.getByTestId('learning-debrief'), task.id).toBeVisible({ timeout: 15_000 })
+      if (task.id.endsWith('.inspect-source')) {
+        expect(await topology(page)).toEqual(initial)
+        await expect(page.getByTestId('aznet-control-rib-card').locator('[data-prefix="172.22.1.0/24"]')).toHaveCount(0)
+      }
+      await advanceLearningTask(page, language)
+      if (task.id.endsWith('.repair-forward')) {
+        await page.reload()
+        await openLearning(page)
+        expect((await topology(page)).udrTables[0].routes[0].enabled).toBe(true)
+        expect((await topology(page)).udrTables[1].routes[0].enabled).toBe(false)
+      }
     }
-    if (repaired) {
-      const connection = page.getByTestId('aznet-vnet-connection-east-service')
-      await connection.focus()
-      await connection.press('Enter')
-      const labels = page.getByTestId('vwan-vnet-connection-panel').getByLabel(translate(language, 'Propagation labels'), { exact: true })
-      await labels.fill('shared')
-      await labels.press('Tab')
-      await page.keyboard.press('Escape')
-      await page.route('**/src/platform/browser-worker.ts*', (route) => route.abort())
-    }
-    const practice = await topology(page)
-    const completions = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!).completions, guidedProgressKey)
-    await page.getByTestId('aznet-vwanhub-west-hub').focus()
-    await page.keyboard.press('Shift+F10')
-    await page.getByRole('menuitem', { name: translate(language, 'Inspect Virtual WAN Hub BGP table'), exact: true }).click()
-    await page.getByRole('combobox', { name: translate(language, 'Hub routing table') }).selectOption('workloads')
-    const table = page.getByTestId('aznet-control-rib-card'), sidebar = learningSidebar(page)
-    await expect(table.locator('[data-prefix="10.143.0.0/16"]')).toHaveCount(repaired ? 1 : 0)
-    await expect(table.locator('[data-prefix="10.142.0.0/16"]')).toBeVisible()
-    if (repaired) {
-      await expect(sidebar.getByTestId('learning-feedback')).toContainText('WORKER_FAILURE', { timeout: 15_000 })
-      await expect(sidebar.getByTestId('learning-feedback')).toContainText(runnerLabels.inspectionUnassessed[language])
-      await expect(sidebar.getByTestId('learning-debrief')).toHaveCount(0)
-      expect(await topology(page)).toEqual(practice)
-      expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)!).completions, guidedProgressKey)).toEqual(completions)
-      await page.unroute('**/src/platform/browser-worker.ts*')
-      await sidebar.getByRole('button', { name: runnerLabels.retry[language], exact: true }).click()
-    }
-    await expect(sidebar.getByTestId('learning-debrief')).toBeVisible({ timeout: 15_000 })
-    expect(await topology(page)).toEqual(practice)
+    const final = await topology(page)
+    expect(final.sites).toEqual(initial.sites)
+    expect(final.vpnConnections).toEqual(initial.vpnConnections)
+    expect(final.erLinks).toEqual(initial.erLinks)
+    expect(final.udrTables.map(table => table.routes[0].enabled)).toEqual([true, true])
+    const records = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!).completions, guidedProgressKey)
+    expect(records.filter((entry: { lessonId: string }) => entry.lessonId === lesson.id)
+      .map((entry: { taskId: string }) => entry.taskId)).toEqual(lesson.taskOrder)
+  })
+
+  test(`${language}: C12 preserves historical practice until replacement is explicitly confirmed`, async ({ page }) => {
+    const lesson = curriculumV2Bundle.lessons.find(lesson => lesson.id === 'v2-handover')!
+    const index = orderedTasks(curriculumV2Bundle).findIndex(({ task }) => task.id === lesson.taskOrder[0])
+    const document = structuredClone(curriculumV2Bundle.scenarios.find(scenario => scenario.id === 'v2-segmentation')!.document)
+    document.topology.name = 'Saved historical C12 edits'
+    const historical = JSON.stringify({ version: 1, active: true, returnProvider: 'azure-net',
+      courseId: curriculumV2Bundle.course.id, scenarioId: 'v2-handover', document })
+    await page.addInitScript(({ key, historical, language, completions, progressKey }) => {
+      localStorage.setItem('vwan-visual-topology:language:v1', language)
+      if (!sessionStorage.getItem('historical-c12-fixture')) {
+        localStorage.setItem(progressKey, JSON.stringify({ version: 1, policyVersion: 1, completions }))
+        localStorage.setItem(key, historical)
+        sessionStorage.setItem('historical-c12-fixture', 'true')
+      }
+    }, { key: practiceWorkspaceKey, historical, language, completions: completionFixture(curriculumV2Bundle, index), progressKey: guidedProgressKey })
+    await page.goto('/')
+    await openLearning(page)
+    const sidebar = learningSidebar(page)
+    const savedPractice = () => page.evaluate(key => localStorage.getItem(key), practiceWorkspaceKey)
+    const normal = await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))
+    await expect(sidebar.getByTestId('learning-task')).toHaveAttribute('data-task-id', lesson.taskOrder[0])
+    expect(await savedPractice()).toBe(historical)
+    await sidebar.getByRole('button', { name: sidebarLabels.load[language], exact: true }).click()
+    await expect(sidebar.locator('[data-learning-confirm]')).toBeVisible()
+    expect(await savedPractice()).toBe(historical)
+    await sidebar.getByRole('button', { name: sidebarLabels.cancel[language], exact: true }).click()
+    expect(await savedPractice()).toBe(historical)
+    await page.reload()
+    await openLearning(page)
+    expect(await savedPractice()).toBe(historical)
+    await loadLearningNetwork(page, language)
+    const replacement = JSON.parse((await savedPractice())!)
+    expect(replacement.scenarioId).toBe(lesson.scenarioId)
+    expect(replacement.document.topology).toEqual(curriculumV2Bundle.scenarios.find(scenario => scenario.id === lesson.scenarioId)!.document.topology)
+    expect(await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(normal)
   })
 
   test(`${language}: C11 establishes two-hub color isolation before shared access and independent replies`, async ({ page }) => {

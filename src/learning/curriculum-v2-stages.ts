@@ -53,7 +53,9 @@ export const curriculumV2Stages: BeltStage[] = [
     topics: [l('Association as lookup, local table targets and cross-hub labels', '参照としての関連付け、ローカル テーブル宛先、ハブ間ラベル'),
       l('Shared-service access and replies without Red/Blue route leakage', 'Red/Blue ルート漏えいのない共有サービス接続と応答')] },
   { beltId: 'black', lessonIds: ['v2-handover'], title: l('Evidence-backed hybrid handover', '証拠に基づくハイブリッド引き継ぎ'),
-    introduction: l('Transfer familiar reasoning to new service names and addresses: diagnose two independent routing faults while keeping working Operations, Warehouse and tenant isolation intact.',
-      '新しいサービス名とアドレスへ既知の検討を適用し、正常な Operations、Warehouse、テナント分離を維持して独立した 2 障害を診断します。'),
-    topics: [l('Exact original forward and reply boundaries', '正確な元の要求/応答境界'), l('Preserved witnesses and honest production-validation limits', '維持した対照と正確な本番検証限界')] },
+    introduction: l('Diagnose simultaneous route-exchange and inspection faults between an SD-WAN branch and an ExpressRoute datacenter using original route and paired Flow evidence.',
+      'SD-WAN 拠点と ExpressRoute データセンターの間で同時に存在するルート交換と検査経路の障害を、元のルートと両方向 Flow 証拠で診断します。'),
+    topics: [l('ARS branch export into ExpressRoute', 'ARS から ExpressRoute への拠点ルートの公開'),
+      l('Independent NVA egress and gateway ingress Firewall steering', 'NVA 送信とゲートウェイ受信の独立した Firewall 誘導'),
+      l('Ordered original-site paths and bounded handover', '元のサイトの順序付き経路と限定された引き継ぎ')] },
 ]

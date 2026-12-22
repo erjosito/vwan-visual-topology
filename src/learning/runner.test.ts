@@ -327,7 +327,7 @@ describe('evidence-gated course runner', () => {
   })
 
   it('keeps C12 accessible after a historical C11 pass and offers optional updated replay without rewriting history', async () => {
-    const added = new Set(['v2-segmentation.add-shared-service', 'v2-segmentation.inspect-shared-blue'])
+    const added = new Set(['v2-segmentation.add-shared-service', 'v2-segmentation.inspect-shared-blue', 'v2-handover.exchange', 'v2-handover.verify'])
     const completions = orderedTasks(curriculumV2Bundle).filter(({ lesson, task }) => !lesson.introducedInVersion && !added.has(task.id)).map(({ task, lesson }) => ({
       courseId: curriculumV2Bundle.course.id, contentVersion: 9, lessonId: lesson.id, taskId: task.id,
       assessmentVersion: lesson.id === 'v2-segmentation' ? 1 : task.assessmentVersion,
@@ -475,7 +475,8 @@ describe('evidence-gated course runner', () => {
     ['v2-secured-wan', 'attach-service', 'shared', 2],
   ] as const)('rechecks %s connection onboarding without repeating XP or revoking belts', async (scenarioId, step, vnetId, oldVersion) => {
     const taskId = `${scenarioId}.${step}`
-    const completions = orderedTasks(curriculumV2Bundle).filter(({ lesson }) => !lesson.introducedInVersion).map(({ task, lesson }) => ({
+    const completions = orderedTasks(curriculumV2Bundle).filter(({ lesson, task }) => !lesson.introducedInVersion
+      && !['v2-handover.exchange', 'v2-handover.verify'].includes(task.id)).map(({ task, lesson }) => ({
       courseId: curriculumV2Bundle.course.id, contentVersion: 3, lessonId: lesson.id, taskId: task.id,
       assessmentVersion: task.id === taskId ? oldVersion : task.assessmentVersion,
       checkId: task.checkId, awardId: task.awardId, points: task.points,
@@ -537,7 +538,8 @@ describe('evidence-gated course runner', () => {
 
   it('reopens historical C02 UDR assessments without repeating awards or completed checkpoints', async () => {
     const steps = ['summary', 'forward', 'return'].map((step) => `v2-firewall.${step}`)
-    const completions = orderedTasks(curriculumV2Bundle).filter(({ lesson }) => !lesson.introducedInVersion).map(({ task, lesson }) => ({
+    const completions = orderedTasks(curriculumV2Bundle).filter(({ lesson, task }) => !lesson.introducedInVersion
+      && !['v2-handover.exchange', 'v2-handover.verify'].includes(task.id)).map(({ task, lesson }) => ({
       courseId: curriculumV2Bundle.course.id, contentVersion: 3, lessonId: lesson.id, taskId: task.id,
       assessmentVersion: steps.includes(task.id) ? 1 : task.assessmentVersion,
       checkId: task.checkId, awardId: task.awardId, points: task.points,
@@ -629,7 +631,7 @@ describe('evidence-gated course runner', () => {
     ['v2-er-locations.checkpoint', 'choice-b'], ['v2-vpn-backup.checkpoint', 'choice-a'],
     ['v2-nva-ha.responsibilities', 'choice-b'], ['v2-nva-ha.predict-reply', 'choice-a'], ['v2-nva-ha.diagnose', 'choice-b'],
     ['v2-nva-ha.checkpoint', 'choice-a'], ['v2-segmentation.lookup-export', 'choice-b'],
-    ['v2-segmentation.checkpoint', 'choice-a'], ['v2-handover.diagnose', 'choice-b'], ['v2-handover.checkpoint', 'choice-a'],
+    ['v2-segmentation.checkpoint', 'choice-a'],
   ])('grades the historical answer identity and current feedback for %s', async (taskId, originalCorrectId) => {
     const completions = beforeTask(curriculumV2Bundle, taskId).map((entry) => ({ ...entry, contentVersion: 2 }))
     const history = structuredClone(completions)
@@ -657,7 +659,7 @@ describe('evidence-gated course runner', () => {
   it('retains the historical black belt and 1345 XP while leaving new tasks in completed lessons optional', () => {
     const newTasks = new Set(['inspect-local-spoke', 'create-regional-hub', 'connect-regional-spokes', 'inspect-regional-local',
       'inspect-cross-hub'].map((step) => `v2-wan.${step}`).concat(['v2-secured-wan.inspect-unsecured', 'v2-secured-wan.inspect-publication',
-        'v2-segmentation.add-shared-service', 'v2-segmentation.inspect-shared-blue']))
+        'v2-segmentation.add-shared-service', 'v2-segmentation.inspect-shared-blue', 'v2-handover.exchange', 'v2-handover.verify']))
     const completions = orderedTasks(curriculumV2Bundle).filter(({ lesson, task }) => !lesson.introducedInVersion && !newTasks.has(task.id)).map(({ task, lesson }) => ({
       courseId: curriculumV2Bundle.course.id, contentVersion: 4, lessonId: lesson.id, taskId: task.id,
       assessmentVersion: task.id === 'v2-secured-wan.verify-original' ? 1 : task.assessmentVersion,
@@ -674,7 +676,8 @@ describe('evidence-gated course runner', () => {
   })
 
   it('requires the real peering chain and fresh Application inspection without revoking historical belts or re-awarding XP', async () => {
-    const completions = orderedTasks(curriculumV2Bundle).filter(({ lesson }) => !lesson.introducedInVersion).map(({ task, lesson }) => ({
+    const completions = orderedTasks(curriculumV2Bundle).filter(({ lesson, task }) => !lesson.introducedInVersion
+      && !['v2-handover.exchange', 'v2-handover.verify'].includes(task.id)).map(({ task, lesson }) => ({
       courseId: curriculumV2Bundle.course.id, contentVersion: 1, lessonId: lesson.id, taskId: task.id,
       assessmentVersion: task.id === 'v2-peering.inspect-local' ? task.assessmentVersion : 1, checkId: task.checkId, awardId: task.awardId, points: task.points,
       title: task.title, sessionId: 'earlier', revision: 1, scope: 1, engineVersion: 'earlier', completedAt: '2026-11-18T12:00:00Z',
@@ -1112,10 +1115,7 @@ describe('evidence-gated course runner', () => {
     'exposes %s after an accepted C12 inspection without changing practice or awarding credit', async (code) => {
       const taskId = 'v2-handover.inspect-source'
       const h = harness({ completions: beforeTask(curriculumV2Bundle, taskId) }, curriculumV2Bundle)
-      h.load(h.bundle.scenarios.findIndex((scenario) => scenario.id === 'v2-handover'))
-      h.edit((document) => {
-        document.topology.vnets.find((vnet) => vnet.id === 'east-service')!.vwanHubAttachment!.hubRouting!.labels = ['shared']
-      })
+      h.load(h.bundle.scenarios.findIndex((scenario) => scenario.id === 'v2-handover-ars-firewall'))
       const practice = structuredClone(h.live()!.practice)
       const completions = [...h.state().completions]
       h.evaluate.mockImplementationOnce(async (request) => ({
@@ -1123,6 +1123,7 @@ describe('evidence-gated course runner', () => {
         errors: [{ code, message: 'Verification failure detail' }],
       }))
       h.runner.observe(h.state().observation!)
+      for (const observation of h.state().nativeObservations!) h.runner.observe(observation)
       await h.runner.assess()
       expect(h.state().feedback).toBe('unassessed')
       expect(h.state().explanation?.en).toContain(`${code}: Verification failure detail`)

@@ -35,6 +35,34 @@ engine payload is shown; legacy storage stays untouched.
 
 ## Revised Azure networking journey
 
+Course content version 13 replaces playable C12 with the native Full Hybrid
+SD-WAN/ARS/ExpressRoute/Firewall capstone, lesson version 2. All eight C12
+assessments use version 2. Its six historical task/check/award identities and
+first-earned prices remain; `exchange` (25 XP) and `verify` (10 XP) are explicitly
+new awards. The twelve numbered chapters now have 83 tasks and 1,515 XP; with
+C10b the track has 103 tasks and 1,715 XP. Belt thresholds and historical
+checkpoint access remain unchanged. An edition-1 checkpoint is history, not a
+passing edition-2 assessment. The new scenario identity is
+`v2-handover-ars-firewall`: saved `v2-handover` drafts stay untouched and cannot
+supply replacement-task evidence. Loading the new practice requires explicit
+replacement confirmation; export historical edits first.
+
+C12 starts with simultaneous export and bidirectional inspection faults.
+Learners must visibly inspect original ER export and both stopped Flow
+directions before repair progression, then compare reachable paths before
+inspection repairs. Task instructions name objectives and scopes; optional
+progressive hints contain the exact fixes. ARS/gateway branch-to-branch exchange
+is explained before assessment. Native SD-WAN-subnet and GatewaySubnet UDRs
+independently steer the original site pair through actual Azure Firewall.
+Both original initiation directions and ordered appliance chains are checked.
+NVA static-route editing is not exposed by native controls, so this chapter
+uses the modeled Azure hosting-subnet route instead, not vendor FIB inference.
+Final credit requires fresh exact ER export and Forward/Return observations
+after the repairs. No route-map, gateway-summary, HA, vendor-internal, elapsed
+convergence, Firewall policy/NAT or live-session claim is made.
+
+The edition descriptions below are historical unless superseded above.
+
 Tasks may include localized `orientation` text for optional, ungraded native-tool
 exploration before the assessed instruction. C01's first task requires native
 local Forward/Return paths and the related effective route; peering highlight

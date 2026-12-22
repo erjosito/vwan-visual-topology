@@ -117,17 +117,18 @@ export async function createLessonPeering(page: Page, language: 'en' | 'ja' = 'e
 
 export async function traceNativeLearningPath(page: Page, path: {
   sourceKey: string; destinationKey: string; sourceAddress: string; destinationAddress: string
-}, language: 'en' | 'ja') {
+}, language: 'en' | 'ja', entrySubnetId = 'app-work') {
   await page.bringToFront()
   const task = learningSidebar(page).getByTestId('learning-task')
   const taskId = await task.count() ? await task.getAttribute('data-task-id') : null
-  await page.getByTestId('aznet-subnet-app-work').focus()
+  await page.getByTestId(`aznet-subnet-${entrySubnetId}`).focus()
   await page.keyboard.press('Shift+F10')
   await page.getByRole('menuitem', { name: 'Open path explorer', exact: true }).click()
   await page.getByTestId('aznet-trace-source-select').selectOption(path.sourceKey)
   await page.getByTestId('aznet-trace-dest-select').selectOption(path.destinationKey)
   const explorer = page.getByTestId('flow-explorer')
-  await explorer.getByLabel(translate(language, 'Assumed source IPv4 address'), { exact: true }).fill(path.sourceAddress)
+  await explorer.getByLabel(translate(language, 'Assumed source IPv4 address'), { exact: true })
+    .or(explorer.getByLabel(translate(language, 'Query source IPv4 address'), { exact: true })).fill(path.sourceAddress)
   await explorer.getByLabel(translate(language, 'Assumed destination IPv4 address'), { exact: true })
     .or(explorer.getByLabel(translate(language, 'Lookup destination IPv4 address'), { exact: true })).fill(path.destinationAddress)
   await page.getByTestId('aznet-run-trace-btn').click()

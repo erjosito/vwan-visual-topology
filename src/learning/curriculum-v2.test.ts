@@ -96,7 +96,11 @@ export const curriculumV2Repairs: Record<CurriculumV2LessonId, CurriculumV2Repai
     { task: 'regional-label', apply: (t) => {
       for (const segment of curriculumV2Segments) t.vnets.find((vnet) => vnet.id === segment.id)!.vwanHubAttachment!.hubRouting!.labels = [segment.color, 'shared']
     } }],
-  'v2-handover': [publish('east-service', 'labels', ['shared'], 'repair-forward'), publish('west-app', 'labels', ['shared'], 'repair-reply')],
+  'v2-handover': [
+    { task: 'exchange', apply: (t) => { t.vnets[0].routeServer!.branchToBranchTraffic = true } },
+    policy('sdwan-inspection', 'datacenter-inspection', 'repair-forward'),
+    policy('gateway-inspection', 'branch-inspection', 'repair-reply'),
+  ],
 }
 export function curriculumV2Reference(id: CurriculumV2LessonId, throughTask?: string): AzNetTopology {
   if (throughTask && !curriculumV2Repairs[id].some((repair) => repair.task === throughTask)) throw new Error(`Unknown reference repair ${id}.${throughTask}`)
@@ -336,9 +340,9 @@ describe('curriculum v2 native routing references', () => {
     expect(historicalLessons.map((lesson) => lesson.id)).toEqual([...curriculumV2LessonIds])
     expect(bundle.lessons.map(lesson => lesson.id)).toEqual(bundle.course.lessonOrder)
     const tasks = historicalLessons.flatMap((lesson) => lesson.tasks)
-    expect(tasks).toHaveLength(81)
+    expect(tasks).toHaveLength(83)
     expect(bundle.checks.some((check) => check.kind === 'scenario.loaded')).toBe(false)
-    expect(new Set(tasks.map((t) => t.awardId)).size).toBe(81)
+    expect(new Set(tasks.map((t) => t.awardId)).size).toBe(83)
     let xp = 0
     for (const [index, lesson] of historicalLessons.entries()) {
       const checkpoint = lesson.tasks.at(-1)!
@@ -353,7 +357,7 @@ describe('curriculum v2 native routing references', () => {
         expect(t.debrief?.paragraphs[0].ja.length).toBeGreaterThan(20)
       }
     }
-    expect(xp).toBe(1480)
+    expect(xp).toBe(1515)
     expect(bundle.course.belts.map((belt) => belt.pointsRequired)).toEqual([0, 80, 225, 300, 390, 505, 625, 735, 845, 930, 1080, 1190, 1345])
   })
   it.each(curriculumV2LessonIds)('qualifies every staged native check, rejecting the preceding wrong state in %s', (id) => {
@@ -364,7 +368,12 @@ describe('curriculum v2 native routing references', () => {
       const check = curriculumV2Bundle.checks.find((c) => c.id === task.checkId)!
       const repair = curriculumV2Repairs[id].find((r) => `${id}.${r.task}` === task.id)
       if (repair) {
-        if (check.kind === 'topology.configured' && !check.params.hubConnections && !repair.failures) expect(matchesConfiguration(topology, check.params.expected), task.id).toBe(false)
+        if (check.kind === 'topology.configured' && !check.params.hubConnections && !repair.failures) {
+          const previous = executePlatform({ contractVersion: 1, operation: 'evaluate', document: { mode: 'full', topology },
+            requirements: check.params.requirements })
+          expect(matchesConfiguration(topology, check.params.expected)
+            && previous.assessments.every(assessment => assessment.outcome === 'satisfied'), task.id).toBe(false)
+        }
         repair.apply(topology)
         if (repair.failures) failures = repair.failures
       }
@@ -594,22 +603,16 @@ describe('curriculum v2 native routing references', () => {
     expect(result.assessments.find((a) => a.id === 'original-ha-packet')).toMatchObject({ outcome: 'not assessed',
       reasons: ['Original packet endpoint identity/address binding is missing or changed; no passing or isolation assessment.'] })
   })
-  it('rejects each capstone fault independently and preserves working service witnesses', () => {
+  it('rejects each hybrid capstone fault independently', () => {
     const topology = structuredClone(curriculumV2Topologies['v2-handover'])
     const evaluate = () => executePlatform({ contractVersion: 1, operation: 'evaluate', document: { mode: 'full', topology },
       requirements: curriculumV2Requirements['v2-handover'] })
-    const original = evaluate()
-    expect(original.assessments.filter((a) => ['operations', 'local-service', 'working-warehouse', 'application-to-tenant', 'tenant-to-application'].includes(a.id))
-      .every((a) => a.outcome === 'satisfied')).toBe(true)
-    curriculumV2Repairs['v2-handover'][0].apply(topology)
-    const forwardOnly = evaluate()
-    expect(forwardOnly.assessments.find((a) => a.id === 'source-regional-route')?.outcome).toBe('satisfied')
-    expect(forwardOnly.assessments.find((a) => a.id === 'independent-reply-route')?.outcome).toBe('violated')
-    expect(forwardOnly.assessments.find((a) => a.id === 'original-regional-service')?.outcome).toBe('violated')
-    curriculumV2Repairs['v2-handover'][1].apply(topology)
+    for (const repair of curriculumV2Repairs['v2-handover']) {
+      expect(evaluate().assessments.every((a) => a.outcome === 'violated')).toBe(true)
+      repair.apply(topology)
+    }
     expect(evaluate().assessments.every((a) => a.outcome === 'satisfied')).toBe(true)
-    topology.vnets.find((v) => v.id === 'east-service')!.vwanHubAttachment!.hubRouting!.labels = []
-    expect(evaluate().assessments.find((a) => a.id === 'source-regional-route')?.outcome).toBe('violated')
-    expect(evaluate().assessments.find((a) => a.id === 'independent-reply-route')?.outcome).toBe('satisfied')
+    topology.udrTables[0].routes[0].enabled = false
+    expect(evaluate().assessments.every((a) => a.outcome === 'violated')).toBe(true)
   })
 })
