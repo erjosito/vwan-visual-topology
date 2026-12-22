@@ -62,12 +62,12 @@ for (const language of ['en', 'ja'] as const) {
     await closeNetworkConfiguration(page, language)
     await openNetworkConfiguration(page, language)
     const panel = page.getByTestId('application-flow-panel')
-    await panel.getByLabel(t('Original application service'), { exact: true }).selectOption('appgw')
-    await panel.getByLabel(t('Original HTTP frontend'), { exact: true }).selectOption('private')
-    await panel.getByLabel(t('Original client or resolver'), { exact: true }).selectOption({
+    await panel.getByLabel(t('Application service'), { exact: true }).selectOption('appgw')
+    await panel.getByLabel(t('Frontend IP address'), { exact: true }).selectOption('private')
+    await panel.getByLabel(t('Client'), { exact: true }).selectOption({
       label: 'client VM / client NIC / Primary (100.64.1.4) [Client / client]',
     })
-    await panel.getByRole('button', { name: t('Inspect application contract'), exact: true }).click()
+    await panel.getByRole('button', { name: t('Test application flow'), exact: true }).click()
     await expect(panel.getByTestId('application-declared-tls')).toContainText(t('TLS inspection: declared, not executed'))
     await expect(panel.getByTestId('application-declared-tls')).toContainText(t('Certificate trust, handshake and inspection outcome: not assessed'))
     await expect(panel.getByTestId('application-decisions').getByRole('heading', {
@@ -122,7 +122,7 @@ for (const language of ['en', 'ja'] as const) {
     await openNetworkConfiguration(page, language)
     const panel = page.getByTestId('application-flow-panel')
     await panel.getByLabel(t('Application operation'), { exact: true }).selectOption('firewall-proxy')
-    await panel.getByLabel(t('Original client or resolver'), { exact: true }).selectOption({
+    await panel.getByLabel(t('Client'), { exact: true }).selectOption({
       label: 'client VM / client NIC / Primary (100.64.1.4) [Client / client]',
     })
     const scenario = panel.getByTestId('firewall-control-scenario')
@@ -133,7 +133,7 @@ for (const language of ['en', 'ja'] as const) {
     await scenario.getByRole('combobox', { name: t('Assumed effective signature action'), exact: true }).selectOption('deny')
     await scenario.getByRole('combobox', { name: t('Assumed payload visibility'), exact: true }).selectOption('plaintext')
     await scenario.getByRole('button', { name: t('Bind scenario to current request'), exact: true }).click()
-    const run = panel.getByRole('button', { name: t('Inspect application contract'), exact: true })
+    const run = panel.getByRole('button', { name: t('Test application flow'), exact: true })
     await run.click()
     const tls = panel.getByTestId('firewall-control-tls-inspection'), ti = panel.getByTestId('firewall-control-threat-intelligence')
     await expect(tls).toContainText(`${t('Configuration')}: ${t('satisfied')}`)
@@ -183,10 +183,10 @@ for (const language of ['en', 'ja'] as const) {
       await openNetworkConfiguration(page, language)
       const panel = page.getByTestId('application-flow-panel')
       await panel.getByLabel(t('Application operation'), { exact: true }).selectOption('firewall-proxy')
-      await panel.getByLabel(t('Original client or resolver'), { exact: true }).selectOption({
+      await panel.getByLabel(t('Client'), { exact: true }).selectOption({
         label: 'client VM / client NIC / Primary (100.64.1.4) [Client / client]',
       })
-      await panel.getByRole('button', { name: t('Inspect application contract'), exact: true }).click()
+      await panel.getByRole('button', { name: t('Test application flow'), exact: true }).click()
       await expect(panel.getByTestId('application-connection-client-to-proxy')).toBeVisible()
       const upstream = panel.getByTestId('application-connection-proxy-to-backend')
       await expect(upstream).toBeVisible()
@@ -373,10 +373,10 @@ test('canonical policy appears in the application tracer with matched rules and 
   await openNetworkConfiguration(page)
   const panel = page.getByTestId('application-flow-panel')
   await panel.getByLabel('Application operation', { exact: true }).selectOption('firewall-proxy')
-  await panel.getByLabel('Original client or resolver', { exact: true }).selectOption({
+  await panel.getByLabel('Client', { exact: true }).selectOption({
     label: 'client VM / client NIC / Primary (100.64.1.4) [Client / client]',
   })
-  await panel.getByRole('button', { name: 'Inspect application contract', exact: true }).click()
+  await panel.getByRole('button', { name: 'Test application flow', exact: true }).click()
   await expect(panel.getByTestId('application-decisions').getByRole('heading', {
     name: 'Configuration: satisfied · Application availability: not-assessed', exact: true,
   })).toBeVisible()

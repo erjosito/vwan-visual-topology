@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 import { replaceActiveSavedTopology } from './workspace-storage-helpers'
 import type { ElectronApplication } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
-import { mkdir, rm } from 'node:fs/promises'
+import { mkdir, readFile, rm } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { applicationFixture, applicationPlatformRequest } from '../tests/fixtures/application'
 import { executePlatform } from '../src/platform/service'
@@ -19,8 +19,52 @@ import { applicationHttpFirewallRequest, applicationHttpFirewallTopology } from 
 import { createPlatformRequest } from '../src/platform/request'
 import { applicationFirewallTopology, applicationFirewallTransparentTopology } from '../tests/fixtures/application-firewall'
 import { openNetworkConfiguration, closeNetworkConfiguration, openSelectedVnetDetail } from './packet-trace-helpers'
+import type { AzNetTopology } from '../src/azure-net/model'
 
 for (const locale of ['en', 'ja'] as const) {
+test(`AppGW gallery ${locale} uses frontend and backend terminology without unrelated Firewall DNAT controls`, async ({ page }, info) => {
+  await loadLanguage(locale)
+  const t = (message: string) => translate(locale, message)
+  const topology = JSON.parse(await readFile(resolve('samples', 'azure-net', 'appgw-only.json'), 'utf8')) as AzNetTopology
+  topology.application!.services.unshift({ id: 'other-service', name: 'Other service', kind: 'application-gateway',
+    owner: { kind: 'vnet', id: 'web-vnet' }, references: [], unsupportedFeatures: [] })
+  await page.addInitScript(({ topology, locale }) => {
+    localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
+    localStorage.setItem('vwan-visual-topology:language:v1', locale)
+  }, { topology, locale })
+  await page.setViewportSize({ width: locale === 'ja' ? 390 : 1440, height: 1000 })
+  await page.goto('/?mode=full')
+  await openSelectedVnetDetail(page, 'web-vnet')
+  const dialog = page.getByTestId('network-detail-dialog')
+  await dialog.locator('[data-original-entity="application:appgw"] .detail-device-target').click({ button: 'right' })
+  await dialog.getByRole('menuitem', { name: t('Test HTTP(S) flow'), exact: true }).click()
+  const panel = dialog.getByTestId('application-flow-panel')
+  await expect(dialog.getByRole('heading', { name: t('Application Gateway HTTP(S) flow'), level: 2, exact: true })).toBeVisible()
+  await expect(panel.getByLabel(t('Application service'), { exact: true })).toHaveValue('appgw')
+  await expect(panel).toContainText(t('HTTP(S) listeners and backend pools'))
+  await expect(panel.locator('[name="ingress"]')).toHaveCount(0)
+  await expect(panel).not.toContainText('DNAT')
+  await panel.getByLabel(t('Application operation'), { exact: true }).selectOption('dns')
+  await closeNetworkConfiguration(page, locale)
+  await dialog.locator('[data-original-entity="application:appgw"] .detail-device-target').click({ button: 'right' })
+  await dialog.getByRole('menuitem', { name: t('Test HTTP(S) flow'), exact: true }).click()
+  await expect(panel.getByLabel(t('Application operation'), { exact: true })).toHaveValue('http')
+  await panel.getByLabel(t('Frontend IP address'), { exact: true }).selectOption('public')
+  await expect(panel.getByLabel(t('Client'), { exact: true })).toHaveValue('external')
+  await panel.getByRole('button', { name: t('Test application flow'), exact: true }).click()
+  await expect(panel.getByTestId('application-decisions').getByRole('heading').first()).toHaveText(
+    `${t('Configuration')}: ${t('satisfied')} · ${t('Application availability')}: ${t('not-assessed')}`)
+  for (const [id, tuple] of [['client-to-proxy', '198.51.100.10:49152 -> 203.0.113.10:443'],
+    ['proxy-to-backend', '192.168.200.7:1024-65535 -> 192.168.1.4:443']]) {
+    const connection = panel.getByTestId(`application-connection-${id}`)
+    await connection.locator('summary').first().click()
+    await expect(connection.getByTestId('application-connection-tuple').first()).toHaveText(tuple)
+  }
+  expect((await new AxeBuilder({ page }).include('[data-testid="application-flow-panel"]').analyze()).violations).toEqual([])
+  expect(await dialog.getByTestId('network-configuration-dialog').evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true)
+  await info.attach('AppGW-flow-terminology', { body: await panel.screenshot(), contentType: 'image/png' })
+})
+
 test(`ordered HTTP paths ${locale} authoring preserves order, default, health, original tuples and worker parity`, async ({ page }) => {
   test.setTimeout(120000)
   await loadLanguage(locale)
@@ -76,9 +120,9 @@ test(`ordered HTTP paths ${locale} authoring preserves order, default, health, o
   expect(saved).toEqual(applicationHttpPathTopology())
   const inspect = async (path: string, pool: string, rule: string, outcome = 'satisfied') => {
     const panel = dialog.getByTestId('application-flow-panel')
-    await panel.getByLabel(t('Original client or resolver'), { exact: true }).selectOption({ label: 'client VM / client NIC / Primary (100.64.1.4) [Client / client]' })
+    await panel.getByLabel(t('Client'), { exact: true }).selectOption({ label: 'client VM / client NIC / Primary (100.64.1.4) [Client / client]' })
     await panel.getByLabel(t('Absolute request path'), { exact: true }).fill(path)
-    await panel.getByRole('button', { name: t('Inspect application contract'), exact: true }).click()
+    await panel.getByRole('button', { name: t('Test application flow'), exact: true }).click()
     await expect(panel.getByTestId('application-decisions').getByRole('heading', {
       name: `${t('Configuration')}: ${t(outcome)} · ${t('Application availability')}: ${t('not-assessed')}`, exact: true,
     })).toBeVisible()
@@ -189,10 +233,10 @@ test(`basic HTTP gateway authoring ${locale} preserves identities, independent t
   expect(config.listener.scheme).toBe('https')
   const inspect = async (outcome = 'satisfied') => {
     const panel = dialog.getByTestId('application-flow-panel')
-    await panel.getByLabel(t('Original client or resolver'), { exact: true }).selectOption({ label: 'client VM / client NIC / Primary (100.64.1.4) [Client / client]' })
+    await panel.getByLabel(t('Client'), { exact: true }).selectOption({ label: 'client VM / client NIC / Primary (100.64.1.4) [Client / client]' })
     await panel.getByLabel(t('TCP source port'), { exact: true }).fill('51001')
     await panel.getByLabel(t('Absolute request path'), { exact: true }).fill('/unchanged/path')
-    await panel.getByRole('button', { name: t('Inspect application contract'), exact: true }).click()
+    await panel.getByRole('button', { name: t('Test application flow'), exact: true }).click()
     await expect(panel.getByTestId('application-decisions').getByRole('heading', {
       name: `${t('Configuration')}: ${t(outcome)} · ${t('Application availability')}: ${t('not-assessed')}`, exact: true,
     })).toBeVisible()
@@ -255,9 +299,9 @@ test(`basic HTTP frontends ${locale} require explicit selection when ambiguous`,
   await openSelectedVnetDetail(page)
   await openNetworkConfiguration(page, locale)
   const panel = page.getByTestId('application-flow-panel')
-  await panel.getByLabel(t('Original client or resolver'), { exact: true }).selectOption({ label: 'client VM / client NIC / Primary (100.64.1.4) [Client / client]' })
+  await panel.getByLabel(t('Client'), { exact: true }).selectOption({ label: 'client VM / client NIC / Primary (100.64.1.4) [Client / client]' })
   const inspect = async (outcome: string) => {
-    await panel.getByRole('button', { name: t('Inspect application contract'), exact: true }).click()
+    await panel.getByRole('button', { name: t('Test application flow'), exact: true }).click()
     await expect(panel.getByTestId('application-decisions').getByRole('heading', {
       name: `${t('Configuration')}: ${t(outcome)} · ${t('Application availability')}: ${t('not-assessed')}`, exact: true,
     })).toBeVisible()
@@ -265,7 +309,7 @@ test(`basic HTTP frontends ${locale} require explicit selection when ambiguous`,
   await inspect('not-assessed')
   await expect(panel.getByText(t('Select an original frontend explicitly. Only a single unambiguous frontend may be inferred; client kind never selects exposure.'), { exact: true }).first()).toBeVisible()
   await expect(panel.getByTestId('application-connection-proxy-to-backend')).toHaveCount(0)
-  const frontend = panel.getByLabel(t('Original HTTP frontend'), { exact: true })
+  const frontend = panel.getByLabel(t('Frontend IP address'), { exact: true })
   await frontend.focus()
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Enter')
@@ -304,12 +348,12 @@ test(`composed HTTP Firewall ${stage} ${locale} keeps original ingress and nativ
   }
   const inspect = async () => {
     const panel = page.getByTestId('application-flow-panel')
-    await panel.getByLabel(t('Original HTTP frontend'), { exact: true }).selectOption('private')
+    await panel.getByLabel(t('Frontend IP address'), { exact: true }).selectOption('private')
     if (stage === 'dnat') {
-      await panel.getByLabel(t('Firewall DNAT ingress public IP'), { exact: true }).selectOption('firewall-public')
+      await panel.getByLabel(t('Azure Firewall public IP (DNAT)'), { exact: true }).selectOption('firewall-public')
       await panel.getByLabel(t('Request port'), { exact: true }).fill('8443')
-    } else await panel.getByLabel(t('Original client or resolver'), { exact: true }).selectOption({ label: 'client VM / client NIC / Primary (100.64.1.4) [Client / client]' })
-    await panel.getByRole('button', { name: t('Inspect application contract'), exact: true }).click()
+    } else await panel.getByLabel(t('Client'), { exact: true }).selectOption({ label: 'client VM / client NIC / Primary (100.64.1.4) [Client / client]' })
+    await panel.getByRole('button', { name: t('Test application flow'), exact: true }).click()
     await expect(panel.getByTestId('application-decisions').getByRole('heading', {
       name: `${t('Configuration')}: ${t('satisfied')} · ${t('Application availability')}: ${t('not-assessed')}`, exact: true,
     })).toBeVisible()
@@ -369,8 +413,8 @@ test(`composed HTTP Firewall ${stage} ${locale} keeps original ingress and nativ
   }, request)).toEqual(executePlatform(request))
   expect(externalRequests).toEqual([])
   if (stage === 'dnat') {
-    await panel.getByLabel(t('Firewall DNAT ingress public IP'), { exact: true }).selectOption('')
-    await panel.getByRole('button', { name: t('Inspect application contract'), exact: true }).click()
+    await panel.getByLabel(t('Azure Firewall public IP (DNAT)'), { exact: true }).selectOption('')
+    await panel.getByRole('button', { name: t('Test application flow'), exact: true }).click()
     await expect(panel.getByTestId('application-decisions').getByRole('heading', {
       name: `${t('Configuration')}: ${t('violated')} · ${t('Application availability')}: ${t('not-assessed')}`, exact: true,
     })).toBeVisible()
@@ -415,8 +459,8 @@ test(`Firewall explicit proxy authoring ${locale} preserves original policy and 
   const inspect = async (outcome: string) => {
     const panel = page.getByTestId('application-flow-panel')
     await panel.getByLabel(t('Application operation'), { exact: true }).selectOption('firewall-proxy')
-    await panel.getByLabel(t('Original client or resolver'), { exact: true }).selectOption({ label: 'client VM / client NIC / Primary (100.64.1.4) [Client / client]' })
-    await panel.getByRole('button', { name: t('Inspect application contract'), exact: true }).click()
+    await panel.getByLabel(t('Client'), { exact: true }).selectOption({ label: 'client VM / client NIC / Primary (100.64.1.4) [Client / client]' })
+    await panel.getByRole('button', { name: t('Test application flow'), exact: true }).click()
     await expect(panel.getByTestId('application-decisions').getByRole('heading', {
       name: `${t('Configuration')}: ${t(outcome)} · ${t('Application availability')}: ${t('not-assessed')}`, exact: true,
     })).toBeVisible()
@@ -468,8 +512,8 @@ test(`Firewall transparent proxy ${locale} preserves native interception and ori
     await panel.getByLabel(t('Application operation'), { exact: true }).selectOption('firewall-proxy')
     await panel.getByLabel(t('Firewall proxy mode'), { exact: true }).selectOption('transparent')
     await expect(panel.getByLabel(t('Original destination IPv4'), { exact: true })).toHaveValue('10.93.1.4')
-    await panel.getByLabel(t('Original client or resolver'), { exact: true }).selectOption({ label: 'client VM / client NIC / Primary (100.64.1.4) [Client / client]' })
-    await panel.getByRole('button', { name: t('Inspect application contract'), exact: true }).click()
+    await panel.getByLabel(t('Client'), { exact: true }).selectOption({ label: 'client VM / client NIC / Primary (100.64.1.4) [Client / client]' })
+    await panel.getByRole('button', { name: t('Test application flow'), exact: true }).click()
     await expect(panel.getByTestId('application-decisions').getByRole('heading', {
       name: `${t('Configuration')}: ${t('satisfied')} · ${t('Application availability')}: ${t('not-assessed')}`, exact: true,
     })).toBeVisible()
@@ -492,7 +536,7 @@ test(`Firewall transparent proxy ${locale} preserves native interception and ori
   expect((await new AxeBuilder({ page }).include('[data-testid="application-flow-panel"]').analyze()).violations).toEqual([])
   await panel.getByLabel(t('Original destination IPv4'), { exact: true }).fill('198.51.100.40')
   await expect(panel.getByTestId('application-decisions')).toHaveCount(0)
-  await panel.getByRole('button', { name: t('Inspect application contract'), exact: true }).click()
+  await panel.getByRole('button', { name: t('Test application flow'), exact: true }).click()
   await expect(panel.getByTestId('application-decisions').getByRole('heading', {
     name: `${t('Configuration')}: ${t('not-assessed')} · ${t('Application availability')}: ${t('not-assessed')}`, exact: true,
   })).toBeVisible()
@@ -531,8 +575,8 @@ test(`private TCP authoring ${locale} exposes separate connection tuples and pre
   const inspect = async () => {
     const panel = page.getByTestId('application-flow-panel')
     await panel.getByLabel(t('Application operation'), { exact: true }).selectOption('tcp')
-    await panel.getByLabel(t('Original client or resolver'), { exact: true }).selectOption({ label: 'client VM / client NIC / Primary (100.64.1.4) [Client / client]' })
-    await panel.getByRole('button', { name: t('Inspect application contract'), exact: true }).click()
+    await panel.getByLabel(t('Client'), { exact: true }).selectOption({ label: 'client VM / client NIC / Primary (100.64.1.4) [Client / client]' })
+    await panel.getByRole('button', { name: t('Test application flow'), exact: true }).click()
     const decisions = panel.getByTestId('application-decisions')
     await expect(decisions.getByRole('heading', { name: `${t('Configuration')}: ${t('satisfied')} · ${t('Application availability')}: ${t('not-assessed')}`, exact: true })).toBeVisible()
     for (const id of ['client-to-proxy', 'proxy-to-backend']) {
@@ -558,7 +602,7 @@ test(`private TCP authoring ${locale} exposes separate connection tuples and pre
   await editor.getByLabel(t('Declared default TCP probe health'), { exact: true }).selectOption('unknown')
   await editor.getByRole('button', { name: t('Save original TCP proxy'), exact: true }).click()
   await expect(page.getByTestId('application-decisions')).toHaveCount(0)
-  await page.getByRole('button', { name: t('Inspect application contract'), exact: true }).click()
+  await page.getByRole('button', { name: t('Test application flow'), exact: true }).click()
   await expect(page.getByTestId('application-decisions').getByRole('heading', {
     name: `${t('Configuration')}: ${t('not-assessed')} · ${t('Application availability')}: ${t('not-assessed')}`, exact: true,
   })).toBeVisible()
@@ -595,9 +639,9 @@ for (const mode of ['full'] as const) {
       const dialog = page.getByTestId('network-detail-dialog'), panel = page.getByTestId('application-flow-panel')
       await expect(dialog.getByRole('button', { name: t('Close VNet detail'), exact: true })).toBeFocused()
       await openNetworkConfiguration(page, locale)
-      await expect(panel.getByRole('heading', { name: t('Application and DNS contracts'), exact: true })).toBeVisible()
+      await expect(panel.getByRole('heading', { name: t('Application Gateway HTTP(S) flow'), exact: true })).toBeVisible()
       await expect(panel.getByText('Declared gateway {0}', { exact: true })).toBeVisible()
-      const inspect = panel.getByRole('button', { name: t('Inspect application contract'), exact: true })
+      const inspect = panel.getByRole('button', { name: t('Test application flow'), exact: true })
       await inspect.focus()
       await page.keyboard.press('Enter')
       const decisions = panel.getByTestId('application-decisions')
@@ -664,7 +708,7 @@ test('native edit/undo/export retains application identities and blocks deleting
   await openSelectedVnetDetail(page)
   const dialog = page.getByTestId('network-detail-dialog')
   await openNetworkConfiguration(page)
-  await dialog.getByRole('button', { name: 'Inspect application contract', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Test application flow', exact: true }).click()
   await expect(dialog.getByTestId('application-decisions')).toBeVisible()
   await dialog.getByRole('button', { name: 'Original workload', exact: true }).click()
   await dialog.getByLabel('Workload name', { exact: true }).first().fill('Edited original')
@@ -714,7 +758,7 @@ test('offline Electron keeps unavailable contracts honest through UI and desktop
     await page.getByRole('button', { name: 'VNet の詳細', exact: true }).click()
     await openNetworkConfiguration(page, 'ja')
     const panel = page.getByTestId('application-flow-panel')
-    await panel.getByRole('button', { name: translate('ja', 'Inspect application contract'), exact: true }).click()
+    await panel.getByRole('button', { name: translate('ja', 'Test application flow'), exact: true }).click()
     await expect(panel.getByTestId('application-decisions')).toBeVisible()
     const result = await page.evaluate(async (request) => window.desktopSimulator!.simulate(request), applicationPlatformRequest())
     expect(result).toEqual({ ok: true, value: executePlatform(applicationPlatformRequest()) })
@@ -733,13 +777,13 @@ test('offline Electron keeps unavailable contracts honest through UI and desktop
       await page.getByRole('button', { name: 'VNet の詳細', exact: true }).click()
       await openNetworkConfiguration(page, 'ja')
       const panel = page.getByTestId('application-flow-panel')
-      await panel.getByLabel(t('Original HTTP frontend'), { exact: true }).selectOption('private')
+      await panel.getByLabel(t('Frontend IP address'), { exact: true }).selectOption('private')
       await panel.getByLabel(t('Absolute request path'), { exact: true }).fill(stage === 'paths' ? '/images/logo.png' : '/unchanged/path')
       if (stage === 'dnat') {
-        await panel.getByLabel(t('Firewall DNAT ingress public IP'), { exact: true }).selectOption('firewall-public')
+        await panel.getByLabel(t('Azure Firewall public IP (DNAT)'), { exact: true }).selectOption('firewall-public')
         await panel.getByLabel(t('Request port'), { exact: true }).fill('8443')
-      } else await panel.getByLabel(t('Original client or resolver'), { exact: true }).selectOption({ label: 'client VM / client NIC / Primary (100.64.1.4) [Client / client]' })
-      await panel.getByRole('button', { name: t('Inspect application contract'), exact: true }).click()
+      } else await panel.getByLabel(t('Client'), { exact: true }).selectOption({ label: 'client VM / client NIC / Primary (100.64.1.4) [Client / client]' })
+      await panel.getByRole('button', { name: t('Test application flow'), exact: true }).click()
       await expect(panel.getByTestId('application-decisions').getByRole('heading', {
         name: `${t('Configuration')}: ${t('satisfied')} · ${t('Application availability')}: ${t('not-assessed')}`, exact: true,
       })).toBeVisible()

@@ -301,6 +301,7 @@ describe('bounded AppGW / Firewall compositions', () => {
     const result = evaluateApplication(topology, applicationHttpRequest())
     const html = renderToStaticMarkup(createElement(ApplicationFlowPanel, {
       topology, owner: { kind: 'vnet', id: 'proxy' }, result, onResult: () => {},
+      serviceId: 'appgw', onServiceChange: () => {}, kind: 'http', onKindChange: () => {},
     }))
     expect(html.match(/class="flow-path"/g)).toHaveLength(1)
     expect(html.match(/class="packet-flow-lane flow-path-lane"/g)).toHaveLength(6)
@@ -322,6 +323,7 @@ describe('bounded AppGW / Firewall compositions', () => {
     const result = evaluateApplication(topology, applicationHttpRequest())
     const html = renderToStaticMarkup(createElement(ApplicationFlowPanel, {
       topology, owner: { kind: 'vnet', id: 'proxy' }, result, onResult: () => {},
+      serviceId: 'appgw', onServiceChange: () => {}, kind: 'http', onKindChange: () => {},
     }))
     expect(result.connections!.some((connection) => connection.forward.steps.some((step) => step.after === null))).toBe(true)
     expect(html).toContain('Unknown (null)')
@@ -335,6 +337,7 @@ describe('bounded AppGW / Firewall compositions', () => {
     const result = evaluateApplication(topology, applicationHttpFirewallRequest())
     const html = renderToStaticMarkup(createElement(ApplicationFlowPanel, {
       topology, owner: { kind: 'vnet', id: 'proxy' }, result, onResult: () => {},
+      serviceId: 'appgw', onServiceChange: () => {}, kind: 'http', onKindChange: () => {},
     }))
     expect(html).toContain('data-testid="application-connection-tuple">198.51.100.10:49152 -&gt; 203.0.113.20:8443')
     expect(html).toContain('10.92.2.0/26')
@@ -363,6 +366,7 @@ describe('bounded AppGW / Firewall compositions', () => {
     }
     const html = renderToStaticMarkup(createElement(ApplicationFlowPanel, {
       topology, owner: { kind: 'vnet', id: 'proxy' }, result, onResult: () => {},
+      serviceId: 'appgw', onServiceChange: () => {}, kind: 'http', onKindChange: () => {},
     }))
     const inputs = html.match(/<strong>Before \(TCP\)<\/strong><code>.*?<\/code>/g) ?? []
     for (const index of result.connections!.keys()) {
