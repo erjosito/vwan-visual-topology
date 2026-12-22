@@ -25,7 +25,7 @@ export function RoutingIntentNotice({ hub }: { hub: IntentHub }) {
       {t('Routing intent manages association and propagation for every connection. Default-route receipt and connection static-route advertisement remain independent.')}</p>}
     {hub.routingIntent.private && <p>{t('Private routing intent uses None for connection propagation while Azure programs the security appliance routing domain. This is not manual connection isolation.')}</p>}
     <p>{t('Removing all routing policies sets propagation to the default label; Azure does not restore the previous settings. Simulator Undo restores the previous document.')}</p>
-    {conflicts.length > 0 && <div role="alert">
+    {routingIntentManaged(hub) && conflicts.length > 0 && <div role="alert">
       <p>{t('Resolve incompatible hub tables and static routes before enabling routing intent. Existing configuration is not deleted automatically.')}</p>
       <ul>{conflicts.map((conflict) => <li key={conflict}>{conflict}</li>)}</ul>
     </div>}

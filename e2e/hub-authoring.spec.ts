@@ -12,6 +12,40 @@ import { ALL_KNOWN_AZURE_REGIONS } from '../src/er-locations-catalog'
 import { projectAzFailures, projectVwanFailures } from '../src/failures'
 import { openWorkspaceActions, openWorkspaceMenu, revealInDisclosures, runWorkspaceHistory } from './document-action-helpers'
 import '../src/ErRouteLearningSettings'
+import { curriculumV2Topologies } from '../src/learning/curriculum-v2-topologies'
+
+for (const intent of ['disabled', 'private', 'internet'] as const) {
+  test(`routing intent ${intent}: custom hub tables only warn when intent is enabled`, async ({ page }) => {
+    const topology = structuredClone(curriculumV2Topologies['v2-handover'])
+    const hub = topology.vwanHubs.find(hub => hub.id === 'west-hub')!
+    hub.routingIntent = { private: intent === 'private', internet: intent === 'internet' }
+    await page.addInitScript(topology => {
+      localStorage.setItem('vwan-visual-topology:language:v1', 'en')
+      if (!localStorage.getItem('aznet-visual-topology:v1'))
+        localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
+    }, topology)
+    await page.goto('/?mode=full')
+    const editor = await openRegionEditor(page, 'full', value => value, hub.id)
+    const tables = editor.getByRole('region', { name: 'Hub routing tables', exact: true, includeHidden: true })
+    await revealInDisclosures(tables)
+    const warning = tables.getByRole('alert')
+    const status = tables.locator('xpath=ancestor::details[1]').locator('.configuration-section-status')
+    if (intent === 'disabled') {
+      await expect(warning).toHaveCount(0)
+      await expect(status).toHaveAttribute('data-invalid', 'false')
+      await expect(editor).not.toContainText('Check configuration input.')
+      await expect(tables.getByTestId(`aznet-private-routing-intent-${hub.id}`)).toBeDisabled()
+      await expect(tables.getByTestId(`aznet-internet-routing-intent-${hub.id}`)).toBeDisabled()
+    } else {
+      await expect(warning).toContainText('Resolve incompatible hub tables and static routes before enabling routing intent.')
+      for (const name of ['Workloads', 'Local services', 'Restricted tenant'])
+        await expect(warning).toContainText(`Custom hub table: ${name}`)
+      await expect(status).toHaveAttribute('data-invalid', 'true')
+      await expect(status).toContainText('Check configuration input.')
+    }
+    expect((await saved(page, 'full')).vwanHubs.find((entry: { id: string }) => entry.id === hub.id)).toEqual(hub)
+  })
+}
 
 for (const language of ['en', 'ja'] as const) {
   test(`${language}: hub table settings, static routes and removal stay in one table group`, async ({ page }) => {
