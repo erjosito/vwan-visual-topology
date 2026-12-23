@@ -5,6 +5,7 @@ import type { BeltAchievement } from './belt-achievement'
 import { achievedStages } from './belt-stages'
 import { curriculum } from './curriculum'
 import { BeltIcon } from './BeltIcon'
+import { BlackBeltBadge } from './BlackBeltBadge'
 import './belt-achievement.css'
 
 export function BeltAchievementDialog({ achievement, onClose }: { achievement: BeltAchievement; onClose: () => void }) {
@@ -27,7 +28,9 @@ export function BeltAchievementDialog({ achievement, onClose }: { achievement: B
       if (event.key === 'Escape') event.stopPropagation()
       if (event.key === 'Tab') {
         event.preventDefault()
-        dialog.current?.querySelector<HTMLButtonElement>('button')?.focus()
+        const controls = [...event.currentTarget.querySelectorAll<HTMLElement>('a[href], button:not(:disabled)')]
+        const index = controls.findIndex((control) => control === document.activeElement)
+        controls[(index + (event.shiftKey ? -1 : 1) + controls.length) % controls.length]?.focus()
       }
     }}
     onCancel={(event) => { event.preventDefault(); onClose() }}>
@@ -40,6 +43,7 @@ export function BeltAchievementDialog({ achievement, onClose }: { achievement: B
     {belt.id === 'black' && <p>{language === 'ja'
       ? 'ルーティングの基礎コースの帯をすべて獲得しました。これはすべての Azure ネットワーク分野の修了や専門資格ではありません。'
       : 'You completed the core routing belts—not every Azure networking topic or a professional certification.'}</p>}
+    {belt.id === 'black' && <BlackBeltBadge />}
     <button type="button" autoFocus onClick={onClose}>{language === 'ja' ? '学習に戻る' : 'Continue learning'}</button>
   </dialog>, document.body)
 }
