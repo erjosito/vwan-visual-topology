@@ -51,6 +51,7 @@ export function createFlowExportScene(result: PlatformResult, assessmentId: stri
       const nodes: FlowExportNode[] = []
       for (const hop of trace.hops) {
         if (hop.action === 'dropped' || hop.action === 'loop') break
+        if (hop.expressRouteGateway?.dataPath === 'not-assessed') continue
         if (hop.hubTableId === 'firewall-onward') continue
         const inspection = hop.action === 'inspect-firewall' || hop.action === 'inspect-nva'
         const firewallId = inspection && hop.nodeKind === 'vwan-hub'
@@ -62,7 +63,8 @@ export function createFlowExportScene(result: PlatformResult, assessmentId: stri
         })
       }
       add({
-        direction, status: assessment.outcome === 'not assessed' || trace.status === 'not-assessed' ? 'unknown' : trace.status === 'delivered' ? 'delivered' : 'stopped',
+        direction, status: assessment.outcome === 'not assessed' || trace.status === 'not-assessed'
+          || trace.hops.some(hop => hop.expressRouteGateway?.dataPath === 'not-assessed') ? 'unknown' : trace.status === 'delivered' ? 'delivered' : 'stopped',
         nodes, details: trace.hops.map(hop => hop.detail),
       })
     }

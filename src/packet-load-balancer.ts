@@ -21,7 +21,7 @@ const ref = (target: WorkloadIpReference): WorkloadEndpoint => ({ kind: 'workloa
 const same = (a: WorkloadIpReference, b: WorkloadIpReference) => workloadEndpointKey(ref(a)) === workloadEndpointKey(ref(b))
 const unknownRouter = (topology: InventoryTopology, leg: PacketLeg, publicFlow = false) => Array.isArray(leg.native)
   ? leg.native.some((path) => path.firewalls?.length || path.sourceNvaSpokeId || path.nvaSpokeId)
-  : leg.native?.hops.some((hop) => hop.nodeKind === 'appliance' || hop.nodeKind === 'vnet-gateway'
+  : leg.native?.hops.some((hop) => hop.nodeKind === 'appliance' || hop.expressRouteGateway || hop.nodeKind === 'vnet-gateway'
     || hop.nodeKind === 'vwan-hub' && topology.version === 2
       && (publicFlow ? topology.vwanHubs.find((hub) => hub.id === hop.nodeId)?.routingIntent.internet
         : topology.vwanHubs.find((hub) => hub.id === hop.nodeId)?.routingIntent.private))

@@ -165,6 +165,7 @@ export type AzEndpointRef =
   | { kind: 'internet'; ip?: string }
 
 export interface AzTraceHop {
+  expressRouteGateway?: { gatewayId: string; dataPath: 'bypassed' | 'traversed' | 'not-assessed' }
   bgpTie?: AzBgpRibEntry['tieSelection']
   cpeLookup?: CpeRouteLookup
   vpnTunnelIds?: string[]
@@ -3190,7 +3191,9 @@ function traceAzNetFlowCore(
             action: 'peering-cross',
             matchedRoute: matched,
             edgeId: check.peering.id,
-            detail: `Uses Remote Gateway Transit across "${check.peering.name}" to ${gw.name} in ${gwOwnerVnet.name}`,
+            detail: gw.kind === 'ExpressRoute'
+              ? `Uses the route learned through ${gw.name} in ${gwOwnerVnet.name} across "${check.peering.name}"; gateway data-plane participation is evaluated separately.`
+              : `Uses Remote Gateway Transit across "${check.peering.name}" to ${gw.name} in ${gwOwnerVnet.name}`,
           })
         } else {
           pushHop({
@@ -3200,9 +3203,11 @@ function traceAzNetFlowCore(
             nodeName: vnet.name,
             subnetId: subnet.id,
             subnetName: subnet.name,
-            action: 'gateway-transit',
+            action: gw.kind === 'ExpressRoute' ? 'subnet-lookup' : 'gateway-transit',
             matchedRoute: matched,
-            detail: `Forwards to local ${gw.kind} Gateway ${gw.name}`,
+            detail: gw.kind === 'ExpressRoute'
+              ? `Selects the route learned through ${gw.name}; gateway data-plane participation is evaluated separately.`
+              : `Forwards to local ${gw.kind} Gateway ${gw.name}`,
           })
         }
         cursor = { kind: 'vnet-gateway', vnetId: gwOwnerVnet.id, gatewayId: gw.id, direction: 'egress' }
@@ -3642,7 +3647,9 @@ function traceAzNetFlowCore(
             subnetId: app.subnetId,
             action: actionKind,
             matchedRoute: nextRoute,
-            detail: `${app.name} inspects packet and forwards to ${gw.name} (${gw.kind})`,
+            detail: gw.kind === 'ExpressRoute'
+              ? `${app.name} forwards using the route learned through ${gw.name}; gateway data-plane participation is evaluated separately.`
+              : `${app.name} inspects packet and forwards to ${gw.name} (${gw.kind})`,
           })
           cursor = { kind: 'vnet-gateway', vnetId: vnet.id, gatewayId: gw.id, direction: 'egress' }
           continue
@@ -3788,16 +3795,30 @@ function traceAzNetFlowCore(
           )
           if (erLink) {
             const loc = topology.erLocations.find((l) => l.id === erLink.locationId)
+            const sourceIp = ipv4(options?.sourceAddress ?? '')
+            const sourceSubnets = sourceVnet?.subnets.filter((subnet) => sourceIp !== undefined && contains(subnet.prefix, sourceIp)) ?? []
+            const knownSource = sourceIp !== undefined && (source.kind === 'subnet'
+              ? sourceSubnets.length === 1 && sourceSubnets[0].id === source.subnetId
+              : source.kind === 'vnet' && sourceVnet?.subnets.length === 0 && sourceVnet.prefixes.some((prefix) => contains(prefix, sourceIp)))
+            const privateEndpointSource = knownSource && sourceSubnets[0]?.privateEndpoints?.some((endpoint) => endpoint.ipAddress === options?.sourceAddress)
+            const dataPath = !knownSource ? 'not-assessed' : privateEndpointSource ? 'traversed' : 'bypassed'
+            const detail = dataPath === 'bypassed'
+              ? `Azure-to-ExpressRoute forwarding bypasses ${gw.name} and goes directly to ${loc?.name ?? erLink.locationId}. ${gw.name} remains the route-learning control-plane dependency; this is not inbound FastPath.`
+              : dataPath === 'traversed'
+                ? `Private Endpoint return traffic uses ${gw.name} gateway infrastructure toward ${loc?.name ?? erLink.locationId}; FastPath is not modeled.`
+                : `${gw.name} identifies the control-plane route, but gateway data-plane participation is not assessed without an original Azure source address and unambiguous owner. Private Endpoint return traffic can require gateway traversal.`
             pushHop({
-              nodeKind: 'vnet-gateway',
-              nodeId: gw.id,
+              nodeKind: dataPath === 'bypassed' ? 'er-location' : 'vnet-gateway',
+              nodeId: dataPath === 'bypassed' ? erLink.locationId : gw.id,
               vnetId: vnet.id,
-              nodeName: gw.name,
-              action: 'gateway-transit',
+              nodeName: dataPath === 'bypassed' ? loc?.name ?? erLink.locationId
+                : dataPath === 'not-assessed' ? `${gw.name} (control-plane only; data path unassessed)` : gw.name,
+              action: dataPath === 'bypassed' ? 'er-transit' : dataPath === 'not-assessed' ? 'subnet-lookup' : 'gateway-transit',
               edgeId: erLink.id,
+              expressRouteGateway: { gatewayId: gw.id, dataPath },
               bgpTie: selectedGatewayRoute?.tieSelection,
-              detail: `${gw.name} transmits over ExpressRoute connection "${erLink.name}" to ${loc?.name ?? erLink.locationId}${selectedGatewayRoute?.tieSelection
-                ? `. ${selectedGatewayRoute.tieSelection === 'ecmp-eligible' ? ER_ECMP_LIMIT : BGP_TIE_LIMIT}` : ''}`,
+              detail: `${detail} Selected ExpressRoute connection "${erLink.name}".${selectedGatewayRoute?.tieSelection
+                ? ` ${selectedGatewayRoute.tieSelection === 'ecmp-eligible' ? ER_ECMP_LIMIT : BGP_TIE_LIMIT}` : ''}`,
             })
             cursor = { kind: 'er-location', locationId: erLink.locationId, fromTargetId: gw.id }
             continue

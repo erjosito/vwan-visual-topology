@@ -281,7 +281,7 @@ export function completePacketNsg(topology: InventoryTopology, target: PacketEnd
   const checks = [...source.checks]
   const unknownRouter = Array.isArray(forward.native)
     ? forward.native.some((path) => path.firewalls?.length || path.sourceNvaSpokeId || path.nvaSpokeId)
-    : forward.native?.hops.some((hop) => hop.nodeKind === 'appliance' || hop.nodeKind === 'vnet-gateway'
+    : forward.native?.hops.some((hop) => hop.nodeKind === 'appliance' || hop.expressRouteGateway || hop.nodeKind === 'vnet-gateway'
       || hop.nodeKind === 'vwan-hub' && hop.action === 'inspect-firewall')
   if (source.outcome !== 'denied') checks.push(...transitNsg(topology, forward, simulation, translation, publicIngressApplianceId))
   if (!checks.some((check) => check.outcome === 'denied') && forward.routing === 'reachable'

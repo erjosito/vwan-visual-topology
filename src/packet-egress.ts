@@ -21,7 +21,7 @@ export function applyInternetEgress(topology: InventoryTopology, request: Packet
   if (!entry || !forward.tuple || !forward.native) return { translation: 'not-assessed', egress: 'not-assessed' }
   const native = forward.native
   const candidates = loadBalancerOutboundCandidates(topology, source, request.protocol)
-  if (Array.isArray(native) || native.traversedApplianceIds.length || native.hops.some((hop) => hop.nodeKind === 'vwan-hub' || hop.nodeKind === 'vnet-gateway')) {
+  if (Array.isArray(native) || native.traversedApplianceIds.length || native.hops.some((hop) => hop.expressRouteGateway || hop.nodeKind === 'vwan-hub' || hop.nodeKind === 'vnet-gateway')) {
     forward.reasons.push('The selected route leaves through a router or managed hub. A source-subnet NAT Gateway does not override that route; router translation is not assessed.')
     return { translation: 'not-assessed', egress: 'not-assessed' }
   }

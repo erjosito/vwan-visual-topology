@@ -19,7 +19,8 @@ function hybridCorridor(topology: AzNetTopology, native: AzFlowTrace, firewallId
   if (native.hops.some(hop => hop.bgpTie === 'unresolved' || hop.nodeKind === 'appliance' && hop.nodeId !== firewallId
     || hop.nodeKind === 'site' && hop.nodeId !== siteId
     || !['subnet', 'vnet', 'appliance', 'site', 'vnet-gateway', 'er-location'].includes(hop.nodeKind))) return false
-  const gateways = [...new Set(native.hops.filter(hop => hop.nodeKind === 'vnet-gateway').map(hop => hop.nodeId))]
+  const gateways = [...new Set(native.hops.flatMap(hop => hop.expressRouteGateway ? [hop.expressRouteGateway.gatewayId]
+    : hop.nodeKind === 'vnet-gateway' ? [hop.nodeId] : []))]
   const locations = [...new Set(native.hops.filter(hop => hop.nodeKind === 'er-location').map(hop => hop.nodeId))]
   if (gateways.length > 1 || locations.length > 1) return false
   if (topology.vnets.some(vnet => vnet.gateways.some(gateway => gateways.includes(gateway.id) && gateway.vpnNat))) return false

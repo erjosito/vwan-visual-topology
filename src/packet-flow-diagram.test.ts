@@ -18,6 +18,23 @@ import { createEmptyAzNetTopology } from './azure-net/model'
 import { subnetHostCandidate, subnetHostError, type SubnetHostEndpoint } from './subnet-host'
 import { packetEndpointContext } from './flow-explorer'
 import { composedNat, composedNatRequest } from '../tests/fixtures/composed-nat'
+import { dualExpressRouteTopology } from '../tests/fixtures/dual-expressroute'
+
+it('renders ordinary outbound ER hops without a gateway icon while retaining the inbound gateway', () => {
+  const topology = dualExpressRouteTopology()
+  topology.erLinks = topology.erLinks.filter(link => link.id.endsWith('-a'))
+  const pair = traceAzNetPair(topology, simulateAzNet(topology),
+    { kind: 'subnet', vnetId: 'azure', subnetId: 'workload' }, '10.254.1.4',
+    { kind: 'site', siteId: 'site' }, '172.31.100.4')
+  const html = renderToStaticMarkup(createElement(FlowHopDiagram, {
+    topology, result: { kind: 'aznet', forward: pair.forward, reverse: pair.reverse, pair },
+  }))
+  const [forward, reverse] = html.split('<h4>Return routing')
+  expect(forward).toContain('er-location: circuit-a')
+  expect(forward).not.toContain('vnet-gateway: gateway')
+  expect(forward).toContain('route-learning control-plane dependency')
+  expect(reverse).toContain('vnet-gateway: gateway')
+})
 
 function subnetProbe() {
   const topology = createEmptyAzNetTopology()
