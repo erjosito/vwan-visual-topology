@@ -491,6 +491,12 @@ accepted events remain session-only and exportable, never reported as durable.
 Known conflicts refuse completion/advance and preserve originals. Confirmed reset
 rechecks the confirmation snapshot and removes only guided history/points.
 Status details and explanation bodies load on demand to preserve startup budgets.
+Earning Black Belt shows the AzNetSim achievement badge in the belt celebration.
+The same PNG remains downloadable from learning status for existing Black Belt
+profiles, including retained historical awards. It uses the shipped blue app icon
+and requires no sign-in, external issuer or learner-data upload. The downloadable
+image is a self-reported curriculum milestone, not a verified credential or
+official certification; sharing it does not change progress or award points.
 The six-mission curriculum (#184) provides the complete local white-to-black
 practice path, not Azure certification or evidence of educational effectiveness.
 Independent subject-matter/novice evaluation remains #181/#160.
