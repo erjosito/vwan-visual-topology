@@ -1,0 +1,9 @@
+.learning-achievements { margin-block: 16px; border-block: 1px solid var(--border); padding-block: 12px; }
+.learning-achievements > summary { cursor: pointer; font-weight: 700; min-height: 32px; }
+.learning-achievements progress { display: block; width: 100%; accent-color: var(--accent); }
+.learning-achievement-grid { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: 10px; }
+.learning-achievement-grid li { min-width: 0; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-muted); display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.learning-achievement-grid li[data-earned="true"] { border-color: var(--accent); }
+.learning-achievement-grid li[data-earned="false"] > svg, .learning-badge-locked > svg { opacity: .6; }
+.learning-badge-locked { text-align: center; padding: 16px; border: 1px dashed var(--border); border-radius: 8px; margin-block: 16px; }
+.learning-badge-locked p { margin-bottom: 0; }

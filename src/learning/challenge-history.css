@@ -1,0 +1,36 @@
+.learning-history-scroll { container-type: inline-size; }
+.learning-history-table { border-collapse: collapse; table-layout: fixed; width: 100%; font-size: 12px; }
+.learning-history-table :is(th, td) {
+  padding: 8px;
+  border-bottom: 1px solid var(--border, #b8c7d8);
+  text-align: start;
+  vertical-align: top;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: inherit;
+  line-height: 1.5;
+}
+.learning-history-table thead th:first-child { width: 24%; }
+.learning-history-label { display: none; }
+.learning-history-table button { max-width: 100%; }
+.learning-history-filter { display: flex; align-items: flex-start; gap: 8px; line-height: 1.5; cursor: pointer; }
+.learning-history-filter input { flex: 0 0 auto; margin-block-start: 5px; }
+.learning-history-table tr[data-update="true"] { background: color-mix(in srgb, var(--accent, #1857b6) 10%, var(--surface, #fff)); }
+.learning-history-table tr[data-update="true"] > th { box-shadow: inset 3px 0 var(--accent, #1857b6); padding-inline-start: 10px; }
+.learning-history-update-label { display: block; width: fit-content; margin-block-start: 6px; padding: 2px 6px; border: 1px solid currentColor; border-radius: 4px; font-size: 12px; }
+@container (max-width: 520px) {
+  .learning-history-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .learning-history-table, .learning-history-table tbody { display: block; }
+  .learning-history-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 12px;
+    padding-block: 12px;
+    border-bottom: 1px solid var(--border, #b8c7d8);
+  }
+  .learning-history-table :is(th, td) { min-width: 0; width: auto; padding: 0; border: 0; }
+  .learning-history-table th[scope="row"] { grid-column: 1 / -1; color: var(--text); font-weight: 600; }
+  .learning-history-table td:nth-child(n + 4) { grid-column: 1 / -1; }
+  .learning-history-label { display: block; margin-bottom: 4px; color: var(--text-muted); font-weight: 600; }
+  .learning-history-table td button { width: 100%; min-height: 44px; }
+}

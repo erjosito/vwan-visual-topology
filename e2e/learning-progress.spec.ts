@@ -7,7 +7,7 @@ import { practiceWorkspaceKey } from '../src/learning/practice-workspace'
 import { practiceLockName } from '../src/learning/practice-ownership'
 import { curriculumV2Bundle } from '../src/learning/curriculum-v2'
 import { orderedTasks } from '../src/learning/runner'
-import { currentCurriculumStorageState, seedCurrentTask, openLearning, learningAdvancedOptions, completeLearningTasks, learningOptions, learningSidebar, loadLearningNetwork, nativeLearningEvidence } from './learning-helpers'
+import { currentCurriculumStorageState, completionFixture, seedCurrentTask, openLearning, learningAdvancedOptions, completeLearningTasks, learningOptions, learningSidebar, loadLearningNetwork, nativeLearningEvidence } from './learning-helpers'
 import { runnerLabels } from '../src/learning/runner-content'
 
 test.use({ storageState: currentCurriculumStorageState() })
@@ -79,6 +79,13 @@ for (const language of ['en', 'ja'] as const) {
     await expect(popup).toHaveCount(0)
     await status(page).click()
     await expect(details(page).getByTestId('learning-black-belt-badge')).toHaveCount(0)
+    const achievements = details(page).getByTestId('learning-achievements')
+    await achievements.locator('summary').click()
+    await expect(achievements.getByRole('progressbar')).toHaveAttribute('value', '2')
+    await expect(achievements.locator('[data-earned="true"]')).toHaveCount(2)
+    await expect(achievements.getByTestId('learning-achievement-yellow')).toHaveAttribute('data-earned', 'true')
+    await expect(achievements.getByTestId('learning-badge-locked')).toBeVisible()
+    await expect(achievements.getByRole('link')).toHaveCount(0)
     const outline = details(page).getByTestId('learning-belt-stages')
     await outline.locator('summary').click()
     await expect(outline).toContainText(text('Black belt', '黒帯'))
@@ -136,6 +143,10 @@ for (const language of ['en', 'ja'] as const) {
     await status(page).click()
     const retained = details(page).getByTestId('learning-black-belt-badge')
     await expect(retained).toBeVisible()
+    const achievements = details(page).getByTestId('learning-achievements')
+    await expect(achievements.getByRole('progressbar')).toHaveAttribute('value', '12')
+    await expect(achievements.locator('[data-earned="true"]')).toHaveCount(12)
+    await expect(achievements.getByTestId('learning-badge-locked')).toHaveCount(0)
     expect((await new AxeBuilder({ page }).include('.learning-status-panel').analyze()).violations).toEqual([])
     expect(await details(page).evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
     const downloaded = page.waitForEvent('download')
@@ -146,6 +157,10 @@ for (const language of ['en', 'ja'] as const) {
     expect(await saved(page, guidedProgressKey)).toBe(awarded)
     expect(await saved(page, practiceWorkspaceKey)).toBe(practice)
     await page.screenshot({ path: test.info().outputPath(`black-belt-badge-${language}.png`) })
+    await achievements.locator('summary').click()
+    await expect(retained).toBeHidden()
+    await achievements.locator('summary').click()
+    await expect(retained).toBeVisible()
     if (language === 'en') {
       await page.route('**/learning/aznetsim-black-belt.png', route => route.abort())
       await page.reload()
@@ -157,6 +172,39 @@ for (const language of ['en', 'ja'] as const) {
     }
   })
 }
+
+test('achievement gallery and history do not create progress or unlock a badge from XP without checkpoints', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 844 })
+  await page.goto('/?mode=full')
+  const original = await saved(page, guidedProgressKey)
+  await status(page).click()
+  const achievements = details(page).getByTestId('learning-achievements')
+  await achievements.locator('summary').click()
+  await expect(achievements.getByRole('progressbar')).toHaveAttribute('value', '0')
+  await expect(achievements.locator('[data-earned="true"]')).toHaveCount(0)
+  await expect(achievements.getByTestId('learning-badge-locked')).toBeVisible()
+  const entry = details(page).getByTestId('learning-history-entry')
+  await entry.locator('summary').click()
+  await entry.getByRole('checkbox').check()
+  await expect(entry.getByRole('status')).toContainText('No new challenges or editions')
+  await expect(entry.getByRole('row')).toHaveCount(1)
+  expect(await saved(page, guidedProgressKey)).toBe(original)
+  expect(await saved(page, practiceWorkspaceKey)).toBeNull()
+  await expect(learningSidebar(page)).toHaveCount(0)
+  expect((await new AxeBuilder({ page }).include('.learning-status-panel').analyze()).violations).toEqual([])
+  expect(await details(page).evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
+  const completions = completionFixture(curriculumV2Bundle).filter(entry => !entry.taskId.endsWith('.checkpoint'))
+  await page.evaluate(({ key, completions }) => localStorage.setItem(key,
+    JSON.stringify({ version: 1, policyVersion: 1, completions })), { key: guidedProgressKey, completions })
+  await page.reload()
+  await status(page).click()
+  await achievements.locator('summary').click()
+  await expect(achievements.getByRole('progressbar')).toHaveAttribute('value', '0')
+  await expect(achievements).toContainText('0 points remaining')
+  await expect(achievements.locator('[data-earned="true"]')).toHaveCount(0)
+  await expect(achievements.getByTestId('learning-badge-locked')).toBeVisible()
+  await expect(achievements.getByTestId('learning-black-belt-badge')).toHaveCount(0)
+})
 
 const status = (page: Page) => page.getByTestId('learning-status')
 const statusDescription = (page: Page) => expect.poll(() => status(page).getAttribute('aria-description'))
@@ -263,7 +311,7 @@ test('first-earned points, checkpoint gap and linear position survive reload and
   const ledger = await saved(page, guidedProgressKey)
   await learningOptions(page)
   await learningSidebar(page).getByRole('button', { name: 'Replay this lesson', exact: true }).click()
-  await learningSidebar(page).getByRole('button', { name: 'Start lesson replay', exact: true }).click()
+  await page.getByTestId('learning-challenge-dialog').getByRole('button', { name: 'Start challenge', exact: true }).click()
   await completeLearningTasks(page, 2)
   await statusDescription(page).toContain(`${points} points`)
   expect(await saved(page, guidedProgressKey)).toBe(ledger)
@@ -325,12 +373,24 @@ test('damaged guided data is not zero credit, cannot be overwritten by completio
   expect(await saved(page, guidedProgressKey)).toBe('damaged guided original')
   await status(page).click()
   await expect(details(page)).toContainText('original is preserved')
+  const achievements = details(page).getByTestId('learning-achievements')
+  await achievements.locator('summary').click()
+  await expect(achievements).toContainText('achievements cannot be determined')
+  await expect(achievements.getByRole('progressbar')).toHaveCount(0)
+  await expect(achievements.getByTestId('learning-badge-locked')).toHaveCount(0)
+  await expect(achievements.getByTestId('learning-black-belt-badge')).toHaveCount(0)
+  const history = details(page).getByTestId('learning-history-entry')
+  await history.locator('summary').click()
+  await expect(history).toContainText('Learning history is unavailable')
+  await expect(history.getByRole('table')).toHaveCount(0)
   await learningAdvancedOptions(page)
   await expect(details(page)).toContainText('Saved learning progress could not be read')
   expect(await backup(page)).toBe('damaged guided original')
   await details(page).getByRole('button', { name: 'Reset guided learning progress', exact: true }).click()
   await details(page).getByRole('button', { name: 'Delete guided history & points', exact: true }).click()
   await statusDescription(page).toContain('0 points')
+  await expect(achievements.getByRole('progressbar')).toHaveAttribute('value', '0')
+  await expect(achievements.getByTestId('learning-badge-locked')).toBeVisible()
 })
 
 test('actual competing tabs cannot write practice or farm points, and recover the latest canvas after the owner closes', async ({ page, context }) => {

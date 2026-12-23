@@ -15,13 +15,15 @@ import { sidebarLabels as labels } from './sidebar-content'
 import { learningLabels, practiceLabels } from './practice-content'
 import { practiceConflict, practiceObsoleteFailure, practiceReadFailure, practiceSaveFailure } from './practice-workspace'
 import { practiceOwnershipFailure } from './practice-ownership'
-import { lessonAddedForReturningLearner, lessonCanBeStarted, lessonHistory, orderedTasks, taskAccessibleAsCompleted, taskCompleted } from './runner'
+import { lessonAddedForReturningLearner, lessonHistory, orderedTasks, taskAccessibleAsCompleted, taskCompleted } from './runner'
 import { requirementDescription, runnerLabels as runnerText } from './runner-content'
 import { TrackOverview } from './TrackOverview'
 import { prepareCourseScenario, scenarioTransitionConflict } from './course-transition'
 import { BeltProgressSummary } from './BeltProgressSummary'
 import { BeltAchievementDialog } from './BeltAchievementDialog'
 import { BeltIcon } from './BeltIcon'
+import { ChallengeHistory } from './ChallengeHistory'
+import { ChallengeStartDialog } from './ChallengeStartDialog'
 import './learning.css'
 
 type PanelProps = {
@@ -40,8 +42,6 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
   const language = useLanguage(), session = useWorkspaceSession()
   const runner = session!.learning!, state = session!.learningState!
   const bundle = runner.bundle
-  const historyHeadings = language === 'ja' ? ['チャレンジ', '完了した版', '現在の版', '状態', '操作']
-    : ['Challenge', 'Completed edition', 'Current edition', 'Status', 'Action']
   const instructions = orderedTasks(bundle)
   const availableUpdates = bundle.lessons.filter((item) => {
     const history = lessonHistory(bundle, state.completions, item)
@@ -168,7 +168,12 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
       <span id={`${id}-help`} role="tooltip" hidden={helpId !== id}>{text(guidance.instruction, language)} {text(labels.navigation, language)}</span>
     </span>
   }
+  const replayLesson = bundle.lessons.find(item => item.id === replayTarget) ?? lesson
   return createPortal(<>
+    {replayConfirm && <ChallengeStartDialog title={text(replayLesson.title, language)}
+      completed={lessonHistory(bundle, state.completions, replayLesson).completed} busy={state.running || running}
+      onConfirm={() => { setReplayConfirm(false); runner.replayLesson(replayLesson.id) }}
+      onCancel={() => setReplayConfirm(false)} />}
     {foreground && inPractice && !reviewing && check.kind === 'configuration.inspected' && state.observation
       && <LearningInspection observation={state.observation} prefixPresent={false} onObserve={(event) => runner.observe(event)} />}
     {!reviewing && state.awaitingNext && state.celebration?.belt && !state.celebration.beltDismissed
@@ -301,48 +306,8 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
       </details>}
       <button type="button" onClick={() => session?.setLearningDetailsOpen?.(true)}>{language === 'ja' ? '学習の進捗とデータ' : 'Learning progress & data'}</button>
       <TrackOverview />
-      <section tabIndex={-1} data-testid="learning-challenge-history" aria-label={language === 'ja' ? 'チャレンジの履歴と更新' : 'Challenge history and updates'}>
-        <h4>{language === 'ja' ? 'チャレンジの履歴と更新' : 'Challenge history and updates'}</h4>
-        <p>{language === 'ja' ? '完了済みのチャレンジは通常の更新後も次のチャレンジへのアクセスを保持します。再練習しても同じ報酬は重複しません。'
-          : 'Completed challenges keep access to later challenges after ordinary updates. Replay does not repeat earned awards.'}</p>
-        <p>{language === 'ja' ? 'タスク数は現在の評価の合格数であり、過去のチャレンジの完了数ではありません。'
-          : 'Task counts reflect current assessment passes, not historical challenge completion.'}</p>
-        <p>{language === 'ja' ? '追加されたチャレンジを開始したり、更新された版を再練習できます。以前の進捗をリセットする必要はありません。'
-          : 'Start newly added challenges or replay updated editions without resetting your previous progress.'}</p>
-        <div className="learning-history-scroll" tabIndex={0} role="region" aria-label={language === 'ja' ? 'チャレンジ一覧' : 'Challenge table'}>
-        <table className="learning-history-table" role="table">
-          <thead role="rowgroup"><tr role="row">{historyHeadings.map((heading) => <th role="columnheader" scope="col" key={heading}>{heading}</th>)}</tr></thead>
-          <tbody role="rowgroup">{bundle.lessons.map((item) => {
-          const history = lessonHistory(bundle, state.completions, item)
-          const added = lessonAddedForReturningLearner(bundle, state.completions, item)
-          const blocked = !lessonCanBeStarted(bundle, state.completions, item.id)
-          return <tr role="row" key={item.id} data-testid={`learning-challenge-history-${item.id}`}>
-            <th role="rowheader" scope="row">{text(item.title, language)}</th>
-            <td role="cell"><span className="learning-history-label" aria-hidden="true">{historyHeadings[1]}</span>
-              {!history.completed ? (language === 'ja' ? '未完了' : 'Not completed')
-              : history.version === undefined ? (language === 'ja' ? '過去に完了 · 版の記録なし' : 'Previously completed · edition not recorded')
-                : (language === 'ja' ? `第 ${history.version} 版を完了` : `Edition ${history.version} completed`)}
-              {history.completedAt && <><br /><time dateTime={history.completedAt}>
-                {new Date(history.completedAt).toLocaleDateString(language)}
-              </time></>}</td>
-            <td role="cell"><span className="learning-history-label" aria-hidden="true">{historyHeadings[2]}</span>
-              {language === 'ja' ? `第 ${item.contentVersion} 版` : `Edition ${item.contentVersion}`}</td>
-            <td role="cell"><span className="learning-history-label" aria-hidden="true">{historyHeadings[3]}</span>
-              {history.status === 'updated' ? (language === 'ja' ? '新版が利用可能' : 'New edition available')
-              : !history.completed && added ? (blocked
-                ? (language === 'ja' ? '新しいチャレンジ · 前提チャレンジが未完了' : 'New challenge · prerequisites not completed')
-                : (language === 'ja' ? '新しいチャレンジ' : 'New challenge'))
-                : history.completed ? (language === 'ja' ? '完了済み' : 'Completed')
-                  : blocked ? (language === 'ja' ? '前提チャレンジが未完了' : 'Prerequisites not completed')
-                    : (language === 'ja' ? '開始可能' : 'Available')}</td>
-            <td role="cell"><span className="learning-history-label" aria-hidden="true">{historyHeadings[4]}</span>
-              <button type="button" disabled={state.running || running || blocked} onClick={() => { setReplayTarget(item.id); setReplayConfirm(true) }}>
-              {!history.completed ? (language === 'ja' ? 'チャレンジを開始' : 'Start challenge')
-                : (language === 'ja' ? '現在の版を再練習' : 'Replay current edition')}
-            </button></td>
-          </tr>
-        })}</tbody></table></div>
-      </section>
+      <ChallengeHistory bundle={bundle} completions={state.completions} busy={state.running || running}
+        onSelect={(id) => { setReplayTarget(id); setReplayConfirm(true) }} />
       <div className="learning-actions">
         {cue && <button type="button" onClick={() => setCue(undefined)}>{text(labels.stop, language)}</button>}
         {inPractice && !reviewing && !done && <button type="button" disabled={running} onClick={() => {
@@ -351,13 +316,6 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
         }}>{text(labels.restart, language)}</button>}
         <button type="button" disabled={state.running || running} onClick={() => { setReplayTarget(lesson.id); setReplayConfirm(true) }}>{text(runnerText.replay, language)}</button>
       </div>
-      {replayConfirm && <div className="learning-notice"><p>{text(runnerText.replayNotice, language)}</p>
-        <p>{language === 'ja' ? 'チャレンジの開始だけでは、現在の練習キャンバスは置き換わりません。読み込みまたは再開始時に確認します。'
-          : 'Starting this challenge does not replace your current practice canvas. Loading or restarting its network requires confirmation.'}</p>
-        <p>{text(bundle.lessons.find((item) => item.id === replayTarget)?.title ?? lesson.title, language)}</p>
-        <button type="button" onClick={() => { setReplayConfirm(false); runner.replayLesson(replayTarget ?? lesson.id) }}>{text(runnerText.replayConfirm, language)}</button>
-        <button type="button" onClick={() => setReplayConfirm(false)}>{text(labels.cancel, language)}</button>
-      </div>}
       <nav aria-label={text(runnerText.outline, language)}><details><summary>{text(runnerText.outline, language)}</summary><ol>{instructions.map((item) => {
         const completed = taskCompleted(bundle, state.completions, item.task)
         const optional = !completed && taskAccessibleAsCompleted(bundle, state.completions, item.task)

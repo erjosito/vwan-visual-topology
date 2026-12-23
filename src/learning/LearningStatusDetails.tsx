@@ -11,7 +11,8 @@ import { progressStatusLabel } from '../cloud/progress-status'
 import { beltStages } from './belt-stages'
 import { ProgressRecovery } from '../cloud/ProgressRecovery'
 import { nextBeltLabel } from './belt-progress-label'
-import { BlackBeltBadge } from './BlackBeltBadge'
+import { LearningAchievements } from './LearningAchievements'
+import { LearningHistoryEntry } from './LearningHistoryEntry'
 
 export function LearningStatusDetails({ onClose }: { onClose: () => void }) {
   const session = useWorkspaceSession(), language = useLanguage()
@@ -75,8 +76,9 @@ export function LearningStatusDetails({ onClose }: { onClose: () => void }) {
             : <>{label(labels.next)}: {label(progress.next.name)} · {progress.pointsRemaining} {label(labels.remaining)}</>}</p>
           <p>{label(labels.checkpoints)}: {progress.checkpointsRemaining.length}</p>
         </> : <p>{label(course.publication === 'preview' ? labels.preview : labels.terminal)}</p>}
-        {progress.belt.id === 'black' && <BlackBeltBadge />}
       </>}
+      <LearningHistoryEntry onStart={onClose} />
+      <LearningAchievements />
       <details data-testid="learning-belt-stages">
         <summary>{language === 'ja' ? '帯のステージとトピック' : 'Belt stages and topics'}</summary>
         <ol>{(beltStages[course.id] ?? []).map((stage) => <li key={stage.beltId}>

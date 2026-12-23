@@ -497,6 +497,23 @@ profiles, including retained historical awards. It uses the shipped blue app ico
 and requires no sign-in, external issuer or learner-data upload. The downloadable
 image is a self-reported curriculum milestone, not a verified credential or
 official certification; sharing it does not change progress or award points.
+The artwork's ribbon names the track, **Azure Routing**, without a certification
+disclaimer on the image. **Learning status > Achievements & badges** shows earned
+and locked belt milestones, points, next-belt checkpoint gaps and the unlocked
+Black Belt download. It derives awards from the existing course-scoped ledger;
+retained achievements do not claim completion of newly added or revised content.
+Planned tracks are informational, with no fabricated progress or badges.
+Unavailable history is explicitly unknown, not zero progress. The explanatory
+scope text stays in the app rather than on the shareable artwork.
+**Challenge history and updates** is accessible directly from initial Learning
+status without opening the learning runner or changing practice/progress. Both
+entry points share the same history table, with explicit New/Updated labels,
+highlighting and an **Only show new or updated challenges** filter. Added
+challenges and revised completed editions count as updates; unknown historical
+editions are not guessed. Start/replay actions open a modal naming the challenge
+and explaining preserved awards and separate practice-load confirmation. It
+captures keyboard focus and Cancel/Escape restores the originating button.
+Learning tracks and Advanced options use a single divider, not stacked borders.
 The six-mission curriculum (#184) provides the complete local white-to-black
 practice path, not Azure certification or evidence of educational effectiveness.
 Independent subject-matter/novice evaluation remains #181/#160.
