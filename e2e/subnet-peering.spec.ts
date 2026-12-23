@@ -30,7 +30,8 @@ test('shows ExpressRoute routes in unselected subnets without granting them gate
   await page.getByTestId('aznet-trace-source-select').selectOption('subnet:spoke2:subnetA')
   await page.getByTestId('aznet-run-trace-btn').click()
   await page.getByText('All route evidence', { exact: true }).click()
-  await expect(page.getByTestId('aznet-forward-hops')).toContainText('Uses Remote Gateway Transit')
+  await expect(page.getByTestId('aznet-forward-hops')).toContainText('Uses the route learned through ExpressRoute gateway in hub across "hub-spoke2"')
+  await expect(page.getByTestId('aznet-forward-hops')).toContainText('Azure-to-ExpressRoute forwarding bypasses ExpressRoute gateway and goes directly to Frankfurt.')
   await expect(page.getByTestId('aznet-forward-hops')).toContainText('Delivered to on-premises site')
 })
 
