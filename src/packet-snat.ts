@@ -45,7 +45,7 @@ export function applyRouterSnat(topology: InventoryTopology, request: PacketRequ
   if (owners.length !== 1) return applyPrivateNvaSnatChain(topology, request, forward, reply, owners,
     topology.version === 2 ? simulation as AzSimulationResult | undefined : undefined)
     ?? unknown('This router translation composition is not assessed. Original routing evidence is preserved.')
-  if (!Array.isArray(forward.native) && forward.native.hops.some((hop) => hop.nodeKind === 'vnet-gateway')) {
+  if (!Array.isArray(forward.native) && forward.native.hops.some((hop) => hop.expressRouteGateway || hop.nodeKind === 'vnet-gateway')) {
     return unknown('Gateway/forced-tunnel translation is not assessed; subnet NAT Gateway does not override the selected route.')
   }
   const owner = owners[0], policy = topology.inventory?.routerSnatPolicies?.find((policy) => policy.owner.kind === owner.kind && policy.owner.id === owner.id)

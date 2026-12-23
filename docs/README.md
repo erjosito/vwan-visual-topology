@@ -382,6 +382,13 @@ Evidence: [native gallery experiment](../src/gallery-aznet-evidence.test.ts) and
 
 ## 9. Current Workspace and Modeling Workflows
 
+Standalone ExpressRoute traces distinguish the gateway's route-learning role
+from packet forwarding: ordinary Azure egress goes directly to the MSEE, while
+an original Private Endpoint return address retains gateway traversal. Missing
+source-address evidence leaves gateway participation unassessed. Inbound
+gateway forwarding and Virtual WAN's logical hub view are unchanged; FastPath
+is a separate feature. See the [directional routing contract](routing-reference.md#expressroute-direction-and-gateway-participation).
+
 **VNet detail** connects visible original NVA and ARS icons with long dashed,
 **BGP**-labeled control-plane links. A configured link remains red when its
 modeled peer is unavailable, including whole-VM failure; it disappears when

@@ -140,6 +140,32 @@ Source and focused evidence:
 
 ## Classic and mixed subnet forwarding
 
+### ExpressRoute direction and gateway participation
+
+For an original Azure source address in a uniquely identified subnet, ordinary
+standalone ExpressRoute egress goes directly to the selected MSEE, bypassing the
+gateway data plane. The trace retains the gateway as route-learning evidence in
+`expressRouteGateway.gatewayId`, with `dataPath: 'bypassed'`, and keeps the selected
+circuit, policies and BGP tie evidence. The effective-route next hop can still be
+`VirtualNetworkGateway`: that control-plane representation does not prove a
+gateway packet hop. Disabling the gateway or removing required remote-gateway
+peering still removes the modeled control-plane path.
+
+An exact declared Private Endpoint source address retains gateway infrastructure
+on its return path (`dataPath: 'traversed'`). Ordinary addresses in that same
+subnet do not inherit this exception. Missing or ambiguous source-address evidence
+sets `dataPath: 'not-assessed'`; a delivered route lookup does not then establish
+gateway traversal or bypass, and exported forwarding lanes remain unknown.
+This models the route-query boundary, not a live Private Endpoint session.
+
+On-premises-to-Azure gateway ingress is unchanged. This correction does not
+implement FastPath or its provider-versus-Direct eligibility. Virtual WAN keeps
+its existing logical hub forwarding representation; no standalone gateway
+bypass or private-endpoint session behavior is inferred for that separate scope.
+
+Sources: [Microsoft's directional ExpressRoute data-flow explanation](https://techcommunity.microsoft.com/blog/azurenetworkingblog/expressroute-fastpath-for-udrs-and-vnet-peering/4171115)
+and [Private Endpoint connectivity and gateway backend instances](https://learn.microsoft.com/en-us/azure/expressroute/expressroute-about-virtual-network-gateways#private-endpoint-connectivity-and-planned-maintenance-events).
+
 Inspect the source subnet's destination lookup, not just a list of present
 routes. Longest-prefix match comes before equal-prefix source preference;
 ordinary equal-prefix UDRs take precedence over BGP/system routes. Private

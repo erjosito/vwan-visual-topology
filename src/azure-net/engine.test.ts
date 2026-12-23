@@ -159,7 +159,7 @@ describe('dual ExpressRoute private peering', () => {
     const result = simulateAzNet(topology)
     expect(routes(result).filter((route) => route.preferred).map((route) => route.connectionId)).toEqual([`azure-${circuit}`])
     expect(lookupSubnetEffectiveRoute(result.subnetTables.workload, '172.31.100.1')?.connectionId).toBe(`azure-${circuit}`)
-    const flow = traceAzNetFlow(topology, result, source, '172.31.100.1')
+    const flow = traceAzNetFlow(topology, result, source, '172.31.100.1', { sourceAddress: '10.254.1.4' })
     expect(flow.status).toBe('delivered')
     expect(flow.traversedEdgeIds).toEqual(expect.arrayContaining([`azure-${circuit}`, `site-${circuit}`]))
     expect(flow.traversedEdgeIds).not.toContain(`azure-${circuit === 'a' ? 'b' : 'a'}`)
@@ -176,11 +176,13 @@ describe('dual ExpressRoute private peering', () => {
     expect(routes(result).map((route) => route.connectionId)).toEqual(['azure-a', 'azure-b'])
     expect(result.subnetTables.workload.routes.filter((route) => route.prefix === prefix && route.active)
       .map((route) => route.connectionId)).toEqual(['azure-a', 'azure-b'])
-    const flow = traceAzNetFlow(topology, result, source, '172.31.100.1')
+    const flow = traceAzNetFlow(topology, result, source, '172.31.100.1', { sourceAddress: '10.254.1.4' })
     expect(flow.status).toBe('delivered')
     expect(flow.traversedEdgeIds).toEqual(expect.arrayContaining(['azure-a', 'site-a']))
     expect(flow.hops.some((hop) => hop.detail.includes('deterministic representative'))).toBe(true)
-    expect(flow.hops.find((hop) => hop.nodeId === 'gateway' && hop.edgeId === 'azure-a')?.bgpTie).toBe('ecmp-eligible')
+    expect(flow.hops.find((hop) => hop.nodeId === 'circuit-a' && hop.edgeId === 'azure-a')).toMatchObject({
+      bgpTie: 'ecmp-eligible', expressRouteGateway: { gatewayId: 'gateway', dataPath: 'bypassed' },
+    })
     expect(flow.summaryReason).toContain('real selected path and return-path symmetry are not assessed')
     const pair = traceAzNetPair(topology, result, source, '10.254.1.4', { kind: 'site', siteId: 'site' }, '172.31.100.1')
     expect(pair.representativePaths).toBe(true)
@@ -322,7 +324,11 @@ describe('classic cross-hub ExpressRoute forwarding', () => {
       expect(flow.status).toBe('delivered')
       expect(flow.traversedApplianceIds).toEqual(appliances)
       expect(flow.hops.filter((hop) => hop.nodeKind === 'vnet-gateway').map((hop) => hop.nodeId))
-        .toEqual(side === 'a' ? ['ergw-hub-a', 'ergw-hub-b'] : ['ergw-hub-b', 'ergw-hub-a'])
+        .toEqual(side === 'a' ? ['ergw-hub-b'] : ['ergw-hub-a'])
+      expect(flow.hops).toContainEqual(expect.objectContaining({
+        nodeKind: 'er-location',
+        expressRouteGateway: { gatewayId: `ergw-hub-${side}`, dataPath: 'bypassed' },
+      }))
       expect(flow.hops.some((hop) => hop.nodeKind === 'er-location')).toBe(true)
       expect(flow.traversedEdgeIds).not.toContain('peer-hubs')
     }
@@ -467,6 +473,61 @@ describe('AzNetSim VNet Engine & Diagnostics', () => {
   }
 
   const expectedPair = { scope: 'pair', sourceKey: 'subnet:spoke:work', destinationKey: 'site:site:172.16.0.0/24' } as const
+
+  it.each(['local', 'remote'] as const)('bypasses the ER gateway for %s Azure egress but retains inbound traversal and control-plane dependencies', (scope) => {
+    const topology = transitTopology()
+    topology.vnets[0].subnets.push({ id: 'local-work', name: 'Local workload', prefix: '10.0.1.0/24' })
+    const source = scope === 'local'
+      ? { kind: 'subnet', vnetId: 'hub', subnetId: 'local-work' } as const
+      : { kind: 'subnet', vnetId: 'spoke', subnetId: 'work' } as const
+    const address = scope === 'local' ? '10.0.1.4' : '10.1.1.4'
+    const simulation = simulateAzNet(topology)
+    const pair = traceAzNetPair(topology, simulation, source, address, { kind: 'site', siteId: 'site' }, '172.16.0.4')
+    expect(pair.forward.status).toBe('delivered')
+    expect(pair.reverse.status).toBe('delivered')
+    expect(pair.forward.hops.some((hop) => hop.nodeKind === 'vnet-gateway')).toBe(false)
+    expect(pair.forward.hops).toContainEqual(expect.objectContaining({
+      nodeKind: 'er-location', nodeId: 'er', edgeId: 'er-gw',
+      expressRouteGateway: { gatewayId: 'gw', dataPath: 'bypassed' },
+      detail: expect.stringContaining('not inbound FastPath'),
+    }))
+    expect(pair.forward.traversedEdgeIds).toEqual(expect.arrayContaining(['er-gw', 'er-site']))
+    expect(pair.reverse.hops).toContainEqual(expect.objectContaining({ nodeKind: 'vnet-gateway', nodeId: 'gw', action: 'gateway-transit' }))
+    expect(lookupSubnetEffectiveRoute(simulation.subnetTables[source.subnetId], '172.16.0.4'))
+      .toMatchObject({ nextHopType: 'VirtualNetworkGateway', nextHopResourceId: 'gw' })
+    if (scope === 'remote') {
+      expect(pair.forward.traversedEdgeIds).toContain('peer')
+      topology.vnetPeerings[0].aToB.allowGatewayTransit = false
+      topology.vnetPeerings[0].bToA.useRemoteGateways = false
+      expect(traceAzNetFlow(topology, simulateAzNet(topology), source, '172.16.0.4', { sourceAddress: address }).status).not.toBe('delivered')
+    }
+    topology.vnets[0].gateways[0].enabled = false
+    expect(traceAzNetFlow(topology, simulateAzNet(topology), source, '172.16.0.4', { sourceAddress: address }).status).not.toBe('delivered')
+  })
+
+  it('distinguishes an original Private Endpoint return address from ordinary egress in the same subnet and unknown sources', () => {
+    const topology = transitTopology()
+    topology.vnets[1].subnets[0].privateEndpoints = [{ id: 'pe', name: 'Private service', ipAddress: '10.1.1.5', serviceName: 'Storage' }]
+    const source = { kind: 'subnet', vnetId: 'spoke', subnetId: 'work' } as const
+    const simulation = simulateAzNet(topology)
+    for (const [sourceAddress, dataPath] of [
+      ['10.1.1.4', 'bypassed'], ['10.1.1.5', 'traversed'], [undefined, 'not-assessed'], ['10.9.1.4', 'not-assessed'],
+    ] as const) {
+      const trace = traceAzNetFlow(topology, simulation, source, '172.16.0.4', { sourceAddress })
+      expect(trace.status).toBe('delivered')
+      expect(trace.hops.find((hop) => hop.edgeId === 'er-gw')).toMatchObject({
+        nodeKind: dataPath === 'bypassed' ? 'er-location' : 'vnet-gateway',
+        expressRouteGateway: { gatewayId: 'gw', dataPath },
+      })
+    }
+    const pair = traceAzNetPair(topology, simulation, { kind: 'site', siteId: 'site' }, '172.16.0.4', source, '10.1.1.5')
+    expect(pair.forward.status).toBe('delivered')
+    expect(pair.forward.hops).toContainEqual(expect.objectContaining({ nodeKind: 'vnet-gateway', nodeId: 'gw' }))
+    expect(pair.reverse.hops).toContainEqual(expect.objectContaining({
+      nodeKind: 'vnet-gateway', nodeId: 'gw', action: 'gateway-transit',
+      expressRouteGateway: { gatewayId: 'gw', dataPath: 'traversed' },
+    }))
+  })
 
   it('diagnoses imported multiple remote gateway peerings without choosing a provider', () => {
     const topology = transitTopology()

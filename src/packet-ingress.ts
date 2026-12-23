@@ -17,7 +17,7 @@ const endpointValid = (topology: InventoryTopology, entry: NamedEndpoint) =>
 const hasOtherRouter = (leg: PacketLeg, ownerId?: string) => Array.isArray(leg.native)
   ? leg.native.some((path) => path.firewalls?.some((id) => id !== ownerId) || path.sourceNvaSpokeId || path.nvaSpokeId)
   : leg.native?.hops.some((hop) => hop.nodeKind === 'appliance' && hop.nodeId !== ownerId
-    || hop.nodeKind === 'vnet-gateway' || hop.nodeKind === 'vwan-hub')
+    || hop.expressRouteGateway || hop.nodeKind === 'vnet-gateway' || hop.nodeKind === 'vwan-hub')
 
 function route(topology: InventoryTopology, simulation: Simulation | AzSimulationResult, owner: InventoryOwner,
   subnetId: string, tuple: FiveTuple, direction: PacketLeg['direction'], target?: { owner: InventoryOwner; subnetId: string },

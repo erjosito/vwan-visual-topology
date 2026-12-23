@@ -7,6 +7,33 @@ import type { FlowRequirement, PlatformMode } from './platform/contract'
 import { example } from './model'
 import { createEmptyAzNetTopology } from './azure-net/model'
 import { connectedGroupTopology } from '../tests/fixtures/connected-groups'
+import { dualExpressRouteTopology } from '../tests/fixtures/dual-expressroute'
+import { simulateAzNet, traceAzNetFlow, type AzPairFlowAnalysis } from './azure-net/engine'
+
+it.each([false, true])('exports directional ER gateway data-plane participation (Private Endpoint: %s)', (privateEndpoint) => {
+  const topology = dualExpressRouteTopology()
+  topology.erLinks = topology.erLinks.filter(link => link.id.endsWith('-a'))
+  if (privateEndpoint) topology.vnets[0].subnets[1].privateEndpoints = [{
+    id: 'pe', name: 'Private service', serviceName: 'Storage', ipAddress: '10.254.1.4',
+  }]
+  const result = executePlatform({
+    contractVersion: 2, operation: 'evaluate', document: { mode: 'full', topology },
+    requirements: [{ id: 'expressroute', kind: 'flow', source: { kind: 'subnet', vnetId: 'azure', subnetId: 'workload' },
+      target: { kind: 'site', siteId: 'site' }, sourceAddress: '10.254.1.4', destinationAddress: '172.31.100.4', expectation: 'allow' }],
+  })
+  expect(result.assessments[0].outcome).toBe('satisfied')
+  const scene = createFlowExportScene(result, 'expressroute')
+  expect(scene.lanes.find(lane => lane.direction === 'forward')?.nodes.some(node => node.id === 'vnet-gateway:gateway')).toBe(privateEndpoint)
+  expect(scene.lanes.find(lane => lane.direction === 'return')?.nodes.some(node => node.id === 'vnet-gateway:gateway')).toBe(true)
+  expect(scene.lanes.every(lane => lane.nodes.some(node => node.id === 'er-location:circuit-a'))).toBe(true)
+  if (!privateEndpoint) {
+    const pair = result.assessments[0].evidence as AzPairFlowAnalysis
+    pair.forward = traceAzNetFlow(topology, simulateAzNet(topology), pair.forward.source, pair.forward.destinationIp)
+    const unknown = createFlowExportScene(result, 'expressroute')
+    expect(unknown.lanes.find(lane => lane.direction === 'forward')?.status).toBe('unknown')
+    expect(unknown.lanes.find(lane => lane.direction === 'forward')?.nodes.some(node => node.id === 'vnet-gateway:gateway')).toBe(false)
+  }
+})
 
 it.each(['full'] as const)('exports ConnectedGroup as direct member traversal without fabric hops (%s)', (mode) => {
   const topology = connectedGroupTopology()
