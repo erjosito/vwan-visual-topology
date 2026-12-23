@@ -298,7 +298,7 @@ export function completePacketNsg(topology: InventoryTopology, target: PacketEnd
       last?.after ?? forward.tuple, { ...nsgScope(topology, serviceTarget.owner, serviceTarget.subnetId, simulation), uncertainty: last?.uncertainty }))
   }
   const outcome = checks.some((check) => check.outcome === 'denied') ? 'denied' as const
-    : source.outcome === 'not-assessed' || checks.some((check) => check.outcome === 'not-assessed')
+    : source.outcome === 'not-assessed' || target.kind === 'site-host' || checks.some((check) => check.outcome === 'not-assessed')
       || (target.kind === 'workload' || target.kind === 'subnet-host') && forward.routing !== 'reachable' ? 'not-assessed' as const : 'allowed' as const
   const established = outcome === 'allowed' && forward.routing === 'reachable'
     && !reply.steps.some((step) => step.after === null)

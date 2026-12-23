@@ -11,10 +11,11 @@ import { traceLoadBalancer, type LoadBalancerPacketAssessment } from './packet-l
 import type { HaPortsAssessment } from './ha-ports'
 import { tracePrivateLink } from './packet-private-link'
 import { subnetHostError, type SubnetHostEndpoint } from './subnet-host'
+import { siteHostError, type SiteHostEndpoint } from './site-host'
 import { matchFirewallNetworkRule, resolveFirewallPolicy, resolveFirewallPolicyTopology, type FirewallPolicyMatch } from './firewall-policy'
 
 export interface WorkloadEndpoint { kind: 'workload'; workloadId: string; nicId: string; ipConfigurationId: string }
-export type PacketEndpoint = WorkloadEndpoint | SubnetHostEndpoint | { kind: 'external'; address: string } | { kind: 'public-ip'; publicIpId: string }
+export type PacketEndpoint = WorkloadEndpoint | SubnetHostEndpoint | SiteHostEndpoint | { kind: 'external'; address: string } | { kind: 'public-ip'; publicIpId: string }
   | { kind: 'load-balancer'; loadBalancerId: string; frontendId: string }
   | { kind: 'private-endpoint'; privateEndpointId: string }
 export interface FiveTuple {
@@ -111,6 +112,12 @@ export function validatePacketRequest(input: unknown): asserts input is PacketRe
         || [endpoint.loadBalancerId, endpoint.frontendId].some((id) => typeof id !== 'string' || !id || id.length > 120)) {
         throw new Error('Load Balancer endpoints are destination-only and require original service/frontend identities.')
       }
+    } else if (endpoint.kind === 'site-host') {
+      if (Object.keys(endpoint).some((key) => !['kind', 'siteId', 'address'].includes(key))
+        || typeof endpoint.siteId !== 'string' || !endpoint.siteId || endpoint.siteId.length > 120
+        || typeof endpoint.address !== 'string' || ipv4(endpoint.address) === undefined) {
+        throw new Error('Site IP probes require an original site identity and explicit IPv4 address.')
+      }
     } else if (endpoint.kind === 'subnet-host') {
       if (Object.keys(endpoint).some((key) => !['kind', 'owner', 'subnetId', 'address'].includes(key))
         || !object(endpoint.owner) || Object.keys(endpoint.owner).some((key) => !['kind', 'id'].includes(key))
@@ -163,7 +170,14 @@ export function tracePacket(topology: InventoryTopology, request: PacketRequest,
       limitations: ['Configuration observation only; no live connectivity, probe health or guest policy is certified.'] }
   }
   const hypothetical = request.source.kind === 'subnet-host' || request.target.kind === 'subnet-host'
-  if (hypothetical && (![request.source.kind, request.target.kind].every((kind) => kind === 'workload' || kind === 'subnet-host'))) {
+  const siteProbe = request.source.kind === 'site-host' || request.target.kind === 'site-host'
+  if (siteProbe && ![request.source.kind, request.target.kind].every((kind) => ['workload', 'subnet-host', 'site-host'].includes(kind))) {
+    const reason = 'Site IP probes support private site, subnet and workload routing; Internet and service mappings are not assessed.'
+    return { source: request.source, target: request.target, forward: { direction: 'forward', routing: 'not-assessed', steps: [], reasons: [reason] },
+      reply: { direction: 'reply', routing: 'not-assessed', steps: [], reasons: [reason] },
+      delivery: 'not-assessed', security: 'not-assessed', translation: 'not-assessed', limitations: [reason] }
+  }
+  if (hypothetical && (![request.source.kind, request.target.kind].every((kind) => kind === 'workload' || kind === 'subnet-host' || kind === 'site-host'))) {
     const reason = 'Hypothetical subnet hosts support private subnet/workload routing and declared subnet filtering only; Internet and service mappings are not assessed.'
     return { source: request.source, target: request.target, forward: { direction: 'forward', routing: 'not-assessed', steps: [], reasons: [reason] },
       reply: { direction: 'reply', routing: 'not-assessed', steps: [], reasons: [reason] },
@@ -192,6 +206,10 @@ export function tracePacket(topology: InventoryTopology, request: PacketRequest,
       const reason = subnetHostError(topology, ref)
       return reason ? { reason } : { address: ref.address,
         native: { kind: 'subnet', vnetId: ref.owner.id, subnetId: ref.subnetId } as AzEndpointRef }
+    }
+    if (ref.kind === 'site-host') {
+      const reason = siteHostError(topology, ref)
+      return reason ? { reason } : { address: ref.address, native: { kind: 'site', siteId: ref.siteId } as AzEndpointRef }
     }
     const entry = namedEndpoints(topology).find(({ workload, nic, config }) =>
       workload.id === ref.workloadId && nic.id === ref.nicId && config.id === ref.ipConfigurationId)
@@ -244,6 +262,7 @@ export function tracePacket(topology: InventoryTopology, request: PacketRequest,
     const owned = trace.hops.some((hop) => hop.action === 'delivered' && (to.native!.kind === 'internet'
       ? hop.nodeKind === 'internet' || hop.matchedRoute?.nextHopType === 'Internet'
         || hop.nodeKind === 'vwan-hub' && !!topology.vwanHubs.find((hub) => hub.id === hop.nodeId)?.routingIntent.internet
+      : to.native!.kind === 'site' ? hop.nodeKind === 'site' && hop.nodeId === (to.native as Extract<AzEndpointRef, { kind: 'site' }>).siteId
       : hop.vnetId === (to.native as Extract<AzEndpointRef, { kind: 'subnet' }>).vnetId
         && hop.subnetId === (to.native as Extract<AzEndpointRef, { kind: 'subnet' }>).subnetId))
     return {
@@ -253,7 +272,8 @@ export function tracePacket(topology: InventoryTopology, request: PacketRequest,
         : trace.summaryReason],
       steps: trace.hops.flatMap((hop) => [{
         entity: { kind: hop.nodeKind, id: hop.nodeId, vnetId: hop.vnetId }, before: packet,
-        after: to.native!.kind === 'internet' && hop.action === 'delivered' ? null : packet, evidence: hop.detail,
+        after: to.native!.kind === 'internet' && hop.action === 'delivered'
+          || siteProbe && trace.status === 'not-assessed' && hop.action === 'dropped' ? null : packet, evidence: hop.detail,
         ...(hop.edgeId ? { edgeId: hop.edgeId } : {}), ...(hop.matchedRoute ? { routeId: hop.matchedRoute.id } : {}),
         ...(hop.hubTableId ? { tableId: hop.hubTableId } : {}),
       }, ...(hop.haPorts ? [{ entity: { kind: 'load-balancer', id: hop.haPorts.loadBalancerId }, before: packet,
@@ -342,7 +362,8 @@ export function tracePacket(topology: InventoryTopology, request: PacketRequest,
   return {
     source: request.source, target: request.target, forward, reply, ...(haPorts ? { haPorts } : {}),
     delivery: 'not-assessed', security: firewallDenied || nsg.forward.outcome === 'denied' ? 'denied' : 'not-assessed', ...egress, nsg,
-    limitations: [...(hypothetical ? ['Hypothetical hosts are assumed test endpoints, not allocated IP configurations. Address availability, NIC policy, guest state, service membership, translation and application delivery are not assessed.'] : []),
+    limitations: [...(siteProbe ? ['Site IP probes preserve the selected site and explicit address; on-premises host inventory, filtering, listeners and application delivery are not assessed.'] : []),
+      ...(hypothetical ? ['Hypothetical hosts are assumed test endpoints, not allocated IP configurations. Address availability, NIC policy, guest state, service membership, translation and application delivery are not assessed.'] : []),
       'Supported NSG checks and route/egress modeling do not prove guest/firewall policy, a listener, backend health or application delivery.',
       reply.session ? 'The response is conditional on this modeled outbound flow; it does not permit a new Internet-initiated connection.'
         : 'The reply is a separate routing probe, not proof that the destination generates a response or that a stateful session exists.'],

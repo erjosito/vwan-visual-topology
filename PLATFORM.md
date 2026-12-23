@@ -973,6 +973,17 @@ membership, translation or application delivery. Internet/service mappings stay
 unassessed, and a permitted subnet NSG alone cannot certify a configured flow.
 Exact workload identities and curriculum observation keys remain distinct.
 
+For private native-v2 probes, either endpoint may also be
+`{"kind":"site-host","siteId":"original-site","address":"172.22.1.10"}`.
+The address must belong to that original site's prefixes; overlapping addresses
+never select a different site. Site-to-site, site-to-workload and
+site-to-hypothetical-subnet TCP/UDP probes reuse native routing and declared
+Azure filters without requiring an LB or Application Gateway. No on-premises
+host inventory, filter permission, listener or application delivery is inferred;
+unknown filtering cannot satisfy a configured-packet requirement. Internet and
+service mappings are unassessed. A VPN NAT boundary still requires the separate
+original connection/direction-bound `vpnPacket` request.
+
 Optional `inventory.routerSnatPolicies` reference one original `hub` or
 `appliance`, never a copied router. `firewall-network-rules` supports Standard
 static `publicIpIds`, optional `privateRanges` (default `IANAPrivateRanges`:

@@ -19,6 +19,94 @@ import { subnetHostCandidate, subnetHostError, type SubnetHostEndpoint } from '.
 import { packetEndpointContext } from './flow-explorer'
 import { composedNat, composedNatRequest } from '../tests/fixtures/composed-nat'
 import { dualExpressRouteTopology } from '../tests/fixtures/dual-expressroute'
+import { hybridCapstoneTopology } from './learning/hybrid-capstone-scenario'
+import { vpnNatFixture } from '../tests/fixtures/vpn-nat'
+
+it('traces the explicit SD-WAN to ER TCP tuple without a VM, load balancer or application gateway', () => {
+  const topology = hybridCapstoneTopology(true, true, true)
+  const original = JSON.stringify(topology)
+  const packet: PacketRequest = { source: { kind: 'site-host', siteId: 'branch', address: '172.22.1.10' },
+    target: { kind: 'site-host', siteId: 'datacenter', address: '172.21.1.10' }, protocol: 'tcp', sourcePort: 1025, destinationPort: 443 }
+  validatePacketRequest(packet)
+  const result = tracePacket(topology, packet)
+  expect(result.forward.routing).toBe('reachable')
+  expect(result.reply.routing).toBe('reachable')
+  expect(result.forward.tuple).toEqual({ sourceAddress: '172.22.1.10', destinationAddress: '172.21.1.10',
+    protocol: 'tcp', sourcePort: 1025, destinationPort: 443 })
+  expect(result.reply.tuple).toMatchObject({ sourceAddress: '172.21.1.10', destinationAddress: '172.22.1.10', sourcePort: 443, destinationPort: 1025 })
+  expect(result.forward.steps.filter((step) => step.entity.kind === 'appliance').map((step) => step.entity.id))
+    .toEqual(['sdwan-edge', 'azure-firewall'])
+  expect(result.nsg?.forward.outcome).toBe('not-assessed')
+  expect(result.security).toBe('not-assessed')
+  expect(result.delivery).toBe('not-assessed')
+  expect(result.translation).toBe('not-assessed')
+  expect(result.reply.session).toBeUndefined()
+  expect(result.limitations).toContain('Site IP probes preserve the selected site and explicit address; on-premises host inventory, filtering, listeners and application delivery are not assessed.')
+  expect(JSON.stringify(topology)).toBe(original)
+  const html = renderToStaticMarkup(createElement(PacketFlowDiagram, { topology, result }))
+  expect(html).toContain('172.22.1.10:1025')
+  expect(html).toContain('172.21.1.10:443')
+
+  topology.sites.push({ id: 'unconnected', name: 'Overlapping but unconnected', asn: 65023, prefixes: ['172.21.1.0/24'] })
+  expect(tracePacket(topology, { ...packet, target: { kind: 'site-host', siteId: 'unconnected', address: '172.21.1.10' } })
+    .forward.routing).not.toBe('reachable')
+  for (const target of [{ kind: 'site-host' as const, siteId: 'missing', address: '172.21.1.10' },
+    { kind: 'site-host' as const, siteId: 'datacenter', address: '172.22.1.10' }]) {
+    expect(tracePacket(topology, { ...packet, target }).forward.routing).toBe('not-assessed')
+  }
+})
+
+it.each(['classic', 'vwan'] as const)('does not bypass %s connection-owned VPN NAT for a site IP probe', (provider) => {
+  const topology = vpnNatFixture(provider)
+  topology.sites[0].prefixes = ['172.22.1.0/24']
+  topology.vpnConnections[0].nat!.rules = topology.vpnConnections[0].nat!.rules.filter((rule) => rule.mode === 'IngressSNAT')
+  topology.vpnConnections[0].nat!.rules[0].internalMapping = '172.22.1.0/24'
+  const result = tracePacket(topology, { source: { kind: 'site-host', siteId: 'branch', address: '172.22.1.10' },
+    target: { kind: 'subnet-host', owner: { kind: 'vnet', id: 'azure' }, subnetId: 'work', address: '10.0.0.5' },
+    protocol: 'tcp', sourcePort: 1025, destinationPort: 443 })
+  expect(result.forward.routing).toBe('not-assessed')
+  expect(result.forward.reasons.join(' ')).toContain('VPN NAT needs an explicit five-tuple')
+  expect(result.forward.steps.at(-1)?.after).toBeNull()
+  expect(result.translation).toBe('not-assessed')
+  expect(result.reply.session).toBeUndefined()
+})
+
+it('supports a site-to-empty-subnet probe but does not infer a site Internet mapping', () => {
+  const topology = dualExpressRouteTopology()
+  const packet: PacketRequest = { source: { kind: 'site-host', siteId: 'site', address: '172.31.100.10' },
+    target: { kind: 'subnet-host', owner: { kind: 'vnet', id: 'azure' }, subnetId: 'workload', address: '10.254.1.4' },
+    protocol: 'udp', sourcePort: 1025, destinationPort: 53 }
+  const result = tracePacket(topology, packet)
+  expect(result.forward.routing).toBe('reachable')
+  expect(result.forward.tuple?.protocol).toBe('udp')
+  expect(result.security).toBe('not-assessed')
+  expect(tracePacket(topology, { ...packet, target: { kind: 'external', address: '8.8.8.8' } }).forward.routing).toBe('not-assessed')
+  expect(() => validatePacketRequest({ ...packet, source: { kind: 'site-host', address: '172.31.100.10' } })).toThrow(/original site identity/)
+  expect(() => validatePacketRequest({ ...packet, source: { ...packet.source, workloadId: 'invented' } })).toThrow(/original site identity/)
+})
+
+it.each(['source', 'target'] as const)('traces site/VM probes with the original %s VM and declared port filtering', (vmSide) => {
+  const topology = dualExpressRouteTopology()
+  topology.inventory = { publicIps: [], workloads: [{ id: 'vm', name: 'VM', nicIds: ['nic'] }],
+    nics: [{ id: 'nic', name: 'NIC', owner: { kind: 'vnet', id: 'azure' },
+      ipConfigurations: [{ id: 'ip', name: 'Primary', subnetId: 'workload', privateIp: '10.254.1.4' }] }] }
+  const vm = { kind: 'workload' as const, workloadId: 'vm', nicId: 'nic', ipConfigurationId: 'ip' }
+  const site = { kind: 'site-host' as const, siteId: 'site', address: '172.31.100.10' }
+  const packet: PacketRequest = { source: vmSide === 'source' ? vm : site, target: vmSide === 'target' ? vm : site,
+    protocol: 'tcp', sourcePort: 1025, destinationPort: 443 }
+  const result = tracePacket(topology, packet)
+  expect(result.forward.routing).toBe('reachable')
+  expect(result.reply.routing).toBe('reachable')
+  expect(result.nsg?.forward.outcome).toBe('not-assessed')
+  expect(result.reply.session).toBeUndefined()
+  topology.inventory.networkSecurityGroups = [{ id: 'deny', name: 'Deny TCP 443', rules: [{
+    id: 'deny-443', name: 'Deny', direction: vmSide === 'source' ? 'outbound' : 'inbound', priority: 100,
+    action: 'deny', protocol: 'tcp', sources: ['*'], destinations: ['*'], sourcePorts: ['*'], destinationPorts: ['443'],
+  }] }]
+  topology.inventory.nsgAssociations = [{ owner: { kind: 'vnet', id: 'azure' }, target: { kind: 'subnet', id: 'workload' }, nsgId: 'deny' }]
+  expect(tracePacket(topology, packet).security).toBe('denied')
+  expect(tracePacket(topology, { ...packet, destinationPort: 8443 }).security).not.toBe('denied')
+})
 
 it('renders ordinary outbound ER hops without a gateway icon while retaining the inbound gateway', () => {
   const topology = dualExpressRouteTopology()

@@ -8,6 +8,7 @@ import { PlatformJobs } from './jobs'
 import { overlappingVnets, overlapEndpoint } from '../tests/fixtures/overlapping-vnets'
 import { composedNat, composedNatRequest } from '../tests/fixtures/composed-nat'
 import { privateLinkTopology, privateLinkRequest } from '../tests/fixtures/private-link'
+import { hybridCapstoneTopology } from '../src/learning/hybrid-capstone-scenario'
 
 const compiled = createRequire(import.meta.url)('../platform-dist/service.cjs') as { executePlatform: typeof executePlatform }
 function input(): PlatformRequest {
@@ -45,6 +46,28 @@ const healthy = (request: PlatformRequest) => {
 }
 
 describe('bounded original packet configuration rubrics', () => {
+  it('preserves explicit site tuples through source, compiled and worker execution without certifying unknown filtering', async () => {
+    const packet: NonNullable<PlatformRequest['packet']> = {
+      source: { kind: 'site-host', siteId: 'branch', address: '172.22.1.10' },
+      target: { kind: 'site-host', siteId: 'datacenter', address: '172.21.1.10' },
+      protocol: 'tcp', sourcePort: 1025, destinationPort: 443,
+    }
+    const request: PlatformRequest = { contractVersion: 2, operation: 'simulate',
+      document: { mode: 'full', topology: hybridCapstoneTopology(true, true, true) }, packet }
+    const result = executePlatform(request)
+    expect(result.errors).toEqual([])
+    expect(result.packet?.forward.routing).toBe('reachable')
+    expect(result.packet?.forward.tuple).toMatchObject({ sourceAddress: '172.22.1.10', destinationAddress: '172.21.1.10',
+      sourcePort: 1025, destinationPort: 443 })
+    expect(compiled.executePlatform(request)).toEqual(result)
+    const jobs = new PlatformJobs(resolve('platform-dist', 'worker.cjs'))
+    try { expect(await jobs.run(request)).toEqual(result) } finally { jobs.close() }
+    request.operation = 'evaluate'
+    request.requirements = [{ id: 'site-filtering-unknown', kind: 'packet', packet,
+      sourceAddress: '172.22.1.10', destinationAddress: '172.21.1.10', expectation: 'configured' }]
+    delete request.packet
+    expect(outcome(request)).toBe('not assessed')
+  })
   it('accepts typed hypothetical subnet probes consistently without certifying a configured workload', async () => {
     const request = input()
     request.operation = 'simulate'

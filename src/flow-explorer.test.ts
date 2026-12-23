@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createEmptyAzNetTopology } from './azure-net/model'
 import { getAzNetEndpoints } from './azure-net/endpoints'
-import { azEndpointContext } from './flow-explorer'
+import { azContextEndpointKey, azEndpointContext, contextPacketEndpoints, packetEndpointContext } from './flow-explorer'
 import { flowPacketEndpoint } from './flow-packet-endpoint'
 
 function topology() {
@@ -15,6 +15,27 @@ function topology() {
 }
 
 describe('Flow packet endpoint refinement', () => {
+  it('refines original site selections to owned IP probes without choosing workload inventory', () => {
+    const network = topology()
+    network.sites = [{ id: 'branch', name: 'Branch', asn: 65001, prefixes: ['172.22.1.0/24'] },
+      { id: 'overlapping', name: 'Other site', asn: 65002, prefixes: ['172.22.1.0/24'] }]
+    const options = getAzNetEndpoints(network)
+    const context = azEndpointContext(network, options.find((option) => option.key === 'site:branch:172.22.1.0/24'))
+    const resolution = flowPacketEndpoint(network, context, '172.22.1.10')
+    expect(resolution.endpoint).toEqual({ kind: 'site-host', siteId: 'branch', address: '172.22.1.10' })
+    expect(contextPacketEndpoints(network, context)).toEqual([])
+    const restored = packetEndpointContext(network, resolution.endpoint)
+    expect(azContextEndpointKey(network, options, restored)).toBe('site:branch:172.22.1.0/24')
+    expect(flowPacketEndpoint(network, restored).endpoint).toEqual(resolution.endpoint)
+    for (const address of ['not-an-ip', '172.21.1.10']) {
+      expect(flowPacketEndpoint(network, context, address)).toMatchObject({
+        endpoint: undefined, reason: 'The probe IPv4 address must belong to the selected original site.',
+      })
+    }
+    network.sites = []
+    expect(flowPacketEndpoint(network, context, '172.22.1.10').endpoint).toBeUndefined()
+  })
+
   it('uses a hypothetical address only for an empty subnet and honors explicit overrides', () => {
     const network = topology()
     const option = getAzNetEndpoints(network).find((candidate) => candidate.ref.kind === 'subnet')!
@@ -51,5 +72,9 @@ describe('Flow packet endpoint refinement', () => {
       provenance: 'unknown',
       reason: 'The selected workload IP address is unknown, so packet checks are unavailable.',
     })
+    network.inventory.nics[0].ipConfigurations[0].privateIp = '10.0.1.10'
+    const option = getAzNetEndpoints(network).find((candidate) => candidate.group === 'named-workload')
+    expect(flowPacketEndpoint(network, azEndpointContext(network, option)).endpoint)
+      .toEqual({ kind: 'workload', workloadId: 'vm', nicId: 'nic', ipConfigurationId: 'ip' })
   })
 })

@@ -68,9 +68,11 @@ const subnetHost = z.object({
   kind: z.literal('subnet-host'), owner: z.object({ kind: z.enum(['vnet', 'spoke']), id: originalId }).strict(),
   subnetId: originalId, address: address.describe('Assumed test-host IPv4 in the original ordinary VNet subnet; no inventory or live address allocation is created.'),
 }).strict()
-const packetSource = z.discriminatedUnion('kind', [workload, external, subnetHost])
+const siteHost = z.object({ kind: z.literal('site-host'), siteId: originalId,
+  address: address.describe('Probe IPv4 in the original selected site prefix; no host inventory or on-premises filtering is inferred.') }).strict()
+const packetSource = z.discriminatedUnion('kind', [workload, external, subnetHost, siteHost])
 const packetTarget = z.discriminatedUnion('kind', [
-  workload, external, subnetHost,
+  workload, external, subnetHost, siteHost,
   z.object({ kind: z.literal('public-ip'), publicIpId: originalId }).strict(),
   z.object({ kind: z.literal('load-balancer'), loadBalancerId: originalId, frontendId: originalId }).strict(),
   z.object({ kind: z.literal('private-endpoint'), privateEndpointId: originalId }).strict(),

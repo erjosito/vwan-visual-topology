@@ -772,7 +772,13 @@ inventory configuration offers exact from/to actions beside each IP
 configuration. Group routing retains direction, shown/total coverage and
 individual-pair drill-down. Optional **Add traffic details** refines the shared
 endpoint draft to a supported packet check; it does not switch workspaces or
-fill an assumed tuple. An ordinary VNet subnet can instead use an explicitly
+fill an assumed tuple. On-premises sites accept an explicit IPv4 address within
+the selected original site's prefixes for site-to-site or site-to-VM/subnet
+TCP/UDP probes. No Load Balancer or Application Gateway is required. Native
+routing and declared Azure filtering are evaluated; on-premises filtering,
+listeners and application delivery remain unassessed. VPN NAT still requires
+the explicit connection-owned refinement described above.
+An ordinary VNet subnet can instead use an explicitly
 labeled **Hypothetical subnet host**, without creating VM/NIC inventory. Its
 editable IPv4 suggestion starts at the subnet network address plus four and
 skips declared allocations; this is not a live availability check. Reserved,

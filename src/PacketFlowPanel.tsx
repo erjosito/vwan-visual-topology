@@ -17,6 +17,7 @@ import { haLessonPacket } from './ha-packet-preset'
 import { workloadEndpointKey } from './inventory'
 import { PacketAssessmentSummary, PacketFlowDiagram } from './PacketFlowDiagram'
 import { subnetHostCandidate, subnetHostError } from './subnet-host'
+import { siteHostError } from './site-host'
 import { traceVpnNatPacket, type VpnNatPacketRequest, type VpnNatPacketResult } from './vpn-nat-packet'
 import { VpnNatFlowDiagram } from './VpnNatFlowDiagram'
 import { contains, ipv4 } from './validation'
@@ -87,7 +88,7 @@ export function PacketFlowPanel({ topology, topologyRevision = 0, simulation, on
       || context.subnetId && !context.workloadId && !context.nicId && !context.ipConfigurationId)) setError({ message: t(unavailableHypothetical) })
     if (role === 'source') setSource(key)
     else setTarget(key)
-    if (context.routeKey) (role === 'source' ? setSourceAddress : setTargetAddress)(context.address ?? '')
+    if (context.routeKey || context.siteId) (role === 'source' ? setSourceAddress : setTargetAddress)(context.address ?? '')
     const subnet = subnetOptions.find((option) => option.key === key)
     if (subnet) {
       const currentAddress = role === 'source' ? sourceAddress : targetAddress
@@ -280,11 +281,19 @@ export function PacketFlowPanel({ topology, topologyRevision = 0, simulation, on
           return
         }
         const from = resolve(source, sourceAddress), to = resolve(target, targetAddress)
-        if (!from || !to) throw new FlowInputError(t('These route-only endpoints require explicit packet identities before exact traffic checks. No workload is selected automatically.'))
+        if (!from || !to) {
+          const reason = [[source, sourceAddress], [target, targetAddress]].map(([key, address]) =>
+            routing?.options.some((option) => option.key === key) ? flowPacketEndpoint(topology, context(key, address), address).reason : undefined).find(Boolean)
+          throw new FlowInputError(t(reason ?? 'These route-only endpoints require explicit packet identities before exact traffic checks. No workload is selected automatically.'))
+        }
         if (!protocol || !sourcePort.trim() || !destinationPort.trim()) throw new FlowInputError(t('Choose TCP or UDP and both ports. The exact traffic draft is incomplete.'))
         for (const endpoint of [from, to]) {
           if (endpoint.kind === 'subnet-host') {
             const reason = subnetHostError(topology, endpoint)
+            if (reason) throw new FlowInputError(t(reason))
+          }
+          if (endpoint.kind === 'site-host') {
+            const reason = siteHostError(topology, endpoint)
             if (reason) throw new FlowInputError(t(reason))
           }
         }

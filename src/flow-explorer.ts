@@ -18,6 +18,7 @@ export function canonicalJson(value: unknown): string {
 
 export interface FlowEndpointContext {
   routeKey?: string
+  siteId?: string
   owner?: InventoryOwner
   subnetId?: string
   prefix?: string
@@ -63,6 +64,7 @@ export type RoutingFlowResult = {
 } | { kind: 'vwan'; paths: NodePath[]; reverse: NodePath[] }
 
 export function contextPacketEndpoints(topology: InventoryTopology, context: FlowEndpointContext): WorkloadEndpoint[] {
+  if (context.siteId) return []
   return namedEndpoints(topology).filter(({ workload, nic, config }) =>
     (!context.owner || sameInventoryOwner(context.owner, nic.owner))
     && (!context.subnetId || context.subnetId === config.subnetId)
@@ -82,6 +84,7 @@ export function exactContextPacketKey(topology: InventoryTopology, context: Flow
 
 export function packetEndpointContext(topology: InventoryTopology, endpoint?: PacketEndpoint): FlowEndpointContext {
   if (!endpoint) return {}
+  if (endpoint.kind === 'site-host') return { siteId: endpoint.siteId, address: endpoint.address, packetEndpoint: endpoint }
   if (endpoint.kind === 'subnet-host') return { owner: endpoint.owner, subnetId: endpoint.subnetId, address: endpoint.address, packetEndpoint: endpoint }
   if (endpoint.kind !== 'workload') return { packetEndpoint: endpoint }
   const entry = namedEndpoints(topology).find(({ workload, nic, config }) =>
@@ -112,6 +115,7 @@ export function azEndpointContext(topology: InventoryTopology, option?: AzEndpoi
 
   const context: FlowEndpointContext = option.ref.kind === 'subnet' ? { owner: { kind: 'vnet', id: option.ref.vnetId }, subnetId: option.ref.subnetId, prefix: option.prefix }
     : option.ref.kind === 'vnet' ? { owner: { kind: 'vnet', id: option.ref.vnetId } }
+    : option.ref.kind === 'site' ? { siteId: option.ref.siteId }
     : option.ref.kind === 'internet' ? { packetEndpoint: { kind: 'external', address: option.defaultIp } } : {}
   return { ...context, routeKey: option.key, address: option.defaultIp, prefix: option.prefix,
     addressIsRepresentative: option.group !== 'p2s-client' }
@@ -122,6 +126,8 @@ export function azContextEndpointKey(topology: InventoryTopology, options: AzEnd
   const candidates = options.filter((option) => {
     const candidate = azEndpointContext(topology, option)
     if (context.packetEndpoint?.kind === 'external') return option.ref.kind === 'internet' && option.defaultIp === context.packetEndpoint.address
+    if (context.siteId) return option.ref.kind === 'site' && option.ref.siteId === context.siteId
+      && (!context.address || contains(option.prefix, ipv4(context.address) ?? -1))
     if (context.workloadId || context.nicId || context.ipConfigurationId) return option.group === 'named-workload'
       && (!context.workloadId || context.workloadId === candidate.workloadId)
       && (!context.nicId || context.nicId === candidate.nicId)
