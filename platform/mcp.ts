@@ -132,6 +132,7 @@ server.registerTool('get_schema', {
   packetDestinationShapes: [{ kind: 'public-ip', publicIpId: 'original public-IP ID' },
     { kind: 'load-balancer', loadBalancerId: 'original LB ID', frontendId: 'original frontend ID' },
     { kind: 'private-endpoint', privateEndpointId: 'original consumer Private Endpoint ID' }],
+  packetSiteEndpoint: { kind: 'site-host', siteId: 'original site ID', address: 'explicit IPv4 within that site prefix; source or destination for private probes' },
   inventoryShapes: {
     workloads: [{ id: 'VM_ID', name: 'Workload name', nicIds: ['NIC_ID'], backingDeviceId: 'optional existing router ID; omit for normal VMs' }],
     nics: [{ id: 'NIC_ID', name: 'NIC name', owner: { kind: 'vnet', id: 'existing network ID' },

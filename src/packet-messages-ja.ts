@@ -1,6 +1,12 @@
 import { registerJapaneseMessages } from './messages'
 
 registerJapaneseMessages({
+  'Site IP probes require a Full Hybrid topology.': 'サイト IP プローブには Full Hybrid トポロジーが必要です。',
+  'Choose an original site for this IP probe; site ownership is missing or ambiguous.': 'この IP プローブの元のサイトを選択してください。サイトの所有関係が不明またはあいまいです。',
+  'The probe IPv4 address must belong to the selected original site.': 'プローブの IPv4 アドレスは、選択した元のサイトに属している必要があります。',
+  'Site IP probes require an original site identity and explicit IPv4 address.': 'サイト IP プローブには、元のサイトの識別情報と明示的な IPv4 アドレスが必要です。',
+  'Site IP probes support private site, subnet and workload routing; Internet and service mappings are not assessed.': 'サイト IP プローブは、プライベートのサイト、サブネット、ワークロードのルーティングに対応します。インターネットやサービスのマッピングは評価されません。',
+  'Site IP probes preserve the selected site and explicit address; on-premises host inventory, filtering, listeners and application delivery are not assessed.': 'サイト IP プローブは、選択したサイトと明示的なアドレスを保持します。オンプレミスのホスト インベントリ、フィルター、リスナー、アプリケーション配信は評価されません。',
   'Select an IP configuration or hypothetical subnet host': 'IP 構成または仮のサブネット ホストを選択',
   'Hypothetical subnet host': '仮のサブネット ホスト',
   'The hypothetical host is no longer available. Choose an original workload IP configuration or an empty subnet.': '仮のホストは使用できなくなりました。元のワークロードの IP 構成または空のサブネットを選択してください。',

@@ -262,6 +262,10 @@ describe('topic-specific schema discovery', () => {
     expect(checkPacket({ ...packet, source: { ...assumed, owner: { ...assumed.owner, copied: true } } }).valid).toBe(false)
     expect(checkPacket({ ...packet, source: { ...assumed, workloadId: 'invented' } }).valid).toBe(false)
     expect(checkPacket({ ...packet, source: { kind: 'subnet-host', address: assumed.address } }).valid).toBe(false)
+    const site = { kind: 'site-host', siteId: 'original-site', address: '172.22.1.10' }
+    expect(checkPacket({ ...packet, source: site, target: site }).valid).toBe(true)
+    expect(checkPacket({ ...packet, source: { kind: 'site-host', address: site.address } }).valid).toBe(false)
+    expect(checkPacket({ ...packet, target: { ...site, workloadId: 'invented' } }).valid).toBe(false)
     const checkRequirement = checkSchema('full', 'requirements')
     expect(checkRequirement({ id: 'packet-goal', kind: 'packet', packet, sourceAddress: '10.0.0.4',
       destinationAddress: '10.1.0.4', expectation: 'configured' }).valid).toBe(true)

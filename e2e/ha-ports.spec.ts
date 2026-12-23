@@ -9,6 +9,74 @@ import '../src/flow-path-messages'
 import { privateLinkTopology } from '../tests/fixtures/private-link'
 import { openWorkspaceActions, openWorkspaceMenu } from './document-action-helpers'
 import { readFile } from 'node:fs/promises'
+import { hybridCapstoneTopology } from '../src/learning/hybrid-capstone-scenario'
+import { dualExpressRouteTopology } from '../tests/fixtures/dual-expressroute'
+
+for (const language of ['en', 'ja'] as const) {
+  test(`${language}: site IP TCP probes need no load balancer and retain stale evidence boundaries`, async ({ page }) => {
+    await loadLanguage(language)
+    const t = (message: string) => translate(language, message)
+    const topology = hybridCapstoneTopology(true, true, true)
+    if (language === 'ja') await page.setViewportSize({ width: 390, height: 844 })
+    await page.addInitScript(({ topology, language }) => {
+      localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
+      localStorage.setItem('vwan-visual-topology:language:v1', language)
+    }, { topology, language })
+    await page.goto('/?mode=full')
+    const panel = await openPacketTrace(page, language, false)
+    await panel.getByLabel(t('Packet source'), { exact: true }).selectOption('site:branch:172.22.1.0/24')
+    await panel.getByLabel(t('Packet destination'), { exact: true }).selectOption('site:datacenter:172.21.1.0/24')
+    const source = panel.getByTestId('aznet-trace-source-ip')
+    await source.fill('172.22.1.10')
+    await panel.getByTestId('aznet-trace-custom-ip').fill('172.21.1.10')
+    await setExactTraffic(panel, language, { sourcePort: 1025 })
+    await panel.getByRole('button', { name: t('Run'), exact: true }).click()
+    const output = panel.getByTestId('packet-flow-result')
+    await expect(output).toBeVisible()
+    await expect(panel.getByRole('alert')).toHaveCount(0)
+    await expect(output.getByTestId('packet-diagram-forward')).toContainText('172.22.1.10:1025')
+    await expect(output.getByTestId('packet-diagram-forward')).toContainText('172.21.1.10:443')
+    await expect(output.getByTestId('packet-diagram-reply')).toContainText('172.21.1.10:443')
+    await expect(output.getByTestId('packet-assessment-summary')).toContainText(t('not-assessed'))
+    const resultId = await output.getAttribute('data-result-id')
+    await source.fill('172.21.1.10')
+    await expect(output).toHaveCount(0)
+    await panel.getByRole('button', { name: t('Run'), exact: true }).click()
+    await expect(panel.getByRole('alert')).toHaveText(t('The probe IPv4 address must belong to the selected original site.'))
+    await source.fill('172.22.1.10')
+    await expect(output).toHaveCount(0)
+    await panel.getByRole('button', { name: t('Run'), exact: true }).click()
+    await expect(output).toBeVisible()
+    await expect(output).not.toHaveAttribute('data-result-id', resultId!)
+    await closePacketTrace(page, language)
+    const reopened = await openPacketTrace(page, language, false)
+    await expect(reopened.getByTestId('aznet-trace-source-ip')).toHaveValue('172.22.1.10')
+    await expect(reopened.getByTestId('packet-flow-result')).toBeVisible()
+  })
+}
+
+test('site to original VM TCP probe uses the selected NIC and port without a service frontend', async ({ page }) => {
+  const topology = dualExpressRouteTopology()
+  topology.inventory = { publicIps: [], workloads: [{ id: 'vm', name: 'Application VM', nicIds: ['nic'] }],
+    nics: [{ id: 'nic', name: 'Primary NIC', owner: { kind: 'vnet', id: 'azure' },
+      ipConfigurations: [{ id: 'ip', name: 'Primary', subnetId: 'workload', privateIp: '10.254.1.4' }] }] }
+  await page.addInitScript((topology) => {
+    localStorage.setItem('aznet-visual-topology:v1', JSON.stringify({ sampleId: '', topology }))
+  }, topology)
+  await page.goto('/?mode=full')
+  const panel = await openPacketTrace(page, 'en', false)
+  await panel.getByLabel('Packet source', { exact: true }).selectOption('site:site:172.31.100.0/24')
+  await panel.getByTestId('aznet-trace-source-ip').fill('172.31.100.10')
+  await panel.getByLabel('Packet destination', { exact: true }).selectOption('["workload","vm","nic","ip"]')
+  await setExactTraffic(panel, 'en', { sourcePort: 1025, destinationPort: 8443 })
+  await panel.getByRole('button', { name: 'Run', exact: true }).click()
+  const output = panel.getByTestId('packet-flow-result')
+  await expect(output).toBeVisible()
+  await expect(panel.getByRole('alert')).toHaveCount(0)
+  await expect(output.getByTestId('packet-diagram-forward')).toContainText('10.254.1.4:8443')
+  await expect(output.getByTestId('packet-diagram-forward')).toContainText('Application VM')
+  await expect(output.getByTestId('packet-lb-result')).toHaveCount(0)
+})
 
 test('portless Flow submits the displayed empty-subnet query IP and keeps changed routing evidence stale', async ({ page }) => {
   await page.addInitScript((topology) => {

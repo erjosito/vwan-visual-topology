@@ -2,10 +2,19 @@ import { namedEndpoints, type InventoryTopology } from './inventory'
 import type { PacketEndpoint } from './packet-flow'
 import { contextPacketEndpoints, type FlowEndpointContext, type FlowPacketEndpointResolution } from './flow-explorer'
 import { subnetHostCandidate, subnetHostError } from './subnet-host'
+import { siteHostError } from './site-host'
 
 export function flowPacketEndpoint(topology: InventoryTopology, context: FlowEndpointContext | undefined, addressOverride = ''): FlowPacketEndpointResolution {
   if (!context) return { provenance: 'unknown', reason: 'Choose a source and destination before adding packet details.' }
   const declared = context.packetEndpoint
+  const siteId = context.siteId ?? (declared?.kind === 'site-host' ? declared.siteId : undefined)
+  if (siteId !== undefined) {
+    const endpoint = { kind: 'site-host' as const, siteId,
+      address: addressOverride || context.address || (declared?.kind === 'site-host' ? declared.address : '') }
+    const reason = siteHostError(topology, endpoint)
+    return { endpoint: reason ? undefined : endpoint, address: endpoint.address, prefix: context.prefix,
+      provenance: context.addressIsRepresentative && !addressOverride ? 'Representative prefix address' : 'Explicit traffic values', reason }
+  }
   if (declared?.kind === 'external') {
     const address = addressOverride || declared.address
     return { endpoint: { ...declared, address }, address, prefix: `${address}/32`, provenance: 'Explicit traffic values' }
