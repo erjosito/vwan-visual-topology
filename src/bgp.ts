@@ -1,14 +1,6 @@
-import type { Connection, PrependRule, RouteMapRule, RouterSelection, Site, SiteLink, Topology } from './model'
+import type { Connection, RouteMapRule, RouterSelection, Site, SiteLink, Topology } from './model'
 import { downstreamSpokesForNvaSite } from './topology-graph'
 import { cidr, contains } from './validation'
-
-export function applyRouteMap(prefix: string, asPath: number[], rules: PrependRule[]): number[] {
-  const parsed = cidr(prefix)!
-  const rule = rules.find((r) => !r.prefixes.length || r.prefixes.some((match) =>
-    r.match === 'equals' ? prefix === match : cidr(match)!.length <= parsed.length && contains(match, parsed.network),
-  ))
-  return rule ? [...rule.prepend, ...asPath] : [...asPath]
-}
 
 export function connectionMapRules(topology: Topology, connection: Connection, direction: 'inbound' | 'outbound'): RouteMapRule[] {
   return routerMapRules(topology, { kind: 'hub', id: connection.hubId }, connection.id, direction)
