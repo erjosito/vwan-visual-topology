@@ -1,5 +1,8 @@
 #requires -Version 7.0
-param([ValidateSet('All', 'Metadata', 'Contexts', 'Bounds', 'Scale', 'P2S', 'ExpressRoute', 'Branches')][string]$Suite = 'All')
+param(
+    [ValidateSet('All', 'Metadata', 'Contexts', 'Bounds', 'Scale', 'P2S', 'ExpressRoute', 'Branches')][string]$Suite = 'All',
+    [string]$CollectorRoot = (Join-Path $PSScriptRoot '..' 'public' 'scripts')
+)
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot
 $output = Join-Path $repo 'test-artifacts' 'azure-files' 'collector'
@@ -255,7 +258,7 @@ if ($path -like '*/providers/Microsoft.Network/virtualHubs' -and $uri -notlike '
 }
 $data | ConvertTo-Json -Depth 20 -Compress
 '@
-$collector = Join-Path $repo 'src' 'collect-azure-vwan.ps1'
+$collector = Join-Path $CollectorRoot 'collect-azure-vwan.ps1'
 $wanId = '/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/network/providers/Microsoft.Network/virtualWans/wan'
 if ($IsWindows) {
     $wrapper = Join-Path $output 'az.cmd'
@@ -381,7 +384,6 @@ try {
         if ($Suite -eq 'ExpressRoute') { return }
     }
     if ($Suite -in @('All', 'Bounds')) {
-        Assert ((Get-FileHash $collector).Hash -eq (Get-FileHash (Join-Path $repo 'public' 'scripts' 'collect-azure-vwan.ps1')).Hash) 'Published and source collectors must match.'
         $tokens = $null
         $parseErrors = $null
         $ast = [Management.Automation.Language.Parser]::ParseFile($collector, [ref]$tokens, [ref]$parseErrors)
@@ -423,7 +425,6 @@ try {
         if ($Suite -eq 'Bounds') { return }
     }
     if ($Suite -in @('All', 'Scale')) {
-        Assert ((Get-FileHash $collector).Hash -eq (Get-FileHash (Join-Path $repo 'public' 'scripts' 'collect-azure-vwan.ps1')).Hash) 'Published and source collectors must match.'
         Set-Content -LiteralPath $env:MOCK_AZ_LOG -Value ''
         $env:MOCK_VNET_COUNT = '501'
         $env:MOCK_BULK = '1'

@@ -114,7 +114,7 @@ uses an abstract P2S pool. This run checks selected path ownership, pool
 presence/absence, relevant longest-prefix decisions and packet outcomes, not
 byte-for-byte prefix/next-hop-label equivalence.
 
-The actual [collector](../../src/collect-azure-vwan.ps1) ran separately for both
+The actual [collector](../../public/scripts/collect-azure-vwan.ps1) ran separately for both
 WANs with `IncludeEffectiveRoutes`, `IncludeP2s` and `IncludeBranches`.
 Both captures reported API completion. Federation import retained **2 WANs,
 2 hubs, 2 attached VNets, 1 P2S gateway and its pool**, and the native JSON roundtrip

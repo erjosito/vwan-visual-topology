@@ -31,6 +31,35 @@ async function ready(page: Page, mode: string) {
   await expect(page.getByTestId('simulator-mode-switch')).toHaveCount(0)
 }
 
+for (const basePath of ['/', '/collector-check/']) {
+  test(`WAN collector download retains canonical bytes and filename at ${basePath}`, async ({ page }) => {
+    const { preview } = await import('vite')
+    const config = JSON.parse(await readFile('dist/staticwebapp.config.json', 'utf8'))
+    const server = await preview({
+      configFile: false, base: basePath,
+      preview: { host: '127.0.0.1', port: 0, headers: config.globalHeaders },
+    })
+    try {
+      const url = server.resolvedUrls!.local[0]
+      const response = await page.goto(url)
+      expect(response!.headers()['content-security-policy']).toContain("script-src 'self'")
+      await ready(page, 'full')
+      await openWorkspaceMenu(page, 'File')
+      await page.getByTestId('workspace-azure-button').click()
+      const link = page.getByRole('link', { name: 'Download WAN collector', exact: true })
+      expect(await link.evaluate((element: HTMLAnchorElement) => new URL(element.href).pathname))
+        .toBe(`${basePath}scripts/collect-azure-vwan.ps1`)
+      const pending = page.waitForEvent('download')
+      await link.click()
+      const download = await pending
+      expect(download.suggestedFilename()).toBe('collect-azure-vwan.ps1')
+      expect(await readFile((await download.path())!)).toEqual(await readFile('public/scripts/collect-azure-vwan.ps1'))
+    } finally {
+      await new Promise<void>((accept, reject) => server.httpServer.close(error => error ? reject(error) : accept()))
+    }
+  })
+}
+
 test.describe('default presentation', () => {
   test.use({ storageState: { cookies: [], origins: [] } })
   for (const mode of ['full']) {

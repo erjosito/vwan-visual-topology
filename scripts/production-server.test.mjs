@@ -1,6 +1,6 @@
 import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readdir, readFile } from 'node:fs/promises'
+import { readdir, readFile, access } from 'node:fs/promises'
 import { request } from 'node:http'
 import { createProductionServer } from './production-server.mjs'
 import { assetGraph, initialAssetGraph } from './production-assets.mjs'
@@ -56,6 +56,14 @@ test('only maps explicit test hosts and never exposes files outside dist', async
   assert.equal(await hostStatus('evil.invalid', 'aznet-simulator.com'), 421)
   assert.equal((await fetch(`${origin}/..%2fpackage.json`)).status, 403)
   assert.equal((await fetch(origin, { method: 'POST' })).status, 405)
+})
+
+test('stable WAN collector URL serves the canonical public source unchanged', async () => {
+  await assert.rejects(access('src/collect-azure-vwan.ps1'), { code: 'ENOENT' })
+  const response = await fetch(`${origin}/scripts/collect-azure-vwan.ps1`)
+  assert.equal(response.status, 200)
+  assert.match(response.headers.get('content-type'), /^text\/plain/)
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()), await readFile('public/scripts/collect-azure-vwan.ps1'))
 })
 
 test('entry graph retains the measured local gzip budget without eagerly referencing workspaces or GIF encoding', async () => {
