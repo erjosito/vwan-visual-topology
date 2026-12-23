@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { example } from './model'
 import type { Connection, Hub, RouteMapRule, Topology, Transport } from './model'
 import { simulate, traceFlow } from './routing'
-import { applyRouteMap, propagateSites } from './bgp'
+import { propagateSites } from './bgp'
 import { cidr, contains, ipv4, parseAsPath, validateTopology } from './validation'
 import { nodePrefixes, traceNodePath } from './paths'
 import { analyzeRouting } from './diagnostics'
@@ -644,14 +644,6 @@ describe('routing intent has distinct hub and firewall forwarding tables', () =>
 })
 
 describe('route maps and on-premises transit', () => {
-  it('applies first-match prefix rules and leaves unmatched paths unchanged', () => {
-    const rules = [
-      { id: 'r1', prefixes: ['10.0.0.0/8'], match: 'contains' as const, prepend: [64496, 64496] },
-      { id: 'r2', prefixes: [], match: 'equals' as const, prepend: [64497] },
-    ]
-    expect(applyRouteMap('10.20.0.0/16', [65001], rules)).toEqual([64496, 64496, 65001])
-    expect(applyRouteMap('172.16.0.0/16', [65001], rules.slice(0, 1))).toEqual([65001])
-  })
   it('inbound prepending changes ASPath best selection', () => {
     const t = topology([hub('a', 'ASPath')], [link('one', 'a', 'VPN', [65001]), link('two', 'a', 'VPN', [65002, 65002])])
     t.connections[0].inbound = [{ id: 'map', prefixes: [], match: 'equals', prepend: [64496, 64496] }]

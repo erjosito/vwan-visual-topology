@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyRouteMapRules, propagateSites } from './bgp'
+import { applyRouteMapRules, connectionMapRules, propagateSites } from './bgp'
 import { example } from './model'
 import type { RouteMap, RouteMapRule, Topology } from './model'
 import { simulate, traceFlow } from './routing'
@@ -192,6 +192,28 @@ describe('ordered first-class route-map rules', () => {
 })
 
 describe('route-map resources and migration', () => {
+  it.each(['inbound', 'outbound'] as const)('preserves first-match equals, contains and fallback semantics through the legacy %s adapter', (direction) => {
+    const topology = network()
+    const connection = topology.connections[0]
+    connection[direction] = [
+      { id: 'exact', prefixes: ['10.20.0.0/16'], match: 'equals', prepend: [64495] },
+      { id: 'covering', prefixes: ['10.0.0.0/8'], match: 'contains', prepend: [64496, 64496] },
+      { id: 'fallback', prefixes: [], match: 'equals', prepend: [64497] },
+    ]
+    const input = [
+      route(), route('10.20.1.0/24'), route('10.0.0.0/8'), route('0.0.0.0/0'), route('172.16.0.0/16'),
+    ]
+    expect(applyRouteMapRules(input, connectionMapRules(topology, connection, direction))).toEqual([
+      route(undefined, [64495, 65001]),
+      route('10.20.1.0/24', [64496, 64496, 65001]),
+      route('10.0.0.0/8', [64496, 64496, 65001]),
+      route('0.0.0.0/0', [64497, 65001]),
+      route('172.16.0.0/16', [64497, 65001]),
+    ])
+    connection[direction].pop()
+    expect(applyRouteMapRules(input.slice(3), connectionMapRules(topology, connection, direction))).toEqual(input.slice(3))
+  })
+
   it('migrates first-match legacy rules losslessly and round-trips the saved resource', () => {
     const original = network()
     original.connections[0].inbound = [

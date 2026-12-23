@@ -65,7 +65,6 @@ const messages = {
   match: 'The compared selected next-hop sets match. Unselected candidates and unrequested attributes are not compared.',
   matchAs: 'The compared selected next-hop and AS-path tuple sets match. Other attributes are not certified.',
 }
-export const comparisonMessages = Object.values(messages)
 const same = (left: string[], right: string[]) => JSON.stringify([...new Set(left)].sort()) === JSON.stringify([...new Set(right)].sort())
 const hopKey = (hop: ComparisonHop) => hop.kind === 'gateway' ? `gateway:${hop.id}:${hop.transport}` : `${hop.kind}:${hop.id}`
 const hopExists = (topology: Topology, hop: ComparisonHop) => hop.kind === 'gateway' || hop.kind === 'hub'
