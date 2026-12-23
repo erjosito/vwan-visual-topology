@@ -7,7 +7,7 @@ import { practiceWorkspaceKey } from '../src/learning/practice-workspace'
 import { practiceLockName } from '../src/learning/practice-ownership'
 import { curriculumV2Bundle } from '../src/learning/curriculum-v2'
 import { orderedTasks } from '../src/learning/runner'
-import { currentCurriculumStorageState, seedCurrentTask, openLearning, learningAdvancedOptions, completeLearningTasks, learningOptions, learningSidebar, loadLearningNetwork } from './learning-helpers'
+import { currentCurriculumStorageState, seedCurrentTask, openLearning, learningAdvancedOptions, completeLearningTasks, learningOptions, learningSidebar, loadLearningNetwork, nativeLearningEvidence } from './learning-helpers'
 import { runnerLabels } from '../src/learning/runner-content'
 
 test.use({ storageState: currentCurriculumStorageState() })
@@ -40,6 +40,7 @@ for (const language of ['en', 'ja'] as const) {
     await panel.getByRole('button', { name: runnerLabels.submit[language], exact: true }).click()
     await expect(popup).toBeVisible()
     await expect(popup).toHaveAccessibleName(text('Yellow belt earned!', '黄帯を獲得！'))
+    await expect(popup.getByTestId('learning-black-belt-badge')).toHaveCount(0)
     await expect(popup).toContainText('Firewall')
     await expect(popup.locator('li')).toHaveText([
       text('Actual Azure Firewall and AzureFirewallSubnet', '実際の Azure Firewall と AzureFirewallSubnet'),
@@ -77,6 +78,7 @@ for (const language of ['en', 'ja'] as const) {
     await expect(status(page)).toHaveAccessibleName(new RegExp(text('Yellow belt', '黄帯')))
     await expect(popup).toHaveCount(0)
     await status(page).click()
+    await expect(details(page).getByTestId('learning-black-belt-badge')).toHaveCount(0)
     const outline = details(page).getByTestId('learning-belt-stages')
     await outline.locator('summary').click()
     await expect(outline).toContainText(text('Black belt', '黒帯'))
@@ -86,6 +88,73 @@ for (const language of ['en', 'ja'] as const) {
     await openLearning(page)
     await expect(panel.getByTestId('learning-belt-progress')).toContainText(text('Managed spoke transit', 'マネージド スポーク転送'))
     await expect(popup).toHaveCount(0)
+  })
+}
+
+for (const language of ['en', 'ja'] as const) {
+  test(`${language}: Black Belt badge celebrates completion and stays downloadable without changing progress`, async ({ page }) => {
+    test.setTimeout(120_000)
+    await page.setViewportSize({ width: language === 'ja' ? 390 : 1440, height: 900 })
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    if (language === 'ja') await page.addInitScript(() => localStorage.setItem('aznet-theme', 'dark'))
+    await seedCurrentTask(page, 'v2-handover.checkpoint', language)
+    await page.goto('/')
+    await status(page).click()
+    await expect(details(page).getByTestId('learning-black-belt-badge')).toHaveCount(0)
+    await details(page).getByRole('button', { name: language === 'ja' ? '学習状態を閉じる' : 'Close learning status', exact: true }).click()
+    await openLearning(page)
+    const panel = learningSidebar(page), popup = page.getByTestId('learning-belt-dialog')
+    const task = curriculumV2Bundle.lessons.find(lesson => lesson.id === 'v2-handover')!.tasks.at(-1)!
+    const check = curriculumV2Bundle.checks.find(entry => entry.id === task.checkId)!
+    if (check.kind !== 'quiz.answered') throw new Error('Final checkpoint quiz required')
+    const practice = await saved(page, practiceWorkspaceKey)
+    await panel.getByRole('radio', { name: check.params.choices.find(choice => choice.id === check.params.correctChoiceId)!.text[language], exact: true }).check()
+    await panel.getByRole('button', { name: runnerLabels.submit[language], exact: true }).click()
+    await expect(popup).toBeVisible()
+    await expect(popup).toHaveAccessibleName(language === 'ja' ? '黒帯を獲得！' : 'Black belt earned!')
+    const badge = popup.getByTestId('learning-black-belt-badge')
+    await expect(badge).toBeVisible()
+    await expect.poll(() => badge.locator('img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
+    const dismiss = popup.getByRole('button', { name: language === 'ja' ? '学習に戻る' : 'Continue learning', exact: true })
+    const download = badge.getByRole('link', { name: language === 'ja' ? 'バッジをダウンロード（PNG）' : 'Download badge (PNG)', exact: true })
+    await dismiss.focus()
+    await page.keyboard.press('Tab')
+    await expect(download).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(dismiss).toBeFocused()
+    await page.keyboard.press('Shift+Tab')
+    await expect(download).toBeFocused()
+    expect((await new AxeBuilder({ page }).include('.belt-achievement-dialog').analyze()).violations).toEqual([])
+    expect(await popup.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
+    const awarded = await saved(page, guidedProgressKey)
+    await page.keyboard.press('Escape')
+    await expect(popup).toHaveCount(0)
+    await expect(panel.getByTestId('learning-debrief')).toBeVisible()
+    expect(await saved(page, practiceWorkspaceKey)).toBe(practice)
+    await page.reload()
+    await expect(popup).toHaveCount(0)
+    await status(page).click()
+    const retained = details(page).getByTestId('learning-black-belt-badge')
+    await expect(retained).toBeVisible()
+    expect((await new AxeBuilder({ page }).include('.learning-status-panel').analyze()).violations).toEqual([])
+    expect(await details(page).evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
+    const downloaded = page.waitForEvent('download')
+    await retained.getByRole('link').click()
+    const file = await downloaded
+    expect(file.suggestedFilename()).toBe('aznetsim-black-belt.png')
+    expect(await readFile((await file.path())!)).toEqual(await readFile('public/learning/aznetsim-black-belt.png'))
+    expect(await saved(page, guidedProgressKey)).toBe(awarded)
+    expect(await saved(page, practiceWorkspaceKey)).toBe(practice)
+    await page.screenshot({ path: test.info().outputPath(`black-belt-badge-${language}.png`) })
+    if (language === 'en') {
+      await page.route('**/learning/aznetsim-black-belt.png', route => route.abort())
+      await page.reload()
+      await status(page).click()
+      const failed = details(page).getByTestId('learning-black-belt-badge')
+      await expect(failed.getByRole('alert')).toContainText('The badge could not load')
+      await expect(failed.getByRole('link')).toHaveCount(0)
+      expect(await saved(page, guidedProgressKey)).toBe(awarded)
+    }
   })
 }
 
@@ -216,6 +285,7 @@ test('quota-failed points are explicitly session-only, can be saved later, and s
   await open(page)
   const original = await saved(page, guidedProgressKey)
   await loadLearningNetwork(page)
+  await nativeLearningEvidence(page, curriculumV2Bundle.checks.find((check) => check.id === curriculumV2Bundle.lessons[0].tasks[0].checkId)!, 'en')
   await learningSidebar(page).getByTestId(`learning-guide-${curriculumV2Bundle.lessons[0].tasks[0].guidanceIds[0]}`).click()
   await expect(learningSidebar(page).getByTestId('learning-debrief')).toBeVisible()
   await statusDescription(page).toContain('10 points')
@@ -249,6 +319,7 @@ test('damaged guided data is not zero credit, cannot be overwritten by completio
   await open(page)
   await statusDescription(page).toContain('Learning progress unavailable')
   await loadLearningNetwork(page)
+  await nativeLearningEvidence(page, curriculumV2Bundle.checks.find((check) => check.id === curriculumV2Bundle.lessons[0].tasks[0].checkId)!, 'en')
   await learningSidebar(page).getByTestId(`learning-guide-${curriculumV2Bundle.lessons[0].tasks[0].guidanceIds[0]}`).click()
   await expect(learningSidebar(page).getByTestId('learning-feedback')).toContainText('Completion could not be recorded')
   expect(await saved(page, guidedProgressKey)).toBe('damaged guided original')

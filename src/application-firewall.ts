@@ -1,10 +1,14 @@
-import type { ApplicationDecision, ApplicationReference, ApplicationRequest, ApplicationResult, ApplicationService, FirewallProxyConfiguration } from './application'
+import type { ApplicationDecision, ApplicationReference, ApplicationRequest, ApplicationResult, ApplicationService } from './application'
 import { namedEndpoints, ownsInventoryAddress, type InventoryOwner, type InventoryTopology } from './inventory'
 import { simulateAzNet, type AzSimulationResult } from './azure-net/engine'
 import { traceInventoryPacketLeg } from './packet-ingress'
 import { assessEndpointNsg, assessNsgPoint, endpointNsg, nsgScope, type NsgAssessment, type NsgCheck, type TupleUncertainty } from './packet-security'
 import { cidr, contains, formatIpv4, ipv4 } from './validation'
 import type { FiveTuple, PacketLeg, WorkloadEndpoint } from './packet-flow'
+import { resolveFirewallPolicy } from './firewall-policy'
+import { isFirewallWorkloadBackend } from './firewall-proxy-endpoint'
+import { traceFirewallRemoteUpstream } from './application-firewall-upstream'
+import { assessFirewallProxyControls, selectFirewallRule } from './application-firewall-controls'
 
 const reverse = (tuple: FiveTuple): FiveTuple => ({ ...tuple, sourceAddress: tuple.destinationAddress, destinationAddress: tuple.sourceAddress,
   sourcePort: tuple.destinationPort, destinationPort: tuple.sourcePort })
@@ -70,23 +74,9 @@ export function traceProxyConnection(topology: InventoryTopology, simulation: Az
   return { id, forward, reply, nsg: { forward: permission, reply: response }, ...(returnVariants.length ? { returnVariants } : {}) }
 }
 
-export function selectFirewallRule(config: FirewallProxyConfiguration, tuple: FiveTuple, scheme: 'http' | 'https', host: string) {
-  const ordered = [...config.collections].sort((a, b) => Number(a.type === 'application') - Number(b.type === 'application')
-    || a.groupPriority - b.groupPriority || a.priority - b.priority)
-  for (const collection of ordered) {
-    const rule = collection.type === 'network' ? collection.rules.find((rule) => rule.protocol !== 'udp'
-      && rule.sourcePrefixes.some((prefix) => contains(prefix, ipv4(tuple.sourceAddress)!))
-      && rule.destinationPrefixes.some((prefix) => contains(prefix, ipv4(tuple.destinationAddress)!))
-      && rule.destinationPorts.some((port) => port === '*' || port === tuple.destinationPort))
-      : collection.rules.find((rule) => rule.protocol === scheme && rule.port === tuple.destinationPort
-        && rule.sourcePrefixes.some((prefix) => contains(prefix, ipv4(tuple.sourceAddress)!))
-        && rule.targetFqdns.some((target) => target === '*' || target === host))
-    if (rule) return { collection, rule }
-  }
-}
-
 export function evaluateFirewallProxy(topology: InventoryTopology, request: Extract<ApplicationRequest, { kind: 'firewall-proxy' }>, service: ApplicationService): ApplicationResult {
   const config = service.firewallProxy, selected: ApplicationReference = { kind: 'service', id: service.id }
+  const attachedPolicy = config && resolveFirewallPolicy(topology, config.applianceId)
   const references = [selected, ...service.references, ...(request.client.kind === 'workload' ? [request.client] : [])]
   const policy: Extract<ApplicationDecision, { kind: 'firewall-policy' }> = { id: 'firewall-policy', kind: 'firewall-policy', outcome: 'not-assessed',
     reasons: [], references, provenance: 'declared-configuration', evidence: { applianceId: config?.applianceId ?? null, policyId: config?.policyId ?? null,
@@ -99,21 +89,25 @@ export function evaluateFirewallProxy(topology: InventoryTopology, request: Extr
     provenance: 'declared-configuration', evidence: { conditional: true, owner: selected, httpAvailability: 'not-assessed', tlsAvailability: 'not-assessed' } }]
   const result: ApplicationResult = { version: 1, kind: 'firewall-proxy', configuration: 'not-assessed', availability: 'not-assessed',
     decisions, connections: [], uncertainties: [], limitations: [
-      'Original native-v2 Standard/Premium Firewall policy and one declared DNS-bound private workload. Explicit HTTP/HTTPS CONNECT or natively intercepted HTTP/non-inspected HTTPS only; no live DNS, TLS, authentication, health or application availability is verified.',
-      'Inheritance, DNAT composition, threat intelligence, IDPS, TLS inspection, public upstreams, extra routers and Private Link composition are not qualified. Transparent requests require native interception by the original Firewall.',
-      'Firewall upstream source addresses are uncertain within AzureFirewallSubnet; the VIP and ephemeral port are representative, not a serving-instance allocation. Every usable return address is checked within the bounded /24-/26 subnet slice.',
+      'Native-v2 Standard/Premium Firewall with one declared DNS-bound workload, public IPv4 or original classical VPN/ExpressRoute endpoint. Explicit HTTP/HTTPS CONNECT or intercepted HTTP/non-inspected HTTPS only; DNS, TLS, authentication, health and application availability are unverified.',
+      'Public upstreams require one canonical data-path public IP and direct egress; their replies are conditional mappings, not Internet return-route evidence. NAT Gateway, forced-tunnel Internet, vWAN, VPN NAT, site transit, extra routers and Private Link composition are not qualified.',
+      'Firewall upstream private instance addresses and ephemeral ports are representative, not allocations. Private workload/site replies check every usable address within the bounded /24-/26 Firewall subnet; public replies qualify only the declared public mapping.',
     ] }
   const finish = (reason: string) => {
     for (const decision of decisions) if (!decision.reasons.length) decision.reasons = [reason]
     result.uncertainties = decisions.filter((decision) => decision.outcome === 'not-assessed').map(({ id, reasons, references }) => ({ decisionId: id, reasons, references }))
     return result
   }
+  if (config && (request.controlEvidence || [config.tlsInspection, config.idps, config.threatIntelligence].some(mode => mode !== 'off')
+    || config.collections.some(collection => collection.type === 'application' && collection.rules.some(rule => rule.terminateTls !== undefined && rule.terminateTls !== false)))) {
+    result.firewallControls = assessFirewallProxyControls(topology, request, service)
+  }
   if (topology.version !== 2 || service.kind !== 'azure-firewall' || !config || service.owner?.kind !== 'vnet'
     || request.client.kind !== 'workload' || service.unsupportedFeatures.length
-    || config.configuration !== 'complete' || config.parentPolicy !== 'none' || config.dnat !== 'none'
+    || config.configuration !== 'complete' || config.parentPolicy !== 'none' || config.dnat === 'unknown' || config.dnat === 'declared' && !attachedPolicy
     || config.threatIntelligence !== 'off' || config.idps !== 'off' || config.tlsInspection !== 'off'
     || config.provisioningState !== 'succeeded' || topology.inventory?.capture?.configurationComplete === false
-    || topology.inventory?.routerDnatPolicies?.some((entry) => entry.owner.kind === 'appliance' && entry.owner.id === config.applianceId)) {
+    || !attachedPolicy && topology.inventory?.routerDnatPolicies?.some((entry) => entry.owner.kind === 'appliance' && entry.owner.id === config.applianceId)) {
     return finish('Complete original supported Firewall proxy configuration and policy evidence are required; unknown or unsupported controls cannot pass.')
   }
   const owner = service.owner, vnet = topology.vnets.find((entry) => entry.id === owner.id)!
@@ -128,17 +122,31 @@ export function evaluateFirewallProxy(topology: InventoryTopology, request: Extr
   const endpoints = namedEndpoints(topology)
   const source = request.client
   const client = endpoints.find(({ workload, nic, config: ip }) => workload.id === source.workloadId && nic.id === source.nicId && ip.id === source.ipConfigurationId)
-  const backend = binding && endpoints.find(({ workload, nic, config: ip }) => workload.id === binding.backend.workloadId && nic.id === binding.backend.nicId && ip.id === binding.backend.ipConfigurationId)
-  if (!binding || !client || !backend
+  const backendRef = binding?.backend
+  if (backendRef && 'kind' in backendRef && backendRef.kind === 'application-frontend') {
+    return finish('Original Application Gateway frontend bindings require the bounded HTTP composition provider; standalone Firewall frontend forwarding is not assessed.')
+  }
+  const backend = backendRef && isFirewallWorkloadBackend(backendRef) ? endpoints.find(({ workload, nic, config: ip }) =>
+    workload.id === backendRef.workloadId && nic.id === backendRef.nicId && ip.id === backendRef.ipConfigurationId) : undefined
+  if (!binding || !backendRef || !client
     || !ownsInventoryAddress(topology, client.nic.owner, client.config.subnetId, client.config.privateIp)
-    || !ownsInventoryAddress(topology, backend.nic.owner, backend.config.subnetId, backend.config.privateIp)) {
-    return finish('An explicit canonical Firewall DNS binding and original client/backend workload allocations are required; no DNS answer or address owner is inferred.')
+    || isFirewallWorkloadBackend(backendRef) && (!backend || !ownsInventoryAddress(topology, backend.nic.owner, backend.config.subnetId, backend.config.privateIp))) {
+    return finish('An explicit canonical Firewall DNS binding and original client/backend endpoint identities are required; no DNS answer or address owner is inferred.')
   }
   const appliance: ApplicationReference = { kind: 'appliance', owner, id: firewall.id }
-  const target: ApplicationReference = { kind: 'workload', ...binding.backend }
+  const target: ApplicationReference = isFirewallWorkloadBackend(backendRef) ? { kind: 'workload', ...backendRef }
+    : backendRef.kind === 'site' ? { kind: 'site', id: backendRef.siteId, address: backendRef.address } : backendRef
   references.push(appliance, { kind: 'subnet', owner, id: subnet.id }, target)
   policy.evidence.dnsBindingId = binding.id; policy.evidence.backend = target
-  const clientIp = client.config.privateIp!, backendIp = backend.config.privateIp!
+  const clientIp = client.config.privateIp!, backendIp = isFirewallWorkloadBackend(backendRef) ? backend!.config.privateIp! : backendRef.address
+  if (attachedPolicy) {
+    policy.reasons.push('DNS proxy enabled state and DNS servers are declared configuration only. This evaluation uses the explicit policy hostname-to-endpoint binding; upstream DNS availability, cache and resolver answers are not assessed.')
+    if (request.mode === 'transparent' && attachedPolicy.collections.some((collection) => collection.type === 'dnat' && collection.rules.some((rule) =>
+      topology.inventory?.publicIps.some((ip) => ip.id === rule.publicIpId && ip.address === request.destinationAddress)
+      && rule.protocol === 'tcp' && rule.frontendPort === request.port && rule.sourcePrefixes.some((prefix) => contains(prefix, ipv4(clientIp)!))))) {
+      return finish('A policy DNAT rule selects this original destination. DNAT followed by application proxy interception is not assessed.')
+    }
+  }
   const match = selectFirewallRule(config, { protocol: 'tcp', sourceAddress: clientIp,
     destinationAddress: request.mode === 'transparent' ? request.destinationAddress : backendIp, sourcePort: request.sourcePort, destinationPort: request.port }, request.scheme, request.host)
   if (match) {
@@ -148,6 +156,12 @@ export function evaluateFirewallProxy(topology: InventoryTopology, request: Extr
       if (request.mode === 'transparent' && collection.action === 'deny') policy.outcome = 'violated'
       return finish('A network rule takes precedence. It cannot be relabeled as an application-rule proxy or granted application-rule SNAT by this provider.')
     }
+    if ('terminateTls' in rule && rule.terminateTls !== undefined && rule.terminateTls !== false) {
+      return finish('Declared per-rule TLS inspection has configuration-only evidence. Inspected proxy forwarding and actual TLS remain not assessed.')
+    }
+    if (attachedPolicy && (attachedPolicy.dnsProxy.enabled === 'unknown' || attachedPolicy.dnsProxy.configuration === 'unknown')) {
+      return finish('The attached Firewall DNS proxy configuration is unknown. A declared endpoint binding does not establish missing DNS proxy controls or live resolution.')
+    }
     policy.outcome = collection.action === 'allow' ? 'satisfied' : 'violated'
   }
   if (policy.outcome !== 'satisfied') return finish(policy.outcome === 'violated' ? 'The first matching original application collection denies this request.'
@@ -156,30 +170,36 @@ export function evaluateFirewallProxy(topology: InventoryTopology, request: Extr
     policy.outcome = 'not-assessed'
     return finish('Non-inspected HTTPS matches declared SNI but retains the original destination. A different Firewall DNS answer cannot substitute a new upstream address.')
   }
-  policy.reasons = ['Declared original policy selection only: network rules precede application rules, then group priority, collection priority and original rule order. DNS is declared, not queried.']
+  policy.reasons.push('Declared original policy selection only: network rules precede application rules, then group priority, collection priority and original rule order. DNS is declared, not queried.')
   const simulation = simulateAzNet(topology)
   const gateway: ProxyConnectionPoint = { owner, subnetId: subnet.id, appliance: firewall }
   const clientPoint: ProxyConnectionPoint = { owner: client.nic.owner, subnetId: client.config.subnetId, endpoint: source }
-  const backendPoint: ProxyConnectionPoint = { owner: backend.nic.owner, subnetId: backend.config.subnetId, endpoint: { kind: 'workload', ...binding.backend } }
+  const backendPoint: ProxyConnectionPoint | undefined = backend && isFirewallWorkloadBackend(backendRef)
+    ? { owner: backend.nic.owner, subnetId: backend.config.subnetId, endpoint: { kind: 'workload', ...backendRef } } : undefined
   for (const id of ['client-to-proxy', 'proxy-to-backend'] as const) {
     const first = id === 'client-to-proxy'
     const tuple: FiveTuple & { protocol: 'tcp' } = { protocol: 'tcp', sourceAddress: first ? clientIp : firewall.privateIp,
       destinationAddress: first ? request.mode === 'transparent' ? request.destinationAddress : firewall.privateIp : backendIp,
       sourcePort: first ? request.sourcePort : 49152,
       destinationPort: first && request.mode === 'explicit' ? request.proxyPort : request.port }
-    const value = traceProxyConnection(topology, simulation, id, tuple, first ? clientPoint : gateway, first ? gateway : backendPoint,
+    const value = !first && !isFirewallWorkloadBackend(backendRef)
+      ? traceFirewallRemoteUpstream(topology, simulation, gateway, subnet.prefix, backendRef, tuple)
+      : traceProxyConnection(topology, simulation, id, tuple, first ? clientPoint : gateway, first ? gateway : backendPoint!,
       firewall.id, first ? undefined : { sourceAddressPrefixes: [subnet.prefix], sourcePorts: [1024, 65535] },
       first && request.mode === 'transparent' ? firewall.id : undefined)
     result.connections!.push(value)
+    if (!first) for (const step of value.forward.steps) {
+      if (step.entity.kind === 'public-ip') references.push({ kind: 'public-ip', id: step.entity.id })
+    }
     const decision = decisions.find((entry) => entry.kind === 'network-leg' && entry.evidence.leg === id)!
     decision.outcome = value.nsg.forward.outcome === 'denied' || value.forward.routing === 'unreachable' || value.reply.routing === 'unreachable' ? 'violated'
       : value.nsg.forward.outcome === 'allowed' && value.forward.routing === 'reachable' && value.reply.routing === 'reachable' ? 'satisfied' : 'not-assessed'
     decision.provenance = 'native-packet-evidence'
     if (decision.kind === 'network-leg') decision.evidence = { ...decision.evidence, source: first ? source : appliance, target: first ? appliance : target,
-      before: tuple, after: tuple, packetEvidence: { section: 'application-connections', connectionId: id } }
-    decision.reasons = ['Original workload and Firewall appliance contexts independently trace this connection and its conditional response. Network-rule private SNAT exclusions do not suppress application-proxy source translation.']
+      before: tuple, after: { ...(value.forward.steps.at(-1)?.after ?? tuple), protocol: 'tcp' }, packetEvidence: { section: 'application-connections', connectionId: id } }
+    decision.reasons = ['Client and upstream connections retain separate original endpoints, routing and conditional responses. Public upstream replies qualify only the declared original-owner mapping; remote availability and filtering remain unverified. Network-rule private SNAT exclusions do not suppress application-proxy source translation.']
     if (decision.outcome !== 'satisfied') return finish('Independent native routes, all possible instance return addresses and visible filtering must permit each proxy connection.')
   }
   decisions.at(-1)!.outcome = 'satisfied'
-  return finish('Two independently routed conditional TCP responses are associated by the declared Firewall proxy, not by an end-to-end NAT inverse or a live TLS/application session.')
+  return finish('Separate conditional TCP responses are associated by the declared Firewall proxy, not by an end-to-end NAT inverse or a live TLS/application session. Public reply evidence is a declared mapping only.')
 }

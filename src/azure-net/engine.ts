@@ -413,6 +413,16 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
       : [])
   const regionLimitations = udrAssociationFindings(topology).map((finding) => finding.summary)
   const warnings: string[] = [...peeringLimitations, ...gatewayLimitations, ...regionLimitations]
+  const unknownVnets = topology.vnets.filter(vnet => vnet.addressSpaceStatus === 'unknown')
+  for (const vnet of unknownVnets) {
+    const message = `VNet "${vnet.name}" (${vnet.id}) has unknown address space; inventory is retained but route and flow coverage is incomplete. Supply its CIDR prefixes before asserting reachability or isolation.`
+    warnings.push(message)
+    routingLimitations.push(routingLimitation(message, {
+      code: 'VNET_ADDRESS_SPACE_UNKNOWN', owner: { kind: 'vnet', id: vnet.id },
+      scope: { kind: 'document' }, operations: ['route', 'flow', 'packet', 'bgp'],
+      completeness: 'not-assessed', evidenceReferences: [['document', 'topology', 'vnets']],
+    }))
+  }
   const erRouteLearningDecisions: NonNullable<AzSimulationResult['erRouteLearningDecisions']> = []
   const receivesErRoute = (receiver: ErGatewayRouteLearning & ErHubRouteLearning & {
     id: string; name: string; erRouteLearningStatus?: 'captured' | 'unknown'
@@ -1499,7 +1509,7 @@ function simulateAzNetPass(topology: AzNetTopology, previous?: AzSimulationResul
   return {
     ...(erRouteLearningDecisions.length ? { erRouteLearningDecisions } : {}),
     routingLimitations: unscopedRoutingLimitations(warnings, routingLimitations),
-    controlPlaneComplete: peeringLimitations.length === 0 && gatewayLimitations.length === 0 && regionLimitations.length === 0,
+    controlPlaneComplete: !unknownVnets.length && peeringLimitations.length === 0 && gatewayLimitations.length === 0 && regionLimitations.length === 0,
     subnetTables,
     gatewayRibs,
     routeServerRibs,

@@ -6,6 +6,12 @@ import { guidanceAnchor, type GuidancePlan } from './guidance'
 
 export function resolveGuidance(document: PlatformDocument, cue: CourseGuidance): GuidancePlan {
   const topology = document.topology
+  if (cue.action === 'failure.open') return topology.erLocations.some((location) => location.id === cue.params.locationId)
+    ? { anchors: [guidanceAnchor('failure-action', cue.params.locationId)] } : { reason: 'entity' }
+  if (cue.action === 'diagnostics.open') return { anchors: [guidanceAnchor('diagnostic', cue.params.findingId)] }
+  if (cue.action === 'path.open') return topology.vnets.some((vnet) => vnet.id === cue.params.vnetId
+    && vnet.subnets.some((subnet) => subnet.id === cue.params.subnetId))
+    ? { anchors: [guidanceAnchor('path-controls')] } : { reason: 'entity' }
   if (cue.action === 'peering.configure') return topology.vnetPeerings.some((peering) => peering.id === cue.params.peeringId)
     ? { anchors: [guidanceAnchor('peering-editor', cue.params.peeringId)] } : { reason: 'entity' }
   if (cue.action === 'load-balancer.configure') return topology.inventory?.loadBalancers?.some((lb) =>
@@ -92,7 +98,11 @@ export function inspectionScope(check?: CourseCheck) {
     const { vnetId, subnetId, prefix } = check.params
     return { vnetId, subnetId, prefix }
   }
-  if (check?.kind === 'control-routes.inspected') return check.params
+  if (check?.kind === 'control-routes.inspected') {
+    const { requirements: _requirements, failures: _failures, path: _path, diagnostic: _diagnostic,
+      baseline: _baseline, returnRoute: _returnRoute, ...scope } = check.params
+    return scope
+  }
   if (check?.kind === 'scenario.loaded') return check.params.inspection
   if (check?.kind === 'packet.inspected') return { vnetId: check.params.vnetId, prefix: packetObservationKey(check.params.packet) }
 }

@@ -32,9 +32,8 @@ for (const mode of ['full']) {
       await node.focus()
       await node.press('Shift+F10')
       await page.getByRole('menuitem', { name: 'Configure VNet & Elements', exact: true }).click()
-      const summary = page.locator('.aznet-inspector-window summary').filter({ hasText: 'VNet configuration' }).first()
-      if (await summary.locator('..').getAttribute('open') === null) await summary.click()
       const region = page.getByTestId('aznet-vnet-region-a')
+      await expect(region).toBeVisible()
       await expect(region).toHaveAccessibleName('VNet region Network')
       await expect(region).toHaveValue(current)
       expect(await region.locator('option').allTextContents()).toEqual(current === 'westeurope' ? ALL_KNOWN_AZURE_REGIONS

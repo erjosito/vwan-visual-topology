@@ -13,6 +13,7 @@ import type { ApplicationRequest, ApplicationResult } from '../application'
 import type { BgpInspection } from '../bgp-neighbors'
 import type { RoutingEvidenceEnvelope, RoutingLimitation } from '../routing-evidence'
 import type { VpnTransitionComparison, VpnTransitionRequest } from '../azure-net/vpn-migration'
+import type { FirewallDnsRequest, FirewallDnsResult } from '../firewall-dns'
 
 export const contractVersion = 1 as const
 export const latestContractVersion = 2 as const
@@ -75,6 +76,7 @@ export type PlatformRequest = {
   vpnPacket?: VpnNatPacketRequest
   vpnTransition?: VpnTransitionRequest
   application?: ApplicationRequest
+  firewallDns?: FirewallDnsRequest
 }
 export type Assessment = {
   id: string
@@ -99,6 +101,7 @@ export type PlatformResult = {
   vpnPacket?: VpnNatPacketResult
   vpnTransition?: VpnTransitionComparison
   application?: ApplicationResult
+  firewallDns?: FirewallDnsResult
 }
 
 export const platformLimits = {
@@ -112,6 +115,14 @@ export const platformLimits = {
 }
 
 export const capabilities = {
+  firewallDns: {
+    contractVersion: 2, operation: 'simulate', request: 'firewallDns', evidence: 'firewallDns',
+    queries: ['fresh IPv4 A'], protocols: ['udp', 'tcp'], provenance: 'declared-configuration',
+    scope: 'Original workload client, attached Firewall Policy and one unambiguous original private workload resolver. Independent routes, filtering and conditional replies; explicit declared answers, negatives and direct loop witnesses.',
+    excluded: ['live DNS', 'cache state', 'automatic application bindings', 'UDP/TCP fallback', 'multi-upstream selection',
+      'public/platform DNS transport', 'Private Resolver', 'on-premises resolver transport', 'recursive forwarding'],
+    multipleServers: 'Per-server evidence only; aggregate always not-assessed.',
+  },
   erRouteLearning: {
     modes: ['full'],
     standaloneGateway: ['allowRemoteVnetTraffic', 'allowVirtualWanTraffic'],
@@ -226,6 +237,7 @@ export const capabilities = {
     modes: ['full'], evidence: 'simulation.nvaBgpPeers[originalApplianceId][]',
     scope: 'Original ARS/VNet and NVA/VNet identities, per-peer received candidates, explicit availability, supported outbound policy scope and receiving-AS loop rejection.',
     selection: 'selectedByArs is the exporting ARS selection, not an NVA best path. Distinct same-prefix candidates from different peers are retained.',
+    vmFailure: 'Native v2 original nva-vm appliances may declare simulatedVmFailure:true. Whole-VM failure withholds ARS/VWAN NVA BGP advertisements; nvaBgpPeers state is vm-failed and the outer BGP neighbor availability is unavailable. Remove the flag to restore the configured model; no live convergence or session continuity is certified.',
     reflection: 'Different-VNet NVA reflection requires exporting ARS branchToBranchTraffic. Disabling it preserves peer availability, ARS inbound learning, local NIC programming and connected VNet advertisements. Same-VNet flag behavior is not assessed; legacy prefix eligibility is retained.',
     attributes: 'Received different-VNet BGP-NVA candidates prepend ARS ASN 65515 after outbound policy. sourceRoute retains the separate ARS-learned source identity/path/next hop before outbound policy. Wire next-hop IP is explicitly not-assessed: the model has no managed endpoint bindings. Same-VNet and gateway-source wire AS paths are omitted as not-assessed. Captured native endpoint/path/next-hop observations remain separate, never assigned to modeled roles.',
     policyProjection: 'routeServerOutbound is a source-side policy/SDN projection, not receiver wire attributes. VNet-scoped SDN propagation and NVA BGP eligibility are distinct.',
@@ -243,6 +255,7 @@ export const capabilities = {
     scope: 'One internal Standard LB/frontend/pool and floating HA-ports rule; original single-NIC/single-IP NVA backends; one UDR steering boundary per leg toward an owned destination.',
     declaration: 'inventory.loadBalancers[].rules[].haPortsForwarding: preserve-tuple; HA ports true, Floating IP true, protocol all and ports 0.',
     selection: 'Declared health and independent probe NSGs; unknown eligibility fails closed. Stable original-ID selection, not Azure hashing. Forwarding-disabled backends are not silently replaced.',
+    vmFailure: 'vnets[].appliances[].simulatedVmFailure:true on an original nva-vm excludes its LB backend eligibility and blocks associated NIC/direct endpoint and transit forwarding (native dropped-vm-failed). Configuration and probe declarations are preserved; removing the flag restores configured behavior, not live health or sessions.',
     evidence: 'Native hops[].haPorts; packet.haPorts forward/reply original frontend/rule/pool/backend identities, probe evidence and independently checked symmetry.',
     excluded: ['nonfloating HA ports', 'direct frontend destination/ordinary DNAT', 'multiple LB/frontend/pool or multi-NIC/multi-IP backend layouts',
       'additional backend NAT policies', 'Internet egress', 'live probes/convergence', 'guest OS readiness', 'session replication/continuity'],
@@ -279,6 +292,16 @@ export const capabilities = {
   inventory: ['optional original workload/NIC/IP-configuration/public-IP identities', 'explicit owned VNet subnets; no inferred VMs or addresses',
     'optional original subnet/NIC NSG associations and bounded rule declarations',
     'regional Standard Load Balancer frontends, original NIC pools, probes/declared health, ordinary/inbound-NAT/outbound rules and explicit IPv4 primary association'],
+  firewallPolicies: {
+    modes: ['full'], topologyVersion: 2,
+    configuration: 'inventory.firewallPolicies[] and firewallPolicyAttachments[] with original applianceId/policyId; reusable shared controls, DNS proxy/declared IPv4 servers, network SNAT private ranges/public IP pool and priority-ordered DNAT/network/application collections.',
+    precedence: 'DNAT, network, application; then group priority, collection priority and original rule order. DNAT uses original per-rule priority within a collection.',
+    canonical: 'Attached policy replaces legacy per-appliance SNAT/DNAT/proxy declarations at evaluation time. Explicit immutable migration preserves original rule identities and unknown controls; detaching retains the policy resource but disables its execution.',
+    bindingLimits: 'Policies containing appliance-specific public IPs, DNAT targets or DNS workload bindings cannot be blindly attached to another Firewall. Address-independent policies support multiple attachments.',
+    dns: 'Explicit DNS proxy enabled/server settings are configuration, not a live DNS provider. Application rules require declared hostname-to-workload bindings; unknown DNS proxy controls leave application proxy assessment unknown. Network and DNAT rules do not require a live DNS answer.',
+    evidence: 'Packet steps include firewallPolicy policyId/groupId/collectionId/ruleId/ruleType/action. Application decisions preserve separate proxy connections and original policy/rule selection.',
+    excluded: ['TLS inspection', 'policy inheritance', 'live DNS', 'threat feeds', 'new arbitrary proxy or translating chains'],
+  },
   packet: { operation: 'simulate', addressFamily: 'IPv4', protocols: ['tcp', 'udp'], ports: '1-65535',
     endpoints: ['owned workload/NIC/IP-configuration tuple', 'explicit external public address', 'original Standard static public-IP ingress frontend',
       'destination-only original Load Balancer/frontend identity', 'explicit assumed subnet-host with original VNet/subnet IDs and usable IPv4; no inventory is created'],

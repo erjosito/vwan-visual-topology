@@ -6,6 +6,7 @@ import { simulateAzNet, traceAzNetFlow, type AzSimulationResult } from './azure-
 import { completePacketNsg, type TupleUncertainty } from './packet-security'
 import type { FiveTuple, PacketLeg, PacketRequest, PacketResult, WorkloadEndpoint } from './packet-flow'
 import { resolveServiceConnectionPoint, type ApplicationFrontendReference, type ServiceConnectionPoint } from './packet-service-point'
+import { firewallPolicyDnatMatch, resolveFirewallPolicy, resolveFirewallPolicyTopology } from './firewall-policy'
 
 const reverse = (tuple: FiveTuple): FiveTuple => ({ ...tuple, sourceAddress: tuple.destinationAddress, destinationAddress: tuple.sourceAddress,
   sourcePort: tuple.destinationPort, destinationPort: tuple.sourcePort })
@@ -54,6 +55,7 @@ export { route as traceInventoryPacketLeg }
 
 export function tracePublicIngress(topology: InventoryTopology, request: PacketRequest, simulation?: Simulation | AzSimulationResult,
   serviceFrontend?: ApplicationFrontendReference): PacketResult {
+  topology = resolveFirewallPolicyTopology(topology)
   const result: PacketResult = { source: request.source, target: request.target,
     forward: { direction: 'forward', routing: 'not-assessed', steps: [], reasons: [] },
     reply: { direction: 'reply', routing: 'not-assessed', steps: [], reasons: [] },
@@ -146,6 +148,7 @@ export function tracePublicIngress(topology: InventoryTopology, request: PacketR
     result.forward.steps.splice(index, 0, { entity: { kind: 'appliance', id: device.id }, before: pre, after: pre,
       evidence: 'The original ingress interface is evaluated before guest translation; packet evidence stops here if its subnet/NIC NSG denies the new flow.' },
     { entity: { kind: 'appliance', id: device.id }, before: pre, after: mapped, routeId: rule.id,
+      ...(resolveFirewallPolicy(topology, device.id) ? { firewallPolicy: firewallPolicyDnatMatch(resolveFirewallPolicy(topology, device.id)!, rule.id) } : {}),
       ...(uncertainty ? { uncertainty } : {}), evidence: policy.kind === 'firewall-dnat'
         ? 'The matching Firewall public DNAT rule translates the backend destination and source to an illustrative AzureFirewallSubnet address, preserving the client source port.'
         : 'The explicit NVA guest DNAT rule translates its original frontend interface to the selected backend; source translation follows only the declared guest behavior.' })

@@ -56,7 +56,7 @@ export default function FlowExplorer({ intent, onIntent, request, routeContext, 
             ? routingResult.pair.representativePaths ? t('Representative paths; real path symmetry is not assessed.')
               : t(routingResult.pair.symmetricInspection ? 'symmetric' : 'asymmetric') : t('Not assessed')}</dd></div>
         </dl>
-        <FlowHopDiagram result={routingResult} queryContext={{
+        <FlowHopDiagram result={routingResult} topology={topology} queryContext={{
           source: routeContext.address,
           destination: routeContext.target?.address,
           sourceIsRepresentative: routeContext.addressIsRepresentative,

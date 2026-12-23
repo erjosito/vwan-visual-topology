@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { t, useLanguage } from './i18n'
 import { useWorkspaceSession } from './workspace-context'
+import { SAMPLE_COLLECTIONS } from './sample-aliases'
 import {
   DIFFICULTY_LABELS,
   QUALIFICATION_LABELS,
@@ -35,7 +36,7 @@ export function SampleGallery({ entries, currentId, hasWorkspace, testIdPrefix, 
   const lastChoice = useRef<HTMLButtonElement>(null)
   const request = useRef<AbortController | undefined>(undefined)
   const [query, setQuery] = useState('')
-  const [collection, setCollection] = useState<'flagship' | 'validation'>('flagship')
+  const [collection, setCollection] = useState<'all' | SampleGalleryEntry['category']>('all')
   const [trackFilter, setTrackFilter] = useState<'all' | SampleTrackId>('all')
   const [difficultyFilter, setDifficultyFilter] = useState<'all' | SampleDifficulty>('all')
   const [expandedId, setExpandedId] = useState<string>()
@@ -73,10 +74,12 @@ export function SampleGallery({ entries, currentId, hasWorkspace, testIdPrefix, 
     }
   }
   const search = query.trim().toLocaleLowerCase()
-  const availableTracks = SAMPLE_TRACKS.filter((track) => entries.some((entry) => entry.track === track.id))
-  const visible = entries.filter((entry) => {
-    if (entry.category !== collection) return false
-    if (trackFilter !== 'all' && entry.track !== trackFilter) return false
+  const enabledEntries = entries.filter((entry) => entry.enabled !== false)
+  const collectionEntries = collection === 'all' ? enabledEntries : enabledEntries.filter((entry) => entry.category === collection)
+  const inTrack = (entry: SampleGalleryEntry, track: SampleTrackId) => entry.track === track || entry.secondaryTracks?.includes(track)
+  const availableTracks = SAMPLE_TRACKS.filter((track) => collectionEntries.some((entry) => inTrack(entry, track.id)))
+  const visible = collectionEntries.filter((entry) => {
+    if (trackFilter !== 'all' && !inTrack(entry, trackFilter)) return false
     if (difficultyFilter !== 'all' && entry.difficulty !== difficultyFilter) return false
     if (!search) return true
     const haystack = [
@@ -121,9 +124,10 @@ export function SampleGallery({ entries, currentId, hasWorkspace, testIdPrefix, 
       : t('Browse reference designs and validation scenarios. Loading a sample replaces the current workspace; download a copy first to keep it.')}</p>
     <label className="field"><span>{t('Collection')}</span>
       <select value={collection} disabled={!!loadingId || !!pending}
-        onChange={(event) => { setCollection(event.target.value as 'flagship' | 'validation'); setTrackFilter('all'); setDifficultyFilter('all') }}>
-        <option value="flagship">{t('Reference topologies')}</option>
-        <option value="validation">{t('Validation scenarios')}</option>
+        onChange={(event) => { setCollection(event.target.value as 'all' | SampleGalleryEntry['category']); setTrackFilter('all'); setDifficultyFilter('all') }}>
+        <option value="all">{t('All collections')}</option>
+        {SAMPLE_COLLECTIONS.filter(({ id }) => enabledEntries.some((entry) => entry.category === id))
+          .map(({ id, label }) => <option key={id} value={id}>{t(label)}</option>)}
       </select>
     </label>
     <p>{t('Samples are open-ended workspaces, not assessed practice. Validation scenarios may contain intentional faults. Related lessons remain in course order in Learn & practice.')}</p>
@@ -146,7 +150,7 @@ export function SampleGallery({ entries, currentId, hasWorkspace, testIdPrefix, 
         </select>
       </label>
     </div>
-    <p className="muted" role="status">{loadingId ? t('Loading sample…') : t('Showing {0} of {1} samples', visible.length, entries.length)}</p>
+    <p className="muted" role="status">{loadingId ? t('Loading sample…') : t('Showing {0} of {1} samples', visible.length, enabledEntries.length)}</p>
     {error && <p role="alert" className="notice error">{t(error)}</p>}
     {pending && <section className="sample-replacement" aria-label={t('Replace current workspace')}>
       <h3>{t('Replace current workspace')}</h3>
@@ -163,7 +167,7 @@ export function SampleGallery({ entries, currentId, hasWorkspace, testIdPrefix, 
     {!visible.length && <p>{t('No samples match your search.')}</p>}
     <div className="sample-gallery-groups" aria-busy={!!loadingId}>
       {availableTracks.map((track) => {
-        const group = visible.filter((entry) => entry.track === track.id)
+        const group = visible.filter((entry) => trackFilter === 'all' ? entry.track === track.id : trackFilter === track.id)
           .sort((a, b) => difficultyLevels.indexOf(a.difficulty) - difficultyLevels.indexOf(b.difficulty))
         return !!group.length && <section key={track.id} data-testid={`${testIdPrefix}-gallery-track-${track.id}`}>
           <div className="sample-track-header">

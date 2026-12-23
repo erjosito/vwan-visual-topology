@@ -105,7 +105,7 @@ const schema = object({
       advertisedRouteAttributes: array(object({ prefix: text }, { asPath: asns, communities: strings })),
     })),
   }, {
-    ...positioned, bgpCommunities: (v, p) => {
+    ...positioned, addressSpaceStatus: choice('unknown'), bgpCommunities: (v, p) => {
       try { parseVnetBgpCommunities(v) } catch (error) { fail(p, (error as Error).message) }
     }, summarizedGatewayPrefixes: (v, p) => {
       if (!Array.isArray(v)) fail(p, 'advertised gateway prefixes must be an array')
@@ -240,7 +240,8 @@ export function parseAzNetTopology(input: unknown): AzNetTopology {
       interWanVpns: topology.interWanVpns,
       hubs: topology.vwanHubs.map(hub => ({ ...hub, routingIntent: { ...hub.routingIntent,
         privatePrefixes: hub.routingIntent.privatePrefixes ?? [] } })),
-      spokes: topology.vnets.map(vnet => ({ id: vnet.id, name: vnet.name, prefixes: vnet.prefixes })),
+      spokes: topology.vnets.map(vnet => ({ id: vnet.id, name: vnet.name, prefixes: vnet.prefixes,
+        ...(vnet.addressSpaceStatus === undefined ? {} : { addressSpaceStatus: vnet.addressSpaceStatus }) })),
       sites: [], connections: [], siteLinks: [], azureImport: { ...topology.azureImport,
         ...(tables === undefined ? {} : { tables }) },
     }).azureImport

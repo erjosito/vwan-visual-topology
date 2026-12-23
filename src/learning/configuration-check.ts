@@ -23,6 +23,7 @@ export function configurationMismatch(actual: unknown, expected: unknown, path: 
     if (actual === null || typeof actual !== 'object' || Array.isArray(actual)) return { path, reason: 'different' }
     for (const [key, value] of Object.entries(expected)) {
       const field = [...path, key]
+      if (key === 'simulatedVmFailure' && value === false && !Object.hasOwn(actual, key)) continue
       if (!Object.hasOwn(actual, key)) return { path: field, reason: 'different' }
       const candidate = (actual as Record<string, unknown>)[key]
       if (key === 'region' && typeof candidate === 'string' && typeof value === 'string') {

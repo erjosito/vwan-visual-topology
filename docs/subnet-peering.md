@@ -209,14 +209,65 @@ and [gateway connection/source-address behavior](https://learn.microsoft.com/en-
 These support a bounded synthetic configuration model, not a live Azure
 qualification claim.
 
+### Azure Firewall Policy configuration
+
+Open **VNet configuration > Configure Firewall Policy** on the actual Firewall
+row, or the same action on the Firewall in VNet detail. The structured editor
+creates and attaches a first-class policy, or reuses an existing compatible
+policy. Configure DNS proxy enabled/disabled/unknown state and upstream IPv4
+servers, network-rule SNAT exclusions/public addresses, and DNAT, network and
+application rule collections without writing JSON. Group and collection
+priorities are explicit. Rules retain their IDs and editable order. Application
+rules use separate, explicit hostname-to-workload DNS bindings.
+
+Native JSON stores `inventory.firewallPolicies` and
+`inventory.firewallPolicyAttachments`. The canonical policy adapts into the
+existing packet and application providers at evaluation time, not into another
+saved, independently editable rule source. DNAT is processed before network
+rules, then application rules. Evidence identifies the policy, collection group,
+collection and rule. A network allow remains network forwarding with its SNAT
+policy; an application allow creates separate client and upstream connections.
+
+Existing designs with router NAT and embedded `application.services[].firewallProxy`
+declarations remain supported. **Migrate existing Firewall configuration** moves
+these declarations together into one attached policy, retaining original rule,
+target and DNS-binding identities and unknown controls. In particular, legacy
+DNS proxy settings are unknown, not silently disabled. Declare them explicitly
+before qualifying the application policy. Conflicting legacy and attached
+configurations are diagnosed and only the attached policy executes. Detaching
+is blocked until competing legacy declarations are resolved, preserving their
+saved rules. Normal detachment preserves the policy and rules for reuse
+but removes their assessment binding from that Firewall; it does not restore an
+old, competing configuration.
+
+Generic filter/settings policies can be reused. Policies containing original
+public IPs, DNAT targets or workload DNS bindings cannot be shared across
+Firewalls without compatible per-appliance bindings; attachment reports an
+error instead of copying another Firewall's addresses. Changes to a shared
+policy affect every attachment.
+
+DNS proxy settings are configuration, not DNS packet execution, upstream
+reachability or answer proof ([#711](https://github.com/erjosito/vwan-visual-topology/issues/711)).
+Explicit complete settings with no custom servers mean Azure DNS; unknown
+settings remain unknown. SNAT private ranges apply to network forwarding only,
+not application-proxy source translation. Inheritance, TLS inspection, IDPS,
+threat intelligence, public/hybrid proxy upstreams and arbitrary compositions
+remain outside the qualified policy slice. The existing bounded provider
+restrictions below still apply.
+
 ### Firewall explicit HTTP/HTTPS proxy
 
-Open **VNet detail > Original Firewall proxy policy** to bind an existing
+For separate deterministic client-to-Firewall DNS proxy and private-upstream
+assessment, see [bounded Firewall DNS proxy assessment](private-dns.md#bounded-firewall-dns-proxy-assessment).
+Supplied DNS response evidence never automatically replaces application bindings
+or proves application availability.
+
+Use the structured policy editor above to bind an existing
 `azure-firewall` appliance in its dedicated `AzureFirewallSubnet` to an original
-Standard/Premium policy. Declare the original policy groups, collections and
-rules as bounded JSON and DNS bindings to original workload/NIC/IP identities.
-Saving rejects malformed JSON, dangling references and ambiguous priorities.
-Editing preserves the original identities; native JSON retains the policy.
+Standard/Premium policy. The legacy **VNet detail > Original Firewall proxy
+policy** JSON editor remains available for unattached legacy designs. Saving
+rejects malformed configuration, dangling references and ambiguous priorities.
+Editing preserves original identities; native JSON retains the policy.
 
 Use the **Firewall explicit proxy** application operation, or
 `{version: 1, kind: "firewall-proxy", mode: "explicit", serviceId, client,
@@ -241,7 +292,7 @@ possible instances work. Mixed returns remain unassessed.
 
 Declare complete policy, successful provisioning, no inheritance or DNAT
 composition, and disabled threat intelligence, IDPS and TLS inspection.
-Unknown controls, public upstreams, additional routers and Private Link
+Unknown controls, additional routers and Private Link
 composition remain unassessed. Transparent interception has its separate proof
 described below. DNS bindings are explicit
 configuration, not live resolution. Application, TLS and listener availability
@@ -284,6 +335,59 @@ end-to-end NAT inverse or live session. Application-rule source translation
 still applies independently of network-rule private SNAT exclusions. The same
 instance-address uncertainty, exhaustive bounded return witnesses, original
 identities and unsupported controls described above apply.
+
+### Firewall public and original hybrid upstreams
+
+The standalone explicit/transparent provider also accepts declared public and
+original site DNS bindings. The canonical policy and legacy adapter share one
+backend union; existing workload bindings remain unchanged:
+
+```json
+[
+  {"id":"public-answer","host":"public.example.test","backend":{"kind":"external","address":"203.0.113.80"}},
+  {"id":"site-answer","host":"site.example.test","backend":{"kind":"site","siteId":"branch-original","address":"10.250.0.10"}}
+]
+```
+
+In the policy editor, choose **DNS backend kind**, then the declared public
+address or original site and its address. Public addresses cannot belong to an
+inventoried VNet, site, advertised appliance prefix or public allocation.
+Site addresses must belong unambiguously to that original site's declared
+prefixes. Bindings remain supplied answers, not executed DNS queries.
+
+Public upstreams require the complete attached canonical policy's
+`snat.publicIpIds` to identify exactly one known Standard static data-path public
+IP and native direct Internet forwarding from the original Firewall. A management
+IP, unknown allocation, legacy implicit egress or original client source cannot
+replace that identity. NAT Gateway associations, multiple public-IP pools and
+forced-tunnel Internet paths remain not assessed rather than falling back to
+Firewall public egress. Network-rule private SNAT exclusions do not suppress the
+separate application-proxy connection.
+
+Public replies qualify only a conditional inverse of that upstream public
+mapping, terminating at its original Firewall. They do not have a fabricated
+Internet reverse trace or certify a remote response. The Firewall-to-client
+reply is still an independently routed connection.
+
+Hybrid upstreams support a bounded classical VPN or ExpressRoute gateway
+corridor to the original site, not a synthetic Azure workload. The upstream
+source is uncertain within AzureFirewallSubnet. Every usable instance address
+has its own native reply trace from the original site and backend address;
+mixed or incomplete returns stay not assessed. A VIP-only return, wrong owner
+or client-prefix advertisement cannot establish the upstream reply. Visible
+Azure subnet filtering is assessed; remote guest/CPE application filtering and
+service availability are not verified.
+
+Extra appliances, intervening sites, vWAN, VPN NAT, overlay-on-ER, Private Link
+and public/site Application Gateway compositions are not qualified. The existing
+workload-only composition retains its own boundaries. HTTP Host retargeting and
+non-inspected HTTPS SNI semantics above apply to both new endpoint kinds.
+Capabilities expose these exact bounds in `application.firewallUpstreams`.
+
+See also Microsoft's [forced tunneling](https://learn.microsoft.com/en-us/azure/firewall/forced-tunneling)
+and [Firewall/NAT Gateway integration](https://learn.microsoft.com/en-us/azure/firewall/integrate-with-nat-gateway)
+for the distinct data-path identity and egress ownership of those excluded
+compositions.
 
 ## Supported boundaries
 

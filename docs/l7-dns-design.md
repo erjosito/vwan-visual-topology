@@ -12,7 +12,7 @@ The foundation has advanced beyond identity-only inventory:
 | Area | Current status |
 | --- | --- |
 | Private Application Gateway TCP | Implemented bounded native v2 Standard_v2/WAF_v2 passthrough with one declared instance, original workload backend, separate connections and independent replies. This is not the HTTP listener/path-routing design below. |
-| Firewall explicit/intercepted application proxy | Implemented bounded native v2 Standard/Premium original policy and DNS-bound private workload. Explicit HTTP/HTTPS CONNECT and intercepted HTTP/non-inspected HTTPS are distinct; declared bindings are not DNS execution. |
+| Firewall explicit/intercepted application proxy | Implemented bounded native v2 Standard/Premium original policy and DNS-bound private workload. First-class reusable policies expose structured DNS proxy/SNAT and DNAT/network/application collections. Explicit HTTP/HTTPS CONNECT and intercepted HTTP/non-inspected HTTPS are distinct; DNS settings and declared bindings are not DNS execution. |
 | Resource-selected private DNS | Native v1/v2 editor supports explicit zones, A/CNAME records, links, Blob service identities and bounded VM autoregistration with save/Undo. On-prem targets are catalog-only. This is separate from application requests, Traffic Manager, forwarding, live DNS and grading. See [the current DNS contract](private-dns.md). |
 | Application Gateway HTTP(S) | Native v2 Standard_v2/WAF_v2, explicit public/private frontend, one exact optional host/request rule and default private workload backend, plus optional bounded ordered URL-path pool selection. Separate instance-sourced backend connection, independent replies, declared deployment/health/WAF gates. |
 | Bounded AppGW / Firewall compositions | Parallel routing, one network-rule or intercepted application-rule backend stage, or public Firewall DNAT to the selected private AppGW frontend. Original policy/NAT and independent returns are required; no arbitrary chains. |
@@ -104,7 +104,7 @@ For #610, at most **one original Firewall stage on one chosen leg** is qualified
   external client. An accompanying original Firewall policy must explicitly
   declare `dnat: "declared"`; standalone proxy operations still reject DNAT.
 
-Unknown policy, extra routers, TLS inspection/IDPS/threat-intelligence controls,
+Unknown policy, extra routers, unsupported TLS inspection/IDPS/threat-intelligence controls,
 Private Link, public/DNS/hybrid backends, rewrites, redirects and arbitrary proxy
 chains remain unassessed. A passed client leg never certifies backend delivery.
 Availability is always unassessed: no HTTP 200, certificate/handshake validation,
@@ -113,10 +113,89 @@ Native JSON/Undo and shared browser/Node/MCP workers preserve the same original
 identities and evidence. Azure capture and equivalent Bicep deployment are not
 implemented for this slice.
 
+### Declared inspected HTTPS before AppGW
+
+The bounded additional `http` path supports a workload client intercepted by
+one original Firewall before the selected private HTTP AppGW frontend.
+The request explicitly selects `serviceId`, `frontendId`, `sourcePort`, HTTPS
+port 443 and a canonical hostname shared as the declared Host/SNI assumption.
+That exact host must match the listener and the selected original HTTPS
+application allow rule, with `terminateTls: true`. Wildcards, a prior network
+rule and differing Host/SNI declarations do not qualify. The selected original
+backend must use HTTPS 443; supported path selection is unchanged.
+
+Canonical policy DNS bindings add
+`{kind: "application-frontend", serviceId, frontendId}`. Only original private
+HTTP AppGW frontends are admitted, with strict identity and no guessed NIC.
+Unknown allocation stays admitted but incomplete. The policy must be attached
+to the native intercepted Firewall, complete, provisioned and non-inherited,
+with policy-derived Premium SKU, TLS enabled and TI/IDPS off. There is no second
+appliance SKU authority. Native routing, not the DNS binding, selects interception.
+
+The result contains `client-to-proxy`, `firewall-to-gateway` and
+`proxy-to-backend`. Each independently qualifies routing, filtering and its own
+conditional reply. The intermediate connection reaches the original frontend;
+its uncertain Firewall source port and instance-subnet source are not the
+original client's transport. Every usable instance address in the bounded
+/24-/26 Firewall subnet must independently return. AppGW backend replies target
+its separately declared instance. A second Firewall stage is not supported.
+
+The original policy/group/collection/rule stage carries
+`tlsInspection: "declared-not-executed"` and unassessed `certificateTrust`,
+`handshake` and `inspectionOutcome`. This is modeled declared data-plane
+configuration, not decryption, a trusted TLS session or security effectiveness.
+No CA, identity or trust imports are prerequisites. AppGW-added X-Forwarded-For
+uses the representative Firewall-origin peer with subnet uncertainty, never a
+recovered client address or a validated full header chain.
+
+Standalone `firewall-proxy` requests cannot forward to frontend bindings.
+Their scenario sidecar remains standalone-only. Canonical copying does not
+copy attachments; binding identity survives JSON/Undo, and deleting the
+referenced original frontend prunes its DNS references rather than rebinding
+to a same-address replacement.
+
 Document-derived references (reviewed 2026-12-09, not live-Azure qualification):
 [architectures and packet walks](https://learn.microsoft.com/en-us/azure/architecture/example-scenario/gateway/firewall-application-gateway),
 [private-deployment capabilities](https://learn.microsoft.com/en-us/azure/application-gateway/application-gateway-private-deployment),
 [proxy connection semantics](https://learn.microsoft.com/en-us/azure/application-gateway/how-application-gateway-works).
+
+### Offline Firewall control assessment (#713)
+
+The standalone `firewall-proxy` operation adds a separate optional
+`firewallControls` sidecar, not expanded HTTP/AppGW forwarding. Policy mode,
+conditional scenario action and actual inspection are different outputs.
+Standard supports TI; Premium is required for IDPS and declared per-rule TLS.
+Premium TLS configuration requires an original selected HTTPS application allow
+rule with `terminateTls: true`, but no CA, identity or trusted-root import.
+Network-rule precedence still prevents an application rule from being selected.
+Actual trust, handshakes, inspection and security effectiveness remain unassessed.
+
+TI alert/deny requires one exact positive request-bound indicator assumption and
+an explicitly empty allowlist. IDPS accepts one supplied signature assumption
+with an explicit effective action, plaintext HTTP visibility, an original
+selected rule and an explicitly empty bypass list. Policy prevention alone does
+not resolve signature behavior: effective alert remains alert, and effective
+deny under an alert-only policy stays unassessed. No feed, signature catalogue,
+payload processing or detection engine is executed.
+
+Missing/no-match evidence, unknown exclusions, unresolved actions, changed
+service/binding/backend/tuple identity and unresolved inheritance never mean
+clean or allowed. The EN/JA application form explicitly binds scenarios to their
+original context; later request edits clear displayed results without rebinding
+the supplied scenario. The policy editor saves modes and Premium per-rule TLS
+through canonical JSON/Undo. Old off-only calls preserve their result shape.
+The [platform contract](../PLATFORM.md) documents the bounded evidence fields.
+
+Document-backed semantics:
+[rule processing](https://learn.microsoft.com/en-us/azure/firewall/rule-processing),
+[Premium features](https://learn.microsoft.com/en-us/azure/firewall/premium-features),
+[TI controls](https://learn.microsoft.com/en-us/azure/firewall/threat-intel),
+[signature categories](https://learn.microsoft.com/en-us/azure/firewall/idps-signature-categories).
+Real-deployment [certificate and trust requirements](https://learn.microsoft.com/en-us/azure/firewall/premium-certificates)
+are informational, not simulator import prerequisites. Inspected HTTPS before
+an original AppGW frontend requires a separately reviewed endpoint/composition
+increment; the toggle alone does not grant those connections.
+
 ### Ordered URL-path increment (#157)
 
 The optional `httpProxy.pathMap` adds one original URL-path map to the existing

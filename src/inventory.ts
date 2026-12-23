@@ -1,6 +1,8 @@
-import { cidr, contains, formatIpv4, ipv4 } from './ipv4'
+import { cidr, contains, formatIpv4, ipv4, publicIpv4 } from './ipv4'
+export { publicIpv4 } from './ipv4'
 import type { Topology } from './model'
 import type { AzNetTopology } from './azure-net/model'
+import { resolveFirewallPolicyTopology, validateFirewallPolicyInventory, type FirewallPolicy, type FirewallPolicyAttachment } from './firewall-policy'
 
 export interface InventorySubnet { id: string; name: string; prefix: string }
 export interface InventoryOwner { kind: 'spoke' | 'vnet'; id: string }
@@ -169,6 +171,8 @@ export interface NetworkInventory {
   natGateways?: NatGateway[]
   routerSnatPolicies?: RouterSnatPolicy[]
   routerDnatPolicies?: RouterDnatPolicy[]
+  firewallPolicies?: FirewallPolicy[]
+  firewallPolicyAttachments?: FirewallPolicyAttachment[]
   privateLinkServices?: PrivateLinkService[]
   privateEndpointConnections?: PrivateEndpointConnection[]
   loadBalancers?: NetworkLoadBalancer[]
@@ -198,13 +202,9 @@ export function ownsInventoryAddress(topology: InventoryTopology, owner: Invento
     && (topology.version === 2 || owners.filter((entry) => entry.prefixes.some((prefix) => contains(prefix, ip))).length === 1)
 }
 
-export function publicIpv4(address: string): boolean {
-  const ip = ipv4(address)
-  return ip !== undefined && !['0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8', '169.254.0.0/16',
-    '172.16.0.0/12', '192.168.0.0/16', '224.0.0.0/3'].some((prefix) => contains(prefix, ip))
-}
-
 export function validateInventory(topology: InventoryTopology): void {
+  validateFirewallPolicyInventory(topology)
+  topology = resolveFirewallPolicyTopology(topology)
   if (topology.inventory === undefined && (topology.version === 2 || !topology.spokes.some((spoke) => spoke.subnets !== undefined))) return
   const fail = (message: string): never => { throw new Error(`Inventory: ${message}`) }
   const text = (value: unknown, label: string, isId = false): string => {
@@ -855,6 +855,8 @@ export function pruneDeletedInventory(next: InventoryTopology, previous: Invento
     !routerExists(previous, policy.owner) || routerExists(next, policy.owner))
   if (next.inventory.routerDnatPolicies) next.inventory.routerDnatPolicies = next.inventory.routerDnatPolicies.filter((policy) =>
     !routerExists(previous, policy.owner) || routerExists(next, policy.owner))
+  if (next.inventory.firewallPolicyAttachments) next.inventory.firewallPolicyAttachments = next.inventory.firewallPolicyAttachments.filter((attachment) =>
+    routerExists(next, { kind: 'appliance', id: attachment.applianceId }))
   if (next.inventory.natGateways) next.inventory.natGateways = next.inventory.natGateways.filter((gateway) => {
     const oldOwner = before.find((owner) => sameInventoryOwner(owner, gateway.owner))
     const newOwner = after.find((owner) => sameInventoryOwner(owner, gateway.owner))
@@ -897,6 +899,11 @@ export function pruneDeletedInventory(next: InventoryTopology, previous: Invento
       service.id === target.serviceId && service.httpProxy?.frontends.some((frontend) => frontend.id === target.frontendId && frontend.kind === 'private'))
       : namedEndpoints(next).some(({ workload, nic, config }) =>
         workload.id === target.workloadId && nic.id === target.nicId && config.id === target.ipConfigurationId))
+  }
+  for (const policy of [...(next.inventory.firewallPolicies ?? []), ...(next.application?.services.flatMap(service => service.firewallProxy ? [service.firewallProxy] : []) ?? [])]) {
+    policy.dnsBindings = policy.dnsBindings.filter(({ backend }) => !('kind' in backend) || backend.kind !== 'application-frontend'
+      || !!next.application?.services.some(service => service.id === backend.serviceId
+        && service.httpProxy?.frontends.some(frontend => frontend.id === backend.frontendId && frontend.kind === 'private')))
   }
   if (next.inventory.loadBalancers) next.inventory.loadBalancers = next.inventory.loadBalancers.filter((lb) => {
     const oldOwner = before.find((owner) => sameInventoryOwner(owner, lb.owner)), newOwner = after.find((owner) => sameInventoryOwner(owner, lb.owner))

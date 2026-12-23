@@ -1,10 +1,11 @@
 const element = (id) => document.getElementById(id)
-const number = (value) => value === null || value === undefined ? 'Not measured' : new Intl.NumberFormat().format(value)
+const numberFormatter = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 })
+const number = (value) => value === null || value === undefined ? 'Not measured' : numberFormatter.format(value)
 const utc = (value) => value ? new Date(value).toISOString().replace('T', ' ').replace(/\.\d{3}Z$/, ' UTC') : 'Baseline'
 const dayMs = 86_400_000
 const webNumber = (value) => value === null || value === undefined ? 'Unavailable' : number(value)
 const bytes = (value) => value === null || value === undefined ? 'Unavailable'
-  : `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(value / 1_048_576)} MiB`
+  : `${numberFormatter.format(value / 1_048_576)} MiB`
 let summary
 
 function row(target, cells) {
@@ -84,10 +85,13 @@ function renderHistory() {
   const traffic = summary.trafficDays.filter(({ date }) => date >= cutoff)
   const downloads = summary.series.filter(({ date }) => date >= cutoff)
   const web = (summary.web?.days ?? []).filter(({ date }) => date >= cutoff)
+  const showSiteErrors = web.some(({ errors }) => errors !== null && errors !== undefined)
+  element('web-errors-header').hidden = !showSiteErrors
   for (const id of ['web-cards', 'web-rows']) element(id).replaceChildren()
   for (const [key, title, format] of [
     ['hits', 'Web site hits', webNumber], ['bytesSent', 'Web data out', bytes], ['errors', 'Reported site errors', webNumber],
   ]) {
+    if (key === 'errors' && !showSiteErrors) continue
     const measured = web.filter((entry) => entry[key] !== null && entry[key] !== undefined)
     card(title, measured.length ? measured.reduce((sum, entry) => sum + entry[key], 0) : null,
       `${measured.length}/${element('range').value} UTC days measured; total of available samples`, 'web-cards', format)
@@ -102,7 +106,9 @@ function renderHistory() {
     date: entry.date, mib: entry.bytesSent === null || entry.bytesSent === undefined ? null : entry.bytesSent / 1_048_576,
   })), [{ key: 'mib', color: '#8de0c2' }], 'Daily Static Web App outgoing data in MiB.')
   for (const entry of [...web].reverse()) {
-    row('web-rows', [entry.date, webNumber(entry.hits), bytes(entry.bytesSent), webNumber(entry.errors)])
+    const cells = [entry.date, webNumber(entry.hits), bytes(entry.bytesSent)]
+    if (showSiteErrors) cells.push(webNumber(entry.errors))
+    row('web-rows', cells)
   }
   const cloud = (summary.cloud?.days ?? []).filter(({ date }) => date >= cutoff)
   for (const id of ['cloud-cards', 'cloud-rows']) element(id).replaceChildren()
@@ -179,9 +185,11 @@ async function load() {
     element('coverage').textContent = `Archive coverage shown since ${summary.historyStart.slice(0, 10)} (up to 366 days). Traffic can include GitHub's preceding 14 days.`
     for (const release of summary.releases) {
       for (const asset of release.assets) {
+        if (!/^(?:Azure-Network-Simulator|Cloudtrooper-Network-Simulator)-.+\.(?:exe|msix)$/i.test(asset.name)) continue
         row('release-rows', [`${release.tag}${release.prerelease ? ' (prerelease)' : ''}`, asset.name, number(asset.downloads)])
       }
     }
+    element('installer-counters').hidden = !element('release-rows').childElementCount
     element('dashboard').hidden = false
     renderHistory()
     element('range').addEventListener('change', renderHistory)

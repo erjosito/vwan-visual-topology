@@ -1,0 +1,42 @@
+{
+  "version": 2, "kind": "azure-network-topology",
+  "name": "Does a hub-wide GatewaySubnet UDR break coexistence rules?",
+  "subtitle": "Intentional unsupported GatewaySubnet UDR. Narrow Inspect hub services to 10.92.2.0/24. Diagnose the configuration without inventing internal BGP failure or route withdrawal.",
+  "vnets": [
+    { "id": "coexist-hub", "name": "Coexistence hub", "region": "swedencentral", "prefixes": ["10.92.0.0/16"], "role": "hub-vnet",
+      "subnets": [
+        { "id": "coexist-gateway", "name": "GatewaySubnet", "prefix": "10.92.0.0/26", "routeTableId": "coexist-gateway-routes" },
+        { "id": "coexist-fw-subnet", "name": "AzureFirewallSubnet", "prefix": "10.92.1.0/26" },
+        { "id": "coexist-services", "name": "Common services", "prefix": "10.92.2.0/24", "routeTableId": "coexist-services-routes" }
+      ],
+      "gateways": [
+        { "id": "coexist-vpn", "name": "VPN gateway", "kind": "Vpn", "asn": 65515, "bgpEnabled": true, "activeActive": true,
+          "vpnType": "RouteBased", "sku": "VpnGw1", "vpnGatewayGeneration": "Generation1", "enabled": true },
+        { "id": "coexist-er", "name": "ExpressRoute gateway", "kind": "ExpressRoute", "asn": 65515, "bgpEnabled": true, "sku": "Standard", "enabled": true }
+      ],
+      "appliances": [{ "id": "coexist-fw", "name": "Coexistence Firewall", "kind": "azure-firewall", "subnetId": "coexist-fw-subnet",
+        "privateIp": "10.92.1.4", "enableIpForwarding": true, "inspectsTraffic": true, "staticRoutes": [] }]
+    },
+    { "id": "coexist-spoke", "name": "Workload spoke", "region": "swedencentral", "prefixes": ["10.93.0.0/16"], "role": "spoke-vnet",
+      "subnets": [{ "id": "coexist-app", "name": "Workload", "prefix": "10.93.1.0/24", "routeTableId": "coexist-spoke-routes" }],
+      "gateways": [], "appliances": []
+    }
+  ],
+  "vnetPeerings": [{ "id": "coexist-peering", "name": "Hub to workload", "vnetAId": "coexist-hub", "vnetBId": "coexist-spoke", "enabled": true,
+    "aToB": { "allowVirtualNetworkAccess": true, "allowForwardedTraffic": true, "allowGatewayTransit": true, "useRemoteGateways": false },
+    "bToA": { "allowVirtualNetworkAccess": true, "allowForwardedTraffic": true, "allowGatewayTransit": false, "useRemoteGateways": true }
+  }],
+  "udrTables": [
+    { "id": "coexist-gateway-routes", "name": "Gateway inspection routes", "region": "swedencentral", "disableBgpRoutePropagation": false, "routes": [
+      { "id": "coexist-inspect-hub", "name": "Inspect hub services", "prefix": "10.92.0.0/16", "nextHopType": "VirtualAppliance", "nextHopIp": "10.92.1.4", "enabled": true },
+      { "id": "coexist-inspect-spoke", "name": "Inspect workload return", "prefix": "10.93.0.0/16", "nextHopType": "VirtualAppliance", "nextHopIp": "10.92.1.4", "enabled": true }
+    ] },
+    { "id": "coexist-spoke-routes", "name": "Workload inspection routes", "region": "swedencentral", "disableBgpRoutePropagation": false,
+      "routes": [{ "id": "coexist-to-branch", "name": "Inspect branch", "prefix": "172.20.0.0/16", "nextHopType": "VirtualAppliance", "nextHopIp": "10.92.1.4", "enabled": true }] },
+    { "id": "coexist-services-routes", "name": "Services inspection routes", "region": "swedencentral", "disableBgpRoutePropagation": false,
+      "routes": [{ "id": "coexist-services-to-branch", "name": "Inspect services branch", "prefix": "172.20.0.0/16", "nextHopType": "VirtualAppliance", "nextHopIp": "10.92.1.4", "enabled": true }] }
+  ],
+  "sites": [{ "id": "coexist-branch", "name": "Branch", "asn": 65120, "prefixes": ["172.20.0.0/16"] }],
+  "vpnConnections": [{ "id": "coexist-branch-vpn", "name": "Branch VPN", "siteId": "coexist-branch", "targetKind": "vnet-gateway", "targetId": "coexist-vpn", "bgpEnabled": true, "enabled": true }],
+  "vwanHubs": [], "erLocations": [], "erLinks": [], "siteLinks": []
+}

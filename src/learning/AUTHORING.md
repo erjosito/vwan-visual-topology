@@ -35,24 +35,105 @@ engine payload is shown; legacy storage stays untouched.
 
 ## Revised Azure networking journey
 
+Course content version 13 replaces playable C12 with the native Full Hybrid
+SD-WAN/ARS/ExpressRoute/Firewall capstone, lesson version 2. All eight C12
+assessments use version 2. Its six historical task/check/award identities and
+first-earned prices remain; `exchange` (25 XP) and `verify` (10 XP) are explicitly
+new awards. The twelve numbered chapters now have 83 tasks and 1,515 XP; with
+C10b the track has 103 tasks and 1,715 XP. Belt thresholds and historical
+checkpoint access remain unchanged. An edition-1 checkpoint is history, not a
+passing edition-2 assessment. The new scenario identity is
+`v2-handover-ars-firewall`: saved `v2-handover` drafts stay untouched and cannot
+supply replacement-task evidence. Loading the new practice requires explicit
+replacement confirmation; export historical edits first.
+
+C12 starts with simultaneous export and bidirectional inspection faults.
+Learners must visibly inspect original ER export and both stopped Flow
+directions before repair progression, then compare reachable paths before
+inspection repairs. Task instructions name objectives and scopes; optional
+progressive hints contain the exact fixes. ARS/gateway branch-to-branch exchange
+is explained before assessment. Native SD-WAN-subnet and GatewaySubnet UDRs
+independently steer the original site pair through actual Azure Firewall.
+Both original initiation directions and ordered appliance chains are checked.
+NVA static-route editing is not exposed by native controls, so this chapter
+uses the modeled Azure hosting-subnet route instead, not vendor FIB inference.
+Final credit requires fresh exact ER export and Forward/Return observations
+after the repairs. No route-map, gateway-summary, HA, vendor-internal, elapsed
+convergence, Firewall policy/NAT or live-session claim is made.
+
+The edition descriptions below are historical unless superseded above.
+
 Tasks may include localized `orientation` text for optional, ungraded native-tool
-exploration before the assessed instruction. C01 introduces the local paired
-path results first, then the actual canvas peering highlight after the learner
-creates Application-Partner peering. Same-VNet paths have no inter-VNet line to
-animate. Orientation never records an observation or awards credit; preserve
+exploration before the assessed instruction. C01's first task requires native
+local Forward/Return paths and the related effective route; peering highlight
+exploration remains optional. Same-VNet paths have no inter-VNet line to animate.
+Orientation never records an observation or awards credit; preserve
 task/check/award identities, assessment versions and XP when changing it.
 Inspection failures must remain visible after restoring a saved network:
 recognizing the requested view does not waive configuration or routing checks.
 The shared configuration matcher supplies mismatch diagnostics; an unexpected
 saved UDR table is named with the route-table-library action needed to remove it.
 
-`curriculum-v2.ts` publishes `azure-routing-v2`: 81 assessed tasks in twelve
-linear chapters, 1,480 available XP and a checkpoint after every chapter. The order is
+The twelve historical chapters of `azure-routing-v2` supply 81 assessed tasks,
+1,480 available XP and their original checkpoints. Their relative order is
 private peering, Azure Firewall/UDRs, introductory Standard Virtual WAN,
 secured private Virtual WAN, static VPN, VPN BGP, ExpressRoute foundations,
 ExpressRoute location resilience, ER/VPN backup, two-snapshot NVA HA,
 multi-hub segmentation and an independent-fault handover.
-Azure Route Server is an ungraded architectural comparison in the HA chapter.
+Azure Route Server also has the regular guided C10b chapter after HA. Course
+version 12 inserts `v2-ars-nva-ha` with 20 new assessed tasks and 200 first-time
+XP; the twelve historical chapters still supply 81 tasks and 1,480 XP. C11/C12
+IDs, display numbers, existing awards and all belt gates remain unchanged.
+The inserted lesson declares `introducedInVersion: 12`; returning learners can
+retain later access and explicitly take it without compulsory reassessment.
+Its native starter keeps the original workload/NVA identities, uses ARS
+propagation and prepares one unattached disabled direct-pin UDR table.
+VM failure is the saved original-appliance flag; native restoration removes it,
+so configuration checks treat missing and false as restored. Independent
+effective route and packet inspections assess bounded exact-address flows, not
+unknown security/application readiness. Equal-ranked representatives cannot
+certify ECMP or stateful symmetry; SNAT/stateless alternatives are interpretation
+only.
+
+The previous course content version 11 kept the 81 task/check/award identities, 1,480 XP,
+final checkpoints and first-earned prices. C01, C06, C07, C08 and C09 lesson
+versions are 2; C10 remains 4 and C11 remains 2. C01 `inspect-local`, C06
+`inspect-workload`/`propagate`, and all non-checkpoint C08/C09 tasks use assessment
+version 2. C07 changes visible Amsterdam labels only. Completed challenges stay
+accessible; revised editions are optional replay, legacy editions remain unknown,
+and replay never silently replaces active practice.
+
+C01 requires independently visible native Forward/Return evidence for
+Application Workload `10.21.1.10` to Operations `10.21.2.10`, then its local
+effective route. C06 binds the exact `bgp-suppressed:app-work` indication to a
+visible original-subnet route inspection, the native propagation repair, and
+fresh clearance of that same indication. Other findings remain visible. A panel
+opening, total count, unrelated repair or historical completion is not proof.
+The cause observation is session-local; after reloading repaired practice,
+explicitly replay/restart C06 to collect cause and clearance again.
+
+Native path roots expose read-only `data-learning-observation` status for the
+current matching observation: `pending` or `accepted`. Acceptance comes from the
+runner's current-binding acknowledgement, not observer emission or elapsed time.
+Browser helpers wait for acceptance with existing assertion timeouts before
+closing the path explorer; never set this metadata or inject acknowledgement.
+The continuous-visible dwell and revision/failure guards remain unchanged.
+
+C08 and C09 use native **Simulate failure of ER location Amsterdam** and
+**Restore ER location Amsterdam**, not disabled baseline attachments. The runner
+matches exact active failure keys and a monotonic session revision, applies
+`projectAzFailures()` only to the evaluation copy, and rejects wrong/restored
+faults, lost overlays and late asynchronous evidence. Every original baseline
+attachment must remain enabled with its original location and target ownership.
+C08 requires the surviving London path, independent Warehouse return table and
+London export. C09 requires the prepared BGP VPN, original packet addresses,
+workload VPN selection and separately visible Warehouse return route. Restore
+is explicit after outage evidence; it invalidates unfinished outage proof.
+Reload does not persist the failure: reapply it and inspect fresh evidence.
+Guidance reveals controls without operating them. Metro can provide two-location
+redundancy within one circuit; circuit count alone is not location diversity.
+These are steady-state route checks, not firewall permission, physical-facility
+validation, elapsed convergence or session continuity.
 
 C11 keeps two same-WAN hubs throughout. Red and Blue each have local West
 peers and an East peer, with only Red East's cross-hub publication initially
@@ -346,6 +427,13 @@ reading acknowledgement, not new grading or credit. Reload restores awarded
 history and resumes the first unmet task; completed explanations remain reviewable.
 Unknown results do not retry in a
 loop; retry is offered only for assessment or recording failures.
+Assessment failures expose the platform status, version identity, error codes,
+messages and unassessed reasons, or the admission exception. Keep these details
+visible after an accepted inspection instead of hiding them behind generic
+feedback. A verifier failure does not justify resetting the practice network.
+Plain-JSON admission failures include the field path and value type, not the
+rejected value. Use that path to fix the native producer; do not strip arbitrary
+fields or relax request admission to make a task pass.
 
 **Show me where** navigates without itself reporting evidence. A native route
 inspector reports only after its entire requested prefix text (or the exact table
@@ -991,12 +1079,33 @@ guidance target must be used so its scenario scope is actually validated.
 The policy is exported as `courseCompatibilityPolicy` for downstream stages.
 The runner and persistent ledger consume these stable identities.
 
+### Live learning telemetry preflight
+
+Before each challenge or curriculum compatibility decision, check the private
+[Learning progress dashboard](https://telemetry.aznet-simulator.com/). Record
+the snapshot's UTC timestamp, opted-in account count, and count of accounts that
+completed at least one challenge in the review decision. For belt changes, also
+record the Black Belt account count. Check the dashboard's freshness and coverage;
+do not reuse a previous review's counts as current evidence.
+
+These aggregates cover only opted-in, cloud-synced accounts in the current
+curriculum, not local-only or non-consenting learners or archived curricula.
+A fresh zero lowers observed impact within that coverage; it does not establish
+that no learners are affected and does not authorize silently discarding earned
+progress. Keep the compatibility and migration decision explicit.
+
+If the dashboard or relevant metrics are unavailable, stale, or inaccessible,
+record the affected counts as **unknown** and default to preserving compatibility.
+Do not change access controls or telemetry consent to obtain a count. Record
+telemetry evidence in the specific review, not as enduring counts in this guide.
+
 | Change | Required action |
 | --- | --- |
 | Typo, translation, presentational wording or reorder | Keep task ID, assessment version and award ID; increment content version for publication |
 | New starter assumptions, bindings, correct answer or grading | Increment lesson content version and affected tasks' `assessmentVersion`; require current mastery for incomplete challenges and offer optional replay for completed challenges |
 | Changed point values or belt thresholds | Change content config; retain points recorded at original award and disclose changed targets |
 | New task inserted before current/completed content | Keep history; require inserted prerequisites in incomplete challenges; offer optional updated-edition replay in completed challenges without fabricating task passes |
+| New chapter inserted into an existing journey | Set `introducedInVersion` to its first course content version. Existing profiles with earlier current-course completion records keep their progression; new learners take the regular sequence. Offer explicit entry to the added chapter after its prerequisites |
 | Exceptional mandatory reassessment | Set lesson `reassessmentPolicy: 'required'` explicitly; revised task prerequisites then gate progression, but historical XP and belts remain |
 | Removed task/lesson | Archive its completion/award; never transfer credit to replacement IDs |
 | Deliberately new credit | New award ID plus explicit migration policy; a version bump alone cannot award twice |
@@ -1009,6 +1118,16 @@ Ordinary updates derive access from historical challenge completion, independent
 of strict current-task passes. History UI labels the available edition and
 offers explicit current-edition replay, keeping old records and first awards.
 Replaying the same recorded task/assessment/edition does not append duplicates.
+
+The sidebar offers a non-modal update notice and a permanent challenge table
+inside its options. The table shows completed edition/date, current edition,
+status and an explicit Start/Replay action for each chapter. Starting an added
+chapter is separate from loading its network: neither navigation nor the notice
+silently replaces active practice. A returning learner can return to ordinary
+progression after visiting added content. Added chapters have real tasks and
+new first-earned awards, not fabricated completion or repeated historical XP.
+`introducedInVersion` establishes chapter availability, not a legacy lesson
+edition; never use it to infer which edition a learner completed.
 
 Legacy ledger records remain unchanged. A legacy completion for the lesson's
 stable final task establishes previous challenge completion with **edition not

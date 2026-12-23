@@ -1,6 +1,7 @@
 import { createEmptyAzNetTopology, type AzNetTopology, type AzVNet, type AzVnetPeering } from '../azure-net/model'
 import type { Requirement, FlowRequirement } from '../platform/contract'
 import { haLessonPacket, haLessonTopology } from './ha-scenario'
+import { hybridCapstoneRequirements, hybridCapstoneTopology } from './hybrid-capstone-scenario'
 
 export const curriculumV2Packet = haLessonPacket
 export const curriculumV2LessonIds = [
@@ -86,16 +87,16 @@ function hybrid(kind: 'static' | 'bgp' | 'er' | 'locations' | 'backup') {
     t.udrTables = [{ id: 'workload-routes', name: 'Application route publication', disableBgpRoutePropagation: true, routes: [] }]
   }
   if (['er', 'locations', 'backup'].includes(kind)) {
-    t.erLocations = [{ id: 'location-a', name: 'A - Amsterdam', peeringLocation: 'Amsterdam', sku: 'Standard' }]
+    t.erLocations = [{ id: 'location-a', name: 'Amsterdam', peeringLocation: 'Amsterdam', sku: 'Standard' }]
     t.erLinks = [
-      { id: 'warehouse-er-a', name: 'Warehouse private peering A (aggregate)', locationId: 'location-a', targetKind: 'site', targetId: 'warehouse', enabled: kind !== 'er' },
-      { id: 'azure-er-a', name: 'Azure gateway attachment A', locationId: 'location-a', targetKind: 'vnet-gateway', targetId: 'er-gateway', enabled: kind !== 'er' },
+      { id: 'warehouse-er-a', name: 'Warehouse private peering Amsterdam (aggregate)', locationId: 'location-a', targetKind: 'site', targetId: 'warehouse', enabled: kind !== 'er' },
+      { id: 'azure-er-a', name: 'Azure gateway attachment Amsterdam', locationId: 'location-a', targetKind: 'vnet-gateway', targetId: 'er-gateway', enabled: kind !== 'er' },
     ]
     if (kind === 'locations') {
-      t.erLocations.push({ id: 'location-b', name: 'B - London', peeringLocation: 'London', sku: 'Standard' })
+      t.erLocations.push({ id: 'location-b', name: 'London', peeringLocation: 'London', sku: 'Standard' })
       t.erLinks.push(
-        { id: 'warehouse-er-b', name: 'Warehouse private peering B (aggregate)', locationId: 'location-b', targetKind: 'site', targetId: 'warehouse', enabled: false },
-        { id: 'azure-er-b', name: 'Azure gateway attachment B', locationId: 'location-b', targetKind: 'vnet-gateway', targetId: 'er-gateway', enabled: true },
+        { id: 'warehouse-er-b', name: 'Warehouse private peering London (aggregate)', locationId: 'location-b', targetKind: 'site', targetId: 'warehouse', enabled: false },
+        { id: 'azure-er-b', name: 'Azure gateway attachment London', locationId: 'location-b', targetKind: 'vnet-gateway', targetId: 'er-gateway', enabled: true },
       )
     }
   }
@@ -145,46 +146,11 @@ function isolatedSegments() {
   t.vnets.push(net('shared-service', 'Shared services', 107))
   return t
 }
-function segmented(capstone = false) {
-  const t = createEmptyAzNetTopology(), offset = capstone ? 40 : 0
-  t.vwanHubs = [
-    { id: 'west-hub', name: 'West managed hub', region: 'swedencentral', preference: 'ExpressRoute',
-      routingIntent: { private: false, internet: false }, routeTables: [
-        { id: 'workloads', name: 'Workloads', labels: [capstone ? 'shared' : 'workloads-local'] },
-        { id: 'local-services', name: 'Local services', labels: [] },
-        { id: 'tenant-only', name: 'Restricted tenant', labels: ['tenant'] },
-      ] },
-    { id: 'east-hub', name: 'East managed hub', region: 'westeurope', preference: 'ExpressRoute',
-      routingIntent: { private: false, internet: false }, routeTables: [{ id: 'regional-services', name: 'Regional services', labels: ['shared'] }] },
-  ]
-  t.vnets = [net('west-app', capstone ? 'New checkout API' : 'Application', 101 + offset),
-    net('west-local', capstone ? 'New inventory API' : 'Local shared service', 102 + offset),
-    net('east-service', capstone ? 'New order service' : 'Regional shared service', 103 + offset),
-    net('west-ops', 'Operations', 104 + offset), net('west-tenant', 'Restricted tenant', 105 + offset)]
-  t.vnets[0].vwanHubAttachment = attachment('west-hub', true, 'workloads',
-    capstone ? ['workloads', 'local-services', 'defaultRouteTable'] : ['workloads', 'local-services'], capstone ? [] : ['shared'])
-  t.vnets[1].vwanHubAttachment = attachment('west-hub', true, 'local-services', capstone ? ['local-services', 'workloads'] : ['local-services'])
-  t.vnets[2].region = 'westeurope'
-  t.vnets[2].vwanHubAttachment = attachment('east-hub', true, 'regional-services', ['regional-services'], capstone ? [] : ['shared'])
-  t.vnets[3].vwanHubAttachment = attachment('west-hub', true, 'workloads', ['workloads'])
-  t.vnets[4].vwanHubAttachment = attachment('west-hub', true, 'tenant-only', ['tenant-only'], ['tenant'])
-  // Previously taught ER is context, not a third capstone fault or a new technology.
-  if (capstone) {
-    t.sites = [{ id: 'warehouse', name: 'New warehouse', asn: 65022, prefixes: ['172.26.0.0/24'] }]
-    t.erLocations = [{ id: 'location-a', name: 'Amsterdam', peeringLocation: 'Amsterdam', sku: 'Standard' }]
-    t.erLinks = [
-      { id: 'warehouse-er-a', name: 'Working warehouse private peering', locationId: 'location-a', targetKind: 'site', targetId: 'warehouse', enabled: true },
-      { id: 'azure-er-a', name: 'Working west hub attachment', locationId: 'location-a', targetKind: 'vwan-hub', targetId: 'west-hub', enabled: true,
-        hubRouting: { status: 'configured', associatedTableId: 'defaultRouteTable', propagatedTableIds: ['workloads'], labels: [] } },
-    ]
-  }
-  return t
-}
 export const curriculumV2Topologies: Record<CurriculumV2LessonId, AzNetTopology> = {
   'v2-peering': base(), 'v2-firewall': firewall(), 'v2-wan': wan(), 'v2-secured-wan': wan(true),
   'v2-static-vpn': hybrid('static'), 'v2-bgp': hybrid('bgp'), 'v2-expressroute': hybrid('er'),
   'v2-er-locations': hybrid('locations'), 'v2-vpn-backup': hybrid('backup'), 'v2-nva-ha': ha(),
-  'v2-segmentation': isolatedSegments(), 'v2-handover': segmented(true),
+  'v2-segmentation': isolatedSegments(), 'v2-handover': hybridCapstoneTopology(),
 }
 for (const [id, t] of Object.entries(curriculumV2Topologies)) t.name = `Retailer comparison — ${id}`
 
@@ -235,23 +201,6 @@ const sharedServiceRequirements: Requirement[] = curriculumV2Segments.flatMap((s
   { id: `shared-reply-${segment.id}`, kind: 'route', table: 'west-hub', hubTableId: 'shared-services',
     prefix: `10.${segment.octet}.0.0/16`, expectation: 'present' },
 ])
-export function curriculumV2SegmentRequirements(capstone = false): Requirement[] {
-  const o = capstone ? 40 : 0, address = (n: number) => `10.${n + o}.1.10`
-  return [
-    flow('original-regional-service', subnet('west-app'), subnet('east-service'), address(101), address(103)),
-    flow('local-service', subnet('west-app'), subnet('west-local'), address(101), address(102)),
-    flow('operations', subnet('west-app'), subnet('west-ops'), address(101), address(104)),
-    flow('application-to-tenant', subnet('west-app'), subnet('west-tenant'), address(101), address(105), 'deny'),
-    flow('tenant-to-application', subnet('west-tenant'), subnet('west-app'), address(105), address(101), 'deny'),
-    { id: 'source-regional-route', kind: 'route', table: 'west-hub', hubTableId: 'workloads', prefix: `10.${103 + o}.0.0/16`, expectation: 'present' },
-    { id: 'independent-reply-route', kind: 'route', table: 'east-hub', hubTableId: 'regional-services', prefix: `10.${101 + o}.0.0/16`, expectation: 'present' },
-    { id: 'local-publication', kind: 'route', table: 'west-hub', hubTableId: 'workloads', prefix: `10.${102 + o}.0.0/16`, expectation: 'present' },
-    { id: 'tenant-not-published', kind: 'route', table: 'west-hub', hubTableId: 'workloads', prefix: `10.${105 + o}.0.0/16`, expectation: 'absent' },
-    { id: 'tenant-cannot-initiate', kind: 'route', table: 'west-hub', hubTableId: 'tenant-only', prefix: `10.${101 + o}.0.0/16`, expectation: 'absent' },
-    { id: 'default-not-substituted', kind: 'route', table: 'west-hub', hubTableId: 'defaultRouteTable', prefix: `10.${103 + o}.0.0/16`, expectation: 'absent' },
-    ...(capstone ? [flow('working-warehouse', subnet('west-app'), { kind: 'site' as const, siteId: 'warehouse' }, address(101), '172.26.0.10')] : []),
-  ]
-}
 export const curriculumV2Requirements: Record<CurriculumV2LessonId, Requirement[]> = {
   'v2-peering': [
     ...basic(),
@@ -266,7 +215,7 @@ export const curriculumV2Requirements: Record<CurriculumV2LessonId, Requirement[
   'v2-static-vpn': warehouse(), 'v2-bgp': warehouse(true), 'v2-expressroute': warehouse(),
   'v2-er-locations': warehouse(), 'v2-vpn-backup': warehouse(), 'v2-nva-ha': curriculumV2HaRequirements('standby'),
   'v2-segmentation': [...curriculumV2IsolationRequirements, ...curriculumV2SharedForwardRequirements, ...sharedServiceRequirements],
-  'v2-handover': curriculumV2SegmentRequirements(true),
+  'v2-handover': hybridCapstoneRequirements(),
 }
 export const curriculumV2RegionalRequirements: Requirement[] = [
   ...curriculumV2Requirements['v2-wan'].slice(0, 4),

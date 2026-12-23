@@ -14,12 +14,60 @@ or [Japanese](README.ja.md#worked-experiments) guide. The same instructions,
 sample downloads and localized screenshots ship in the
 [web/offline guide](../public/docs/index.html#worked-experiments).
 
-The default **Reference topologies** collection contains focused reference
-architectures. **Validation scenarios** is a separate, explicitly selected
-collection containing small control/fault cases and two dense diagnostic stress
-cases. Validation does not mean that every configuration in a fixture is healthy.
+The gallery opens with **All collections**, so every concept track, including
+**Routing traps and diagnostics**, is discoverable without first knowing which
+collection contains it. Select **Reference topologies** for focused reference
+architectures, or **Validation scenarios** for small control/fault cases and dense
+diagnostic stress cases. The concept-track selector offers only tracks present
+in the selected collection. Card roles and qualification labels remain unchanged:
+visibility in the default view does not turn a fault lab into a reference design.
+Validation does not mean that every configuration in a fixture is healthy.
 Difficulty describes the knowledge needed to investigate the sample, not a
 qualification earned by loading it.
+
+The **Application Gateway** collection compares four designs: basic HTTPS
+proxying, parallel Firewall egress, AppGW behind a Premium TLS-inspecting
+application-rule Firewall, and AppGW in front of Firewall with symmetric backend UDRs.
+See the [sample downloads](../samples/README.md#application-gateway).
+
+Right-click Application Gateway and choose **Test HTTP(S) flow**. Use
+**HTTP(S) request**, service `appgw`, external client `198.51.100.10`,
+frontend IP address `public`,
+HTTPS host `app.example.test`, port `443`, path `/` and source port `49152`.
+Click **Test application flow**. The client-to-listener and gateway-to-backend
+connections are evaluated separately. Azure Firewall DNAT controls appear only
+when the topology declares Firewall DNAT public IPs, not for AppGW proxying.
+Each example has an owned web VM at `192.168.1.4`, AppGW instance
+`192.168.200.7` and private frontend `192.168.200.4`. Firewall examples attach
+a canonical Firewall Policy to `192.168.100.4`. Gallery guides identify a
+single NSG or return-UDR edit and its expected failure.
+
+For **AppGW behind Firewall**, instead select workload
+`client-vm` / `client-nic` / `client-ip` (`192.168.10.4`), service `appgw`,
+frontend `private`, HTTPS `app.example.test:443`, path `/`, source port `49152`.
+This bounded adaptation uses the original private frontend, not public DNAT.
+The public frontend remains declared for traditional AppGW management.
+Client-to-Firewall, Firewall-to-AppGW and AppGW-to-workload are three separate
+connections. The canonical Premium policy enables TLS inspection and the exact
+HTTPS application rule sets `terminateTls: true`; neither certificate imports
+nor trust metadata are required. TLS is declared, not executed.
+
+The Firewall-to-AppGW connection has 59 independent reply witnesses for usable
+Firewall subnet addresses `192.168.100.4` through `192.168.100.62`. Dropping only
+`192.168.100.32/27` on the AppGW subnet leaves the representative peer reachable
+but makes the aggregate reply not assessed. AppGW appends the representative
+Firewall peer to X-Forwarded-For with source-subnet uncertainty, not the original
+client or a recovered header chain. The backend source is `192.168.200.7`.
+Changing `application-collection` from allow to deny blocks the configured
+application flow; restoring allow restores its modeled configuration.
+
+These are declared data-plane examples, not TLS or security-inspection tests.
+WAF is disabled; actual health, handshakes, trust, IDPS and application
+availability remain unassessed. Real deployments must establish trust for the
+certificate chain presented by an inspecting Firewall, including on AppGW
+when it is the TLS client. Neither CA import nor AppGW trusted-root import is
+required by the simulator. The outbound default route is a route-selection
+witness, not proof of permitted outbound traffic or delivery.
 
 Collection membership is not qualification. Every card separately identifies a
 **reference candidate**, **healthy control**, **intentional fault lab** or
@@ -27,7 +75,7 @@ Collection membership is not qualification. Every card separately identifies a
 model-qualified. Unqualified guides explain the remaining evidence gap rather
 than treating a related documentation link as architectural validation.
 
-Within either collection, concept tracks put the investigation before the
+Within each collection, concept tracks put the investigation before the
 historical filename:
 
 | Track | Intended task |
@@ -47,6 +95,34 @@ companion. **Why does BGP bypass a broader inspection route?** and
 **What does each configured UDR next hop do?** isolate route-selection
 foundations. The original UC7 and UC8 remain separately addressable; neither
 dense fixture is silently redirected to a different design.
+
+Four bounded experiments are also cross-listed under **Routing traps and
+diagnostics**, using their existing IDs and guides: `minimal-bgp-lpm` for
+summary-route inspection bypass, `uc2-gateway-subnet-missing-udr-asymmetry`
+for the missing return UDR (with UC1 as a healthy comparison),
+`uc4-private-endpoint-udr-override` for hosting-subnet route policies, and
+`minimal-peering-route-override` for a single-address blackhole with a healthy
+neighbor. UC4's guide isolates one endpoint-policy edit and a cross-spoke control;
+it does not require another copy of the broader topology. Original collections,
+primary tracks, roles and qualifications remain intact. All-track browsing shows
+each design once in its primary track; selecting diagnostics includes its
+cross-listed designs without counting them twice.
+
+### Per-item visibility flags
+
+Set `enabled: false` on an individual `SampleGalleryEntry` in
+`src/sample-catalog.ts` or its imported gallery module to hide it. Omitted
+`enabled` means true; the four diagnostics above explicitly start enabled.
+These are author-controlled build-time metadata flags, independent for every
+item, not a user settings dashboard or simulation switches.
+
+Disabled items are excluded from gallery cards, search, collection and track
+choices, displayed totals and the compact sample selector. Empty collections
+and tracks disappear. A disabled current sample keeps a hidden selector option
+so its identity is retained without offering it as a new browsing choice.
+Stable IDs, aliases, direct `?sample=` links, JSON imports, saved workspaces and
+native simulation remain supported and unchanged. Do not remove topology files
+or aliases when disabling a card. Optional gallery metadata remains lazy.
 
 Each card provides purpose, prerequisites, key concepts, supported inspection
 tools, limits and a suggested experiment. Study guides are expandable to avoid
@@ -82,6 +158,12 @@ not yet qualified, even where individual engine tests already exist.
 | `minimal-peering-route-override` | Full Hybrid | Validation / foundations | Foundational | Intentional fault lab / model-qualified | Same two-VNet principle with only one destination-specific blackhole UDR |
 | `minimal-bgp-lpm` | Full Hybrid | Reference / foundations | Foundational | Reference / model-qualified | One VNet isolates prefix length from route-source priority; smaller companion to UC7 |
 | `minimal-udr-next-hops` | Full Hybrid | Reference / foundations | Foundational | Reference / model-qualified | One VNet demonstrates four configured next-hop types without UC8's gateway-transit trap |
+| `appgw-only` | Full Hybrid | Application Gateway / inspection | Intermediate | Reference / model-qualified | Separate public client and HTTPS backend connections; no Firewall |
+| `appgw-firewall-parallel` | Full Hybrid | Application Gateway / inspection | Intermediate | Reference / model-qualified | Inbound HTTPS bypasses Firewall; workload default UDR selects Firewall |
+| `appgw-behind-firewall` | Full Hybrid | Application Gateway / inspection | Intermediate | Reference / model-qualified | Premium HTTPS application rule and original private frontend with three independent connections; actual inspection remains unassessed |
+| `appgw-before-firewall` | Full Hybrid | Application Gateway / inspection | Intermediate | Reference / model-qualified | Explicit network policy and symmetric backend UDRs preserve the AppGW source |
+| `firewall-return-asymmetry-risk` | Full Hybrid | Validation / diagnostics | Intermediate | Intentional fault lab / model-qualified | A selected broad spoke UDR exposes possible Firewall return asymmetry; narrow only to common services |
+| `gateway-subnet-hub-udr-risk` | Full Hybrid | Validation / diagnostics | Intermediate | Intentional fault lab / model-qualified | Diagnose a hub-wide GatewaySubnet UDR in ER/VPN coexistence without predicting an internal BGP failure |
 | `azure-vnet-indirect-firewall` | Full Hybrid | Reference / inspection | Intermediate | Reference / model-qualified | Qualify only the documented indirect-spoke experiment and its separate controls |
 | `subnet-peering` | Full Hybrid | Validation / foundations | Intermediate | Specialist / pending | Review feature restrictions; not a whole-VNet peering baseline |
 | `connected-vnet-groups` | Full Hybrid | Reference / multi-region | Intermediate | Reference / model-qualified | Withdraw one membership; preserve the overlapping-group non-transitivity boundary |
@@ -105,6 +187,41 @@ control-plane or forwarding conditions, while the larger references provide
 context those fixtures intentionally omit. Consolidation is at the discovery
 layer: one shared catalog replaces duplicated workspace gallery metadata, and
 stress cases no longer compete with clean reference starting points.
+
+## Small routing-risk investigations
+
+These two independently authored cases are inspired by
+[Don't let your Azure Routes bite you](https://blog.cloudtrooper.net/2020/11/28/dont-let-your-azure-routes-bite-you/).
+Both appear under **Routing traps and diagnostics**, with English and Japanese
+study guides, source links, exact edits and explicit model boundaries.
+
+In `firewall-return-asymmetry-risk`, inspect the warning naming **Application
+inspection routes / Inspect hub**, its source subnet and the Firewall subnet.
+The diagnostic checks native winning routes across the possible return-address
+domain, not one guessed instance IP or CIDR overlap alone. More-specific direct
+exceptions remove only the covered risk; partial exceptions do not establish
+safety. Change `risk-inspect-hub` from `10.90.0.0/16` to `10.90.2.0/24`.
+The warning disappears while owned `10.91.1.4` and common-services `10.90.2.4`
+still traverse `risk-fw` independently in both directions. The declared public
+DNAT rule provides context, not proof of a failing connection. This is possible
+managed-instance asymmetry, not selection of a particular instance or a
+prediction that every connection fails.
+
+In `gateway-subnet-hub-udr-risk`, the hub has supported ER and route-based VPN
+gateway prerequisites, a separate `GatewaySubnet`, Firewall, common services,
+one spoke and one VPN branch. The deliberately broad `coexist-inspect-hub` UDR
+includes `GatewaySubnet` and triggers the existing coexistence error. Narrow it
+from `10.92.0.0/16` to `10.92.2.0/24`, retaining the separate
+`10.93.0.0/16` workload-return UDR. The overlap error clears; the informational
+coexistence limitations remain. In the repaired state, branch `172.20.1.4`
+communicates with workload `10.93.1.4` and services `10.92.2.4` through
+`coexist-fw` in both directions.
+
+The faulty coexistence configuration is retained for diagnosis, not assigned a
+fabricated BGP-down state, withdrawal sequence or deterministic workload outage.
+Managed Firewall sessions and internal gateway BGP sessions remain outside the
+model. Undoing either repair restores its original configuration finding.
+No live Azure lab is needed to qualify these bounded diagnostic experiments.
 
 ## Minimal route-selection references
 

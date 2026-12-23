@@ -7,13 +7,79 @@ import { applicationPlatformRequest } from '../tests/fixtures/application'
 import { executePlatform } from '../src/platform/service'
 import { PlatformJobs } from './jobs'
 import { applicationTcpTopology, applicationTcpRequest } from '../tests/fixtures/application-tcp'
-import { applicationFirewallTopology, applicationFirewallRequest, applicationFirewallTransparentTopology, applicationFirewallTransparentRequest } from '../tests/fixtures/application-firewall'
+import { applicationFirewallTopology, applicationFirewallRequest, applicationFirewallTransparentTopology, applicationFirewallTransparentRequest, applicationFirewallRemoteTopology, applicationFirewallControlScenario } from '../tests/fixtures/application-firewall'
 import { applicationHttpRequest, applicationHttpTopology } from '../tests/fixtures/application-http'
-import { applicationHttpFirewallRequest, applicationHttpFirewallTopology } from '../tests/fixtures/application-http-firewall'
+import { applicationHttpFirewallRequest, applicationHttpFirewallTopology, applicationInspectedFrontendTopology } from '../tests/fixtures/application-http-firewall'
 import { applicationHttpPathRequest, applicationHttpPathTopology } from '../tests/fixtures/application-http-path'
+import { resolveFirewallPolicy } from '../src/firewall-policy'
+import { migrateFirewallPolicy } from '../src/firewall-policy-edit'
 
 const compiled = createRequire(import.meta.url)('../platform-dist/service.cjs') as { executePlatform: typeof executePlatform }
 describe('shared application headless contracts', () => {
+  it('preserves declared inspected frontend connections and all-instance failures through source, compiled and workers', async () => {
+    const topology = applicationInspectedFrontendTopology()
+    const request = { contractVersion: 2 as const, operation: 'application' as const, document: { mode: 'full' as const, topology }, application: applicationHttpRequest() }
+    const jobs = new PlatformJobs(resolve('platform-dist', 'worker.cjs'))
+    try {
+      for (const blocked of [false, true]) {
+        if (blocked) {
+          topology.udrTables.push({ id: 'instance-return', name: 'Instance return', disableBgpRoutePropagation: false,
+            routes: [{ id: 'partial-drop', name: 'Drop nonrepresentative instances', prefix: '10.92.2.32/27', nextHopType: 'None', enabled: true }] })
+          topology.vnets.find(vnet => vnet.id === 'proxy')!.subnets[0].routeTableId = 'instance-return'
+        }
+        const expected = executePlatform(request)
+        expect(expected.errors).toEqual([])
+        expect(expected.application?.configuration).toBe(blocked ? 'not-assessed' : 'satisfied')
+        expect(expected.application?.connections?.find(connection => connection.id === 'firewall-to-gateway')?.returnVariants).toHaveLength(59)
+        expect(compiled.executePlatform(request)).toEqual(expected)
+        expect(await jobs.run(request)).toEqual(expected)
+      }
+    } finally { jobs.close() }
+  })
+  it('preserves conditional control sidecars, stale subjects and strict admission through source, compiled and worker providers', async () => {
+    const { topology, application } = applicationFirewallControlScenario()
+    const request = { contractVersion: 2 as const, operation: 'application' as const, document: { mode: 'full' as const, topology }, application }
+    const jobs = new PlatformJobs(resolve('platform-dist', 'worker.cjs'))
+    try {
+      for (const state of ['matched', 'stale', 'malformed'] as const) {
+        if (state === 'stale') application.sourcePort++
+        if (state === 'malformed') Object.assign(application.controlEvidence!, { observedDetection: true })
+        const expected = executePlatform(request)
+        if (state === 'malformed') {
+          expect(expected.errors.length).toBeGreaterThan(0)
+          expect(expected.application).toBeUndefined()
+        } else {
+          expect(expected.errors).toEqual([])
+          expect(expected.application).toMatchObject({ configuration: 'not-assessed', availability: 'not-assessed', connections: [] })
+          expect(expected.application!.firewallControls!.controls[1].conditionalAction).toBe(state === 'matched' ? 'deny' : 'not-assessed')
+        }
+        expect(compiled.executePlatform(request)).toEqual(expected)
+        if (state === 'malformed') await expect(jobs.run(request)).rejects.toThrow('observedDetection')
+        else expect(await jobs.run(request)).toEqual(expected)
+      }
+    } finally { jobs.close() }
+  })
+  it.each(['application', 'network', 'dnat'] as const)('executes canonical %s Firewall Policy through source, compiled and worker providers', async (mode) => {
+    const topology = migrateFirewallPolicy(mode === 'application' ? applicationFirewallTopology() : applicationHttpFirewallTopology(mode), 'firewall')
+    const policy = resolveFirewallPolicy(topology, 'firewall')!
+    policy.dnsProxy = { enabled: true, servers: ['10.93.1.4'], configuration: 'complete' }
+    const request = { contractVersion: 2 as const, operation: 'application' as const, document: { mode: 'full' as const, topology },
+      application: mode === 'application' ? applicationFirewallRequest() : applicationHttpFirewallRequest() }
+    if (mode === 'network') request.application = applicationHttpRequest()
+    const jobs = new PlatformJobs(resolve('platform-dist', 'worker.cjs'))
+    try {
+      const expected = executePlatform(request)
+      expect(expected.errors).toEqual([])
+      expect(expected.application?.configuration).toBe('satisfied')
+      expect(compiled.executePlatform(request)).toEqual(expected)
+      expect(await jobs.run(request)).toEqual(expected)
+      policy.dnsProxy.enabled = 'unknown'
+      const unknownDns = executePlatform(request)
+      expect(unknownDns.application?.configuration).toBe(mode === 'application' ? 'not-assessed' : 'satisfied')
+      expect(compiled.executePlatform(request)).toEqual(unknownDns)
+      expect(await jobs.run(request)).toEqual(unknownDns)
+    } finally { jobs.close() }
+  })
   it('preserves ordered path/default identity, selected health and invalid-reference failures through source, compiled and worker execution', async () => {
     const topology = applicationHttpPathTopology()
     const request = { contractVersion: 2 as const, operation: 'application' as const, document: { mode: 'full' as const, topology },
@@ -92,6 +158,21 @@ describe('shared application headless contracts', () => {
       }
     } finally { jobs.close() }
   })
+  it('preserves original public and hybrid proxy endpoints and independent return scope across source, compiled and worker execution', async () => {
+    const jobs = new PlatformJobs(resolve('platform-dist', 'worker.cjs'))
+    try {
+      for (const kind of ['external', 'vpn', 'er'] as const) {
+        const request = { contractVersion: 2 as const, operation: 'application' as const,
+          document: { mode: 'full' as const, topology: applicationFirewallRemoteTopology(kind) }, application: applicationFirewallRequest() }
+        const expected = executePlatform(request)
+        expect(expected.errors).toEqual([])
+        expect(expected.application?.configuration).toBe('satisfied')
+        expect(expected.application?.availability).toBe('not-assessed')
+        expect(compiled.executePlatform(request)).toEqual(expected)
+        expect(await jobs.run(request)).toEqual(expected)
+      }
+    } finally { jobs.close() }
+  })
   it('preserves independent private TCP connection evidence in source, compiled and isolated execution', async () => {
     const topology = applicationTcpTopology()
     const request = { contractVersion: 2 as const, operation: 'application' as const, document: { mode: 'full' as const, topology }, application: applicationTcpRequest() }
@@ -159,7 +240,12 @@ describe('shared application headless contracts', () => {
         document: { mode: 'full' as const, topology: applicationHttpFirewallTopology('dnat') }, application: applicationHttpFirewallRequest() }
       const paths = { contractVersion: 2 as const, operation: 'application' as const,
         document: { mode: 'full' as const, topology: applicationHttpPathTopology() }, application: applicationHttpPathRequest() }
-      for (const input of [request, tcp, firewall, transparent, http, dnat, paths]) {
+      const remote = (['external', 'vpn', 'er'] as const).map(kind => ({ ...firewall,
+        document: { mode: 'full' as const, topology: applicationFirewallRemoteTopology(kind) } }))
+      const controls = applicationFirewallControlScenario()
+      const conditional = { ...firewall, document: { mode: 'full' as const, topology: controls.topology }, application: controls.application }
+      const inspected = { ...http, document: { mode: 'full' as const, topology: applicationInspectedFrontendTopology() } }
+      for (const input of [request, tcp, firewall, transparent, http, dnat, paths, ...remote, conditional, inspected]) {
         const expected = executePlatform(input)
         const started = (await call('start_simulation', { request: input })).structuredContent as { handle: string }
         let completed: Record<string, unknown> | undefined

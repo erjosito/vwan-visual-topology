@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react'
 import { t } from './i18n'
 import { inventoryOwners, pruneDeletedInventory, sameInventoryOwner, validateInventory, type InventoryOwner, type InventoryTopology } from './inventory'
 import { pruneDeletedPrivateDns } from './dns-workspace-admission'
@@ -17,27 +17,33 @@ import { contains, ipv4 } from './validation'
 import { subnetAddressError, vnetAddressError } from './azure-net/addressing'
 import { nextSubnetAddress } from './azure-net/subnet-allocation'
 import { ApplicationFlowPanel } from './ApplicationFlowPanel'
-import { applicationProjection, validateApplicationInventory, type ApplicationResult } from './application'
+import { applicationProjection, validateApplicationInventory, type ApplicationRequest, type ApplicationResult } from './application'
 import { revisionOf } from './platform/service'
 import { TopologyContextMenu, type ContextAction } from './TopologyContextMenu'
-import { networkDetailProjection, type DetailEntity, type DetailTarget } from './network-detail-projection'
+import { networkDetailBgpRelationships, networkDetailProjection, type DetailEntity, type DetailTarget } from './network-detail-projection'
+import type { AzNvaBgpPeer } from './azure-net/engine'
 import { NetworkDetailAttachments } from './NetworkDetailAttachments'
 import { NetworkDetailRelationships } from './NetworkDetailRelationships'
+import { NetworkDetailInternet } from './NetworkDetailInternet'
 import subnetIcon from './assets/azure/subnet.svg'
 import virtualNetworkIcon from './assets/azure/virtual-network.svg'
 import { guidanceAnchor } from './learning/guidance'
 import type { FlowLaunchContext as PacketTraceContext } from './flow-explorer'
 import { nvaBackendFailureAction } from './nva-backend-failure'
 
+const FirewallPolicyEditor = lazy(() => import('./FirewallPolicyEditor').then(module => ({ default: module.FirewallPolicyEditor })))
+
 export interface DetailBoundary { direction: 'forward' | 'reply'; destination: string; evidence: string; subnetIds: string[] }
 
-export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, initialLoadBalancerId, initialWorkloadSubnetId, boundaries = [], returnFocus, suspended = false, onSelect, onSelectTarget, onApplianceAction, onTracePacket, onExploreFlow, getContextActions, commit, onClose }: {
+export function NetworkDetail({ topology, owner, nvaBgpPeers, selectedId, selectedTargetId, initialLoadBalancerId, initialWorkloadSubnetId, initialFirewallId, boundaries = [], returnFocus, suspended = false, onSelect, onSelectTarget, onApplianceAction, onTracePacket, onExploreFlow, getContextActions, commit, onClose }: {
   topology: InventoryTopology
   owner: InventoryOwner
+  nvaBgpPeers?: Record<string, AzNvaBgpPeer[]>
   selectedId?: string
   selectedTargetId?: string
   initialLoadBalancerId?: string
   initialWorkloadSubnetId?: string
+  initialFirewallId?: string
   boundaries?: DetailBoundary[]
   returnFocus?: Element | null
   suspended?: boolean
@@ -58,10 +64,11 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
   const configurationDialog = useRef<HTMLDialogElement>(null)
   const configurationCloseButton = useRef<HTMLButtonElement>(null)
   const configurationOpener = useRef<Element | null>(null)
-  type Configuration = { kind: 'all' | 'workload' | 'new-workload' | 'load-balancer' | 'subnet' | 'application'; subnetId?: string; selector?: string }
+  type Configuration = { kind: 'all' | 'workload' | 'new-workload' | 'load-balancer' | 'subnet' | 'application' | 'firewall'; subnetId?: string; selector?: string; applianceId?: string; applicationServiceId?: string }
   const [configuration, setConfiguration] = useState<Configuration | undefined>(() => initialLoadBalancerId
     ? { kind: 'load-balancer', selector: `[data-learning-anchor=${JSON.stringify(guidanceAnchor('load-balancer-health', owner.id, initialLoadBalancerId))}]` }
-    : initialWorkloadSubnetId ? { kind: 'new-workload', selector: '[data-testid="add-workload-form"] input[name="name"]' } : undefined)
+    : initialWorkloadSubnetId ? { kind: 'new-workload', selector: '[data-testid="add-workload-form"] input[name="name"]' }
+      : initialFirewallId ? { kind: 'firewall', applianceId: initialFirewallId } : undefined)
   const pendingAction = useRef<(() => void) | undefined>(undefined)
   const openConfiguration = (value: Configuration) => {
     if (!configurationDialog.current?.open) configurationOpener.current = document.activeElement
@@ -77,6 +84,7 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
   const [loadBalancerId, setLoadBalancerId] = useState(initialLoadBalancerId)
   const [subnetQuery, setSubnetQuery] = useState('')
   const [subnetPage, setSubnetPage] = useState(0)
+  const [internetCheckSubnetId, setInternetCheckSubnetId] = useState<string>()
   const [sharedFocus, setSharedFocus] = useState<{ key: string; sequence: number }>()
   const [subnetFocus, setSubnetFocus] = useState<{ id: string }>()
   const [menu, setMenu] = useState<{ title: string; actions: ContextAction[]; x: number; y: number; invoker: HTMLElement }>()
@@ -103,6 +111,8 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
   }
   const [newWorkload, setNewWorkload] = useState(() => workloadDraft(initialWorkloadSubnetId ?? ''))
   const [applicationEvidence, setApplicationEvidence] = useState<{ topology: InventoryTopology; result?: ApplicationResult }>()
+  const [applicationServiceId, setApplicationServiceId] = useState('')
+  const [applicationKind, setApplicationKind] = useState<ApplicationRequest['kind']>('http')
   const applicationResult = applicationEvidence?.topology === topology ? applicationEvidence.result : undefined
   const applicationSelection = applicationProjection(topology, owner, applicationResult)
   const network = inventoryOwners(topology).find((entry) => sameInventoryOwner(entry, owner))
@@ -119,6 +129,7 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
     visible.push(selected)
   }
   const entities = networkDetailProjection(topology, owner)
+  const bgpRelationships = networkDetailBgpRelationships(topology, owner, nvaBgpPeers)
   const loadBalancers = entities.filter((entity) => entity.kind === 'load-balancer')
   const attachedEntities = entities.filter((entity) => entity.kind !== 'load-balancer')
   const sharedEntities = attachedEntities.filter((entity) => entity.subnetIds.length > 1 || (entity.nicIds?.length ?? 0) > 1)
@@ -250,6 +261,9 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
       } : undefined })
     }
     if (entity.kind === 'appliance') {
+      if (topology.version === 2 && topology.vnets.find(vnet => vnet.id === owner.id)?.appliances.some(device => device.id === entity.id && device.kind === 'azure-firewall')) {
+        actions.unshift({ label: t('Configure Firewall Policy'), run: () => openConfiguration({ kind: 'firewall', applianceId: entity.id }) })
+      }
       const fault = nvaBackendFailureAction(topology, owner, entity.id, t, change)
       if (fault) {
         // Keep this edit in the current dialog rather than leaving for the overview action.
@@ -279,7 +293,20 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
       setLoadBalancerId(entity.id)
       openConfiguration({ kind: 'load-balancer' })
     } })
-    if (entity.kind === 'application') actions.push({ label: t('Application and DNS contracts'), run: () => openConfiguration({ kind: 'application', selector: '[data-testid="application-flow-panel"]' }) })
+    if (entity.kind === 'application') {
+      const isApplicationGateway = 'kind' in entity.original && entity.original.kind === 'application-gateway'
+      actions.push({ label: t(isApplicationGateway ? 'Test HTTP(S) flow' : 'Application and DNS testing'), run: () => {
+        if (isApplicationGateway) {
+          setApplicationKind('http')
+          setApplicationServiceId(entity.id)
+          setApplicationEvidence(undefined)
+        }
+        openConfiguration({
+          kind: 'application', selector: '[data-testid="application-flow-panel"]',
+          ...(isApplicationGateway ? { applicationServiceId: entity.id } : {}),
+        })
+      } })
+    }
     if (entity.kind === 'private-endpoint' && entity.subnetIds[0]) {
       const subnetId = entity.subnetIds[0], children = sharedActions({ kind: 'subnet', id: subnetId })
       if (children.length) actions.push({ label: t('Subnet actions: {0}', network?.subnets.find((subnet) => subnet.id === subnetId)?.name ?? subnetId), children })
@@ -326,8 +353,9 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
         <section aria-label={t('Subnets and NIC attachments')}>
           <label className="detail-subnet-search">{t('Search subnets')}<input type="search" value={subnetQuery} onChange={(event) => { setSubnetQuery(event.target.value); setSubnetPage(0) }} /></label>
           {!network.subnets.length && <p>{t('No detailed subnets have been declared. No workload addressing is inferred from VNet prefixes.')}</p>}
-          <div className={`detail-subnet-layout${loadBalancers.some(publicLb) ? ' has-public-lb' : ''}`} ref={graph}>
-          <NetworkDetailRelationships graph={graph} loadBalancers={loadBalancers} />
+          <div className="detail-relationship-graph" ref={graph}>
+          <NetworkDetailRelationships graph={graph} loadBalancers={loadBalancers} bgpRelationships={bgpRelationships} />
+          <div className="detail-subnet-layout">
           <div className="detail-subnet-list">
           {visibleSubnets.map((subnet) => {
             const addressError = subnetAddressError(network.prefixes, subnet.prefix)
@@ -359,6 +387,8 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
               {applicationSelection.subnetIds.has(subnet.id) && <p data-testid="application-subnet-reference"><strong>{t('Selected application reference')}</strong>: <code>{subnet.id}</code></p>}
               {directions.map((direction) => <p key={direction}><strong>{t(direction === 'forward' ? 'Forward routing' : 'Reply routing')}</strong></p>)}
               <p className="detail-subnet-count">{t('{0} NIC attachments', attached.length)}</p>
+              <NetworkDetailInternet topology={topology} owner={owner} subnetId={subnet.id} check={internetCheckSubnetId === subnet.id}
+                onToggleCheck={() => setInternetCheckSubnetId(previous => previous === subnet.id ? undefined : subnet.id)} />
               <details open className="detail-subnet-content"><summary>{t('Attached devices and policies')}</summary>
               <div className={localLbs.length ? 'detail-lb-cluster' : undefined}>
               {localLbs.length > 0 && <div className="detail-internal-lbs">{showLoadBalancers(localLbs.filter(entity => !publicLb(entity)))}</div>}
@@ -373,9 +403,9 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
             {showLoadBalancers(loadBalancers.filter(entity => !placedLbs.includes(entity)))}
           </section>}
           </div>
-          {loadBalancers.some(publicLb) && <aside className="detail-internet-boundary" aria-label={t('Public Internet')}>
+          <aside className="detail-internet-boundary" aria-label={t('Public Internet')}>
             <strong>{t('Public Internet')}</strong>
-          </aside>}
+          </aside>
           </div>
           {subnetPagination}
           {sharedEntities.length > 0 && <section className="detail-shared-devices" aria-label={t('Shared original entities')}>
@@ -390,9 +420,12 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
             <NetworkDetailAttachments entities={attachedEntities.filter((entity) => !entity.subnetIds.length)}
               workloads={workloads} selectedId={selectedId} selectedTargetId={selectedTargetId} onSelect={selectWorkload} onActions={entityActions} />
           </section>}
+          </div>
         </section>
         <p className="detail-diagram-help">{t('Subnet pipes and branches show declared attachments, not forwarding links. Right-click or press Shift+F10 on a resource for actions.')}</p>
-        {loadBalancers.length > 0 && <p className="detail-diagram-help">{t('Solid lines: frontend placement. Dashed lines: NIC backend membership. The Internet bar is a public frontend boundary, not a subnet or a forwarding path.')}</p>}
+        <p className="detail-diagram-help">{t('The Internet bar is an external boundary, always shown independently of public Load Balancers. It does not assert connectivity. Subnet posture describes configuration; packet checks evaluate only the chosen traffic.')}</p>
+        {loadBalancers.length > 0 && <p className="detail-diagram-help">{t('Solid lines: frontend placement. Dashed lines: NIC backend membership. These relationships are not forwarding paths.')}</p>}
+        {bgpRelationships.length > 0 && <p className="detail-diagram-help">{t('Long dashed lines labeled BGP: configured NVA to ARS control-plane relationships, not packet paths or live sessions. Unavailable relationships are red. Only visible original endpoints are linked; inspect BGP neighbors for peers in other VNets.')}</p>}
       </div>
       {error && !configuration && <p role="alert" className="notice error">{error}</p>}
       {boundaries.length > 0 && <section aria-label={t('Selected flow boundaries')}>
@@ -413,7 +446,7 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
         <header className="row dialog-heading"><h2 id="network-configuration-title">{t(configuration?.kind === 'workload' ? 'Selected workload'
           : configuration?.kind === 'new-workload' ? 'Add named workload'
           : configuration?.kind === 'subnet' ? 'Subnet configuration' : configuration?.kind === 'load-balancer' ? 'Standard Load Balancers'
-            : configuration?.kind === 'application' ? 'Application and DNS contracts' : 'Configuration and workload inventory')}</h2>
+            : configuration?.kind === 'application' ? configuration.applicationServiceId ? 'Application Gateway HTTP(S) flow' : 'Application and DNS testing' : 'Configuration and workload inventory')}</h2>
           {onTracePacket && <button type="button" onClick={() => tracePacket({ owner, ...(configuration?.kind === 'workload' && selected ? { workloadId: selected.id } : {}) })}>{t('Packet tracing')}</button>}
           <button ref={configurationCloseButton} type="button" onClick={closeConfiguration} aria-label={t('Close configuration')}>{t('Close')}</button></header>
         {error && <p role="alert" className="notice error">{error}</p>}
@@ -473,16 +506,18 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
                   <strong>{t('Managed VNRA')}: {device.name}</strong> · <code>{device.privateIp}</code> · <code>{device.id}</code>
                   <button type="button" onClick={() => leaveFor(() => onApplianceAction(owner.id, device.id, 'configure'))}>{t('Configure Managed VNRA')}</button>
                   <button type="button" onClick={() => leaveFor(() => onApplianceAction(owner.id, device.id, 'routes'))}>{t('Inspect Appliance Subnet Effective Routes')}</button>
-                </div> : <>
+                </div> : device.kind === 'azure-firewall' ? <Suspense fallback={null}><FirewallPolicyEditor topology={topology} applianceId={device.id} change={change} /></Suspense> : <>
                   <RouterSnatEditor topology={topology} owner={{ kind: 'appliance', id: device.id }} name={device.name}
-                    kind={device.kind === 'azure-firewall' ? 'firewall-network-rules' : 'nva-snat'} change={change} />
+                    kind="nva-snat" change={change} />
                   <DnatEditor topology={topology} owner={{ kind: 'appliance', id: device.id }} name={device.name}
-                    kind={device.kind === 'azure-firewall' ? 'firewall-dnat' : 'nva-dnat'} change={change} />
+                    kind="nva-dnat" change={change} />
                 </>}
               </div>)}
           </details>)}
       <div hidden={configuration?.kind !== 'all' && configuration?.kind !== 'application'}>
       {topology.version === 2 && <ApplicationFlowPanel key={revisionOf(topology)} topology={topology} owner={owner} result={applicationResult}
+        serviceId={applicationServiceId} onServiceChange={setApplicationServiceId}
+        kind={applicationKind} onKindChange={setApplicationKind}
         onResult={(result) => setApplicationEvidence({ topology, result })} />}
       </div>
       <div hidden={configuration?.kind !== 'all' && configuration?.kind !== 'load-balancer'}>
@@ -500,6 +535,8 @@ export function NetworkDetail({ topology, owner, selectedId, selectedTargetId, i
       <HttpProxyEditor topology={topology} owner={owner} change={change} />
       <FirewallProxyEditor topology={topology} owner={owner} change={change} />
       </div>
+      {configuration?.kind === 'firewall' && configuration.applianceId && <Suspense fallback={null}><FirewallPolicyEditor
+        key={configuration.applianceId} topology={topology} applianceId={configuration.applianceId} change={change} /></Suspense>}
       <div hidden={configuration?.kind !== 'all' && configuration?.kind !== 'workload'}>
       {configuration?.kind === 'workload' && selected && nics.filter(nic => selected.nicIds.includes(nic.id)).map(nic =>
         <NsgEditor key={nic.id} topology={topology} owner={owner} target={{ kind: 'nic', id: nic.id }} change={change} />)}

@@ -1,12 +1,14 @@
 import { useEffect, useState, type RefObject } from 'react'
 import { t } from './i18n'
-import type { DetailEntity } from './network-detail-projection'
+import type { DetailBgpRelationship, DetailEntity } from './network-detail-projection'
 
-export function NetworkDetailRelationships({ graph, loadBalancers }: {
+export function NetworkDetailRelationships({ graph, loadBalancers, bgpRelationships }: {
   graph: RefObject<HTMLDivElement | null>
   loadBalancers: DetailEntity[]
+  bgpRelationships: DetailBgpRelationship[]
 }) {
   const [edges, setEdges] = useState<{ key: string; lb: string; kind: 'frontend' | 'backend' | 'public'; path: string; label: string }[]>([])
+  const [bgpEdges, setBgpEdges] = useState<(DetailBgpRelationship & { path: string; x: number; y: number })[]>([])
   useEffect(() => {
     const root = graph.current
     if (!root) return
@@ -62,6 +64,20 @@ export function NetworkDetailRelationships({ graph, loadBalancers }: {
         }
       }
       setEdges(previous => JSON.stringify(previous) === JSON.stringify(next) ? previous : next)
+      const nextBgp: typeof bgpEdges = []
+      for (const relationship of bgpRelationships) {
+        const source = icon(nodes.find(node => node.dataset.entityKind === 'appliance'
+          && node.dataset.entityId === relationship.applianceId && !!node.dataset.originalEntity))
+        const target = icon(nodes.find(node => node.dataset.entityKind === 'route-server'
+          && node.dataset.entityId === relationship.routeServerId && !!node.dataset.originalEntity))
+        if (!source || !target) continue
+        const startX = source.right - bounds.left, startY = source.top + source.height / 2 - bounds.top
+        const endX = target.right - bounds.left, endY = target.top + target.height / 2 - bounds.top
+        const lane = Math.max(startX, endX) + 20 + nextBgp.length * 18
+        nextBgp.push({ ...relationship, path: `M ${startX} ${startY} H ${lane} V ${endY} H ${endX}`,
+          x: lane + 4, y: startY + 18 })
+      }
+      setBgpEdges(previous => JSON.stringify(previous) === JSON.stringify(nextBgp) ? previous : nextBgp)
     }
     const resize = new ResizeObserver(measure)
     const observe = () => { resize.disconnect(); resize.observe(root); for (const node of root.querySelectorAll<HTMLElement>('[data-entity-id], .detail-subnet-target')) resize.observe(node) }
@@ -70,10 +86,17 @@ export function NetworkDetailRelationships({ graph, loadBalancers }: {
     mutation.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['open', 'hidden'] })
     measure()
     return () => { resize.disconnect(); mutation.disconnect() }
-  }, [graph, loadBalancers])
-  return <svg className="detail-lb-edges" aria-label={t('Load Balancer relationships')}>
+  }, [graph, loadBalancers, bgpRelationships])
+  return <svg className="detail-lb-edges" aria-label={t('Network resource relationships')}>
     {edges.map(edge => <path key={edge.key} d={edge.path} data-lb-id={edge.lb} data-lb-relationship={edge.kind}>
       <title>{edge.label}</title>
     </path>)}
+    {bgpEdges.map(edge => <g key={`${edge.applianceId}:${edge.routeServerId}`} data-bgp-appliance-id={edge.applianceId}
+      data-bgp-route-server-id={edge.routeServerId} data-bgp-availability={edge.availability}>
+      <title>{t('BGP control-plane link')}: {edge.label} · {t(edge.availability === 'available' ? 'Available'
+        : edge.availability === 'unavailable' ? 'Unavailable' : 'Not assessed')}{edge.peerState ? ` (${edge.peerState})` : ''}</title>
+      <path d={edge.path} className="detail-bgp-edge" />
+      <text x={edge.x} y={edge.y} className="detail-bgp-label">BGP</text>
+    </g>)}
   </svg>
 }

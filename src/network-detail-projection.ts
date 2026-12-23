@@ -1,5 +1,63 @@
-import { failedWorkloadVm, sameInventoryOwner, workloadEndpointKey, type InventoryOwner, type InventoryTopology } from './inventory'
+import { failedWorkloadVm, loadBalancerOutboundCandidates, natGatewayForSubnet, sameInventoryOwner, workloadEndpointKey, type InventoryOwner, type InventoryTopology } from './inventory'
 import type { ApplicationReference } from './application'
+import type { AzNvaBgpPeer } from './azure-net/engine'
+
+export function networkDetailInternetPosture(topology: InventoryTopology, owner: InventoryOwner, subnetId: string) {
+  const inventory = topology.inventory
+  const subnet = topology.version === 2 && owner.kind === 'vnet'
+    ? topology.vnets.find(vnet => vnet.id === owner.id)?.subnets.find(subnet => subnet.id === subnetId) : undefined
+  const sources = (inventory?.nics ?? []).filter(nic => sameInventoryOwner(nic.owner, owner)).flatMap(nic =>
+    nic.ipConfigurations.filter(config => config.subnetId === subnetId).map(config => {
+      const workload = inventory?.workloads.find(workload => workload.nicIds.includes(nic.id))
+      const target = workload && { workloadId: workload.id, nicId: nic.id, ipConfigurationId: config.id }
+      return {
+        nic, config, workload,
+        publicIp: inventory?.publicIps.find(ip => ip.id === config.publicIpId),
+        tcp: target ? loadBalancerOutboundCandidates(topology, target, 'tcp') : [],
+        udp: target ? loadBalancerOutboundCandidates(topology, target, 'udp') : [],
+      }
+    }))
+  const table = topology.version === 2 ? topology.udrTables.find(table => table.id === subnet?.routeTableId) : undefined
+  const defaultOutbound: 'not-modeled' | 'disabled' | 'enabled' | 'legacy' = !subnet ? 'not-modeled'
+    : subnet.defaultOutboundAccess === false ? 'disabled' : subnet.defaultOutboundAccess === true ? 'enabled' : 'legacy'
+  return {
+    defaultOutbound,
+    nat: natGatewayForSubnet(topology, owner, subnetId),
+    natUnknown: subnet?.internetEgressStatus === 'unknown',
+    captureIncomplete: inventory?.capture?.configurationComplete === false,
+    sources,
+    routeTableId: subnet?.routeTableId,
+    table,
+    nsgs: (inventory?.nsgAssociations ?? []).filter(binding => sameInventoryOwner(binding.owner, owner)
+      && (binding.target.kind === 'subnet' ? binding.target.id === subnetId : sources.some(source => source.nic.id === binding.target.id)))
+      .map(binding => ({ binding, nsg: inventory?.networkSecurityGroups?.find(nsg => nsg.id === binding.nsgId) })),
+  }
+}
+
+export interface DetailBgpRelationship {
+  applianceId: string
+  routeServerId: string
+  label: string
+  availability: 'available' | 'unavailable' | 'unknown'
+  peerState?: AzNvaBgpPeer['state']
+}
+
+export function networkDetailBgpRelationships(topology: InventoryTopology, owner: InventoryOwner,
+  peers?: Record<string, AzNvaBgpPeer[]>): DetailBgpRelationship[] {
+  if (topology.version !== 2 || owner.kind !== 'vnet') return []
+  const vnet = topology.vnets.find(vnet => vnet.id === owner.id)
+  const ars = vnet?.routeServer
+  if (!ars) return []
+  return (vnet.appliances ?? []).filter(app => app.kind === 'nva-vm' && ars.peerApplianceIds.includes(app.id)).map(app => {
+    const peer = peers?.[app.id]?.find(peer => peer.routeServerId === ars.id
+      && peer.routeServerVnetId === vnet.id && peer.applianceVnetId === vnet.id)
+    return {
+      applianceId: app.id, routeServerId: ars.id, label: `${app.name} (${app.id}) - ${ars.name} (${ars.id})`,
+      availability: peer ? peer.state === 'available' ? 'available' : 'unavailable' : 'unknown',
+      peerState: peer?.state,
+    }
+  })
+}
 
 export type DetailTarget =
   | { kind: 'network' | 'subnet' | 'appliance' | 'gateway' | 'route-server' | 'site'; id: string }

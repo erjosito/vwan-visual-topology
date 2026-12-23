@@ -9,12 +9,118 @@ import { guidedProgressKey } from '../src/learning/progress-ledger'
 import { practiceWorkspaceKey } from '../src/learning/practice-workspace'
 import { statusLabels } from '../src/learning/status-content'
 import { sidebarLabels } from '../src/learning/sidebar-content'
+import { runnerLabels } from '../src/learning/runner-content'
 import { cloudFixture } from '../tests/user-cloud-fixture'
 import { openWorkspaceActions } from './document-action-helpers'
 import { currentCurriculumStorageState, completionFixture, openLearning, openLearningMenu,
   learningAdvancedOptions, learningOptions, learningSidebar } from './learning-helpers'
 
 test.use({ storageState: currentCurriculumStorageState() })
+
+for (const language of ['en', 'ja'] as const) for (const width of [1280, 320, 800]) {
+  test(`${language}, ${width}px: returning learners discover new challenges and updated editions without losing progress or practice`, async ({ page }) => {
+    const added = curriculumV2Bundle.lessons.find((lesson) => lesson.id === 'v2-ars-nva-ha')!
+    const completions = completionFixture(curriculumV2Bundle).filter((entry) => entry.lessonId !== added.id
+      && !['v2-handover.exchange', 'v2-handover.verify'].includes(entry.taskId)).map((entry) => {
+      const lesson = curriculumV2Bundle.lessons.find((lesson) => lesson.id === entry.lessonId)!
+      return { ...entry, contentVersion: added.introducedInVersion! - 1,
+        assessmentVersion: lesson.id === 'v2-handover' ? 1 : entry.assessmentVersion,
+        ...(lesson.id === 'v2-peering' ? {} : { lessonVersion: ['v2-segmentation', 'v2-handover'].includes(lesson.id) ? 1 : lesson.contentVersion,
+          lessonCompleted: entry.taskId === lesson.taskOrder.at(-1) }) }
+    })
+    const saved = curriculumV2Bundle.scenarios.find((scenario) => scenario.id === 'v2-segmentation')!.document
+    const ledger = JSON.stringify({ version: 1, policyVersion: 1, completions })
+    const practice = JSON.stringify({ version: 1, courseId: curriculumV2Bundle.course.id, scenarioId: 'v2-handover',
+      returnProvider: 'azure-net', active: true, document: saved })
+    await page.addInitScript(({ language, ledger, practice, progressKey, practiceKey }) => {
+      localStorage.setItem('vwan-visual-topology:language:v1', language)
+      if (!sessionStorage.getItem('returning-history-seeded')) {
+        localStorage.setItem(progressKey, ledger)
+        localStorage.setItem(practiceKey, practice)
+        sessionStorage.setItem('returning-history-seeded', 'true')
+      }
+    }, { language, ledger, practice, progressKey: guidedProgressKey, practiceKey: practiceWorkspaceKey })
+    await page.setViewportSize({ width, height: 844 })
+    if (language === 'ja') await page.emulateMedia({ colorScheme: 'dark' })
+    await page.goto('/?mode=full')
+    await openLearning(page)
+    const sidebar = learningSidebar(page)
+    await expect(sidebar.getByTestId('learning-task')).toHaveCount(0)
+    await page.getByTestId('learning-status').click()
+    const status = page.getByTestId('learning-status-details')
+    await expect(status.getByTestId('learning-black-belt-badge')).toBeVisible()
+    await status.getByRole('button', { name: statusLabels.close[language], exact: true }).click()
+    const retainedPractice = await page.evaluate((key) => localStorage.getItem(key), practiceWorkspaceKey)
+    expect(JSON.parse(retainedPractice!).document).toEqual(saved)
+    const notice = sidebar.getByTestId('learning-updates-notice')
+    await expect(notice).toContainText('3')
+    await notice.getByRole('button').click()
+    const history = sidebar.getByTestId('learning-challenge-history')
+    await expect(history).toBeFocused()
+    await expect(history.getByRole('row')).toHaveCount(curriculumV2Bundle.lessons.length + 1)
+    const row = history.getByTestId(`learning-challenge-history-${added.id}`)
+    await expect(row).toContainText(language === 'ja' ? '新しいチャレンジ' : 'New challenge')
+    const revised = history.getByTestId('learning-challenge-history-v2-segmentation')
+    await expect(revised).toContainText(language === 'ja' ? '第 1 版を完了' : 'Edition 1 completed')
+    await expect(revised).toContainText(language === 'ja' ? '新版が利用可能' : 'New edition available')
+    const capstone = history.getByTestId('learning-challenge-history-v2-handover')
+    await expect(capstone).toContainText(language === 'ja' ? '第 1 版を完了' : 'Edition 1 completed')
+    await expect(capstone).toContainText(language === 'ja' ? '新版が利用可能' : 'New edition available')
+    const historical = history.getByTestId('learning-challenge-history-v2-peering')
+    await expect(historical).toContainText(language === 'ja' ? '過去に完了 · 版の記録なし' : 'Previously completed · edition not recorded')
+    await expect(historical.locator('time')).toHaveAttribute('datetime', '2026-11-18T12:00:00.000Z')
+    expect(await history.evaluate((element) => {
+      const bounds = element.getBoundingClientRect()
+      return [...element.querySelectorAll<HTMLElement>('tbody th, tbody td, tbody button')].every((cell) => {
+        const rect = cell.getBoundingClientRect()
+        return rect.left >= bounds.left && rect.right <= bounds.right + 1
+          && cell.scrollWidth <= cell.clientWidth + 1 && cell.scrollHeight <= cell.clientHeight + 1
+          && parseFloat(getComputedStyle(cell).fontSize) >= 12
+      }) && element.scrollWidth <= element.clientWidth + 1
+    })).toBe(true)
+    const cells = historical.getByRole('cell')
+    if (width !== 800) {
+      const completedEdition = await cells.nth(0).boundingBox(), currentEdition = await cells.nth(1).boundingBox()
+      expect(completedEdition!.y).toBe(currentEdition!.y)
+      expect(Math.abs(completedEdition!.width - currentEdition!.width)).toBeLessThanOrEqual(1)
+      const rowWidth = (await historical.boundingBox())!.width
+      for (const fullWidth of [historical.getByRole('rowheader'), cells.nth(2), cells.nth(3)]) {
+        expect((await fullWidth.boundingBox())!.width).toBeCloseTo(rowWidth, 0)
+      }
+      await expect(cells.nth(0).locator('.learning-history-label')).toBeVisible()
+    } else await expect(cells.nth(0).locator('.learning-history-label')).toBeHidden()
+    await expect(cells.nth(0)).toContainText(language === 'ja' ? '完了した版' : 'Completed edition')
+    await expect(cells.nth(1)).toContainText(language === 'ja' ? '現在の版' : 'Current edition')
+    await expect(cells.nth(2)).toContainText(language === 'ja' ? '状態' : 'Status')
+    const action = row.getByRole('button')
+    await expect(action).toBeEnabled()
+    expect((await action.boundingBox())!.height).toBeGreaterThanOrEqual(width === 800 ? 32 : 44)
+    expect((await new AxeBuilder({ page }).include('[data-testid="learning-challenge-history"]').analyze()).violations).toEqual([])
+    await action.focus()
+    await expect(action).toBeInViewport()
+    await expect(action).toBeFocused()
+    const screenshot = test.info().outputPath(`challenge-history-${language}-${width}.png`)
+    await sidebar.screenshot({ path: screenshot })
+    await test.info().attach(`challenge-history-${language}-${width}`, { path: screenshot, contentType: 'image/png' })
+    await page.keyboard.press('Enter')
+    await sidebar.getByRole('button', { name: runnerLabels.replayConfirm[language], exact: true }).click()
+    await expect(sidebar.getByTestId('learning-task')).toHaveAttribute('data-task-id', added.taskOrder[0])
+    expect(await page.evaluate((key) => localStorage.getItem(key), practiceWorkspaceKey)).toBe(retainedPractice)
+    expect(await page.evaluate((key) => localStorage.getItem(key), guidedProgressKey)).toBe(ledger)
+    await sidebar.getByRole('button', { name: runnerLabels.return[language], exact: true }).click()
+    await expect(sidebar.getByTestId('learning-task')).toHaveCount(0)
+    await sidebar.getByTestId('learning-updates-notice').getByRole('button').click()
+    await sidebar.getByTestId('learning-challenge-history-v2-segmentation').getByRole('button').click()
+    await sidebar.getByRole('button', { name: runnerLabels.replayConfirm[language], exact: true }).click()
+    await expect(sidebar.getByTestId('learning-task')).toHaveAttribute('data-task-id', 'v2-segmentation.inspect-source')
+    expect(await page.evaluate((key) => localStorage.getItem(key), practiceWorkspaceKey)).toBe(retainedPractice)
+    expect(await page.evaluate((key) => localStorage.getItem(key), guidedProgressKey)).toBe(ledger)
+    await page.reload()
+    await openLearning(page)
+    await expect(sidebar.getByTestId('learning-updates-notice')).toContainText('3')
+    expect(await page.evaluate((key) => localStorage.getItem(key), guidedProgressKey)).toBe(ledger)
+  })
+}
 
 for (const archived of [exampleCourse, scenarioBundle]) for (const mixed of [false, true]) {
   test(`${archived.course.id}, mixed history ${mixed}: retirement preserves history without converting awards or selecting the old journey`, async ({ page }) => {
@@ -37,7 +143,7 @@ for (const archived of [exampleCourse, scenarioBundle]) for (const mixed of [fal
     await expect(learningSidebar(page).getByTestId('learning-active-track')).toContainText(curriculumV2Bundle.course.title.en)
     await expect(learningSidebar(page).getByTestId('learning-task')).toHaveAttribute('data-task-id',
       curriculumV2Bundle.lessons[0].tasks[mixed ? 2 : 0].id)
-    await expect(learningSidebar(page)).not.toContainText('edition')
+    await expect(learningSidebar(page).getByTestId('learning-updates-notice')).toHaveCount(0)
     await learningOptions(page)
     await expect(learningSidebar(page).getByRole('button', { name: /Switch to|Use revised|opt.in/i })).toHaveCount(0)
     await status.click()
@@ -106,6 +212,8 @@ test('header and sidebar share a single accessible learning-status panel', async
   await page.goto('/?mode=full')
   await openLearning(page)
   await learningOptions(page)
+  await expect(learningSidebar(page).getByTestId('learning-updates-notice')).toHaveCount(0)
+  await expect(learningSidebar(page).getByTestId('learning-challenge-history-v2-ars-nva-ha').getByRole('button')).toBeDisabled()
   await page.getByTestId('learning-status').click()
   await expect(page.getByTestId('learning-status-details')).toHaveCount(1)
   await learningSidebar(page).getByRole('button', { name: 'Learning progress & data', exact: true }).focus()

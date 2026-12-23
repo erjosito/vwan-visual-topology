@@ -329,9 +329,9 @@ for (const preview of [true]) {
       await page.keyboard.press('Escape')
     }
     await diagram.locator('[data-entity-id="service"] .detail-device-target').click({ button: 'right' })
-    await dialog.getByRole('menuitem', { name: 'Application and DNS contracts', exact: true }).click()
+    await dialog.getByRole('menuitem', { name: 'Test HTTP(S) flow', exact: true }).click()
     await expect(dialog.getByTestId('application-flow-panel').getByLabel('Application operation', { exact: true })).toBeFocused()
-    await dialog.getByTestId('application-flow-panel').getByRole('button', { name: 'Inspect application contract', exact: true }).click()
+    await dialog.getByTestId('application-flow-panel').getByRole('button', { name: 'Test application flow', exact: true }).click()
     await closeNetworkConfiguration(page)
     await expect(diagram.locator('[data-subnet-id="first"]').getByTestId('application-subnet-reference')).toBeVisible()
     const connectorGap = () => diagram.locator('[data-subnet-id="first"] [data-attachment-edge="nic:original-nic"]')

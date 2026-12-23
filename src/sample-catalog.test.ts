@@ -9,7 +9,7 @@ import { parseAzNetTopology } from './azure-net/admission'
 import { lookupSubnetEffectiveRoute, simulateAzNet, traceAzNetPair } from './azure-net/engine'
 import { exampleCourse } from './learning/course-examples'
 import { ja } from './i18n-ja'
-import { AZURE_NET_SAMPLE_OPTIONS } from './sample-aliases'
+import { AZURE_NET_SAMPLE_OPTIONS, SAMPLE_COLLECTIONS } from './sample-aliases'
 
 const entries = AZURE_NET_SAMPLE_GALLERY
 const json = (path: string) => JSON.parse(readFileSync(path, 'utf8'))
@@ -25,7 +25,12 @@ describe('curated sample catalog integration', () => {
     const identifiers = entries.flatMap((entry) => [entry.id, ...entry.aliases ?? []])
     expect(new Set(identifiers).size).toBe(identifiers.length)
     for (const entry of entries) {
+      expect(SAMPLE_COLLECTIONS.some(({ id }) => id === entry.category), entry.id).toBe(true)
       expect(SAMPLE_TRACKS.some((track) => track.id === entry.track), entry.id).toBe(true)
+      for (const track of entry.secondaryTracks ?? []) {
+        expect(SAMPLE_TRACKS.some(({ id }) => id === track), entry.id).toBe(true)
+        expect(track, entry.id).not.toBe(entry.track)
+      }
       for (const alias of [entry.id, ...entry.aliases ?? []]) expect(resolveSampleIdAlias(alias)).toBe(entry.id)
       if (entry.curriculum) {
         expect(exampleCourse.lessons.find((lesson) => lesson.id === entry.curriculum!.lessonId)?.title.en)
@@ -33,6 +38,20 @@ describe('curated sample catalog integration', () => {
       }
     }
     expect(resolveSampleIdAlias('  future-sample  ')).toBe('future-sample')
+  })
+
+  it('cross-lists four qualified diagnostics without duplicating or redirecting their native designs', () => {
+    const diagnostics = entries.filter((entry) => entry.secondaryTracks?.includes('routing-traps-diagnostics'))
+    expect(diagnostics.map(({ id }) => id)).toEqual([
+      'minimal-peering-route-override', 'minimal-bgp-lpm',
+      'uc2-gateway-subnet-missing-udr-asymmetry', 'uc4-private-endpoint-udr-override',
+    ])
+    for (const entry of diagnostics) {
+      expect(entry.enabled, entry.id).toBe(true)
+      expect(entry.qualification.status, entry.id).toBe('model-qualified')
+      expect(resolveSampleIdAlias(entry.id)).toBe(entry.id)
+    }
+    expect(entries.find(({ id }) => id === 'uc1-hub-spoke-nva-ars-baseline')!.role).toBe('control')
   })
 
 

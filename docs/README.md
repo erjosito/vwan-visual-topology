@@ -102,11 +102,19 @@ Secondary commands adapt to the available width. Empty-canvas **Add a resource**
 when resources are added. Selected-resource configuration, route inspection,
 trace and connection shortcuts can be minimized without losing selection.
 Drag the selection panel's title to move it, or focus the title and use arrow keys
-(Home resets its position). It stays inside the canvas and keeps its position
-when selection changes during the session. Use its **x** button to hide it;
+to reposition it (Home resets its position). The panel avoids the selected object and canvas controls; when
+there is no clear floating space, it docks outside the SVG without panning the
+design. A remembered position is reused whenever it is unobstructed.
+It stays inside the canvas. Use its **x** button to hide it;
 **View > Show selection actions** restores it. Visibility is remembered locally
 across reloads, without changing the saved design.
 **All actions** opens the searchable Tools drawer; right-click remains available.
+
+VNet configuration opens directly to name, region and address-space editing.
+**Edit first subnet** opens that original subnet; subnet-free VNets offer
+**Add subnet** through the existing authoring action. BGP communities, layout
+role and deletion remain in **Advanced VNet settings**, with configured values
+visible in its summary.
 
 In the mixed-network inspector, on-premises advertised prefixes, site ASNs and
 VNet address-space lists **save on blur** (click outside the field or press Tab).
@@ -127,6 +135,13 @@ empty canvas, and leave the current design unchanged.
    - **Spoke VNets**: Attach a **BGP NVA**, connect downstream standalone Azure VNets or downstream on-premises sites behind that NVA, or configure spoke connection route maps.
    - **On-Premises Sites**: Connect to hubs via **ExpressRoute**, **VPN** (BGP or Static), or **SD-WAN**; add site-to-site WAN links; or configure site route maps and static routing tables.
 5. **Save, Share, or Load JSON Topologies**: Use **Load**, **Save** and **Save As** for explicit artifact operations; recovery storage is not a JSON backup. See the [document lifecycle](./document-lifecycle.md) for destination and close behavior. Web users can explicitly save a cloud copy and enable a revocable read-only link through [Cloud account](./cloud-accounts.md#read-only-sharing). Old `#s=...` links remain read-only embedded snapshots; new full-topology links are no longer generated. Desktop users can share local JSON files.
+
+Virtual WAN connection association and explicit propagation targets use
+`<hub name>/<table name>`, including `hub1/default` and `hub1/none`.
+Original table IDs remain in association options and propagation tooltips and
+accessible descriptions. Propagation labels remain separate, case-sensitive
+subscriptions. This naming change does not add remote-table target support;
+invalid or unresolved saved references retain the existing admission errors.
 
 ---
 
@@ -367,6 +382,21 @@ Evidence: [native gallery experiment](../src/gallery-aznet-evidence.test.ts) and
 
 ## 9. Current Workspace and Modeling Workflows
 
+**VNet detail** connects visible original NVA and ARS icons with long dashed,
+**BGP**-labeled control-plane links. A configured link remains red when its
+modeled peer is unavailable, including whole-VM failure; it disappears when
+either endpoint is hidden. These are not packet paths or live adjacencies.
+Use **BGP neighbors** for the exact peer evidence and peers in other VNets.
+
+To configure active/standby advertisements, right-click the NVA and choose
+**Configure Appliance**, then expand **Advertised route attributes**. Set the
+**AS-path suffix** for each advertised prefix: with ASN `65080`, leave the
+primary suffix empty and enter `65080 65080` on the standby, then **Save peer
+route attributes**. The engine adds the NVA ASN first, yielding `[65080]`
+versus `[65080, 65080, 65080]`. With other ranking inputs equal, the shorter
+path wins. These source attributes apply to the original NVA's advertisements,
+not to one specific ARS peer; inspect ARS routes to confirm the result.
+
 Equal-ranked Route Server NVA advertisements remain unresolved candidates, not
 qualified ECMP. Effective subnet routes and traces retain that uncertainty.
 Forward and reply traces are independent deterministic representatives: even
@@ -419,6 +449,10 @@ configuration**, add a private zone, exact A/CNAME records and explicit VNet
 links. Declare the client VNet's DNS setting; legacy settings are not silently
 assumed to be Azure-provided. Select a modeled target and choose **Resolve
 selected resource**; no FQDN is typed for lookup.
+
+Canvas DNS links use a dedicated rose color for DNS visibility relationships,
+not packet paths. Completed links are dashed; unknown links are dotted and
+explicitly labeled. State does not rely on color alone.
 
 Bind a Blob storage account name to an original private endpoint to derive its
 service FQDN; optionally select its private DNS zone group. Bind a VM host label

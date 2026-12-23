@@ -4,6 +4,7 @@ import { admitJson, executePlatform, validateRequest } from '../platform/service
 import type { PlatformDocument } from '../platform/contract'
 import { courseBundleSchema, type CourseBundle, type CourseCheck, type CourseGuidance } from './course-contract'
 import { inspectionScope } from './task-guidance'
+import { getAzNetEndpoints } from '../azure-net/endpoints'
 
 function requireContent(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(`Course content: ${message}`)
@@ -36,6 +37,34 @@ function checkScope(
 ) {
   const kind = 'kind' in definition ? definition.kind : definition.action
   const params = definition.params
+  if (kind === 'failure.open' && 'locationId' in params) {
+    requireContent(document.topology.erLocations.some((location) => location.id === params.locationId),
+      `${definition.id} needs an owned failure location`)
+    return
+  }
+  if (kind === 'diagnostics.open' && 'findingId' in params) return
+  if (kind === 'path.open' && 'vnetId' in params && 'subnetId' in params) {
+    requireContent(document.topology.vnets.some((vnet) => vnet.id === params.vnetId && vnet.subnets.some((subnet) => subnet.id === params.subnetId)),
+      `${definition.id} needs an owned path source`)
+    return
+  }
+  if ('failures' in params && params.failures) requireContent(new Set(params.failures.map((fault) => `${fault.kind}:${fault.id}`)).size === params.failures.length
+    && params.failures.every((fault) => fault.kind === 'er-location' && document.topology.erLocations.some((location) => location.id === fault.id)),
+    `${definition.id} needs distinct original failure domains`)
+  if ('path' in params && params.path) {
+    const endpoints = getAzNetEndpoints(document.topology)
+    const path = params.path
+    requireContent([[path.sourceKey, path.sourceAddress], [path.destinationKey, path.destinationAddress]].every(([key, address]) => {
+      const endpoint = endpoints.find((entry) => entry.key === key)
+      const ip = ipv4(address)
+      return endpoint && ip !== undefined && contains(endpoint.prefix, ip)
+    }), `${definition.id} needs owned native path endpoints and contained addresses`)
+  }
+  if ('returnRoute' in params && params.returnRoute) {
+    const scope = params.returnRoute
+    requireContent(!!cidr(scope.prefix) && document.topology.sites.some((site) => site.id === scope.siteId),
+      `${definition.id} needs an owned supplemental return-route scope`)
+  }
   if ('scenarioId' in params) {
     requireContent(params.scenarioId === scenarioId, `${definition.id} loads a different scenario`)
     if (params.inspection) checkScope({ id: definition.id, kind: 'routes.inspected', params: params.inspection }, document, scenarioId)
@@ -67,12 +96,12 @@ function checkScope(
     requireContent((params.kind === 'er-link' ? document.topology.erLinks : document.topology.vpnConnections)
         .some((connection) => connection.id === params.connectionId), `${definition.id} needs an owned connection`)
   } else if ('gatewayId' in params) {
-    requireContent(!!cidr(params.prefix)
+    requireContent('prefix' in params && !!cidr(params.prefix)
       && document.topology.vnets.some((vnet) => vnet.id === params.vnetId
         && vnet.gateways.some((gateway) => gateway.id === params.gatewayId)),
     `${definition.id} needs an owned gateway and exact prefix`)
   } else if ('locationId' in params) {
-    requireContent(!!cidr(params.prefix)
+    requireContent('prefix' in params && !!cidr(params.prefix)
       && document.topology.erLocations.some((location) => location.id === params.locationId),
     `${definition.id} needs an owned ExpressRoute location and exact prefix`)
   } else if ('peeringId' in params) {
@@ -90,7 +119,7 @@ function checkScope(
     if ('peerings' in params && params.peerings) checkScope({ id: definition.id, kind: 'peerings.configured',
       params: { peerings: params.peerings, requirements: params.requirements } }, document, scenarioId)
   } else if ('siteId' in params) {
-    requireContent(!!cidr(params.prefix)
+    requireContent('prefix' in params && !!cidr(params.prefix)
       && document.topology.sites.some((site) => site.id === params.siteId), `${definition.id} needs an owned site and exact prefix`)
   } else if ('hubName' in params) {
     requireContent(kind === 'hub.configure', `${definition.id} needs a named managed hub`)
@@ -117,7 +146,7 @@ function checkScope(
           && (!params.routeId || table.routes.some((route) => route.id === params.routeId))),
       `${definition.id} needs the owned subnet's associated route table and route`)
     } else {
-      requireContent(!!cidr(params.prefix)
+      requireContent('prefix' in params && !!cidr(params.prefix)
         && document.topology.vnets.some((vnet) => vnet.id === params.vnetId
           && vnet.subnets.some((subnet) => subnet.id === params.subnetId)),
       `${definition.id} needs an owned subnet and exact IPv4 prefix`)
@@ -140,8 +169,9 @@ function checkScope(
     requireContent(!!cidr(scope.prefix) && selectedDestination(scope)
       && document.topology.vnets.some((vnet) => vnet.id === scope.vnetId && vnet.subnets.some((subnet) => subnet.id === scope.subnetId))
       && (document.topology.vnets.some((vnet) => vnet.gateways.some((gateway) => gateway.id === scope.nextHopResourceId))
+        || document.topology.vnets.some((vnet) => vnet.appliances.some((appliance) => appliance.id === scope.nextHopResourceId))
         || document.topology.vwanHubs.some((hub) => hub.id === scope.nextHopResourceId)),
-    `${definition.id} needs original subnet and managed hub or gateway selection scopes`)
+    `${definition.id} needs original subnet and managed hub, gateway or appliance selection scopes`)
   }
   if ('requirements' in params && params.requirements) {
     validateRequest({ contractVersion: 1, operation: 'evaluate', document, requirements: params.requirements })
@@ -187,6 +217,8 @@ export function validateCourse(input: unknown): CourseBundle {
   let totalPoints = 0
   for (const [lessonIndex, lessonId] of bundle.course.lessonOrder.entries()) {
     const lesson = lessons.get(lessonId)!
+    requireContent(lesson.introducedInVersion === undefined || lesson.introducedInVersion <= bundle.course.contentVersion,
+      `future introduction version for ${lesson.id}`)
     const scenario = scenarios.get(lesson.scenarioId)
     requireContent(scenario, `unknown scenario for ${lesson.id}`)
     if (scenario.extendsScenarioId) requireContent(lessonIndex > 0
@@ -240,7 +272,9 @@ export function validateCourse(input: unknown): CourseBundle {
         }
         usedGuidance.add(target.id)
         if (check.kind === 'routes.inspected' && target.action === 'peering.command') continue
-        if (inspection || check.kind === 'vnet.peered') {
+        const returnGuidance = 'returnRoute' in check.params && check.params.returnRoute && target.action === 'site-routes.open'
+          && target.params.siteId === check.params.returnRoute.siteId && target.params.prefix === check.params.returnRoute.prefix
+        if ((inspection || check.kind === 'vnet.peered') && !returnGuidance && !['failure.open', 'path.open', 'diagnostics.open'].includes(target.action)) {
           const action = check.kind === 'configuration.inspected' ? 'connection-routing.open'
             : check.kind === 'vnet.peered' ? 'peering.command'
             : check.kind === 'packet.inspected' ? 'packet-probe.open'

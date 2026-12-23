@@ -5,7 +5,7 @@ import { traceProxyConnection, type ProxyConnectionPoint } from './application-f
 import { traceInventoryPacketLeg } from './packet-ingress'
 import { assessNsgPoint, nsgScope } from './packet-security'
 import type { FiveTuple, PacketLeg } from './packet-flow'
-import { qualifyHttpFirewallBackend, qualifyHttpFirewallIngress, httpFirewallMessages } from './application-http-firewall'
+import { qualifyHttpFirewallBackend, qualifyHttpFirewallIngress, qualifyHttpFirewallFrontend, httpFirewallMessages } from './application-http-firewall'
 import { resolveServiceConnectionPoint } from './packet-service-point'
 import { httpManagementConstraints } from './application-http-readiness'
 import { contains, ipv4 } from './validation'
@@ -149,7 +149,20 @@ export function evaluateHttpProxy(topology: InventoryTopology, request: HttpRequ
     ...(ingress?.instancePrefix ? { transportPeerUncertainty: [ingress.instancePrefix] } : {}) }
   const backendTuple: FiveTuple & { protocol: 'tcp' } = { protocol: 'tcp', sourceAddress: config.instanceAddress, destinationAddress: backend.config.privateIp!,
     sourcePort: 49152, destinationPort: selectedBackend.backendPort }
-  const clientConnection = ingress?.connection ?? (client && source.kind === 'workload' ? traceProxyConnection(topology, simulation, 'client-to-proxy', clientTuple,
+  const inspected = client && source.kind === 'workload' && frontend.kind === 'private'
+    ? qualifyHttpFirewallFrontend(topology, simulation, { owner: client.nic.owner, subnetId: client.config.subnetId, endpoint: source },
+      { kind: 'application-frontend', serviceId: service.id, frontendId: frontend.id }, clientTuple, request.host,
+      request.frontendId !== undefined && request.sourcePort !== undefined && request.scheme === 'https' && request.port === 443
+        && config.listener.host === request.host && selectedBackend.backendScheme === 'https' && selectedBackend.backendPort === 443, references)
+    : undefined
+  if (inspected) {
+    decisions.push(inspected.policy)
+    if (inspected.policy.outcome !== 'satisfied') return finish(httpFirewallMessages.inspectedScope)
+    result.http.appendedXForwardedFor = inspected.peerAddress!
+    result.http.transportPeerUncertainty = [inspected.instancePrefix!]
+    result.limitations.push(httpFirewallMessages.inspected, httpFirewallMessages.headers)
+  }
+  const clientConnection = inspected?.connections[0] ?? ingress?.connection ?? (client && source.kind === 'workload' ? traceProxyConnection(topology, simulation, 'client-to-proxy', clientTuple,
     { owner: client.nic.owner, subnetId: client.config.subnetId, endpoint: source }, gateway, '',
     request.sourcePort === undefined ? { sourcePorts: [1024, 65535] } : undefined)
     : publicConnection(topology, simulation, gateway, clientTuple, config.instanceAddress, frontend.kind === 'public' ? frontend.publicIpId : '', request.sourcePort === undefined))
@@ -165,10 +178,12 @@ export function evaluateHttpProxy(topology: InventoryTopology, request: HttpRequ
     if (decision.kind === 'network-leg') {
       const before = connection.forward.tuple
       const after = connection.forward.steps.at(-1)?.after
-      const policy = decisions.find((entry) => entry.kind === 'firewall-stage' && entry.id === 'backend-firewall')
+      const policy = decisions.find((entry) => entry.kind === 'firewall-stage' && entry.id === (inspected ? 'frontend-firewall' : 'backend-firewall'))
       const appliance = policy?.kind === 'firewall-stage' ? policy.references.find((entry) => entry.kind === 'appliance' && entry.id === policy.evidence.applianceId) : undefined
       decision.evidence = { ...decision.evidence,
-        ...(connection.id === 'firewall-to-backend' ? { source: appliance ?? null } : {}),
+        ...(connection.id === 'firewall-to-backend' || connection.id === 'firewall-to-gateway' ? { source: appliance ?? null } : {}),
+        ...(connection.id === 'firewall-to-gateway' ? { target: selected } : {}),
+        ...(connection.id === 'client-to-proxy' && inspected ? { target: appliance ?? null } : {}),
         ...(connection.id === 'proxy-to-backend' && !Array.isArray(connection.forward.native) && connection.forward.native?.status === 'proxy-intercepted'
           ? { target: appliance ?? null } : {}),
         before: before?.protocol === 'tcp' ? { ...before, protocol: 'tcp' } : null,
@@ -178,8 +193,9 @@ export function evaluateHttpProxy(topology: InventoryTopology, request: HttpRequ
     return decision.outcome
   }
   if (record(clientConnection) !== 'satisfied' || ingress && ingress.policy.outcome !== 'satisfied') return finish()
+  if (inspected && (!inspected.connections[1] || record(inspected.connections[1]) !== 'satisfied')) return finish()
   const backendPoint = { owner: backend.nic.owner, subnetId: backend.config.subnetId, endpoint: { kind: 'workload' as const, ...selectedBackend.backend } }
-  if (ingress) {
+  if (ingress || inspected) {
     const native = traceInventoryPacketLeg(topology, simulation, gateway.owner, gateway.subnetId, backendTuple, 'forward', backendPoint)
     if (!Array.isArray(native.native) && native.native?.hops.some((hop) => hop.nodeKind === 'appliance')) return finish(httpFirewallMessages.scope)
   }

@@ -45,6 +45,11 @@ export function hubRouteTables(hub: Pick<Hub, 'routeTables'>): HubRouteTable[] {
   return tables
 }
 
+export function hubRouteTableLabel(hubName: string, table: Pick<HubRouteTable, 'id' | 'name'>): string {
+  const name = table.id === DEFAULT_HUB_TABLE ? 'default' : table.id === NONE_HUB_TABLE ? 'none' : table.name
+  return `${hubName}/${name}`
+}
+
 type FirewallHub = Pick<Hub, 'firewall'> & { routingIntent: Pick<Hub['routingIntent'], 'private' | 'internet'> }
 
 export function supportsHubStaticTable(hub: FirewallHub, table: HubRouteTable, hubCount: number): boolean {

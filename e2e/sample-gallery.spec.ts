@@ -1,5 +1,7 @@
-import { openWorkspaceMenu } from './document-action-helpers'
+import { openWorkspaceMenu, openWorkspaceTools, runWorkspaceHistory } from './document-action-helpers'
+import { loadLanguage, translate } from '../src/i18n'
 import { expect, test } from '@playwright/test'
+import { AZURE_NET_SAMPLE_GALLERY } from '../src/sample-catalog'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import AxeBuilder from '@axe-core/playwright'
@@ -133,12 +135,14 @@ for (const mode of ['full']) {
     await page.getByRole('button', { name: 'Sample topologies', exact: true }).click()
     const gallery = page.getByTestId(`${prefix}-sample-gallery-modal`)
     const collection = gallery.getByRole('combobox', { name: 'Collection', exact: true })
-    await expect(collection).toHaveValue('flagship')
+    await expect(collection).toHaveValue('all')
+    await expect(gallery.locator('article')).toHaveCount(mode === 'vwan' ? 5 : 27)
+    await collection.selectOption('flagship')
     await expect(gallery.locator('article')).toHaveCount(mode === 'vwan' ? 4 : 9)
     if (mode !== 'vwan') await expect(gallery.getByRole('heading', { name: 'Virtual WAN indirect spoke through Azure Firewall', exact: true })).toBeVisible()
     await expect(gallery).toContainText('not assessed practice')
     await collection.selectOption('validation')
-    await expect(gallery.locator('article')).toHaveCount(mode === 'vwan' ? 1 : 12)
+    await expect(gallery.locator('article')).toHaveCount(mode === 'vwan' ? 1 : 14)
     if (mode !== 'vwan') await expect(gallery.getByRole('heading', { name: 'Selected subnet peering', exact: true })).toBeVisible()
     if (mode === 'vwan') {
       await gallery.getByRole('combobox', { name: 'Concept track', exact: true }).selectOption('routing-traps-diagnostics')
@@ -179,6 +183,218 @@ test('Japanese gallery localizes filters, metadata and expanded limitations', as
 })
 
 for (const language of ['en', 'ja']) {
+  test(`${language}: AppGW collection exposes independent native designs and trust guidance`, async ({ page }) => {
+    await page.addInitScript((language) => localStorage.setItem('vwan-visual-topology:language:v1', language), language)
+    await page.goto('/?mode=full')
+    const gallery = page.getByTestId('aznet-sample-gallery-modal')
+    for (const id of ['appgw-only', 'appgw-firewall-parallel', 'appgw-behind-firewall', 'appgw-before-firewall']) {
+      await openWorkspaceMenu(page, 'Learn')
+      await page.getByTestId('aznet-open-sample-gallery-btn').click()
+      await gallery.getByRole('combobox', { name: language === 'en' ? 'Collection' : 'コレクション', exact: true })
+        .selectOption('application-gateway')
+      await expect(gallery.locator('article')).toHaveCount(4)
+      await gallery.getByTestId(`aznet-gallery-details-${id}`).click()
+      const guide = gallery.getByTestId(`aznet-gallery-guide-${id}`)
+      await expect(guide).toContainText(language === 'en' ? 'requires no CA or trusted-root import' : 'インポートは不要')
+      if (id === 'appgw-behind-firewall') {
+        await expect(guide).toContainText(language === 'en' ? 'TLS is declared, not executed' : 'TLS は宣言のみで実行されず')
+        await expect(guide).toContainText(language === 'en' ? 'not public DNAT' : '公開 DNAT ではなく')
+      }
+      await gallery.getByTestId(`aznet-gallery-load-${id}`).click()
+      await expect(gallery).toHaveCount(0)
+      await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology.application.services
+        .some((service: { id: string }) => service.id === 'appgw'))).toBe(true)
+      if (id === 'appgw-behind-firewall') {
+        const imported = await page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology)
+        expect(imported.inventory.firewallPolicies[0]).toMatchObject({
+          sku: 'Premium', tlsInspection: 'enabled',
+          collections: [{ type: 'application', rules: [{ terminateTls: true }] }],
+          dnsBindings: [{ backend: { kind: 'application-frontend', serviceId: 'appgw', frontendId: 'private' } }],
+        })
+      }
+    }
+    await expect(page.getByRole('tablist', { name: language === 'en' ? 'Designs' : 'デザイン', exact: true }).getByRole('tab')).toHaveCount(5)
+  })
+}
+
+for (const language of ['en', 'ja'] as const) {
+  test(`${language}: diagnostics are discoverable by default and concept tracks respect collection scope`, async ({ page }) => {
+    await page.addInitScript((language) => localStorage.setItem('vwan-visual-topology:language:v1', language), language)
+    await page.goto('/?mode=full')
+    await openWorkspaceMenu(page, 'Learn')
+    await page.getByTestId('aznet-open-sample-gallery-btn').click()
+    const gallery = page.getByTestId('aznet-sample-gallery-modal')
+    const collection = gallery.getByRole('combobox', { name: language === 'en' ? 'Collection' : 'コレクション', exact: true })
+    const track = gallery.getByTestId('aznet-gallery-track-filter')
+    const difficulty = gallery.getByTestId('aznet-gallery-difficulty-filter')
+    const fault = gallery.getByTestId('aznet-gallery-card-uc6-ars-default-route-self-blackhole')
+    const stress = gallery.getByTestId('aznet-gallery-card-enterprise-vnet-all-features-showcase')
+    await expect(collection).toHaveValue('all')
+    await expect(collection.locator('option:checked')).toHaveText(language === 'en' ? 'All collections' : 'すべてのコレクション')
+    await track.selectOption('routing-traps-diagnostics')
+    await expect(gallery.locator('article')).toHaveCount(8)
+    await expect(fault).toBeVisible()
+    await expect(stress).toBeVisible()
+    await expect(fault).toContainText(language === 'en' ? 'Intentional fault lab' : '意図的な障害ラボ')
+    await expect(stress).toContainText(language === 'en' ? 'Specialist fixture' : '専門検証用の構成')
+    await difficulty.selectOption('intermediate')
+    await expect(gallery.locator('article')).toHaveCount(4)
+    await expect(fault).toBeVisible()
+    await collection.selectOption('flagship')
+    await expect(track).toHaveValue('all')
+    await expect(difficulty).toHaveValue('all')
+    await track.selectOption('routing-traps-diagnostics')
+    await expect(gallery.locator('article')).toHaveCount(1)
+    await expect(gallery.getByTestId('aznet-gallery-card-minimal-bgp-lpm')).toBeVisible()
+    await expect(fault).toHaveCount(0)
+    await collection.selectOption('validation')
+    await track.selectOption('routing-traps-diagnostics')
+    await expect(gallery.locator('article')).toHaveCount(7)
+    await collection.selectOption('all')
+    await gallery.getByRole('searchbox').fill('uc6')
+    await expect(gallery.locator('article')).toHaveCount(1)
+    await expect(fault).toBeVisible()
+  })
+
+  test(`${language}: four cross-listed diagnostics retain localized evidence, roles and native sample identities`, async ({ page }) => {
+    await page.addInitScript((language) => localStorage.setItem('vwan-visual-topology:language:v1', language), language)
+    await page.goto('/?mode=full')
+    for (const [id, witness] of [
+      ['minimal-bgp-lpm', '10.50.1.5'],
+      ['uc2-gateway-subnet-missing-udr-asymmetry', '10.102.1.4'],
+      ['uc4-private-endpoint-udr-override', 'InterfaceEndpoint'],
+      ['minimal-peering-route-override', '10.41.1.5'],
+    ]) {
+      const entry = AZURE_NET_SAMPLE_GALLERY.find((entry) => entry.id === id)!
+      await loadLanguage(language)
+      await openWorkspaceMenu(page, 'Learn')
+      await page.getByTestId('aznet-open-sample-gallery-btn').click()
+      const gallery = page.getByTestId('aznet-sample-gallery-modal')
+      await expect(gallery.locator('article')).toHaveCount(27)
+      await gallery.getByTestId('aznet-gallery-track-filter').selectOption('routing-traps-diagnostics')
+      await gallery.getByRole('searchbox').fill(id)
+      await expect(gallery.locator('article')).toHaveCount(1)
+      const card = gallery.getByTestId(`aznet-gallery-card-${id}`)
+      await expect(card.getByRole('heading', { level: 4 })).toHaveText(translate(language, entry.title))
+      await card.getByTestId(`aznet-gallery-details-${id}`).click()
+      const guide = card.getByTestId(`aznet-gallery-guide-${id}`)
+      await expect(guide).toContainText(witness)
+      await expect(guide.locator('time')).toHaveAttribute('datetime', '2026-12-02')
+      await expect(guide).toContainText(language === 'en'
+        ? 'not the whole architecture, firewall policy, NAT, sessions'
+        : '構成全体')
+      await expect(guide.getByRole('link').first()).toHaveAttribute('href', /^https:\/\/learn\.microsoft\.com\//)
+      await card.getByTestId(`aznet-gallery-load-${id}`).click()
+      await expect(gallery).toHaveCount(0)
+      await expect(page.getByTestId('aznet-sample-select')).toHaveValue(id)
+      await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).sampleId)).toBe(id)
+    }
+    await expect(page.getByRole('tablist', { name: language === 'en' ? 'Designs' : 'デザイン', exact: true }).getByRole('tab')).toHaveCount(5)
+  })
+
+  test(`${language}: per-item flags hide browsing choices independently without disabling saved or linked samples`, async ({ page }) => {
+    test.setTimeout(90_000)
+    let disabled: string[] = []
+    await page.route(/\/src\/sample-catalog\.ts(?:\?.*)?$/, async (route) => {
+      const response = await route.fetch()
+      await route.fulfill({ response, body: `${await response.text()}
+        for (const entry of AZURE_NET_SAMPLE_GALLERY) {
+          if (${JSON.stringify(disabled)}.includes(entry.id)) entry.enabled = false;
+        }` })
+    })
+    await page.addInitScript((language) => localStorage.setItem('vwan-visual-topology:language:v1', language), language)
+    const candidates = [
+      'minimal-bgp-lpm', 'uc2-gateway-subnet-missing-udr-asymmetry',
+      'uc4-private-endpoint-udr-override', 'minimal-peering-route-override',
+    ]
+    for (const id of candidates) {
+      disabled = [id]
+      const entry = AZURE_NET_SAMPLE_GALLERY.find((entry) => entry.id === id)!
+      await page.goto(`/?mode=full&sample=${entry.aliases?.[0] ?? id}`)
+      await expect(page.getByTestId('aznet-app')).toBeVisible()
+      await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).sampleId)).toBe(id)
+      const saved = await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))
+      await page.goto('/?mode=full')
+      await expect(page.getByTestId('aznet-app')).toBeVisible()
+      await openWorkspaceMenu(page, 'Learn')
+      await page.getByTestId('aznet-open-sample-gallery-btn').click()
+      const gallery = page.getByTestId('aznet-sample-gallery-modal')
+      await expect(gallery.locator('article')).toHaveCount(26)
+      await expect(gallery.getByRole('status')).toHaveText(language === 'en' ? 'Showing 26 of 26 samples' : '26 件中 26 件のサンプルを表示')
+      await gallery.getByTestId('aznet-gallery-track-filter').selectOption('routing-traps-diagnostics')
+      await expect(gallery.locator('article')).toHaveCount(7)
+      for (const other of candidates.filter((candidate) => candidate !== id)) {
+        await expect(gallery.getByTestId(`aznet-gallery-card-${other}`)).toBeVisible()
+      }
+      await gallery.getByRole('searchbox').fill(id)
+      await expect(gallery.locator('article')).toHaveCount(0)
+      await page.keyboard.press('Escape')
+      await expect(page.getByTestId('aznet-sample-select')).toHaveValue(id)
+      await expect(page.getByTestId('aznet-sample-select').locator(`option[value="${id}"]:not([hidden])`)).toHaveCount(0)
+      expect(await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(saved)
+    }
+    disabled = AZURE_NET_SAMPLE_GALLERY.filter(({ id }) => id !== 'minimal-peering-route-override').map(({ id }) => id)
+    await page.reload()
+    await openWorkspaceMenu(page, 'Learn')
+    await page.getByTestId('aznet-open-sample-gallery-btn').click()
+    const gallery = page.getByTestId('aznet-sample-gallery-modal')
+    await expect(gallery.locator('article')).toHaveCount(1)
+    const collection = gallery.getByRole('combobox', { name: language === 'en' ? 'Collection' : 'コレクション', exact: true })
+    await expect(collection.locator('option')).toHaveCount(2)
+    await expect(collection.locator('option[value="flagship"], option[value="application-gateway"]')).toHaveCount(0)
+    await expect(gallery.getByTestId('aznet-gallery-track-filter').locator('option')).toHaveCount(3)
+    await expect(gallery.getByTestId('aznet-gallery-track-filter').locator('option[value="security-inspection"]')).toHaveCount(0)
+    await gallery.getByTestId('aznet-gallery-track-filter').selectOption('routing-traps-diagnostics')
+    await expect(gallery.locator('article')).toHaveCount(1)
+    disabled = []
+    await page.reload()
+    await openWorkspaceMenu(page, 'Learn')
+    await page.getByTestId('aznet-open-sample-gallery-btn').click()
+    await expect(gallery.locator('article')).toHaveCount(27)
+  })
+
+  for (const sample of [
+    { id: 'firewall-return-asymmetry-risk', table: 'risk-app-routes', category: 'firewall-return-asymmetry-risk', repair: '10.90.2.0/24', witness: '10.90.2.4' },
+    { id: 'gateway-subnet-hub-udr-risk', table: 'coexist-gateway-routes', category: 'gateway-coexistence', repair: '10.92.2.0/24', witness: '172.20.1.4' },
+  ]) {
+    test(`${language}: ${sample.id} loads its risk guide and repairs the original UDR without a fictitious outage`, async ({ page }) => {
+      await loadLanguage(language)
+      await page.addInitScript((language) => localStorage.setItem('vwan-visual-topology:language:v1', language), language)
+      await page.goto('/?mode=full')
+      await openWorkspaceMenu(page, 'Learn')
+      await page.getByTestId('aznet-open-sample-gallery-btn').click()
+      const gallery = page.getByTestId('aznet-sample-gallery-modal')
+      await gallery.getByTestId('aznet-gallery-track-filter').selectOption('routing-traps-diagnostics')
+      const card = gallery.getByTestId(`aznet-gallery-card-${sample.id}`)
+      await card.getByTestId(`aznet-gallery-details-${sample.id}`).click()
+      const guide = card.getByTestId(`aznet-gallery-guide-${sample.id}`)
+      await expect(guide).toContainText(sample.witness)
+      await expect(guide).toContainText(language === 'en' ? 'not' : 'ません')
+      await expect(guide.getByRole('link').first()).toHaveAttribute('href', 'https://blog.cloudtrooper.net/2020/11/28/dont-let-your-azure-routes-bite-you/')
+      await card.getByTestId(`aznet-gallery-load-${sample.id}`).click()
+      await expect(gallery).toHaveCount(0)
+      await openWorkspaceMenu(page, 'Checks')
+      await page.getByTestId('aznet-run-diagnostics-btn').click()
+      const risk = page.getByTestId(`aznet-finding-${sample.category}`).filter({ hasText: sample.id.startsWith('firewall') ? 'Possible asymmetric' : 'Inspect hub services' })
+      await expect(risk).toHaveCount(1)
+      if (sample.id.startsWith('firewall')) await expect(risk.getByRole('button', { name: /Auto.Fix/ })).toHaveCount(0)
+      await page.keyboard.press('Escape')
+      await openWorkspaceTools(page, translate(language, 'Route-table library'))
+      await page.getByTestId('aznet-route-table-library-btn').click()
+      const manager = page.getByTestId('udr-table-manager')
+      await manager.getByTestId(`aznet-rt-card-${sample.table}`).locator('tbody tr').first().getByRole('textbox').nth(1).fill(sample.repair)
+      await manager.getByRole('button', { name: language === 'en' ? 'Close' : '閉じる', exact: true }).click()
+      await openWorkspaceMenu(page, 'Checks')
+      await page.getByTestId('aznet-run-diagnostics-btn').click()
+      await expect(risk).toHaveCount(0)
+      await page.keyboard.press('Escape')
+      await runWorkspaceHistory(page, 'Undo')
+      await openWorkspaceMenu(page, 'Checks')
+      await page.getByTestId('aznet-run-diagnostics-btn').click()
+      await expect(risk).toHaveCount(1)
+    })
+  }
+
   test(`${language}: all four minimal references expose source evidence and load as independent native designs`, async ({ page }) => {
     await page.addInitScript((language) => localStorage.setItem('vwan-visual-topology:language:v1', language), language)
     await page.goto('/?mode=full')

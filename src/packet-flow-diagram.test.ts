@@ -3,6 +3,8 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it, vi } from 'vitest'
 import * as i18n from './i18n'
 import subnetIcon from './assets/azure/subnet.svg'
+import firewallIcon from './assets/azure/firewall.svg'
+import applianceIcon from './assets/azure/vnet-appliance.svg'
 import { PacketFlowDiagram } from './PacketFlowDiagram'
 import { PacketFlowPanel } from './PacketFlowPanel'
 import { tracePacket, validatePacketRequest, type PacketRequest } from './packet-flow'
@@ -26,6 +28,44 @@ function subnetProbe() {
   const packet: PacketRequest = { source, target, protocol: 'tcp', sourcePort: 49152, destinationPort: 443 }
   return { topology, source, target, packet }
 }
+
+it.each(['azure-firewall', 'nva-vm', 'vnra'] as const)('presents %s by its resource type in both packet and route directions without changing native evidence', (kind) => {
+  const { topology, packet } = subnetProbe()
+  topology.vnets[0].subnets.push({ id: 'inspection', name: 'Inspection', prefix: '10.0.3.0/24' })
+  topology.vnets[0].appliances = [{ id: 'device', name: kind === 'azure-firewall' ? 'Inspection service' : 'Azure Firewall azfw-1',
+    kind, subnetId: 'inspection', privateIp: '10.0.3.4', enableIpForwarding: true, staticRoutes: [] }]
+  topology.udrTables = ['a', 'b'].map((id, index) => ({
+    id: `routes-${id}`, name: `Routes ${id}`, disableBgpRoutePropagation: false,
+    routes: [{ id: `route-${id}`, name: 'Inspection', prefix: index === 0 ? '10.0.2.0/24' : '10.0.1.64/27',
+      nextHopType: 'VirtualAppliance', nextHopIp: '10.0.3.4', enabled: true }],
+  }))
+  for (const subnet of topology.vnets[0].subnets.slice(0, 2)) subnet.routeTableId = `routes-${subnet.id}`
+  const result = tracePacket(topology, packet)
+  const traces = packetNativeTraces(result)
+  for (const leg of [result.forward, result.reply]) {
+    expect(leg.steps.some(step => step.entity.kind === 'appliance' && step.entity.id === 'device')).toBe(true)
+  }
+  const original = JSON.stringify({ topology, result })
+  const packetHtml = renderToStaticMarkup(createElement(PacketFlowDiagram, { topology, result }))
+  const routeHtml = renderToStaticMarkup(createElement(FlowHopDiagram, {
+    topology, result: { kind: 'aznet', ...traces },
+  }))
+  const image = (src: string) => renderToStaticMarkup(createElement('img', { src, alt: '' })).match(/<img[^>]+>/)![0]
+  const expectedIcon = image(kind === 'azure-firewall' ? firewallIcon : applianceIcon)
+  const otherIcon = image(kind === 'azure-firewall' ? applianceIcon : firewallIcon)
+  for (const html of [packetHtml, routeHtml]) {
+    const headings = html.match(/<div class="packet-hop-heading">.*?<\/small>/g) ?? []
+    const deviceHeadings = headings.filter(heading => heading.includes(expectedIcon))
+    expect(deviceHeadings.length).toBeGreaterThanOrEqual(2)
+    for (const heading of deviceHeadings) expect(heading).toContain(`<small>${kind === 'azure-firewall' ? 'Azure Firewall' : 'appliance'}</small>`)
+    expect(headings.some(heading => heading.includes(otherIcon))).toBe(false)
+  }
+  expect(routeHtml).toContain('appliance: device')
+  expect(packetHtml).toContain('Original resource ID')
+  expect(packetHtml).toContain('<strong>Before</strong>')
+  expect(packetHtml).toContain('<strong>After</strong>')
+  expect(JSON.stringify({ topology, result })).toBe(original)
+})
 
 it('keeps original packet fields before a translated range, including unchanged stages', () => {
   const { topology, packet } = subnetProbe()

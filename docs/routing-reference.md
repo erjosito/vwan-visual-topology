@@ -20,6 +20,24 @@ without conversion. Saving or retaining a field does not
 implement its semantics. Discover the installed MCP shapes with
 `get_capabilities` and `get_schema` with `mode: full`.
 
+### Unknown-address inventory
+
+An explicitly reviewed native-v2 VNet may retain `addressSpaceStatus: "unknown"`
+and `prefixes: []` for inventory editing. Its original identity, hub attachment
+and provenance survive save/reload; no prefixes, subnets or endpoint addresses
+are invented. Such VNets remain individual visual nodes with the existing red
+address-error border and missing-CIDR editor highlighting. Unmarked empty
+address spaces remain ordinary invalid input.
+
+Strict validation still requires a CIDR prefix. Simulation and evaluation admit
+only explicitly marked unknown-address inventory through this missing-prefix
+check; all other validation remains active. They report incomplete route/flow
+coverage and cannot certify reachability or isolation. Connectivity analysis
+also reports the missing address coverage even after checking every known pair.
+Both Full Hybrid and selected-WAN Bicep starters are blocked until the missing
+addresses are supplied. Saving valid address spaces clears the marker through
+the existing undoable VNet editor.
+
 ## Virtual WAN selection and forwarding
 
 For one **exact prefix**, the shared hub selector applies these filters only when

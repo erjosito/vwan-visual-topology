@@ -28,6 +28,7 @@
   --forward: #087c58;
   --return: #a46100;
   --link: #587391;
+  --dns-link: #a02d67;
   --backdrop: #07142699;
   --shadow: #07142630;
   --path-1: #087c68; --path-2: #1857b6; --path-3: #946000; --path-4: #7545b5;
@@ -64,6 +65,7 @@
   --forward: #71e2b4;
   --return: #ffc966;
   --link: #a4bad4;
+  --dns-link: #ff9dce;
   --backdrop: #020712bb;
   --shadow: #00000066;
   --path-1: #71e2c7; --path-2: #a7caff; --path-3: #ffc966; --path-4: #c5a0ff;
@@ -126,6 +128,7 @@ button:disabled, .aznet-btn:disabled { opacity: 1; color: var(--text-muted) !imp
     --warning: #805000; --warning-surface: #fff1cc; --info: #075d85; --info-surface: #e0f2fe;
     --success: #086549; --success-surface: #dcf5e9; --purple: #6536a5; --purple-surface: #eee5ff;
     --forward: #087c58; --return: #a46100; --link: #587391;
+    --dns-link: #a02d67;
     --path-1: #087c68; --path-2: #1857b6; --path-3: #946000; --path-4: #7545b5;
     --path-5: #b13760; --path-6: #00728d; --path-7: #a24b17; --path-8: #527124;
     --path-9: #9c368d; --path-10: #416399; --path-11: #11734b; --path-12: #6654a8;

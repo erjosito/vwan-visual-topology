@@ -3,7 +3,8 @@ import type { FiveTuple, PacketLeg, PacketResult, PacketStep } from './packet-fl
 import { packetStepBeforeUncertainty } from './packet-flow'
 import type { NsgCheck, TupleUncertainty } from './packet-security'
 import type { InventoryTopology } from './inventory'
-import { FlowPath, FlowPathEvidence, FlowPathHop, FlowPathLane, pathHopLimit } from './FlowPath'
+import { FlowPath, FlowPathEvidence, FlowPathHop, FlowPathLane, flowPathKind, pathHopLimit } from './FlowPath'
+import { FirewallPolicyMatch } from './FirewallPolicyMatch'
 
 function Tuple({ tuple, uncertainty }: { tuple: FiveTuple; uncertainty?: TupleUncertainty }) {
   const address = (prefixes: string[] | undefined, scalar: string) => prefixes === undefined ? scalar : prefixes.join(', ') || t('Unknown range')
@@ -93,7 +94,8 @@ export function PacketFlowDiagram({ topology, result, onHighlight, summary = tru
         {result.nsg && <p>{t('NSG filtering')}: <strong>{t(result.nsg[leg.direction].outcome)}</strong></p>}
         <ol className="packet-hop-chain">
           {leg.steps.slice(0, pathHopLimit).map((step, index) => <FlowPathHop key={index} index={index}
-            identity={{ kind: step.entity.kind, id: step.entity.id, name: resourceName(topology, step.entity) }} boundary={step.after === null}
+            identity={{ kind: flowPathKind(step.entity.kind, step.entity.id, step.entity.vnetId, topology),
+              id: step.entity.id, name: resourceName(topology, step.entity) }} boundary={step.after === null}
             action={step.entity.kind === 'workload' && onHighlight && <button type="button" onClick={() => {
                 const endpoint = [result.source, result.target].find((endpoint) => endpoint.kind === 'workload' && endpoint.workloadId === step.entity.id)
                 onHighlight(step.entity.id, result.loadBalancer?.selected?.workloadId === step.entity.id ? result.loadBalancer.selected.nicId
@@ -109,6 +111,7 @@ export function PacketFlowDiagram({ topology, result, onHighlight, summary = tru
             {step.uncertainty && <p>{t('Range / unknown takes precedence over illustrative values.')}</p>}
             <FlowPathEvidence>
             <p>{t('Original resource ID')}: <code>{step.entity.id}</code></p>
+            {step.firewallPolicy && <FirewallPolicyMatch match={step.firewallPolicy} />}
             <p>{t(step.evidence)}</p>
             {(step.routeId || step.tableId) && <small>{t('Routing evidence')}: <code>{step.tableId} {step.routeId}</code></small>}
             {!Array.isArray(leg.native) && leg.native?.hops.filter((hop) => hop.nodeId === step.entity.id

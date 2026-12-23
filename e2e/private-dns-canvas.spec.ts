@@ -31,6 +31,53 @@ async function seed(page: Page, mode: 'vwan' | 'hub-spoke' | 'full', japanese = 
   await page.goto(`/?mode=${mode}`)
 }
 
+for (const japanese of [false, true]) {
+  for (const theme of ['light', 'dark']) {
+    test(`${japanese ? 'Japanese' : 'English'} ${theme}: DNS relationships have a dedicated color and non-color state cues`, async ({ page }) => {
+      await seed(page, 'full', japanese)
+      const completed = page.getByTestId('private-dns-link-completed-link')
+      const unknown = page.getByTestId('private-dns-link-unknown-link')
+      await expect(completed).toBeVisible()
+      await page.evaluate(theme => { document.documentElement.dataset.theme = theme }, theme)
+      const saved = await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))
+      for (const [link, state, pattern] of [
+        [completed, japanese ? '完了' : 'Completed', '6px, 5px'],
+        [unknown, japanese ? '不明' : 'Unknown', '2px, 7px'],
+      ] as const) {
+        await expect(link).toContainText(state)
+        await expect(link).toHaveAccessibleName(japanese ? /DNS の可視性/ : /DNS visibility, not a packet path or proof of resolution/)
+        await expect(link.locator('path')).toHaveCSS('stroke-dasharray', pattern)
+        const colors = await link.evaluate(element => {
+          const style = getComputedStyle(element), path = getComputedStyle(element.querySelector('path')!)
+          const luminance = (color: string) => color.match(/\d+/g)!.slice(0, 3).map(Number).map(channel => {
+            const value = channel / 255
+            return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+          }).reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0)
+          const contrast = (a: string, b: string) => {
+            const x = luminance(a), y = luminance(b)
+            return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)
+          }
+          const surface = getComputedStyle(element.querySelector('rect')!).fill
+          return {
+            stroke: path.stroke, border: getComputedStyle(element.querySelector('rect')!).stroke,
+            transport: ['--purple', '--info', '--warning', '--link'].map(token =>
+              `rgb(${style.getPropertyValue(token).trim().slice(1).match(/../g)!.map(channel => parseInt(channel, 16)).join(', ')})`),
+            contrast: contrast(path.stroke, surface),
+            textContrast: contrast(getComputedStyle(element.querySelector('text')!).fill, surface),
+          }
+        })
+        expect(colors.stroke).toBe(colors.border)
+        expect(colors.transport).not.toContain(colors.stroke)
+        expect(colors.contrast).toBeGreaterThanOrEqual(3)
+        expect(colors.textContrast).toBeGreaterThanOrEqual(4.5)
+      }
+      await page.emulateMedia({ media: 'print' })
+      await expect(completed.locator('path')).toHaveCSS('stroke', 'rgb(160, 45, 103)')
+      expect(await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(saved)
+    })
+  }
+}
+
 for (const mode of ['full'] as const) {
   test(`${mode}: DNS zones drag with attached links, history, persisted positions and the Azure icon`, async ({ page }) => {
     await seed(page, mode)

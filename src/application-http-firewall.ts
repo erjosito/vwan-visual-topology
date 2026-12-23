@@ -1,13 +1,16 @@
 import type { ApplicationDecision, ApplicationReference, ApplicationResult, ApplicationService } from './application'
 import type { AzNetTopology } from './azure-net/model'
 import type { AzSimulationResult } from './azure-net/engine'
-import { traceProxyConnection, selectFirewallRule, type ProxyConnectionPoint } from './application-firewall'
+import { traceProxyConnection, type ProxyConnectionPoint } from './application-firewall'
+import { selectFirewallRule } from './application-firewall-controls'
 import { traceInventoryPacketLeg, tracePublicIngress } from './packet-ingress'
 import { firewallNetworkSnatExcluded } from './packet-snat'
 import { assessNsgPoint, nsgScope, type NsgCheck, type TupleUncertainty } from './packet-security'
 import { cidr } from './validation'
 import type { FiveTuple, PacketLeg } from './packet-flow'
-import type { ApplicationFrontendReference } from './packet-service-point'
+import { resolveServiceConnectionPoint, type ApplicationFrontendReference } from './packet-service-point'
+import { isFirewallWorkloadBackend } from './firewall-proxy-endpoint'
+import { firewallPolicyDnatMatch, resolveFirewallPolicy } from './firewall-policy'
 
 type Connection = NonNullable<ApplicationResult['connections']>[number]
 type Stage = Extract<ApplicationDecision, { kind: 'firewall-stage' }>
@@ -26,6 +29,9 @@ export const httpFirewallMessages = {
   dns: 'Application-rule interception requires the original declared hostname-to-backend binding. HTTP Host and non-inspected HTTPS SNI do not grant arbitrary destination substitution.',
   inverse: 'This conditional response reverses the original Firewall mapping before independently routing to the original Application Gateway instance.',
   ingress: 'The original public Firewall DNAT rule selects the private Application Gateway frontend. Its response uses that frontend mapping, not the backend-origin instance address.',
+  inspected: 'Premium and TLS mode are policy-derived declared configuration. The selected HTTPS application rule declares inspection, but no decryption, certificate trust, handshake or inspection is executed. No certificate or trust import is required by this model.',
+  inspectedScope: 'Inspected frontend composition requires one native intercepted Firewall, its original canonical Premium policy and exact private AppGW frontend DNS binding, an explicit HTTPS 443 workload request, matching declared Host/SNI/listener hostname and HTTPS backend. Other chains remain not assessed.',
+  headers: 'Host and SNI share the declared request hostname; the supported path is forwarded unchanged. X-Forwarded-For describes only the AppGW-added Firewall-origin peer with subnet uncertainty, not an observed full header chain or original client transport.',
 } as const
 
 function firewall(topology: AzNetTopology, id: string) {
@@ -35,11 +41,59 @@ function firewall(topology: AzNetTopology, id: string) {
   const services = topology.application?.services.filter((entry) => entry.kind === 'azure-firewall' && entry.firewallProxy?.applianceId === id) ?? []
   if (!vnet || !appliance || !subnet || services.length !== 1) return
   const service = services[0], config = service.firewallProxy!, range = cidr(subnet.prefix)!
-  const supported = !service.unsupportedFeatures.length && config.configuration === 'complete' && config.parentPolicy === 'none'
-    && config.provisioningState === 'succeeded' && config.threatIntelligence === 'off' && config.idps === 'off' && config.tlsInspection === 'off'
+  const configured = !service.unsupportedFeatures.length && config.configuration === 'complete' && config.parentPolicy === 'none'
+    && config.provisioningState === 'succeeded' && config.threatIntelligence === 'off' && config.idps === 'off'
     && range.length >= 24 && range.length <= 26
+  const supported = configured && config.tlsInspection === 'off'
   const point: ProxyConnectionPoint = { owner: { kind: 'vnet', id: vnet.id }, subnetId: subnet.id, appliance }
-  return { service, config, subnet, point, appliance, supported }
+  return { service, config, subnet, point, appliance, supported, configured }
+}
+
+export function qualifyHttpFirewallFrontend(topology: AzNetTopology, simulation: AzSimulationResult, from: ProxyConnectionPoint,
+  frontend: ApplicationFrontendReference, tuple: TcpTuple, host: string, supportedRequest: boolean, references: ApplicationReference[]) {
+  const target = resolveServiceConnectionPoint(topology, frontend)
+  if (!target) return
+  const native = traceInventoryPacketLeg(topology, simulation, from.owner, from.subnetId, tuple, 'forward', target)
+  const ids = routerIds(native)
+  if (!ids.length) return
+  const fw = ids.length === 1 && noOtherRouter(native, ids[0]) ? firewall(topology, ids[0]) : undefined
+  const policy = stage('frontend-firewall', fw?.service, references)
+  policy.reasons = [httpFirewallMessages.inspectedScope]
+  const connections: Connection[] = []
+  const result = { policy, connections, instancePrefix: fw?.subnet.prefix, peerAddress: fw?.appliance.privateIp }
+  const attached = fw && resolveFirewallPolicy(topology, fw.appliance.id)
+  if (!supportedRequest || !fw?.configured || !attached || fw.config.sku !== 'Premium' || fw.config.tlsInspection !== 'enabled'
+    || fw.config.dnat !== 'none' || attached.dnsProxy.configuration !== 'complete' || attached.dnsProxy.enabled === 'unknown'
+    || tuple.destinationAddress !== target.address) return result
+  policy.references = [...references, { kind: 'service', id: fw.service.id }, { kind: 'appliance', owner: fw.point.owner, id: fw.appliance.id }]
+  const match = selectFirewallRule(fw.config, tuple, 'https', host)
+  if (!match) return result
+  const { collection, rule } = match
+  Object.assign(policy.evidence, { groupId: collection.groupId, collectionId: collection.id, ruleId: rule.id,
+    ruleType: collection.type, action: collection.action })
+  if (collection.action === 'deny') { policy.outcome = 'violated'; return result }
+  if (collection.type !== 'application' || !('terminateTls' in rule) || rule.terminateTls !== true
+    || !('targetFqdns' in rule) || rule.targetFqdns.length !== 1 || rule.targetFqdns[0] !== host) return result
+  const binding = fw.config.dnsBindings.find(entry => entry.host === host && 'kind' in entry.backend
+    && entry.backend.kind === 'application-frontend' && entry.backend.serviceId === frontend.serviceId && entry.backend.frontendId === frontend.frontendId)
+  if (!binding) return result
+  Object.assign(policy.evidence, { dnsBindingId: binding.id, sourceTranslation: 'instance', tlsInspection: 'declared-not-executed',
+    certificateTrust: 'not-assessed', handshake: 'not-assessed', inspectionOutcome: 'not-assessed' })
+  policy.reasons = [httpFirewallMessages.inspected, httpFirewallMessages.headers]
+  const first = traceProxyConnection(topology, simulation, 'client-to-proxy', tuple, from, fw.point, fw.appliance.id, undefined, fw.appliance.id)
+  connections.push(first)
+  if (Array.isArray(first.forward.native) || first.forward.native?.status !== 'proxy-intercepted') return result
+  policy.outcome = 'satisfied'
+  if (first.forward.routing !== 'reachable' || first.reply.routing !== 'reachable' || first.nsg.forward.outcome !== 'allowed') return result
+  const upstream = traceProxyConnection(topology, simulation, 'firewall-to-gateway',
+    { ...tuple, sourceAddress: fw.appliance.privateIp, sourcePort: 49152 }, fw.point, target, fw.appliance.id,
+    { sourceAddressPrefixes: [fw.subnet.prefix], sourcePorts: [1024, 65535] })
+  if (upstream.forward.routing === 'reachable' && upstream.nsg.forward.outcome === 'allowed') upstream.forward.steps.push({ entity: { kind: 'application-frontend', id: `${frontend.serviceId}/${frontend.frontendId}` },
+    before: upstream.forward.tuple!, after: upstream.forward.tuple!,
+    uncertainty: { sourceAddressPrefixes: [fw.subnet.prefix], sourcePorts: [1024, 65535] },
+    evidence: 'Original declared AppGW private frontend, not a workload NIC. TLS inspection is declared, not executed.' })
+  connections.push(upstream)
+  return result
 }
 
 function stage(id: string, service: ApplicationService | undefined, references: ApplicationReference[]): Stage {
@@ -77,8 +131,9 @@ export function qualifyHttpFirewallBackend(topology: AzNetTopology, simulation: 
   const fw = ids.length === 1 && noOtherRouter(native, ids[0]) ? firewall(topology, ids[0]) : undefined
   const policy = stage('backend-firewall', fw?.service, references)
   const finish = (connections: Connection[] = []) => ({ connections, decisions: [policy] })
-  if (!fw?.supported || fw.config.dnat !== 'none'
-    || topology.inventory?.routerDnatPolicies?.some((entry) => entry.owner.kind === 'appliance' && entry.owner.id === ids[0])) return finish()
+  const attached = fw && resolveFirewallPolicy(topology, fw.appliance.id)
+  if (!fw?.supported || fw.config.dnat === 'unknown' || fw.config.dnat !== 'none' && !attached
+    || !attached && topology.inventory?.routerDnatPolicies?.some((entry) => entry.owner.kind === 'appliance' && entry.owner.id === ids[0])) return finish()
   policy.references = [...references, { kind: 'service', id: fw.service.id }, { kind: 'appliance', owner: fw.point.owner, id: fw.appliance.id }]
   const match = selectFirewallRule(fw.config, tuple, scheme, host)
   if (!match) return finish()
@@ -87,7 +142,15 @@ export function qualifyHttpFirewallBackend(topology: AzNetTopology, simulation: 
   policy.reasons = [httpFirewallMessages.match, httpFirewallMessages.snat]
   if (collection.action === 'deny') { policy.outcome = 'violated'; return finish() }
   if (collection.type === 'application') {
-    const binding = fw.config.dnsBindings.find((entry) => entry.host === host && backend.kind === 'workload'
+    if ('terminateTls' in rule && rule.terminateTls !== undefined && rule.terminateTls !== false) {
+      policy.outcome = 'not-assessed'
+      return finish()
+    }
+    if (attached && (attached.dnsProxy.enabled === 'unknown' || attached.dnsProxy.configuration === 'unknown')) {
+      policy.reasons.push('Unknown Firewall DNS proxy settings cannot establish application proxy selection from a declared binding alone.')
+      return finish()
+    }
+    const binding = fw.config.dnsBindings.find((entry) => entry.host === host && backend.kind === 'workload' && isFirewallWorkloadBackend(entry.backend)
       && entry.backend.workloadId === backend.workloadId && entry.backend.nicId === backend.nicId && entry.backend.ipConfigurationId === backend.ipConfigurationId)
     if (!binding) { policy.reasons.push(httpFirewallMessages.dns); return finish() }
     Object.assign(policy.evidence, { dnsBindingId: binding.id, sourceTranslation: 'instance' })
@@ -151,6 +214,9 @@ export function qualifyHttpFirewallIngress(topology: AzNetTopology, simulation: 
   if (fw?.supported && fw.config.dnat === 'declared' && original?.rulesStatus !== 'unknown') {
     Object.assign(policy.evidence, { ruleId: mapping?.routeId ?? null, ruleType: 'dnat', action: mapping ? 'allow' : null,
       sourceTranslation: mapping ? 'instance' : 'unknown' })
+    const attached = resolveFirewallPolicy(topology, fw.appliance.id)
+    const match = attached && mapping?.routeId && firewallPolicyDnatMatch(attached, mapping.routeId)
+    if (match) Object.assign(policy.evidence, { policyId: match.policyId, groupId: match.groupId, collectionId: match.collectionId })
     policy.outcome = mapping ? 'satisfied' : packet.ingress === 'blocked' ? 'violated' : 'not-assessed'
     policy.reasons = [httpFirewallMessages.ingress]
   }

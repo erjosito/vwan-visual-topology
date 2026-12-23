@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { applicationDecisionLabels, applicationOffline, applicationUnavailable } from './application'
+import { applicationDecisionLabels, applicationOffline, applicationUnavailable, validateApplicationRequest } from './application'
 import type { ApplicationReference, ApplicationRequest, ApplicationResult } from './application'
 import type { InventoryOwner } from './inventory'
 import type { AzNetTopology } from './azure-net/model'
@@ -13,44 +13,57 @@ import { FlowPath, FlowPathEvidence, FlowPathHop, FlowPathLane } from './FlowPat
 import type { FiveTuple } from './packet-flow'
 import type { NsgCheck, TupleUncertainty } from './packet-security'
 import './application-messages-ja'
+import { resolveFirewallPolicyTopology } from './firewall-policy'
+import { FirewallPolicyMatch } from './FirewallPolicyMatch'
+import { FirewallControlAssessment, FirewallControlScenario } from './FirewallControlAssessment'
+import { firewallControlSubject } from './application-firewall-controls'
+import { validateFirewallControlEvidence } from './firewall-control-assessment'
 
-export function ApplicationFlowPanel({ topology, owner, result, onResult }: {
+export function ApplicationFlowPanel({ topology, owner, result, onResult, serviceId, onServiceChange, kind, onKindChange }: {
   topology: AzNetTopology
   owner: InventoryOwner
   result?: ApplicationResult
   onResult: (result: ApplicationResult | undefined) => void
+  serviceId: string
+  onServiceChange: (id: string) => void
+  kind: ApplicationRequest['kind']
+  onKindChange: (kind: ApplicationRequest['kind']) => void
 }) {
-  const [kind, setKind] = useState<ApplicationRequest['kind']>('http')
   const [proxyMode, setProxyMode] = useState<'explicit' | 'transparent'>('explicit')
-  const [serviceId, setServiceId] = useState('')
   const [running, setRunning] = useState(false)
   const [error, setError] = useState('')
   const controlId = useId()
   const job = useRef<AbortController | null>(null)
+  const invalidate = () => { job.current?.abort(); job.current = null; setRunning(false); setError(''); onResult(undefined) }
   const sources = packetEndpointOptions(topology, t('Address unknown'))
-  const services = (topology.application?.services ?? []).filter((service) => !service.owner || sameInventoryOwner(service.owner, owner))
-  const profiles = topology.application?.dnsProfiles ?? []
+  const resolved = resolveFirewallPolicyTopology(topology)
+  const services = (resolved.application?.services ?? []).filter((service) => !service.owner || sameInventoryOwner(service.owner, owner))
+  const profiles = resolved.application?.dnsProfiles ?? []
   const applianceKinds = new Map(topology.vnets.flatMap((vnet) => vnet.appliances.map(({ id, kind }) => [id, kind] as const)))
   const selectedService = services.find((service) => service.id === serviceId) ?? services[0]
+  const isApplicationGateway = kind === 'http' && selectedService?.kind === 'application-gateway'
+  const title = isApplicationGateway ? 'Application Gateway HTTP(S) flow' : 'Application and DNS testing'
   const frontends = selectedService?.httpProxy?.frontends ?? []
-  const ingressIds = new Set((topology.inventory?.routerDnatPolicies ?? []).filter((policy) => policy.kind === 'firewall-dnat').flatMap((policy) => policy.publicIpIds))
+  const ingressIds = new Set((resolved.inventory?.routerDnatPolicies ?? []).filter((policy) => policy.kind === 'firewall-dnat').flatMap((policy) => policy.publicIpIds))
   const ingressIps = (topology.inventory?.publicIps ?? []).filter((ip) => ingressIds.has(ip.id))
   useEffect(() => () => { job.current?.abort(); job.current = null }, [])
-  if (!topology.application) return null
-  const originalId = (ref: ApplicationReference) => ref.kind === 'workload'
+  if (!resolved.application) return null
+  const originalId = (ref: ApplicationReference) => ref.kind === 'external' ? ref.address : ref.kind === 'site' ? `${ref.id} / ${ref.address}` : ref.kind === 'workload'
     ? `${ref.workloadId} / ${ref.nicId} / ${ref.ipConfigurationId}`
     : ref.kind === 'load-balancer-frontend' || ref.kind === 'load-balancer-pool' ? `${ref.loadBalancerId} / ${ref.id}` : ref.id
-  return <section className="packet-panel" aria-label={t('Application and DNS contracts')} data-testid="application-flow-panel">
-    <h3>{t('Application and DNS contracts')}</h3>
+  return <section className="packet-panel" aria-label={t(title)} data-testid="application-flow-panel">
+    <h3>{t(title)}</h3>
     {!services.some((service) => service.tcpProxy || service.httpProxy || service.firewallProxy) && <p>{t(applicationUnavailable)}</p>}<p>{t(applicationOffline)}</p>
-    <p>{t('TCP provider configuration is separate from HTTP matching and DNS selection. Unimplemented operations remain not assessed.')}</p>
+    <p>{t(isApplicationGateway
+      ? 'Application Gateway accepts the client connection on a listener and opens a separate connection to a backend pool member. Each connection and its return path are evaluated independently.'
+      : 'HTTP(S), TCP and DNS tests evaluate different operations. Unsupported operations remain not assessed.')}</p>
     <ul>{[...services, ...profiles].map((entry) => <li key={entry.id}>
       <strong>{entry.name}</strong>{' · '}<code>{entry.id}</code>{' · '}{t('firewallProxy' in entry && entry.firewallProxy ? 'Declared Firewall proxy provider'
-        : 'httpProxy' in entry && entry.httpProxy ? 'Declared basic HTTP(S) provider'
+        : 'httpProxy' in entry && entry.httpProxy ? 'HTTP(S) listeners and backend pools'
         : 'tcpProxy' in entry && entry.tcpProxy ? 'Declared private TCP provider' : 'Provider unavailable')}
       {entry.unsupportedFeatures.length > 0 && <p>{t('Unsupported declarations')}: {entry.unsupportedFeatures.join(', ')}</p>}
     </li>)}</ul>
-    <form onChange={() => { job.current?.abort(); job.current = null; setRunning(false); setError(''); onResult(undefined) }} onSubmit={async (event) => {
+    <form onChange={invalidate} onSubmit={async (event) => {
       event.preventDefault()
       job.current?.abort()
       const controller = new AbortController()
@@ -76,6 +89,9 @@ export function ApplicationFlowPanel({ topology, owner, result, onResult }: {
           evaluatedAt: String(form.get('time')), cache: 'fresh' }
       setRunning(true); setError(''); onResult(undefined)
       try {
+        if (application.kind === 'firewall-proxy' && form.get('controlEvidence')) {
+          application.controlEvidence = validateFirewallControlEvidence(JSON.parse(String(form.get('controlEvidence'))))
+        }
         const response = await runBrowserSimulation(createPlatformRequest({
           contractVersion: 2, operation: 'application', application,
           document: { mode: 'full', topology },
@@ -89,28 +105,30 @@ export function ApplicationFlowPanel({ topology, owner, result, onResult }: {
         if (job.current === controller) { job.current = null; setRunning(false) }
       }
     }}>
-      <label htmlFor={`${controlId}-operation`}>{t('Application operation')}</label><select id={`${controlId}-operation`} value={kind} onChange={(event) => setKind(event.target.value as ApplicationRequest['kind'])}>
-        <option value="http">{t('HTTP request matching')}</option><option value="dns">{t('DNS answer selection')}</option>
+      <label htmlFor={`${controlId}-operation`}>{t('Application operation')}</label><select id={`${controlId}-operation`} value={kind} onChange={(event) => onKindChange(event.target.value as ApplicationRequest['kind'])}>
+        <option value="http">{t('HTTP(S) request')}</option><option value="dns">{t('DNS answer selection')}</option>
         <option value="tcp">{t('TCP proxy connections')}</option>
         <option value="firewall-proxy">{t('Firewall application proxy')}</option>
       </select>
-      <label htmlFor={`${controlId}-source`}>{t('Original client or resolver')}</label><select id={`${controlId}-source`} name="source">
+      <label htmlFor={`${controlId}-source`}>{t(kind === 'dns' ? 'DNS resolver' : 'Client')}</label><select id={`${controlId}-source`} name="source">
         <option value="external">{t('Explicit external IPv4')}</option>
         {sources.map((entry) => <option key={entry.key} value={entry.key}>{entry.label}</option>)}
       </select>
-      <label>{t('External client or resolver IPv4')}<input name="address" defaultValue="198.51.100.10" maxLength={15} /></label>
+      <label>{t('External IPv4 address')}<input name="address" defaultValue="198.51.100.10" maxLength={15} /></label>
       {kind !== 'dns' ? <>
-        <label htmlFor={`${controlId}-service`}>{t('Original application service')}</label><select id={`${controlId}-service`} name="service" required value={selectedService?.id ?? ''} onChange={(event) => setServiceId(event.target.value)}>{services.map((entry) => <option key={entry.id} value={entry.id}>{entry.name} ({entry.id})</option>)}</select>
+        <label htmlFor={`${controlId}-service`}>{t('Application service')}</label><select id={`${controlId}-service`} name="service" required value={selectedService?.id ?? ''} onChange={(event) => onServiceChange(event.target.value)}>{services.map((entry) => <option key={entry.id} value={entry.id}>{entry.name} ({entry.id})</option>)}</select>
         {kind === 'http' && <>
-          <label>{t('Original HTTP frontend')}<select name="frontend" aria-label={t('Original HTTP frontend')} key={selectedService?.id}>
-            <option value="">{t('Infer only a single frontend')}</option>
+          <label>{t('Frontend IP address')}<select name="frontend" aria-label={t('Frontend IP address')} key={selectedService?.id}>
+            <option value="">{t('Automatic (single frontend only)')}</option>
             {frontends.map((frontend) => <option key={frontend.id} value={frontend.id}>{frontend.id} · {t(frontend.kind)} · {frontend.kind === 'private'
               ? frontend.address ?? t('Address unknown') : `${frontend.publicIpId} (${topology.inventory?.publicIps.find((ip) => ip.id === frontend.publicIpId)?.address ?? t('Address unknown')})`}</option>)}
           </select></label>
-          <label>{t('Firewall DNAT ingress public IP')}<select name="ingress" aria-label={t('Firewall DNAT ingress public IP')}><option value="">{t('Direct frontend')}</option>
+          {ingressIps.length > 0 && <>
+          <label>{t('Azure Firewall public IP (DNAT)')}<select name="ingress" aria-label={t('Azure Firewall public IP (DNAT)')}><option value="">{t('Connect directly to the Application Gateway frontend')}</option>
             {ingressIps.map((ip) => <option key={ip.id} value={ip.id}>{ip.name} ({ip.id}) · {ip.address ?? t('Address unknown')}</option>)}
           </select></label>
-          <p>{t('With Firewall DNAT ingress, request port is the external Firewall port; the translated port must match the gateway listener.')}</p>
+          <p>{t('Optional Azure Firewall in front of Application Gateway. If selected, Azure Firewall performs DNAT to the listener; Application Gateway still uses separate client and backend connections.')}</p>
+          </>}
         </>}
         {kind === 'firewall-proxy' && <label>{t('Firewall proxy mode')}<select aria-label={t('Firewall proxy mode')} value={proxyMode}
           onChange={(event) => setProxyMode(event.target.value === 'transparent' ? 'transparent' : 'explicit')}>
@@ -138,7 +156,15 @@ export function ApplicationFlowPanel({ topology, owner, result, onResult }: {
         <label>{t('Evaluation time (UTC)')}<input name="time" required maxLength={24} placeholder="2026-11-16T00:00:00.000Z" /></label>
         <p>{t('Fresh resolver only; no cached answer or failover timing is inferred.')}</p>
       </>}
-      <button type="submit" disabled={running || (kind !== 'dns' ? !services.length : !profiles.length)}>{t('Inspect application contract')}</button>
+      {kind === 'firewall-proxy' && selectedService && <FirewallControlScenario invalidate={invalidate} bindSubject={form => {
+        const request = validateApplicationRequest({ version: 1, kind: 'firewall-proxy', serviceId: String(form.get('service')),
+          client: sources.find(entry => entry.key === String(form.get('source')))?.ref ?? { kind: 'external', address: String(form.get('address')) },
+          sourcePort: Number(form.get('sourcePort')), scheme: String(form.get('scheme')), host: String(form.get('host')), port: Number(form.get('port')),
+          ...(proxyMode === 'explicit' ? { mode: proxyMode, proxyPort: Number(form.get('proxyPort')) }
+            : { mode: proxyMode, destinationAddress: String(form.get('destinationAddress')) }) })
+        return request.kind === 'firewall-proxy' ? firewallControlSubject(resolved, request, selectedService) : null
+      }} />}
+      <button type="submit" disabled={running || (kind !== 'dns' ? !services.length : !profiles.length)}>{t('Test application flow')}</button>
       {running && <button type="button" onClick={() => { job.current?.abort(); job.current = null; setRunning(false); onResult(undefined); setError('Application inspection cancelled; no decisions are verified.') }}>{t('Cancel application inspection')}</button>}
     </form>
     {error && <p role="alert">{t(error)}</p>}
@@ -147,6 +173,7 @@ export function ApplicationFlowPanel({ topology, owner, result, onResult }: {
         aria-description={t(assessmentStatusDescriptions[result.configuration])}>{t(result.configuration)}</span> · {t('Application availability')}: <span tabIndex={0}
         title={t(assessmentStatusDescriptions['not-assessed'])} aria-description={t(assessmentStatusDescriptions['not-assessed'])}>{t('not-assessed')}</span></h4>
       <p>{t('Selected application references highlight original subnet and workload cards, not additional routers or guaranteed network legs.')}</p>
+      {result.firewallControls && <FirewallControlAssessment result={result.firewallControls} />}
       {result.http && <section aria-label={t('HTTP metadata (not transport)')} data-testid="application-http-metadata">
         <h4>{t('HTTP metadata (not transport)')}</h4>
         <p>{t('Unchanged request path')}: <code>{result.http.path}</code></p>
@@ -158,6 +185,11 @@ export function ApplicationFlowPanel({ topology, owner, result, onResult }: {
         <strong>{t(applicationDecisionLabels[decision.kind])}</strong>: <span tabIndex={0} title={t(assessmentStatusDescriptions[decision.outcome])}
           aria-description={t(assessmentStatusDescriptions[decision.outcome])}>{t(decision.outcome)}</span>
         {decision.reasons.map((reason) => <p key={reason}>{t(reason)}</p>)}
+        {(decision.kind === 'firewall-policy' || decision.kind === 'firewall-stage') && <FirewallPolicyMatch match={decision.evidence} />}
+        {decision.kind === 'firewall-stage' && decision.evidence.tlsInspection && <section data-testid="application-declared-tls">
+          <p>{t('TLS inspection: declared, not executed')}</p>
+          <p>{t('Certificate trust, handshake and inspection outcome: not assessed')}</p>
+        </section>}
         {decision.kind === 'request-route' && decision.evidence.pathMapId && <section data-testid="application-path-selection" aria-label={t('Ordered URL-path selection')}>
           <h4>{t('Ordered URL-path selection')}</h4>
           <p>{t('Original path map ID')}: <code>{decision.evidence.pathMapId}</code></p>
@@ -187,6 +219,7 @@ export function ApplicationFlowPanel({ topology, owner, result, onResult }: {
               identity={{ kind: step.entity.kind === 'appliance' && applianceKinds.get(step.entity.id) === 'azure-firewall' ? 'firewall' : step.entity.kind,
                 id: step.entity.id, name: step.entity.id }}>
               <p>{t(step.evidence)}</p>
+              {step.firewallPolicy && <FirewallPolicyMatch match={step.firewallPolicy} />}
               <p>{t(step.uncertainty ? 'Model / representative values; not observed' : 'Model / input; not observed')}</p>
               <div className="packet-translation flow-path-tuples">
                 <strong>{t('Before')} ({step.before.protocol.toUpperCase()})</strong><ConnectionTuple tuple={step.before}

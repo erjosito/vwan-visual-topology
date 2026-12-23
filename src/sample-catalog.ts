@@ -1,4 +1,6 @@
 import { FOUNDATION_SAMPLE_GALLERY } from './gallery-foundations'
+import { APPGW_SAMPLE_GALLERY } from './gallery-appgw'
+import { ROUTING_TRAP_SAMPLE_GALLERY } from './gallery-routing-traps'
 import { aznetGalleryUpdates } from './gallery-aznet-evidence'
 
 export type SampleTrackId = 'foundations-selection' | 'security-inspection' | 'hybrid-bgp'
@@ -28,11 +30,13 @@ export const QUALIFICATION_LABELS: Record<SampleQualification['status'], string>
 
 export interface SampleGalleryEntry {
   id: string
+  enabled?: boolean
   aliases?: readonly string[]
   title: string
   summary: string
-  category: 'flagship' | 'validation'
+  category: 'flagship' | 'validation' | 'application-gateway'
   track: SampleTrackId
+  secondaryTracks?: readonly SampleTrackId[]
   difficulty: SampleDifficulty
   disposition: 'kept' | 'reframed'
   role: SampleRole
@@ -77,6 +81,8 @@ const inspectionControl = 'Control: Spoke2 10.102.1.4 to the same branch remains
 
 const azureNetSampleGallery: readonly SampleGalleryEntry[] = [
   ...FOUNDATION_SAMPLE_GALLERY,
+  ...APPGW_SAMPLE_GALLERY,
+  ...ROUTING_TRAP_SAMPLE_GALLERY,
   {
     id: 'azure-vnet-indirect-firewall',
     role: 'reference', qualification: { status: 'pending', note: 'Exact indirect-spoke source mapping and separate return-route and propagation experiments need qualification.' },
@@ -189,6 +195,7 @@ const azureNetSampleGallery: readonly SampleGalleryEntry[] = [
   },
   {
     id: 'uc2-gateway-subnet-missing-udr-asymmetry', aliases: ['uc2', 'uc2-missing-udr'],
+    enabled: true, secondaryTracks: ['routing-traps-diagnostics'],
     role: 'fault-lab',
     qualification: {
       status: 'model-qualified', reviewedOn: '2026-12-02', sources: inspectionSources,
@@ -219,6 +226,7 @@ const azureNetSampleGallery: readonly SampleGalleryEntry[] = [
   },
   {
     id: 'uc4-private-endpoint-udr-override', aliases: ['uc4', 'uc4-private-endpoint'],
+    enabled: true, secondaryTracks: ['routing-traps-diagnostics'],
     role: 'reference', qualification: { status: 'pending', note: 'Qualify the exact endpoint-policy toggle and winning route without implying DNS or service authorization.' },
     title: 'UC4 · Private Endpoint /32 System Route vs RouteTableEnabled',
     summary: 'Compare private endpoint system routes with subnet route-table policy overrides.',

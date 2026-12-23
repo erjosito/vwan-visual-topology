@@ -7,6 +7,11 @@ import { evaluateTcpProxy } from './application-tcp'
 import { evaluateFirewallProxy } from './application-firewall'
 import { evaluateHttpProxy } from './application-http'
 import { ipv4 } from './validation'
+import { validateFirewallControlEvidence } from './firewall-control-assessment'
+import type { FirewallControlEvidence, FirewallControlResult } from './firewall-control-assessment'
+import type { FirewallProxyBackend } from './firewall-proxy-endpoint'
+export type { FirewallProxyBackend } from './firewall-proxy-endpoint'
+import { resolveFirewallPolicyTopology, validateFirewallPolicyInventory } from './firewall-policy'
 import { applicationReferenceExists, fail, normalizeApplicationHost, object, reference, text, validateApplicationInventory } from './application-inventory'
 export { normalizeApplicationHost } from './application-inventory'
 export { applicationLimits, applicationReferenceKey, applicationReferenceExists, validateApplicationInventory } from './application-inventory'
@@ -19,6 +24,8 @@ export type ApplicationReference =
   | { kind: 'appliance'; owner: InventoryOwner; id: string }
   | ({ kind: 'workload' } & WorkloadIpReference)
   | { kind: 'public-ip'; id: string }
+  | { kind: 'external'; address: string }
+  | { kind: 'site'; id: string; address: string }
   | { kind: 'load-balancer-frontend' | 'load-balancer-pool'; loadBalancerId: string; id: string }
 export interface ApplicationService {
   id: string
@@ -69,9 +76,10 @@ export interface FirewallProxyConfiguration {
   configuration: 'complete' | 'unknown'
   parentPolicy: 'none' | 'unknown'
   dnat: 'none' | 'declared' | 'unknown'
-  threatIntelligence: 'off' | 'unknown'
-  idps: 'off' | 'unknown'
-  tlsInspection: 'off' | 'unknown'
+  threatIntelligence: 'off' | 'alert' | 'deny' | 'unknown'
+  idps: 'off' | 'alert' | 'deny' | 'unknown'
+  tlsInspection: 'off' | 'enabled' | 'unknown'
+  assessment?: { threatIntelligenceAllowlist?: 'none' | 'unknown'; idpsBypass?: 'none' | 'unknown' }
   provisioningState: 'succeeded' | 'unknown'
   explicitProxy: { enabled: boolean; httpPort: number }
   collections: ({
@@ -81,9 +89,9 @@ export interface FirewallProxyConfiguration {
     rules: { id: string; sourcePrefixes: string[]; destinationPrefixes: string[]; destinationPorts: (number | '*')[]; protocol: 'tcp' | 'udp' | 'any' }[]
   } | {
     type: 'application'
-    rules: { id: string; sourcePrefixes: string[]; targetFqdns: string[]; protocol: 'http' | 'https'; port: number }[]
+    rules: { id: string; sourcePrefixes: string[]; targetFqdns: string[]; protocol: 'http' | 'https'; port: number; terminateTls?: boolean | 'unknown' }[]
   }))[]
-  dnsBindings: { id: string; host: string; backend: WorkloadIpReference }[]
+  dnsBindings: { id: string; host: string; backend: FirewallProxyBackend }[]
 }
 export interface TcpProxyConfiguration {
   sku: 'Standard_v2' | 'WAF_v2'
@@ -117,7 +125,7 @@ export interface ApplicationInventory {
 export type ApplicationClient = WorkloadEndpoint | { kind: 'external'; address: string }
 type FirewallProxyRequest = {
   version: 1; kind: 'firewall-proxy'; serviceId: string; client: ApplicationClient;
-  sourcePort: number; scheme: 'http' | 'https'; host: string; port: number
+  sourcePort: number; scheme: 'http' | 'https'; host: string; port: number; controlEvidence?: FirewallControlEvidence
 } & ({ mode: 'explicit'; proxyPort: number } | { mode: 'transparent'; destinationAddress: string })
 export type ApplicationRequest =
   | { version: 1; kind: 'http'; serviceId: string; client: ApplicationClient; scheme: 'http' | 'https'; host: string; port: number; path: string; frontendId?: string; sourcePort?: number; ingressPublicIpId?: string }
@@ -140,9 +148,10 @@ export type ApplicationDecision =
   | Decision<'gateway-readiness', { deployment: HttpProxyConfiguration['deployment']; management: ApplicationOutcome; waf: 'disabled' | 'not-applicable' | 'unknown' }>
   | Decision<'request-route', { serviceId: string; path: string; poolId: string | null; candidates: ApplicationReference[]; unsupportedFeatures: string[];
       pathMapId?: string; pathRuleId?: string | null; matchedPattern?: string | null; selection?: 'path-rule' | 'default'; matchPath?: string }>
-  | Decision<'network-leg', { leg: 'client-to-proxy' | 'proxy-to-backend' | 'firewall-to-backend'; source: ApplicationClient | ApplicationReference | null; target: ApplicationReference | null; before: (FiveTuple & { protocol: 'tcp' }) | null; after: (FiveTuple & { protocol: 'tcp' }) | null; packetEvidence: { section: 'packet'; direction: 'forward' | 'reply'; stepIndexes: number[] } | { section: 'application-connections'; connectionId: string } | null }>
+  | Decision<'network-leg', { leg: 'client-to-proxy' | 'proxy-to-backend' | 'firewall-to-backend' | 'firewall-to-gateway'; source: ApplicationClient | ApplicationReference | null; target: ApplicationReference | null; before: (FiveTuple & { protocol: 'tcp' }) | null; after: (FiveTuple & { protocol: 'tcp' }) | null; packetEvidence: { section: 'packet'; direction: 'forward' | 'reply'; stepIndexes: number[] } | { section: 'application-connections'; connectionId: string } | null }>
   | Decision<'firewall-stage', { applianceId: string; policyId: string; groupId: string | null; collectionId: string | null; ruleId: string | null;
-      ruleType: 'network' | 'application' | 'dnat' | null; action: 'allow' | 'deny' | null; dnsBindingId?: string; sourceTranslation: 'preserve' | 'instance' | 'unknown' }>
+      ruleType: 'network' | 'application' | 'dnat' | null; action: 'allow' | 'deny' | null; dnsBindingId?: string; sourceTranslation: 'preserve' | 'instance' | 'unknown';
+      tlsInspection?: 'declared-not-executed'; certificateTrust?: 'not-assessed'; handshake?: 'not-assessed'; inspectionOutcome?: 'not-assessed' }>
   | Decision<'response-assumption', { conditional: true; owner: ApplicationReference | null; httpAvailability: 'not-assessed'; tlsAvailability: 'not-assessed' }>
   | Decision<'firewall-policy', { applianceId: string | null; policyId: string | null; groupId: string | null; collectionId: string | null;
       ruleId: string | null; ruleType: 'network' | 'application' | null; action: 'allow' | 'deny' | null;
@@ -155,7 +164,8 @@ export interface ApplicationResult {
   decisions: ApplicationDecision[]
   uncertainties: { decisionId: string; reasons: string[]; references: ApplicationReference[] }[]
   limitations: string[]
-  connections?: { id: 'client-to-proxy' | 'proxy-to-backend' | 'firewall-to-backend'; forward: PacketLeg; reply: PacketLeg; returnVariants?: PacketLeg[]; nsg: { forward: NsgAssessment; reply: NsgAssessment } }[]
+  firewallControls?: FirewallControlResult
+  connections?: { id: 'client-to-proxy' | 'proxy-to-backend' | 'firewall-to-backend' | 'firewall-to-gateway'; forward: PacketLeg; reply: PacketLeg; returnVariants?: PacketLeg[]; nsg: { forward: NsgAssessment; reply: NsgAssessment } }[]
   http?: { path: string; backendScheme: 'http' | 'https'; backendPort: number; appendedXForwardedFor: string; transportPeerUncertainty?: string[] }
 }
 export const applicationDecisionLabels: Record<ApplicationDecision['kind'], string> = {
@@ -185,15 +195,16 @@ function client(value: unknown): ApplicationClient {
   return entry as unknown as ApplicationClient
 }
 export function validateApplicationRequest(value: unknown): ApplicationRequest {
-  const entry = object(value, ['version', 'kind', 'serviceId', 'client', 'scheme', 'host', 'port', 'path', 'profileId', 'resolver', 'name', 'evaluatedAt', 'cache', 'sourcePort', 'mode', 'proxyPort', 'destinationAddress', 'frontendId', 'ingressPublicIpId'])
+  const entry = object(value, ['version', 'kind', 'serviceId', 'client', 'scheme', 'host', 'port', 'path', 'profileId', 'resolver', 'name', 'evaluatedAt', 'cache', 'sourcePort', 'mode', 'proxyPort', 'destinationAddress', 'frontendId', 'ingressPublicIpId', 'controlEvidence'])
   if (entry.version !== 1) fail('unsupported request version')
   if (entry.kind === 'firewall-proxy') {
-    object(entry, ['version', 'kind', 'serviceId', 'client', 'mode', 'sourcePort', 'proxyPort', 'scheme', 'host', 'port', 'destinationAddress'])
+    object(entry, ['version', 'kind', 'serviceId', 'client', 'mode', 'sourcePort', 'proxyPort', 'scheme', 'host', 'port', 'destinationAddress', 'controlEvidence'])
     if ((entry.mode !== 'explicit' && entry.mode !== 'transparent') || (entry.scheme !== 'http' && entry.scheme !== 'https')) return fail('explicit/transparent mode and HTTP/HTTPS scheme required')
     if ([entry.port, entry.sourcePort, ...(entry.mode === 'explicit' ? [entry.proxyPort] : [])].some((port) =>
       typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535)) return fail('proxy TCP ports 1-65535 required')
     const common: Omit<FirewallProxyRequest, 'mode'> = { version: 1, kind: 'firewall-proxy', serviceId: text(entry.serviceId), client: client(entry.client),
-      sourcePort: entry.sourcePort as number, scheme: entry.scheme, host: normalizeApplicationHost(entry.host), port: entry.port as number }
+      sourcePort: entry.sourcePort as number, scheme: entry.scheme, host: normalizeApplicationHost(entry.host), port: entry.port as number,
+      ...(entry.controlEvidence === undefined ? {} : { controlEvidence: validateFirewallControlEvidence(entry.controlEvidence) }) }
     if (entry.mode === 'explicit') {
       if (entry.destinationAddress !== undefined) return fail('explicit proxy has no original destination IPv4')
       return { ...common, mode: 'explicit', proxyPort: entry.proxyPort as number }
@@ -225,7 +236,7 @@ export function validateApplicationRequest(value: unknown): ApplicationRequest {
   }
   return fail('separate TCP, Firewall proxy, HTTP or DNS operation required')
 }
-export function aggregateApplicationDecisions(kind: ApplicationRequest['kind'], decisions: readonly ApplicationDecision[]): ApplicationOutcome {
+export function aggregateApplicationDecisions(kind: ApplicationRequest['kind'], decisions: readonly ApplicationDecision[], connections?: ApplicationResult['connections']): ApplicationOutcome {
   if (decisions.some((entry) => entry.outcome === 'violated')) return 'violated'
   if (!decisions.length || decisions.some((entry) => entry.outcome !== 'satisfied')) return 'not-assessed'
   if (decisions.some((entry) => {
@@ -239,6 +250,9 @@ export function aggregateApplicationDecisions(kind: ApplicationRequest['kind'], 
       case 'response-assumption': return false
       case 'gateway-readiness': return entry.evidence.management !== 'satisfied' || entry.evidence.waf === 'unknown'
       case 'firewall-stage': return entry.evidence.ruleId === null || entry.evidence.action !== 'allow' || entry.evidence.sourceTranslation === 'unknown'
+        || entry.evidence.tlsInspection === 'declared-not-executed' && (entry.evidence.ruleType !== 'application'
+          || entry.evidence.sourceTranslation !== 'instance' || !entry.evidence.dnsBindingId || entry.evidence.groupId === null || entry.evidence.collectionId === null
+          || entry.evidence.certificateTrust !== 'not-assessed' || entry.evidence.handshake !== 'not-assessed' || entry.evidence.inspectionOutcome !== 'not-assessed')
       case 'firewall-policy': return entry.evidence.applianceId === null || entry.evidence.policyId === null || entry.evidence.groupId === null
         || entry.evidence.collectionId === null || entry.evidence.ruleId === null || entry.evidence.ruleType !== 'application'
         || entry.evidence.action !== 'allow' || entry.evidence.dnsBindingId === null || entry.evidence.backend === null
@@ -250,6 +264,13 @@ export function aggregateApplicationDecisions(kind: ApplicationRequest['kind'], 
     && ['client-to-proxy', 'proxy-to-backend'].every((leg) => decisions.some((entry) => entry.kind === 'network-leg' && entry.evidence.leg === leg))
     && decisions.every((entry) => ['firewall-policy', 'network-leg', 'response-assumption'].includes(entry.kind)) ? 'satisfied' : 'not-assessed'
   if (kind === 'http' && !decisions.some((entry) => entry.kind === 'gateway-readiness')) return 'not-assessed'
+  if (decisions.some(entry => entry.kind === 'firewall-stage' && entry.evidence.tlsInspection === 'declared-not-executed')
+    && (kind !== 'http' || !decisions.some(entry => entry.kind === 'network-leg' && entry.evidence.leg === 'firewall-to-gateway')
+      || connections?.length !== 3 || new Set(connections.map(connection => connection.id)).size !== 3
+      || !['client-to-proxy', 'firewall-to-gateway', 'proxy-to-backend'].every(id => connections.some(connection => connection.id === id))
+      || connections.some(connection => connection.forward.routing !== 'reachable' || connection.reply.routing !== 'reachable'
+        || connection.nsg.forward.outcome !== 'allowed' || connection.nsg.reply.outcome !== 'allowed'
+        || connection.returnVariants?.some(leg => leg.routing !== 'reachable')))) return 'not-assessed'
   if (!['listener-match', 'request-route', 'response-assumption'].every((kind) => decisions.some((entry) => entry.kind === kind))
     || !['client-to-proxy', 'proxy-to-backend'].every((leg) => decisions.some((entry) => entry.kind === 'network-leg' && entry.evidence.leg === leg))
     || decisions.some((entry) => entry.kind === 'dns-selection')) return 'not-assessed'
@@ -259,6 +280,8 @@ export const applicationUnavailable = 'This application or DNS operation has no 
 export const applicationOffline = 'Declared configuration only. No live DNS, health, HTTP, TLS or origin requests are performed.'
 
 export function evaluateApplication(topology: InventoryTopology, input: ApplicationRequest): ApplicationResult {
+  validateFirewallPolicyInventory(topology)
+  topology = resolveFirewallPolicyTopology(topology)
   validateApplicationInventory(topology)
   const request = validateApplicationRequest(input)
   const source = request.kind === 'dns' ? request.resolver : request.client
@@ -282,7 +305,7 @@ export function evaluateApplication(topology: InventoryTopology, input: Applicat
   if (request.kind === 'tcp') return fail('TCP requires an original application service')
   if (request.kind === 'http' && entry.kind !== 'traffic-manager' && entry.httpProxy) {
     const result = evaluateHttpProxy(topology, request, entry)
-    result.configuration = aggregateApplicationDecisions('http', result.decisions)
+    result.configuration = aggregateApplicationDecisions('http', result.decisions, result.connections)
     result.limitations.unshift(applicationOffline)
     return result
   }
@@ -306,6 +329,7 @@ export function evaluateApplication(topology: InventoryTopology, input: Applicat
 }
 
 export function applicationProjection(topology: InventoryTopology, scope: InventoryOwner, result?: ApplicationResult) {
+  topology = resolveFirewallPolicyTopology(topology)
   const references = (result?.decisions.flatMap((entry) => entry.references) ?? []).filter((ref) => applicationReferenceExists(topology, ref))
   const subnetIds = new Set<string>(), workloadIds = new Set<string>()
   for (const ref of references) {

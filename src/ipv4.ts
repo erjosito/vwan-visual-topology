@@ -34,3 +34,9 @@ export function contains(prefix: string, address: number): boolean {
   const parsed = cidr(prefix)
   return !!parsed && Math.floor(address / 2 ** (32 - parsed.length)) * 2 ** (32 - parsed.length) === parsed.network
 }
+
+export function publicIpv4(address: string): boolean {
+  const ip = ipv4(address)
+  return ip !== undefined && !['0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8', '169.254.0.0/16',
+    '172.16.0.0/12', '192.168.0.0/16', '224.0.0.0/3'].some(prefix => contains(prefix, ip))
+}

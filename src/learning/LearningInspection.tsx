@@ -11,7 +11,8 @@ export function LearningInspection({ observation, prefixPresent, onObserve }: {
   const report = useEffectEvent((event: LearningObservation) => onObserve?.(event))
   useEffect(() => {
     const configuration = observation.hubId && observation.vnetId && observation.prefix === 'connection-routing'
-    const key = configuration ? guidanceAnchor('connection-routing', observation.hubId!, observation.vnetId!)
+    const key = observation.view ? guidanceAnchor(observation.view, observation.prefix)
+      : configuration ? guidanceAnchor('connection-routing', observation.hubId!, observation.vnetId!)
       : observation.vnetId && observation.subnetId
       ? prefixPresent ? guidanceAnchor('effective-prefix', observation.vnetId, observation.subnetId, observation.prefix)
         : guidanceAnchor('effective-table', observation.vnetId, observation.subnetId)

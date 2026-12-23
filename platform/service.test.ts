@@ -24,9 +24,73 @@ import { queryEvidence } from './evidence'
 import { discoverSchema, schemaTopics, simulationRequestSchema } from './schemas'
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv'
 import type { JsonSchemaType } from '@modelcontextprotocol/sdk/validation'
+import { haBackend, haPacket, haPortsTopology } from '../tests/fixtures/ha-ports'
+import { nvaBgpTopology } from '../tests/fixtures/nva-bgp'
+import { bgpResourceKey } from '../src/bgp-neighbors'
 
 const require = createRequire(import.meta.url)
 const compiled = require('../platform-dist/service.cjs') as { executePlatform: typeof executePlatform }
+it('preserves whole-VM failure and restoration in compiled HA packet and direct-endpoint assessments', async () => {
+  const topology = haPortsTopology()
+  topology.inventory!.loadBalancers![0].probes[0].health[1].status = 'healthy'
+  topology.udrTables[1].routes[0].nextHopIp = topology.vnets[0].appliances[0].privateIp
+  const original = structuredClone(topology)
+  const input: PlatformRequest = {
+    contractVersion: 2, operation: 'evaluate', document: { mode: 'full', topology },
+    requirements: [{ id: 'original-ha', kind: 'packet', packet: haPacket,
+      sourceAddress: '10.81.1.10', destinationAddress: '10.82.1.10', expectation: 'configured',
+      requiredBackend: { ...haBackend('primary'), address: '10.80.1.4' } },
+    { id: 'original-direct', kind: 'packet', packet: { ...haPacket, target: { kind: 'workload', ...haBackend('primary') } },
+      sourceAddress: '10.81.1.10', destinationAddress: '10.80.1.4', expectation: 'configured' }],
+  }
+  const baseline = executePlatform(input)
+  const jobs = new PlatformJobs(resolve('platform-dist', 'worker.cjs'))
+  try {
+    topology.vnets[0].appliances[0].simulatedVmFailure = true
+    const failed = executePlatform(input)
+    expect(failed.status).toBe('complete')
+    expect(failed.revision).not.toBe(baseline.revision)
+    expect(failed.document?.topology).toEqual(topology)
+    expect(failed.assessments.map(assessment => assessment.outcome)).toEqual(['violated', 'violated'])
+    expect(failed.assessments[0].evidence).toHaveProperty('haPorts.forward.0.applianceId', 'standby')
+    expect(JSON.stringify(failed.assessments)).toContain('dropped-vm-failed')
+    expect(compiled.executePlatform(input)).toEqual(failed)
+    expect(await jobs.run(input)).toEqual(failed)
+    expect(topology.inventory).toEqual(original.inventory)
+    expect(topology.udrTables).toEqual(original.udrTables)
+    delete topology.vnets[0].appliances[0].simulatedVmFailure
+    expect(topology).toEqual(original)
+    expect(executePlatform(input)).toEqual(baseline)
+    expect(compiled.executePlatform(input)).toEqual(baseline)
+    expect(await jobs.run(input)).toEqual(baseline)
+  } finally { jobs.close() }
+})
+
+it('preserves failed ARS peer withdrawals and restored original identities through platform execution', () => {
+  const topology = nvaBgpTopology()
+  const input: PlatformRequest = { contractVersion: 2, operation: 'simulate', document: { mode: 'full', topology } }
+  const original = structuredClone(topology), baseline = executePlatform(input)
+  topology.vnets[0].appliances[0].simulatedVmFailure = true
+  const failed = executePlatform(input)
+  expect(failed.status).toBe('complete')
+  expect(failed.revision).not.toBe(baseline.revision)
+  expect(failed.document?.topology).toEqual(topology)
+  expect(failed.simulation).toHaveProperty('nvaBgpPeers.west-source.0.state', 'vm-failed')
+  expect(failed.simulation).toHaveProperty('nvaBgpPeers.west-source.0.routes', [])
+  expect(failed.simulation).toHaveProperty('routeServerInboundPrePolicy.west-ars.nva:west-source', [])
+  expect(failed.simulation).toHaveProperty('routeServerInbound.west-ars.nva:west-source', [])
+  const neighbors = failed.bgpNeighbors!.neighbors.filter(neighbor => neighbor.localResourceKey === bgpResourceKey({ kind: 'appliance', id: 'west-source' }))
+  expect(neighbors.length).toBeGreaterThan(0)
+  expect(neighbors.every(neighbor => neighbor.availability === 'unavailable')).toBe(true)
+  expect(neighbors.every(neighbor => /VM failure/i.test(neighbor.reason))).toBe(true)
+  expect(failed.bgpNeighbors!.neighbors.map(neighbor => neighbor.id)).toEqual(baseline.bgpNeighbors!.neighbors.map(neighbor => neighbor.id))
+  expect(compiled.executePlatform(input)).toEqual(failed)
+  delete topology.vnets[0].appliances[0].simulatedVmFailure
+  expect(topology).toEqual(original)
+  expect(executePlatform(input)).toEqual(baseline)
+  expect(compiled.executePlatform(input)).toEqual(baseline)
+})
+
 it('preserves selected-subnet ExpressRoute routes, independent forwarding and unsupported guards through compiled workers', async () => {
   const topology = parseAzNetTopology(JSON.parse(readFileSync(new URL('../verification/blog-qualification/subnet-er.native.json', import.meta.url), 'utf8')))
   const input: PlatformRequest = { contractVersion: 1, operation: 'evaluate', document: { mode: 'full', topology },
@@ -495,7 +559,9 @@ describe('browser-free platform contract', () => {
       expect(result.document?.topology.name).toBe('Live unsaved Node edit')
     } finally { jobs.close() }
     Object.assign(topology, { unsafeUnset: undefined })
-    expect(() => validateRequest(input)).toThrow('Plain JSON')
+    expect(() => validateRequest(input)).toThrow('Plain JSON data required. Field path: ["document","topology","unsafeUnset"] (undefined).')
+    Object.assign(topology, { unsafeUnset: { nested: [new Date(0)] } })
+    expect(() => validateRequest(input)).toThrow('Plain JSON data required. Field path: ["document","topology","unsafeUnset","nested",0] (object).')
     delete (topology as unknown as Record<string, unknown>).unsafeUnset
     expect(() => validateRequest(createPlatformRequest({ ...input, unknownOption: true } as PlatformRequest))).toThrow('Unknown contract field')
     let accessed = false

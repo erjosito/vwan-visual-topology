@@ -5,14 +5,85 @@ import { nvaBackendFailureScopes, setNvaBackendFailure, setNvaVmFailure } from '
 import { networkDetailProjection } from './network-detail-projection'
 import { haPacket, haPortsTopology } from '../tests/fixtures/ha-ports'
 import { tracePacket } from './packet-flow'
-import { simulateAzNet, traceAzNetFlow } from './azure-net/engine'
+import { simulateAzNet, traceAzNetFlow, traceAzNetPair } from './azure-net/engine'
 import { parseAzNetJson } from './azure-net/admission'
 import { nvaBgpTopology } from '../tests/fixtures/nva-bgp'
 import { bgpResourceKey, inspectAzBgp } from './bgp-neighbors'
+import { arsNvaHaPacket, arsNvaHaTopology } from '../tests/fixtures/ars-nva-ha'
 
 const owner = { kind: 'vnet' as const, id: 'hub' }
 
 describe('whole NVA VM failure', () => {
+  it('keeps equal-ranked active/active ARS paths unresolved even when representatives use the same NVA', () => {
+    const topology = parseAzNetJson(JSON.stringify(arsNvaHaTopology()))
+    const simulation = simulateAzNet(topology)
+    for (const [table, prefix] of [['work', '10.82.0.0/16'], ['remote-work', '10.81.0.0/16']]) {
+      const rows = simulation.subnetTables[table].routes.filter(route => route.prefix === prefix && route.active)
+      expect(rows).toHaveLength(2)
+      expect(rows.every(route => route.bgpTie === 'unresolved')).toBe(true)
+    }
+    const pair = traceAzNetPair(topology, simulation, { kind: 'subnet', vnetId: 'application', subnetId: 'work' }, '10.81.1.10',
+      { kind: 'subnet', vnetId: 'remote', subnetId: 'remote-work' }, '10.82.1.10')
+    expect(pair.forward.traversedApplianceIds).toEqual(pair.reverse.traversedApplianceIds)
+    expect(pair.representativePaths).toBe(true)
+    expect(pair.symmetricInspection).toBe(false)
+  })
+
+  it('qualifies explicit interface SNAT and inverse conditional reply for the preferred-path draft, not ECMP or existing sessions', () => {
+    const topology = parseAzNetJson(JSON.stringify(arsNvaHaTopology('active-standby', true)))
+    for (const failed of [false, true]) {
+      setNvaVmFailure(topology, owner, 'primary', failed)
+      const id = failed ? 'standby' : 'primary', address = failed ? '10.80.2.4' : '10.80.1.4'
+      const result = tracePacket(topology, arsNvaHaPacket)
+      expect(result.translation).toBe('snat')
+      expect(result.forward.routing).toBe('reachable')
+      expect(result.reply.routing).toBe('reachable')
+      expect(result.forward.steps).toEqual(expect.arrayContaining([expect.objectContaining({
+        entity: { kind: 'appliance', id },
+        before: expect.objectContaining({ sourceAddress: '10.81.1.10' }),
+        after: expect.objectContaining({ sourceAddress: address, destinationAddress: '10.82.1.10' }),
+      })]))
+      expect(result.reply.steps).toEqual(expect.arrayContaining([expect.objectContaining({
+        entity: { kind: 'appliance', id },
+        before: expect.objectContaining({ destinationAddress: address }),
+        after: expect.objectContaining({ destinationAddress: '10.81.1.10' }),
+      })]))
+    }
+  })
+
+  it('supports the ARS draft original conversation across preferred, failed and restored snapshots without LB health', () => {
+    const topology = parseAzNetJson(JSON.stringify(arsNvaHaTopology('active-standby')))
+    const original = structuredClone(topology)
+    const check = (id: string) => {
+      const result = tracePacket(topology, arsNvaHaPacket)
+      expect(result.forward.routing).toBe('reachable')
+      expect(result.reply.routing).toBe('reachable')
+      expect(result.forward.steps.filter(step => step.entity.kind === 'appliance').map(step => step.entity.id)).toContain(id)
+      expect(result.reply.steps.filter(step => step.entity.kind === 'appliance').map(step => step.entity.id)).toContain(id)
+    }
+    check('primary')
+    setNvaVmFailure(topology, owner, 'primary', true)
+    check('standby')
+    expect(topology.inventory!.loadBalancers).toEqual([])
+    expect(simulateAzNet(topology).routeServerRibs.ars.some(route => route.nextHopId === 'primary')).toBe(false)
+    const remoteSubnet = topology.vnets.find(vnet => vnet.id === 'remote')!.subnets[0]
+    remoteSubnet.routeTableId = 'direct-pin'
+    topology.udrTables.push({ id: 'direct-pin', name: 'Residual direct primary pin', disableBgpRoutePropagation: false,
+      routes: [{ id: 'pinned-return', name: 'Application return', prefix: '10.81.0.0/16',
+        nextHopType: 'VirtualAppliance', nextHopIp: '10.80.1.4', enabled: true }] })
+    const pinned = tracePacket(topology, arsNvaHaPacket)
+    expect(pinned.forward.routing).toBe('reachable')
+    expect(pinned.reply.routing).toBe('unreachable')
+    expect(pinned.reply.reasons.join(' ')).toContain('simulated VM failure')
+    expect(topology.udrTables[0].routes[0].nextHopIp).toBe('10.80.1.4')
+    delete remoteSubnet.routeTableId
+    topology.udrTables = []
+    check('standby')
+    setNvaVmFailure(topology, owner, 'primary', false)
+    expect(topology).toEqual(original)
+    check('primary')
+  })
+
   it('excludes HA-ports backends without changing probes and blocks an independent direct NVA pin', () => {
     const topology = haPortsTopology()
     topology.inventory!.loadBalancers![0].probes[0].health[1].status = 'healthy'

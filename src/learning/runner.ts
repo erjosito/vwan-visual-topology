@@ -6,10 +6,13 @@ import type { PracticeWorkspace } from './practice-workspace'
 import { createPlatformRequest } from '../platform/request'
 import { newBeltAchievement, type BeltAchievement } from './belt-achievement'
 import { configurationMismatch } from './configuration-check'
-import { unexpectedUdrTables } from './runner-content'
+import { unexpectedUdrTables, verificationFailure } from './runner-content'
 import { lookupSubnetEffectiveRoute } from '../azure-net/engine'
+import { failureKey, projectAzFailures, type FailureDomain } from '../failures'
+import { runAzNetStaticDiagnostics } from '../azure-net/diagnostics'
 
-export type LearningWorkspace = { practice: PracticeWorkspace; revision: number; scope: number }
+export type LearningWorkspace = { practice: PracticeWorkspace; revision: number; scope: number;
+  failures?: { domains: FailureDomain[]; revision: number } }
 export type LearningObservation = {
   token: string
   vnetId?: string
@@ -20,6 +23,7 @@ export type LearningObservation = {
   gatewayId?: string
   locationId?: string
   prefix: string
+  view?: 'path-forward' | 'path-return' | 'diagnostic'
 }
 export type TaskCompletion = {
   courseId: string
@@ -53,6 +57,8 @@ export type RunnerState = {
   explanation?: Localized
   unmet: string[]
   observation?: LearningObservation
+  nativeObservations?: LearningObservation[]
+  nativeObservedTokens?: readonly string[]
   celebration?: { title: Localized; points: number; explanation?: Localized; belt?: BeltAchievement; beltDismissed?: boolean }
   canContinue: boolean
 }
@@ -94,11 +100,29 @@ export function taskAccessibleAsCompleted(bundle: CourseBundle, completions: rea
     || lesson.reassessmentPolicy !== 'required' && lessonHistory(bundle, completions, lesson).completed
 }
 
+export function lessonAddedForReturningLearner(bundle: CourseBundle, completions: readonly TaskCompletion[],
+  lesson: CourseBundle['lessons'][number]) {
+  const introduced = lesson.introducedInVersion
+  return lesson.reassessmentPolicy !== 'required' && introduced !== undefined
+    && completions.some((entry) => entry.courseId === bundle.course.id && entry.contentVersion < introduced)
+}
+
+export function lessonCanBeStarted(bundle: CourseBundle, completions: readonly TaskCompletion[], lessonId: string) {
+  const lesson = bundle.lessons.find((item) => item.id === lessonId)
+  if (!lesson) return false
+  if (lessonHistory(bundle, completions, lesson).completed) return true
+  const index = bundle.course.lessonOrder.indexOf(lessonId)
+  return orderedTasks(bundle).filter((item) => bundle.course.lessonOrder.indexOf(item.lesson.id) < index)
+    .every(({ lesson: previous, task }) => taskAccessibleAsCompleted(bundle, completions, task)
+      || lessonAddedForReturningLearner(bundle, completions, previous))
+}
+
 /** One progression authority; recording always rechecks the passing live-revision binding. */
 export function createCourseRunner(bundle: CourseBundle, options: RunnerOptions) {
   const tasks = orderedTasks(bundle)
   let completions = [...(options.completions ?? [])]
-  const nextUncompleted = () => tasks.find(({ task }) => !taskAccessibleAsCompleted(bundle, completions, task))?.task.id
+  const nextUncompleted = () => tasks.find(({ lesson, task }) => !taskAccessibleAsCompleted(bundle, completions, task)
+    && !lessonAddedForReturningLearner(bundle, completions, lesson))?.task.id
   let taskId = nextUncompleted()
   let reviewId: string | undefined
   let replay: { lessonId: string; done: Set<string> } | undefined
@@ -109,6 +133,10 @@ export function createCourseRunner(bundle: CourseBundle, options: RunnerOptions)
   let observed: string | undefined
   let observation: LearningObservation | undefined
   let observationKey: string | undefined
+  let nativeObservations: LearningObservation[] = []
+  let nativeObservationKey: string | undefined
+  const nativeObserved = new Set<string>()
+  const diagnoses = new Set<string>()
   let feedback: RunnerFeedback | undefined
   let explanation: Localized | undefined
   let unmet: string[] = []
@@ -126,18 +154,41 @@ export function createCourseRunner(bundle: CourseBundle, options: RunnerOptions)
       || live.practice.scenarioId !== item.lesson.scenarioId
       || live.practice.document.mode !== bundle.scenarios.find((scenario) => scenario.id === item.lesson.scenarioId)?.document.mode) return undefined
     return JSON.stringify([sessionId, generation, bundle.course.id, bundle.course.contentVersion,
-      item.task.id, item.task.assessmentVersion, item.task.checkId, live.scope, live.revision])
+      item.task.id, item.task.assessmentVersion, item.task.checkId, live.scope, live.revision,
+      live.failures?.revision ?? 0, (live.failures?.domains ?? []).map(failureKey).sort()])
+  }
+  const diagnosisKey = (findingId: string) => {
+    const live = options.workspace()
+    return JSON.stringify([sessionId, live?.scope, live?.practice.scenarioId,
+      (live?.failures?.domains ?? []).map(failureKey).sort(), live?.failures?.revision ?? 0, findingId])
   }
   const publish = () => {
     const key = binding()
     const check = bundle.checks.find((item) => item.id === current()?.task.checkId)
     const inspection = inspectionScope(check)
+    const nativeScopes: LearningObservation[] = []
+    if (check && 'path' in check.params && check.params.path) {
+      const prefix = JSON.stringify(check.params.path)
+      nativeScopes.push({ token: '', prefix, view: 'path-forward' }, { token: '', prefix, view: 'path-return' })
+    }
+    if (check && 'diagnostic' in check.params && check.params.diagnostic)
+      nativeScopes.push({ token: '', prefix: check.params.diagnostic.findingId, view: 'diagnostic' })
+    if (check && 'returnRoute' in check.params && check.params.returnRoute)
+      nativeScopes.push({ token: '', ...check.params.returnRoute })
     if (!awaitingNext && inspection && key) {
       if (!observation || observationKey !== key) observation = { token: crypto.randomUUID(), ...inspection }
       observationKey = key
     } else { observation = undefined; observationKey = undefined }
+    if (!awaitingNext && key && !reviewId) {
+      if (nativeObservationKey !== key) { nativeObservations = []; nativeObserved.clear() }
+      nativeObservationKey = key
+      nativeObservations = nativeScopes.map((scope) => nativeObservations.find((entry) =>
+        entry.view === scope.view && entry.prefix === scope.prefix) ?? { ...scope, token: crypto.randomUUID() })
+    } else nativeObservations = []
     state = { taskId, reviewId, replayLessonId: replay?.lessonId, completions: [...completions],
-      running: !!job, automatic, awaitingNext, feedback, explanation, unmet, observation, celebration,
+      running: !!job, automatic, awaitingNext, feedback, explanation, unmet, observation, nativeObservations, celebration,
+      nativeObservedTokens: nativeObservationKey === key
+        ? nativeObservations.filter((entry) => nativeObserved.has(entry.token)).map((entry) => entry.token) : [],
       canContinue: !reviewId && (awaitingNext || !!key && proof === key && !job) }
     options.changed(state)
     clearTimeout(automaticTimer)
@@ -145,7 +196,7 @@ export function createCourseRunner(bundle: CourseBundle, options: RunnerOptions)
     if (!automatic || awaitingNext || reviewId || job || !key || !check) return
     if (state.canContinue) automaticTimer = setTimeout(() => { if (automatic) complete() }, 450)
     else if (check.kind !== 'quiz.answered' && automaticAttempt !== key
-      && (!inspection || observed === key)) {
+      && (!inspection || observed === key) && nativeObservations.every((entry) => nativeObserved.has(entry.token))) {
       automaticTimer = setTimeout(() => {
         if (!automatic || key !== binding()) return
         automaticAttempt = key
@@ -157,6 +208,7 @@ export function createCourseRunner(bundle: CourseBundle, options: RunnerOptions)
     generation++
     job?.abort(); job = undefined
     proof = undefined; observed = undefined; observation = undefined; observationKey = undefined
+    nativeObservations = []; nativeObserved.clear()
     feedback = reason; explanation = undefined; unmet = []
   }
   const workspaceChanged = () => {
@@ -184,14 +236,24 @@ export function createCourseRunner(bundle: CourseBundle, options: RunnerOptions)
         const choice = check.params.choices.find((entry) => entry.id === answerId)
         detail = choice?.feedback
         result = !choice ? 'answer' : choice.id === check.params.correctChoiceId ? 'passed' : 'incorrect'
-      } else if (inspectionScope(check) && observed !== key) result = 'inspect'
+      } else if (inspectionScope(check) && observed !== key
+        || nativeObservations.some((entry) => !nativeObserved.has(entry.token))) result = 'inspect'
       else {
         const document = structuredClone(live.practice.document)
         let configured = true
+        const domains = live.failures?.domains ?? []
+        if ('failures' in check.params && check.params.failures) {
+          const expected = check.params.failures.map((fault) => `${fault.kind}:${fault.id}`).sort()
+          configured = JSON.stringify(domains.map(failureKey).sort()) === JSON.stringify(expected)
+        }
+        if ('diagnostic' in check.params && check.params.diagnostic?.state === 'cleared')
+          configured &&= diagnoses.has(diagnosisKey(check.params.diagnostic.findingId))
+        if ('baseline' in check.params && check.params.baseline)
+          configured &&= !configurationMismatch(document.topology, check.params.baseline)
         let missingPeering = false
         if ('expected' in check.params && check.params.expected) {
           const mismatch = configurationMismatch(document.topology, check.params.expected)
-          configured = !mismatch
+          configured &&= !mismatch
           if (mismatch?.reason === 'expected-empty' && mismatch.path.length === 1 && mismatch.path[0] === 'udrTables') detail = unexpectedUdrTables(document.topology.udrTables)
         }
         if ('hubConnections' in check.params && check.params.hubConnections) {
@@ -204,7 +266,7 @@ export function createCourseRunner(bundle: CourseBundle, options: RunnerOptions)
           })
         }
         if (check.kind === 'udrs.configured') {
-          configured = check.params.routes.every((scope) => {
+          configured &&= check.params.routes.every((scope) => {
             const subnet = document.topology.vnets.find((vnet) => vnet.id === scope.vnetId)?.subnets.find((entry) => entry.id === scope.subnetId)
             return document.topology.udrTables.find((table) => table.id === subnet?.routeTableId)?.routes.some((route) =>
               route.enabled && route.prefix === scope.prefix && route.nextHopType === 'VirtualAppliance' && route.nextHopIp === scope.nextHopIp)
@@ -220,7 +282,7 @@ export function createCourseRunner(bundle: CourseBundle, options: RunnerOptions)
           configured &&= !missingPeering
         }
         if (check.kind === 'hub-associations.configured') {
-          configured = check.params.associations.every((scope) => {
+          configured &&= check.params.associations.every((scope) => {
             const attachment = document.topology.vnets.find((vnet) => vnet.id === scope.vnetId)?.vwanHubAttachment
             return attachment?.enabled && attachment.hubId === scope.hubId
               && attachment.hubRouting?.status === 'configured' && attachment.hubRouting.associatedTableId === scope.tableId
@@ -228,7 +290,7 @@ export function createCourseRunner(bundle: CourseBundle, options: RunnerOptions)
         }
         if (check.kind === 'connections.configured') {
           const starter = bundle.scenarios.find((scenario) => scenario.id === item.lesson.scenarioId)!.document
-          configured = check.params.connections.every((state) => {
+          configured &&= check.params.connections.every((state) => {
             const actual = (state.kind === 'er-link' ? document.topology.erLinks : document.topology.vpnConnections)
               .find((connection) => connection.id === state.connectionId)
             const original = (state.kind === 'er-link' ? starter.topology.erLinks : starter.topology.vpnConnections)
@@ -243,8 +305,9 @@ export function createCourseRunner(bundle: CourseBundle, options: RunnerOptions)
         if (!configured) result = check.kind === 'vnet.peered' || check.kind === 'topology.configured' && missingPeering ? 'peering' : 'requirements'
         else {
           const requirements = 'requirements' in check.params ? check.params.requirements : undefined
+          document.topology = projectAzFailures(document.topology, domains).active
           const evaluated = await options.evaluate(createPlatformRequest({ contractVersion, engineVersion, document,
-            operation: requirements ? 'evaluate' : 'validate', requirements }), controller.signal)
+            operation: requirements ? 'evaluate' : 'diagnostic' in check.params && check.params.diagnostic ? 'simulate' : 'validate', requirements }), controller.signal)
           if (evaluated.status === 'complete' && evaluated.contractVersion === contractVersion
             && evaluated.engineVersion === engineVersion && evaluated.document && !evaluated.errors.length) {
             if (!requirements) result = 'passed'
@@ -268,15 +331,36 @@ export function createCourseRunner(bundle: CourseBundle, options: RunnerOptions)
                 if (!selected) result = 'requirements'
               }
             }
+            if (result === 'passed' && 'diagnostic' in check.params && check.params.diagnostic) {
+              const diagnostic = check.params.diagnostic
+              const simulation = evaluated.simulation && 'subnetTables' in evaluated.simulation ? evaluated.simulation : undefined
+              const present = simulation && runAzNetStaticDiagnostics(document.topology, simulation)
+                .some((finding) => finding.id === diagnostic.findingId)
+              if (!simulation || present !== (diagnostic.state === 'present')) result = 'requirements'
+            }
           }
+          if (result === 'unassessed') detail = verificationFailure([
+            `status=${evaluated.status}; contract=${evaluated.contractVersion}; engine=${evaluated.engineVersion}`,
+            ...evaluated.errors.map((error) => `${error.code}: ${error.message}`),
+            ...evaluated.assessments.filter((entry) => entry.outcome === 'not assessed')
+              .flatMap((entry) => entry.reasons.map((reason) => `${entry.id}: ${reason}`)),
+            ...evaluated.limitations,
+          ].join('\n'))
         }
       }
-    } catch { result = 'unassessed' }
+    } catch (error) {
+      result = 'unassessed'
+      detail = verificationFailure(error instanceof Error ? error.message : String(error))
+    }
     // Both revision and generation matter: edit/undo must not resurrect old evidence.
     if (controller.signal.aborted || job !== controller) return
     if (key !== binding()) { invalidate('stale'); publish(); return }
     job = undefined; feedback = result; explanation = detail; unmet = failures
-    if (result === 'passed') proof = key
+    if (result === 'passed') {
+      proof = key
+      if ('diagnostic' in check.params && check.params.diagnostic?.state === 'present')
+        diagnoses.add(diagnosisKey(check.params.diagnostic.findingId))
+    }
     publish()
   }
   const complete = () => {
@@ -332,9 +416,7 @@ export function createCourseRunner(bundle: CourseBundle, options: RunnerOptions)
   }
   const replayLesson = (lessonId: string) => {
     const lesson = bundle.lessons.find((entry) => entry.id === lessonId)
-    const firstUnmetIndex = tasks.findIndex((entry) => entry.task.id === nextUncompleted())
-    const lessonIndex = tasks.findIndex((entry) => entry.lesson.id === lessonId)
-    if (!lesson || (firstUnmetIndex >= 0 && lessonIndex > firstUnmetIndex)) return
+    if (!lesson || !lessonCanBeStarted(bundle, completions, lessonId)) return
     celebration = undefined
     awaitingNext = false
     invalidate(); reviewId = undefined
@@ -372,6 +454,13 @@ export function createCourseRunner(bundle: CourseBundle, options: RunnerOptions)
     },
     observe: (event: LearningObservation) => {
       const key = binding()
+      const native = nativeObservations.find((entry) => Object.entries(entry).every(([name, value]) =>
+        event[name as keyof LearningObservation] === value))
+      if (!reviewId && !awaitingNext && key && native) {
+        nativeObserved.add(native.token)
+        feedback = 'observed'; publish()
+        return
+      }
       if (!reviewId && !awaitingNext && key && observationKey === key && observation && Object.entries(observation).every(([name, value]) =>
         event[name as keyof LearningObservation] === value)) {
         observed = key; feedback = 'observed'; publish()

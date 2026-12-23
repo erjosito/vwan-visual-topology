@@ -56,6 +56,8 @@ export function azHubTableCoverage(topology: AzNetTopology) {
     })),
     spokes: topology.vwanHubs.flatMap((hub) => azHubAttachments(topology, hub.id).map((attachment) => ({
       ...attachment, hubId: hub.id, prefixes: [],
+      ...(topology.vnets.some(vnet => vnet.addressSpaceStatus === 'unknown'
+        && attachment.id === `vhub-attach:${vnet.id}:${hub.id}`) ? { addressSpaceStatus: 'unknown' as const } : {}),
     }))),
     sites: [], connections: [], siteLinks: [],
   }
