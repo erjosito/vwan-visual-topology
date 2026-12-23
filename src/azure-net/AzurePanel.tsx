@@ -80,7 +80,7 @@ export function AzurePanel({ topology, simulation, observations, comparison, not
       <p>{t('Virtual WAN captures preserve original hubs, VNet address spaces, table contexts and optional P2S configuration. They do not reconstruct client sessions, external advertisements or NVA peers. Missing IPv4 inventory is rejected, not invented.')}</p>
       <p>{t('For bounded hybrid comparison, use -IncludeBranches and attach a reviewed externalAdvertisements inventory from external device configuration/runtime, never Azure-selected routes. Capture-only branch selection remains unknown. See the hybrid capture contract in the documentation.')}</p>
       <pre className="azure-code">{'pwsh ./collect-azure-vwan.ps1 -VirtualWanId <wan-arm-id> -IncludeEffectiveRoutes -IncludeP2s -IncludeBranches -OutputFile vwan-capture.json'}</pre>
-      <a className="aznet-btn" href="/scripts/collect-azure-vwan.ps1" download="collect-azure-vwan.ps1">{t('Download WAN collector')}</a>
+      <a className="aznet-btn" href={`${import.meta.env.BASE_URL}scripts/collect-azure-vwan.ps1`} download="collect-azure-vwan.ps1">{t('Download WAN collector')}</a>
       <div className="row" style={{ flexWrap: 'wrap' }}>
         <a className="aznet-btn" href="/scripts/collect-azure-network.ps1" download="collect-azure-network.ps1">⬇ Download Collector Script (.ps1)</a>
         <button type="button" className="aznet-btn aznet-btn-primary" onClick={onImportFile}>{t('Import Azure as a new design')}</button>

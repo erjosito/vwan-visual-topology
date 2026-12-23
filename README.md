@@ -296,6 +296,11 @@ Open **Azure files** in the header. All application processing stays in the brow
 
 **Import:** download and review [`collect-azure-vwan.ps1`](public/scripts/collect-azure-vwan.ps1) from the app or the public repository, then run it with PowerShell 7 and an Azure CLI session authenticated **outside** this app (locally or in Cloud Shell PowerShell):
 
+`public/scripts/collect-azure-vwan.ps1` is the canonical maintained WAN collector.
+Vite copies it unchanged to `dist/scripts` for browser downloads; Electron also
+copies it to `resources/collectors` for offline desktop collection. No generated
+source copy or separate synchronization step is required.
+
 ```powershell
 Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/erjosito/vwan-visual-topology/main/public/scripts/collect-azure-vwan.ps1' -OutFile .\collect-azure-vwan.ps1
 .\collect-azure-vwan.ps1 `
