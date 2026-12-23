@@ -57,7 +57,7 @@ for (const language of ['en', 'ja'] as const) {
     if (edition) await expect(history.getByRole('cell').nth(2)).toHaveAccessibleName(language === 'ja' ? '新版が利用可能' : 'New edition available')
     await expect(history.locator('time')).toHaveAttribute('dateTime', '2026-11-18T12:00:00.000Z')
     await history.getByRole('button').click()
-    await sidebar(page).getByRole('button', { name: runnerLabels.replayConfirm[language], exact: true }).click()
+    await page.getByTestId('learning-challenge-dialog').getByRole('button', { name: language === 'ja' ? '現在の版を再練習' : 'Replay current edition', exact: true }).click()
     await expect(sidebar(page).getByTestId('learning-task')).toHaveAttribute('data-task-id', c11.taskOrder[0])
     expect(await page.evaluate((key) => localStorage.getItem(key), guidedProgressKey)).toBe(original)
     await expect(sidebar(page).getByRole('button', { name: sidebarLabels.load[language], exact: true })).toBeVisible()
