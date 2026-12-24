@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "kind": "azure-network-topology",
+  "name": "Multi-region Virtual WAN spoke connectivity",
+  "wans": [{"id": "wan", "name": "Regional WAN", "allowBranchToBranchTraffic": true}],
+  "vwanHubs": [
+    {"id": "hub-west", "name": "West hub", "region": "westeurope", "wanId": "wan", "preference": "ExpressRoute", "routingIntent": {"private": false, "internet": false}},
+    {"id": "hub-north", "name": "North hub", "region": "northeurope", "wanId": "wan", "preference": "ExpressRoute", "routingIntent": {"private": false, "internet": false}}
+  ],
+  "vnets": [
+    {"id": "west-app", "name": "West application", "region": "westeurope", "role": "spoke-vnet", "prefixes": ["10.40.0.0/16"], "subnets": [{"id": "west-work", "name": "Workload", "prefix": "10.40.1.0/24"}], "gateways": [], "appliances": [], "vwanHubAttachment": {"hubId": "hub-west", "enabled": true}},
+    {"id": "west-control", "name": "West shared services", "region": "westeurope", "role": "spoke-vnet", "prefixes": ["10.41.0.0/16"], "subnets": [{"id": "control-work", "name": "Workload", "prefix": "10.41.1.0/24"}], "gateways": [], "appliances": [], "vwanHubAttachment": {"hubId": "hub-west", "enabled": true}},
+    {"id": "north-app", "name": "North application", "region": "northeurope", "role": "spoke-vnet", "prefixes": ["10.42.0.0/16"], "subnets": [{"id": "north-work", "name": "Workload", "prefix": "10.42.1.0/24"}], "gateways": [], "appliances": [], "vwanHubAttachment": {"hubId": "hub-north", "enabled": true}}
+  ],
+  "vnetPeerings": [], "udrTables": [], "erLocations": [], "erLinks": [],
+  "erGlobalReachLinks": [], "sites": [], "vpnConnections": [], "siteLinks": []
+}
