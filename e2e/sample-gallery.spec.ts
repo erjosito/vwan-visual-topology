@@ -10,6 +10,23 @@ const modes = [
   { mode: 'full', prefix: 'aznet', sample: 'uc1-hub-spoke-nva-ars-baseline', other: 'hybrid-vwan-and-hub-spoke', key: 'aznet-visual-topology:v1', file: '/docs/samples/azure-net/uc1-hub-spoke-nva-ars-baseline.json' },
 ] as const
 
+test('multi-hub sample opens with its qualified experiment', async ({ page }) => {
+  await page.goto('/?mode=full')
+  await openWorkspaceMenu(page, 'Learn')
+  await page.getByTestId('aznet-open-sample-gallery-btn').click()
+  const gallery = page.getByTestId('aznet-sample-gallery-modal')
+  await gallery.getByRole('searchbox').fill('multi-hub-vwan-baseline')
+  const card = gallery.getByTestId('aznet-gallery-card-multi-hub-vwan-baseline')
+  await card.getByTestId('aznet-gallery-details-multi-hub-vwan-baseline').click()
+  await expect(card).toContainText('Model-qualified experiment')
+  await expect(card).toContainText('10.42.0.0/16')
+  await card.getByTestId('aznet-gallery-load-multi-hub-vwan-baseline').click()
+  await expect(gallery).toHaveCount(0)
+  await expect(page.getByTestId('aznet-sample-select')).toHaveValue('multi-hub-vwan-baseline')
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).sampleId))
+    .toBe('multi-hub-vwan-baseline')
+})
+
 for (const entry of modes) {
   test(`${entry.mode}: shared search, keyboard focus and samples open as independently retained tabs`, async ({ page }) => {
     await page.goto(`/?mode=${entry.mode}`)

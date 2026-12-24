@@ -5,11 +5,13 @@ import childProcess from 'node:child_process'
 import { cpSync, readFileSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { artifacts, candidateVersion, createCandidate, guard, preflight, promotionDecision, record, validateArchivePaths, validateRun, verifyCandidate } from './release-candidate.mjs'
 import { checkUserCloud } from './check-user-cloud.mjs'
 import { packageMcp } from './package-mcp.mjs'
+import { productionOrigins, verifyWebRelease } from './verify-web-release.mjs'
 
 const sourceSha = 'a'.repeat(40)
 const env = { GITHUB_REPOSITORY: 'owner/repo', GITHUB_SHA: sourceSha, GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '1' }
@@ -40,6 +42,194 @@ async function fixture(t) {
   const manifest = await createCandidate('web', directory, [[input, '']], env)
   return { root, input, directory, manifest }
 }
+
+async function publicWebFixture(t, extraFiles = 0) {
+  const { root, input } = await fixture(t)
+  await writeFile(resolve(input, 'index.html'), '<html><meta name="application-version" content="0.1.0"></html>')
+  await mkdir(resolve(input, 'assets'))
+  await writeFile(resolve(input, 'assets', 'app.js'), `const revision = "${sourceSha}"`)
+  for (let index = 0; index < extraFiles; index++) await writeFile(resolve(input, 'assets', `extra-${index}.js`), 'extra file')
+  await writeFile(resolve(input, 'space name.txt'), 'encoded file')
+  const directory = resolve(root, 'public-candidate')
+  const manifest = await createCandidate('web', directory, [[input, '']], {
+    ...env, GITHUB_REPOSITORY: 'erjosito/vwan-visual-topology', CANDIDATE_VERSION: '0.1.0', CANDIDATE_PACKAGE_VERSION: '0.1.0',
+  })
+  const payload = new Map(await Promise.all(Object.keys(manifest.files).map(async (name) =>
+    [name, await readFile(resolve(directory, 'payload', name))])))
+  return { root, directory, manifest, payload }
+}
+
+async function publicWebServer(t, payload, override = () => false, prefix = '/') {
+  const requests = []
+  const server = createServer((request, response) => {
+    const url = new URL(request.url, 'http://localhost')
+    requests.push({ url, method: request.method, authorization: request.headers.authorization })
+    const name = decodeURIComponent(url.pathname.slice(prefix.length)) || 'index.html'
+    if (override(request, response, name)) return
+    const bytes = url.pathname.startsWith(prefix) ? payload.get(name) : undefined
+    response.writeHead(bytes ? 200 : 404)
+    response.end(bytes ?? 'missing')
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise((resolve) => {
+    server.closeAllConnections()
+    server.close(resolve)
+  }))
+  return { base: `http://127.0.0.1:${server.address().port}${prefix}`, requests }
+}
+
+test('public verifier checks both declared sites, root, encoded paths and all public bytes without fetching deployment config', async (t) => {
+  const { directory, manifest, payload } = await publicWebFixture(t)
+  const first = await publicWebServer(t, payload)
+  const second = await publicWebServer(t, payload, undefined, '/app/v1/')
+  const report = await verifyWebRelease(directory, manifest, { origins: [first.base, second.base.slice(0, -1)] })
+  assert.equal(report.matched, true)
+  assert.equal(report.localFileCount, 4)
+  assert.deepEqual(report.candidate, {
+    repository: manifest.repository, target: 'web', sourceSha, runId: '123', runAttempt: 1,
+    version: '0.1.0', packageVersion: '0.1.0',
+  })
+  assert.deepEqual(productionOrigins, ['https://aznet-simulator.com', 'https://vwan-simulator.com'])
+  for (const site of report.sites) {
+    assert.equal(site.results.length, 4)
+    assert.deepEqual(site.results.filter((result) => ['/', 'index.html'].includes(result.path)).map((result) => result.applicationVersion),
+      ['0.1.0', '0.1.0'])
+    assert.ok(site.results.every((result) => result.actualSha256 === result.expectedSha256 && result.actualBytes === result.expectedBytes))
+  }
+  for (const { requests } of [first, second]) {
+    assert.equal(requests.length, 4)
+    assert.ok(requests.every(({ url, method, authorization }) =>
+      method === 'GET' && !authorization && !url.search && !url.pathname.includes('staticwebapp.config.json')))
+    assert.ok(requests.some(({ url }) => url.pathname.endsWith('/space%20name.txt')))
+  }
+})
+
+test('public verifier reports missing files, stale HTML, wrong bytes and SPA 200 fallbacks without partial success', async (t) => {
+  const { directory, manifest, payload } = await publicWebFixture(t)
+  for (const [label, change, expectedError] of [
+    ['missing', (files) => files.delete('assets/app.js'), /HTTP 404/],
+    ['stale HTML', (files) => files.set('index.html', Buffer.from(payload.get('index.html').toString().replace('0.1.0', '0.0.9'))), /checksum/],
+    ['wrong bytes', (files) => files.set('assets/app.js', Buffer.from('x'.repeat(payload.get('assets/app.js').length))), /checksum/],
+    ['SPA fallback', (files) => files.set('space name.txt', payload.get('index.html')), /exceeds candidate/],
+  ]) {
+    const files = new Map(payload)
+    change(files)
+    const { base } = await publicWebServer(t, files)
+    const report = await verifyWebRelease(directory, manifest, { origins: [base] })
+    assert.equal(report.matched, false, label)
+    const failed = report.sites[0].results.filter((result) => !result.matched)
+    assert.ok(failed.length > 0, label)
+    assert.ok(failed.every((result) => expectedError.test(result.error)), label)
+    if (label === 'stale HTML') assert.ok(failed.every((result) => result.applicationVersion === '0.0.9'))
+  }
+})
+
+test('public verifier validates expected identity and every local checksum, including deployment config, before any GET', async (t) => {
+  const { directory, manifest, payload } = await publicWebFixture(t)
+  const { base, requests } = await publicWebServer(t, payload)
+  for (const [field, value] of Object.entries({
+    repository: 'other/repo', target: 'statistics', sourceSha: 'b'.repeat(40),
+    runId: '456', runAttempt: 2, version: '0.2.0',
+  })) {
+    await assert.rejects(verifyWebRelease(directory, { ...manifest, [field]: value }, { origins: [base] }))
+  }
+  await writeFile(resolve(directory, 'payload', 'staticwebapp.config.json'), 'changed')
+  await assert.rejects(verifyWebRelease(directory, manifest, { origins: [base] }), /checksum mismatch/)
+  assert.equal(requests.length, 0)
+})
+
+test('public verifier rejects unsafe origins and real candidate paths without requesting them', async (t) => {
+  const { directory, manifest, payload } = await publicWebFixture(t)
+  const { base, requests } = await publicWebServer(t, payload)
+  for (const origin of [
+    'file:///tmp/site', 'ftp://example.com', 'http://example.com', 'https://user:password@example.com',
+    'https://@example.com', `${base}?query=1`, `${base}#hash`, `${base}../other`, `${base}a/./b`,
+    `${base}%2e%2e/other`, `${base}a\\b`, `${base}a//b`, `${base}a${String.fromCharCode(1)}`, ` ${base}`,
+  ]) {
+    await assert.rejects(verifyWebRelease(directory, manifest, { origins: [origin] }), undefined, origin)
+  }
+  await assert.rejects(verifyWebRelease(directory, manifest, { origins: [base, base.slice(0, -1)] }), /Duplicate/)
+  await assert.rejects(verifyWebRelease(directory, manifest, { origins: [] }), /one to eight/)
+  for (const name of ['bad#fragment.js', 'bad%2fpath.js', ...(process.platform === 'win32' ? [] : ['bad?query.js'])]) {
+    await writeFile(resolve(directory, 'payload', name), 'unsafe URL path')
+    const files = { ...manifest.files, [name]: hash('unsafe URL path') }
+    const sorted = Object.fromEntries(Object.entries(files).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0))
+    await writeFile(resolve(directory, 'manifest.json'), JSON.stringify({ ...manifest, files: sorted }))
+    await assert.rejects(verifyWebRelease(directory, manifest, { origins: [base] }), /Unsafe public payload path/)
+    await rm(resolve(directory, 'payload', name))
+  }
+  assert.equal(requests.length, 0)
+})
+
+test('public verifier never follows redirects and records incomplete requests as failures', async (t) => {
+  const { directory, manifest, payload } = await publicWebFixture(t)
+  const destination = await publicWebServer(t, payload)
+  const redirect = await publicWebServer(t, payload, (_request, response) => {
+    response.writeHead(302, { location: destination.base })
+    response.end()
+    return true
+  })
+  const report = await verifyWebRelease(directory, manifest, { origins: [redirect.base] })
+  assert.equal(report.matched, false)
+  assert.ok(report.sites[0].results.every((result) => result.status === 302 && result.error === 'HTTP 302'))
+  assert.equal(destination.requests.length, 0)
+  const broken = await publicWebServer(t, payload, (request) => { request.socket.destroy(); return true })
+  const incomplete = await verifyWebRelease(directory, manifest, { origins: [broken.base] })
+  assert.equal(incomplete.matched, false)
+  assert.ok(incomplete.sites[0].results.every((result) => result.error && !result.actualSha256))
+  const timeout = AbortSignal.timeout.bind(AbortSignal)
+  t.mock.method(AbortSignal, 'timeout', (ms) => { assert.equal(ms, 20000); return timeout(30) })
+  const stalled = await publicWebServer(t, payload, () => true)
+  const expired = await verifyWebRelease(directory, manifest, { origins: [stalled.base] })
+  assert.equal(expired.matched, false)
+  assert.ok(expired.sites[0].results.every((result) => /timeout/i.test(result.error)))
+})
+
+test('cache-busted success cannot mask stale ordinary bytes and concurrency is bounded', async (t) => {
+  const { directory, manifest, payload } = await publicWebFixture(t, 6)
+  let active = 0, maximum = 0
+  const { base } = await publicWebServer(t, payload, (request, response, name) => {
+    active++
+    maximum = Math.max(maximum, active)
+    setTimeout(() => {
+      active--
+      response.end(request.url.includes('?') ? payload.get(name) : 'stale')
+    }, 10)
+    return true
+  })
+  const report = await verifyWebRelease(directory, manifest, { origins: [base], cacheBust: true })
+  assert.equal(report.matched, false)
+  assert.equal(report.sites[0].results.length, 20)
+  assert.ok(report.sites[0].results.filter((result) => result.mode === 'cache-busted').every((result) => result.matched))
+  assert.ok(report.sites[0].results.filter((result) => result.mode === 'ordinary').every((result) => !result.matched))
+  assert.equal(maximum, 8)
+})
+
+test('public verifier CLI saves complete success/failure evidence, rejects overwrites and exits nonzero on mismatch', async (t) => {
+  const { root, directory, manifest, payload } = await publicWebFixture(t)
+  const { base } = await publicWebServer(t, payload)
+  const args = ['scripts/verify-web-release.mjs', directory, '--source-sha', sourceSha, '--run-id', manifest.runId,
+    '--run-attempt', '1', '--version', manifest.version, '--origin', base]
+  const cli = (extra, arguments_ = args) => new Promise((resolve) => {
+    childProcess.execFile(process.execPath, [...arguments_, ...extra], (error, stdout, stderr) =>
+      resolve({ code: error?.code ?? 0, stdout, stderr }))
+  })
+  const path = resolve(root, 'report.json')
+  const success = await cli(['--report', path])
+  assert.equal(success.code, 0, success.stderr)
+  assert.match(success.stdout, /MATCH/)
+  const report = await readFile(path, 'utf8')
+  assert.equal(JSON.parse(report).matched, true)
+  assert.equal((await cli(['--report', path])).code, 1)
+  assert.equal(await readFile(path, 'utf8'), report)
+  payload.delete('assets/app.js')
+  const failedPath = resolve(root, 'failed.json')
+  const failed = await cli(['--report', failedPath])
+  assert.equal(failed.code, 1)
+  assert.match(failed.stderr, /HTTP 404/)
+  assert.equal(JSON.parse(await readFile(failedPath, 'utf8')).matched, false)
+  assert.equal((await cli(['--unknown'])).code, 1)
+})
 
 async function desktopFixture(root, legacy = false) {
   const version = legacy ? { build: '2026.11.17.789', package: '2026.11.17', file: '2026.11.17.789' } : candidateVersion('0.1.0')

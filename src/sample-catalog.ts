@@ -84,6 +84,27 @@ const azureNetSampleGallery: readonly SampleGalleryEntry[] = [
   ...APPGW_SAMPLE_GALLERY,
   ...ROUTING_TRAP_SAMPLE_GALLERY,
   {
+    id: 'multi-hub-vwan-baseline',
+    role: 'reference',
+    qualification: {
+      status: 'model-qualified', reviewedOn: '2026-12-24',
+      sources: [{ title: 'Virtual WAN any-to-any routing', url: 'https://learn.microsoft.com/en-us/azure/virtual-wan/scenario-any-to-any' }],
+      adaptation: 'Independently authored VNet-only adaptation of Standard Virtual WAN any-to-any routing. Qualification covers default-table routing and one VNet attachment withdrawal, not branch routing, custom tables, routing intent, live Azure or elapsed convergence.',
+      witnesses: [
+        'Owned pair: west-work 10.40.1.4 and north-work 10.42.1.4. Both directions deliver through hub-west and hub-north in opposite order. The subnet winners are 10.42.0.0/16 and 10.40.0.0/16, respectively, both VirtualNetworkGateway / VirtualNetworkGateway.',
+        'Disable only the north-app hub attachment: 10.42.0.0/16 disappears from hub-west defaultRouteTable and both remote directions drop-blackhole. Control: west-work 10.40.1.4 and control-work 10.41.1.4 remain delivered in both directions. Restore the attachment to recover the original paths.',
+      ],
+    },
+    title: 'Multi-region Virtual WAN spoke connectivity',
+    summary: 'Two regional hubs connect three spokes in one Virtual WAN.',
+    category: 'flagship', track: 'multi-region-coexistence', difficulty: 'intermediate', disposition: 'kept',
+    purpose: 'Compare inter-hub transit with connectivity between spokes on one hub.',
+    prerequisites: wanPrerequisites, concepts: ['Inter-hub transit'],
+    capabilities: ['Subnet effective routes', 'Hub effective routes', 'Path and symmetry tracing'],
+    limitations: [routingLimits, 'Default hub routing only; custom tables, routing intent and live convergence are not assessed.'],
+    suggestedExperiment: 'Trace West application 10.40.1.4 and North application 10.42.1.4 in both directions. Disable the North application hub attachment: both remote directions drop. Compare West shared services 10.41.1.4 as a control, then restore the attachment.',
+  },
+  {
     id: 'azure-vnet-indirect-firewall',
     role: 'reference', qualification: { status: 'pending', note: 'Exact indirect-spoke source mapping and separate return-route and propagation experiments need qualification.' },
     title: 'Virtual WAN indirect spoke through Azure Firewall',

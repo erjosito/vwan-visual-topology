@@ -11,6 +11,10 @@ reference topologies, validation scenarios (including the two all-features
 diagnostic stress cases), or Application Gateway designs.
 Loading a sample is open-ended exploration, not an assessed practice session.
 
+[`multi-hub-vwan-baseline.json`](./azure-net/multi-hub-vwan-baseline.json)
+compares cross-hub routing with a same-hub control and a reversible VNet
+attachment withdrawal.
+
 Follow the [classic and mixed-network walkthroughs](../docs/README.md#worked-experiments)
 for exact endpoint pairs, isolated edits, independent return paths and controls.
 
