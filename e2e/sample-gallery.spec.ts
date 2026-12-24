@@ -136,13 +136,15 @@ for (const mode of ['full']) {
     const gallery = page.getByTestId(`${prefix}-sample-gallery-modal`)
     const collection = gallery.getByRole('combobox', { name: 'Collection', exact: true })
     await expect(collection).toHaveValue('all')
-    await expect(gallery.locator('article')).toHaveCount(mode === 'vwan' ? 5 : 27)
+    await expect(gallery.locator('article')).toHaveCount(mode === 'vwan' ? 5 : AZURE_NET_SAMPLE_GALLERY.filter(entry => entry.enabled !== false).length)
     await collection.selectOption('flagship')
-    await expect(gallery.locator('article')).toHaveCount(mode === 'vwan' ? 4 : 9)
+    await expect(gallery.locator('article')).toHaveCount(mode === 'vwan' ? 4
+      : AZURE_NET_SAMPLE_GALLERY.filter(entry => entry.enabled !== false && entry.category === 'flagship').length)
     if (mode !== 'vwan') await expect(gallery.getByRole('heading', { name: 'Virtual WAN indirect spoke through Azure Firewall', exact: true })).toBeVisible()
     await expect(gallery).toContainText('not assessed practice')
     await collection.selectOption('validation')
-    await expect(gallery.locator('article')).toHaveCount(mode === 'vwan' ? 1 : 14)
+    await expect(gallery.locator('article')).toHaveCount(mode === 'vwan' ? 1
+      : AZURE_NET_SAMPLE_GALLERY.filter(entry => entry.enabled !== false && entry.category === 'validation').length)
     if (mode !== 'vwan') await expect(gallery.getByRole('heading', { name: 'Selected subnet peering', exact: true })).toBeVisible()
     if (mode === 'vwan') {
       await gallery.getByRole('combobox', { name: 'Concept track', exact: true }).selectOption('routing-traps-diagnostics')
@@ -270,7 +272,7 @@ for (const language of ['en', 'ja'] as const) {
       await openWorkspaceMenu(page, 'Learn')
       await page.getByTestId('aznet-open-sample-gallery-btn').click()
       const gallery = page.getByTestId('aznet-sample-gallery-modal')
-      await expect(gallery.locator('article')).toHaveCount(27)
+      await expect(gallery.locator('article')).toHaveCount(AZURE_NET_SAMPLE_GALLERY.filter(entry => entry.enabled !== false).length)
       await gallery.getByTestId('aznet-gallery-track-filter').selectOption('routing-traps-diagnostics')
       await gallery.getByRole('searchbox').fill(id)
       await expect(gallery.locator('article')).toHaveCount(1)
@@ -319,8 +321,10 @@ for (const language of ['en', 'ja'] as const) {
       await openWorkspaceMenu(page, 'Learn')
       await page.getByTestId('aznet-open-sample-gallery-btn').click()
       const gallery = page.getByTestId('aznet-sample-gallery-modal')
-      await expect(gallery.locator('article')).toHaveCount(26)
-      await expect(gallery.getByRole('status')).toHaveText(language === 'en' ? 'Showing 26 of 26 samples' : '26 件中 26 件のサンプルを表示')
+      const visibleCount = AZURE_NET_SAMPLE_GALLERY.filter(entry => entry.enabled !== false).length - 1
+      await expect(gallery.locator('article')).toHaveCount(visibleCount)
+      await expect(gallery.getByRole('status')).toHaveText(language === 'en'
+        ? `Showing ${visibleCount} of ${visibleCount} samples` : `${visibleCount} 件中 ${visibleCount} 件のサンプルを表示`)
       await gallery.getByTestId('aznet-gallery-track-filter').selectOption('routing-traps-diagnostics')
       await expect(gallery.locator('article')).toHaveCount(7)
       for (const other of candidates.filter((candidate) => candidate !== id)) {
@@ -350,7 +354,7 @@ for (const language of ['en', 'ja'] as const) {
     await page.reload()
     await openWorkspaceMenu(page, 'Learn')
     await page.getByTestId('aznet-open-sample-gallery-btn').click()
-    await expect(gallery.locator('article')).toHaveCount(27)
+    await expect(gallery.locator('article')).toHaveCount(AZURE_NET_SAMPLE_GALLERY.filter(entry => entry.enabled !== false).length)
   })
 
   for (const sample of [

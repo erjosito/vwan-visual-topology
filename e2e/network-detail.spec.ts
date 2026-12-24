@@ -14,6 +14,7 @@ import { openPacketTrace, closePacketTrace, openNetworkConfiguration, closeNetwo
 import { loadLanguage, translate } from '../src/messages'
 import { haLessonTopology } from '../src/learning/ha-scenario'
 import { readFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
 import { arsNvaHaTopology } from '../tests/fixtures/ars-nva-ha'
 import { simulateAzNet } from '../src/azure-net/engine'
 import '../src/route-map-messages-ja'
@@ -32,7 +33,7 @@ for (const language of ['en', 'ja'] as const) {
     await gallery.getByRole('searchbox').fill('nva-dual-nic-private-transit')
     await gallery.getByTestId('aznet-gallery-load-nva-dual-nic-private-transit').click()
     await expect(gallery).toHaveCount(0)
-    const original = JSON.parse(await readFile('public\\docs\\samples\\azure-net\\nva-dual-nic-private-transit.json', 'utf8'))
+    const original = JSON.parse(await readFile(resolve('public', 'docs', 'samples', 'azure-net', 'nva-dual-nic-private-transit.json'), 'utf8'))
     const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology)
     await expect.poll(read).toEqual(original)
     await openSelectedVnetDetail(page, 'vnet-transit')
