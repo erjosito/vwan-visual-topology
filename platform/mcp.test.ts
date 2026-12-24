@@ -183,6 +183,72 @@ it('retains ER controls, filtered route evidence and the unknown-upgrade caveat 
 
 const serverPath = resolve(process.env.MCP_PACKAGE_DIR ?? 'platform-dist', 'mcp.cjs')
 
+it('validates and evaluates the multi-hub gallery experiment through MCP workers', async () => {
+  const client = new Client({ name: 'multi-hub-gallery-test', version: '1' })
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [serverPath], stderr: 'pipe' }))
+  const call = async (name: string, args: Record<string, unknown> = {}) => {
+    const response = await client.callTool({ name, arguments: args })
+    const data = response.structuredContent
+    if (response.isError || !data || typeof data !== 'object' || Array.isArray(data)) throw new Error(JSON.stringify(response.content))
+    return data as Record<string, unknown>
+  }
+  const evidence = async (handle: unknown, section: string) => {
+    let text = ''
+    for (let offset = 0; offset < 1_000_000;) {
+      const chunk = await call('get_evidence', { handle, section, offset, limit: 4000 })
+      if (chunk.available === false) return null
+      if (typeof chunk.jsonText !== 'string' || typeof chunk.nextOffset !== 'number') throw new Error('Invalid evidence chunk')
+      text += chunk.jsonText
+      if (chunk.complete) return JSON.parse(text)
+      offset = chunk.nextOffset
+    }
+    throw new Error('Evidence exceeds retrieval limit')
+  }
+  const run = async (request: PlatformRequest) => {
+    const { handle } = await call('start_simulation', { request })
+    try {
+      await expect.poll(async () => (await call('get_job', { handle })).status, { timeout: 10000 }).toBe('finished')
+      const job = await call('get_job', { handle })
+      expect(job.resultStatus).toBe('complete')
+      const assessments = await evidence(handle, 'assessments')
+      const limitations = await evidence(handle, 'limitations')
+      const routingLimitations = await evidence(handle, 'routingLimitations')
+      expect(limitations).toEqual([])
+      expect(routingLimitations === null || Array.isArray(routingLimitations)).toBe(true)
+      if (request.operation === 'evaluate') expect(routingLimitations).toEqual([])
+      return assessments
+    } finally {
+      await call('release_job', { handle })
+    }
+  }
+  try {
+    expect(await call('get_capabilities')).toMatchObject({ modes: ['full'] })
+    expect(await call('get_schema', { mode: 'full' })).toHaveProperty('example.version', 2)
+    const topology = JSON.parse(readFileSync(resolve('public', 'docs', 'samples', 'azure-net', 'multi-hub-vwan-baseline.json'), 'utf8'))
+    const document = { mode: 'full' as const, topology }
+    await run({ contractVersion: 2, operation: 'validate', document })
+    const west = { kind: 'subnet' as const, vnetId: 'west-app', subnetId: 'west-work' }
+    const north = { kind: 'subnet' as const, vnetId: 'north-app', subnetId: 'north-work' }
+    const control = { kind: 'subnet' as const, vnetId: 'west-control', subnetId: 'control-work' }
+    for (const enabled of [true, false, true]) {
+      topology.vnets.find((vnet: { id: string }) => vnet.id === 'north-app').vwanHubAttachment.enabled = enabled
+      const assessments = await run({ contractVersion: 2, operation: 'evaluate', document, requirements: [
+        { id: 'remote-pair', kind: 'flow', source: west, target: north, sourceAddress: '10.40.1.4',
+          destinationAddress: '10.42.1.4', expectation: enabled ? 'allow' : 'deny' },
+        { id: 'same-hub-control', kind: 'flow', source: west, target: control, sourceAddress: '10.40.1.4',
+          destinationAddress: '10.41.1.4', expectation: 'allow' },
+        { id: 'west-hub-remote-prefix', kind: 'route', table: 'hub-west', hubTableId: 'defaultRouteTable',
+          prefix: '10.42.0.0/16', expectation: enabled ? 'present' : 'absent' },
+      ] })
+      expect(assessments).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: 'remote-pair', outcome: 'satisfied' }),
+        expect.objectContaining({ id: 'same-hub-control', outcome: 'satisfied' }),
+        expect.objectContaining({ id: 'west-hub-remote-prefix', outcome: 'satisfied' }),
+      ]))
+    }
+  } finally { await client.close() }
+}, 30000)
+
 it('queries exact assessment and owned route evidence through stdio with bounded, revision-bound pages', async () => {
   const client = new Client({ name: 'targeted-evidence-test', version: '1' })
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [serverPath], stderr: 'pipe' }))
