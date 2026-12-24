@@ -16,7 +16,7 @@ const reply = (data: Record<string, unknown>) => ({
   content: [{ type: 'text' as const, text: JSON.stringify(data) }], structuredContent: data,
 })
 const annotations = { readOnlyHint: true, destructiveHint: false, openWorldHint: false }
-const evidenceSections = ['document', 'simulation', 'bgpNeighbors', 'assessments', 'packet', 'vpnPacket', 'vpnTransition', 'application', 'firewallDns', 'limitations', 'routingLimitations'] as const
+const evidenceSections = ['document', 'simulation', 'bgpNeighbors', 'assessments', 'packet', 'vpnPacket', 'vpnTransition', 'application', 'firewallDns', 'gatewayChain', 'privateResolver', 'limitations', 'routingLimitations'] as const
 
 server.registerTool('get_capabilities', {
   description: 'Discover supported modes, contract/engine versions, limits and privacy boundaries. No network or Azure access.',
@@ -90,6 +90,10 @@ server.registerTool('get_schema', {
       clientUsesVnetDns: 'true, false or unknown', name: 'exact modeled query name', type: 'A', cache: 'fresh', protocol: 'udp or tcp', sourcePort: 49152 },
     evidence: 'firewallDns section. get_schema topic:firewall-dns includes saved original resolver declarations and explicit response schema.',
     boundary: capabilities.firewallDns },
+  optionalGatewayChain: { contractVersion: 2, operation: 'simulate', request: 'gatewayChain',
+    schemaTopic: 'gateway-chain', evidence: 'gatewayChain', boundary: capabilities.gatewayChain },
+  optionalPrivateResolver: { contractVersion: 2, operation: 'simulate', request: 'privateResolver',
+    schemaTopic: 'private-resolver', evidence: 'privateResolver', boundary: capabilities.privateResolver },
   optionalVpnPacket: { operation: 'simulate', vpnPacket: { connectionId: 'original NAT-associated VPN connection ID', direction: 'ingress or egress',
       tuple: { sourceAddress: 'original initiator IPv4', destinationAddress: 'initiator-visible destination IPv4',
         protocol: 'tcp or udp', sourcePort: '1-65535', destinationPort: '1-65535' } },

@@ -53,10 +53,37 @@ versioned contract for explicit private-zone/link facts and fresh A/CNAME
 lookups against original native network identities. Native editors provide a
 lazy, resource-selected lookup/configuration dialog with optional strict
 `application.privateDns` storage, normal save/Undo, Blob service identities,
-bounded VM autoregistration and catalog-only on-premises names. It is not a
-public lookup operation or advertised application provider; the existing
+bounded VM autoregistration and catalog-only on-premises names. The workspace
+target lookup is not an advertised application provider; the existing
 Traffic Manager DNS placeholder is unchanged. Earlier clients reject the new
 application field instead of silently losing DNS configuration.
+
+Two separate contract-v2 `simulate` requests add early configuration evidence:
+
+* `gatewayChain` declares one Gateway Load Balancer frontend, HA rule, pool,
+  original NVA backend and external/internal VXLAN interfaces, chained to an
+  original Standard public LB frontend or NIC IP configuration. Its forward
+  and reply tunnel sequences use the same backend **conditionally**. Gateway
+  identities are request declarations, not saved topology resources; this is
+  not yet integrated with packet traces, health, NSGs or gallery editing.
+* `privateResolver` evaluates a fresh A query through explicit inbound
+  endpoints, ruleset links, longest matching enabled forwarding rules and
+  linked private zones. Site requests explicitly select an inbound endpoint;
+  zone visibility belongs to the endpoint's VNet, not its peers. CNAMEs
+  re-enter forwarding selection and loops remain unknown. External DNS answers,
+  wildcard exceptions, multiple linked rulesets, endpoint allocation/delegation,
+  and DNS transport remain unassessed. An A answer or negative is conditional
+  configuration evidence, never proof that the query or response traverses the
+  network. Single-label rules, caches, retries and public recursion are excluded.
+
+Discover the exact request shapes with MCP `get_schema` topics
+`gateway-chain` and `private-resolver`; retrieve their corresponding
+`gatewayChain` or `privateResolver` evidence sections. Each request is
+independent of packet and graded requirement operations. Neither changes or
+persists the topology. The resolver's opaque `configuration` uses the
+[private-zone and VNet-link format](docs/private-dns.md). See Microsoft Learn for
+[Gateway Load Balancer](https://learn.microsoft.com/en-us/azure/load-balancer/gateway-overview)
+and [Private Resolver endpoints and rulesets](https://learn.microsoft.com/en-us/azure/dns/private-resolver-endpoints-rulesets).
 
 Full Hybrid also accepts [applied connected VNet groups](docs/azure-files.md#applied-connected-vnet-groups).
 MCP `get_schema` exposes their original-ID membership shape and explicit limits.

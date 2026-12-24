@@ -66,6 +66,17 @@ export function validatePlatformResult(input: unknown, request: PlatformRequest)
       || !strings(input.firewallDns.codes) || !strings(input.firewallDns.limitations)
       || input.firewallDns.provenance !== 'declared-configuration'
       || input.firewallDns.availability !== 'not-assessed')) throw new Error('Missing or inconsistent Firewall DNS worker evidence.')
+    if (request.gatewayChain && !input.errors.length && (input.simulation === undefined || !object(input.gatewayChain)
+      || input.gatewayChain.version !== 1 || input.gatewayChain.status !== 'not-assessed'
+      || !object(input.gatewayChain.gateway) || input.gatewayChain.gateway.id !== request.gatewayChain.gateway.id
+      || !Array.isArray(input.gatewayChain.directions) || !strings(input.gatewayChain.limitations))) {
+      throw new Error('Missing or inconsistent Gateway chain worker evidence.')
+    }
+    if (request.privateResolver && !input.errors.length && (input.simulation === undefined || !object(input.privateResolver)
+      || input.privateResolver.version !== 1 || !['answered', 'negative', 'not-assessed'].includes(String(input.privateResolver.status))
+      || input.privateResolver.transport !== 'not-assessed' || input.privateResolver.availability !== 'not-assessed'
+      || !Array.isArray(input.privateResolver.steps) || !Array.isArray(input.privateResolver.answers)
+      || !strings(input.privateResolver.limitations))) throw new Error('Missing or inconsistent Private Resolver worker evidence.')
     const expected = request.operation === 'evaluate' || request.operation === 'simulate' ? request.requirements ?? [] : []
     const requestRevision = revisionOf(request.document)
     for (const entry of input.assessments) {
