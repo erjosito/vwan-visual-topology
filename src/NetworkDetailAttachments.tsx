@@ -30,9 +30,10 @@ function resourceIcon(entity: DetailEntity) {
   }
 }
 
-export function NetworkDetailAttachments({ entities, workloads, selectedId, selectedTargetId, subnetId, focusRequest, onRevealOriginal, onRevealSubnet, subnetNames, compactLoadBalancers, onSelect, onActions }: {
+export function NetworkDetailAttachments({ entities, workloads, relatedNics, selectedId, selectedTargetId, subnetId, focusRequest, onRevealOriginal, onRevealSubnet, subnetNames, compactLoadBalancers, onSelect, onActions }: {
   entities: DetailEntity[]
   workloads: Workload[]
+  relatedNics?: DetailEntity[]
   selectedId?: string
   selectedTargetId?: string
   subnetId?: string
@@ -48,9 +49,16 @@ export function NetworkDetailAttachments({ entities, workloads, selectedId, sele
   const [page, setPage] = useState(0)
   const [pendingFocus, setPendingFocus] = useState<string>()
   const graph = useRef<HTMLDivElement>(null)
-  const currentEntities = useRef(entities)
-  useEffect(() => { currentEntities.current = entities }, [entities])
   const [edges, setEdges] = useState<{ key: string; path: string }[]>([])
+  const backingDevices = new Map(entities.filter(entity => entity.kind === 'appliance').map(entity => [entity.id, entity]))
+  const nestedDevice = (nic: DetailEntity) => {
+    const device = backingDevices.get(nic.backingDeviceId ?? '')
+    return subnetId && device?.nicIds?.length === 1 && device.subnetIds.length === 1 ? device : undefined
+  }
+  const roots = entities.filter(entity => !(subnetId && entity.kind === 'appliance'
+    && entities.some(nic => nic.kind === 'nic' && nic.backingDeviceId === entity.id)))
+  const currentEntities = useRef(roots)
+  useEffect(() => { currentEntities.current = roots }, [roots])
   useEffect(() => {
     if (!focusRequest) return
     const index = currentEntities.current.findIndex((entity) => `${entity.kind}:${entity.id}` === focusRequest.key)
@@ -59,13 +67,6 @@ export function NetworkDetailAttachments({ entities, workloads, selectedId, sele
     setPage(Math.floor(index / 12))
     setPendingFocus(focusRequest.key)
   }, [focusRequest])
-  const backingDevices = new Map(entities.filter(entity => entity.kind === 'appliance').map(entity => [entity.id, entity]))
-  const nestedDevice = (nic: DetailEntity) => {
-    const device = backingDevices.get(nic.backingDeviceId ?? '')
-    return subnetId && device?.nicIds?.length === 1 && device.subnetIds.length === 1 ? device : undefined
-  }
-  const roots = entities.filter(entity => !(subnetId && entity.kind === 'appliance'
-    && entities.some(nic => nic.kind === 'nic' && nic.backingDeviceId === entity.id)))
   const matches = roots.filter((entity) => [entity.id, entity.name, ...entity.addresses,
     backingDevices.get(entity.backingDeviceId ?? '')?.name ?? '', entity.backingDeviceId ?? '',
     ...(backingDevices.get(entity.backingDeviceId ?? '')?.addresses ?? []),
@@ -165,9 +166,26 @@ export function NetworkDetailAttachments({ entities, workloads, selectedId, sele
           <small key={ref.id} data-testid="nva-interface-role" title={`${ref.nicId} / ${ref.ipConfigurationId}`}>
             {t('NVA interface')}: {ref.id}{ref.role ? ` (${ref.role.toUpperCase()})` : ''}
           </small>)}
+        {entity.lbMemberships?.map((membership) => <small key={`${membership.id}:${membership.poolId}:${membership.ipConfigurationId}`}
+          data-testid="nic-lb-membership" title={`${membership.poolId} / ${membership.ipConfigurationId}`}>
+          {t('Backend membership')}: {membership.name}
+        </small>)}
         {!reference && entity.nvaRouting && <NvaGuestRoutes routing={entity.nvaRouting} snat={entity.nvaSnat} dnat={entity.nvaDnat} />}
+        {!reference && relatedNics?.filter(nic => entity.nicIds?.includes(nic.id)).map(nic =>
+          <div className="detail-backed-device" key={nic.id} data-nic-reference={nic.id}>
+            <button type="button" className="detail-original-link" onClick={() => onRevealOriginal?.(nic)}>
+              {t('NIC')}: {nic.name}
+            </button>
+            {nic.addresses.map(address => <code key={address}>{address}</code>)}
+            {nic.lbMemberships?.map(membership => <small key={`${membership.id}:${membership.poolId}`} data-testid="nic-lb-membership">
+              {t('Backend membership')}: {membership.name}
+            </small>)}
+          </div>)}
         {entity.loadBalancer && compactLoadBalancers && <div className="detail-lb-summary">
           {entity.loadBalancer.frontends.map(frontend => <code key={frontend.id}>{frontend.address ?? t('IP address unknown')}</code>)}
+          {entity.loadBalancer.rules.map(rule => <small key={rule.id} data-testid="detail-lb-rule" title={rule.id}>
+            {t(rule.kind)}{rule.floating !== undefined ? ` · ${t(rule.floating ? 'Floating IP' : 'Nonfloating')}` : ''}
+          </small>)}
           <small>{t('Backend membership')}: {[...new Set(entity.loadBalancer.pools.flatMap(pool => pool.members.map(member => member.nicId)))].length}</small>
           {entity.loadBalancer.pools.some(pool => pool.unknown) && <small>{t('Backend membership unknown')}</small>}
         </div>}

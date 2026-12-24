@@ -222,8 +222,8 @@ export function LoadBalancerEditor({ topology, owner, change, onSelect, initialS
           <button type="button" onClick={() => { if (update((lb) => { lb.rules = lb.rules.filter((entry) => entry.id !== rule.id) })) setRuleId('') }}>{t('Remove LB rule')}</button>
         </p>)}
         <button type="button" onClick={() => { setRuleId(''); setHaRule(false) }}>{t('New LB rule')}</button>
-        <p>{t('HA ports is a UDR next-hop service, not a destination mapping. Select the original workloads when tracing a packet. Only the declared single-LB, single-NIC NVA layout is assessed; live health and guest readiness are not verified.')}</p>
-        {selectedRule && (selectedRule.floatingIp || selectedRule.haPorts) && !(selectedRule.haPorts && selectedRule.floatingIp) && <p role="status">{t('HA ports and Floating IP are retained but unsupported. Remove the declaration and explicitly create an ordinary replacement; original destination semantics are not silently changed.')}</p>}
+        <p>{t('HA ports is UDR routed transit, not frontend DNAT. Legacy single-NIC and explicitly qualified dual-interface dual-LB declarations are assessed; public and internal LB selection remains independent.')}</p>
+        {selectedRule && (selectedRule.floatingIp || selectedRule.haPorts) && !(selectedRule.haPorts && selectedRule.floatingIp) && <p role="status">{t('Advanced nonfloating HA and floating guest-service declarations are retained. Author their explicit interface/NAT contracts in native JSON; this ordinary-rule form does not rewrite them.')}</p>}
         <form key={JSON.stringify(selectedRule ?? [lb.id, lb.frontends, lb.pools, lb.probes])} data-testid="lb-rule-form" onSubmit={(event) => {
           event.preventDefault()
           if (selectedRule && (selectedRule.floatingIp || selectedRule.haPorts) && !(selectedRule.haPorts && selectedRule.floatingIp)) return

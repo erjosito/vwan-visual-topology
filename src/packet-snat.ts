@@ -1,10 +1,11 @@
-import { namedEndpoints, natGatewayForSubnet, type InventoryTopology, type RouterSnatOwner } from './inventory'
+import { loadBalancerOutboundCandidates, namedEndpoints, natGatewayForSubnet, type InventoryTopology, type RouterSnatOwner } from './inventory'
 import { cidr, contains, formatIpv4, ipv4 } from './validation'
 import { simulate, type Simulation } from './routing'
 import { traceNodePath } from './paths'
 import { simulateAzNet, traceAzNetFlow, type AzFlowTrace, type AzSimulationResult } from './azure-net/engine'
 import type { FiveTuple, PacketLeg, PacketRequest, PacketResult, PacketStep } from './packet-flow'
 import { applyPrivateNvaSnatChain } from './packet-nat-chain'
+import { publicHaPortsConfiguration } from './ha-ports-configuration'
 
 const privateRanges = ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '100.64.0.0/10']
 export function firewallNetworkSnatExcluded(ranges: string[] | undefined, destination: string) {
@@ -111,11 +112,21 @@ export function applyRouterSnat(topology: InventoryTopology, request: PacketRequ
     reply.routing = 'not-assessed'
     return { translation: 'none', egress: 'blocked' }
   }
+  let publicLb: { id: string; ruleId: string; address: string } | undefined
   if (appliance?.interfaceRouting && request.target.kind === 'external') {
     const config = topology.inventory?.nics.find(nic => nic.id === egressInterface?.nicId)?.ipConfigurations
       .find(config => config.id === egressInterface?.ipConfigurationId)
-    if (gateway || policy.publicIpIds.length !== 1 || config?.publicIpId !== policy.publicIpIds[0]) {
-      return unknown('Interface-aware public egress requires the original egress NIC/IP configuration and its one direct Standard public IP. NAT Gateway, public-LB and extra translation stages are not assessed.')
+    const candidates = egressInterface ? loadBalancerOutboundCandidates(topology, egressInterface, request.protocol) : []
+    const candidate = candidates[0], frontend = candidate?.frontends[0]
+    const publicId = frontend?.kind === 'public' ? frontend.publicIpId : undefined
+    const qualified = topology.version === 2 && publicId ? publicHaPortsConfiguration(topology, publicId) : undefined
+    const address = topology.inventory?.publicIps.find((ip) => ip.id === publicId)?.address
+    if (!gateway && !config?.publicIpId && !policy.publicIpIds.length && candidates.length === 1 && candidate.primaryKnown
+      && !candidate.unsupported && candidate.frontends.length === 1 && qualified?.companion.id === candidate.lb.id && address
+      && qualified.backends.some((backend) => backend.device.id === appliance.id && backend.wan.id === egressInterface?.id)) {
+      publicLb = { id: candidate.lb.id, ruleId: candidate.ruleId, address }
+    } else if (gateway || policy.publicIpIds.length !== 1 || config?.publicIpId !== policy.publicIpIds[0]) {
+      return unknown('Interface-aware public egress requires its original WAN NIC/IP and either one direct Standard public IP or the qualified companion outbound rule. NAT Gateway and arbitrary translation chains are not assessed.')
     }
   }
   const source = request.source
@@ -149,6 +160,9 @@ export function applyRouterSnat(topology: InventoryTopology, request: PacketRequ
         if (prefix) address = formatIpv4(cidr(prefix)!.network)
       }
       entity = { kind: 'nat-gateway', id: gateway.id }
+    } else if (publicLb) {
+      address = publicLb.address
+      entity = { kind: 'load-balancer', id: publicLb.id }
     } else {
       const ip = topology.inventory?.publicIps.find((ip) => ip.id === policy.publicIpIds[0])
       address = ip?.address
@@ -161,8 +175,10 @@ export function applyRouterSnat(topology: InventoryTopology, request: PacketRequ
     }
     translate(address, entity, gateway
       ? 'NAT Gateway maps the router private handoff to its ultimate public egress IP. Pool address and port selection are illustrative, not Azure allocation/capacity predictions.'
-      : 'Configured router public egress mapping. Pool address and port selection are illustrative; application-rule proxy behavior is not modeled.',
+      : publicLb ? 'Explicit public LB outbound SNAT maps the already guest-translated original WAN NIC source. This is forwarded workload egress, not an NVA-originated flow or a second inbound backend selection. Ports are illustrative.'
+        : 'Configured router public egress mapping. Pool address and port selection are illustrative; application-rule proxy behavior is not modeled.',
     policy.kind === 'nva-snat' && !gateway)
+    if (publicLb) translations.at(-1)!.routeId = publicLb.ruleId
   }
   const routerIndex = forward.steps.findLastIndex((step) => step.entity.kind === owner.kind && step.entity.id === owner.id
     || owner.kind === 'hub' && step.entity.kind === 'vwan-hub' && step.entity.id === owner.id)

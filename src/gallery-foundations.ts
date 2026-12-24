@@ -100,6 +100,32 @@ export const FOUNDATION_SAMPLE_GALLERY: readonly SampleGalleryEntry[] = [
     },
   },
   {
+    id: 'opnazure-active-active', title: 'Active-Active: original dual-NIC, dual-LB firewalls',
+    summary: 'Two original VMs: nonfloating internal HA ports on LAN and public management, floating service and outbound rules on WAN.',
+    category: 'validation', track: 'security-inspection', difficulty: 'advanced', disposition: 'kept', role: 'reference',
+    purpose: 'Distinguish independent LB selection from declared guest NAT and independently evaluated return routing.',
+    prerequisites: 'TwoNics guest routing, original NIC ownership and explicit NAT declarations.',
+    concepts: ['Original VM identity', 'Guest routes', 'Interface-bound NAT', 'Independent load balancers'],
+    capabilities: ['Subnet effective routes', 'Interface-specific subnet/NIC NSGs', 'Declared guest SNAT and DNAT'],
+    limitations: ['Authored addresses, health and guest behavior only. No common LB hashing, guaranteed cross-LB symmetry, synchronized guest sessions, live Azure proof, BGP/overlay, NAT Gateway or Gateway LB/VXLAN composition.'],
+    suggestedExperiment: 'Trace Windows-VM to 8.8.8.8:443: internal LAN selection, guest WAN SNAT, then public LB outbound SNAT. Trace external 198.51.100.20 to OPNsense-PublicIP:3389: independent public selection and guest DNAT plus LAN source translation. Compare management ports 50443/50444. Enable return-blackhole or fail an original VM; unknown health never supplies a passing selection.',
+    qualification: {
+      status: 'model-qualified', reviewedOn: '2026-12-24', sources: [routingSource, {
+        title: 'OPNazure Active-Active original LB and VM wiring',
+        url: 'https://github.com/dmauser/opnazure/blob/c24b25b2d2b955e6e3f097b76b199fba962795a9/bicep/main.bicep',
+      }, {
+        title: 'Microsoft HA ports supported configurations and flow symmetry',
+        url: 'https://learn.microsoft.com/azure/load-balancer/load-balancer-ha-ports-overview',
+      }],
+      adaptation: 'Native declarations preserve the original resource names and nonfloating ILB/floating public service choices. Dynamic private allocations and public IP are authored examples, not capture. Guest DNAT corresponds to opting into InboundDNATTargetIP; explicit LAN source translation establishes return to the selected firewall. No deployment or runtime guest readiness is certified.',
+      witnesses: [
+        'Windows-VM 10.0.2.4 uses ILB 10.0.1.10 to an original LAN NIC; guest SNAT changes the forwarded source to that VM WAN, then its public LB outbound rule maps to 203.0.113.80. NVA-originated egress has no guest workload SNAT stage.',
+        'Floating public service preserves the public destination at WAN NSG evaluation. Guest DNAT targets Windows-VM with selected LAN source translation. Public probe health and selection are independent of LAN probes; management NAT targets its original WAN NIC without service DNAT.',
+        'Enable return-blackhole on the selected VM: independent reply fails without changing forward egress. Unknown guest behavior or probe eligibility remains unassessed; whole-VM failure affects both original NICs. Preserve-client DNAT does not guarantee return through the public-selected VM.',
+      ],
+    },
+  },
+  {
     id: 'opnazure-twonics', title: 'TwoNics: workload egress and independent guest return',
     summary: 'One original WAN-primary/LAN NVA, forwarded Windows egress, declared guest NAT and a management-source bypass.',
     category: 'validation', track: 'security-inspection', difficulty: 'intermediate', disposition: 'kept', role: 'reference',

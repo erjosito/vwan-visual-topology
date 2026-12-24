@@ -346,14 +346,15 @@ export function tracePacket(topology: InventoryTopology, request: PacketRequest,
       }
     }
   }
-  const haPreserved = forwardHa.length === 1 && forwardHa[0].status === 'selected' && !Array.isArray(forward.native)
+  const haPreserved = forwardHa.length === 1 && !forwardHa[0].interfaceAware && forwardHa[0].status === 'selected' && !Array.isArray(forward.native)
     && forward.native?.traversedApplianceIds.length === 1 && forward.native.traversedApplianceIds[0] === forwardHa[0].applianceId
     && request.source.kind === 'workload' && request.target.kind === 'workload'
   const egress: Pick<PacketResult, 'translation' | 'egress'> = sourceNsg.outcome === 'denied' ? { translation: 'not-assessed' as const }
     : hypothetical ? { translation: 'not-assessed' } : haPreserved ? { translation: 'none' } : applyInternetEgress(topology, request, forward, reply, nativeSimulation)
   const nsg = completePacketNsg(topology, request.target, forward, reply, sourceNsg, nativeSimulation,
     egress.translation === 'snat' ? 'snat' : egress.translation === 'none' ? 'none' : 'not-assessed')
-  if (haPorts && (haPorts.symmetry !== 'symmetric' || reply.routing !== 'reachable')) {
+  if (haPorts && !(forwardHa[0]?.interfaceAware && request.target.kind === 'external' && egress.translation === 'snat')
+    && (haPorts.symmetry !== 'symmetric' || reply.routing !== 'reachable')) {
     delete reply.session
     nsg.reply = { outcome: 'not-assessed', checks: [] }
   }

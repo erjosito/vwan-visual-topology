@@ -80,6 +80,7 @@ export interface DetailEntity {
   backingDeviceId?: string
   simulatedVmFailure?: boolean
   nicIds?: string[]
+  lbMemberships?: { id: string; name: string; poolId: string; ipConfigurationId: string }[]
   target?: DetailTarget
   original: object
   backendHealth?: {
@@ -91,6 +92,7 @@ export interface DetailEntity {
     simulated?: boolean
   }[]
   loadBalancer?: {
+    rules: { id: string; kind: 'HA ports' | 'Inbound NAT' | 'Outbound SNAT' | 'Service rule'; floating?: boolean }[]
     frontends: { id: string; name: string; kind: 'private' | 'public'; address?: string; subnetId?: string; publicIpId?: string }[]
     pools: { id: string; name: string; unknown: boolean; members: { key: string; workloadId: string; name: string; nicId: string; ipConfigurationId: string; subnetId?: string; address?: string }[] }[]
   }
@@ -108,6 +110,10 @@ export function networkDetailProjection(topology: InventoryTopology, owner: Inve
     addresses: nic.ipConfigurations.flatMap((config) => config.privateIp ? [config.privateIp] : []),
     subnetAddresses: nic.ipConfigurations.flatMap((config) => config.privateIp ? [{ subnetId: config.subnetId, address: config.privateIp }] : []),
     workloadIds: workloads.filter((workload) => workload.nicIds.includes(nic.id)).map((workload) => workload.id),
+    lbMemberships: (inventory?.loadBalancers ?? []).filter((lb) => sameInventoryOwner(lb.owner, owner)).flatMap((lb) =>
+      lb.pools.flatMap((pool) => pool.members.filter((member) => member.nicId === nic.id
+        && workloads.some((workload) => workload.id === member.workloadId && workload.nicIds.includes(nic.id)))
+        .map((member) => ({ id: lb.id, name: lb.name, poolId: pool.id, ipConfigurationId: member.ipConfigurationId })))),
     original: nic,
   }))
   if (topology.version === 1 && owner.kind === 'spoke') {
@@ -157,6 +163,9 @@ export function networkDetailProjection(topology: InventoryTopology, owner: Inve
     subnetIds: [...new Set(lb.frontends.flatMap((frontend) => frontend.kind === 'private' ? [frontend.subnetId] : []))],
     addresses: [], workloadIds: [], original: lb,
     loadBalancer: {
+      rules: [...lb.rules.map((rule) => ({ id: rule.id, kind: rule.haPorts ? 'HA ports' as const : 'Service rule' as const, floating: rule.floatingIp === true })),
+        ...lb.inboundNatRules.map((rule) => ({ id: rule.id, kind: 'Inbound NAT' as const })),
+        ...lb.outboundRules.map((rule) => ({ id: rule.id, kind: 'Outbound SNAT' as const }))],
       frontends: lb.frontends.map((frontend) => frontend.kind === 'private'
         ? { ...frontend, address: frontend.privateIp }
         : { ...frontend, address: inventory?.publicIps.find((ip) => ip.id === frontend.publicIpId)?.address }),

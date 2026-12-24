@@ -3017,7 +3017,7 @@ function traceAzNetFlowCore(
 
       if (matched.nextHopType === 'VirtualAppliance') {
         const haPorts = resolveHaPortsNextHop(topology, simulation, matched.nextHopIp)
-        const outsideHaScope = !targetInfo.endpoint || destinationIp === haPorts?.frontendAddress || hops.some((hop) => hop.haPorts)
+        const outsideHaScope = !targetInfo.endpoint && !haPorts?.interfaceAware || destinationIp === haPorts?.frontendAddress || hops.some((hop) => hop.haPorts)
         if (haPorts && (outsideHaScope || haPorts.status !== 'selected')) {
           const reason = outsideHaScope
             ? 'HA ports supports one steering boundary per leg toward an independently owned destination; direct VIP destinations, Internet and chained LB steering are not assessed.' : haPorts.reason
