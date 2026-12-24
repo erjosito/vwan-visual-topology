@@ -63,12 +63,29 @@ convergence, Firewall policy/NAT or live-session claim is made.
 
 The edition descriptions below are historical unless superseded above.
 
+For compact situation/concept/goal followed by extended background, separate
+the first `context` paragraph from the rest with `\n\n` in both languages.
+The first paragraph stays visible before assessment; the remaining background
+starts collapsed. Keep necessary teaching and safety/scope constraints in the
+visible brief or task, not only in the disclosure. Single-paragraph contexts
+retain their original first-task disclosure behavior.
+
+Task instructions can use line breaks to separate actions, required observations,
+preserved state and actual save/apply behavior. These are static instructions,
+not inferred completion indicators. Historical-draft replacement advice belongs
+in the applicable saved-practice state, not every learner's scenario story.
+Progress/belt metadata remains available in Progress, review & options.
+
 Tasks may include localized `orientation` text for optional, ungraded native-tool
-exploration before the assessed instruction. C01's first task requires native
+exploration in a disclosure after the required instruction/action. C01's first task requires native
 local Forward/Return paths and the related effective route; peering highlight
 exploration remains optional. Same-VNet paths have no inter-VNet line to animate.
 Orientation never records an observation or awards credit; preserve
 task/check/award identities, assessment versions and XP when changing it.
+For path-first authored guidance, the primary cue moves to the effective route
+only after both current native path observations are accepted by the runner.
+Edits, reloads and other binding invalidations remove that navigation progress;
+guidance itself never supplies evidence.
 Inspection failures must remain visible after restoring a saved network:
 recognizing the requested view does not waive configuration or routing checks.
 The shared configuration matcher supplies mismatch diagnostics; an unexpected

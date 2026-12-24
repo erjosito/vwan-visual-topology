@@ -108,7 +108,8 @@ export function inspectionScope(check?: CourseCheck) {
 }
 
 /** Navigation preference only; completion still requires the runner's full check. */
-export function selectPrimaryGuidance(document: PlatformDocument, check: CourseCheck, cues: CourseGuidance[]) {
+export function selectPrimaryGuidance(document: PlatformDocument, check: CourseCheck, cues: CourseGuidance[], pathObserved = true) {
+  if (!pathObserved && 'path' in check.params && check.params.path && cues[0]?.action === 'path.open') return cues[0]
   {
     const topology = document.topology
     if (check.kind === 'peerings.configured' || check.kind === 'routes.inspected'
