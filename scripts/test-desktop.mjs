@@ -407,7 +407,7 @@ try {
       await page.waitForTimeout(950)
     }
     await explorer.getByRole('button', { name: 'Back to topology', exact: true }).click()
-    await learning.getByTestId(`learning-guide-${firstTask.guidanceIds[0]}`).click()
+    await learning.getByRole('button', { name: 'Show me where', exact: true }).click()
     await expect(learning.getByTestId('learning-debrief')).toContainText(firstTask.debrief.paragraphs[0].en)
     await expect.poll(() => page.getByTestId('learning-status').getAttribute('aria-description')).toContain(`${firstTask.points} points`)
     await learning.getByRole('button', { name: 'Next', exact: true }).click()
