@@ -264,6 +264,119 @@ Function code rollback does not roll back collected data, infrastructure,
 Entra policy or rotated credentials. Desktop rollback is a deliberate reinstall
 of a retained earlier installer, not a workflow deployment or automatic update.
 
+## Read-only public web verification
+
+After an independently authorized web promotion, use
+`scripts/verify-web-release.mjs` to compare the public sites with an **exact,
+locally retained candidate**, not the checkout's version, latest release or
+current main. The verifier needs Node 22+ and no npm dependencies, Azure login,
+GitHub token or browser session. Its only remote operations are unauthenticated
+GETs to the declared sites. It never deploys, modifies release records, purges
+caches or changes policy. Local JSON evidence is written only with `--report`.
+
+### Prepare a qualified candidate
+
+Use the existing read-only preflight to obtain and extract the original archive.
+This preparation needs authenticated `gh`, Node 22+ and `unzip` on PATH (including
+on Windows); it performs GitHub reads and writes local evidence, not a Release
+dispatch. Choose a known main-push/main-dispatch **run and attempt** whose web
+`validate` passed. Replace the example ID, and inspect its source/attempt:
+
+```powershell
+$repo = 'erjosito/vwan-visual-topology'
+$runId = '123456789'
+$attempt = '1'
+gh api "repos/$repo/actions/runs/$runId/attempts/$attempt" --jq '{sourceSha: .head_sha, attempt: .run_attempt, branch: .head_branch, event: .event}'
+$proof = Join-Path $env:TEMP ("aznet-web-proof-" + [guid]::NewGuid())
+$env:GITHUB_REPOSITORY = $repo
+node scripts/release-candidate.mjs preflight web $runId $proof $attempt
+if ($LASTEXITCODE -ne 0) { throw 'Candidate preparation failed; do not continue' }
+$receipt = Get-Content (Join-Path $proof 'receipt.json') -Raw | ConvertFrom-Json
+```
+
+Always use a **new directory**; do not combine candidates or re-extract over an
+old one. Preflight invokes `gh api` to validate the exact CI workflow, main
+ancestry and successful web job, download `static-site-<attempt>` and verify
+GitHub's archive digest, safe archive paths and all candidate checksums.
+If the artifact expired, the same command obtains `candidate.zip` from the
+matching durable `promotion-web-*` receipt and verifies its recorded digest.
+It still requires the original CI metadata; missing/deleted metadata or an
+expired never-promoted artifact fails closed. Keep `candidate.zip`,
+`candidate\manifest.json`, the payload and `receipt.json` as separate provenance
+evidence. Do not copy a newer build into an old manifest.
+
+### Compare public bytes
+
+From the repository root, using the preparation above:
+
+```powershell
+node scripts/verify-web-release.mjs (Join-Path $proof 'candidate') `
+  --source-sha $receipt.sourceSha --run-id $receipt.runId `
+  --run-attempt $receipt.runAttempt --version $receipt.version `
+  --report (Join-Path $proof 'public-web.json')
+if ($LASTEXITCODE -ne 0) { throw 'Public verification failed; inspect evidence' }
+```
+
+The candidate directory and all four identity options are required. Obtain
+them from trusted preparation evidence, not an arbitrary unverified manifest.
+The verifier requires this repository, target `web`, a versioned candidate,
+and exact source SHA/run/attempt/version matches. It calls `verifyCandidate`
+before **any** public GET, validating every local checksum, required entry and
+HTML version, including deployment-only `staticwebapp.config.json`. Legacy
+unversioned archives remain supported by release preflight but cannot satisfy
+this version-aware public check.
+
+By default it checks **both** `https://aznet-simulator.com/` and
+`https://vwan-simulator.com/`: the site root must equal `index.html`, and each
+public manifest file must return HTTP 200 with the exact SHA256. A SPA's HTTP
+200 fallback is not a match for a missing asset. Only the exact root
+`staticwebapp.config.json` is excluded from public GETs: SWA consumes it during
+deployment rather than serving it. Its local bytes are still checked. This
+does not validate deployed SWA settings, headers, authentication or APIs, nor
+detect extra unlisted files on the server.
+
+| Option | Behavior |
+| --- | --- |
+| `--origin <site-base>` | Repeat to replace the two production defaults, not append. One to eight distinct HTTPS bases; optional base paths work with or without a trailing slash. Plain HTTP is allowed only on loopback for tests. Credentials, query/fragment, encoded/dot/traversal paths and all redirects (even same-site redirects) are rejected. Only declare public static sites. |
+| `--cache-bust` | Also GET every path with a unique `release-proof` query. Both ordinary **and** cache-busted bytes must match. No cache-control override or retries hide stale ordinary responses. |
+| `--report <new-file.json>` | Save complete schema-1 evidence, including mismatches/timeouts. Parent directory must exist; existing files are never overwritten. Without this option, no local file is written. |
+
+Requests have a 20-second timeout including body reads, at most eight in flight,
+and no automatic retry. Sites are checked sequentially. Oversized responses
+are stopped at the expected candidate size; their report retains HTTP status
+and observed byte count but no complete response hash. Reports include candidate
+identity, local validation/exclusion scope, request policy, timestamps, requested
+URLs, HTTP/cache metadata, expected/actual sizes and hashes, root/index version
+metadata when fully read, and per-request/overall match results. Bodies, tokens
+and cookies are not saved.
+
+Console output identifies the candidate and prints, for example,
+`MATCH https://aznet-simulator.com/: 307/307 GETs match` (counts depend on the
+candidate). Failures print `MISMATCH` and up to ten path/reason lines per site;
+the JSON contains all results. **Exit 0** means every requested comparison
+matched and any requested report was saved. **Exit 1** means mismatch,
+incomplete request, invalid arguments/candidate or report-write failure.
+An invalid local candidate fails before network checks and does not create a
+new report; do not mistake an older report for the current result.
+
+**Provenance limit:** a successful public comparison proves only that bytes
+served to this client match the validated local manifest at observation time.
+The public verifier does not authenticate CI, verify the downloaded archive
+digest or check a promotion receipt. Those are separate preparation checks,
+not independent proof supplied by this command. Even prepared release records
+are not signed tamper-proof provenance. Matching sites do not prove all CDN
+edges, browser/service-worker caches, future availability or a promotion's
+completion.
+
+For a mismatch, inspect the reported source/run/attempt first. A local checksum
+error requires reacquiring the exact trusted archive, not editing its manifest.
+For 404/wrong bytes/stale root or HTML, retain the failed report and optionally
+run again with `--cache-bust` into a **different** report file to distinguish
+ordinary-cache behavior; cache-busted success alone is still failure. Investigate
+timeouts/DNS/TLS failures as incomplete evidence. Redirects require declaring the
+actual intended static site explicitly, not enabling automatic redirects.
+Nothing here authorizes a redeployment, cache purge or deletion of old evidence.
+
 ## Validation before cutover
 
 Run `npm run build:user-cloud`, `node --test scripts/release-candidate.test.mjs`
