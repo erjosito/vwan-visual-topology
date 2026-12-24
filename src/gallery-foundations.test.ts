@@ -27,6 +27,45 @@ const a: AzEndpointRef = { kind: 'subnet', vnetId: 'vnet-a', subnetId: 'sub-a' }
 const b: AzEndpointRef = { kind: 'subnet', vnetId: 'vnet-b', subnetId: 'sub-b' }
 
 describe('minimal gallery reference experiments', () => {
+  it('isolates a multi-hub attachment withdrawal from same-hub spoke connectivity', () => {
+    const topology = load('multi-hub-vwan-baseline')
+    const mirror = parseAzNetTopology(JSON.parse(readFileSync(
+      resolve('samples', 'azure-net', 'multi-hub-vwan-baseline.json'), 'utf8')))
+    expect(topology).toEqual(mirror)
+    expect(validateAzNetTopology(topology)).toEqual([])
+    const original = structuredClone(topology)
+    const west: AzEndpointRef = { kind: 'subnet', vnetId: 'west-app', subnetId: 'west-work' }
+    const north: AzEndpointRef = { kind: 'subnet', vnetId: 'north-app', subnetId: 'north-work' }
+    const control: AzEndpointRef = { kind: 'subnet', vnetId: 'west-control', subnetId: 'control-work' }
+    const attachment = topology.vnets.find((vnet) => vnet.id === 'north-app')!.vwanHubAttachment!
+    for (const enabled of [true, false, true]) {
+      attachment.enabled = enabled
+      const result = simulateAzNet(topology)
+      expect(result.controlPlaneComplete).toBe(true)
+      expect(result.vwanHubTables['hub-west'].defaultRouteTable.some((route) => route.prefix === '10.42.0.0/16'))
+        .toBe(enabled)
+      const remote = pair(topology, result, west, '10.40.1.4', north, '10.42.1.4')
+      expect(remote.forward.status).toBe(enabled ? 'delivered' : 'dropped-blackhole')
+      expect(remote.reverse.status).toBe(enabled ? 'delivered' : 'dropped-blackhole')
+      if (enabled) {
+        expect(remote.forward.hops.filter((hop) => hop.nodeKind === 'vwan-hub').map((hop) => hop.nodeId))
+          .toEqual(['hub-west', 'hub-north'])
+        expect(remote.reverse.hops.filter((hop) => hop.nodeKind === 'vwan-hub').map((hop) => hop.nodeId))
+          .toEqual(['hub-north', 'hub-west'])
+        expect(lookupSubnetEffectiveRoute(result.subnetTables['west-work'], '10.42.1.4')).toMatchObject({
+          prefix: '10.42.0.0/16', source: 'VirtualNetworkGateway', nextHopType: 'VirtualNetworkGateway',
+        })
+        expect(lookupSubnetEffectiveRoute(result.subnetTables['north-work'], '10.40.1.4')).toMatchObject({
+          prefix: '10.40.0.0/16', source: 'VirtualNetworkGateway', nextHopType: 'VirtualNetworkGateway',
+        })
+      }
+      const local = pair(topology, result, west, '10.40.1.4', control, '10.41.1.4')
+      expect(local.forward.status).toBe('delivered')
+      expect(local.reverse.status).toBe('delivered')
+    }
+    expect(topology).toEqual(original)
+  })
+
   it('uses whole-VNet peering in both directions and isolates a peering removal from local routing', () => {
     const topology = load('minimal-vnet-peering')
     expect(validateAzNetTopology(topology)).toEqual([])

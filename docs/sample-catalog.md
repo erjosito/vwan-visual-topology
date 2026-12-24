@@ -154,6 +154,7 @@ not yet qualified, even where individual engine tests already exist.
 
 | Stable ID | Workspace | Collection / track | Level | Role / experiment qualification | Disposition and overlap decision |
 | --- | --- | --- | --- | --- | --- |
+| `multi-hub-vwan-baseline` | Full Hybrid | Reference / multi-region | Intermediate | Specialist / pending | Two hubs and three spokes; compare inter-hub and same-hub paths after disabling one attachment. Simulator interface evaluation is pending. |
 | `minimal-vnet-peering` | Full Hybrid | Reference / foundations | Foundational | Reference / model-qualified | Two VNets and one whole-VNet peering; healthy direct-routing baseline |
 | `minimal-peering-route-override` | Full Hybrid | Validation / foundations | Foundational | Intentional fault lab / model-qualified | Same two-VNet principle with only one destination-specific blackhole UDR |
 | `minimal-bgp-lpm` | Full Hybrid | Reference / foundations | Foundational | Reference / model-qualified | One VNet isolates prefix length from route-source priority; smaller companion to UC7 |
