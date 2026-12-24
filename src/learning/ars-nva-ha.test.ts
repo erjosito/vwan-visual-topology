@@ -34,6 +34,51 @@ describe('guided Azure Route Server NVA HA', () => {
     expect(bundle.course.belts.map(belt => belt.pointsRequired)).toEqual([0, 80, 225, 300, 390, 505, 625, 735, 845, 930, 1080, 1190, 1345])
   })
 
+  it('distinguishes pre-action teaching from debriefs and identifies repeated inspection phases in both languages', () => {
+    const { lesson, checks } = arsNvaHaChapter(12)
+    for (const locale of ['en', 'ja'] as const) {
+      const hints = lesson.tasks.map(task => {
+        expect(task.hints?.length).toBeGreaterThan(0)
+        const hint = task.hints![0][locale]
+        expect(hint.trim()).not.toBe('')
+        expect(task.debrief!.paragraphs.map(paragraph => paragraph[locale])).not.toContain(hint)
+        expect(hint).not.toBe(task.instruction[locale])
+        return hint
+      })
+      expect(new Set(hints).size).toBe(lesson.tasks.length)
+      for (const kind of ['routes.inspected', 'packet.inspected'] as const) {
+        const repeated = lesson.tasks.filter(task => checks.find(check => check.id === task.checkId)?.kind === kind)
+        expect(new Set(repeated.map(task => task.title[locale])).size).toBe(repeated.length)
+        expect(new Set(repeated.map(task => task.instruction[locale])).size).toBe(repeated.length)
+        expect(new Set(repeated.map(task => task.debrief!.paragraphs[0][locale])).size).toBe(repeated.length)
+      }
+      const [essential, background] = lesson.context![locale].split('\n\n')
+      expect(essential).toMatch(/ARS/)
+      expect(background).toMatch(/10\.81\.1\.10/)
+    }
+  })
+
+  it('teaches SNAT and stateless tradeoffs before the final assessment and synthesizes restored evidence', () => {
+    const { lesson } = arsNvaHaChapter(12)
+    const restored = lesson.tasks.findIndex(task => task.id.endsWith('.inspect-restored-packet'))
+    const finalQuiz = lesson.tasks.findIndex(task => task.id.endsWith('.stateful-boundary'))
+    expect(restored).toBeLessThan(finalQuiz)
+    const teaching = lesson.tasks[restored].debrief!.paragraphs[0]
+    const checkpoint = lesson.tasks.find(task => task.id.endsWith('.checkpoint'))!.debrief!.paragraphs[0]
+    for (const [locale, rewrite, stateless, disabled, independent] of [
+      ['en', /rewrites.*source/, /stateless.*asymmetric/, /override stays disabled/, /independent/],
+      ['ja', /送信元.*書き換え/, /ステートレス.*非対称/, /上書きは無効/, /独立/],
+    ] as const) {
+      expect(teaching[locale]).toMatch(rewrite)
+      expect(teaching[locale]).toMatch(stateless)
+      expect(lesson.tasks[finalQuiz].instruction[locale]).toMatch(rewrite)
+      expect(checkpoint[locale]).toMatch(/NVA 1/)
+      expect(checkpoint[locale]).toMatch(disabled)
+      expect(checkpoint[locale]).toMatch(independent)
+      expect(checkpoint[locale]).toMatch(/Application Operations/)
+    }
+  })
+
   it.each(['active-active', 'active-standby'] as const)('preserves the native fixture conversation in %s without fixture mutation', mode => {
     const fixture = arsNvaHaTopology(mode), before = structuredClone(fixture)
     const topology = arsNvaHaLessonTopology(mode)

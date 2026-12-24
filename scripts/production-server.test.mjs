@@ -93,6 +93,16 @@ test('Limits remains outside the full workspace startup dependency graph', async
   assert.ok(!graph.files.some(({ path }) => /\/LimitsView-/.test(path)), 'Limits must load only when opened')
 })
 
+test('native route and VPN selection share the already-eager native core chunk', async () => {
+  const files = await readdir('dist/assets')
+  const workspace = files.find(file => /^AzureNetApp-.*\.js$/.test(file))
+  assert.ok(workspace)
+  const graph = await assetGraph([`/assets/${workspace}`])
+  assert.ok(graph.files.some(({ path }) => /\/azure-net-core-/.test(path)))
+  assert.ok(!graph.files.some(({ path }) => /\/(?:route-selection|vpn-sessions)-/.test(path)),
+    'Already-eager selection helpers must not add independent startup compression overhead')
+})
+
 test('packet endpoint resolution remains outside full workspace startup', async () => {
   const files = await readdir('dist/assets')
   const workspace = files.find(file => /^AzureNetApp-.*\.js$/.test(file))

@@ -11,6 +11,17 @@ import { curriculumV2Bundle } from './curriculum-v2'
 import { curriculumV2Topologies } from './curriculum-v2-topologies'
 
 describe('semantic guidance admission', () => {
+  it('guides paired local paths before the route only until current native evidence is accepted', () => {
+    const input = structuredClone(curriculumV2Bundle.scenarios.find((scenario) => scenario.id === 'v2-peering')!.document)
+    const task = curriculumV2Bundle.lessons[0].tasks[0]
+    const check = curriculumV2Bundle.checks.find((entry) => entry.id === task.checkId)!
+    const cues = task.guidanceIds.map((id) => curriculumV2Bundle.guidance.find((entry) => entry.id === id)!)
+    const before = structuredClone(input)
+    expect(selectPrimaryGuidance(input, check, cues, false)?.action).toBe('path.open')
+    expect(selectPrimaryGuidance(input, check, cues, true)?.action).toBe('routes.open')
+    expect(selectPrimaryGuidance(input, check, cues, false)?.action).toBe('path.open')
+    expect(input).toEqual(before)
+  })
   it('names the actual attached route-table scope in both languages for the clarified routing tasks', () => {
     const scopes: Array<[CourseBundle, string, string, string]> = [
       [exampleCourse, 'override.repair', 'a', 'work-a'],
