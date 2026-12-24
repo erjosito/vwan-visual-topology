@@ -11,6 +11,13 @@
   display: block;
 }
 
+.subnet-route-next-hop {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
 .subnet-route-disclosure > summary {
   cursor: pointer;
   white-space: nowrap;
@@ -22,13 +29,14 @@
   white-space: normal;
 }
 
-.subnet-route-evidence p {
-  margin: 6px 0;
-}
-
 .subnet-route-candidates {
   width: 100%;
   border-collapse: collapse;
+}
+
+.subnet-route-candidates caption {
+  text-align: left;
+  font-weight: 700;
 }
 
 .subnet-route-candidates td,

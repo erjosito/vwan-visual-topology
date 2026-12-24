@@ -36,7 +36,7 @@ export default function SubnetRouteTable({ table, topology, onInspectRoutes, lpm
     <table className="aznet-route-table subnet-effective-routes" data-testid="aznet-effective-route-table" data-learning-anchor={learningAnchor}>
       <thead><tr>
         <th scope="col">{t('State')}</th><th scope="col">{t('Source')}</th><th scope="col">{t('Prefix')}</th>
-        <th scope="col">{t('Next Hop')}</th><th scope="col">{t('Model evidence')}</th>
+        <th scope="col">{t('Next Hop')}</th>
       </tr></thead>
       <tbody>{[...groups.values()].map(group => {
         const route = group[0]
@@ -63,28 +63,29 @@ export default function SubnetRouteTable({ table, topology, onInspectRoutes, lpm
           </div></td>
           <td>{route.source}</td>
           <td><code>{route.prefix}</code></td>
-          <td><strong title={route.nextHopName}>{route.nextHopType}</strong>
-            {nextHopDetail && <code className="subnet-route-ip">{nextHopDetail}</code>}
-          </td>
-          <td>{hasSelectionEvidence && <details className="subnet-route-disclosure">
-            <summary aria-label={`${t('Why?')} · ${t('Model evidence')} · ${route.prefix} · ${route.id}`}>{t('Why?')}</summary>
-            <div className="subnet-route-evidence">
-              <p>{t('Model candidates and selection reasons, not an Azure NIC capture. AS paths and losing BGP candidates are model evidence; NIC visibility of alternatives is not qualified.')}</p>
-              <table className="subnet-route-candidates" aria-label={`${t('Model evidence')} · ${route.prefix}`}>
-                <thead><tr><th scope="col">{t('Candidate')}</th><th scope="col">{t('AS path')}</th><th scope="col">{t('Subnet selection')}</th></tr></thead>
-                <tbody>{evidence.map(candidate => <tr key={candidate.id} data-model-route-id={candidate.id}>
-                  <td>{candidate.nextHopName ?? candidate.nextHopType}<div>{candidate.originLabel}</div>
-                    {candidate.suppressedReason && <div>{candidate.suppressedReason}</div>}</td>
-                  <td className="as-path">{candidate.asPath.join(' ') || '—'}</td>
-                  <td>{t(candidate.active ? 'Selected' : 'Not selected')}</td>
-                </tr>)}</tbody>
-              </table>
-              {routeGateways.map(({ gateway, vnetId }) => <button key={gateway.id} type="button" className="aznet-btn"
-                onClick={() => onInspectRoutes({ kind: 'gateway', vnetId, gatewayId: gateway.id })}>
-                {t(gateway.kind === 'Vpn' && gateway.bgpEnabled === false ? 'View {0} routes' : 'View {0} BGP table', gateway.name)}
-              </button>)}
+          <td><div className="subnet-route-next-hop">
+            <div><strong title={route.nextHopName}>{route.nextHopType}</strong>
+              {nextHopDetail && <code className="subnet-route-ip">{nextHopDetail}</code>}
             </div>
-          </details>}</td>
+            {hasSelectionEvidence && <details className="subnet-route-disclosure">
+              <summary aria-label={`${t('Why?')} · ${t('Model evidence')} · ${route.prefix} · ${route.id}`}>{t('Why?')}</summary>
+              <div className="subnet-route-evidence">
+                <table className="subnet-route-candidates" aria-label={`${t('Model evidence')} · ${route.prefix}`}>
+                  <caption>{t('Model evidence')}</caption>
+                  <thead><tr><th scope="col">{t('Candidate')}</th><th scope="col">{t('AS path')}</th><th scope="col">{t('Subnet selection')}</th></tr></thead>
+                  <tbody>{evidence.map(candidate => <tr key={candidate.id} data-model-route-id={candidate.id}>
+                    <td>{candidate.nextHopName ?? candidate.nextHopType}<div>{candidate.originLabel}</div>
+                      {candidate.suppressedReason && <div>{candidate.suppressedReason}</div>}</td>
+                    <td className="as-path">{candidate.asPath.join(' ') || '—'}</td>
+                    <td>{t(candidate.active ? 'Selected' : 'Not selected')}</td>
+                  </tr>)}</tbody>
+                </table>
+                {routeGateways.map(({ gateway, vnetId }) => <button key={gateway.id} type="button" className="aznet-btn"
+                  onClick={() => onInspectRoutes({ kind: 'gateway', vnetId, gatewayId: gateway.id })}>
+                  {t(gateway.kind === 'Vpn' && gateway.bgpEnabled === false ? 'View {0} routes' : 'View {0} BGP table', gateway.name)}
+                </button>)}
+              </div>
+            </details>}</div></td>
         </tr>
       })}</tbody>
     </table>
