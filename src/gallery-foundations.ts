@@ -77,4 +77,26 @@ export const FOUNDATION_SAMPLE_GALLERY: readonly SampleGalleryEntry[] = [
       ],
     },
   },
+  {
+    id: 'nva-dual-nic-private-transit', title: 'One NVA VM, two forwarding interfaces',
+    summary: 'Separate LAN/WAN NICs on one original VM, explicit guest routes and independent private return routing.',
+    category: 'validation', track: 'security-inspection', difficulty: 'intermediate', disposition: 'kept', role: 'reference',
+    purpose: 'Distinguish guest egress-interface selection from the Azure routes and filtering on that interface.',
+    prerequisites: 'Subnet UDRs, NIC ownership and guest IP forwarding.',
+    concepts: ['Original VM identity', 'Guest routes', 'Ingress and egress interfaces'],
+    capabilities: ['Subnet effective routes', 'Path and symmetry tracing', 'Interface-specific subnet/NIC NSGs'],
+    limitations: ['Private routing with authored guest forwarding and no-NAT assumptions only. No public ingress/egress, BGP/overlay composition, dual-LB HA, Gateway LB, guest firewall or live-session qualification.'],
+    suggestedExperiment: 'Trace Client 10.80.1.4 to Server 10.80.4.4 and back. In VNet detail, inspect LAN/WAN NIC ownership and guest routes. Disable guest-servers: only the forward leg loses its guest route. Restore it, then simulate failure of the original NVA VM to stop both legs.',
+    qualification: {
+      status: 'model-qualified', reviewedOn: '2026-12-24', sources: [routingSource, {
+        title: 'OPNazure: original two-NIC VM wiring',
+        url: 'https://github.com/dmauser/opnazure/blob/c24b25b2d2b955e6e3f097b76b199fba962795a9/bicep/modules/VM/opnsense.bicep#L47-L136',
+      }],
+      adaptation: 'Independently authored private-transit mechanism, not the full OPNazure deployment. Guest forwarding and no NAT are explicit assumptions; NIC references retain one backing VM. Azure/Vendor runtime behavior has not been live-validated.',
+      witnesses: [
+        'Client selects clients-to-nva via 10.80.2.4; guest-servers selects WAN 10.80.3.4. Independent return selects servers-to-nva via 10.80.3.4; guest-clients selects LAN 10.80.2.4. Both legs traverse the same original nva identity.',
+        'Disabling guest-servers drops only the forward lookup; disabling Azure IP forwarding or failing nva stops transit through both NICs. Egress-subnet UDRs and the actual ingress/egress NIC NSGs are checked separately.',
+      ],
+    },
+  },
 ]

@@ -34,6 +34,15 @@ provider support, UI/headless assessment, capture/export limits and focused evid
 
 ## 1. Step-by-Step Instructions
 
+The **One NVA VM, two forwarding interfaces** gallery example demonstrates
+private dual-NIC transit. Open its VNet detail to see one original NVA VM,
+LAN/WAN NIC attachment references and a compact **NVA guest routes** disclosure.
+In **Configuration and workload inventory**, toggle `guest-servers` to remove
+only the forward guest route. Azure subnet routes and interface NSGs remain
+separate. Guest forwarding and no NAT are explicit authored assumptions; this
+is not dual-LB HA, public NAT or Gateway LB support. See the
+[interface routing contract](routing-reference.md#interface-aware-nva-private-transit).
+
 Selecting a connected group outlines every declared member VNet with a dashed
 membership halo, including members whose direct connectivity is ineligible.
 This does not select the VNets or prove packet delivery. Membership links remain

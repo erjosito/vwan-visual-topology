@@ -174,6 +174,16 @@ server.registerTool('get_schema', {
       behavior: 'Excludes LB backend eligibility, blocks associated NIC/direct endpoint and transit forwarding (dropped-vm-failed), and withholds ARS/VWAN NVA BGP advertisements. Native NVA peer state vm-failed maps to outer neighbor availability unavailable.',
       restore: 'Remove simulatedVmFailure; do not rewrite declared probe health or forwarding settings. Recompute the steady-state model; no elapsed convergence or session guarantees.',
     },
+    nvaInterfaceRouting: {
+      location: 'topology.vnets[].appliances[].interfaceRouting on an original nva-vm',
+      guestForwarding: 'enabled or disabled or unknown',
+      guestTranslation: 'none or unknown',
+      interfaces: [{ id: 'LAN', role: 'lan', workloadId: 'original backing VM ID', nicId: 'original LAN NIC ID', ipConfigurationId: 'original IP configuration ID' },
+        { id: 'WAN', role: 'wan', workloadId: 'same original backing VM ID', nicId: 'original WAN NIC ID', ipConfigurationId: 'original IP configuration ID' }],
+      routes: [{ id: 'GUEST_ROUTE_ID', prefix: '10.20.0.0/16', enabled: true, nextHopKind: 'azure', egressInterfaceId: 'WAN' },
+        { id: 'GUEST_DROP_ID', prefix: '10.30.0.0/16', enabled: true, nextHopKind: 'drop' }],
+      scope: 'Private subnet transit with original ingress/egress evidence and actual interface subnet/NIC NSGs. No inferred guest state, first/primary NIC fallback, guest NAT, BGP/overlay or dual-LB/Gateway-LB composition. Legacy appliance address/subnet must match one declared interface.',
+    },
     location: 'optional topology.inventory; omitted addresses remain unknown',
   },
   applicationContracts: {

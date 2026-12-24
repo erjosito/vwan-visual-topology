@@ -1,0 +1,82 @@
+{
+  "version": 2,
+  "kind": "azure-network-topology",
+  "name": "Dual-NIC NVA - private transit",
+  "vnets": [{
+    "id": "vnet-transit",
+    "name": "Private transit",
+    "region": "westeurope",
+    "prefixes": ["10.80.0.0/16"],
+    "role": "hub-vnet",
+    "subnets": [
+      { "id": "sub-client", "name": "Clients", "prefix": "10.80.1.0/24", "routeTableId": "rt-client" },
+      { "id": "sub-lan", "name": "NVA LAN", "prefix": "10.80.2.0/24" },
+      { "id": "sub-wan", "name": "NVA WAN", "prefix": "10.80.3.0/24" },
+      { "id": "sub-server", "name": "Servers", "prefix": "10.80.4.0/24", "routeTableId": "rt-server" }
+    ],
+    "gateways": [],
+    "appliances": [{
+      "id": "nva",
+      "name": "Dual-NIC router",
+      "kind": "nva-vm",
+      "subnetId": "sub-lan",
+      "privateIp": "10.80.2.4",
+      "enableIpForwarding": true,
+      "staticRoutes": [],
+      "interfaceRouting": {
+        "guestForwarding": "enabled",
+        "guestTranslation": "none",
+        "interfaces": [
+          { "id": "lan", "role": "lan", "workloadId": "vm-nva", "nicId": "nic-lan", "ipConfigurationId": "ip-lan" },
+          { "id": "wan", "role": "wan", "workloadId": "vm-nva", "nicId": "nic-wan", "ipConfigurationId": "ip-wan" }
+        ],
+        "routes": [
+          { "id": "guest-clients", "prefix": "10.80.1.0/24", "enabled": true, "nextHopKind": "azure", "egressInterfaceId": "lan" },
+          { "id": "guest-servers", "prefix": "10.80.4.0/24", "enabled": true, "nextHopKind": "azure", "egressInterfaceId": "wan" }
+        ]
+      }
+    }]
+  }],
+  "vnetPeerings": [],
+  "udrTables": [
+    { "id": "rt-client", "name": "Clients to LAN interface", "disableBgpRoutePropagation": false, "routes": [
+      { "id": "clients-to-nva", "name": "Servers via NVA LAN", "prefix": "10.80.4.0/24", "nextHopType": "VirtualAppliance", "nextHopIp": "10.80.2.4", "enabled": true }
+    ] },
+    { "id": "rt-server", "name": "Servers to WAN interface", "disableBgpRoutePropagation": false, "routes": [
+      { "id": "servers-to-nva", "name": "Clients via NVA WAN", "prefix": "10.80.1.0/24", "nextHopType": "VirtualAppliance", "nextHopIp": "10.80.3.4", "enabled": true }
+    ] }
+  ],
+  "sites": [],
+  "erLocations": [],
+  "erLinks": [],
+  "vpnConnections": [],
+  "siteLinks": [],
+  "vwanHubs": [],
+  "vwanPeerings": [],
+  "routeMaps": [],
+  "inventory": {
+    "workloads": [
+      { "id": "vm-client", "name": "Client", "nicIds": ["nic-client"] },
+      { "id": "vm-nva", "name": "Dual-NIC router", "nicIds": ["nic-lan", "nic-wan"], "backingDeviceId": "nva" },
+      { "id": "vm-server", "name": "Server", "nicIds": ["nic-server"] }
+    ],
+    "nics": [
+      { "id": "nic-client", "name": "Client NIC", "owner": { "kind": "vnet", "id": "vnet-transit" }, "ipConfigurations": [
+        { "id": "ip-client", "name": "Client IP", "subnetId": "sub-client", "privateIp": "10.80.1.4", "primary": true }
+      ] },
+      { "id": "nic-lan", "name": "Router LAN NIC", "owner": { "kind": "vnet", "id": "vnet-transit" }, "ipConfigurations": [
+        { "id": "ip-lan", "name": "LAN IP", "subnetId": "sub-lan", "privateIp": "10.80.2.4", "primary": true }
+      ] },
+      { "id": "nic-wan", "name": "Router WAN NIC", "owner": { "kind": "vnet", "id": "vnet-transit" }, "ipConfigurations": [
+        { "id": "ip-wan", "name": "WAN IP", "subnetId": "sub-wan", "privateIp": "10.80.3.4", "primary": true }
+      ] },
+      { "id": "nic-server", "name": "Server NIC", "owner": { "kind": "vnet", "id": "vnet-transit" }, "ipConfigurations": [
+        { "id": "ip-server", "name": "Server IP", "subnetId": "sub-server", "privateIp": "10.80.4.4", "primary": true }
+      ] }
+    ],
+    "publicIps": [],
+    "natGateways": [],
+    "networkSecurityGroups": [],
+    "nsgAssociations": []
+  }
+}

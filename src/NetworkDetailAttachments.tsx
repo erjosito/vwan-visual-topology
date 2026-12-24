@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { t } from './i18n'
+import { NvaGuestRoutes } from './NvaGuestRoutes'
 import type { DetailEntity } from './network-detail-projection'
 import type { Workload } from './inventory'
 import virtualMachine from './assets/azure/virtual-machine.svg'
@@ -160,6 +161,11 @@ export function NetworkDetailAttachments({ entities, workloads, selectedId, sele
         </span>}
         {(subnetId && entity.subnetAddresses ? entity.subnetAddresses.filter((entry) => entry.subnetId === subnetId).map((entry) => entry.address) : entity.addresses)
           .map((address, index) => <code className="detail-device-address" key={index}>{address}</code>)}
+        {entity.nvaInterfaces?.filter(ref => !subnetId || ref.subnetId === subnetId).map(ref =>
+          <small key={ref.id} data-testid="nva-interface-role" title={`${ref.nicId} / ${ref.ipConfigurationId}`}>
+            {t('NVA interface')}: {ref.id}{ref.role ? ` (${ref.role.toUpperCase()})` : ''}
+          </small>)}
+        {!reference && entity.nvaRouting && <NvaGuestRoutes routing={entity.nvaRouting} />}
         {entity.loadBalancer && compactLoadBalancers && <div className="detail-lb-summary">
           {entity.loadBalancer.frontends.map(frontend => <code key={frontend.id}>{frontend.address ?? t('IP address unknown')}</code>)}
           <small>{t('Backend membership')}: {[...new Set(entity.loadBalancer.pools.flatMap(pool => pool.members.map(member => member.nicId)))].length}</small>

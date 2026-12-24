@@ -260,6 +260,15 @@ export const capabilities = {
     excluded: ['nonfloating HA ports', 'direct frontend destination/ordinary DNAT', 'multiple LB/frontend/pool or multi-NIC/multi-IP backend layouts',
       'additional backend NAT policies', 'Internet egress', 'live probes/convergence', 'guest OS readiness', 'session replication/continuity'],
   },
+  nvaInterfaceRouting: {
+    modes: ['full'], topologyVersion: 2,
+    declaration: 'vnets[].appliances[].interfaceRouting on nva-vm: original inventory workload/NIC/IP references, guestForwarding enabled/disabled/unknown, guestTranslation none/unknown, enabled guest routes selecting an egress interface or drop.',
+    scope: 'Private subnet transit. UDRs resolve any declared interface address; guest LPM selects egress, then its actual Azure subnet routes apply. Legacy single-interface behavior is unchanged when omitted.',
+    evidence: 'Native hops[].nvaInterfaces and packet.steps[].nvaInterfaces preserve ingress/egress original references, addresses/subnets and guestRouteId. Packet NSGs use ingress inbound and egress outbound tuples; no-NAT requires an explicit declaration.',
+    unknowns: 'Missing ingress/interface ownership, unknown guest forwarding, equal-prefix guest alternatives and unsupported compositions are not assessed; no arbitrary first/primary NIC fallback.',
+    visual: 'VNet detail retains one original appliance/backing VM and NIC attachment references, with declared LAN/WAN roles and a compact separate guest-route disclosure.',
+    excluded: ['guest NAT/public ingress/egress', 'BGP or VPN-overlay composition', 'multi-interface HA ports', 'Gateway Load Balancer/VXLAN', 'guest firewall/OS readiness', 'live sessions or convergence'],
+  },
   staticHubFirewall: {
     scope: 'Single hub, declared original hub.firewall ID/name, CIDR/ResourceId routes to that ID only. With routing intent, only defaultRouteTable Firewall statics are supported.',
     forwarding: 'Longest prefix, then static over learned for equal prefixes; independent local-connection Firewall onward and return lookups.',

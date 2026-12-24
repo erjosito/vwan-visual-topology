@@ -19,6 +19,62 @@ import { simulateAzNet } from '../src/azure-net/engine'
 import '../src/route-map-messages-ja'
 import '../src/network-detail-messages-ja'
 
+for (const language of ['en', 'ja'] as const) {
+  test(`${language}: dual-NIC NVA gallery retains one VM, interface roles and editable independent guest routes`, async ({ page }) => {
+    await loadLanguage(language)
+    const t = (message: string, ...args: (string | number)[]) => translate(language, message, ...args)
+    await page.addInitScript(language => localStorage.setItem('vwan-visual-topology:language:v1', language), language)
+    await page.goto('/?mode=full')
+    await openWorkspaceMenu(page, 'Learn')
+    await page.getByTestId('aznet-open-sample-gallery-btn').click()
+    const gallery = page.getByTestId('aznet-sample-gallery-modal')
+    await gallery.getByRole('combobox', { name: t('Collection'), exact: true }).selectOption('validation')
+    await gallery.getByRole('searchbox').fill('nva-dual-nic-private-transit')
+    await gallery.getByTestId('aznet-gallery-load-nva-dual-nic-private-transit').click()
+    await expect(gallery).toHaveCount(0)
+    const original = JSON.parse(await readFile('public\\docs\\samples\\azure-net\\nva-dual-nic-private-transit.json', 'utf8'))
+    const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('aznet-visual-topology:v1')!).topology)
+    await expect.poll(read).toEqual(original)
+    await openSelectedVnetDetail(page, 'vnet-transit')
+    const detail = page.getByTestId('network-detail-dialog')
+    await expect(detail.locator('[data-original-entity="appliance:nva"]')).toHaveCount(1)
+    await expect(detail.locator('[data-original-entity="nic:nic-lan"]')).toHaveCount(1)
+    await expect(detail.locator('[data-original-entity="nic:nic-wan"]')).toHaveCount(1)
+    await expect(detail.getByTestId('nva-interface-role')).toHaveText([`${t('NVA interface')}: lan (LAN)`, `${t('NVA interface')}: wan (WAN)`])
+    const originalVm = detail.locator('[data-original-entity="appliance:nva"]')
+    await originalVm.getByTestId('nva-guest-routes').locator('summary').click()
+    await expect(originalVm.getByTestId('nva-guest-routes')).toContainText('wan (WAN)')
+    expect(await new AxeBuilder({ page }).include('[data-testid="network-detail-dialog"]').analyze().then(result => result.violations)).toEqual([])
+    let packet = await openPacketTrace(page, language)
+    const probe = async () => {
+      await packet.getByLabel(t('Packet source'), { exact: true }).selectOption('["workload","vm-client","nic-client","ip-client"]')
+      await packet.getByLabel(t('Packet destination'), { exact: true }).selectOption('["workload","vm-server","nic-server","ip-server"]')
+      await setExactTraffic(packet, language)
+      await packet.getByRole('button', { name: t('Run'), exact: true }).click()
+      await packet.getByText(t('All evidence'), { exact: true }).click()
+    }
+    await probe()
+    await expect(packet.getByRole('heading', { name: `${t('Forward routing')}: ${t('reachable')}`, exact: true })).toBeVisible()
+    await expect(packet.getByRole('heading', { name: `${t('Reply routing')}: ${t('reachable')}`, exact: true })).toBeVisible()
+    expect(await read()).toEqual(original)
+    await closePacketTrace(page, language)
+    if (!await detail.isVisible()) await openSelectedVnetDetail(page, 'vnet-transit')
+    const configuration = await openNetworkConfiguration(page, language)
+    const guest = configuration.getByTestId('nva-guest-routes')
+    await guest.locator('summary').click()
+    await guest.getByRole('checkbox', { name: `${t('Guest route')}: guest-servers`, exact: true }).uncheck()
+    await expect.poll(async () => (await read()).vnets[0].appliances[0].interfaceRouting.routes[1].enabled).toBe(false)
+    await page.reload()
+    packet = await openPacketTrace(page, language, false)
+    await probe()
+    await expect(packet.getByRole('heading', { name: `${t('Forward routing')}: ${t('unreachable')}`, exact: true })).toBeVisible()
+    await expect(packet.getByRole('heading', { name: `${t('Reply routing')}: ${t('reachable')}`, exact: true })).toBeVisible()
+    const saved = await read()
+    original.vnets[0].appliances[0].interfaceRouting.routes[1].enabled = false
+    expect(saved).toEqual(original)
+  })
+}
+
 function internetPostureDesign() {
   const topology = createEmptyAzNetTopology(), owner = { kind: 'vnet' as const, id: 'internet' }
   topology.vnets = [{ id: 'internet', name: 'Internet posture', role: 'standalone', region: 'westeurope', prefixes: ['10.99.0.0/16'],

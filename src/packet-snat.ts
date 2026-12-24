@@ -42,6 +42,10 @@ export function applyRouterSnat(topology: InventoryTopology, request: PacketRequ
     return { translation: 'not-assessed', ...(request.target.kind === 'external' ? { egress: 'not-assessed' as const } : {}) }
   }
   if (forward.routing !== 'reachable') return unknown('Translation cannot bypass a missing route, forced-tunnel limitation or forwarding loop.')
+  if (owners.length !== 1 && topology.version === 2 && owners.some(owner => owner.kind === 'appliance'
+    && topology.vnets.some(vnet => vnet.appliances.some(app => app.id === owner.id && app.interfaceRouting)))) {
+    return unknown('Multi-router translation with an interface-aware NVA is not assessed; no legacy primary-interface chain is inferred.')
+  }
   if (owners.length !== 1) return applyPrivateNvaSnatChain(topology, request, forward, reply, owners,
     topology.version === 2 ? simulation as AzSimulationResult | undefined : undefined)
     ?? unknown('This router translation composition is not assessed. Original routing evidence is preserved.')
@@ -49,9 +53,20 @@ export function applyRouterSnat(topology: InventoryTopology, request: PacketRequ
     return unknown('Gateway/forced-tunnel translation is not assessed; subnet NAT Gateway does not override the selected route.')
   }
   const owner = owners[0], policy = topology.inventory?.routerSnatPolicies?.find((policy) => policy.owner.kind === owner.kind && policy.owner.id === owner.id)
-  if (!policy) return unknown('The selected router has no explicit SNAT declaration. Forwarding or IP forwarding alone does not establish NAT behavior.')
   const vnet = topology.version === 2 && owner.kind === 'appliance' ? topology.vnets.find((vnet) => vnet.appliances.some((device) => device.id === owner.id)) : undefined
   const appliance = vnet?.appliances.find((device) => device.id === owner.id)
+  if (appliance?.interfaceRouting) {
+    if (!policy && appliance.interfaceRouting.guestTranslation === 'none' && request.target.kind !== 'external') {
+      return { translation: 'none' }
+    }
+    const routerIndex = forward.steps.findIndex(step => step.entity.kind === 'appliance' && step.entity.id === appliance.id)
+    if (routerIndex >= 0) forward.steps = forward.steps.map((step, index) => index > routerIndex ? { ...step,
+      uncertainty: { sourceAddressPrefixes: ['0.0.0.0/0'], destinationAddressPrefixes: ['0.0.0.0/0'],
+        sourcePorts: [0, 65535], destinationPorts: [0, 65535] },
+    } : step)
+    return unknown('Interface-aware NVA translation is unknown or outside the declared no-NAT private-transit scope; no primary-interface mapping is inferred.')
+  }
+  if (!policy) return unknown('The selected router has no explicit SNAT declaration. Forwarding or IP forwarding alone does not establish NAT behavior.')
   const gateway = request.target.kind === 'external' && vnet && appliance
     ? natGatewayForSubnet(topology, { kind: 'vnet', id: vnet.id }, appliance.subnetId) : undefined
   const original = forward.tuple

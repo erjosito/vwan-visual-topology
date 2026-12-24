@@ -104,6 +104,9 @@ export function generateAzNetBicep(
   if (topology.vnets.some((vnet) => vnet.appliances.some((app) => app.kind === 'vnra'))) {
     warnings.push('Managed VNRA appliances are not deployed by this Bicep starter. UDRs may reference their private IPs, but the forwarding resources are omitted. Preserve native JSON and deploy VNRA separately; this is not an equivalent transit deployment.')
   }
+  if (topology.vnets.some(vnet => vnet.appliances.some(app => app.interfaceRouting))) {
+    warnings.push('Interface-aware NVA VM/NIC bindings, guest routes, guest forwarding and no-NAT assumptions are not deployed by this Bicep starter. Preserve native JSON; this is not an equivalent dual-NIC transit deployment.')
+  }
   if (topology.vwanHubs.some((hub) => hub.firewall)) warnings.push('Declared local hub Firewall identities and static inspection are not deployed by this Bicep starter; preserve native JSON. This is not an equivalent inspection deployment.')
   if (topology.vpnConnections.some((connection) => connection.nat)) warnings.push('VPN overlap NAT rules, gateway capabilities, instance associations and BGP translation are not deployed by this Bicep starter. Preserve native JSON; generated gateways/connections are not an equivalent NAT deployment.')
   if (topology.inventory?.firewallPolicies?.length) warnings.push('Reusable Azure Firewall Policies, attachments, DNS proxy, SNAT and DNAT/network/application collections are simulation declarations, not deployed by this Bicep starter. Preserve native JSON; this is not an equivalent Firewall policy deployment.')

@@ -14,6 +14,14 @@
 [機能とドキュメントの対応表（英語）](./capability-documentation-map.md)は、
 ネイティブ プロバイダー、UI／ヘッドレス評価、取得／出力の制限と根拠を結び付けます。
 
+ギャラリーの **1 台の NVA VM と 2 つの転送インターフェイス** は、プライベートの
+デュアル NIC 中継を示します。VNet 詳細では元の NVA VM を 1 台として表示し、
+LAN/WAN NIC とサブネットの参照、およびコンパクトな **NVA のゲスト経路**を確認できます。
+構成とワークロード インベントリで `guest-servers` を無効にすると、往路のみが
+ゲスト経路を失います。Azure サブネットの経路と NIC の NSG は別に適用します。
+ゲスト転送と NAT なしは明示した前提です。2 つの LB による HA、パブリック NAT、
+Gateway LB は対象外です。[契約の詳細（英語）](routing-reference.md#interface-aware-nva-private-transit)。
+
 ---
 
 ## 目次

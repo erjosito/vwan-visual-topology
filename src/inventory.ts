@@ -1,4 +1,5 @@
 import { cidr, contains, formatIpv4, ipv4, publicIpv4 } from './ipv4'
+import { validateNvaInterfaces } from './azure-net/nva-interfaces'
 export { publicIpv4 } from './ipv4'
 import type { Topology } from './model'
 import type { AzNetTopology } from './azure-net/model'
@@ -205,7 +206,10 @@ export function ownsInventoryAddress(topology: InventoryTopology, owner: Invento
 export function validateInventory(topology: InventoryTopology): void {
   validateFirewallPolicyInventory(topology)
   topology = resolveFirewallPolicyTopology(topology)
-  if (topology.inventory === undefined && (topology.version === 2 || !topology.spokes.some((spoke) => spoke.subnets !== undefined))) return
+  if (topology.inventory === undefined && (topology.version === 2 || !topology.spokes.some((spoke) => spoke.subnets !== undefined))) {
+    if (topology.version === 2) validateNvaInterfaces(topology)
+    return
+  }
   const fail = (message: string): never => { throw new Error(`Inventory: ${message}`) }
   const text = (value: unknown, label: string, isId = false): string => {
     if (typeof value !== 'string' || !value || value.length > (isId ? 120 : 4096) || value.includes('\0')
@@ -781,6 +785,7 @@ export function validateInventory(topology: InventoryTopology): void {
       || !['approved', 'pending', 'rejected', 'disconnected', 'unknown'].includes(String(connection.state))) fail('invalid original Private Endpoint service connection')
     ids.add(id); connections.add(endpointId)
   }
+  if (topology.version === 2) validateNvaInterfaces(topology)
 }
 
 export interface NamedEndpoint {

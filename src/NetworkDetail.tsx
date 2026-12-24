@@ -1,5 +1,6 @@
 import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react'
 import { t } from './i18n'
+import { NvaGuestRoutes } from './NvaGuestRoutes'
 import { inventoryOwners, pruneDeletedInventory, sameInventoryOwner, validateInventory, type InventoryOwner, type InventoryTopology } from './inventory'
 import { pruneDeletedPrivateDns } from './dns-workspace-admission'
 import { NatGatewayEditor } from './NatGatewayEditor'
@@ -477,6 +478,11 @@ export function NetworkDetail({ topology, owner, nvaBgpPeers, selectedId, select
             <code>{workload.id}</code>
             {applicationSelection.workloadIds.has(workload.id) && <p data-testid="application-workload-reference"><strong>{t('Selected application reference')}</strong></p>}
             {workload.backingDeviceId && <p>{t('Existing router backing identity')}: <code>{workload.backingDeviceId}</code></p>}
+            {topology.version === 2 && topology.vnets.flatMap(vnet => vnet.appliances)
+              .filter(device => device.id === workload.backingDeviceId && device.interfaceRouting).map(device =>
+                <NvaGuestRoutes key={device.id} routing={device.interfaceRouting!} onChange={update => change(draft => {
+                  if (draft.version === 2) update(draft.vnets.flatMap(vnet => vnet.appliances).find(entry => entry.id === device.id)!.interfaceRouting!)
+                })} />)}
             {nics.filter((nic) => workload.nicIds.includes(nic.id)).map((nic) => <div key={nic.id}>
               <strong>{nic.name}</strong>
               {nic.ipConfigurations.map((config) => <p key={config.id} className="detail-association">
