@@ -99,4 +99,28 @@ export const FOUNDATION_SAMPLE_GALLERY: readonly SampleGalleryEntry[] = [
       ],
     },
   },
+  {
+    id: 'opnazure-twonics', title: 'TwoNics: workload egress and independent guest return',
+    summary: 'One original WAN-primary/LAN NVA, forwarded Windows egress, declared guest NAT and a management-source bypass.',
+    category: 'validation', track: 'security-inspection', difficulty: 'intermediate', disposition: 'kept', role: 'reference',
+    purpose: 'Separate workload forwarding, guest WAN SNAT, platform public-IP mapping and independently evaluated return routing.',
+    prerequisites: 'Subnet UDRs, original NIC ownership, explicit guest routing and packet tuples.',
+    concepts: ['Original VM identity', 'Guest routes', 'Interface-bound NAT', 'Management return exception'],
+    capabilities: ['Subnet effective routes', 'Path and symmetry tracing', 'Interface-specific subnet/NIC NSGs', 'Declared guest SNAT and DNAT'],
+    limitations: ['Authored guest assumptions only; no inferred guest policy, readiness, live sessions, BGP/overlay, dual-LB HA, NAT Gateway or Gateway LB composition.'],
+    suggestedExperiment: 'Trace Windows workload to external 8.8.8.8:443. Inspect LAN ingress, WAN guest SNAT and pip-opn mapping. Enable guest-return-blackhole: forward remains reachable but reply fails. Disable it again. Compare management source 203.0.113.10 with another public client.',
+    qualification: {
+      status: 'model-qualified', reviewedOn: '2026-12-24', sources: [routingSource, {
+        title: 'OPNazure TwoNics architecture and optional management routing',
+        url: 'https://github.com/dmauser/opnazure/blob/c24b25b2d2b955e6e3f097b76b199fba962795a9/README.md#architecture',
+      }],
+      adaptation: 'Independently authored native model of the WAN-primary/LAN single-VM shape, with WindowsVMRouteThroughFirewall explicitly enabled. Guest forwarding/NAT are declarations, not Azure capture. manual-rdp is an optional manually authored guest port forward; InboundDNATTargetIP automation in the source is Active-Active-only. No equivalent Bicep or live Azure validation is claimed.',
+      witnesses: [
+        'Forwarded workload: vm-windows 10.0.2.4 selects default-to-lan 10.0.1.4; guest-default selects WAN 10.0.0.4. Guest SNAT maps the workload to WAN, then pip-opn maps to 20.80.0.10. Conditional inverse mappings precede independent guest-windows return via LAN.',
+        'Return failure: enable the authored guest-return-blackhole /32 diagnostic route. Forward egress is unchanged; only the independent reply drops. Merely disabling guest-windows can select WAN plus Azure VnetLocal and is not assumed to fail. Unknown: guestTranslation unknown or unknown captured WAN egress keeps translation unassessed. Failure: simulated opnsense VM failure stops both NICs.',
+        'Management: public pip-windows RDP from 203.0.113.10 returns directly through management /32 Internet, bypassing the firewall. Disable management and the reply crosses the wrong translation owner. Detach rt-windows and keep the route table: new outbound uses the workload public IP, not the firewall.',
+        'Manual DNAT: external 198.51.100.20:49152 to pip-opn TCP 3389 maps platform public IP to WAN, then guest DNAT to vm-windows. WAN inbound and LAN outbound NSGs see different destination tuples. Its independent default return uses opnsense; a client matching management /32 bypasses it and fails symmetry.',
+      ],
+    },
+  },
 ]

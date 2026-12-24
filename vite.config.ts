@@ -29,7 +29,7 @@ export default defineConfig({
         codeSplitting: {
           groups: [{
             name: 'azure-net-core',
-            test: /[\\/]src[\\/]azure-net[\\/](?:model|admission|addressing|subnet-peering|ars-route-maps|engine|diagnostics)\.ts$/,
+            test: /[\\/]src[\\/]azure-net[\\/](?:model|admission|addressing|subnet-peering|ars-route-maps|engine|diagnostics|route-selection|vpn-sessions)\.ts$/,
             // Shared dependencies must not pull the native schema into VWAN startup.
             includeDependenciesRecursively: false,
           }, {

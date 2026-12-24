@@ -165,7 +165,7 @@ export function NetworkDetailAttachments({ entities, workloads, selectedId, sele
           <small key={ref.id} data-testid="nva-interface-role" title={`${ref.nicId} / ${ref.ipConfigurationId}`}>
             {t('NVA interface')}: {ref.id}{ref.role ? ` (${ref.role.toUpperCase()})` : ''}
           </small>)}
-        {!reference && entity.nvaRouting && <NvaGuestRoutes routing={entity.nvaRouting} />}
+        {!reference && entity.nvaRouting && <NvaGuestRoutes routing={entity.nvaRouting} snat={entity.nvaSnat} dnat={entity.nvaDnat} />}
         {entity.loadBalancer && compactLoadBalancers && <div className="detail-lb-summary">
           {entity.loadBalancer.frontends.map(frontend => <code key={frontend.id}>{frontend.address ?? t('IP address unknown')}</code>)}
           <small>{t('Backend membership')}: {[...new Set(entity.loadBalancer.pools.flatMap(pool => pool.members.map(member => member.nicId)))].length}</small>

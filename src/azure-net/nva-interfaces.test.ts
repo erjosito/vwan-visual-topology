@@ -18,6 +18,165 @@ const pair = (topology: ReturnType<typeof load>) => traceAzNetPair(topology, sim
   { kind: 'subnet', vnetId: owner.id, subnetId: 'sub-client' }, '10.80.1.4',
   { kind: 'subnet', vnetId: owner.id, subnetId: 'sub-server' }, '10.80.4.4')
 
+const loadTwoNics = () => parseAzNetTopology(JSON.parse(readFileSync(resolve('public', 'docs', 'samples', 'azure-net', 'opnazure-twonics.json'), 'utf8')))
+const workload = { kind: 'workload', workloadId: 'vm-windows', nicId: 'nic-windows', ipConfigurationId: 'ip-windows' } as const
+const outbound: PacketRequest = { source: workload, target: { kind: 'external', address: '8.8.8.8' },
+  protocol: 'tcp', sourcePort: 49152, destinationPort: 443 }
+const ingress: PacketRequest = { source: { kind: 'external', address: '198.51.100.20' },
+  target: { kind: 'public-ip', publicIpId: 'pip-opn' }, protocol: 'tcp', sourcePort: 49152, destinationPort: 3389 }
+
+describe('shipped OPNazure TwoNics guest routing and translation', () => {
+  it('forwards a distinct workload through LAN, guest WAN SNAT, original WAN public mapping and independent guest return', () => {
+    const topology = loadTwoNics(), before = structuredClone(topology)
+    const result = tracePacket(topology, outbound)
+    expect(result).toMatchObject({ translation: 'snat', egress: 'configured',
+      forward: { routing: 'reachable' }, reply: { routing: 'reachable', session: 'conditional-response' } })
+    expect(result.forward.steps.filter(step => step.after && step.before.sourceAddress !== step.after.sourceAddress)
+      .map(step => [step.entity.id, step.before.sourceAddress, step.after!.sourceAddress]))
+      .toEqual([['opnsense', '10.0.2.4', '10.0.0.4'], ['pip-opn', '10.0.0.4', '20.80.0.10']])
+    expect(result.forward.steps.find(step => step.nvaInterfaces)?.nvaInterfaces).toMatchObject({
+      ingress: { id: 'lan', nicId: 'nic-lan' }, egress: { id: 'wan', nicId: 'nic-wan' }, guestRouteId: 'guest-default',
+    })
+    expect(result.reply.steps.find(step => step.nvaInterfaces)?.nvaInterfaces).toMatchObject({
+      ingress: { id: 'wan' }, egress: { id: 'lan' }, guestRouteId: 'guest-windows',
+    })
+    expect(result.nsg?.forward.checks.filter(check => check.waypointId).map(check =>
+      [check.target.id, check.direction, check.tuple.sourceAddress])).toEqual([
+      ['trusted', 'inbound', '10.0.2.4'], ['nic-lan', 'inbound', '10.0.2.4'],
+      ['nic-wan', 'outbound', '10.0.0.4'], ['untrusted', 'outbound', '10.0.0.4'],
+    ])
+    topology.vnets[0].appliances[0].interfaceRouting!.routes[0].enabled = false
+    const fallback = tracePacket(topology, outbound)
+    expect(fallback.reply.routing).toBe('reachable')
+    expect(fallback.reply.steps.find(step => step.nvaInterfaces)?.nvaInterfaces?.egress?.id).toBe('wan')
+    topology.vnets[0].appliances[0].interfaceRouting!.routes[3].enabled = true
+    expect(tracePacket(topology, outbound)).toMatchObject({ forward: { routing: 'reachable' }, reply: { routing: 'unreachable' } })
+    expect(before.vnets[0].appliances[0]).toMatchObject({ privateIp: '10.0.0.4', subnetId: 'untrusted' })
+    expect(generateAzNetBicep(before).warnings).toContainEqual(expect.stringContaining('including no NAT, SNAT and DNAT'))
+  })
+
+  it('keeps unknown guest NAT, missing WAN public binding and unknown capture egress unassessed', () => {
+    for (const edit of ['unknown', 'binding', 'capture'] as const) {
+      const topology = loadTwoNics()
+      if (edit === 'unknown') topology.vnets[0].appliances[0].interfaceRouting!.guestTranslation = 'unknown'
+      if (edit === 'binding') delete topology.inventory!.nics[0].ipConfigurations[0].publicIpId
+      if (edit === 'capture') topology.vnets[0].subnets[0].internetEgressStatus = 'unknown'
+      expect(tracePacket(parseAzNetTopology(topology), outbound)).toMatchObject({ translation: 'not-assessed', egress: 'not-assessed' })
+    }
+    const topology = loadTwoNics()
+    topology.vnets[0].appliances[0].interfaceRouting!.guestTranslation = 'none'
+    topology.inventory!.routerSnatPolicies = []
+    topology.inventory!.routerDnatPolicies = []
+    expect(tracePacket(parseAzNetTopology(topology), outbound)).toMatchObject({ translation: 'none', egress: 'blocked',
+      forward: { routing: 'unreachable' }, reply: { routing: 'not-assessed' } })
+  })
+
+  it('retains the independent management-source Internet exception and a created-but-unassociated route table', () => {
+    const topology = loadTwoNics()
+    const management: PacketRequest = { ...ingress, source: { kind: 'external', address: '203.0.113.10' },
+      target: { kind: 'public-ip', publicIpId: 'pip-windows' } }
+    expect(tracePacket(topology, management)).toMatchObject({ forward: { routing: 'reachable' }, reply: { routing: 'reachable' } })
+    expect(tracePacket(topology, { ...outbound, target: { kind: 'external', address: '203.0.113.10' } })
+      .forward.steps.some(step => step.entity.id === 'opnsense')).toBe(false)
+    topology.udrTables[0].routes[1].enabled = false
+    expect(tracePacket(topology, management).reply.routing).toBe('unreachable')
+    delete topology.vnets[0].subnets[2].routeTableId
+    const bypass = tracePacket(topology, outbound)
+    expect(bypass.forward.steps.some(step => step.entity.id === 'opnsense')).toBe(false)
+    expect(bypass.forward.steps.at(-1)?.after?.sourceAddress).toBe('20.80.0.11')
+    expect(topology.udrTables).toHaveLength(1)
+  })
+
+  it('assesses manually declared direct-WAN guest DNAT, independent return and pre/post translation NSG points', () => {
+    const topology = loadTwoNics()
+    const result = tracePacket(topology, ingress)
+    expect(result).toMatchObject({ ingress: 'configured', translation: 'dnat',
+      forward: { routing: 'reachable' }, reply: { routing: 'reachable' } })
+    expect(result.forward.steps.filter(step => step.after && step.before.destinationAddress !== step.after.destinationAddress)
+      .map(step => [step.entity.id, step.before.destinationAddress, step.after!.destinationAddress]))
+      .toEqual([['pip-opn', '20.80.0.10', '10.0.0.4'], ['opnsense', '10.0.0.4', '10.0.2.4']])
+    expect(result.nsg?.forward.checks.filter(check => check.target.kind === 'nic').map(check =>
+      [check.target.id, check.direction, check.tuple.destinationAddress]))
+      .toEqual([['nic-wan', 'inbound', '10.0.0.4'], ['nic-lan', 'outbound', '10.0.2.4'], ['nic-windows', 'inbound', '10.0.2.4']])
+    const asymmetric = tracePacket(topology, { ...ingress, source: { kind: 'external', address: '203.0.113.10' } })
+    expect(asymmetric.forward.routing).toBe('reachable')
+    expect(asymmetric.reply.routing).toBe('unreachable')
+    topology.vnets[0].appliances[0].interfaceRouting!.routes[2] = {
+      id: 'guest-default', prefix: '0.0.0.0/0', enabled: true, nextHopKind: 'drop',
+    }
+    expect(tracePacket(topology, ingress)).toMatchObject({ forward: { routing: 'reachable' }, reply: { routing: 'unreachable' } })
+  })
+
+  it('checks original guest forwarding, route ambiguity and simulated failure without certifying a session', () => {
+    const topology = loadTwoNics(), app = topology.vnets[0].appliances[0]
+    app.interfaceRouting!.guestForwarding = 'unknown'
+    expect(tracePacket(topology, outbound).forward.routing).toBe('not-assessed')
+    app.interfaceRouting!.guestForwarding = 'enabled'
+    app.interfaceRouting!.routes.push({ ...app.interfaceRouting!.routes[2], id: 'ambiguous-default' })
+    expect(tracePacket(topology, outbound).forward.routing).toBe('not-assessed')
+    app.simulatedVmFailure = true
+    expect(tracePacket(topology, ingress)).toMatchObject({ ingress: 'blocked', forward: { routing: 'unreachable' } })
+  })
+
+  it('uses only matching interface-bound SNAT and evaluates WAN outbound NSGs after guest translation', () => {
+    const topology = loadTwoNics(), policy = topology.inventory!.routerSnatPolicies![0]
+    if (policy.kind !== 'nva-snat') throw new Error('Expected shipped guest SNAT.')
+    policy.protocol = 'udp'
+    expect(tracePacket(topology, outbound)).toMatchObject({ translation: 'none', egress: 'blocked' })
+    policy.protocol = 'any'
+    topology.inventory!.networkSecurityGroups![0].rules.unshift({
+      id: 'deny-wan-source', name: 'Deny-Translated-WAN', priority: 100, direction: 'outbound', action: 'deny', protocol: 'tcp',
+      sources: ['10.0.0.4'], destinations: ['8.8.8.8'], sourcePorts: ['*'], destinationPorts: ['443'],
+    })
+    const result = tracePacket(topology, outbound)
+    expect(result).toMatchObject({ security: 'denied', egress: 'blocked' })
+    expect(result.forward.steps.at(-1)).toMatchObject({ entity: { id: 'nic-wan' },
+      before: { sourceAddress: '10.0.0.4' }, after: null })
+    expect(result.forward.steps.some(step => step.entity.id === 'pip-opn')).toBe(false)
+    expect(result.reply.session).toBeUndefined()
+  })
+
+  it('does not let declared public translation override the actual WAN Azure route or invent additional NAT stages', () => {
+    const topology = loadTwoNics()
+    topology.vnets[0].subnets[0].routeTableId = 'rt-wan'
+    topology.udrTables.push({ id: 'rt-wan', name: 'WAN block', disableBgpRoutePropagation: false, routes: [
+      { id: 'block-internet', name: 'Block Internet test destination', prefix: '8.8.8.8/32', enabled: true, nextHopType: 'None' },
+    ] })
+    const packet = tracePacket(parseAzNetTopology(topology), outbound)
+    expect(packet.forward.routing).toBe('unreachable')
+    expect(packet.translation).toBe('not-assessed')
+    expect(packet.forward.steps.some(step => step.entity.id === 'pip-opn')).toBe(false)
+    expect(packet.reply.session).toBeUndefined()
+    delete topology.vnets[0].subnets[0].routeTableId
+    topology.inventory!.publicIps.push({ id: 'pip-nat', name: 'NAT public IP', sku: 'Standard', allocation: 'Static', address: '20.80.0.12' })
+    topology.inventory!.natGateways = [{ id: 'nat-wan', name: 'Additional WAN translation', sku: 'Standard',
+      owner: { kind: 'vnet', id: 'vnet-opn' }, subnetIds: ['untrusted'], publicIpIds: ['pip-nat'] }]
+    expect(tracePacket(parseAzNetTopology(topology), outbound)).toMatchObject({ translation: 'not-assessed', egress: 'not-assessed' })
+  })
+
+  it('can explicitly source-translate guest DNAT to the selected LAN interface, never the WAN-primary shortcut', () => {
+    const topology = loadTwoNics()
+    Object.assign(topology.inventory!.routerDnatPolicies![0], { sourceTranslation: 'interface', sourceTranslationInterfaceId: 'lan' })
+    const result = tracePacket(parseAzNetTopology(topology), { ...ingress, source: { kind: 'external', address: '203.0.113.10' } })
+    expect(result).toMatchObject({ ingress: 'configured', translation: 'snat-dnat',
+      forward: { routing: 'reachable' }, reply: { routing: 'reachable' } })
+    expect(result.forward.steps.find(step => step.entity.id === 'opnsense'
+      && step.after?.sourceAddress === '10.0.1.4')?.after?.destinationAddress).toBe('10.0.2.4')
+    expect(result.reply.steps.at(-1)).toMatchObject({ entity: { id: 'pip-opn' },
+      after: { sourceAddress: '20.80.0.10', destinationAddress: '203.0.113.10' } })
+    Object.assign(topology.inventory!.routerDnatPolicies![0], { sourceTranslationInterfaceId: 'wan' })
+    expect(tracePacket(parseAzNetTopology(topology), ingress).ingress).toBe('not-assessed')
+  })
+
+  it.each(['snat', 'dnat', 'source'] as const)('rejects invented %s interface bindings in native admission', edit => {
+    const topology = loadTwoNics()
+    if (edit === 'snat') Object.assign(topology.inventory!.routerSnatPolicies![0], { egressInterfaceId: 'missing' })
+    if (edit === 'dnat') Object.assign(topology.inventory!.routerDnatPolicies![0], { ingressInterfaceId: 'missing' })
+    if (edit === 'source') Object.assign(topology.inventory!.routerDnatPolicies![0], { sourceTranslation: 'interface', sourceTranslationInterfaceId: 'missing' })
+    expect(() => parseAzNetTopology(topology)).toThrow(/interface/i)
+  })
+})
+
 describe('original NVA interfaces and declared guest forwarding', () => {
   it('loads the shipped gallery JSON and independently swaps ingress/egress on the same VM', () => {
     const topology = load(), before = structuredClone(topology)

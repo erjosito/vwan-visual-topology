@@ -1,6 +1,9 @@
 import { registerJapaneseMessages } from './messages'
 
 registerJapaneseMessages({
+  'Explicit interface-bound NAT': '明示的なインターフェイス指定 NAT',
+  'Ingress interface': '受信インターフェイス',
+  'Interface-bound NAT is authored in native JSON. These declarations do not establish guest policy, readiness or live sessions.': 'インターフェイス指定 NAT はネイティブ JSON で作成します。宣言からゲスト ポリシー、準備状態、実際のセッションは確認できません。',
   'NVA guest routes': 'NVA のゲスト経路',
   'Guest routes select an egress NIC; Azure routes and NSGs apply afterward. These are not UDRs or BGP advertisements.': 'ゲスト経路で送信 NIC を選択し、その後に Azure の経路と NSG を適用します。UDR や BGP 広告とは別の設定です。',
   'Guest IP forwarding': 'ゲストの IP 転送',

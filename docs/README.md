@@ -43,6 +43,21 @@ separate. Guest forwarding and no NAT are explicit authored assumptions; this
 is not dual-LB HA, public NAT or Gateway LB support. See the
 [interface routing contract](routing-reference.md#interface-aware-nva-private-transit).
 
+The **TwoNics: workload egress and independent guest return** gallery adds the
+original WAN-primary/LAN single-NVA shape. Trace **Windows workload → external
+8.8.8.8 TCP 443**: guest SNAT changes the forwarded workload source to WAN,
+then its direct public IP maps it outward. Enable the diagnostic
+`guest-return-blackhole`: forward remains reachable but the independently
+evaluated reply fails. Disable it again.
+Compare Windows public-IP RDP from management source `203.0.113.10` (direct
+Internet return) with optional guest `manual-rdp` DNAT from `198.51.100.20`
+through the NVA. The manual rule is an explicit assumption, not the source
+template's Active-Active-only DNAT automation. Inspect actual ingress/egress
+NIC NSGs and pre/post-translation tuples. NAT is read-only here and authored
+in native JSON. Unknown guest state/capture egress remains unassessed;
+NAT Gateway/public-LB chains, dual-LB HA, Gateway LB, guest readiness and live
+sessions are excluded. [TwoNics contract](routing-reference.md#twonics-direct-wan-public-translation).
+
 Selecting a connected group outlines every declared member VNet with a dashed
 membership halo, including members whose direct connectivity is ineligible.
 This does not select the VNets or prove packet delivery. Membership links remain

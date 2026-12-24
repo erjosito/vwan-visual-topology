@@ -21,6 +21,64 @@ import { vpnGatewayModeTopology } from '../tests/fixtures/vpn-gateway-mode'
 import { discoverSchema, schemaTopics } from './schemas'
 import type { PlatformRequest } from '../src/platform/contract'
 import { parseAzNetTopology } from '../src/azure-net/admission'
+import { PlatformJobs } from './jobs'
+
+it('preserves the shipped TwoNics workload, NAT, independent return and unknown witnesses across source, built worker and stdio', async () => {
+  const original = parseAzNetTopology(JSON.parse(readFileSync(resolve('public', 'docs', 'samples', 'azure-net', 'opnazure-twonics.json'), 'utf8')))
+  const client = new Client({ name: 'twonics-phase2-test', version: '1' })
+  const jobs = new PlatformJobs(resolve('platform-dist', 'worker.cjs'))
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [serverPath], stderr: 'pipe' }))
+  const call = async (name: string, args: Record<string, unknown> = {}) => {
+    const response = await client.callTool({ name, arguments: args })
+    if (response.isError || !response.structuredContent) throw new Error(JSON.stringify(response.content))
+    return response.structuredContent as Record<string, unknown>
+  }
+  const handles: unknown[] = []
+  try {
+    for (const variant of ['egress', 'return-failure', 'unknown', 'dnat', 'management'] as const) {
+      const topology = structuredClone(original)
+      if (variant === 'return-failure') topology.vnets[0].appliances[0].interfaceRouting!.routes[3].enabled = true
+      if (variant === 'unknown') topology.vnets[0].appliances[0].interfaceRouting!.guestTranslation = 'unknown'
+      const workload = { kind: 'workload' as const, workloadId: 'vm-windows', nicId: 'nic-windows', ipConfigurationId: 'ip-windows' }
+      const packet = variant === 'dnat' || variant === 'management'
+        ? { source: { kind: 'external' as const, address: variant === 'management' ? '203.0.113.10' : '198.51.100.20' },
+          target: { kind: 'public-ip' as const, publicIpId: variant === 'management' ? 'pip-windows' : 'pip-opn' },
+          protocol: 'tcp' as const, sourcePort: 49152, destinationPort: 3389 }
+        : { source: workload, target: { kind: 'external' as const, address: '8.8.8.8' },
+          protocol: 'tcp' as const, sourcePort: 49152, destinationPort: 443 }
+      const input: PlatformRequest = { contractVersion: 2, operation: 'simulate', document: { mode: 'full', topology }, packet }
+      const expected = executePlatform(input)
+      expect(expected.errors).toEqual([])
+      expect(expected.packet?.forward.routing).toBe('reachable')
+      expect(expected.packet?.reply.routing).toBe(variant === 'return-failure' ? 'unreachable' : variant === 'unknown' ? 'not-assessed' : 'reachable')
+      expect(await jobs.run(input)).toEqual(expected)
+      const started = await call('start_simulation', { request: input })
+      handles.push(started.handle)
+      let state: Record<string, unknown> = {}
+      for (let attempt = 0; attempt < 100; attempt++) {
+        state = await call('get_job', { handle: started.handle })
+        if (state.status === 'finished') break
+        await new Promise(resolve => setTimeout(resolve, 50))
+      }
+      expect(state.status).toBe('finished')
+      expect(state.revision).toBe(expected.revision)
+      let json = ''
+      for (let offset = 0; offset < 1_000_000;) {
+        const page = await call('get_evidence', { handle: started.handle, section: 'packet', offset, limit: 16000 })
+        if (typeof page.jsonText !== 'string' || !page.jsonText.length) throw new Error('Missing TwoNics packet evidence.')
+        json += page.jsonText
+        if (page.complete) break
+        offset += page.jsonText.length
+      }
+      expect(JSON.parse(json)).toEqual(JSON.parse(JSON.stringify(expected.packet)))
+      await call('release_job', { handle: handles.pop() })
+    }
+  } finally {
+    for (const handle of handles) await call('release_job', { handle })
+    jobs.close()
+    await client.close()
+  }
+}, 60_000)
 
 it('validates and evaluates the exact dual-NIC gallery document with original-interface packet evidence over stdio', async () => {
   const topology = parseAzNetTopology(JSON.parse(readFileSync(resolve('public', 'docs', 'samples', 'azure-net', 'nva-dual-nic-private-transit.json'), 'utf8')))

@@ -175,7 +175,7 @@ export interface AzApplianceStaticRoute {
 export interface AzAppliance {
   interfaceRouting?: {
     guestForwarding: 'enabled' | 'disabled' | 'unknown'
-    guestTranslation: 'none' | 'unknown'
+    guestTranslation: 'none' | 'declared' | 'unknown'
     interfaces: (WorkloadIpReference & { id: string; role?: 'lan' | 'wan' | 'other' })[]
     routes: ({ id: string; prefix: string; enabled: boolean } & (
       | { nextHopKind: 'azure'; egressInterfaceId: string }

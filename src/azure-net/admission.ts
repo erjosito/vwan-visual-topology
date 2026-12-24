@@ -103,7 +103,7 @@ const schema = object({
     }, {
       interfaceRouting: object({
         guestForwarding: choice('enabled', 'disabled', 'unknown'),
-        guestTranslation: choice('none', 'unknown'),
+        guestTranslation: choice('none', 'declared', 'unknown'),
         interfaces: array(object({ id, workloadId: id, nicId: id, ipConfigurationId: id }, { role: choice('lan', 'wan', 'other') })),
         routes: array(object({ id, prefix, enabled: bool, nextHopKind: choice('azure', 'drop') }, { egressInterfaceId: id })),
       }),
