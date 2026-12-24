@@ -10,6 +10,7 @@ import { routingLimitation, unscopedRoutingLimitations, type RoutingLimitation }
 import { mappedVpnAddress, translateVpnRoutes, validateVpnNat } from '../vpn-nat'
 import { failedWorkloadVm, loadBalancerOutboundCandidates, namedEndpoints, natGatewayForSubnet } from '../inventory'
 import { resolveHaPortsNextHop, type HaPortsAssessment } from '../ha-ports'
+import { nvaInterfaces, type NvaInterfaceEvidence } from './nva-interfaces'
 import { RFC1918_PREFIXES } from '../hub-route-selection'
 import { chooseBgpWinners, chooseHubWinners, ER_ECMP_LIMIT, BGP_TIE_LIMIT, BGP_REPRESENTATIVE_LIMIT, type AzBgpRibEntry } from './route-selection'
 import { evaluateErSkuRegionalCompatibility, type ErSkuCompatibilityResult } from '../er-locations-catalog'
@@ -165,6 +166,7 @@ export type AzEndpointRef =
   | { kind: 'internet'; ip?: string }
 
 export interface AzTraceHop {
+  nvaInterfaces?: { ingress: NvaInterfaceEvidence; egress?: NvaInterfaceEvidence; guestRouteId?: string }
   expressRouteGateway?: { gatewayId: string; dataPath: 'bypassed' | 'traversed' | 'not-assessed' }
   bgpTie?: AzBgpRibEntry['tieSelection']
   cpeLookup?: CpeRouteLookup
@@ -262,7 +264,8 @@ export function firstUsableIp(prefix: string): string {
 export function findApplianceByIp(topology: AzNetTopology, ip?: string, fromVnetId?: string): { vnet: AzVNet; appliance: AzAppliance } | undefined {
   if (!ip) return undefined
   const candidates = topology.vnets.flatMap((vnet) => vnet.appliances
-    .filter((appliance) => appliance.privateIp === ip).map((appliance) => ({ vnet, appliance })))
+    .filter((appliance) => appliance.privateIp === ip || nvaInterfaces(topology, vnet, appliance).some(ref => ref.address === ip))
+    .map((appliance) => ({ vnet, appliance })))
   const local = candidates.filter(({ vnet }) => vnet.id === fromVnetId)
   if (local.length) return local.length === 1 ? local[0] : undefined
   const reachable = fromVnetId ? candidates.filter(({ vnet }) => getActivePeeringBetween(topology, fromVnetId, vnet.id) ||
@@ -2331,7 +2334,7 @@ function traceAzNetFlowCore(
   type Cursor =
     | { kind: 'subnet'; vnetId: string; subnetId: string; fromExternalVnet: boolean; viaVnra: boolean; ingressGatewayId?: string }
     | { kind: 'vnet'; vnetId: string }
-    | { kind: 'appliance'; vnetId: string; applianceId: string }
+    | { kind: 'appliance'; vnetId: string; applianceId: string; ingressAddress?: string }
     | { kind: 'vnet-gateway'; vnetId: string; gatewayId: string; direction: 'egress' | 'ingress' }
     | { kind: 'vwan-hub'; hubId: string; tableId: string }
     | { kind: 'er-location'; locationId: string; fromTargetId: string }
@@ -2368,11 +2371,12 @@ function traceAzNetFlowCore(
       detail: `Packet originates in ${vnet?.name ?? source.vnetId} / ${subnet?.name ?? source.subnetId}`,
     })
     if (options?.sourceApplianceId) {
-      const appliance = vnet?.appliances.find((entry) => entry.id === options.sourceApplianceId && entry.subnetId === source.subnetId
-        && entry.privateIp === options.sourceAddress)
+      const appliance = vnet?.appliances.find((entry) => entry.id === options.sourceApplianceId
+        && (entry.subnetId === source.subnetId && entry.privateIp === options.sourceAddress
+          || nvaInterfaces(topology, vnet, entry).some(ref => ref.subnetId === source.subnetId && ref.address === options.sourceAddress)))
       if (!appliance) return { source, destinationIp, destinationLabel: targetInfo.label, status: 'not-assessed', hops,
         traversedApplianceIds, traversedEdgeIds, traversedVnetIds, summaryReason: 'Conditional return source does not match its original appliance interface.' }
-      cursor = { kind: 'appliance', vnetId: source.vnetId, applianceId: appliance.id }
+      cursor = { kind: 'appliance', vnetId: source.vnetId, applianceId: appliance.id, ingressAddress: options.sourceAddress }
     } else cursor = { kind: 'subnet', vnetId: source.vnetId, subnetId: source.subnetId, fromExternalVnet: false, viaVnra: false }
   } else if (source.kind === 'p2sClient') {
     const client = topology.p2sClients?.find(client => client.id === source.clientId)
@@ -3013,7 +3017,7 @@ function traceAzNetFlowCore(
 
       if (matched.nextHopType === 'VirtualAppliance') {
         const haPorts = resolveHaPortsNextHop(topology, simulation, matched.nextHopIp)
-        const outsideHaScope = !targetInfo.endpoint || destinationIp === haPorts?.frontendAddress || hops.some((hop) => hop.haPorts)
+        const outsideHaScope = !targetInfo.endpoint && !haPorts?.interfaceAware || destinationIp === haPorts?.frontendAddress || hops.some((hop) => hop.haPorts)
         if (haPorts && (outsideHaScope || haPorts.status !== 'selected')) {
           const reason = outsideHaScope
             ? 'HA ports supports one steering boundary per leg toward an independently owned destination; direct VIP destinations, Internet and chained LB steering are not assessed.' : haPorts.reason
@@ -3097,7 +3101,7 @@ function traceAzNetFlowCore(
             matchedRoute: matched,
             edgeId: check.peering.id,
             ...(haPorts ? { haPorts } : {}),
-            detail: `Steered by ${matched.originLabel} across peering "${check.peering.name}" to ${found.appliance.name} (${found.appliance.privateIp})${haPorts ? `. ${haPorts.reason}` : ''}`,
+            detail: `Steered by ${matched.originLabel} across peering "${check.peering.name}" to ${found.appliance.name} (${haPorts?.backendAddress ?? matched.nextHopIp})${haPorts ? `. ${haPorts.reason}` : ''}`,
           })
         } else {
           pushHop({
@@ -3110,11 +3114,12 @@ function traceAzNetFlowCore(
             action: 'subnet-lookup',
             matchedRoute: matched,
             ...(haPorts ? { haPorts } : {}),
-            detail: `Steered by ${matched.originLabel} to ${found.appliance.name} (${found.appliance.privateIp})${haPorts ? `. ${haPorts.reason}` : ''}`,
+            detail: `Steered by ${matched.originLabel} to ${found.appliance.name} (${haPorts?.backendAddress ?? matched.nextHopIp})${haPorts ? `. ${haPorts.reason}` : ''}`,
           })
         }
 
-        cursor = { kind: 'appliance', vnetId: found.vnet.id, applianceId: found.appliance.id }
+        cursor = { kind: 'appliance', vnetId: found.vnet.id, applianceId: found.appliance.id,
+          ingressAddress: haPorts?.backendAddress ?? matched.nextHopIp }
         continue
       }
 
@@ -3227,14 +3232,15 @@ function traceAzNetFlowCore(
           const loadBalancerOutbound = lbEndpoint && loadBalancerOutboundCandidates(topology, {
             workloadId: lbEndpoint.workload.id, nicId: lbEndpoint.nic.id, ipConfigurationId: lbEndpoint.config.id,
           }).some((candidate) => candidate.primaryKnown && !candidate.unsupported && candidate.lb.rulesStatus !== 'unknown' && candidate.pool.membersStatus !== 'unknown')
-          if (subnet.internetEgressStatus === 'unknown' && !natGateway && !instancePublicIp && !loadBalancerOutbound) {
+          const guestEgress = hops.some(hop => hop.nvaInterfaces?.egress?.subnetId === subnet.id && hop.vnetId === vnet.id)
+          if (subnet.internetEgressStatus === 'unknown' && !natGateway && !instancePublicIp && !loadBalancerOutbound && !guestEgress) {
             const reason = 'Captured Internet egress association is incomplete or unsupported; its absence is not proof of no outbound method.'
             pushHop({ nodeKind: 'subnet', nodeId: subnet.id, vnetId: vnet.id, nodeName: subnet.name, subnetId: subnet.id,
               action: 'subnet-lookup', matchedRoute: matched, detail: reason })
             return { source, destinationIp, destinationLabel: targetInfo.label, status: 'not-assessed', hops,
               traversedApplianceIds, traversedEdgeIds, traversedVnetIds, summaryReason: reason }
           }
-          if (subnet.defaultOutboundAccess === false && !natGateway && !instancePublicIp && !loadBalancerOutbound) {
+          if (subnet.defaultOutboundAccess === false && !natGateway && !instancePublicIp && !loadBalancerOutbound && !guestEgress) {
             pushHop({
               nodeKind: 'subnet',
               nodeId: subnet.id,
@@ -3267,7 +3273,7 @@ function traceAzNetFlowCore(
             subnetName: subnet.name,
             action: 'delivered',
             matchedRoute: matched,
-            detail: `Egresses directly to Internet from ${vnet.name}/${subnet.name} (${natGateway ? 'explicit NAT Gateway' : instancePublicIp ? 'explicit instance public IP' : loadBalancerOutbound ? 'Load Balancer outbound configuration (packet protocol not assessed)' : 'legacy default outbound access'}); this route probe does not assess translation or security.`,
+            detail: `Egresses directly to Internet from ${vnet.name}/${subnet.name} (${guestEgress ? 'declared guest egress interface; packet translation must be assessed separately' : natGateway ? 'explicit NAT Gateway' : instancePublicIp ? 'explicit instance public IP' : loadBalancerOutbound ? 'Load Balancer outbound configuration (packet protocol not assessed)' : 'legacy default outbound access'}); this route probe does not assess translation or security.`,
           })
           return {
             source,
@@ -3343,6 +3349,46 @@ function traceAzNetFlowCore(
           : app.kind === 'vnra'
             ? 'vnra-transit'
             : 'inspect-nva'
+
+      if (app.interfaceRouting) {
+        const routing = app.interfaceRouting
+        const interfaces = nvaInterfaces(topology, vnet, app)
+        const ingress = interfaces.find(ref => ref.address === stepCursor.ingressAddress)
+        const stop = (status: AzTraceStatus, reason: string, routeId?: string): AzFlowTrace => {
+          pushHop({ nodeKind: 'appliance', nodeId: app.id, vnetId: vnet.id, nodeName: app.name,
+            subnetId: ingress?.subnetId, action: 'dropped', detail: reason,
+            ...(ingress ? { nvaInterfaces: { ingress, ...(routeId ? { guestRouteId: routeId } : {}) } } : {}) })
+          return { source, destinationIp, destinationLabel: targetInfo.label, status, hops,
+            traversedApplianceIds, traversedEdgeIds, traversedVnetIds, summaryReason: reason }
+        }
+        if (!ingress || interfaces.length !== routing.interfaces.length) {
+          return stop('not-assessed', 'Original NVA ingress interface ownership is missing; no primary-interface fallback is inferred.')
+        }
+        if (routing.guestForwarding !== 'enabled') return stop(routing.guestForwarding === 'disabled'
+          ? 'dropped-ip-forwarding-disabled' : 'not-assessed', `NVA guest forwarding is ${routing.guestForwarding}; Azure IP forwarding alone is insufficient.`)
+        if (app.bgpEnabled || app.vwanBgpEnabled || app.staticRoutes.length
+          || topology.vpnConnections.some(connection => connection.targetKind === 'appliance' && connection.targetId === app.id && connection.enabled)) {
+          return stop('not-assessed', 'Interface-aware NVA forwarding currently requires explicit guest routes without legacy static, BGP or overlay composition.')
+        }
+        const routes = routing.routes.filter(route => route.enabled && cidr(route.prefix) && contains(route.prefix, ipNum))
+          .sort((a, b) => cidr(b.prefix)!.length - cidr(a.prefix)!.length)
+        const route = routes[0]
+        if (!route) return stop('dropped-no-route', 'No enabled declared NVA guest route matches the destination.')
+        if (routes.filter(other => cidr(other.prefix)!.length === cidr(route.prefix)!.length).length !== 1) {
+          return stop('not-assessed', 'Equal-prefix NVA guest routes are ambiguous; no interface or multipath selection is inferred.')
+        }
+        if (route.nextHopKind === 'drop') return stop('dropped-blackhole', `NVA guest route ${route.id} discards the packet.`, route.id)
+        const egress = interfaces.find(ref => ref.id === route.egressInterfaceId)
+        if (!egress) return stop('not-assessed', 'Original NVA guest-route egress interface is missing.', route.id)
+        if ((!targetInfo.subnet || !targetInfo.vnet) && (targetInfo.endpoint || privateDestination)) {
+          return stop('not-assessed', 'Interface-aware NVA forwarding qualifies owned private subnets or external public destinations only; gateway and overlay compositions are not assessed.', route.id)
+        }
+        pushHop({ nodeKind: 'appliance', nodeId: app.id, vnetId: vnet.id, nodeName: app.name,
+          subnetId: ingress.subnetId, action: actionKind, nvaInterfaces: { ingress, egress, guestRouteId: route.id },
+          detail: `${app.name}: original ingress ${ingress.id} (${ingress.address}) → guest route ${route.id} (${route.prefix}) → egress ${egress.id} (${egress.address}). Azure routes and filtering use the selected egress subnet; guest policy and sessions are not assessed.` })
+        cursor = { kind: 'subnet', vnetId: vnet.id, subnetId: egress.subnetId, fromExternalVnet: true, viaVnra: false }
+        continue
+      }
 
       if (options?.sourceApplianceId === app.id && app.staticRoutes.some((route) => route.enabled && !cidr(route.prefix))) {
         return { source, destinationIp, destinationLabel: targetInfo.label, status: 'not-assessed',
@@ -3522,7 +3568,7 @@ function traceAzNetFlowCore(
               subnetId: app.subnetId,
               action: actionKind,
               edgeId: check.peering.id,
-              detail: `${app.name} forwards via static route ${sr.prefix} across peering "${check.peering.name}" to ${staticTargetApp.appliance.name} (${staticTargetApp.appliance.privateIp})`,
+              detail: `${app.name} forwards via static route ${sr.prefix} across peering "${check.peering.name}" to ${staticTargetApp.appliance.name} (${sr.nextHopIp})`,
             })
           } else {
             pushHop({
@@ -3532,13 +3578,14 @@ function traceAzNetFlowCore(
               nodeName: app.name,
               subnetId: app.subnetId,
               action: actionKind,
-              detail: `${app.name} forwards via static route ${sr.prefix} to ${staticTargetApp.appliance.name} (${staticTargetApp.appliance.privateIp})`,
+              detail: `${app.name} forwards via static route ${sr.prefix} to ${staticTargetApp.appliance.name} (${sr.nextHopIp})`,
             })
           }
           cursor = {
             kind: 'appliance',
             vnetId: staticTargetApp.vnet.id,
             applianceId: staticTargetApp.appliance.id,
+            ingressAddress: sr.nextHopIp,
           }
           continue
         }
@@ -3608,9 +3655,9 @@ function traceAzNetFlowCore(
           pushHop({
             nodeKind: 'appliance', nodeId: app.id, vnetId: vnet.id, nodeName: app.name, subnetId: app.subnetId,
             action: actionKind, matchedRoute: nextRoute, edgeId: transition?.ok ? transition.peering.id : undefined,
-            detail: `${app.name} forwards using subnet route ${nextRoute.prefix} to ${target.appliance.name} (${target.appliance.privateIp})`,
+            detail: `${app.name} forwards using subnet route ${nextRoute.prefix} to ${target.appliance.name} (${nextRoute.nextHopIp})`,
           })
-          cursor = { kind: 'appliance', vnetId: target.vnet.id, applianceId: target.appliance.id }
+          cursor = { kind: 'appliance', vnetId: target.vnet.id, applianceId: target.appliance.id, ingressAddress: nextRoute.nextHopIp }
           continue
         }
         const reason = transition && !transition.ok ? transition.reason

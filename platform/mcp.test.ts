@@ -20,6 +20,138 @@ import { erRouteLearningTopology } from '../tests/fixtures/coexistence'
 import { vpnGatewayModeTopology } from '../tests/fixtures/vpn-gateway-mode'
 import { discoverSchema, schemaTopics } from './schemas'
 import type { PlatformRequest } from '../src/platform/contract'
+import { parseAzNetTopology } from '../src/azure-net/admission'
+import { PlatformJobs } from './jobs'
+
+it.each(['opnazure-twonics', 'opnazure-active-active'])('preserves shipped %s workload, NAT, independent return and unknown witnesses across source, built worker and stdio', async (sample) => {
+  const original = parseAzNetTopology(JSON.parse(readFileSync(resolve('public', 'docs', 'samples', 'azure-net', `${sample}.json`), 'utf8')))
+  const ha = sample === 'opnazure-active-active'
+  const client = new Client({ name: 'original-nva-composition-test', version: '1' })
+  const jobs = new PlatformJobs(resolve('platform-dist', 'worker.cjs'))
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [serverPath], stderr: 'pipe' }))
+  const call = async (name: string, args: Record<string, unknown> = {}) => {
+    const response = await client.callTool({ name, arguments: args })
+    if (response.isError || !response.structuredContent) throw new Error(JSON.stringify(response.content))
+    return response.structuredContent as Record<string, unknown>
+  }
+  const handles: unknown[] = []
+  try {
+    for (const variant of ['egress', 'return-failure', 'unknown', 'dnat', 'management', ...(ha ? ['unknown-health', 'vm-failure', 'evaluate'] : [])]) {
+      const topology = structuredClone(original)
+      if (variant === 'return-failure') topology.vnets[0].appliances[0].interfaceRouting!.routes.find((route) => route.id.endsWith('return-blackhole'))!.enabled = true
+      if (variant === 'unknown') topology.vnets[0].appliances[0].interfaceRouting!.guestTranslation = 'unknown'
+      if (variant === 'unknown-health') topology.inventory!.loadBalancers!.forEach((lb) => lb.probes[0].health.forEach((state) => { state.status = 'unknown' }))
+      if (variant === 'vm-failure') topology.vnets[0].appliances.forEach((app) => { app.simulatedVmFailure = true })
+      const workload = ha
+        ? { kind: 'workload' as const, workloadId: 'Windows-VM', nicId: 'Windows-NIC', ipConfigurationId: 'Windows-ipconfig1' }
+        : { kind: 'workload' as const, workloadId: 'vm-windows', nicId: 'nic-windows', ipConfigurationId: 'ip-windows' }
+      const packet = variant === 'dnat' || variant === 'management'
+        ? { source: { kind: 'external' as const, address: variant === 'management' ? '203.0.113.10' : '198.51.100.20' },
+          target: { kind: 'public-ip' as const, publicIpId: ha ? 'OPNsense-PublicIP' : variant === 'management' ? 'pip-windows' : 'pip-opn' },
+          protocol: 'tcp' as const, sourcePort: 49152, destinationPort: ha && variant === 'management' ? 50443 : 3389 }
+        : { source: workload, target: { kind: 'external' as const, address: '8.8.8.8' },
+          protocol: 'tcp' as const, sourcePort: 49152, destinationPort: 443 }
+      const input: PlatformRequest = variant === 'evaluate'
+        ? { contractVersion: 2, operation: 'evaluate', document: { mode: 'full', topology },
+          requirements: [{ id: 'original-forwarded-egress', kind: 'packet', packet, sourceAddress: '10.0.2.4', destinationAddress: '8.8.8.8', expectation: 'configured' }] }
+        : { contractVersion: 2, operation: 'simulate', document: { mode: 'full', topology }, packet }
+      const expected = executePlatform(input)
+      expect(expected.errors).toEqual([])
+      if (variant === 'evaluate') expect(expected.assessments).toMatchObject([{ id: 'original-forwarded-egress', outcome: 'satisfied' }])
+      else expect(expected.packet?.forward.routing).toBe(variant === 'vm-failure' ? 'unreachable'
+        : ha && (variant === 'unknown' || variant === 'unknown-health') ? 'not-assessed' : 'reachable')
+      if (variant !== 'vm-failure' && variant !== 'evaluate') expect(expected.packet?.reply.routing).toBe(variant === 'return-failure' ? 'unreachable'
+        : variant === 'unknown' || variant === 'unknown-health' ? 'not-assessed' : 'reachable')
+      expect(await jobs.run(input)).toEqual(expected)
+      const started = await call('start_simulation', { request: input })
+      handles.push(started.handle)
+      let state: Record<string, unknown> = {}
+      for (let attempt = 0; attempt < 100; attempt++) {
+        state = await call('get_job', { handle: started.handle })
+        if (state.status === 'finished') break
+        await new Promise(resolve => setTimeout(resolve, 50))
+      }
+      expect(state.status).toBe('finished')
+      expect(state.revision).toBe(expected.revision)
+      let json = ''
+      for (let offset = 0; offset < 1_000_000;) {
+        const page = await call('get_evidence', { handle: started.handle, section: variant === 'evaluate' ? 'assessments' : 'packet', offset, limit: 16000 })
+        if (typeof page.jsonText !== 'string' || !page.jsonText.length) throw new Error('Missing original NVA composition evidence.')
+        json += page.jsonText
+        if (page.complete) break
+        offset += page.jsonText.length
+      }
+      expect(JSON.parse(json)).toEqual(JSON.parse(JSON.stringify(variant === 'evaluate' ? expected.assessments : expected.packet)))
+      await call('release_job', { handle: handles.pop() })
+    }
+  } finally {
+    for (const handle of handles) await call('release_job', { handle })
+    jobs.close()
+    await client.close()
+  }
+}, 60_000)
+
+it('validates and evaluates the exact dual-NIC gallery document with original-interface packet evidence over stdio', async () => {
+  const topology = parseAzNetTopology(JSON.parse(readFileSync(resolve('public', 'docs', 'samples', 'azure-net', 'nva-dual-nic-private-transit.json'), 'utf8')))
+  const client = new Client({ name: 'nva-interface-test', version: '1' })
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [serverPath], stderr: 'pipe' }))
+  const call = async (name: string, args: Record<string, unknown> = {}) => {
+    const response = await client.callTool({ name, arguments: args })
+    if (response.isError || !response.structuredContent || typeof response.structuredContent !== 'object'
+      || Array.isArray(response.structuredContent)) throw new Error(JSON.stringify(response.content))
+    return response.structuredContent as Record<string, unknown>
+  }
+  const run = async (input: PlatformRequest) => {
+    const started = await call('start_simulation', { request: input })
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const state = await call('get_job', { handle: started.handle })
+      if (state.status === 'finished') return { handle: started.handle, state }
+      await new Promise(resolve => setTimeout(resolve, 50))
+    }
+    throw new Error('Dual-NIC MCP job did not finish.')
+  }
+  const input: PlatformRequest = {
+    contractVersion: 2, operation: 'evaluate', document: { mode: 'full', topology },
+    requirements: [{ id: 'private-interface-transit', kind: 'flow',
+      source: { kind: 'subnet', vnetId: 'vnet-transit', subnetId: 'sub-client' },
+      target: { kind: 'subnet', vnetId: 'vnet-transit', subnetId: 'sub-server' },
+      sourceAddress: '10.80.1.4', destinationAddress: '10.80.4.4', expectation: 'allow',
+      applianceChain: { forward: ['nva'], reverse: ['nva'] } }],
+  }
+  const packetInput: PlatformRequest = { contractVersion: 2, operation: 'simulate', document: input.document,
+    packet: { source: { kind: 'workload', workloadId: 'vm-client', nicId: 'nic-client', ipConfigurationId: 'ip-client' },
+      target: { kind: 'workload', workloadId: 'vm-server', nicId: 'nic-server', ipConfigurationId: 'ip-server' },
+      protocol: 'tcp', sourcePort: 49152, destinationPort: 443 },
+  }
+  try {
+    expect(await call('get_capabilities')).toHaveProperty('nvaInterfaceRouting')
+    expect(await call('get_schema', { mode: 'full' })).toHaveProperty('inventoryShapes.nvaInterfaceRouting.guestTranslation')
+    const validated = await run({ contractVersion: 2, operation: 'validate', document: input.document })
+    expect(validated.state.resultStatus).toBe('complete')
+    await call('release_job', { handle: validated.handle })
+    const evaluated = await run(input)
+    expect(evaluated.state).toMatchObject({ resultStatus: 'complete',
+      assessments: [{ id: 'private-interface-transit', outcome: 'satisfied' }] })
+    const packetJob = await run(packetInput)
+    let text = ''
+    for (let offset = 0; offset < 1_000_000;) {
+      const page = await call('get_evidence', { handle: packetJob.handle, section: 'packet', offset, limit: 16000 })
+      if (typeof page.jsonText !== 'string' || !page.jsonText.length) throw new Error('Missing NVA packet evidence.')
+      text += page.jsonText
+      if (page.complete) break
+      offset += page.jsonText.length
+    }
+    const packet: NonNullable<ReturnType<typeof executePlatform>['packet']> = JSON.parse(text)
+    expect(packet).toEqual(JSON.parse(JSON.stringify(executePlatform(packetInput).packet)))
+    expect(packet.forward.steps.find(step => step.nvaInterfaces)?.nvaInterfaces?.guestRouteId).toBe('guest-servers')
+    await call('release_job', { handle: evaluated.handle })
+    await call('release_job', { handle: packetJob.handle })
+    topology.vnets[0].appliances[0].interfaceRouting!.guestForwarding = 'unknown'
+    const unknown = await run(input)
+    expect(unknown.state).toMatchObject({ assessments: [{ outcome: 'not assessed' }] })
+    await call('release_job', { handle: unknown.handle })
+  } finally { await client.close() }
+}, 30_000)
 
 it('retains failed/restored NVA VM evidence, original configuration and unavailable neighbors over stdio', async () => {
   const client = new Client({ name: 'whole-vm-failure-test', version: '1' })

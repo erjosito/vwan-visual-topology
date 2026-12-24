@@ -29,13 +29,13 @@ export default defineConfig({
         codeSplitting: {
           groups: [{
             name: 'azure-net-core',
-            test: /[\\/]src[\\/]azure-net[\\/](?:model|admission|addressing|subnet-peering|ars-route-maps|engine|diagnostics)\.ts$/,
+            test: /[\\/]src[\\/]azure-net[\\/](?:model|admission|addressing|subnet-peering|ars-route-maps|engine|diagnostics|route-selection|vpn-sessions|vpn-er|hub-routing|route-maps|coexistence|p2s|connected-groups|endpoints|udr-regions)\.ts$/,
             // Shared dependencies must not pull the native schema into VWAN startup.
             includeDependenciesRecursively: false,
           }, {
             name: 'shared-network-core',
             // Policy admission is already eager through inventory; coalesce it, not editor/evaluator dependencies.
-            test: /[\\/]src[\\/](?:model|er-locations-catalog|hub-route-selection|warning-acknowledgements|ipv4|routing-intent|hub-routing|inventory|application-inventory|application-admission|dns-admission|dns-workspace-admission|firewall-policy|firewall-policy-controls|firewall-proxy-endpoint|topology-limits|validation|p2s|p2s-admission|bgp|vnet-communities|random-id|workspace-capabilities|workspace-tabs|cloud[\\/](?:document-state|progress-status))\.ts$/,
+            test: /[\\/]src[\\/](?:model|er-locations-catalog|hub-route-selection|route-selection|vpn-sessions|vpn-nat|failures|nva-backend-failure|azure-net[\\/]nva-interfaces|warning-acknowledgements|ipv4|routing-intent|hub-routing|inventory|application-inventory|application-admission|dns-admission|dns-workspace-admission|firewall-policy|firewall-policy-controls|firewall-proxy-endpoint|topology-limits|validation|p2s|p2s-admission|bgp|vnet-communities|random-id|workspace-capabilities|workspace-tabs|cloud[\\/](?:document-state|progress-status))\.ts$/,
             // These shared modules already load in every mode; keep optional dependencies lazy.
             includeDependenciesRecursively: false,
           }, {

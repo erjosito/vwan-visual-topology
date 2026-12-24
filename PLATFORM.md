@@ -673,10 +673,89 @@ tracks allowlisted Azure capture/import/Bicep and new graded-learning integratio
 References: [components](https://learn.microsoft.com/en-us/azure/load-balancer/components),
 [outbound rules](https://learn.microsoft.com/en-us/azure/load-balancer/outbound-rules).
 
+### Interface-aware NVA private transit, TwoNics and Active-Active (#750 Phases 1–3)
+
+Native v2 NVA VMs may opt into `interfaceRouting`; omission preserves legacy
+single-interface behavior. Its `interfaces` reference original backing
+workload/NIC/IP identities and optional LAN/WAN display roles, never duplicated
+address stores or extra appliance VMs. The original appliance address/subnet
+must match a declared interface.
+
+Explicit `guestForwarding` (`enabled` / `disabled` / `unknown`) and
+`guestTranslation` (`none` / `declared` / `unknown`) are authored guest assumptions, not
+inferred from Azure IP forwarding or captured VM images. Enabled guest `routes`
+use LPM and select an original `egressInterfaceId` with `nextHopKind: azure`,
+or discard with `nextHopKind: drop`. Missing routes drop; equal-specificity
+alternatives and missing interface ownership remain unassessed.
+
+UDRs can resolve either original interface address. The selected egress
+subnet's Azure routes remain authoritative; route loops, forwarded peering
+gates and independent reverse lookup are retained. Native hops and packet
+steps expose `nvaInterfaces` (ingress, egress, guest route ID). Inbound and
+outbound subnet/NIC NSGs use their actual respective interfaces and tuples.
+Unknown guest translation does not certify post-guest tuple values. Whole-VM
+failure applies to both NICs.
+
+The localized private-transit gallery sample is tested from its shipped JSON
+through native forwarding, packet checks, worker/MCP and browser persistence.
+VNet detail shows one original VM, LAN/WAN NIC roles and a compact separate
+guest-route disclosure; configuration can toggle routes and guest forwarding.
+Native JSON retains all declarations. Bicep starters do not deploy equivalent
+VM/NIC/guest settings, and captures do not reconstruct guest state.
+
+Phase 2 adds **opnazure-twonics.json**, preserving one original WAN-primary
+VM and its trusted LAN NIC. Windows routing through the firewall is explicitly
+opted in; detaching the route table leaves a created-but-unassociated table.
+The more-specific management-source Internet exception is evaluated independently.
+The sample's optional manual guest DNAT is **not** the source template's
+`InboundDNATTargetIP` automation (which is Active-Active-only).
+
+For `guestTranslation: declared`, existing `inventory.routerSnatPolicies`
+(`nva-snat`) must name `egressInterfaceId`; matching forwarded workload tuples
+use that actual private interface, followed by its one directly associated
+Standard static instance public IP. A public IP on the NVA does not translate
+an unchanged workload source. Existing `routerDnatPolicies` (`nva-dnat`) name
+`ingressInterfaceId`; optional `sourceTranslation: interface` additionally
+requires `sourceTranslationInterfaceId` matching the selected guest egress.
+Public platform mapping precedes guest DNAT; WAN inbound and LAN outbound NSGs
+use the appropriate pre/post-translation tuples. Conditional responses reverse
+only that flow's mappings and independently evaluate guest and Azure routing;
+a failed or bypassing reply is not optimistic success.
+
+Unknown guest translation/forwarding, unknown capture egress, ambiguous routes
+and missing original public mappings remain unassessed. Interface-bound NAT
+is read-only in the compact disclosure and authored in native JSON; legacy
+single-interface NAT forms are not offered for these appliances.
+The TwoNics slice does **not** qualify arbitrary interface-aware NAT Gateway/public-LB chains,
+BGP/overlay combinations, Gateway LB/VXLAN, guest policy,
+OS readiness, CARP/pfsync/XMLRPC, observed health or session continuity.
+
+Phase 3 adds **opnazure-active-active.json**: two original dual-NIC NVA VMs,
+one nonfloating internal HA-ports LAN pool and one compatible public WAN pool
+on the same original VMs. Management inbound NAT, floating service and outbound
+SNAT remain intact. Native admission allows nonfloating `haPortsForwarding`
+only with explicit original interface-qualified ownership; legacy unqualified
+shapes keep their previous boundaries. Original selected LAN evidence is
+resolved by the complete workload/NIC/IP reference, never by VM name alone.
+
+Forwarded workload Internet egress applies declared guest WAN SNAT then the
+exact WAN public LB outbound mapping; NVA-originated outbound is distinct.
+The public service selects independently and preserves its floating tuple at
+WAN filtering before explicitly declared guest DNAT. Optional LAN source
+translation establishes return to the selected firewall; preserved-client
+return is independently routed and can fail. The two LBs do not share modeled
+hashing, guaranteed symmetry or guest/session state. Health and NSG permission
+are per original interface; whole-VM failure applies to both. Unknown guest or
+health evidence never supplies a successful selection. VNet detail shows compact
+LB rule modes and original NIC memberships under one VM. Native/packet, built
+worker/worktree stdio and bilingual browser tests use the shipped JSON.
+These are authored steady-state assumptions, not live Azure proof; Gateway
+LB/VXLAN, arbitrary additional translators and BGP/overlay remain unassessed.
+
 ### Bounded internal HA-ports NVA forwarding (#245)
 
 Native topology v2 and the platform's flow/route checks and packet predicates
-support one internal Standard LB/frontend/pool
+support the legacy single-NIC slice with one internal Standard LB/frontend/pool
 and one floating HA-ports rule. Use the existing frontend's private IP as a
 subnet UDR `VirtualAppliance` next hop. The rule declares `haPorts: true`,
 `floatingIp: true`, protocol `all`, frontend/backend ports `0`, and
@@ -730,11 +809,12 @@ workload-to-workload paths, declared standby selection, independent return
 faults and an unaffected local witness. This is not a published learner mission;
 curriculum guidance/questions and award compatibility remain separate gates.
 
-Nonfloating HA ports, multiple internal frontends/pools, shared-backend LBs
-outside the outbound-only exception above,
-multi-NIC/multi-IP backend layouts, additional backend NAT policies, chained
-LB steering, workload-transit Internet egress and ambiguous/missing original ownership remain
-unassessed. No probes/timers, Azure hashing, convergence, backend OS readiness,
+Outside the explicit original Active-Active composition documented above,
+nonfloating HA ports, multi-NIC backends, additional backend NAT policies and
+workload-transit Internet egress remain unassessed. Multiple internal
+frontends/pools, multi-IP NICs, arbitrary shared-backend LBs/NAT chains and
+ambiguous/missing ownership are not qualified by either slice.
+No probes/timers, Azure hashing, convergence, backend OS readiness,
 VMSS orchestration, state replication or session continuity are simulated.
 Azure supports more layouts than this intentionally bounded first slice.
 

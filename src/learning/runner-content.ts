@@ -8,7 +8,7 @@ export const runnerLabels = {
   transitionConflict: { en: 'Your practice changes conflict with the next exercise’s additions. Your draft was kept. Load a fresh practice network only if you want to restart.', ja: '練習中の変更が、次の演習で追加する構成と競合しています。下書きは保持しました。最初からやり直す場合だけ、新しい練習ネットワークを読み込んでください。' },
   learned: { en: 'What you learned', ja: '学んだこと' },
   preparation: { en: 'Before you begin', ja: '始める前に' },
-  orientation: { en: 'Try the path tools first (ungraded)', ja: '先に経路ツールを試す（採点対象外）' },
+  orientation: { en: 'Optional path exploration (ungraded)', ja: '任意の経路探索（採点対象外）' },
   scenarioBackground: { en: 'Scenario background', ja: 'シナリオの背景' },
   scenarioProgress: { en: 'This scenario', ja: 'このシナリオ' },
   remaining: { en: 'Remaining', ja: '残り' },

@@ -1,5 +1,6 @@
 import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react'
 import { t } from './i18n'
+import { NvaGuestRoutes } from './NvaGuestRoutes'
 import { inventoryOwners, pruneDeletedInventory, sameInventoryOwner, validateInventory, type InventoryOwner, type InventoryTopology } from './inventory'
 import { pruneDeletedPrivateDns } from './dns-workspace-admission'
 import { NatGatewayEditor } from './NatGatewayEditor'
@@ -140,9 +141,12 @@ export function NetworkDetail({ topology, owner, nvaBgpPeers, selectedId, select
   const placedLbs = loadBalancers.filter(entity => network?.subnets.some(subnet => subnet.id === lbSubnet(entity)))
   const showLoadBalancers = (values: DetailEntity[]) => <NetworkDetailAttachments entities={values} workloads={workloads} selectedId={selectedId}
     compactLoadBalancers focusRequest={sharedFocus} onSelect={selectWorkload} onActions={entityActions} />
-  const revealOriginal = (entity: DetailEntity) => setSharedFocus((previous) => ({
-    key: `${entity.kind}:${entity.id}`, sequence: (previous?.sequence ?? 0) + 1,
-  }))
+  const revealOriginal = (entity: DetailEntity) => {
+    if (entity.kind === 'nic' && entity.subnetIds[0]) revealSubnet(entity.subnetIds[0])
+    setSharedFocus((previous) => ({
+      key: `${entity.kind}:${entity.id}`, sequence: (previous?.sequence ?? 0) + 1,
+    }))
+  }
   const revealSubnet = (id: string, editor?: string) => {
     const index = network?.subnets.findIndex((subnet) => subnet.id === id) ?? -1
     if (index < 0) return
@@ -394,6 +398,7 @@ export function NetworkDetail({ topology, owner, nvaBgpPeers, selectedId, select
               {localLbs.length > 0 && <div className="detail-internal-lbs">{showLoadBalancers(localLbs.filter(entity => !publicLb(entity)))}</div>}
               <NetworkDetailAttachments key={subnet.id} entities={attachedEntities.filter((entity) => entity.subnetIds.includes(subnet.id))}
                 workloads={workloads} selectedId={selectedId} selectedTargetId={selectedTargetId} subnetId={subnet.id}
+                focusRequest={sharedFocus}
                 onRevealOriginal={revealOriginal} onSelect={selectWorkload} onActions={entityActions} />
               {localLbs.length > 0 && <div className="detail-public-lbs">{showLoadBalancers(localLbs.filter(entity => publicLb(entity)))}</div>}
               </div></details>
@@ -412,6 +417,7 @@ export function NetworkDetail({ topology, owner, nvaBgpPeers, selectedId, select
             <h4>{t('Shared original entities')}</h4>
             <p>{t('Each shared entity is shown once here. Subnet branches are references to this original, not copies or forwarding paths.')}</p>
             <NetworkDetailAttachments entities={sharedEntities} workloads={workloads} selectedId={selectedId} selectedTargetId={selectedTargetId}
+              relatedNics={attachedEntities.filter(entity => entity.kind === 'nic')}
               focusRequest={sharedFocus} subnetNames={subnetNames} onRevealSubnet={revealSubnet} onRevealOriginal={revealOriginal} onSelect={selectWorkload} onActions={entityActions} />
           </section>}
           {attachedEntities.some((entity) => !entity.subnetIds.length) && <section className="detail-network-devices" aria-label={t('Network-level associations')}>
@@ -477,6 +483,14 @@ export function NetworkDetail({ topology, owner, nvaBgpPeers, selectedId, select
             <code>{workload.id}</code>
             {applicationSelection.workloadIds.has(workload.id) && <p data-testid="application-workload-reference"><strong>{t('Selected application reference')}</strong></p>}
             {workload.backingDeviceId && <p>{t('Existing router backing identity')}: <code>{workload.backingDeviceId}</code></p>}
+            {topology.version === 2 && topology.vnets.flatMap(vnet => vnet.appliances)
+              .filter(device => device.id === workload.backingDeviceId && device.interfaceRouting).map(device =>
+                <NvaGuestRoutes key={device.id} routing={device.interfaceRouting!}
+                  snat={topology.inventory?.routerSnatPolicies?.find(policy => policy.owner.kind === 'appliance' && policy.owner.id === device.id)}
+                  dnat={topology.inventory?.routerDnatPolicies?.find(policy => policy.owner.kind === 'appliance' && policy.owner.id === device.id)}
+                  onChange={update => change(draft => {
+                  if (draft.version === 2) update(draft.vnets.flatMap(vnet => vnet.appliances).find(entry => entry.id === device.id)!.interfaceRouting!)
+                })} />)}
             {nics.filter((nic) => workload.nicIds.includes(nic.id)).map((nic) => <div key={nic.id}>
               <strong>{nic.name}</strong>
               {nic.ipConfigurations.map((config) => <p key={config.id} className="detail-association">
@@ -506,7 +520,8 @@ export function NetworkDetail({ topology, owner, nvaBgpPeers, selectedId, select
                   <strong>{t('Managed VNRA')}: {device.name}</strong> · <code>{device.privateIp}</code> · <code>{device.id}</code>
                   <button type="button" onClick={() => leaveFor(() => onApplianceAction(owner.id, device.id, 'configure'))}>{t('Configure Managed VNRA')}</button>
                   <button type="button" onClick={() => leaveFor(() => onApplianceAction(owner.id, device.id, 'routes'))}>{t('Inspect Appliance Subnet Effective Routes')}</button>
-                </div> : device.kind === 'azure-firewall' ? <Suspense fallback={null}><FirewallPolicyEditor topology={topology} applianceId={device.id} change={change} /></Suspense> : <>
+                </div> : device.kind === 'azure-firewall' ? <Suspense fallback={null}><FirewallPolicyEditor topology={topology} applianceId={device.id} change={change} /></Suspense>
+                  : device.interfaceRouting ? <p>{t('Interface-bound NAT is authored in native JSON. These declarations do not establish guest policy, readiness or live sessions.')}</p> : <>
                   <RouterSnatEditor topology={topology} owner={{ kind: 'appliance', id: device.id }} name={device.name}
                     kind="nva-snat" change={change} />
                   <DnatEditor topology={topology} owner={{ kind: 'appliance', id: device.id }} name={device.name}

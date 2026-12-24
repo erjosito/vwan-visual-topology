@@ -27,6 +27,7 @@ export interface FiveTuple {
 }
 export interface PacketRequest { source: PacketEndpoint; target: PacketEndpoint; protocol: 'tcp' | 'udp'; sourcePort: number; destinationPort: number }
 export interface PacketStep {
+  nvaInterfaces?: import('./azure-net/engine').AzTraceHop['nvaInterfaces']
   entity: { kind: string; id: string; vnetId?: string }
   before: FiveTuple
   after: FiveTuple | null
@@ -276,6 +277,7 @@ export function tracePacket(topology: InventoryTopology, request: PacketRequest,
           || siteProbe && trace.status === 'not-assessed' && hop.action === 'dropped' ? null : packet, evidence: hop.detail,
         ...(hop.edgeId ? { edgeId: hop.edgeId } : {}), ...(hop.matchedRoute ? { routeId: hop.matchedRoute.id } : {}),
         ...(hop.hubTableId ? { tableId: hop.hubTableId } : {}),
+        ...(hop.nvaInterfaces ? { nvaInterfaces: hop.nvaInterfaces } : {}),
       }, ...(hop.haPorts ? [{ entity: { kind: 'load-balancer', id: hop.haPorts.loadBalancerId }, before: packet,
         after: hop.haPorts.status === 'selected' ? packet : null, routeId: hop.haPorts.ruleId, evidence: hop.haPorts.reason }] : [])]),
     }
@@ -344,14 +346,15 @@ export function tracePacket(topology: InventoryTopology, request: PacketRequest,
       }
     }
   }
-  const haPreserved = forwardHa.length === 1 && forwardHa[0].status === 'selected' && !Array.isArray(forward.native)
+  const haPreserved = forwardHa.length === 1 && !forwardHa[0].interfaceAware && forwardHa[0].status === 'selected' && !Array.isArray(forward.native)
     && forward.native?.traversedApplianceIds.length === 1 && forward.native.traversedApplianceIds[0] === forwardHa[0].applianceId
     && request.source.kind === 'workload' && request.target.kind === 'workload'
   const egress: Pick<PacketResult, 'translation' | 'egress'> = sourceNsg.outcome === 'denied' ? { translation: 'not-assessed' as const }
     : hypothetical ? { translation: 'not-assessed' } : haPreserved ? { translation: 'none' } : applyInternetEgress(topology, request, forward, reply, nativeSimulation)
   const nsg = completePacketNsg(topology, request.target, forward, reply, sourceNsg, nativeSimulation,
     egress.translation === 'snat' ? 'snat' : egress.translation === 'none' ? 'none' : 'not-assessed')
-  if (haPorts && (haPorts.symmetry !== 'symmetric' || reply.routing !== 'reachable')) {
+  if (haPorts && !(forwardHa[0]?.interfaceAware && request.target.kind === 'external' && egress.translation === 'snat')
+    && (haPorts.symmetry !== 'symmetric' || reply.routing !== 'reachable')) {
     delete reply.session
     nsg.reply = { outcome: 'not-assessed', checks: [] }
   }

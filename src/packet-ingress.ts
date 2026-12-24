@@ -1,4 +1,4 @@
-import { inventoryOwners, namedEndpoints, ownsInventoryAddress, type InventoryOwner, type InventoryTopology, type NamedEndpoint } from './inventory'
+import { inventoryOwners, namedEndpoints, ownsInventoryAddress, type InventoryOwner, type InventoryTopology, type NamedEndpoint, type WorkloadIpReference } from './inventory'
 import { cidr, contains, ipv4 } from './validation'
 import { simulate, type Simulation } from './routing'
 import { traceNodePath } from './paths'
@@ -7,6 +7,8 @@ import { completePacketNsg, type TupleUncertainty } from './packet-security'
 import type { FiveTuple, PacketLeg, PacketRequest, PacketResult, WorkloadEndpoint } from './packet-flow'
 import { resolveServiceConnectionPoint, type ApplicationFrontendReference, type ServiceConnectionPoint } from './packet-service-point'
 import { firewallPolicyDnatMatch, resolveFirewallPolicy, resolveFirewallPolicyTopology } from './firewall-policy'
+import { nvaInterfaces, type NvaInterfaceEvidence } from './azure-net/nva-interfaces'
+import { publicHaPortsConfiguration } from './ha-ports-configuration'
 
 const reverse = (tuple: FiveTuple): FiveTuple => ({ ...tuple, sourceAddress: tuple.destinationAddress, destinationAddress: tuple.sourceAddress,
   sourcePort: tuple.destinationPort, destinationPort: tuple.sourcePort })
@@ -48,13 +50,14 @@ function route(topology: InventoryTopology, simulation: Simulation | AzSimulatio
   reasons: [mappedResponse ? 'The selected Internet route uses only this established response mapping; unsolicited outbound permission is not inferred.' : native.summaryReason],
   steps: native.hops.map((hop) => ({ entity: { kind: hop.nodeKind, id: hop.nodeId, vnetId: hop.vnetId }, before: tuple, after: tuple, evidence: hop.detail,
     ...(hop.edgeId ? { edgeId: hop.edgeId } : {}), ...(hop.matchedRoute ? { routeId: hop.matchedRoute.id } : {}),
-    ...(hop.hubTableId ? { tableId: hop.hubTableId } : {}) })) }
+    ...(hop.hubTableId ? { tableId: hop.hubTableId } : {}),
+    ...(hop.nvaInterfaces ? { nvaInterfaces: hop.nvaInterfaces } : {}) })) }
 }
 
 export { route as traceInventoryPacketLeg }
 
 export function tracePublicIngress(topology: InventoryTopology, request: PacketRequest, simulation?: Simulation | AzSimulationResult,
-  serviceFrontend?: ApplicationFrontendReference): PacketResult {
+  serviceFrontend?: ApplicationFrontendReference, selectedNva?: WorkloadIpReference): PacketResult {
   topology = resolveFirewallPolicyTopology(topology)
   const result: PacketResult = { source: request.source, target: request.target,
     forward: { direction: 'forward', routing: 'not-assessed', steps: [], reasons: [] },
@@ -85,7 +88,12 @@ export function tracePublicIngress(topology: InventoryTopology, request: PacketR
   const original: FiveTuple = { sourceAddress: source.address, destinationAddress: frontend.address,
     protocol: request.protocol, sourcePort: request.sourcePort, destinationPort: request.destinationPort }
   result.forward.tuple = original
-  const policies = topology.inventory?.routerDnatPolicies?.filter((policy) => policy.publicIpIds.includes(frontendId)) ?? []
+  const ha = selectedNva && topology.version === 2 ? publicHaPortsConfiguration(topology, frontendId) : undefined
+  const backend = ha?.backends.find((backend) => backend.wan.workloadId === selectedNva!.workloadId
+    && backend.wan.nicId === selectedNva!.nicId && backend.wan.ipConfigurationId === selectedNva!.ipConfigurationId)
+  if (selectedNva && !backend) return stop('The public LB selection lacks qualified original dual-interface ownership.')
+  const policies = topology.inventory?.routerDnatPolicies?.filter((policy) => policy.publicIpIds.includes(frontendId)
+    && (!backend || policy.owner.kind === 'appliance' && policy.owner.id === backend.device.id)) ?? []
   const direct = namedEndpoints(topology).filter((entry) => entry.config.publicIpId === frontendId && !entry.workload.backingDeviceId)
   if (policies.length + direct.length > 1) return stop('The frontend has ambiguous service or NIC ownership; no backend is selected.')
   let endpoint: NamedEndpoint | undefined = direct[0]
@@ -97,6 +105,9 @@ export function tracePublicIngress(topology: InventoryTopology, request: PacketR
   let deviceOwner: InventoryOwner | undefined
   let deviceSubnetId: string | undefined
   let deviceSubnetPrefix: string | undefined
+  let ingressInterface: NvaInterfaceEvidence | undefined
+  let translationInterface: NvaInterfaceEvidence | undefined
+  let guestEgress: NvaInterfaceEvidence | undefined
   const policy = policies[0]
   if (!policy && !endpoint) {
     const gateway = topology.inventory?.natGateways?.some((gateway) => gateway.publicIpIds.includes(frontendId))
@@ -123,29 +134,50 @@ export function tracePublicIngress(topology: InventoryTopology, request: PacketR
     if (policy.owner.kind !== 'appliance' || topology.version !== 2) return stop('The original secured-hub private translation interface is not modeled.')
     const vnet = topology.vnets.find((vnet) => vnet.appliances.some((device) => device.id === policy.owner.id))
     const device = vnet?.appliances.find((device) => device.id === policy.owner.id)
-    const subnet = vnet?.subnets.find((subnet) => subnet.id === device?.subnetId)
+    if (device?.interfaceRouting && policy.kind === 'nva-dnat') {
+      const interfaces = nvaInterfaces(topology as Extract<InventoryTopology, { version: 2 }>, vnet!, device)
+      ingressInterface = interfaces.find(ref => ref.id === policy.ingressInterfaceId)
+      translationInterface = interfaces.find(ref => ref.id === policy.sourceTranslationInterfaceId)
+      if (device.interfaceRouting.guestTranslation !== 'declared' || !ingressInterface) {
+        return stop('Interface-aware guest DNAT is unknown or lacks its original ingress binding; no guest rule is inferred.')
+      }
+      const config = topology.inventory?.nics.find(nic => nic.id === ingressInterface!.nicId)?.ipConfigurations
+        .find(config => config.id === ingressInterface!.ipConfigurationId)
+      if (config?.publicIpId !== frontendId && (!backend || backend.wan.id !== ingressInterface.id)) {
+        return stop('Public DNAT requires its original ingress NIC/IP or an explicitly qualified floating public LB selection.')
+      }
+    }
+    const subnet = vnet?.subnets.find((subnet) => subnet.id === (ingressInterface?.subnetId ?? device?.subnetId))
     if (!device?.privateIp || !subnet) return stop('The original translation interface or subnet is unknown.')
     if (device.kind !== (policy.kind === 'firewall-dnat' ? 'azure-firewall' : 'nva-vm')) return stop('The declared DNAT service does not match its original device.')
     if (device.simulatedVmFailure) return stop('The original DNAT VM is unavailable in the simulated VM failure.', true)
     if (!device.enableIpForwarding) return stop('The original DNAT appliance has IP forwarding disabled.', true)
     if (policy.kind === 'firewall-dnat' && subnet.name !== 'AzureFirewallSubnet') return stop('Firewall public DNAT requires its original AzureFirewallSubnet.')
     if ((!endpoint || !endpointValid(topology, endpoint)) && !servicePoint) return stop('The DNAT target has missing, unknown or ambiguous original NIC addressing.')
-    deviceId = device.id; deviceAddress = device.privateIp; deviceSubnetId = subnet.id
+    deviceId = device.id; deviceAddress = ingressInterface?.address ?? device.privateIp; deviceSubnetId = subnet.id
     deviceOwner = { kind: 'vnet', id: vnet!.id }; deviceSubnetPrefix = subnet.prefix
     mapped = { ...original, destinationAddress: servicePoint?.address ?? endpoint!.config.privateIp!, destinationPort: rule.translatedPort,
-      sourceAddress: policy.kind === 'firewall-dnat' || policy.sourceTranslation === 'interface' ? device.privateIp : original.sourceAddress }
+      sourceAddress: policy.kind === 'firewall-dnat' || policy.sourceTranslation === 'interface'
+        ? translationInterface?.address ?? device.privateIp : original.sourceAddress }
     if (policy.kind === 'firewall-dnat') uncertainty = { sourceAddressPrefixes: [subnet.prefix] }
-    const pre = policy.kind === 'nva-dnat' ? { ...original, destinationAddress: device.privateIp } : original
+    const pre = policy.kind === 'nva-dnat' && !backend ? { ...original, destinationAddress: deviceAddress } : original
     const nativeSimulation = simulation ?? simulateAzNet(topology)
     result.forward = route(topology, nativeSimulation, deviceOwner, subnet.id, mapped, 'forward',
-      { owner: servicePoint?.owner ?? endpoint!.nic.owner, subnetId: servicePoint?.subnetId ?? endpoint!.config.subnetId }, device.id, device.privateIp)
+      { owner: servicePoint?.owner ?? endpoint!.nic.owner, subnetId: servicePoint?.subnetId ?? endpoint!.config.subnetId }, device.id, deviceAddress)
     result.forward.tuple = original
     if (hasOtherRouter(result.forward, device.id)) return stop('Downstream gateways or additional translation stages are unassessed; DNAT does not bypass them.')
     const index = result.forward.steps.findIndex((step) => step.entity.kind === 'appliance' && step.entity.id === device.id)
     if (index < 0) return stop('The original DNAT waypoint is absent from native forwarding evidence.')
+    const interfaceEvidence = result.forward.steps[index].nvaInterfaces
+    guestEgress = interfaceEvidence?.egress
+    if (ingressInterface && (!guestEgress || translationInterface && translationInterface.id !== guestEgress.id)) {
+      if (result.forward.routing !== 'reachable') return result
+      return stop('The declared guest source translation must use the independently selected egress interface; no primary-interface fallback is inferred.')
+    }
     result.forward.steps = result.forward.steps.map((step, position) => position < index ? { ...step, before: pre, after: pre }
       : { ...step, ...(uncertainty ? { uncertainty } : {}) })
     result.forward.steps.splice(index, 0, { entity: { kind: 'appliance', id: device.id }, before: pre, after: pre,
+      ...(interfaceEvidence ? { nvaInterfaces: interfaceEvidence } : {}),
       evidence: 'The original ingress interface is evaluated before guest translation; packet evidence stops here if its subnet/NIC NSG denies the new flow.' },
     { entity: { kind: 'appliance', id: device.id }, before: pre, after: mapped, routeId: rule.id,
       ...(resolveFirewallPolicy(topology, device.id) ? { firewallPolicy: firewallPolicyDnatMatch(resolveFirewallPolicy(topology, device.id)!, rule.id) } : {}),
@@ -153,7 +185,8 @@ export function tracePublicIngress(topology: InventoryTopology, request: PacketR
         ? 'The matching Firewall public DNAT rule translates the backend destination and source to an illustrative AzureFirewallSubnet address, preserving the client source port.'
         : 'The explicit NVA guest DNAT rule translates its original frontend interface to the selected backend; source translation follows only the declared guest behavior.' })
     result.forward.steps.unshift({ entity: { kind: 'public-ip', id: frontendId }, before: original, after: pre,
-      evidence: policy.kind === 'nva-dnat' ? 'Public-IP platform mapping reaches the original NVA private interface before guest DNAT and NIC/subnet filtering.'
+      evidence: backend ? 'Floating public LB preserves the public destination at original WAN filtering; no platform destination rewrite is inferred.'
+        : policy.kind === 'nva-dnat' ? 'Public-IP platform mapping reaches the original NVA private interface before guest DNAT and NIC/subnet filtering.'
         : 'The selected public IP belongs to the explicitly configured Firewall frontend.' })
   } else {
     if (!endpoint || !endpointValid(topology, endpoint)) return stop('The public VM association has unknown or ambiguous original NIC addressing.')
@@ -179,7 +212,7 @@ export function tracePublicIngress(topology: InventoryTopology, request: PacketR
       before: response, after: reverse(original), evidence: 'Conditional response reverses this VM ingress mapping. NAT Gateway precedence for new outbound flows does not replace the existing public-IP response owner.' })
   } else if (mapped.sourceAddress !== original.sourceAddress) {
     result.reply = route(topology, nativeSimulation, targetOwner, targetSubnet, response, 'reply',
-      { owner: deviceOwner!, subnetId: deviceSubnetId! })
+      { owner: deviceOwner!, subnetId: translationInterface?.subnetId ?? deviceSubnetId! })
     if (uncertainty) result.reply.steps = result.reply.steps.map((step) => ({
       ...step, uncertainty: { destinationAddressPrefixes: uncertainty.sourceAddressPrefixes },
     }))
@@ -199,11 +232,21 @@ export function tracePublicIngress(topology: InventoryTopology, request: PacketR
       }
     }
     if (result.reply.routing === 'reachable') {
-      const outbound = route(topology, nativeSimulation, deviceOwner!, deviceSubnetId!, reverse(original), 'reply',
-        undefined, deviceId, deviceAddress, true)
+      const outboundTuple = ingressInterface && !backend ? reverse({ ...original, destinationAddress: ingressInterface.address }) : reverse(original)
+      const outbound = route(topology, nativeSimulation, deviceOwner!, translationInterface?.subnetId ?? deviceSubnetId!, outboundTuple, 'reply',
+        undefined, deviceId, translationInterface?.address ?? deviceAddress, true)
       if (hasOtherRouter(outbound, deviceId)) outbound.routing = 'not-assessed'
-      result.reply.steps.push({ entity: { kind: 'appliance', id: deviceId! }, before: response, after: reverse(original),
+      if (ingressInterface && !outbound.steps.some(step => step.nvaInterfaces?.egress?.id === ingressInterface!.id)) {
+        outbound.routing = outbound.routing === 'unreachable' ? 'unreachable' : 'not-assessed'
+        outbound.reasons.push('Independent guest return routing does not select the original public ingress interface.')
+      }
+      result.reply.steps.push({ entity: { kind: 'appliance', id: deviceId! }, before: response, after: outboundTuple,
         evidence: 'The backend response reaches the original translation owner and reverses the configured source/destination mapping for this flow only.' }, ...outbound.steps)
+      if (ingressInterface && outbound.routing === 'reachable') result.reply.steps.push({
+        entity: { kind: 'public-ip', id: frontendId }, before: outboundTuple, after: reverse(original),
+        evidence: backend ? 'Conditional floating-service response retains the original public frontend source after independent guest and Azure return lookups.'
+          : 'Conditional response reverses the original ingress interface public-IP platform mapping only after independent guest and Azure return lookups.',
+      })
       result.reply.routing = outbound.routing
       result.reply.reasons.push(...outbound.reasons)
     }
@@ -215,9 +258,20 @@ export function tracePublicIngress(topology: InventoryTopology, request: PacketR
       result.reply.reasons.push('The preserved-client response does not route through its original DNAT owner; inverse translation cannot be applied.')
     } else if (hasOtherRouter(result.reply, deviceId)) result.reply.routing = 'not-assessed'
     else {
-      result.reply.steps = result.reply.steps.map((step, position) => position > index ? { ...step, before: reverse(original), after: reverse(original) } : step)
-      result.reply.steps.splice(index + 1, 0, { entity: { kind: 'appliance', id: deviceId! }, before: response, after: reverse(original),
+      const returnedInterface = result.reply.steps[index].nvaInterfaces?.egress
+      if (ingressInterface && returnedInterface?.id !== ingressInterface.id) {
+        result.reply.routing = result.reply.routing === 'unreachable' ? 'unreachable' : 'not-assessed'
+        result.reply.reasons.push('Independent guest return routing does not select the original public ingress interface.')
+      }
+      const inverse = ingressInterface && !backend ? reverse({ ...original, destinationAddress: ingressInterface.address }) : reverse(original)
+      result.reply.steps = result.reply.steps.map((step, position) => position > index ? { ...step, before: inverse, after: inverse } : step)
+      result.reply.steps.splice(index + 1, 0, { entity: { kind: 'appliance', id: deviceId! }, before: response, after: inverse,
         evidence: 'The preserved-client response follows the required original DNAT owner before reversing the backend mapping.' })
+      if (ingressInterface && result.reply.routing === 'reachable') result.reply.steps.push({
+        entity: { kind: 'public-ip', id: frontendId }, before: inverse, after: reverse(original),
+        evidence: backend ? 'Conditional floating-service response retains its original public frontend; no new outbound permission or cross-LB symmetry is inferred.'
+          : 'Conditional response reverses the original WAN public-IP mapping; no new outbound permission is inferred.',
+      })
     }
   }
   if (result.reply.routing === 'reachable') result.reply.session = 'conditional-response'

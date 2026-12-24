@@ -1,0 +1,121 @@
+{
+  "version": 2,
+  "kind": "azure-network-topology",
+  "name": "OPNazure TwoNics - declared guest NAT",
+  "vnets": [{
+    "id": "vnet-opn",
+    "name": "TwoNics network",
+    "region": "westeurope",
+    "prefixes": ["10.0.0.0/16"],
+    "role": "hub-vnet",
+    "subnets": [
+      { "id": "untrusted", "name": "Untrusted-Subnet", "prefix": "10.0.0.0/24", "defaultOutboundAccess": false },
+      { "id": "trusted", "name": "Trusted-Subnet", "prefix": "10.0.1.0/24", "defaultOutboundAccess": false },
+      { "id": "windows", "name": "Windows-Subnet", "prefix": "10.0.2.0/24", "defaultOutboundAccess": false, "routeTableId": "rt-windows" }
+    ],
+    "gateways": [],
+    "appliances": [{
+      "id": "opnsense",
+      "name": "OPNsense",
+      "kind": "nva-vm",
+      "subnetId": "untrusted",
+      "privateIp": "10.0.0.4",
+      "enableIpForwarding": true,
+      "staticRoutes": [],
+      "interfaceRouting": {
+        "guestForwarding": "enabled",
+        "guestTranslation": "declared",
+        "interfaces": [
+          { "id": "wan", "role": "wan", "workloadId": "vm-opn", "nicId": "nic-wan", "ipConfigurationId": "ip-wan" },
+          { "id": "lan", "role": "lan", "workloadId": "vm-opn", "nicId": "nic-lan", "ipConfigurationId": "ip-lan" }
+        ],
+        "routes": [
+          { "id": "guest-windows", "prefix": "10.0.2.0/24", "enabled": true, "nextHopKind": "azure", "egressInterfaceId": "lan" },
+          { "id": "guest-trusted", "prefix": "10.0.1.0/24", "enabled": true, "nextHopKind": "azure", "egressInterfaceId": "lan" },
+          { "id": "guest-default", "prefix": "0.0.0.0/0", "enabled": true, "nextHopKind": "azure", "egressInterfaceId": "wan" },
+          { "id": "guest-return-blackhole", "prefix": "10.0.2.4/32", "enabled": false, "nextHopKind": "drop" }
+        ]
+      }
+    }]
+  }],
+  "vnetPeerings": [],
+  "udrTables": [{
+    "id": "rt-windows",
+    "name": "Windows routed through firewall (explicit opt-in)",
+    "disableBgpRoutePropagation": false,
+    "routes": [
+      { "id": "default-to-lan", "name": "Default through trusted NIC", "prefix": "0.0.0.0/0", "nextHopType": "VirtualAppliance", "nextHopIp": "10.0.1.4", "enabled": true },
+      { "id": "management", "name": "Management source Internet exception", "prefix": "203.0.113.10/32", "nextHopType": "Internet", "enabled": true }
+    ]
+  }],
+  "sites": [],
+  "erLocations": [],
+  "erLinks": [],
+  "vpnConnections": [],
+  "siteLinks": [],
+  "vwanHubs": [],
+  "vwanPeerings": [],
+  "routeMaps": [],
+  "inventory": {
+    "workloads": [
+      { "id": "vm-opn", "name": "OPNsense", "nicIds": ["nic-wan", "nic-lan"], "backingDeviceId": "opnsense" },
+      { "id": "vm-windows", "name": "Windows workload", "nicIds": ["nic-windows"] }
+    ],
+    "nics": [
+      { "id": "nic-wan", "name": "OPNsense untrusted (primary)", "owner": { "kind": "vnet", "id": "vnet-opn" }, "ipConfigurations": [
+        { "id": "ip-wan", "name": "WAN", "subnetId": "untrusted", "privateIp": "10.0.0.4", "publicIpId": "pip-opn", "primary": true }
+      ] },
+      { "id": "nic-lan", "name": "OPNsense trusted", "owner": { "kind": "vnet", "id": "vnet-opn" }, "ipConfigurations": [
+        { "id": "ip-lan", "name": "LAN", "subnetId": "trusted", "privateIp": "10.0.1.4", "primary": true }
+      ] },
+      { "id": "nic-windows", "name": "Windows NIC", "owner": { "kind": "vnet", "id": "vnet-opn" }, "ipConfigurations": [
+        { "id": "ip-windows", "name": "Windows", "subnetId": "windows", "privateIp": "10.0.2.4", "publicIpId": "pip-windows", "primary": true }
+      ] }
+    ],
+    "publicIps": [
+      { "id": "pip-opn", "name": "OPNsense WAN public IP", "sku": "Standard", "allocation": "Static", "address": "20.80.0.10" },
+      { "id": "pip-windows", "name": "Windows management public IP", "sku": "Standard", "allocation": "Static", "address": "20.80.0.11" }
+    ],
+    "routerSnatPolicies": [{
+      "owner": { "kind": "appliance", "id": "opnsense" },
+      "kind": "nva-snat",
+      "egressInterfaceId": "wan",
+      "sourcePrefixes": ["10.0.1.0/24", "10.0.2.0/24"],
+      "destinationPrefixes": ["0.0.0.0/0"],
+      "protocol": "any",
+      "publicIpIds": ["pip-opn"]
+    }],
+    "routerDnatPolicies": [{
+      "owner": { "kind": "appliance", "id": "opnsense" },
+      "kind": "nva-dnat",
+      "ingressInterfaceId": "wan",
+      "sourceTranslation": "preserve",
+      "publicIpIds": ["pip-opn"],
+      "rules": [{
+        "id": "manual-rdp",
+        "name": "Authored optional guest port forward (not template automation)",
+        "priority": 100,
+        "protocol": "tcp",
+        "sourcePrefixes": ["0.0.0.0/0"],
+        "publicIpId": "pip-opn",
+        "frontendPort": 3389,
+        "target": { "workloadId": "vm-windows", "nicId": "nic-windows", "ipConfigurationId": "ip-windows" },
+        "translatedPort": 3389
+      }]
+    }],
+    "networkSecurityGroups": [
+      { "id": "nsg-opn", "name": "OPNsense explicit NIC permission", "rules": [
+        { "id": "allow-authored", "name": "Allow-Authored-Test-Traffic", "priority": 4096, "direction": "inbound", "action": "allow", "protocol": "any", "sources": ["*"], "destinations": ["*"], "sourcePorts": ["*"], "destinationPorts": ["*"] },
+        { "id": "allow-outbound", "name": "Allow-Authored-Outbound", "priority": 4096, "direction": "outbound", "action": "allow", "protocol": "any", "sources": ["*"], "destinations": ["*"], "sourcePorts": ["*"], "destinationPorts": ["*"] }
+      ] },
+      { "id": "nsg-windows", "name": "Windows RDP permission", "rules": [
+        { "id": "rdp", "name": "Allow-Example-RDP", "priority": 100, "direction": "inbound", "action": "allow", "protocol": "tcp", "sources": ["*"], "destinations": ["10.0.2.4"], "sourcePorts": ["*"], "destinationPorts": ["3389"] }
+      ] }
+    ],
+    "nsgAssociations": [
+      { "owner": { "kind": "vnet", "id": "vnet-opn" }, "target": { "kind": "nic", "id": "nic-wan" }, "nsgId": "nsg-opn" },
+      { "owner": { "kind": "vnet", "id": "vnet-opn" }, "target": { "kind": "nic", "id": "nic-lan" }, "nsgId": "nsg-opn" },
+      { "owner": { "kind": "vnet", "id": "vnet-opn" }, "target": { "kind": "nic", "id": "nic-windows" }, "nsgId": "nsg-windows" }
+    ]
+  }
+}

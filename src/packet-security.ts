@@ -214,12 +214,13 @@ function transitNsg(topology: InventoryTopology, forward: PacketLeg, simulation:
   if (!forward.tuple || !forward.native) return []
   const checks: NsgCheck[] = []
   const assess = (owner: InventoryOwner, deviceId: string, subnetId: string, before: FiveTuple, after: FiveTuple,
-    uncertainty?: TupleUncertainty, inboundUncertainty?: TupleUncertainty, interfaceAddress?: string) => {
+    uncertainty?: TupleUncertainty, inboundUncertainty?: TupleUncertainty, interfaceAddress?: string,
+    directions: readonly ('inbound' | 'outbound')[] = ['inbound', 'outbound']) => {
     const start = checks.length
     const endpoint = namedEndpoints(topology).find(({ workload, nic, config }) => workload.backingDeviceId === deviceId
       && nic.owner.kind === owner.kind && nic.owner.id === owner.id && config.subnetId === subnetId
       && !!interfaceAddress && config.privateIp === interfaceAddress)
-    for (const direction of ['inbound', 'outbound'] as const) {
+    for (const direction of directions) {
       const tuple = direction === 'inbound' ? before : after
       const comparedUncertainty = direction === 'outbound' ? uncertainty : inboundUncertainty
       const context = { ...nsgScope(topology, owner, subnetId, simulation),
@@ -247,6 +248,28 @@ function transitNsg(topology: InventoryTopology, forward: PacketLeg, simulation:
       const local = mapped?.entity.kind === 'appliance' && mapped.entity.id === device.id && mapped.after ? mapped : step
       const unknown = translation === 'not-assessed' ? { sourceAddressPrefixes: ['0.0.0.0/0'], sourcePorts: [0, 65535] as [number, number] } : local.uncertainty
       const priorRouter = forward.steps.slice(0, index).some((step) => step.entity.kind === 'appliance')
+      if (device.interfaceRouting) {
+        const owner = { kind: 'vnet', id: vnet.id } as const
+        const evidence = step.nvaInterfaces
+        if (!evidence) {
+          checks.push({ owner, target: { kind: 'interface-unknown', id: device.id }, direction: 'inbound',
+            tuple: step.before, outcome: 'not-assessed', reason: 'Original NVA ingress/egress interface evidence is missing.' })
+          continue
+        }
+        const inboundUnknown = step.uncertainty ?? (priorRouter && translation === 'not-assessed'
+          ? { sourceAddressPrefixes: ['0.0.0.0/0'], sourcePorts: [0, 65535] as [number, number] } : undefined)
+        assess(owner, device.id, evidence.ingress.subnetId, step.before, step.before,
+          undefined, inboundUnknown, evidence.ingress.address, ['inbound'])
+        if (evidence.egress && !checks.some(check => check.outcome === 'denied')) {
+          const outputUnknown: TupleUncertainty | undefined = translation === 'not-assessed'
+            ? { sourceAddressPrefixes: ['0.0.0.0/0'], destinationAddressPrefixes: ['0.0.0.0/0'],
+              sourcePorts: [0, 65535], destinationPorts: [0, 65535] } : unknown
+          assess(owner, device.id, evidence.egress.subnetId, step.before, local.after ?? step.before,
+            outputUnknown, undefined, evidence.egress.address, ['outbound'])
+        }
+        if (checks.some(check => check.outcome === 'denied')) break
+        continue
+      }
       assess({ kind: 'vnet', id: vnet.id }, device.id, device.subnetId, step.before, local.after ?? step.before, unknown,
         step.uncertainty ?? (priorRouter && translation === 'not-assessed'
           ? { sourceAddressPrefixes: ['0.0.0.0/0'], sourcePorts: [0, 65535] } : undefined), device.privateIp)

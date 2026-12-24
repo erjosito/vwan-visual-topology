@@ -1,6 +1,8 @@
 import { failedWorkloadVm, loadBalancerOutboundCandidates, natGatewayForSubnet, sameInventoryOwner, workloadEndpointKey, type InventoryOwner, type InventoryTopology } from './inventory'
 import type { ApplicationReference } from './application'
 import type { AzNvaBgpPeer } from './azure-net/engine'
+import { nvaInterfaces, type NvaInterfaceEvidence } from './azure-net/nva-interfaces'
+import type { AzAppliance } from './azure-net/model'
 
 export function networkDetailInternetPosture(topology: InventoryTopology, owner: InventoryOwner, subnetId: string) {
   const inventory = topology.inventory
@@ -63,6 +65,10 @@ export type DetailTarget =
   | { kind: 'network' | 'subnet' | 'appliance' | 'gateway' | 'route-server' | 'site'; id: string }
 
 export interface DetailEntity {
+  nvaInterfaces?: NvaInterfaceEvidence[]
+  nvaRouting?: AzAppliance['interfaceRouting']
+  nvaSnat?: import('./inventory').RouterSnatPolicy
+  nvaDnat?: import('./inventory').RouterDnatPolicy
   id: string
   name: string
   kind: 'nic' | 'appliance' | 'gateway' | 'route-server' | 'nat' | 'load-balancer' | 'private-endpoint' | 'application'
@@ -74,6 +80,7 @@ export interface DetailEntity {
   backingDeviceId?: string
   simulatedVmFailure?: boolean
   nicIds?: string[]
+  lbMemberships?: { id: string; name: string; poolId: string; ipConfigurationId: string }[]
   target?: DetailTarget
   original: object
   backendHealth?: {
@@ -85,6 +92,7 @@ export interface DetailEntity {
     simulated?: boolean
   }[]
   loadBalancer?: {
+    rules: { id: string; kind: 'HA ports' | 'Inbound NAT' | 'Outbound SNAT' | 'Service rule'; floating?: boolean }[]
     frontends: { id: string; name: string; kind: 'private' | 'public'; address?: string; subnetId?: string; publicIpId?: string }[]
     pools: { id: string; name: string; unknown: boolean; members: { key: string; workloadId: string; name: string; nicId: string; ipConfigurationId: string; subnetId?: string; address?: string }[] }[]
   }
@@ -102,6 +110,10 @@ export function networkDetailProjection(topology: InventoryTopology, owner: Inve
     addresses: nic.ipConfigurations.flatMap((config) => config.privateIp ? [config.privateIp] : []),
     subnetAddresses: nic.ipConfigurations.flatMap((config) => config.privateIp ? [{ subnetId: config.subnetId, address: config.privateIp }] : []),
     workloadIds: workloads.filter((workload) => workload.nicIds.includes(nic.id)).map((workload) => workload.id),
+    lbMemberships: (inventory?.loadBalancers ?? []).filter((lb) => sameInventoryOwner(lb.owner, owner)).flatMap((lb) =>
+      lb.pools.flatMap((pool) => pool.members.filter((member) => member.nicId === nic.id
+        && workloads.some((workload) => workload.id === member.workloadId && workload.nicIds.includes(nic.id)))
+        .map((member) => ({ id: lb.id, name: lb.name, poolId: pool.id, ipConfigurationId: member.ipConfigurationId })))),
     original: nic,
   }))
   if (topology.version === 1 && owner.kind === 'spoke') {
@@ -151,6 +163,9 @@ export function networkDetailProjection(topology: InventoryTopology, owner: Inve
     subnetIds: [...new Set(lb.frontends.flatMap((frontend) => frontend.kind === 'private' ? [frontend.subnetId] : []))],
     addresses: [], workloadIds: [], original: lb,
     loadBalancer: {
+      rules: [...lb.rules.map((rule) => ({ id: rule.id, kind: rule.haPorts ? 'HA ports' as const : 'Service rule' as const, floating: rule.floatingIp === true })),
+        ...lb.inboundNatRules.map((rule) => ({ id: rule.id, kind: 'Inbound NAT' as const })),
+        ...lb.outboundRules.map((rule) => ({ id: rule.id, kind: 'Outbound SNAT' as const }))],
       frontends: lb.frontends.map((frontend) => frontend.kind === 'private'
         ? { ...frontend, address: frontend.privateIp }
         : { ...frontend, address: inventory?.publicIps.find((ip) => ip.id === frontend.publicIpId)?.address }),
@@ -201,6 +216,16 @@ export function networkDetailProjection(topology: InventoryTopology, owner: Inve
     })
   }
   for (const entity of entities.filter(entity => entity.kind === 'appliance')) {
+    const app = vnet?.appliances.find(app => app.id === entity.id)
+    if (app?.interfaceRouting && topology.version === 2 && vnet) {
+      entity.nvaRouting = app.interfaceRouting
+      entity.nvaSnat = topology.inventory?.routerSnatPolicies?.find(policy => policy.owner.kind === 'appliance' && policy.owner.id === app.id)
+      entity.nvaDnat = topology.inventory?.routerDnatPolicies?.find(policy => policy.owner.kind === 'appliance' && policy.owner.id === app.id)
+      for (const ref of nvaInterfaces(topology, vnet, app)) {
+        const nicEntity = entities.find(entry => entry.kind === 'nic' && entry.id === ref.nicId)
+        if (nicEntity) (nicEntity.nvaInterfaces ??= []).push(ref)
+      }
+    }
     const backingWorkloads = workloads.filter(workload => entity.workloadIds.includes(workload.id))
     const backingNics = nics.filter(nic => backingWorkloads.some(workload => workload.nicIds.includes(nic.id)))
     entity.nicIds = backingNics.map(nic => nic.id)

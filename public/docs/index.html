@@ -348,6 +348,7 @@
         <li><a href="#er-route-learning">ExpressRoute Receiving Controls</a></li>
         <li><a href="#packet-application-scope">Packet &amp; Application Scope</a></li>
         <li><a href="#ha-ports-steering">Internal HA-ports NVA Steering</a></li>
+        <li><a href="#interface-aware-firewalls">TwoNics and Active-Active Firewalls</a></li>
         <li><a href="#learning">Learning &amp; Practice</a></li>
         <li><a href="#mcp-server">Local MCP Server Setup</a></li>
         <li><a href="#samples-catalog">3. Sample JSON Files</a></li>
@@ -378,6 +379,7 @@
         <li><a href="#er-route-learning">ExpressRoute 受信側設定</a></li>
         <li><a href="#packet-application-scope">パケットとアプリケーションの対応範囲</a></li>
         <li><a href="#ha-ports-steering">内部 HA ポート NVA 転送</a></li>
+        <li><a href="#interface-aware-firewalls">TwoNics と Active-Active ファイアウォール</a></li>
         <li><a href="#learning">学習と練習</a></li>
         <li><a href="#mcp-server">ローカル MCP の設定</a></li>
         <li><a href="#samples-catalog">3. サンプル JSON ファイル一覧</a></li>
@@ -870,7 +872,7 @@
             <li>Associate a source-subnet UDR with next-hop type <code>VirtualAppliance</code> and the internal frontend's private IP. Configure the selected NVA's forwarding/onward route and an independent return path through the same required backend.</li>
             <li>Open <strong>Checks &gt; Flow explorer</strong>, choose <strong>Exact curriculum probe</strong> for the exercise or the original source/destination workloads, enable <strong>Add traffic details</strong> if needed, then select <strong>Run</strong>. Inspect the numbered Path, selected backend, probe evidence and symmetry. <strong>Highlight original backend</strong> locates the actual workload. The route next hop stays the VIP and the tuple is preserved, not DNATed.</li>
           </ol>
-          <p>Native JSON retains the rule/guest assumption. Capturing/importing an HA rule alone does not establish that assumption or deployment support. No proprietary hashing, live probes, failover timing, state replication or session continuity is simulated. Direct VIP destinations, nonfloating/public HA ports, multi-NIC, chained steering and extra backend NAT remain unsupported/unassessed. <a href="https://github.com/erjosito/vwan-visual-topology/blob/main/PLATFORM.md#bounded-internal-ha-ports-nva-forwarding-245">Bounded contract</a>.</p>
+          <p>Native JSON retains the rule/guest assumption. Capturing/importing an HA rule alone does not establish that assumption or deployment support. No proprietary hashing, live probes, failover timing, state replication or session continuity is simulated. Outside the explicitly qualified <a href="#interface-aware-firewalls">Active-Active composition</a>, nonfloating/multi-NIC HA and additional backend NAT remain unassessed. Direct internal VIP destinations and arbitrary LB chains are not supported. <a href="https://github.com/erjosito/vwan-visual-topology/blob/main/PLATFORM.md#bounded-internal-ha-ports-nva-forwarding-245">Bounded contract</a>.</p>
         </div>
         <div data-i18n-lang="ja">
           <h2>内部 HA ポート NVA 転送</h2>
@@ -882,7 +884,32 @@
             <li>送信元サブネットの UDR で <code>VirtualAppliance</code> と内部フロントエンドのプライベート IP を指定します。選択 NVA の転送と次のルート、および同じ必要バックエンドを通る独立復路を構成します。</li>
             <li><strong>確認 &gt; フロー エクスプローラー</strong>で演習の正確なプローブまたは元の送信元／宛先を選びます。必要に応じて<strong>トラフィックの詳細を追加</strong>を有効にしてから<strong>実行</strong>し、往復の経路、選択バックエンド、プローブ根拠、対称性を確認します。<strong>元のバックエンドを強調表示</strong>で場所を確認できます。次ホップは VIP のまま、タプルは保持され DNAT されません。</li>
           </ol>
-          <p>ネイティブ JSON はルールとゲスト仮定を保持します。HA ルールの取得／インポートだけでは仮定やデプロイ対応は成立しません。独自ハッシュ、実プローブ、切替時間、状態複製、セッション継続はシミュレーションしません。VIP 直接宛先、非 Floating／パブリック HA ポート、複数 NIC、連鎖転送、追加バックエンド NAT は未対応／未評価です。<a href="https://github.com/erjosito/vwan-visual-topology/blob/main/PLATFORM.md#bounded-internal-ha-ports-nva-forwarding-245">限定契約（英語）</a>。</p>
+          <p>ネイティブ JSON はルールとゲスト仮定を保持します。HA ルールの取得／インポートだけでは仮定やデプロイ対応は成立しません。独自ハッシュ、実プローブ、切替時間、状態複製、セッション継続はシミュレーションしません。明示的に適格な <a href="#interface-aware-firewalls">Active-Active 構成</a>以外の非 Floating／複数 NIC HA と追加 NAT は未評価です。内部 VIP 直接宛先と任意 LB 連鎖は未対応です。<a href="https://github.com/erjosito/vwan-visual-topology/blob/main/PLATFORM.md#bounded-internal-ha-ports-nva-forwarding-245">限定契約（英語）</a>。</p>
+        </div>
+      </section>
+
+      <section class="card" id="interface-aware-firewalls">
+        <div data-i18n-lang="en">
+          <h2>TwoNics and Active-Active Firewalls</h2>
+          <p>Open <strong>Learn &gt; Sample gallery</strong>. <strong>TwoNics</strong> models one original WAN-primary/LAN NVA: Windows egress uses declared guest WAN SNAT then its direct public IP. <strong>Active-Active: original dual-NIC, dual-LB firewalls</strong> preserves two original VMs, each with WAN/LAN NICs. The internal Standard LB has a <strong>nonfloating</strong> HA-ports LAN rule; the public Standard LB retains management NAT, a floating service and outbound SNAT on those same VMs' WAN NICs.</p>
+          <ol>
+            <li>In VNet detail, inspect the original VM, its NIC references and compact LB rule/membership labels. These are declared associations, not forwarding links. Advanced guest/HA contracts are authored in native JSON.</li>
+            <li>Trace <strong>Windows-VM → external 8.8.8.8 TCP 443</strong>: internal LAN selection, explicit guest WAN SNAT, then public LB outbound SNAT. NVA-originated egress has no workload guest-SNAT stage.</li>
+            <li>Trace <strong>external 198.51.100.20 → OPNsense-PublicIP TCP 3389</strong>: independent public selection preserves the public WAN tuple, then declared guest DNAT and optional LAN source translation select Windows. Ports <strong>50443/50444</strong> remain management NAT.</li>
+            <li>Enable <code>return-blackhole</code> in the selected original VM's guest routes: forward egress still works but independent reply routing fails. Simulate whole-VM failure to exclude both of its NICs. Unknown guest/probe state is not a passing witness.</li>
+          </ol>
+          <p>Addresses, health and guest policies are authored assumptions, not captured/live proof or deployment readiness. Preserve-client DNAT does not guarantee return to the public-selected VM. Independent LBs do not imply common hashing, guaranteed symmetry or synchronized sessions. Arbitrary LB/NAT chains, BGP/overlay and Gateway LB/VXLAN remain outside this composition. <a href="https://github.com/erjosito/vwan-visual-topology/blob/main/docs/routing-reference.md#original-active-active-dual-interface-dual-lb-composition">Detailed contract</a>.</p>
+        </div>
+        <div data-i18n-lang="ja">
+          <h2>TwoNics と Active-Active ファイアウォール</h2>
+          <p><strong>学習 &gt; サンプル ギャラリー</strong>を開きます。<strong>TwoNics</strong> は WAN プライマリ／LAN を持つ元 NVA 1 台で、Windows の送信は明示したゲスト WAN SNAT の後に直接パブリック IP を通ります。<strong>Active-Active: 元の 2 NIC・2 LB ファイアウォール</strong> は WAN／LAN NIC を持つ元 VM 2 台を保持します。内部 Standard LB は LAN の<strong>非 Floating</strong> HA ポート規則、パブリック Standard LB は同じ VM の WAN に管理 NAT、Floating サービス、送信 SNAT を保持します。</p>
+          <ol>
+            <li>VNet 詳細で元 VM、その NIC 参照、LB の規則種別とメンバーシップを確認します。関連付けは転送経路ではありません。高度なゲスト／HA 契約はネイティブ JSON で作成します。</li>
+            <li><strong>Windows-VM → 外部 8.8.8.8 TCP 443</strong> をトレースすると、内部 LAN 選択、ゲスト WAN SNAT、パブリック LB 送信 SNAT の順になります。NVA 自身の送信にはワークロードのゲスト SNAT 段階がありません。</li>
+            <li><strong>外部 198.51.100.20 → OPNsense-PublicIP TCP 3389</strong> は独立したパブリック選択です。WAN のパブリック タプルを保持してから、ゲスト DNAT と任意の LAN 送信元変換で Windows に転送します。<strong>50443／50444</strong> は管理 NAT のままです。</li>
+            <li>選択された元 VM のゲスト経路で <code>return-blackhole</code> を有効にすると、往路は維持され独立復路が失敗します。VM 全体の障害は両 NIC を対象外にします。不明なゲスト／プローブ状態を成功とは見なしません。</li>
+          </ol>
+          <p>アドレス、ヘルス、ゲスト規則は作成した仮定であり、取得済み／実環境の証明やデプロイ準備完了ではありません。クライアント保持 DNAT はパブリック選択 VM への復路を保証しません。独立 LB は共通ハッシュ、対称性、同期セッションを意味しません。任意 LB／NAT 連鎖、BGP／オーバーレイ、Gateway LB／VXLAN は対象外です。<a href="https://github.com/erjosito/vwan-visual-topology/blob/main/docs/routing-reference.md#original-active-active-dual-interface-dual-lb-composition">詳細契約（英語）</a>。</p>
         </div>
       </section>
 

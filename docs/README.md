@@ -34,6 +34,43 @@ provider support, UI/headless assessment, capture/export limits and focused evid
 
 ## 1. Step-by-Step Instructions
 
+The **One NVA VM, two forwarding interfaces** gallery example demonstrates
+private dual-NIC transit. Open its VNet detail to see one original NVA VM,
+LAN/WAN NIC attachment references and a compact **NVA guest routes** disclosure.
+In **Configuration and workload inventory**, toggle `guest-servers` to remove
+only the forward guest route. Azure subnet routes and interface NSGs remain
+separate. Guest forwarding and no NAT are explicit authored assumptions; this
+is not dual-LB HA, public NAT or Gateway LB support. See the
+[interface routing contract](routing-reference.md#interface-aware-nva-private-transit).
+
+The **TwoNics: workload egress and independent guest return** gallery adds the
+original WAN-primary/LAN single-NVA shape. Trace **Windows workload → external
+8.8.8.8 TCP 443**: guest SNAT changes the forwarded workload source to WAN,
+then its direct public IP maps it outward. Enable the diagnostic
+`guest-return-blackhole`: forward remains reachable but the independently
+evaluated reply fails. Disable it again.
+Compare Windows public-IP RDP from management source `203.0.113.10` (direct
+Internet return) with optional guest `manual-rdp` DNAT from `198.51.100.20`
+through the NVA. The manual rule is an explicit assumption, not the source
+template's Active-Active-only DNAT automation. Inspect actual ingress/egress
+NIC NSGs and pre/post-translation tuples. NAT is read-only here and authored
+in native JSON. Unknown guest state/capture egress remains unassessed;
+NAT Gateway/public-LB chains, dual-LB HA, Gateway LB, guest readiness and live
+sessions are excluded in that sample. [TwoNics contract](routing-reference.md#twonics-direct-wan-public-translation).
+
+The **Active-Active: original dual-NIC, dual-LB firewalls** gallery adds the
+explicitly qualified Phase 3 composition: two original dual-NIC VMs,
+**nonfloating internal HA ports on LAN**, and public WAN management NAT,
+floating service and outbound SNAT. Trace Windows-VM to Internet to see guest
+WAN SNAT **then** public LB SNAT; trace external TCP 3389 to see independent
+public selection and guest DNAT with LAN source translation. Ports 50443/50444
+remain management NAT. VNet detail shows original NIC/LB memberships and rule
+modes, not duplicate VMs. Enable `return-blackhole` or simulate whole-VM failure.
+Unknown health/guest state is not success; independent LBs do not guarantee
+common hashing, symmetry or synchronized sessions. Guest rules and addresses are
+authored, not live Azure evidence. Gateway LB/VXLAN remains later work.
+[Active-Active contract](routing-reference.md#original-active-active-dual-interface-dual-lb-composition).
+
 Selecting a connected group outlines every declared member VNet with a dashed
 membership halo, including members whose direct connectivity is ineligible.
 This does not select the VNets or prove packet delivery. Membership links remain

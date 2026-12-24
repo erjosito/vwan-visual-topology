@@ -14,6 +14,38 @@
 [機能とドキュメントの対応表（英語）](./capability-documentation-map.md)は、
 ネイティブ プロバイダー、UI／ヘッドレス評価、取得／出力の制限と根拠を結び付けます。
 
+ギャラリーの **1 台の NVA VM と 2 つの転送インターフェイス** は、プライベートの
+デュアル NIC 中継を示します。VNet 詳細では元の NVA VM を 1 台として表示し、
+LAN/WAN NIC とサブネットの参照、およびコンパクトな **NVA のゲスト経路**を確認できます。
+構成とワークロード インベントリで `guest-servers` を無効にすると、往路のみが
+ゲスト経路を失います。Azure サブネットの経路と NIC の NSG は別に適用します。
+ゲスト転送と NAT なしは明示した前提です。2 つの LB による HA、パブリック NAT、
+Gateway LB は対象外です。[契約の詳細（英語）](routing-reference.md#interface-aware-nva-private-transit)。
+
+ギャラリーの **TwoNics: ワークロード送信と独立したゲスト復路** は、WAN をプライマリとする
+1 台の元の LAN/WAN NVA を示します。**Windows workload → 外部 8.8.8.8 TCP 443** を
+追跡すると、ゲスト SNAT で中継ワークロードの送信元を WAN に変換し、その直接関連付けの
+パブリック IP で外部に変換します。診断用の `guest-return-blackhole` を有効にすると往路は維持されますが、
+独立して評価する復路は失敗します。再び無効にして、管理元 `203.0.113.10` から Windows の
+パブリック IP への RDP（直接 Internet 復路）と、`198.51.100.20` から NVA 経由の任意の
+`manual-rdp` DNAT を比較してください。手動ルールは明示した前提であり、元のテンプレートの
+Active-Active 専用 DNAT 自動設定ではありません。実際の受信/送信 NIC の NSG と変換前後の
+タプルを確認できます。NAT 宣言は読み取り専用で、ネイティブ JSON で作成します。
+不明なゲスト状態や送信構成のキャプチャは評価対象外です。NAT Gateway/パブリック LB との連鎖、
+2 つの LB による HA、Gateway LB、ゲスト準備状態、実際のセッションは対象外です。
+[TwoNics 契約（英語）](routing-reference.md#twonics-direct-wan-public-translation)。
+
+ギャラリーの **Active-Active: 元の 2 NIC・2 LB ファイアウォール** は Phase 3 の
+明示的に適格性を確認した構成です。元の 2 台のデュアル NIC VM、LAN の
+**非フローティング内部 HA ポート**、WAN の管理 NAT・フローティング サービス・送信 SNAT
+を維持します。Windows-VM の Internet 送信ではゲスト WAN SNAT **の後**にパブリック LB
+SNAT を確認できます。外部 TCP 3389 は独立したパブリック選択とゲスト DNAT・LAN 送信元変換、
+50443/50444 は管理 NAT です。VNet 詳細は VM を複製せず元の NIC と LB の関連、規則モードを示します。
+`return-blackhole` または VM 全体の障害を有効にして復路を比較してください。不明な正常性や
+ゲスト状態は成功と判定しません。独立した LB の共通ハッシュ・対称性・セッション同期は保証しません。
+ゲスト規則とアドレスは明示した前提であり実際の Azure の証明ではありません。
+Gateway LB/VXLAN は後続作業です。[Active-Active 契約（英語）](routing-reference.md#original-active-active-dual-interface-dual-lb-composition)。
+
 ---
 
 ## 目次

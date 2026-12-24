@@ -77,4 +77,76 @@ export const FOUNDATION_SAMPLE_GALLERY: readonly SampleGalleryEntry[] = [
       ],
     },
   },
+  {
+    id: 'nva-dual-nic-private-transit', title: 'One NVA VM, two forwarding interfaces',
+    summary: 'Separate LAN/WAN NICs on one original VM, explicit guest routes and independent private return routing.',
+    category: 'validation', track: 'security-inspection', difficulty: 'intermediate', disposition: 'kept', role: 'reference',
+    purpose: 'Distinguish guest egress-interface selection from the Azure routes and filtering on that interface.',
+    prerequisites: 'Subnet UDRs, NIC ownership and guest IP forwarding.',
+    concepts: ['Original VM identity', 'Guest routes', 'Ingress and egress interfaces'],
+    capabilities: ['Subnet effective routes', 'Path and symmetry tracing', 'Interface-specific subnet/NIC NSGs'],
+    limitations: ['Private routing with authored guest forwarding and no-NAT assumptions only. No public ingress/egress, BGP/overlay composition, dual-LB HA, Gateway LB, guest firewall or live-session qualification.'],
+    suggestedExperiment: 'Trace Client 10.80.1.4 to Server 10.80.4.4 and back. In VNet detail, inspect LAN/WAN NIC ownership and guest routes. Disable guest-servers: only the forward leg loses its guest route. Restore it, then simulate failure of the original NVA VM to stop both legs.',
+    qualification: {
+      status: 'model-qualified', reviewedOn: '2026-12-24', sources: [routingSource, {
+        title: 'OPNazure: original two-NIC VM wiring',
+        url: 'https://github.com/dmauser/opnazure/blob/c24b25b2d2b955e6e3f097b76b199fba962795a9/bicep/modules/VM/opnsense.bicep#L47-L136',
+      }],
+      adaptation: 'Independently authored private-transit mechanism, not the full OPNazure deployment. Guest forwarding and no NAT are explicit assumptions; NIC references retain one backing VM. Azure/Vendor runtime behavior has not been live-validated.',
+      witnesses: [
+        'Client selects clients-to-nva via 10.80.2.4; guest-servers selects WAN 10.80.3.4. Independent return selects servers-to-nva via 10.80.3.4; guest-clients selects LAN 10.80.2.4. Both legs traverse the same original nva identity.',
+        'Disabling guest-servers drops only the forward lookup; disabling Azure IP forwarding or failing nva stops transit through both NICs. Egress-subnet UDRs and the actual ingress/egress NIC NSGs are checked separately.',
+      ],
+    },
+  },
+  {
+    id: 'opnazure-active-active', title: 'Active-Active: original dual-NIC, dual-LB firewalls',
+    summary: 'Two original VMs: nonfloating internal HA ports on LAN and public management, floating service and outbound rules on WAN.',
+    category: 'validation', track: 'security-inspection', difficulty: 'advanced', disposition: 'kept', role: 'reference',
+    purpose: 'Distinguish independent LB selection from declared guest NAT and independently evaluated return routing.',
+    prerequisites: 'TwoNics guest routing, original NIC ownership and explicit NAT declarations.',
+    concepts: ['Original VM identity', 'Guest routes', 'Interface-bound NAT', 'Independent load balancers'],
+    capabilities: ['Subnet effective routes', 'Interface-specific subnet/NIC NSGs', 'Declared guest SNAT and DNAT'],
+    limitations: ['Authored addresses, health and guest behavior only. No common LB hashing, guaranteed cross-LB symmetry, synchronized guest sessions, live Azure proof, BGP/overlay, NAT Gateway or Gateway LB/VXLAN composition.'],
+    suggestedExperiment: 'Trace Windows-VM to 8.8.8.8:443: internal LAN selection, guest WAN SNAT, then public LB outbound SNAT. Trace external 198.51.100.20 to OPNsense-PublicIP:3389: independent public selection and guest DNAT plus LAN source translation. Compare management ports 50443/50444. Enable return-blackhole or fail an original VM; unknown health never supplies a passing selection.',
+    qualification: {
+      status: 'model-qualified', reviewedOn: '2026-12-24', sources: [routingSource, {
+        title: 'OPNazure Active-Active original LB and VM wiring',
+        url: 'https://github.com/dmauser/opnazure/blob/c24b25b2d2b955e6e3f097b76b199fba962795a9/bicep/main.bicep',
+      }, {
+        title: 'Microsoft HA ports supported configurations and flow symmetry',
+        url: 'https://learn.microsoft.com/azure/load-balancer/load-balancer-ha-ports-overview',
+      }],
+      adaptation: 'Native declarations preserve the original resource names and nonfloating ILB/floating public service choices. Dynamic private allocations and public IP are authored examples, not capture. Guest DNAT corresponds to opting into InboundDNATTargetIP; explicit LAN source translation establishes return to the selected firewall. No deployment or runtime guest readiness is certified.',
+      witnesses: [
+        'Windows-VM 10.0.2.4 uses ILB 10.0.1.10 to an original LAN NIC; guest SNAT changes the forwarded source to that VM WAN, then its public LB outbound rule maps to 203.0.113.80. NVA-originated egress has no guest workload SNAT stage.',
+        'Floating public service preserves the public destination at WAN NSG evaluation. Guest DNAT targets Windows-VM with selected LAN source translation. Public probe health and selection are independent of LAN probes; management NAT targets its original WAN NIC without service DNAT.',
+        'Enable return-blackhole on the selected VM: independent reply fails without changing forward egress. Unknown guest behavior or probe eligibility remains unassessed; whole-VM failure affects both original NICs. Preserve-client DNAT does not guarantee return through the public-selected VM.',
+      ],
+    },
+  },
+  {
+    id: 'opnazure-twonics', title: 'TwoNics: workload egress and independent guest return',
+    summary: 'One original WAN-primary/LAN NVA, forwarded Windows egress, declared guest NAT and a management-source bypass.',
+    category: 'validation', track: 'security-inspection', difficulty: 'intermediate', disposition: 'kept', role: 'reference',
+    purpose: 'Separate workload forwarding, guest WAN SNAT, platform public-IP mapping and independently evaluated return routing.',
+    prerequisites: 'Subnet UDRs, original NIC ownership, explicit guest routing and packet tuples.',
+    concepts: ['Original VM identity', 'Guest routes', 'Interface-bound NAT', 'Management return exception'],
+    capabilities: ['Subnet effective routes', 'Path and symmetry tracing', 'Interface-specific subnet/NIC NSGs', 'Declared guest SNAT and DNAT'],
+    limitations: ['Authored guest assumptions only; no inferred guest policy, readiness, live sessions, BGP/overlay, dual-LB HA, NAT Gateway or Gateway LB composition.'],
+    suggestedExperiment: 'Trace Windows workload to external 8.8.8.8:443. Inspect LAN ingress, WAN guest SNAT and pip-opn mapping. Enable guest-return-blackhole: forward remains reachable but reply fails. Disable it again. Compare management source 203.0.113.10 with another public client.',
+    qualification: {
+      status: 'model-qualified', reviewedOn: '2026-12-24', sources: [routingSource, {
+        title: 'OPNazure TwoNics architecture and optional management routing',
+        url: 'https://github.com/dmauser/opnazure/blob/c24b25b2d2b955e6e3f097b76b199fba962795a9/README.md#architecture',
+      }],
+      adaptation: 'Independently authored native model of the WAN-primary/LAN single-VM shape, with WindowsVMRouteThroughFirewall explicitly enabled. Guest forwarding/NAT are declarations, not Azure capture. manual-rdp is an optional manually authored guest port forward; InboundDNATTargetIP automation in the source is Active-Active-only. No equivalent Bicep or live Azure validation is claimed.',
+      witnesses: [
+        'Forwarded workload: vm-windows 10.0.2.4 selects default-to-lan 10.0.1.4; guest-default selects WAN 10.0.0.4. Guest SNAT maps the workload to WAN, then pip-opn maps to 20.80.0.10. Conditional inverse mappings precede independent guest-windows return via LAN.',
+        'Return failure: enable the authored guest-return-blackhole /32 diagnostic route. Forward egress is unchanged; only the independent reply drops. Merely disabling guest-windows can select WAN plus Azure VnetLocal and is not assumed to fail. Unknown: guestTranslation unknown or unknown captured WAN egress keeps translation unassessed. Failure: simulated opnsense VM failure stops both NICs.',
+        'Management: public pip-windows RDP from 203.0.113.10 returns directly through management /32 Internet, bypassing the firewall. Disable management and the reply crosses the wrong translation owner. Detach rt-windows and keep the route table: new outbound uses the workload public IP, not the firewall.',
+        'Manual DNAT: external 198.51.100.20:49152 to pip-opn TCP 3389 maps platform public IP to WAN, then guest DNAT to vm-windows. WAN inbound and LAN outbound NSGs see different destination tuples. Its independent default return uses opnsense; a client matching management /32 bypasses it and fails symmetry.',
+      ],
+    },
+  },
 ]

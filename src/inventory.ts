@@ -1,7 +1,11 @@
 import { cidr, contains, formatIpv4, ipv4, publicIpv4 } from './ipv4'
+import { validateNvaInterfaces } from './azure-net/nva-interfaces'
+import { interfaceHaPortsConfiguration, publicHaPortsConfiguration } from './ha-ports-configuration'
+import { namedEndpoints, sameInventoryOwner, workloadEndpointKey } from './inventory-endpoints'
+export { loadBalancerOutboundCandidates, namedEndpoints, sameInventoryOwner, workloadEndpointKey } from './inventory-endpoints'
 export { publicIpv4 } from './ipv4'
 import type { Topology } from './model'
-import type { AzNetTopology } from './azure-net/model'
+import type { AzAppliance, AzNetTopology } from './azure-net/model'
 import { resolveFirewallPolicyTopology, validateFirewallPolicyInventory, type FirewallPolicy, type FirewallPolicyAttachment } from './firewall-policy'
 
 export interface InventorySubnet { id: string; name: string; prefix: string }
@@ -105,9 +109,6 @@ export interface NetworkLoadBalancer {
   outboundRules: LoadBalancerOutboundRule[]
   rulesStatus?: 'unknown'
 }
-export function workloadEndpointKey(ref: WorkloadIpReference & { kind: 'workload' }): string {
-  return JSON.stringify(['workload', ref.workloadId, ref.nicId, ref.ipConfigurationId])
-}
 export interface DnatRule {
   id: string
   name: string
@@ -124,7 +125,8 @@ export type RouterDnatPolicy = {
   publicIpIds: string[]
   rules: DnatRule[]
   rulesStatus?: 'unknown'
-} & ({ kind: 'firewall-dnat' } | { kind: 'nva-dnat'; sourceTranslation: 'preserve' | 'interface' })
+} & ({ kind: 'firewall-dnat' } | { kind: 'nva-dnat'; sourceTranslation: 'preserve' | 'interface'
+  ingressInterfaceId?: string; sourceTranslationInterfaceId?: string })
 export interface NetworkSecurityRule {
   id: string
   name: string
@@ -159,6 +161,7 @@ export type RouterSnatPolicy = {
   zoneRedundant?: boolean
 } | {
   kind: 'nva-snat'
+  egressInterfaceId?: string
   sourcePrefixes: string[]
   destinationPrefixes: string[]
   protocol: 'tcp' | 'udp' | 'any'
@@ -188,9 +191,6 @@ export function inventoryOwners(topology: InventoryTopology) {
     : topology.vnets.map((vnet) => ({ kind: 'vnet' as const, id: vnet.id, name: vnet.name, prefixes: vnet.prefixes, subnets: vnet.subnets }))
 }
 
-export function sameInventoryOwner(a: InventoryOwner, b: InventoryOwner) {
-  return a.kind === b.kind && a.id === b.id
-}
 
 export function ownsInventoryAddress(topology: InventoryTopology, owner: InventoryOwner, subnetId: string, address?: string): boolean {
   const ip = address === undefined ? undefined : ipv4(address)
@@ -205,7 +205,10 @@ export function ownsInventoryAddress(topology: InventoryTopology, owner: Invento
 export function validateInventory(topology: InventoryTopology): void {
   validateFirewallPolicyInventory(topology)
   topology = resolveFirewallPolicyTopology(topology)
-  if (topology.inventory === undefined && (topology.version === 2 || !topology.spokes.some((spoke) => spoke.subnets !== undefined))) return
+  if (topology.inventory === undefined && (topology.version === 2 || !topology.spokes.some((spoke) => spoke.subnets !== undefined))) {
+    if (topology.version === 2) validateNvaInterfaces(topology)
+    return
+  }
   const fail = (message: string): never => { throw new Error(`Inventory: ${message}`) }
   const text = (value: unknown, label: string, isId = false): string => {
     if (typeof value !== 'string' || !value || value.length > (isId ? 120 : 4096) || value.includes('\0')
@@ -469,11 +472,17 @@ export function validateInventory(topology: InventoryTopology): void {
       }
     }
   }
+  const routerOwnsPublicIp = (ownerId: string, device: AzAppliance | undefined, publicIpId: string, interfaceId: unknown) =>
+    topology.inventory!.nics.some(nic => topology.inventory!.workloads.some(workload =>
+      workload.backingDeviceId === ownerId && workload.nicIds.includes(nic.id)) && nic.ipConfigurations.some(config =>
+      config.publicIpId === publicIpId && (device?.interfaceRouting
+        ? device.interfaceRouting.interfaces.some(ref => ref.nicId === nic.id && ref.ipConfigurationId === config.id && ref.id === interfaceId)
+        : config.privateIp === device?.privateIp)))
     const snatOwners = new Set<string>()
     for (const entry of list(inventory.routerSnatPolicies ?? [], 'router SNAT policies')) {
       const policy = object(entry), owner = object(policy.owner), id = text(owner.id, 'SNAT owner', true)
       const fields = ['owner', 'kind', 'publicIpIds', ...(policy.kind === 'firewall-network-rules'
-        ? ['privateRanges', 'zoneRedundant'] : ['sourcePrefixes', 'destinationPrefixes', 'protocol'])]
+        ? ['privateRanges', 'zoneRedundant'] : ['sourcePrefixes', 'destinationPrefixes', 'protocol', 'egressInterfaceId'])]
       if (Object.keys(policy).some((field) => !fields.includes(field)) || Object.keys(owner).some((field) => !['kind', 'id'].includes(field))) {
         fail('unsupported router SNAT selector or field')
       }
@@ -499,6 +508,10 @@ export function validateInventory(topology: InventoryTopology): void {
         }
       } else if (policy.kind === 'nva-snat') {
         if (owner.kind !== 'appliance' || appliance?.kind !== 'nva-vm') fail('NVA SNAT requires an original NVA')
+        const interfaces = appliance?.interfaceRouting?.interfaces ?? []
+        if (appliance?.interfaceRouting
+          ? appliance.interfaceRouting.guestTranslation === 'none' || !interfaces.some(ref => ref.id === policy.egressInterfaceId)
+          : policy.egressInterfaceId !== undefined) fail('NVA SNAT requires a declared original egress interface and cannot contradict no NAT')
         if (!['tcp', 'udp', 'any'].includes(String(policy.protocol))) fail('unsupported NVA SNAT protocol')
         for (const field of ['sourcePrefixes', 'destinationPrefixes']) {
           if (!list(policy[field], field).length) fail('NVA SNAT matching requires explicit prefixes')
@@ -510,9 +523,7 @@ export function validateInventory(topology: InventoryTopology): void {
       const poolIds = new Set<string>()
       for (const value of references) {
         const id = text(value, 'router public IP reference', true), ip = publicIps.find((entry) => entry.id === id)
-        const backingNic = topology.inventory.nics.some((nic) => topology.inventory!.workloads.some((workload) =>
-          workload.backingDeviceId === owner.id && workload.nicIds.includes(nic.id)) && nic.ipConfigurations.some((config) =>
-          config.publicIpId === id && config.privateIp === appliance?.privateIp))
+        const backingNic = routerOwnsPublicIp(String(owner.id), appliance, id, policy.egressInterfaceId)
         if (!ip || poolIds.has(id) || publicAssociations.has(id) && !backingNic || ip.sku !== 'Standard' || ip.allocation !== 'Static') {
           fail('router SNAT needs uniquely associated Standard static public IPs')
         }
@@ -529,20 +540,31 @@ export function validateInventory(topology: InventoryTopology): void {
     if (dnatOwners.has(key) || (owner.kind === 'hub' ? !hub : owner.kind !== 'appliance' || !device)) fail('missing or duplicate original DNAT owner')
     dnatOwners.add(key)
     if (Object.keys(policy).some((field) => !['owner', 'kind', 'publicIpIds', 'rules', 'rulesStatus',
-      ...(policy.kind === 'nva-dnat' ? ['sourceTranslation'] : [])].includes(field))
+      ...(policy.kind === 'nva-dnat' ? ['sourceTranslation', 'ingressInterfaceId', 'sourceTranslationInterfaceId'] : [])].includes(field))
       || Object.keys(owner).some((field) => !['kind', 'id'].includes(field))
       || policy.rulesStatus !== undefined && policy.rulesStatus !== 'unknown') fail('unsupported DNAT policy field')
     if (policy.kind === 'firewall-dnat' ? owner.kind === 'appliance' && device?.kind !== 'azure-firewall'
       : policy.kind !== 'nva-dnat' || owner.kind !== 'appliance' || device?.kind !== 'nva-vm'
         || !['preserve', 'interface'].includes(String(policy.sourceTranslation))) fail('unsupported original DNAT service or source translation')
+    if (policy.kind === 'nva-dnat') {
+      const interfaces = device?.interfaceRouting?.interfaces ?? []
+      if (device?.interfaceRouting
+        ? device.interfaceRouting.guestTranslation === 'none' || !interfaces.some(ref => ref.id === policy.ingressInterfaceId)
+          || policy.sourceTranslation === 'interface' && !interfaces.some(ref => ref.id === policy.sourceTranslationInterfaceId)
+          || policy.sourceTranslation === 'preserve' && policy.sourceTranslationInterfaceId !== undefined
+        : policy.ingressInterfaceId !== undefined || policy.sourceTranslationInterfaceId !== undefined) {
+        fail('NVA DNAT requires original ingress/source-translation interfaces and cannot contradict no NAT')
+      }
+    }
     const pool = new Set<string>()
     for (const value of list(policy.publicIpIds, 'DNAT public IP references')) {
       const ipId = text(value, 'DNAT public IP reference', true), ip = publicIps.find((ip) => ip.id === ipId)
       const snat = topology.inventory.routerSnatPolicies?.find((policy) => policy.publicIpIds.includes(ipId))
-      const backing = topology.inventory.nics.some((nic) => topology.inventory!.workloads.some((workload) =>
-        workload.backingDeviceId === id && workload.nicIds.includes(nic.id)) && nic.ipConfigurations.some((config) =>
-        config.publicIpId === ipId && config.privateIp === device?.privateIp))
-      if (!ip || ip.sku !== 'Standard' || ip.allocation !== 'Static' || pool.has(ipId) || dnatPublicOwners.has(ipId)
+      const backing = routerOwnsPublicIp(id, device, ipId, policy.ingressInterfaceId)
+      const ha = topology.version === 2 ? publicHaPortsConfiguration(topology, ipId, true) : undefined
+      const haBackend = policy.kind === 'nva-dnat' && ha?.backends.find((backend) => backend.device.id === id
+        && backend.wan.id === policy.ingressInterfaceId)
+      if (!ip || ip.sku !== 'Standard' || ip.allocation !== 'Static' || pool.has(ipId) || ha && !haBackend || dnatPublicOwners.has(ipId) && !haBackend
         || publicAssociations.has(ipId) && !(snat && snat.owner.kind === owner.kind && snat.owner.id === id || backing)) {
         fail('DNAT needs uniquely owned Standard static public IPs; only the same original router may share its SNAT pool or backing NIC')
       }
@@ -607,7 +629,9 @@ export function validateInventory(topology: InventoryTopology): void {
       supportedFields(frontend, ['id', 'name', 'kind', ...(frontend.kind === 'public' ? ['publicIpId'] : ['subnetId', 'privateIp'])], 'LB frontend')
       if (frontend.kind === 'public') {
         const id = text(frontend.publicIpId, 'LB public IP reference', true), ip = publicIps.find((ip) => ip.id === id)
-        if (!ip || ip.sku !== 'Standard' || ip.allocation !== 'Static' || publicFrontendOwners.has(id)) {
+        const ha = topology.version === 2 ? publicHaPortsConfiguration(topology, id, true) : undefined
+        if (!ip || ip.sku !== 'Standard' || ip.allocation !== 'Static'
+          || publicFrontendOwners.has(id) && !(ha?.companion.id === lb.id && !publicAssociations.has(id))) {
           fail('LB frontend requires a uniquely owned Standard static public IP')
         }
         publicFrontendOwners.add(id)
@@ -700,7 +724,10 @@ export function validateInventory(topology: InventoryTopology): void {
       const rule = named(entry, 'LB rule')
       supportedFields(rule, ['id', 'name', 'frontendId', 'poolId', 'probeId', 'protocol', 'frontendPort', 'backendPort',
         'affinity', 'disableOutboundSnat', 'floatingIp', 'haPorts', 'haPortsForwarding'], 'LB rule')
-      if (rule.haPortsForwarding !== undefined && (rule.haPortsForwarding !== 'preserve-tuple' || !rule.haPorts || !rule.floatingIp)) fail('HA forwarding requires floating HA ports and an explicit preserve-tuple declaration')
+      if (rule.haPortsForwarding !== undefined && (rule.haPortsForwarding !== 'preserve-tuple' || !rule.haPorts
+        || !rule.floatingIp && !(topology.version === 2 && interfaceHaPortsConfiguration(topology, lb as unknown as NetworkLoadBalancer, true)))) {
+        fail('HA forwarding requires floating HA ports or an explicitly qualified original dual-interface dual-LB configuration and a preserve-tuple declaration')
+      }
       for (const field of ['disableOutboundSnat', 'floatingIp', 'haPorts']) if (rule[field] !== undefined && typeof rule[field] !== 'boolean') fail('invalid LB rule flag')
       if (rule.affinity !== undefined && !['none', 'client-ip', 'client-ip-protocol'].includes(String(rule.affinity))) fail('unsupported LB affinity')
       const { frontend } = match(rule)
@@ -781,38 +808,13 @@ export function validateInventory(topology: InventoryTopology): void {
       || !['approved', 'pending', 'rejected', 'disconnected', 'unknown'].includes(String(connection.state))) fail('invalid original Private Endpoint service connection')
     ids.add(id); connections.add(endpointId)
   }
+  if (topology.version === 2) validateNvaInterfaces(topology)
 }
 
 export interface NamedEndpoint {
   workload: Workload
   nic: NetworkNic
   config: NicIpConfiguration
-}
-export function namedEndpoints(topology: InventoryTopology): NamedEndpoint[] {
-  return (topology.inventory?.workloads ?? []).flatMap((workload) => workload.nicIds.flatMap((id) => {
-    const nic = topology.inventory?.nics.find((nic) => nic.id === id)
-    return nic ? nic.ipConfigurations.map((config) => ({ workload, nic, config })) : []
-  }))
-}
-
-export function loadBalancerOutboundCandidates(topology: InventoryTopology, target: WorkloadIpReference, protocol?: 'tcp' | 'udp') {
-  const endpoint = namedEndpoints(topology).find(({ workload, nic, config }) => workload.id === target.workloadId
-    && nic.id === target.nicId && config.id === target.ipConfigurationId)
-  if (!endpoint) return []
-  const primaryKnown = endpoint.config.primary === true || endpoint.config.primary === undefined && endpoint.nic.ipConfigurations.length === 1
-  return (topology.inventory?.loadBalancers ?? []).flatMap((lb) => lb.pools.flatMap((pool) => {
-    if (!pool.members.some((member) => member.workloadId === target.workloadId && member.nicId === target.nicId
-      && member.ipConfigurationId === target.ipConfigurationId)) return []
-    const explicit = lb.outboundRules.filter((rule) => rule.poolId === pool.id && (!protocol || rule.protocol === 'any' || rule.protocol === protocol))
-      .map((rule) => ({ lb, pool, ruleId: rule.id, primaryKnown, unsupported: false,
-        frontends: lb.frontends.filter((frontend) => frontend.kind === 'public' && rule.frontendIds.includes(frontend.id)) }))
-    const implicit = lb.rules.filter((rule) => rule.poolId === pool.id && rule.disableOutboundSnat !== true
-      && (!protocol || rule.protocol === protocol || rule.protocol === 'all')
-      && lb.frontends.some((frontend) => frontend.id === rule.frontendId && frontend.kind === 'public'))
-      .map((rule) => ({ lb, pool, ruleId: rule.id, primaryKnown, unsupported: rule.haPorts === true || rule.floatingIp === true,
-        frontends: lb.frontends.filter((frontend) => frontend.id === rule.frontendId) }))
-    return [...explicit, ...implicit]
-  }))
 }
 
 export function inventoryCounts(topology: InventoryTopology, owner: InventoryOwner, subnetId?: string) {

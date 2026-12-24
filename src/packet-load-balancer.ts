@@ -3,7 +3,8 @@ import { contains, ipv4 } from './validation'
 import { simulate, type Simulation } from './routing'
 import { simulateAzNet, type AzSimulationResult } from './azure-net/engine'
 import { assessEndpointNsg, completePacketNsg, endpointNsg, nsgScope, type NsgCheck, type TupleUncertainty } from './packet-security'
-import { traceInventoryPacketLeg } from './packet-ingress'
+import { traceInventoryPacketLeg, tracePublicIngress } from './packet-ingress'
+import { publicHaPortsConfiguration } from './ha-ports-configuration'
 import type { FiveTuple, PacketLeg, PacketRequest, PacketResult, WorkloadEndpoint } from './packet-flow'
 
 export interface LoadBalancerPacketAssessment {
@@ -90,7 +91,8 @@ export function traceLoadBalancer(topology: InventoryTopology, request: PacketRe
   const rule = lb.rules.find((rule) => rule.frontendId === frontend.id && (rule.protocol === request.protocol && rule.frontendPort === request.destinationPort || rule.haPorts))
   const inbound = lb.inboundNatRules.find((rule) => rule.frontendId === frontend.id && rule.protocol === request.protocol && rule.frontendPort === request.destinationPort)
   if (!rule && !inbound) return stop('No original Load Balancer rule or inbound NAT mapping matches this frontend/protocol/port.', true)
-  if (rule?.floatingIp || rule?.haPorts) return stop('HA ports and Floating IP/DSR require separate modeled backend OS/forwarding capabilities. The original destination is not silently DNATed.')
+  const ha = frontend.kind === 'public' && topology.version === 2 ? publicHaPortsConfiguration(topology, frontend.publicIpId) : undefined
+  if ((rule?.floatingIp && !ha) || rule?.haPorts) return stop('HA ports and Floating IP/DSR require separate modeled backend OS/forwarding capabilities. The original destination is not silently DNATed.')
   const selectedRule = rule ?? inbound!
   const pool = lb.pools.find((pool) => pool.id === selectedRule.poolId)!
   const assessment: LoadBalancerPacketAssessment = { id: lb.id, frontendId: frontend.id, ruleId: selectedRule.id,
@@ -117,6 +119,10 @@ export function traceLoadBalancer(topology: InventoryTopology, request: PacketRe
         : declared === 'healthy' && checks.outcome === 'allowed' ? 'eligible' as const : 'unknown' as const }
     })
     assessment.eligible = assessment.probes.filter((probe) => probe.eligibility === 'eligible').map((probe) => probe.target)
+    if (ha && assessment.probes.some((probe) => probe.eligibility === 'unknown')) {
+      result.forward.routing = 'not-assessed'
+      return stop('Public NVA backend eligibility is unknown; no passing selection is inferred.')
+    }
     if (!assessment.eligible.length) return stop(assessment.probes.some((probe) => probe.eligibility === 'unknown')
       ? 'No known-eligible backend: declared health, original addressing or probe filtering is unknown.'
       : 'No healthy probe-reachable backend is eligible for this new flow.', !assessment.probes.some((probe) => probe.eligibility === 'unknown'))
@@ -136,6 +142,16 @@ export function traceLoadBalancer(topology: InventoryTopology, request: PacketRe
     { workloadId: workload.id, nicId: nic.id, ipConfigurationId: config.id }))!
   if (failedWorkloadVm(topology, target.workloadId)) return stop('The original backend VM is unavailable in the simulated VM failure.', true)
   if (!ownsInventoryAddress(topology, entry.nic.owner, entry.config.subnetId, entry.config.privateIp)) return stop('The original selected backend NIC allocation is unknown or ambiguous.')
+  if (ha && rule?.floatingIp && frontend.kind === 'public') {
+    const guest = tracePublicIngress(topology, { ...request, target: { kind: 'public-ip', publicIpId: frontend.publicIpId } }, native, undefined, target)
+    guest.target = request.target
+    guest.loadBalancer = assessment
+    guest.forward.steps.unshift({ entity: { kind: 'load-balancer', id: lb.id }, before: original,
+      after: guest.ingress === 'blocked' || !guest.forward.steps.length ? null : original, routeId: rule.id,
+      evidence: 'Floating public service selection preserves the frontend tuple for the explicitly declared guest DNAT. Public and internal LBs select independently; cross-LB symmetry and guest state synchronization are not inferred.' })
+    guest.limitations.push('Public LB selection is an independent deterministic illustration, not the ILB selection/hash. Conditional inverse mappings do not prove live sessions or synchronized guest state.')
+    return guest
+  }
   const mapped: FiveTuple = { ...original, destinationAddress: entry.config.privateIp!, destinationPort: selectedRule.backendPort }
   result.forward.steps.push({ entity: { kind: 'load-balancer', id: lb.id }, before: original, after: mapped, routeId: selectedRule.id,
     evidence: rule ? 'Ordinary non-floating LB maps the original frontend to an illustrative known-eligible backend, preserving client source. This selection is not an observed Azure hash/session.'

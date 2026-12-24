@@ -7,6 +7,134 @@ specification or a deployed-version guarantee. Start with the
 The [capability map](capability-documentation-map.md) separates UI, headless,
 capture and export support.
 
+## Interface-aware NVA private transit
+
+An original native v2 `nva-vm` may opt into `interfaceRouting`. Each interface
+has a local `id`, optional `role` (`lan`, `wan`, `other`), and original
+`workloadId` / `nicId` / `ipConfigurationId` references. All references must
+belong to one workload backed by that appliance, in its original VNet, with
+known, unambiguous addresses. The legacy `subnetId` / `privateIp` must identify
+one declared interface; they are not the universal forwarding interface.
+Omitting the declaration preserves established single-interface behavior.
+
+Declare `guestForwarding` as `enabled`, `disabled` or `unknown`, independently
+of Azure `enableIpForwarding` (which applies to all declared forwarding
+interfaces). Capture/import must not infer guest state, routes or translation
+from an image or Azure NIC settings. Declare `guestTranslation` as `none`
+only with explicit no-NAT knowledge, `declared` for explicit interface-bound
+inventory NAT policies, or `unknown` when the guest behavior is unknown.
+
+Guest `routes` have original `id`, `prefix`, `enabled`, and `nextHopKind`
+(`azure` or `drop`). An `azure` route requires `egressInterfaceId`; it hands
+the packet to Azure routing on that interface's subnet, not an
+arbitrary first NIC or the ingress subnet. No matching enabled guest route
+drops; equally specific alternatives are not assessed. These routes are
+guest-routing declarations, not subnet UDRs or BGP advertisements.
+
+UDRs may target either declared interface. Native and packet hop
+`nvaInterfaces` evidence identifies ingress, selected guest route and egress.
+Subnet/NIC NSGs evaluate ingress inbound and egress outbound separately, using
+the original or explicitly known translated tuple. Unknown guest translation
+does not establish outbound tuple certainty. Reverse routing is independent;
+one original VM failure blocks both interfaces. Owned private subnet transit
+and the direct-WAN and explicit Active-Active slices below are qualified;
+BGP/VPN and Gateway LB/VXLAN composition remain unassessed.
+
+The **One NVA VM, two forwarding interfaces** gallery sample is an independently
+authored private-transit example, not a complete OPNazure deployment. VNet
+detail preserves one original NVA VM with NIC/subnet attachment references,
+shows declared LAN/WAN roles, and separates the compact **NVA guest routes**
+disclosure from Azure subnet route tables. Network configuration allows
+enabling/disabling its guest routes and guest forwarding; original interface
+references and route definitions are authored in native JSON.
+
+### TwoNics direct-WAN public translation
+
+The optional **TwoNics: workload egress and independent guest return** gallery
+loads `opnazure-twonics.json`, not a simplified NVA-originated egress example.
+It preserves the pinned OPNazure single VM's WAN-primary/LAN identities.
+`WindowsVMRouteThroughFirewall` is explicitly opted in. The Windows subnet's
+default UDR targets LAN, while a management-source `/32 → Internet` is more
+specific. Removing its subnet association retains the unused route table.
+
+Use the existing inventory NAT contracts with `guestTranslation: declared`:
+
+- `routerSnatPolicies[].kind: nva-snat` binds `egressInterfaceId`. Source,
+  destination and protocol selectors plus that actual guest egress must match.
+  Guest SNAT maps the **forwarded workload** to the selected interface private
+  address; the original NIC/IP configuration's directly associated Standard
+  static public IP provides the platform mapping. Conditional inverse mappings
+  are followed by an independent guest LPM and actual egress-subnet lookup to
+  the workload. Deleting its return route can break only the reply.
+- `routerDnatPolicies[].kind: nva-dnat` binds `ingressInterfaceId` and requires
+  the selected frontend on that exact original NIC/IP configuration.
+  `sourceTranslation: preserve` retains the Internet client. For explicit
+  source translation, `sourceTranslation: interface` additionally names
+  `sourceTranslationInterfaceId`, which must be the selected guest egress.
+  Platform public-to-private mapping occurs before guest DNAT; inbound
+  filtering sees the original WAN private destination and outbound filtering
+  sees the declared guest-translated tuple on the actual egress.
+- Response routing must reach that same original translation owner and select
+  its public ingress interface. A management exception that bypasses it is a
+  failed response, not an inferred symmetric session. Responses are conditional
+  on this exact new flow; NSG state does not establish guest NAT/session health.
+
+The source's `InboundDNATTargetIP` automation is **Active-Active-only**.
+The gallery `manual-rdp` is a separately authored optional guest port forward,
+not an assertion that TwoNics automatically deploys it. The original source
+also permits setup-only/no public IP; without a known direct WAN public
+binding this Phase 2 mapping remains unassessed. No guest behavior is captured
+from Azure inventory. More-specific egress UDRs still win and may block or loop.
+Unknown guest translation or capture associations cannot establish success.
+Arbitrary interface-aware NAT Gateway/public-LB chains, dual-LB hashing, guest policy,
+vendor readiness and session continuity remain excluded. Bicep export is a
+network starter, **not an equivalent VM/NIC/guest deployment**.
+
+VNet detail shows compact read-only interface-bound NAT beside guest routes.
+Guest route/forwarding toggles remain supported; NAT declarations and original
+interface bindings are authored in native JSON, not the legacy NAT forms.
+
+### Original Active-Active dual-interface, dual-LB composition
+
+The **Active-Active: original dual-NIC, dual-LB firewalls** gallery loads
+`opnazure-active-active.json`. It preserves two original OPNazure VMs, each
+with one WAN and one LAN NIC, one IPv4 configuration per NIC. The internal
+Standard LB retains its **nonfloating** HA-ports rule and original LAN pool.
+The public Standard LB retains the same VMs' **WAN** pool, management inbound
+NAT (`50443/50444 → 443`), floating service (`3389`) and outbound SNAT.
+Original references establish ownership; display roles never choose a NIC.
+
+Nonfloating routed transit requires explicit `haPortsForwarding: preserve-tuple`
+and original `interfaceRouting` bindings. This is UDR transit, not direct
+frontend-destination DNAT. Legacy undeclared nonfloating/multi-NIC/multi-LB
+shapes remain unassessed. Extra/unknown companion membership, ambiguous owners,
+additional internal LBs/frontends/pools and appliance chains do not qualify.
+
+- Forwarded `Windows-VM → Internet`: the UDR selects the original LAN backend;
+  explicit guest WAN SNAT maps the workload to that VM's WAN address, **then**
+  the exact WAN public LB outbound rule performs public SNAT. An NVA-originated
+  WAN flow uses the outbound LB without the workload guest-SNAT stage.
+- Public service: an **independent** public LB selection preserves the floating
+  public destination at WAN NSG evaluation. That selected VM's explicitly
+  declared guest DNAT targets Windows; optional LAN source translation makes
+  the backend respond to that same VM. With preserved client source, independent
+  return routing can select a different firewall and cannot establish the inverse
+  mapping. No common hash, cross-LB symmetry or synchronized guest state is assumed.
+- Private and public probe snapshots/NSG permission remain separate. Unknown
+  guest behavior/health is unassessed; all-ineligible backends block a new flow.
+  Whole-VM failure affects both NICs. `return-blackhole` changes independent
+  guest return routing without repairing or changing the forward path.
+
+Addresses, guest behavior, NAT and healthy snapshots are authored assumptions,
+not captured allocations or live Azure proof. The source template's optional
+`InboundDNATTargetIP` must be explicitly opted in. Conditional responses do not
+certify a listener, guest policy, CARP/pfsync/XMLRPC, sessions or failover timing.
+VNet detail preserves one VM with its NIC hierarchy and compact original LB
+memberships/rule modes. Advanced interface/NAT contracts are native-JSON authored.
+Gateway LB/VXLAN, arbitrary NAT Gateway chains and BGP/overlay composition remain
+later work. See the [pinned source](https://github.com/dmauser/opnazure/blob/c24b25b2d2b955e6e3f097b76b199fba962795a9/bicep/main.bicep)
+and [Microsoft's HA-ports configurations and symmetry limits](https://learn.microsoft.com/azure/load-balancer/load-balancer-ha-ports-overview).
+
 ## Full Hybrid routing contexts
 
 | Document | Routing owner | Inspect |
@@ -122,9 +250,8 @@ ties, and disclose that the real path and return-path symmetry are not assessed.
 The symmetry banner does not certify such paths. `symmetricInspection` still
 compares the two representative paths' modeled appliance sets; the pair's
 `representativePaths` flag discloses this limitation to headless consumers.
-Subnet effective-route visibility is a separate fidelity investigation (#596);
-this presentation change does not claim that every candidate is a native NIC
-effective-route row.
+Subnet effective routes are a forwarding projection, not a complete gateway
+candidate RIB (see [#596](https://github.com/erjosito/vwan-visual-topology/issues/596)).
 
 Sources: [ExpressRoute FAQ, technical details](https://learn.microsoft.com/en-us/azure/expressroute/expressroute-faqs#technical-details)
 and [VWAN ECMP prerequisites](https://learn.microsoft.com/en-us/azure/virtual-wan/virtual-wan-faq#does-expressroute-support-equal-cost-multi-path-ecmp-routing-in-virtual-wan).
@@ -176,9 +303,11 @@ Inactive and suppressed candidates explain why a route did not win.
 
 The subnet inspector is a **modeled subnet approximation**, not a captured Azure
 NIC table. Its compact primary columns show state, source, prefix and next hop.
-**Why?** opens per-prefix **Model evidence**: AS paths, transport/gateway
+**Why?** in the existing Next Hop cell opens per-prefix **Model evidence**:
+AS paths, transport/gateway
 provenance, selection reasons and navigation to the relevant gateway BGP tables.
-These details start collapsed rather than adding a permanent explanatory panel.
+These details start collapsed. The primary table has only State, Source, Prefix
+and Next Hop; there is no dedicated evidence column or repeated warning paragraph.
 Ordinary single-candidate active routes have no **Why?** control. It appears only
 when distinct same-prefix candidates provide selection evidence or an explicit
 invalidation/suppression reason needs explanation.
@@ -199,11 +328,19 @@ remain visible. The engine retains its original candidates and adds optional
 `controlPlaneAlternative` presentation metadata; headless forwarding consumers
 must continue using `active` and the normal lookup functions.
 
-Azure's [effective-route schema](https://learn.microsoft.com/javascript/api/@azure-rest/arm-network/effectiverouteoutput)
-contains `Active`/`Invalid`, source and next-hop fields, but no AS path. Exact NIC
-visibility of the particular losing ER/VPN or equal-ER alternatives still needs
-qualified live captures; the inspector does not present model evidence as such
-a capture. #596's presentation work does not establish that missing Azure fact.
+Azure's [effective-route API](https://learn.microsoft.com/rest/api/virtualnetwork/network-interfaces/get-effective-route-table)
+contains `Active`/`Invalid`, source and next-hop fields, but no AS path. Its
+[routing overview](https://learn.microsoft.com/azure/virtual-network/virtual-networks-udr-overview)
+explicitly retains invalid system routes overridden by UDRs. Do not equate these
+cross-source invalidations with less-preferred BGP paths at a gateway.
+The [dual-ER qualification](../verification/dual-er-private-peering.md) observed
+nonpreferred gateway candidates and multiple equal-cost NIC next hops. This
+does not establish every ER/VPN coexistence or ARS visibility case. The compact
+projection preserves selected ties and explanatory candidates without claiming
+to reproduce a literal NIC capture, physical MSEE next-hop multiplicity or
+unmeasured alternatives. AS paths, resource names and selection reasons in
+**Model evidence** remain model fields. No new Azure lab was run for this
+presentation-only follow-up; forwarding and learning evidence are unchanged.
 
 Follow the selected next hop through its own original subnet/router table.
 A correct spoke UDR cannot repair a missing appliance onward route or a missing
