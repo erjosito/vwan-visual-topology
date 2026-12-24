@@ -44,7 +44,16 @@ it('keeps transport alternatives in collapsed subnet evidence, groups identical 
   topology.udrTables.push({ id: 'override', name: 'Override', disableBgpRoutePropagation: false,
     routes: [{ id: 'drop', name: 'Drop', prefix: '172.31.101.0/24', nextHopType: 'None', enabled: true }] })
   topology.vnets[0].subnets[1].routeTableId = 'override'
-  const table = simulateAzNet(topology).subnetTables.workload
+  const simulation = simulateAzNet(topology)
+  const table = simulation.subnetTables.workload
+  const overridden = table.routes.filter(route => route.prefix === '172.31.101.0/24')
+  expect(overridden.filter(route => route.source === 'VirtualNetworkGateway' && !route.controlPlaneAlternative))
+    .toEqual(['azure-a', 'azure-b'].map(connectionId => expect.objectContaining({ connectionId, active: false })))
+  expect(overridden.find(route => route.nextHopResourceId === 'vpn'))
+    .toMatchObject({ active: false, controlPlaneAlternative: true })
+  for (const [gatewayId, count] of [['gateway', 2], ['vpn', 1]] as const) {
+    expect(simulation.gatewayRibs[gatewayId].filter(route => route.prefix === '172.31.101.0/24')).toHaveLength(count)
+  }
   const equalRoutes = table.routes.filter(route => route.prefix === '172.31.100.0/24' && route.active)
   expect(equalRoutes).toHaveLength(2)
   const before = structuredClone({ topology, table })
@@ -59,11 +68,32 @@ it('keeps transport alternatives in collapsed subnet evidence, groups identical 
   expect(html).toContain('VPN gateway')
   expect(html).toContain('View ER gateway BGP table')
   expect(html).toContain('View VPN gateway BGP table')
-  expect(html).toContain('NIC visibility of alternatives is not qualified')
+  expect(html).toContain('<caption>Model evidence</caption>')
+  expect(html).not.toContain('NIC visibility of alternatives is not qualified')
   expect(html).toContain('Not selected')
   expect(html).not.toMatch(/<details[^>]*\bopen(?:=|\s|>)/)
   expect(html.slice(0, html.indexOf('<tbody>'))).not.toContain('AS path')
+  expect(html.slice(0, html.indexOf('<tbody>'))).not.toContain('Model evidence')
+  expect(html).toContain('<div class="subnet-route-next-hop">')
   expect({ topology, table }).toEqual(before)
+})
+
+it('retains overridden system routes alongside UDRs without adding routine evidence warnings', () => {
+  const topology = dualExpressRouteTopology()
+  topology.udrTables.push({ id: 'override', name: 'Override local system route', disableBgpRoutePropagation: false,
+    routes: [{ id: 'drop', name: 'Drop local traffic', prefix: '10.254.0.0/16', nextHopType: 'None', enabled: true }] })
+  topology.vnets[0].subnets[1].routeTableId = 'override'
+  const table = simulateAzNet(topology).subnetTables.workload
+  expect(table.routes.filter(route => route.prefix === '10.254.0.0/16')).toEqual(expect.arrayContaining([
+    expect.objectContaining({ source: 'System', active: false }),
+    expect.objectContaining({ source: 'User', active: true }),
+  ]))
+  const html = renderToStaticMarkup(createElement(SubnetRouteTable, { table, topology, onInspectRoutes() {} }))
+  expect(html).toContain('data-testid="aznet-route-row-10.254.0.0/16-System"')
+  expect(html).toContain('data-testid="aznet-route-row-10.254.0.0/16-User"')
+  expect(html).toContain('Invalid')
+  expect(html).toContain('Overridden by User route')
+  expect(html).not.toContain('NIC visibility')
 })
 
 it('renders compact rows in numeric prefix/selection/ID order without discarding equal-cost or alternate evidence', () => {
