@@ -1,0 +1,125 @@
+{
+  "version": 2,
+  "kind": "azure-network-topology",
+  "name": "OPNazure Active-Active - original dual-NIC dual-LB",
+  "vnets": [{
+    "id": "OPN-VNET", "name": "OPN-VNET", "region": "westeurope", "role": "hub",
+    "prefixes": ["10.0.0.0/16"],
+    "subnets": [
+      { "id": "Untrusted-Subnet", "name": "Untrusted-Subnet", "prefix": "10.0.0.0/24", "defaultOutboundAccess": false },
+      { "id": "Trusted-Subnet", "name": "Trusted-Subnet", "prefix": "10.0.1.0/24", "defaultOutboundAccess": false },
+      { "id": "Windows-VM-Subnet", "name": "Windows-VM-Subnet", "prefix": "10.0.2.0/24", "defaultOutboundAccess": false, "routeTableId": "OPNsense-WinVM-RouteTable" }
+    ],
+    "gateways": [],
+    "appliances": [{
+      "id": "OPNsense-Primary-nva", "name": "OPNsense-Primary", "kind": "nva-vm",
+      "subnetId": "Untrusted-Subnet", "privateIp": "10.0.0.4", "enableIpForwarding": true, "staticRoutes": [],
+      "interfaceRouting": {
+        "guestForwarding": "enabled", "guestTranslation": "declared",
+        "interfaces": [
+          { "id": "wan", "role": "wan", "workloadId": "OPNsense-Primary", "nicId": "OPNsense-Primary-Untrusted-NIC", "ipConfigurationId": "OPNsense-Primary-Untrusted-NIC-ipconfig1" },
+          { "id": "lan", "role": "lan", "workloadId": "OPNsense-Primary", "nicId": "OPNsense-Primary-Trusted-NIC", "ipConfigurationId": "OPNsense-Primary-Trusted-NIC-ipconfig1" }
+        ],
+        "routes": [
+          { "id": "windows", "prefix": "10.0.2.0/24", "enabled": true, "nextHopKind": "azure", "egressInterfaceId": "lan" },
+          { "id": "default", "prefix": "0.0.0.0/0", "enabled": true, "nextHopKind": "azure", "egressInterfaceId": "wan" },
+          { "id": "return-blackhole", "prefix": "10.0.2.4/32", "enabled": false, "nextHopKind": "drop" }
+        ]
+      }
+    }, {
+      "id": "OPNsense-Secondary-nva", "name": "OPNsense-Secondary", "kind": "nva-vm",
+      "subnetId": "Untrusted-Subnet", "privateIp": "10.0.0.5", "enableIpForwarding": true, "staticRoutes": [],
+      "interfaceRouting": {
+        "guestForwarding": "enabled", "guestTranslation": "declared",
+        "interfaces": [
+          { "id": "wan", "role": "wan", "workloadId": "OPNsense-Secondary", "nicId": "OPNsense-Secondary-Untrusted-NIC", "ipConfigurationId": "OPNsense-Secondary-Untrusted-NIC-ipconfig1" },
+          { "id": "lan", "role": "lan", "workloadId": "OPNsense-Secondary", "nicId": "OPNsense-Secondary-Trusted-NIC", "ipConfigurationId": "OPNsense-Secondary-Trusted-NIC-ipconfig1" }
+        ],
+        "routes": [
+          { "id": "windows", "prefix": "10.0.2.0/24", "enabled": true, "nextHopKind": "azure", "egressInterfaceId": "lan" },
+          { "id": "default", "prefix": "0.0.0.0/0", "enabled": true, "nextHopKind": "azure", "egressInterfaceId": "wan" },
+          { "id": "return-blackhole", "prefix": "10.0.2.4/32", "enabled": false, "nextHopKind": "drop" }
+        ]
+      }
+    }]
+  }],
+  "vnetPeerings": [],
+  "udrTables": [{
+    "id": "OPNsense-WinVM-RouteTable", "name": "OPNsense-WinVM-RouteTable", "disableBgpRoutePropagation": false,
+    "routes": [{ "id": "default", "name": "Default via original internal LB", "prefix": "0.0.0.0/0", "nextHopType": "VirtualAppliance", "nextHopIp": "10.0.1.10", "enabled": true }]
+  }],
+  "vwanHubs": [], "erLocations": [], "erLinks": [], "sites": [], "vpnConnections": [], "siteLinks": [],
+  "inventory": {
+    "workloads": [
+      { "id": "OPNsense-Primary", "name": "OPNsense-Primary", "nicIds": ["OPNsense-Primary-Untrusted-NIC", "OPNsense-Primary-Trusted-NIC"], "backingDeviceId": "OPNsense-Primary-nva" },
+      { "id": "OPNsense-Secondary", "name": "OPNsense-Secondary", "nicIds": ["OPNsense-Secondary-Untrusted-NIC", "OPNsense-Secondary-Trusted-NIC"], "backingDeviceId": "OPNsense-Secondary-nva" },
+      { "id": "Windows-VM", "name": "Windows-VM", "nicIds": ["Windows-NIC"] }
+    ],
+    "nics": [
+      { "id": "OPNsense-Primary-Untrusted-NIC", "name": "OPNsense-Primary-Untrusted-NIC", "owner": { "kind": "vnet", "id": "OPN-VNET" }, "ipConfigurations": [{ "id": "OPNsense-Primary-Untrusted-NIC-ipconfig1", "name": "ipconfig1", "subnetId": "Untrusted-Subnet", "privateIp": "10.0.0.4", "primary": true }] },
+      { "id": "OPNsense-Primary-Trusted-NIC", "name": "OPNsense-Primary-Trusted-NIC", "owner": { "kind": "vnet", "id": "OPN-VNET" }, "ipConfigurations": [{ "id": "OPNsense-Primary-Trusted-NIC-ipconfig1", "name": "ipconfig1", "subnetId": "Trusted-Subnet", "privateIp": "10.0.1.4", "primary": true }] },
+      { "id": "OPNsense-Secondary-Untrusted-NIC", "name": "OPNsense-Secondary-Untrusted-NIC", "owner": { "kind": "vnet", "id": "OPN-VNET" }, "ipConfigurations": [{ "id": "OPNsense-Secondary-Untrusted-NIC-ipconfig1", "name": "ipconfig1", "subnetId": "Untrusted-Subnet", "privateIp": "10.0.0.5", "primary": true }] },
+      { "id": "OPNsense-Secondary-Trusted-NIC", "name": "OPNsense-Secondary-Trusted-NIC", "owner": { "kind": "vnet", "id": "OPN-VNET" }, "ipConfigurations": [{ "id": "OPNsense-Secondary-Trusted-NIC-ipconfig1", "name": "ipconfig1", "subnetId": "Trusted-Subnet", "privateIp": "10.0.1.5", "primary": true }] },
+      { "id": "Windows-NIC", "name": "Windows-NIC", "owner": { "kind": "vnet", "id": "OPN-VNET" }, "ipConfigurations": [{ "id": "Windows-ipconfig1", "name": "ipconfig1", "subnetId": "Windows-VM-Subnet", "privateIp": "10.0.2.4", "primary": true }] }
+    ],
+    "publicIps": [{ "id": "OPNsense-PublicIP", "name": "OPNsense-PublicIP", "sku": "Standard", "allocation": "Static", "address": "203.0.113.80" }],
+    "routerSnatPolicies": [
+      { "owner": { "kind": "appliance", "id": "OPNsense-Primary-nva" }, "kind": "nva-snat", "egressInterfaceId": "wan", "publicIpIds": [], "sourcePrefixes": ["10.0.2.0/24"], "destinationPrefixes": ["0.0.0.0/0"], "protocol": "any" },
+      { "owner": { "kind": "appliance", "id": "OPNsense-Secondary-nva" }, "kind": "nva-snat", "egressInterfaceId": "wan", "publicIpIds": [], "sourcePrefixes": ["10.0.2.0/24"], "destinationPrefixes": ["0.0.0.0/0"], "protocol": "any" }
+    ],
+    "routerDnatPolicies": [
+      { "owner": { "kind": "appliance", "id": "OPNsense-Primary-nva" }, "kind": "nva-dnat", "ingressInterfaceId": "wan", "sourceTranslation": "interface", "sourceTranslationInterfaceId": "lan", "publicIpIds": ["OPNsense-PublicIP"],
+        "rules": [{ "id": "inbound-rdp-primary", "name": "Authored optional Active-Active guest DNAT", "priority": 100, "protocol": "tcp", "sourcePrefixes": ["0.0.0.0/0"], "publicIpId": "OPNsense-PublicIP", "frontendPort": 3389, "target": { "workloadId": "Windows-VM", "nicId": "Windows-NIC", "ipConfigurationId": "Windows-ipconfig1" }, "translatedPort": 3389 }] },
+      { "owner": { "kind": "appliance", "id": "OPNsense-Secondary-nva" }, "kind": "nva-dnat", "ingressInterfaceId": "wan", "sourceTranslation": "interface", "sourceTranslationInterfaceId": "lan", "publicIpIds": ["OPNsense-PublicIP"],
+        "rules": [{ "id": "inbound-rdp-secondary", "name": "Authored optional Active-Active guest DNAT", "priority": 100, "protocol": "tcp", "sourcePrefixes": ["0.0.0.0/0"], "publicIpId": "OPNsense-PublicIP", "frontendPort": 3389, "target": { "workloadId": "Windows-VM", "nicId": "Windows-NIC", "ipConfigurationId": "Windows-ipconfig1" }, "translatedPort": 3389 }] }
+    ],
+    "networkSecurityGroups": [
+      { "id": "OPNsense-NSG", "name": "OPNsense-NSG", "rules": [
+        { "id": "probe", "name": "AllowAzureLoadBalancer", "priority": 100, "direction": "inbound", "action": "allow", "protocol": "tcp", "sources": ["AzureLoadBalancer"], "destinations": ["*"], "sourcePorts": ["*"], "destinationPorts": ["443"] },
+        { "id": "guest-in", "name": "Authored-Guest-Inbound", "priority": 4096, "direction": "inbound", "action": "allow", "protocol": "any", "sources": ["*"], "destinations": ["*"], "sourcePorts": ["*"], "destinationPorts": ["*"] },
+        { "id": "guest-out", "name": "Authored-Guest-Outbound", "priority": 4096, "direction": "outbound", "action": "allow", "protocol": "any", "sources": ["*"], "destinations": ["*"], "sourcePorts": ["*"], "destinationPorts": ["*"] }
+      ] },
+      { "id": "Windows-NSG", "name": "Windows-NSG", "rules": [
+        { "id": "rdp", "name": "Authored-RDP", "priority": 100, "direction": "inbound", "action": "allow", "protocol": "tcp", "sources": ["*"], "destinations": ["10.0.2.4"], "sourcePorts": ["*"], "destinationPorts": ["3389"] }
+      ] }
+    ],
+    "nsgAssociations": [
+      { "owner": { "kind": "vnet", "id": "OPN-VNET" }, "target": { "kind": "nic", "id": "OPNsense-Primary-Untrusted-NIC" }, "nsgId": "OPNsense-NSG" },
+      { "owner": { "kind": "vnet", "id": "OPN-VNET" }, "target": { "kind": "nic", "id": "OPNsense-Primary-Trusted-NIC" }, "nsgId": "OPNsense-NSG" },
+      { "owner": { "kind": "vnet", "id": "OPN-VNET" }, "target": { "kind": "nic", "id": "OPNsense-Secondary-Untrusted-NIC" }, "nsgId": "OPNsense-NSG" },
+      { "owner": { "kind": "vnet", "id": "OPN-VNET" }, "target": { "kind": "nic", "id": "OPNsense-Secondary-Trusted-NIC" }, "nsgId": "OPNsense-NSG" },
+      { "owner": { "kind": "vnet", "id": "OPN-VNET" }, "target": { "kind": "nic", "id": "Windows-NIC" }, "nsgId": "Windows-NSG" }
+    ],
+    "loadBalancers": [{
+      "id": "OPNsense-Internal-LB", "name": "OPNsense-Internal-LB", "sku": "Standard", "owner": { "kind": "vnet", "id": "OPN-VNET" },
+      "frontends": [{ "id": "OPNsense-Internal-LB-FW", "name": "FW", "kind": "private", "subnetId": "Trusted-Subnet", "privateIp": "10.0.1.10" }],
+      "pools": [{ "id": "OPNsense-Internal-LB-OPNsense", "name": "OPNsense", "members": [
+        { "workloadId": "OPNsense-Primary", "nicId": "OPNsense-Primary-Trusted-NIC", "ipConfigurationId": "OPNsense-Primary-Trusted-NIC-ipconfig1" },
+        { "workloadId": "OPNsense-Secondary", "nicId": "OPNsense-Secondary-Trusted-NIC", "ipConfigurationId": "OPNsense-Secondary-Trusted-NIC-ipconfig1" }
+      ] }],
+      "probes": [{ "id": "OPNsense-Internal-LB-HTTPS", "name": "HTTPS", "protocol": "tcp", "port": 443, "health": [
+        { "target": { "workloadId": "OPNsense-Primary", "nicId": "OPNsense-Primary-Trusted-NIC", "ipConfigurationId": "OPNsense-Primary-Trusted-NIC-ipconfig1" }, "status": "healthy" },
+        { "target": { "workloadId": "OPNsense-Secondary", "nicId": "OPNsense-Secondary-Trusted-NIC", "ipConfigurationId": "OPNsense-Secondary-Trusted-NIC-ipconfig1" }, "status": "healthy" }
+      ] }],
+      "rules": [{ "id": "OPNsense-Internal-LB-HA-Ports-Rule", "name": "HA-Ports-Rule", "frontendId": "OPNsense-Internal-LB-FW", "poolId": "OPNsense-Internal-LB-OPNsense", "probeId": "OPNsense-Internal-LB-HTTPS", "protocol": "all", "frontendPort": 0, "backendPort": 0, "haPorts": true, "floatingIp": false, "disableOutboundSnat": true, "haPortsForwarding": "preserve-tuple" }],
+      "inboundNatRules": [], "outboundRules": []
+    }, {
+      "id": "OPNsense-External-LB", "name": "OPNsense-External-LB", "sku": "Standard", "owner": { "kind": "vnet", "id": "OPN-VNET" },
+      "frontends": [{ "id": "OPNsense-External-LB-FW", "name": "FW", "kind": "public", "publicIpId": "OPNsense-PublicIP" }],
+      "pools": [{ "id": "OPNsense-External-LB-OPNsense", "name": "OPNsense", "members": [
+        { "workloadId": "OPNsense-Primary", "nicId": "OPNsense-Primary-Untrusted-NIC", "ipConfigurationId": "OPNsense-Primary-Untrusted-NIC-ipconfig1" },
+        { "workloadId": "OPNsense-Secondary", "nicId": "OPNsense-Secondary-Untrusted-NIC", "ipConfigurationId": "OPNsense-Secondary-Untrusted-NIC-ipconfig1" }
+      ] }],
+      "probes": [{ "id": "OPNsense-External-LB-HTTPS", "name": "HTTPS", "protocol": "tcp", "port": 443, "health": [
+        { "target": { "workloadId": "OPNsense-Primary", "nicId": "OPNsense-Primary-Untrusted-NIC", "ipConfigurationId": "OPNsense-Primary-Untrusted-NIC-ipconfig1" }, "status": "healthy" },
+        { "target": { "workloadId": "OPNsense-Secondary", "nicId": "OPNsense-Secondary-Untrusted-NIC", "ipConfigurationId": "OPNsense-Secondary-Untrusted-NIC-ipconfig1" }, "status": "healthy" }
+      ] }],
+      "rules": [{ "id": "OPNsense-External-LB-Example-FloatingIP-TCP3389", "name": "Example-FloatingIP-TCP3389", "frontendId": "OPNsense-External-LB-FW", "poolId": "OPNsense-External-LB-OPNsense", "probeId": "OPNsense-External-LB-HTTPS", "protocol": "tcp", "frontendPort": 3389, "backendPort": 3389, "floatingIp": true, "disableOutboundSnat": true }],
+      "inboundNatRules": [
+        { "id": "OPNsense-External-LB-Primary-WebGUI", "name": "Primary-WebGUI", "frontendId": "OPNsense-External-LB-FW", "poolId": "OPNsense-External-LB-OPNsense", "target": { "workloadId": "OPNsense-Primary", "nicId": "OPNsense-Primary-Untrusted-NIC", "ipConfigurationId": "OPNsense-Primary-Untrusted-NIC-ipconfig1" }, "protocol": "tcp", "frontendPort": 50443, "backendPort": 443 },
+        { "id": "OPNsense-External-LB-Secondary-WebGUI", "name": "Secondary-WebGUI", "frontendId": "OPNsense-External-LB-FW", "poolId": "OPNsense-External-LB-OPNsense", "target": { "workloadId": "OPNsense-Secondary", "nicId": "OPNsense-Secondary-Untrusted-NIC", "ipConfigurationId": "OPNsense-Secondary-Untrusted-NIC-ipconfig1" }, "protocol": "tcp", "frontendPort": 50444, "backendPort": 443 }
+      ],
+      "outboundRules": [{ "id": "OPNsense-External-LB-Outbound-OPNsense", "name": "Outbound-OPNsense", "frontendIds": ["OPNsense-External-LB-FW"], "poolId": "OPNsense-External-LB-OPNsense", "protocol": "any" }]
+    }]
+  }
+}

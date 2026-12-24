@@ -30,9 +30,10 @@ function resourceIcon(entity: DetailEntity) {
   }
 }
 
-export function NetworkDetailAttachments({ entities, workloads, selectedId, selectedTargetId, subnetId, focusRequest, onRevealOriginal, onRevealSubnet, subnetNames, compactLoadBalancers, onSelect, onActions }: {
+export function NetworkDetailAttachments({ entities, workloads, relatedNics, selectedId, selectedTargetId, subnetId, focusRequest, onRevealOriginal, onRevealSubnet, subnetNames, compactLoadBalancers, onSelect, onActions }: {
   entities: DetailEntity[]
   workloads: Workload[]
+  relatedNics?: DetailEntity[]
   selectedId?: string
   selectedTargetId?: string
   subnetId?: string
@@ -165,9 +166,26 @@ export function NetworkDetailAttachments({ entities, workloads, selectedId, sele
           <small key={ref.id} data-testid="nva-interface-role" title={`${ref.nicId} / ${ref.ipConfigurationId}`}>
             {t('NVA interface')}: {ref.id}{ref.role ? ` (${ref.role.toUpperCase()})` : ''}
           </small>)}
+        {entity.lbMemberships?.map((membership) => <small key={`${membership.id}:${membership.poolId}:${membership.ipConfigurationId}`}
+          data-testid="nic-lb-membership" title={`${membership.poolId} / ${membership.ipConfigurationId}`}>
+          {t('Backend membership')}: {membership.name}
+        </small>)}
         {!reference && entity.nvaRouting && <NvaGuestRoutes routing={entity.nvaRouting} snat={entity.nvaSnat} dnat={entity.nvaDnat} />}
+        {!reference && relatedNics?.filter(nic => entity.nicIds?.includes(nic.id)).map(nic =>
+          <div className="detail-backed-device" key={nic.id} data-nic-reference={nic.id}>
+            <button type="button" className="detail-original-link" onClick={() => onRevealOriginal?.(nic)}>
+              {t('NIC')}: {nic.name}
+            </button>
+            {nic.addresses.map(address => <code key={address}>{address}</code>)}
+            {nic.lbMemberships?.map(membership => <small key={`${membership.id}:${membership.poolId}`} data-testid="nic-lb-membership">
+              {t('Backend membership')}: {membership.name}
+            </small>)}
+          </div>)}
         {entity.loadBalancer && compactLoadBalancers && <div className="detail-lb-summary">
           {entity.loadBalancer.frontends.map(frontend => <code key={frontend.id}>{frontend.address ?? t('IP address unknown')}</code>)}
+          {entity.loadBalancer.rules.map(rule => <small key={rule.id} data-testid="detail-lb-rule" title={rule.id}>
+            {t(rule.kind)}{rule.floating !== undefined ? ` · ${t(rule.floating ? 'Floating IP' : 'Nonfloating')}` : ''}
+          </small>)}
           <small>{t('Backend membership')}: {[...new Set(entity.loadBalancer.pools.flatMap(pool => pool.members.map(member => member.nicId)))].length}</small>
           {entity.loadBalancer.pools.some(pool => pool.unknown) && <small>{t('Backend membership unknown')}</small>}
         </div>}

@@ -1,6 +1,8 @@
 import { registerJapaneseMessages } from './messages'
 
 registerJapaneseMessages({
+  'HA ports is UDR routed transit, not frontend DNAT. Legacy single-NIC and explicitly qualified dual-interface dual-LB declarations are assessed; public and internal LB selection remains independent.': 'HA ポートは UDR による中継でありフロントエンド DNAT ではありません。従来の単一 NIC と、明示的に適格性を確認した 2 インターフェイス・2 LB の宣言を評価します。パブリック LB と内部 LB の選択は独立しています。',
+  'Advanced nonfloating HA and floating guest-service declarations are retained. Author their explicit interface/NAT contracts in native JSON; this ordinary-rule form does not rewrite them.': '非フローティング HA とフローティング ゲスト サービスの高度な宣言は保持します。明示的なインターフェイスと NAT の契約はネイティブ JSON で作成してください。この通常規則フォームでは書き換えません。',
   'Ingress interface': '受信インターフェイス',
   'Egress interface': '送信インターフェイス',
   'Guest route': 'ゲスト経路',

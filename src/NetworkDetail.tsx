@@ -141,9 +141,12 @@ export function NetworkDetail({ topology, owner, nvaBgpPeers, selectedId, select
   const placedLbs = loadBalancers.filter(entity => network?.subnets.some(subnet => subnet.id === lbSubnet(entity)))
   const showLoadBalancers = (values: DetailEntity[]) => <NetworkDetailAttachments entities={values} workloads={workloads} selectedId={selectedId}
     compactLoadBalancers focusRequest={sharedFocus} onSelect={selectWorkload} onActions={entityActions} />
-  const revealOriginal = (entity: DetailEntity) => setSharedFocus((previous) => ({
-    key: `${entity.kind}:${entity.id}`, sequence: (previous?.sequence ?? 0) + 1,
-  }))
+  const revealOriginal = (entity: DetailEntity) => {
+    if (entity.kind === 'nic' && entity.subnetIds[0]) revealSubnet(entity.subnetIds[0])
+    setSharedFocus((previous) => ({
+      key: `${entity.kind}:${entity.id}`, sequence: (previous?.sequence ?? 0) + 1,
+    }))
+  }
   const revealSubnet = (id: string, editor?: string) => {
     const index = network?.subnets.findIndex((subnet) => subnet.id === id) ?? -1
     if (index < 0) return
@@ -395,6 +398,7 @@ export function NetworkDetail({ topology, owner, nvaBgpPeers, selectedId, select
               {localLbs.length > 0 && <div className="detail-internal-lbs">{showLoadBalancers(localLbs.filter(entity => !publicLb(entity)))}</div>}
               <NetworkDetailAttachments key={subnet.id} entities={attachedEntities.filter((entity) => entity.subnetIds.includes(subnet.id))}
                 workloads={workloads} selectedId={selectedId} selectedTargetId={selectedTargetId} subnetId={subnet.id}
+                focusRequest={sharedFocus}
                 onRevealOriginal={revealOriginal} onSelect={selectWorkload} onActions={entityActions} />
               {localLbs.length > 0 && <div className="detail-public-lbs">{showLoadBalancers(localLbs.filter(entity => publicLb(entity)))}</div>}
               </div></details>
@@ -413,6 +417,7 @@ export function NetworkDetail({ topology, owner, nvaBgpPeers, selectedId, select
             <h4>{t('Shared original entities')}</h4>
             <p>{t('Each shared entity is shown once here. Subnet branches are references to this original, not copies or forwarding paths.')}</p>
             <NetworkDetailAttachments entities={sharedEntities} workloads={workloads} selectedId={selectedId} selectedTargetId={selectedTargetId}
+              relatedNics={attachedEntities.filter(entity => entity.kind === 'nic')}
               focusRequest={sharedFocus} subnetNames={subnetNames} onRevealSubnet={revealSubnet} onRevealOriginal={revealOriginal} onSelect={selectWorkload} onActions={entityActions} />
           </section>}
           {attachedEntities.some((entity) => !entity.subnetIds.length) && <section className="detail-network-devices" aria-label={t('Network-level associations')}>

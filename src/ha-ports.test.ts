@@ -8,6 +8,8 @@ import { executePlatform } from './platform/service'
 import type { Requirement } from './platform/contract'
 import { runAzNetStaticDiagnostics } from './azure-net/diagnostics'
 import { haLessonTopology } from './learning/ha-scenario'
+import { opnazureHaTopology, opnHaBackend } from '../tests/fixtures/opnazure-ha-interfaces'
+import { resolveHaPortsNextHop } from './ha-ports'
 
 function assess(topology = haPortsTopology(), backend: 'primary' | 'standby' = 'primary') {
   const requirements: Requirement[] = [{ id: 'original-workload-conversation', kind: 'packet', packet: haPacket,
@@ -21,6 +23,97 @@ describe('owned internal HA-ports NVA forwarding', () => {
     const topology = haPortsTopology()
     expect(runAzNetStaticDiagnostics(topology, simulateAzNet(topology))
       .some((finding) => finding.category === 'udr-next-hop-unresolved')).toBe(false)
+  })
+
+  describe('original interface-qualified OPNazure HA routed transit', () => {
+    const resolve = (topology = opnazureHaTopology()) => resolveHaPortsNextHop(topology, simulateAzNet(topology), '10.0.1.10')!
+
+    it('retains the nonfloating ILB and original public management, floating service and outbound rules without inferring their behavior', () => {
+      const topology = opnazureHaTopology(), before = JSON.stringify(topology), result = resolve(topology)
+      expect(result).toMatchObject({
+        status: 'selected', floatingIp: false, applianceId: 'OPNsense-Primary-nva',
+        selected: opnHaBackend('Primary'), backendAddress: '10.0.1.4',
+        eligible: [opnHaBackend('Primary'), opnHaBackend('Secondary')],
+      })
+      expect(result.reason).toContain('nonfloating rule')
+      expect(result.reason).toContain('public LB selection, cross-LB symmetry and sessions are not assessed')
+      expect(result.reason).toContain('Guest translation scope is assessed separately')
+      expect(topology.inventory!.loadBalancers![1].probes[0].health.every((state) => state.status === 'unknown')).toBe(true)
+      expect(JSON.stringify(topology)).toBe(before)
+    })
+
+    it('uses the exact selected LAN reference, independent of pool, workload NIC and interface declaration ordering', () => {
+      const topology = opnazureHaTopology(), selected = resolve(topology).selected
+      topology.inventory!.loadBalancers!.forEach((lb) => { lb.pools[0].members.reverse(); lb.probes[0].health.reverse() })
+      topology.inventory!.workloads.reverse()
+      topology.inventory!.nics.reverse()
+      topology.inventory!.workloads.forEach((vm) => vm.nicIds.reverse())
+      topology.vnets[0].appliances.forEach((device) => device.interfaceRouting!.interfaces.reverse())
+      expect(resolve(topology)).toMatchObject({ status: 'selected', selected, backendAddress: '10.0.1.4' })
+      topology.inventory!.loadBalancers![0].rules[0].floatingIp = true
+      expect(resolve(topology)).toMatchObject({ status: 'selected', floatingIp: true, selected, backendAddress: '10.0.1.4' })
+    })
+
+    it('does not turn unknown LAN health into a selection or confuse a whole VM failure with a single NIC failure', () => {
+      const topology = opnazureHaTopology(), health = topology.inventory!.loadBalancers![0].probes[0].health
+      health[0].status = 'unknown'
+      expect(resolve(topology)).toMatchObject({ status: 'not-assessed', reason: expect.stringContaining('eligibility is unknown') })
+      expect(resolve(topology).selected).toBeUndefined()
+      topology.vnets[0].appliances[0].simulatedVmFailure = true
+      expect(resolve(topology)).toMatchObject({ status: 'selected', selected: opnHaBackend('Secondary'), backendAddress: '10.0.1.5',
+        probes: [{ target: opnHaBackend('Primary'), eligibility: 'ineligible', vmFailure: true }, { eligibility: 'eligible' }] })
+      topology.vnets[0].appliances[1].simulatedVmFailure = true
+      expect(resolve(topology)).toMatchObject({ status: 'blocked', eligible: [] })
+    })
+
+    it('still requires probe NSG permission on the selected original LAN NICs', () => {
+      const topology = opnazureHaTopology()
+      topology.inventory!.networkSecurityGroups![0].rules[0].action = 'deny'
+      expect(resolve(topology)).toMatchObject({ status: 'blocked', eligible: [],
+        probes: [{ eligibility: 'ineligible' }, { eligibility: 'ineligible' }] })
+    })
+
+    it.each(['wrong-vm-nic', 'lan-in-public-pool', 'duplicate-target', 'foreign-target', 'unknown-membership', 'unknown-rules',
+      'extra-internal-lb', 'extra-pool', 'extra-frontend', 'management-target', 'nonfloating-service', 'implicit-outbound'] as const)(
+      'rejects %s companion evidence rather than treating shared VM names as matching WAN references', (fault) => {
+        const topology = opnazureHaTopology(), internal = topology.inventory!.loadBalancers![0], external = topology.inventory!.loadBalancers![1]
+        if (fault === 'wrong-vm-nic') external.pools[0].members[0].workloadId = opnHaBackend('Secondary').workloadId
+        if (fault === 'lan-in-public-pool') external.pools[0].members[0] = opnHaBackend('Primary')
+        if (fault === 'duplicate-target') external.pools[0].members[1] = external.pools[0].members[0]
+        if (fault === 'foreign-target') external.pools[0].members[0] = { workloadId: 'foreign', nicId: 'foreign-nic', ipConfigurationId: 'foreign-ip' }
+        if (fault === 'unknown-membership') external.pools[0].membersStatus = 'unknown'
+        if (fault === 'unknown-rules') external.rulesStatus = 'unknown'
+        if (fault === 'extra-internal-lb') topology.inventory!.loadBalancers!.push({ ...structuredClone(internal), id: 'second-internal' })
+        if (fault === 'extra-pool') external.pools.push({ id: 'extra', name: 'Extra', members: [] })
+        if (fault === 'extra-frontend') external.frontends.push({ id: 'extra', name: 'Extra', kind: 'public', publicIpId: 'OPNsense-PublicIP' })
+        if (fault === 'management-target') external.inboundNatRules[0].target = opnHaBackend('Primary')
+        if (fault === 'nonfloating-service') external.rules[0].floatingIp = false
+        if (fault === 'implicit-outbound') { external.outboundRules = []; external.rules[0].disableOutboundSnat = false }
+        const result = resolve(topology)
+        expect(result.status).toBe('not-assessed')
+        expect(result.selected).toBeUndefined()
+      })
+
+    it.each(['tuple', 'interfaces', 'forwarding', 'translation', 'display-role-only', 'duplicate-lan', 'extra-ip', 'foreign-owner',
+      'overlapping-owner', 'nested-appliance'] as const)('does not qualify an undeclared or ambiguous %s contract', (fault) => {
+      const topology = opnazureHaTopology(), device = topology.vnets[0].appliances[0]
+      if (fault === 'tuple') delete topology.inventory!.loadBalancers![0].rules[0].haPortsForwarding
+      if (fault === 'interfaces') delete device.interfaceRouting
+      if (fault === 'forwarding') device.interfaceRouting!.guestForwarding = 'unknown'
+      if (fault === 'translation') device.interfaceRouting!.guestTranslation = 'unknown'
+      if (fault === 'display-role-only') device.interfaceRouting!.interfaces[1].nicId = opnHaBackend('Secondary').nicId
+      if (fault === 'duplicate-lan') topology.inventory!.loadBalancers![0].pools[0].members[1] = opnHaBackend('Primary')
+      if (fault === 'extra-ip') topology.inventory!.nics[1].ipConfigurations.push({
+        id: 'extra', name: 'Extra', subnetId: 'Trusted-Subnet', privateIp: '10.0.1.20',
+      })
+      if (fault === 'foreign-owner') topology.inventory!.nics[1].owner = { kind: 'vnet', id: 'other-vnet' }
+      if (fault === 'overlapping-owner') topology.vnets[0].appliances[1].interfaceRouting!.interfaces.push(device.interfaceRouting!.interfaces[1])
+      if (fault === 'nested-appliance') device.staticRoutes.push({
+        id: 'chain', prefix: '0.0.0.0/0', enabled: true, nextHopKind: 'appliance', nextHopIp: '10.0.0.5',
+      })
+      expect(resolve(topology).status).toBe('not-assessed')
+      expect(resolve(topology).selected).toBeUndefined()
+    })
   })
 
   it.each(['tcp', 'udp'] as const)('preserves the original %s tuple and VIP route while independently traversing the original NVA in both legs', (protocol) => {

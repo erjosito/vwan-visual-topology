@@ -35,6 +35,17 @@ Active-Active 専用 DNAT 自動設定ではありません。実際の受信/�
 2 つの LB による HA、Gateway LB、ゲスト準備状態、実際のセッションは対象外です。
 [TwoNics 契約（英語）](routing-reference.md#twonics-direct-wan-public-translation)。
 
+ギャラリーの **Active-Active: 元の 2 NIC・2 LB ファイアウォール** は Phase 3 の
+明示的に適格性を確認した構成です。元の 2 台のデュアル NIC VM、LAN の
+**非フローティング内部 HA ポート**、WAN の管理 NAT・フローティング サービス・送信 SNAT
+を維持します。Windows-VM の Internet 送信ではゲスト WAN SNAT **の後**にパブリック LB
+SNAT を確認できます。外部 TCP 3389 は独立したパブリック選択とゲスト DNAT・LAN 送信元変換、
+50443/50444 は管理 NAT です。VNet 詳細は VM を複製せず元の NIC と LB の関連、規則モードを示します。
+`return-blackhole` または VM 全体の障害を有効にして復路を比較してください。不明な正常性や
+ゲスト状態は成功と判定しません。独立した LB の共通ハッシュ・対称性・セッション同期は保証しません。
+ゲスト規則とアドレスは明示した前提であり実際の Azure の証明ではありません。
+Gateway LB/VXLAN は後続作業です。[Active-Active 契約（英語）](routing-reference.md#original-active-active-dual-interface-dual-lb-composition)。
+
 ---
 
 ## 目次

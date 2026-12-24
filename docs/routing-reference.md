@@ -37,8 +37,8 @@ Subnet/NIC NSGs evaluate ingress inbound and egress outbound separately, using
 the original or explicitly known translated tuple. Unknown guest translation
 does not establish outbound tuple certainty. Reverse routing is independent;
 one original VM failure blocks both interfaces. Owned private subnet transit
-and the direct-WAN public translation slice below are qualified; BGP/VPN,
-dual-NIC HA ports and Gateway LB/VXLAN composition remain unassessed.
+and the direct-WAN and explicit Active-Active slices below are qualified;
+BGP/VPN and Gateway LB/VXLAN composition remain unassessed.
 
 The **One NVA VM, two forwarding interfaces** gallery sample is an independently
 authored private-transit example, not a complete OPNazure deployment. VNet
@@ -86,13 +86,54 @@ also permits setup-only/no public IP; without a known direct WAN public
 binding this Phase 2 mapping remains unassessed. No guest behavior is captured
 from Azure inventory. More-specific egress UDRs still win and may block or loop.
 Unknown guest translation or capture associations cannot establish success.
-Interface-aware NAT Gateway/public-LB chains, dual-LB hashing, guest policy,
+Arbitrary interface-aware NAT Gateway/public-LB chains, dual-LB hashing, guest policy,
 vendor readiness and session continuity remain excluded. Bicep export is a
 network starter, **not an equivalent VM/NIC/guest deployment**.
 
 VNet detail shows compact read-only interface-bound NAT beside guest routes.
 Guest route/forwarding toggles remain supported; NAT declarations and original
 interface bindings are authored in native JSON, not the legacy NAT forms.
+
+### Original Active-Active dual-interface, dual-LB composition
+
+The **Active-Active: original dual-NIC, dual-LB firewalls** gallery loads
+`opnazure-active-active.json`. It preserves two original OPNazure VMs, each
+with one WAN and one LAN NIC, one IPv4 configuration per NIC. The internal
+Standard LB retains its **nonfloating** HA-ports rule and original LAN pool.
+The public Standard LB retains the same VMs' **WAN** pool, management inbound
+NAT (`50443/50444 → 443`), floating service (`3389`) and outbound SNAT.
+Original references establish ownership; display roles never choose a NIC.
+
+Nonfloating routed transit requires explicit `haPortsForwarding: preserve-tuple`
+and original `interfaceRouting` bindings. This is UDR transit, not direct
+frontend-destination DNAT. Legacy undeclared nonfloating/multi-NIC/multi-LB
+shapes remain unassessed. Extra/unknown companion membership, ambiguous owners,
+additional internal LBs/frontends/pools and appliance chains do not qualify.
+
+- Forwarded `Windows-VM → Internet`: the UDR selects the original LAN backend;
+  explicit guest WAN SNAT maps the workload to that VM's WAN address, **then**
+  the exact WAN public LB outbound rule performs public SNAT. An NVA-originated
+  WAN flow uses the outbound LB without the workload guest-SNAT stage.
+- Public service: an **independent** public LB selection preserves the floating
+  public destination at WAN NSG evaluation. That selected VM's explicitly
+  declared guest DNAT targets Windows; optional LAN source translation makes
+  the backend respond to that same VM. With preserved client source, independent
+  return routing can select a different firewall and cannot establish the inverse
+  mapping. No common hash, cross-LB symmetry or synchronized guest state is assumed.
+- Private and public probe snapshots/NSG permission remain separate. Unknown
+  guest behavior/health is unassessed; all-ineligible backends block a new flow.
+  Whole-VM failure affects both NICs. `return-blackhole` changes independent
+  guest return routing without repairing or changing the forward path.
+
+Addresses, guest behavior, NAT and healthy snapshots are authored assumptions,
+not captured allocations or live Azure proof. The source template's optional
+`InboundDNATTargetIP` must be explicitly opted in. Conditional responses do not
+certify a listener, guest policy, CARP/pfsync/XMLRPC, sessions or failover timing.
+VNet detail preserves one VM with its NIC hierarchy and compact original LB
+memberships/rule modes. Advanced interface/NAT contracts are native-JSON authored.
+Gateway LB/VXLAN, arbitrary NAT Gateway chains and BGP/overlay composition remain
+later work. See the [pinned source](https://github.com/dmauser/opnazure/blob/c24b25b2d2b955e6e3f097b76b199fba962795a9/bicep/main.bicep)
+and [Microsoft's HA-ports configurations and symmetry limits](https://learn.microsoft.com/azure/load-balancer/load-balancer-ha-ports-overview).
 
 ## Full Hybrid routing contexts
 

@@ -23,9 +23,10 @@ import type { PlatformRequest } from '../src/platform/contract'
 import { parseAzNetTopology } from '../src/azure-net/admission'
 import { PlatformJobs } from './jobs'
 
-it('preserves the shipped TwoNics workload, NAT, independent return and unknown witnesses across source, built worker and stdio', async () => {
-  const original = parseAzNetTopology(JSON.parse(readFileSync(resolve('public', 'docs', 'samples', 'azure-net', 'opnazure-twonics.json'), 'utf8')))
-  const client = new Client({ name: 'twonics-phase2-test', version: '1' })
+it.each(['opnazure-twonics', 'opnazure-active-active'])('preserves shipped %s workload, NAT, independent return and unknown witnesses across source, built worker and stdio', async (sample) => {
+  const original = parseAzNetTopology(JSON.parse(readFileSync(resolve('public', 'docs', 'samples', 'azure-net', `${sample}.json`), 'utf8')))
+  const ha = sample === 'opnazure-active-active'
+  const client = new Client({ name: 'original-nva-composition-test', version: '1' })
   const jobs = new PlatformJobs(resolve('platform-dist', 'worker.cjs'))
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [serverPath], stderr: 'pipe' }))
   const call = async (name: string, args: Record<string, unknown> = {}) => {
@@ -35,22 +36,32 @@ it('preserves the shipped TwoNics workload, NAT, independent return and unknown 
   }
   const handles: unknown[] = []
   try {
-    for (const variant of ['egress', 'return-failure', 'unknown', 'dnat', 'management'] as const) {
+    for (const variant of ['egress', 'return-failure', 'unknown', 'dnat', 'management', ...(ha ? ['unknown-health', 'vm-failure', 'evaluate'] : [])]) {
       const topology = structuredClone(original)
-      if (variant === 'return-failure') topology.vnets[0].appliances[0].interfaceRouting!.routes[3].enabled = true
+      if (variant === 'return-failure') topology.vnets[0].appliances[0].interfaceRouting!.routes.find((route) => route.id.endsWith('return-blackhole'))!.enabled = true
       if (variant === 'unknown') topology.vnets[0].appliances[0].interfaceRouting!.guestTranslation = 'unknown'
-      const workload = { kind: 'workload' as const, workloadId: 'vm-windows', nicId: 'nic-windows', ipConfigurationId: 'ip-windows' }
+      if (variant === 'unknown-health') topology.inventory!.loadBalancers!.forEach((lb) => lb.probes[0].health.forEach((state) => { state.status = 'unknown' }))
+      if (variant === 'vm-failure') topology.vnets[0].appliances.forEach((app) => { app.simulatedVmFailure = true })
+      const workload = ha
+        ? { kind: 'workload' as const, workloadId: 'Windows-VM', nicId: 'Windows-NIC', ipConfigurationId: 'Windows-ipconfig1' }
+        : { kind: 'workload' as const, workloadId: 'vm-windows', nicId: 'nic-windows', ipConfigurationId: 'ip-windows' }
       const packet = variant === 'dnat' || variant === 'management'
         ? { source: { kind: 'external' as const, address: variant === 'management' ? '203.0.113.10' : '198.51.100.20' },
-          target: { kind: 'public-ip' as const, publicIpId: variant === 'management' ? 'pip-windows' : 'pip-opn' },
-          protocol: 'tcp' as const, sourcePort: 49152, destinationPort: 3389 }
+          target: { kind: 'public-ip' as const, publicIpId: ha ? 'OPNsense-PublicIP' : variant === 'management' ? 'pip-windows' : 'pip-opn' },
+          protocol: 'tcp' as const, sourcePort: 49152, destinationPort: ha && variant === 'management' ? 50443 : 3389 }
         : { source: workload, target: { kind: 'external' as const, address: '8.8.8.8' },
           protocol: 'tcp' as const, sourcePort: 49152, destinationPort: 443 }
-      const input: PlatformRequest = { contractVersion: 2, operation: 'simulate', document: { mode: 'full', topology }, packet }
+      const input: PlatformRequest = variant === 'evaluate'
+        ? { contractVersion: 2, operation: 'evaluate', document: { mode: 'full', topology },
+          requirements: [{ id: 'original-forwarded-egress', kind: 'packet', packet, sourceAddress: '10.0.2.4', destinationAddress: '8.8.8.8', expectation: 'configured' }] }
+        : { contractVersion: 2, operation: 'simulate', document: { mode: 'full', topology }, packet }
       const expected = executePlatform(input)
       expect(expected.errors).toEqual([])
-      expect(expected.packet?.forward.routing).toBe('reachable')
-      expect(expected.packet?.reply.routing).toBe(variant === 'return-failure' ? 'unreachable' : variant === 'unknown' ? 'not-assessed' : 'reachable')
+      if (variant === 'evaluate') expect(expected.assessments).toMatchObject([{ id: 'original-forwarded-egress', outcome: 'satisfied' }])
+      else expect(expected.packet?.forward.routing).toBe(variant === 'vm-failure' ? 'unreachable'
+        : ha && (variant === 'unknown' || variant === 'unknown-health') ? 'not-assessed' : 'reachable')
+      if (variant !== 'vm-failure' && variant !== 'evaluate') expect(expected.packet?.reply.routing).toBe(variant === 'return-failure' ? 'unreachable'
+        : variant === 'unknown' || variant === 'unknown-health' ? 'not-assessed' : 'reachable')
       expect(await jobs.run(input)).toEqual(expected)
       const started = await call('start_simulation', { request: input })
       handles.push(started.handle)
@@ -64,13 +75,13 @@ it('preserves the shipped TwoNics workload, NAT, independent return and unknown 
       expect(state.revision).toBe(expected.revision)
       let json = ''
       for (let offset = 0; offset < 1_000_000;) {
-        const page = await call('get_evidence', { handle: started.handle, section: 'packet', offset, limit: 16000 })
-        if (typeof page.jsonText !== 'string' || !page.jsonText.length) throw new Error('Missing TwoNics packet evidence.')
+        const page = await call('get_evidence', { handle: started.handle, section: variant === 'evaluate' ? 'assessments' : 'packet', offset, limit: 16000 })
+        if (typeof page.jsonText !== 'string' || !page.jsonText.length) throw new Error('Missing original NVA composition evidence.')
         json += page.jsonText
         if (page.complete) break
         offset += page.jsonText.length
       }
-      expect(JSON.parse(json)).toEqual(JSON.parse(JSON.stringify(expected.packet)))
+      expect(JSON.parse(json)).toEqual(JSON.parse(JSON.stringify(variant === 'evaluate' ? expected.assessments : expected.packet)))
       await call('release_job', { handle: handles.pop() })
     }
   } finally {

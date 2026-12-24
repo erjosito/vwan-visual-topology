@@ -1,6 +1,12 @@
 import { registerJapaneseMessages } from './messages'
 
 registerJapaneseMessages({
+  'HA ports': 'HA ポート',
+  'Inbound NAT': '受信 NAT',
+  'Outbound SNAT': '送信 SNAT',
+  'Service rule': 'サービス規則',
+  'Floating IP': 'Floating IP',
+  'Nonfloating': '非フローティング',
   'Explicit interface-bound NAT': '明示的なインターフェイス指定 NAT',
   'Ingress interface': '受信インターフェイス',
   'Interface-bound NAT is authored in native JSON. These declarations do not establish guest policy, readiness or live sessions.': 'インターフェイス指定 NAT はネイティブ JSON で作成します。宣言からゲスト ポリシー、準備状態、実際のセッションは確認できません。',

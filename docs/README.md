@@ -56,7 +56,20 @@ template's Active-Active-only DNAT automation. Inspect actual ingress/egress
 NIC NSGs and pre/post-translation tuples. NAT is read-only here and authored
 in native JSON. Unknown guest state/capture egress remains unassessed;
 NAT Gateway/public-LB chains, dual-LB HA, Gateway LB, guest readiness and live
-sessions are excluded. [TwoNics contract](routing-reference.md#twonics-direct-wan-public-translation).
+sessions are excluded in that sample. [TwoNics contract](routing-reference.md#twonics-direct-wan-public-translation).
+
+The **Active-Active: original dual-NIC, dual-LB firewalls** gallery adds the
+explicitly qualified Phase 3 composition: two original dual-NIC VMs,
+**nonfloating internal HA ports on LAN**, and public WAN management NAT,
+floating service and outbound SNAT. Trace Windows-VM to Internet to see guest
+WAN SNAT **then** public LB SNAT; trace external TCP 3389 to see independent
+public selection and guest DNAT with LAN source translation. Ports 50443/50444
+remain management NAT. VNet detail shows original NIC/LB memberships and rule
+modes, not duplicate VMs. Enable `return-blackhole` or simulate whole-VM failure.
+Unknown health/guest state is not success; independent LBs do not guarantee
+common hashing, symmetry or synchronized sessions. Guest rules and addresses are
+authored, not live Azure evidence. Gateway LB/VXLAN remains later work.
+[Active-Active contract](routing-reference.md#original-active-active-dual-interface-dual-lb-composition).
 
 Selecting a connected group outlines every declared member VNet with a dashed
 membership halo, including members whose direct connectivity is ineligible.
