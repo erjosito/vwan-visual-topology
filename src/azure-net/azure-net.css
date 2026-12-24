@@ -673,3 +673,21 @@
   margin: 8px 0;
   overflow-wrap: anywhere;
 }
+
+.aznet-diagnostic-qualifications {
+  padding: 8px;
+  border: 1px solid var(--warning);
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 11.5px;
+}
+
+.aznet-diagnostic-qualifications span {
+  display: block;
+  margin-top: 4px;
+}
+
+.aznet-selected-bypass {
+  font-weight: 600;
+  color: var(--warning);
+}

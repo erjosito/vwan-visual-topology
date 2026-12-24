@@ -14,6 +14,7 @@ import { useCaptureEvidence } from './useCaptureEvidence'
 import type { DiscrepancySource } from '../discrepancy-bundle'
 import { useAzTraceSession } from './useAzTraceSession'
 import { useAzDiagnosisSession } from './useAzDiagnosisSession'
+import { azPairFindingGroups } from './diagnostic-presentation'
 import { defaultSelected, useAzSelection } from './useAzSelection'
 import SubnetRouteTable from './SubnetRouteTable'
 import { resolvedWanId, resolvedWans } from '../wan-scopes'
@@ -449,6 +450,11 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
   const actionableCount = attentionDiagnostics.filter((f) => f.severity !== 'info').length
   const visibleDiagnostics = orderWarningFindings(reviewFindingIds
     ? diagnostics.filter((finding) => reviewFindingIds.includes(finding.id)) : diagnostics, isAcknowledged)
+  const pairFindingGroups = analysisRequest?.scope === 'pair' && analysis?.checked === 1 && !reviewFindingIds
+    ? azPairFindingGroups(visibleDiagnostics, analysisRequest) : undefined
+  const diagnosticGroups = pairFindingGroups
+    ? [{ kind: 'other', findings: pairFindingGroups.other }, { kind: 'selected', findings: pairFindingGroups.selected }]
+    : [{ kind: 'all', findings: visibleDiagnostics }]
   const connectivityFailures = attentionDiagnostics.filter((f) => f.category === 'connectivity-failure').length
   const statefulAsymmetries = attentionDiagnostics.filter((f) => f.category === 'asymmetric-firewall-bypass').length
   const affectedFlowCount = azFindingImpact(attentionDiagnostics.filter((f) => f.severity !== 'info'), endpointOptions).pairs
@@ -3324,9 +3330,26 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
                   </div>
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                    {visibleDiagnostics.map((finding, index) => (
+                    {diagnosticGroups.map((group) => {
+                      const Group = group.kind === 'other' ? 'details' : 'section'
+                      if (group.kind === 'other' && !group.findings.length) return null
+                      return <Group key={group.kind} data-testid={`aznet-diagnostic-group-${group.kind}`}>
+                        {group.kind === 'other' && <summary className="aznet-diagnostic-qualifications">
+                          <strong>{t('Other configuration findings: {0} errors, {1} warnings, {2} info ({3} acknowledged)',
+                            group.findings.filter((finding) => finding.severity === 'error').length,
+                            group.findings.filter((finding) => finding.severity === 'warning').length,
+                            group.findings.filter((finding) => finding.severity === 'info').length,
+                            group.findings.filter(isAcknowledged).length)}</strong>
+                          <span>{t('Global and unknown-metadata qualifications still apply. Zero affected pairs does not establish safety. Expand for all other findings.')}</span>
+                        </summary>}
+                        {group.kind === 'selected' && <h4 style={{ margin: '0 0 8px', fontSize: 13 }}>{t('Selected pair findings')}</h4>}
+                        {group.kind === 'selected' && !group.findings.length && <p data-testid="aznet-selected-pair-no-findings">
+                          {t('No findings associated with this representative pair. Other configuration qualifications and the analysis coverage above still apply.')}
+                        </p>}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    {group.findings.map((finding, index) => (
                       <div key={finding.id}>
-                      {isAcknowledged(finding) && (index === 0 || !isAcknowledged(visibleDiagnostics[index - 1])) && <h3 className="warning-acknowledged-heading">{t('Acknowledged warnings')}</h3>}
+                      {isAcknowledged(finding) && (index === 0 || !isAcknowledged(group.findings[index - 1])) && <h3 className="warning-acknowledged-heading">{t('Acknowledged warnings')}</h3>}
                       <div
                         className={`aznet-card${isAcknowledged(finding) ? ' acknowledged-warning' : ''}`}
                         data-finding-id={finding.id}
@@ -3380,6 +3403,11 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
                           </div>
                         </div>
                         <h4 style={{ margin: '8px 0 4px 0', fontSize: 13 }}>{finding.title}</h4>
+                        {group.kind === 'selected' && finding.inspection &&
+                          (finding.inspection.forward.bypassed.length > 0 || finding.inspection.reverse.bypassed.length > 0) && <p className="aznet-selected-bypass" data-testid="aznet-selected-bypass">
+                          {finding.inspection.forward.bypassed.length > 0 && t('Forward bypasses {0}.', finding.inspection.forward.bypassed.join(', '))}
+                          {' '}{finding.inspection.reverse.bypassed.length > 0 && t('Return bypasses {0}.', finding.inspection.reverse.bypassed.join(', '))}
+                        </p>}
                         {canAcknowledgeWarning(finding) && <Suspense fallback={null}><WarningAcknowledgement disabled={!warningTriage} acknowledged={isAcknowledged(finding)} onChange={(acknowledged) => acknowledgeWarning(finding, acknowledged)} /></Suspense>}
                         <p data-testid="aznet-root-impact">
                           {(() => {
@@ -3400,6 +3428,9 @@ export function AzureNetApp({ initialSamples }: { initialSamples: readonly AzSam
                       </div>
                       </div>
                     ))}
+                    </div>
+                      </Group>
+                    })}
                   </div>
                 )}
               </div>
