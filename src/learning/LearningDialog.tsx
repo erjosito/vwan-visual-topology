@@ -56,7 +56,14 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
     .find(({ task }) => taskCompleted(bundle, state.completions, task))
   const following = instructions[index + 1]
   const check = bundle.checks.find((item) => item.id === task.checkId)!
-  const primaryGuide = selectPrimaryGuidance(workspace, check, task.guidanceIds.map((id) => bundle.guidance.find((entry) => entry.id === id)!))
+  const pathObservations = state.nativeObservations?.filter((entry) => entry.view === 'path-forward' || entry.view === 'path-return') ?? []
+  const pathObserved = pathObservations.length === 2 && pathObservations.every((entry) => state.nativeObservedTokens?.includes(entry.token))
+  const primaryGuide = selectPrimaryGuidance(workspace, check, task.guidanceIds.map((id) => bundle.guidance.find((entry) => entry.id === id)!), pathObserved)
+  const context = lesson.context ? text(lesson.context, language).split('\n\n') : []
+  const historicalPractice = session?.practice?.courseId === bundle.course.id
+    && (lesson.id === 'v2-handover' && session.practice.scenarioId === 'v2-handover'
+      || lesson.id === 'v2-segmentation' && session.practice.scenarioId === lesson.scenarioId
+        && !workspace.topology.vnets.some((vnet) => vnet.id === 'red-west'))
   const requirements = 'requirements' in check.params ? check.params.requirements ?? [] : []
   const [answerId, setAnswerId] = useState<string>()
   const [replayConfirm, setReplayConfirm] = useState(false)
@@ -183,9 +190,6 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
       if (event.key === 'Escape') { event.stopPropagation(); onPause() }
     }}>
       <header><h2 id="learning-title" tabIndex={-1}>{text(learningLabels.learn, language)}</h2><button type="button" onClick={onPause}>{text(labels.pause, language)}</button></header>
-      <p data-testid="learning-active-track"><strong>{text(bundle.course.title, language)}</strong></p>
-      <p data-testid="learning-completion-count">{instructions.filter(({ task }) => taskCompleted(bundle, state.completions, task)).length} / {instructions.length} {text(runnerText.completed, language)}</p>
-      <BeltProgressSummary lessonId={lesson.id} />
       {!!availableUpdates && <div className="learning-notice" data-testid="learning-updates-notice">
         <p>{language === 'ja' ? `新しいチャレンジまたは更新された版: ${availableUpdates} 件`
           : `${availableUpdates} new challenges or editions available`}</p>
@@ -205,19 +209,15 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
         <button type="button" onClick={() => runner.review()}>{text(runnerText.return, language)}</button></div>}
       {done ? <section><h3 id="learning-task" tabIndex={-1}>{text(runnerText.done, language)}</h3><p>{text(runnerText.doneDetail, language)}</p></section> : <>
       <h3>{text(lesson.title, language)}</h3>
-      {lesson.context && <details className="learning-scenario-background" open={task.id === lesson.taskOrder[0]}>
+      {context.length > 1 && <p className="learning-situation" data-testid="learning-situation">{context[0]}</p>}
+      {!!context.length && <details className="learning-scenario-background" open={context.length === 1 && task.id === lesson.taskOrder[0]}>
         <summary>{text(runnerText.scenarioBackground, language)}</summary>
-        <p data-testid="learning-scenario-context">{text(lesson.context, language)}</p>
+        <div data-testid="learning-scenario-context">{(context.length > 1 ? context.slice(1) : context).map((paragraph, index) => <p key={index}>{paragraph}</p>)}</div>
       </details>}
       <p className="learning-scenario-progress" data-testid="learning-scenario-progress">
         {text(runnerText.scenarioProgress, language)}: {scenarioCompleted} / {lesson.tasks.length} {text(runnerText.completed, language)}
         {' · '}{text(runnerText.remaining, language)}: {lesson.tasks.length - scenarioCompleted}
       </p>
-      {task.orientation && !state.awaitingNext && !reviewing
-        && <section data-testid="learning-orientation" aria-labelledby="learning-orientation-title">
-          <h4 id="learning-orientation-title">{text(runnerText.orientation, language)}</h4>
-          <p>{text(task.orientation, language)}</p>
-        </section>}
       <section aria-labelledby="learning-task" data-testid="learning-task" data-task-id={task.id} aria-busy={state.running || running}>
         <h4 id="learning-task" tabIndex={-1} aria-live="polite">{text(task.title, language)}</h4>
         {(check.kind !== 'quiz.answered' || text(task.instruction, language) !== text(check.params.question, language))
@@ -247,12 +247,16 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
               aria-label={`${text(reference.title, language)} — ${text(runnerText.newTab, language)}`}>{text(reference.title, language)}</a>
           </li>)}</ul>
         </div> : <>
-        <p>{task.points} {text(runnerText.points, language)}</p>
         {!reviewing && !inPractice && !confirm && <button type="button" disabled={running} onClick={() => {
           runner.cancel(); setError('')
           if (session?.hasPractice) setConfirm(true)
           else void load()
         }}>{text(running ? labels.loading : labels.load, language)}</button>}
+        {historicalPractice && !reviewing && <p className="learning-notice" data-testid="learning-historical-recovery">
+          {language === 'ja'
+            ? '保存済みの練習は過去の構成です。編集内容をエクスポートしてから、この版を読み込み、置換を明示的に確認してください。ドラフトは自動変換されません。過去の XP と実績は保持されますが、この版の証拠にはなりません。'
+            : 'Your saved practice uses the historical design. Export edits before loading this edition and explicitly confirming replacement. Drafts are not converted automatically. Historical XP and achievements remain, but are not evidence for this edition.'}
+        </p>}
         {confirm && <div className="learning-notice" data-learning-confirm>
           <p>{text(session?.obsoletePractice ? practiceLabels.restartHaConfirm : labels.replace, language)}</p>
           <button type="button" disabled={running} onClick={() => { void load() }}>{text(running ? labels.loading : session?.obsoletePractice ? practiceLabels.replaceHaConfirm : labels.confirm, language)}</button>
@@ -270,6 +274,10 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
           && !['unassessed', 'progress'].includes(state.feedback ?? '') && <button type="button"
           disabled={!answerId || running || state.running} onClick={() => { void runner.assess(answerId) }}>{text(runnerText.submit, language)}</button>}
         {!reviewing && inPractice && primaryGuide && guideButton(primaryGuide.id, true)}
+        {task.orientation && <details data-testid="learning-orientation">
+          <summary>{text(runnerText.orientation, language)}</summary>
+          <p>{text(task.orientation, language)}</p>
+        </details>}
         {cue && plan?.reason && <p role="status">{text(labels[plan.reason], language)}</p>}
         {task.hints.reduceRight<ReactNode>((next, hint, index) =>
           <details data-testid={`learning-hint-${index + 1}`}><summary>{text(learningLabels.hint, language)} {index + 1}</summary><p>{text(hint, language)}</p>{next}</details>, null)}
@@ -297,6 +305,10 @@ function LearningPanel({ document: workspace, onGuide, onPause }: PanelProps) {
           : state.awaitingNext && <button type="button" data-testid="learning-next" onClick={() => runner.advance()}>{text(runnerText.next, language)}</button>}
       </nav>
       <details ref={options} onToggle={(event) => setOptionsOpen(event.currentTarget.open)}><summary>{text(labels.options, language)}</summary>
+      <p data-testid="learning-active-track"><strong>{text(bundle.course.title, language)}</strong></p>
+      <p data-testid="learning-completion-count">{instructions.filter(({ task }) => taskCompleted(bundle, state.completions, task)).length} / {instructions.length} {text(runnerText.completed, language)}</p>
+      <p>{text(task.title, language)}: {task.points} {text(runnerText.points, language)}</p>
+      <BeltProgressSummary lessonId={lesson.id} />
       <p>{text(runnerText.automatic, language)}</p>
       <p>{text(lesson.objective, language)}</p>
       {!!task.guidanceIds.length && <details><summary>{text(labels.navigationHelp, language)}</summary>

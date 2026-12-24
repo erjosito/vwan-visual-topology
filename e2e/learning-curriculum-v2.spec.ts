@@ -25,6 +25,69 @@ import { advanceLearningTask, completeLearningTasks, completionFixture, createLe
 type Language = 'en' | 'ja'
 type CourseTask = CourseBundle['lessons'][number]['tasks'][number]
 test.use({ actionTimeout: 15_000 })
+
+for (const language of ['en', 'ja'] as const) for (const viewport of [{ width: 1280, height: 720 }, { width: 1440, height: 1000 }]) {
+  test(`${language}: compact curriculum entry layout at ${viewport.width}x${viewport.height}`, async ({ browser }) => {
+    test.setTimeout(240_000)
+    const samples = [...curriculumV2Bundle.lessons.map(lesson => lesson.taskOrder[0]),
+      'v2-peering.connect', 'v2-segmentation.regional-label', 'v2-handover.repair-reply']
+    const measurements = []
+    for (const taskId of samples) {
+      const context = await browser.newContext({ viewport, colorScheme: language === 'ja' ? 'dark' : 'light' })
+      const page = await context.newPage()
+      try {
+        await seedCurrentTask(page, taskId, language)
+        await page.goto('/?mode=full')
+        await openLearning(page)
+        await loadLearningNetwork(page, language)
+        const sidebar = learningSidebar(page), task = sidebar.getByTestId('learning-task')
+        await expect(task).toHaveAttribute('data-task-id', taskId)
+        await expect(sidebar.getByTestId('learning-situation')).toBeVisible()
+        await expect(sidebar.getByTestId('learning-historical-recovery')).toHaveCount(0)
+        const background = sidebar.locator('.learning-scenario-background')
+        await expect(background).not.toHaveAttribute('open', '')
+        await sidebar.evaluate(element => { element.scrollTop = 0 })
+        const measure = () => task.locator('h4').evaluate(element => {
+          const box = element.getBoundingClientRect()
+          return { y: box.y, bottom: box.bottom, visible: document.elementFromPoint(box.x + 8, box.y + 8)?.closest('h4') === element }
+        })
+        const collapsed = await measure()
+        expect(collapsed.visible, taskId).toBe(true)
+        expect(collapsed.bottom, taskId).toBeLessThan(viewport.height - 32)
+        const instruction = sidebar.getByTestId('learning-task-instruction')
+        if (await instruction.count()) expect(await instruction.evaluate(element => {
+          const range = document.createRange()
+          range.setStart(element.firstChild!, 0)
+          range.setEnd(element.firstChild!, Math.min(20, element.firstChild!.textContent!.length))
+          const box = range.getBoundingClientRect()
+          return box.top >= 0 && box.bottom < innerHeight
+        }), taskId).toBe(true)
+        if (taskId === 'v2-peering.inspect-local') {
+          const guide = sidebar.getByRole('button', { name: sidebarLabels.show[language], exact: true })
+          const box = (await guide.boundingBox())!
+          expect(box.y + box.height).toBeLessThan(viewport.height - 8)
+          expect(await guide.evaluate(element => {
+            const box = element.getBoundingClientRect()
+            return element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
+          })).toBe(true)
+        }
+        const screenshot = test.info().outputPath(`layout-${language}-${viewport.width}-${taskId}.png`)
+        await page.screenshot({ path: screenshot })
+        await test.info().attach(`${taskId}-collapsed`, { path: screenshot, contentType: 'image/png' })
+        await background.locator('summary').focus()
+        await page.keyboard.press('Enter')
+        await expect(background.locator('[data-testid="learning-scenario-context"]')).toBeVisible()
+        await sidebar.evaluate(element => { element.scrollTop = 0 })
+        measurements.push({ taskId, collapsed, expanded: await measure() })
+        await background.locator('summary').focus()
+        await page.keyboard.press('Enter')
+        await expect(background).not.toHaveAttribute('open', '')
+      } finally { await context.close() }
+    }
+    await test.info().attach('entry-geometry', { body: JSON.stringify({ language, viewport, fixture: 'synthetic prior completions and lesson starter; layout only', measurements }, null, 2), contentType: 'application/json' })
+  })
+}
+
 type PartialTree<T> = T extends (infer Item)[] ? PartialTree<Item>[] : T extends object ? { [Key in keyof T]?: PartialTree<T[Key]> } : T
 const topology = (page: Page): Promise<AzNetTopology> => page.evaluate((key) =>
   JSON.parse(localStorage.getItem(key)!).document.topology, practiceWorkspaceKey)
@@ -497,6 +560,7 @@ for (const language of ['en', 'ja'] as const) {
     const savedPractice = () => page.evaluate(key => localStorage.getItem(key), practiceWorkspaceKey)
     const normal = await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))
     await expect(sidebar.getByTestId('learning-task')).toHaveAttribute('data-task-id', lesson.taskOrder[0])
+    await expect(sidebar.getByTestId('learning-historical-recovery')).toContainText(language === 'ja' ? 'エクスポート' : 'Export edits')
     expect(await savedPractice()).toBe(historical)
     await sidebar.getByRole('button', { name: sidebarLabels.load[language], exact: true }).click()
     await expect(sidebar.locator('[data-learning-confirm]')).toBeVisible()
@@ -508,6 +572,7 @@ for (const language of ['en', 'ja'] as const) {
     expect(await savedPractice()).toBe(historical)
     await loadLearningNetwork(page, language)
     const replacement = JSON.parse((await savedPractice())!)
+    await expect(sidebar.getByTestId('learning-historical-recovery')).toHaveCount(0)
     expect(replacement.scenarioId).toBe(lesson.scenarioId)
     expect(replacement.document.topology).toEqual(curriculumV2Bundle.scenarios.find(scenario => scenario.id === lesson.scenarioId)!.document.topology)
     expect(await page.evaluate(() => localStorage.getItem('aznet-visual-topology:v1'))).toBe(normal)
@@ -763,6 +828,9 @@ for (const language of ['en', 'ja'] as const) {
     await loadLearningNetwork(page, language)
     const sidebar = learningSidebar(page)
     const orientation = sidebar.getByTestId('learning-orientation')
+    const primaryGuideId = () => sidebar.getByRole('button', { name: sidebarLabels.show[language], exact: true }).getAttribute('data-testid')
+    const initialTask = curriculumV2Bundle.lessons[0].tasks[0]
+    expect(await primaryGuideId()).toBe(`learning-guide-${initialTask.guidanceIds[0]}`)
     await expect(orientation).toHaveCount(0)
     await expect(sidebar.getByTestId('learning-task-instruction')).toContainText('10.21.2.10')
     const progress = () => page.evaluate((key) => localStorage.getItem(key), guidedProgressKey)
@@ -784,11 +852,19 @@ for (const language of ['en', 'ja'] as const) {
     const check = curriculumV2Bundle.checks.find((check) => check.id === 'v2-peering.inspect-local.check')!
     if (check.kind !== 'routes.inspected' || !check.params.path) throw new Error('Native paired path required')
     await traceNativeLearningPath(page, check.params.path, language)
+    expect(await primaryGuideId()).toBe(`learning-guide-${initialTask.guidanceIds[1]}`)
     await sidebar.getByRole('button', { name: sidebarLabels.show[language], exact: true }).click()
     await advanceLearningTask(page, language)
     await completeLearningTasks(page, 2, language)
     await expect(sidebar.getByTestId('learning-task')).toHaveAttribute('data-task-id', 'v2-peering.connect')
     await expect(orientation).toContainText(curriculumV2Bundle.lessons[0].tasks[3].orientation![language])
+    await expect(orientation).not.toHaveAttribute('open', '')
+    expect(await orientation.evaluate(element => element.compareDocumentPosition(document.querySelector('[data-testid="learning-task-instruction"]')!) & Node.DOCUMENT_POSITION_PRECEDING)).toBeTruthy()
+    await orientation.locator('summary').focus()
+    await page.keyboard.press('Enter')
+    await expect(orientation.locator('p')).toBeVisible()
+    await page.keyboard.press('Enter')
+    await expect(orientation.locator('p')).toBeHidden()
     await createLessonPeering(page, language, 'app', 'partner')
     const peering = (await topology(page)).vnetPeerings.find((item) =>
       [item.vnetAId, item.vnetBId].includes('app') && [item.vnetAId, item.vnetBId].includes('partner'))!

@@ -26,6 +26,10 @@
 .learning-sidebar h3 { font-size: 17px; }
 .learning-sidebar h4 { font-size: 16px; }
 .learning-sidebar p { line-height: 1.5; }
+.learning-sidebar [data-testid="learning-task-instruction"] { white-space: pre-line; }
+.learning-situation { margin-block: 8px; }
+.learning-sidebar h3, .learning-sidebar h4 { margin-block: 12px; }
+.learning-sidebar [data-testid="learning-orientation"] { margin-block: 12px; }
 .learning-success { border-left: 3px solid var(--accent, #1857b6); padding: 8px 12px; }
 .learning-success p { margin-block: 6px; }
 .learning-debrief h5 { font-size: 15px; margin-block: 12px; }
@@ -51,7 +55,7 @@
 .learning-choice { display: flex; gap: 8px; align-items: center; min-height: 32px; margin-block: 8px; }
 .learning-choice input[type="radio"] { width: auto; flex: none; padding: 0; margin: 0; }
 .learning-choice span { flex: 1; min-width: 0; }
-.learning-scenario-background summary { margin-block: 4px; }
+.learning-sidebar .learning-scenario-background > summary { margin-block: 4px; }
 .learning-scenario-progress { font-size: 12px; color: var(--text-muted); }
 .learning-sidebar-open :is(.aznet-topbar, .unified-topbar) { flex-wrap: wrap; max-height: 180px; overflow: auto; }
 .learning-sidebar-open .unified-topbar-controls { flex-basis: 100%; justify-content: flex-start; }

@@ -11,8 +11,8 @@ export const learningTracks: readonly LearningTrack[] = [
   {
     id: 'routing-foundations', title: { en: 'Routing foundations', ja: 'ルーティングの基礎' }, status: 'available', courseId: curriculumV2Course.id,
     summary: {
-      en: 'Twelve chapters from VNet peering and Azure Firewall to Virtual WAN, VPN, BGP, ExpressRoute, NVA HA and independent-fault handover. Chapter checkpoints mark the white-to-black routing journey.',
-      ja: 'VNet ピアリングと Azure Firewall から Virtual WAN、VPN、BGP、ExpressRoute、NVA HA、独立障害の引き継ぎまでの 12 章。各章のチェックポイントで白帯から黒帯へ進みます。',
+      en: 'C01–C12 plus C10b: VNet peering, Azure Firewall, Virtual WAN, VPN, BGP, ExpressRoute and hybrid handover. C10 uses LB-based NVA HA; C10b follows it with ARS-based HA. Chapter checkpoints mark the white-to-black routing journey.',
+      ja: 'C01～C12 と C10b で VNet ピアリング、Azure Firewall、Virtual WAN、VPN、BGP、ExpressRoute、ハイブリッド引き継ぎを学びます。C10 の LB ベース NVA HA に続き、C10b で ARS ベース HA を扱います。各章のチェックポイントで白帯から黒帯へ進みます。',
     },
   },
   {
