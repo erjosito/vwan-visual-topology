@@ -198,6 +198,8 @@ export function discoverSchema(mode: PlatformMode, topic: SchemaTopic) {
       document: z.object({ mode: z.literal(mode), topology: opaqueObject.describe('Native topology; full JSON Schema not provided in this slice.') }).strict(),
       requirements: z.array(requirements).max(platformLimits.maxRequirements).optional(),
       packet: packetSchema.optional(),
+      gatewayChain: opaqueObject.describe('See the gateway-chain topic for this request shape.').optional(),
+      privateResolver: opaqueObject.describe('See the private-resolver topic for this request shape.').optional(),
     }),
     requirements,
     endpoints: endpointSchema(),
@@ -220,7 +222,7 @@ export function discoverSchema(mode: PlatformMode, topic: SchemaTopic) {
     } : {}),
     coverage: {
       level: 'structural',
-      opaqueFields: topic === 'request' ? ['document.topology', 'application', 'vpnTransition.previousTopology', 'privateResolver.configuration']
+      opaqueFields: topic === 'request' ? ['document.topology', 'application', 'vpnTransition.previousTopology', 'gatewayChain', 'privateResolver']
         : topic === 'private-resolver' ? ['configuration'] : [],
       authoritativeValidation: 'Native topology validation and semantic admission remain authoritative; chain and resolver payloads require simulate. JSON Schema acceptance is not modeled support or a passing assessment.',
     },
