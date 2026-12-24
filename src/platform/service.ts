@@ -17,6 +17,8 @@ import { revisionOf } from './revision'
 import { vpnTunnelKey } from '../azure-net/vpn-sessions'
 import { compareVpnSnapshots } from '../azure-net/vpn-migration'
 import { evaluateFirewallDns, validateFirewallDnsRequest } from '../firewall-dns'
+import { evaluateGatewayChain } from '../gateway-load-balancer'
+import { evaluatePrivateResolver } from '../private-resolver'
 export { revisionOf } from './revision'
 
 export function admitJson(input: unknown): string {
@@ -58,9 +60,16 @@ export function validateRequest(input: unknown): PlatformRequest {
     if (Object.keys(value).some((key) => !allowed.includes(key))) throw new Error('Unknown contract field; requirements must not be silently omitted.')
   }
   if (!request || typeof request !== 'object' || Array.isArray(request)) throw new Error('Request object required.')
-  keys(request, ['contractVersion', 'engineVersion', 'document', 'operation', 'locale', 'requirements', 'budget', 'packet', 'vpnPacket', 'vpnTransition', 'application', 'firewallDns'])
+  keys(request, ['contractVersion', 'engineVersion', 'document', 'operation', 'locale', 'requirements', 'budget', 'packet', 'vpnPacket', 'vpnTransition', 'application', 'firewallDns', 'gatewayChain', 'privateResolver'])
   if (!supportedContractVersions.includes(request.contractVersion) || (request.engineVersion !== undefined && request.engineVersion !== engineVersion)) throw new Error('Unsupported contract or engine version.')
   if (!platformOperations.includes(request.operation)) throw new Error('Unknown operation.')
+  if (request.gatewayChain !== undefined || request.privateResolver !== undefined) {
+    if (request.contractVersion !== 2 || request.operation !== 'simulate'
+      || [request.gatewayChain, request.privateResolver, request.firewallDns, request.packet, request.vpnPacket,
+        request.vpnTransition, request.application, request.requirements].filter((value) => value !== undefined).length !== 1) {
+      throw new Error('Gateway chain and Private Resolver each require a separate contract-v2 simulate request.')
+    }
+  }
   if (request.firewallDns !== undefined) {
     if (request.contractVersion !== 2 || request.operation !== 'simulate' || request.packet !== undefined || request.vpnPacket !== undefined
       || request.vpnTransition !== undefined || request.application !== undefined || request.requirements !== undefined) {
@@ -237,6 +246,16 @@ export function executePlatform(input: unknown): PlatformResult {
       if (request.firewallDns) {
         result.firewallDns = evaluateFirewallDns(document.topology, request.firewallDns, simulation)
         result.limitations = [...result.limitations, ...result.firewallDns.limitations]
+        result.status = 'not assessed'
+      }
+      if (request.gatewayChain !== undefined) {
+        result.gatewayChain = evaluateGatewayChain(document.topology, request.gatewayChain)
+        result.limitations = [...result.limitations, ...result.gatewayChain.limitations]
+        result.status = 'not assessed'
+      }
+      if (request.privateResolver !== undefined) {
+        result.privateResolver = evaluatePrivateResolver(document.topology, request.privateResolver)
+        result.limitations = [...result.limitations, ...result.privateResolver.limitations]
         result.status = 'not assessed'
       }
       const endpoints = getAzNetEndpoints(document.topology).filter((endpoint) => ['workload', 'site', 'p2s-client'].includes(endpoint.group))

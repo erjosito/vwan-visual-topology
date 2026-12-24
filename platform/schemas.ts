@@ -3,7 +3,7 @@ import { engineVersion, platformLimits, platformModes, platformOperations, suppo
 import type { PlatformMode } from '../src/platform/contract'
 import { evidenceQuerySchema } from './evidence'
 
-export const schemaTopics = ['request', 'requirements', 'endpoints', 'packet', 'evidence-query', 'firewall-policy', 'firewall-dns'] as const
+export const schemaTopics = ['request', 'requirements', 'endpoints', 'packet', 'evidence-query', 'firewall-policy', 'firewall-dns', 'gateway-chain', 'private-resolver'] as const
 type SchemaTopic = typeof schemaTopics[number]
 const originalId = z.string().min(1).max(120)
 const address = z.string().describe('Explicit IPv4 address; validated by native admission.')
@@ -52,6 +52,43 @@ const firewallDnsSchema = z.object({
   sourcePort: z.number().int().min(1024).max(65535),
   comparison: z.object({ client: z.array(address).min(1).max(20), firewall: z.array(address).min(1).max(20) }).strict().optional(),
 }).strict()
+const owner = z.object({ kind: z.literal('vnet'), id: originalId }).strict()
+const gatewayChainSchema = z.object({
+  version: z.literal(1),
+  consumer: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('load-balancer'), loadBalancerId: originalId, frontendId: originalId }).strict(),
+    z.object({ kind: z.literal('nic'), ...workloadBinding.shape }).strict(),
+  ]),
+  gateway: z.object({ id: originalId, frontend: z.object({ id: originalId, owner, subnetId: originalId, address }).strict(),
+    ruleId: originalId, poolId: originalId, backend: workloadBinding,
+    tunnels: z.array(z.object({ id: originalId, type: z.enum(['external', 'internal']), protocol: z.literal('vxlan'),
+      vni: z.number().int().min(0).max(16777215), port }).strict()).length(2),
+    transparentForwarding: z.enum(['declared', 'unknown']),
+  }).strict(),
+}).strict()
+const privateResolverSchema = z.object({
+  version: z.literal(1), name: z.string().min(1).max(253), type: z.literal('A'), cache: z.literal('fresh'),
+  source: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('vnet'), owner, dnsServers: z.enum(['azure-provided', 'custom', 'unknown']) }).strict(),
+    z.object({ kind: z.literal('site'), siteId: originalId, inboundEndpointId: originalId }).strict(),
+  ]),
+  configuration: opaqueObject.describe('Explicit private DNS zones, record sets and VNet links; native DNS admission remains authoritative.'),
+  forwarding: z.object({
+    coverage: z.enum(['complete', 'partial']),
+    inboundEndpoints: z.array(z.object({ id: originalId, owner, subnetId: originalId, address, state: z.enum(['succeeded', 'unknown']) }).strict()).max(32),
+    rulesets: z.array(z.object({
+      id: originalId,
+      outboundEndpoint: z.object({ id: originalId, owner, subnetId: originalId, state: z.enum(['succeeded', 'unknown']) }).strict(),
+      links: z.array(z.object({ owner, state: z.enum(['completed', 'unknown']) }).strict()).max(128),
+      rules: z.array(z.object({ id: originalId, domain: z.string().min(1).max(253), state: z.enum(['enabled', 'disabled', 'unknown']),
+        target: z.discriminatedUnion('kind', [
+          z.object({ kind: z.literal('inbound'), endpointId: originalId }).strict(),
+          z.object({ kind: z.literal('external'), address }).strict(),
+        ]),
+      }).strict()).max(128),
+    }).strict()).max(32),
+  }).strict(),
+}).strict()
 const declaredDnsResponseSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('answered'), addresses: z.array(address).min(1).max(20), ttl: z.number().int().min(1).max(2147483647) }).strict(),
   z.object({ kind: z.literal('nxdomain'), authoritative: z.literal(true), ttl: z.number().int().min(1).max(2147483647) }).strict(),
@@ -91,6 +128,8 @@ export const simulationRequestSchema = z.object({
   requirements: z.array(opaqueObject).max(platformLimits.maxRequirements).optional(),
   application: opaqueObject.optional(),
   firewallDns: firewallDnsSchema.optional(),
+  gatewayChain: gatewayChainSchema.optional(),
+  privateResolver: privateResolverSchema.optional(),
   vpnTransition: z.object({ previousTopology: opaqueObject,
     event: z.object({ id: originalId, description: z.string().min(1).max(4096) }).strict() }).strict().optional(),
   packet: z.object({
@@ -159,6 +198,8 @@ export function discoverSchema(mode: PlatformMode, topic: SchemaTopic) {
       document: z.object({ mode: z.literal(mode), topology: opaqueObject.describe('Native topology; full JSON Schema not provided in this slice.') }).strict(),
       requirements: z.array(requirements).max(platformLimits.maxRequirements).optional(),
       packet: packetSchema.optional(),
+      gatewayChain: opaqueObject.describe('See the gateway-chain topic for this request shape.').optional(),
+      privateResolver: opaqueObject.describe('See the private-resolver topic for this request shape.').optional(),
     }),
     requirements,
     endpoints: endpointSchema(),
@@ -166,6 +207,8 @@ export function discoverSchema(mode: PlatformMode, topic: SchemaTopic) {
     'evidence-query': evidenceQuerySchema,
     'firewall-policy': firewallPolicySchema,
     'firewall-dns': firewallDnsSchema,
+    'gateway-chain': gatewayChainSchema,
+    'private-resolver': privateResolverSchema,
   }
   return {
     topic, mode, engineVersion, supportedContractVersions,
@@ -179,8 +222,9 @@ export function discoverSchema(mode: PlatformMode, topic: SchemaTopic) {
     } : {}),
     coverage: {
       level: 'structural',
-      opaqueFields: topic === 'request' ? ['document.topology', 'application', 'vpnTransition.previousTopology'] : [],
-      authoritativeValidation: 'start_simulation with operation:validate; JSON Schema acceptance is not semantic validity, modeled support or a passing assessment.',
+      opaqueFields: topic === 'request' ? ['document.topology', 'application', 'vpnTransition.previousTopology', 'gatewayChain', 'privateResolver']
+        : topic === 'private-resolver' ? ['configuration'] : [],
+      authoritativeValidation: 'Native topology validation and semantic admission remain authoritative; chain and resolver payloads require simulate. JSON Schema acceptance is not modeled support or a passing assessment.',
     },
     compatibility: {
       vnetEndpoints: 'Native v2 vnet endpoints require an original VNet with no subnet inventory and an address in its declared IPv4 space. Local, virtual-hub and ordinary peering routing is modeled; no subnet, NIC, workload, packet or application endpoint is synthesized. Older builds need advertised vnetAddressSpaceEndpoints support.',

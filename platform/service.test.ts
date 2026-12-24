@@ -247,7 +247,9 @@ describe('topic-specific schema discovery', () => {
     const invalidAddress = { ...req, requirements: [{ ...flow, sourceAddress: 'not-an-ip' }] }
     expect(checkSchema(mode, 'request')(invalidAddress).valid).toBe(true)
     expect(() => validateRequest(invalidAddress)).toThrow(/IPv4/)
-    expect(discoverSchema(mode, 'request').coverage.opaqueFields).toEqual(['document.topology', 'application', 'vpnTransition.previousTopology'])
+    expect(discoverSchema(mode, 'request').coverage.opaqueFields).toEqual([
+      'document.topology', 'application', 'vpnTransition.previousTopology', 'gatewayChain', 'privateResolver',
+    ])
   })
 
   it('describes destination-only packet owners, eligibility bindings and strict evidence selectors', () => {

@@ -14,6 +14,8 @@ import type { BgpInspection } from '../bgp-neighbors'
 import type { RoutingEvidenceEnvelope, RoutingLimitation } from '../routing-evidence'
 import type { VpnTransitionComparison, VpnTransitionRequest } from '../azure-net/vpn-migration'
 import type { FirewallDnsRequest, FirewallDnsResult } from '../firewall-dns'
+import type { GatewayChainRequest, GatewayChainResult } from '../gateway-load-balancer'
+import type { PrivateResolverRequest, PrivateResolverResult } from '../private-resolver'
 
 export const contractVersion = 1 as const
 export const latestContractVersion = 2 as const
@@ -77,6 +79,8 @@ export type PlatformRequest = {
   vpnTransition?: VpnTransitionRequest
   application?: ApplicationRequest
   firewallDns?: FirewallDnsRequest
+  gatewayChain?: GatewayChainRequest
+  privateResolver?: PrivateResolverRequest
 }
 export type Assessment = {
   id: string
@@ -102,6 +106,8 @@ export type PlatformResult = {
   vpnTransition?: VpnTransitionComparison
   application?: ApplicationResult
   firewallDns?: FirewallDnsResult
+  gatewayChain?: GatewayChainResult
+  privateResolver?: PrivateResolverResult
 }
 
 export const platformLimits = {
@@ -115,6 +121,16 @@ export const platformLimits = {
 }
 
 export const capabilities = {
+  gatewayChain: {
+    contractVersion: 2, operation: 'simulate', request: 'gatewayChain', evidence: 'gatewayChain',
+    scope: 'Conditional single-NVA Gateway Load Balancer chain declaration with original consumer, frontend, pool, rule, backend and VXLAN tunnel identities.',
+    excluded: ['topology persistence', 'multiple backends', 'health and probe reachability', 'packet forwarding', 'NSG evaluation', 'live selection and sessions'],
+  },
+  privateResolver: {
+    contractVersion: 2, operation: 'simulate', request: 'privateResolver', evidence: 'privateResolver',
+    scope: 'Conditional fresh IPv4 A lookup using explicit VNet links, inbound endpoints and one forwarding ruleset per resolver context. No peering is inferred.',
+    excluded: ['endpoint delegation and allocation', 'DNS transport and packet delivery', 'external DNS answers', 'public recursion', 'multiple rulesets per VNet', 'wildcard forwarding'],
+  },
   firewallDns: {
     contractVersion: 2, operation: 'simulate', request: 'firewallDns', evidence: 'firewallDns',
     queries: ['fresh IPv4 A'], protocols: ['udp', 'tcp'], provenance: 'declared-configuration',
