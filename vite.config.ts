@@ -35,7 +35,7 @@ export default defineConfig({
           }, {
             name: 'shared-network-core',
             // Policy admission is already eager through inventory; coalesce it, not editor/evaluator dependencies.
-            test: /[\\/]src[\\/](?:model|er-locations-catalog|hub-route-selection|warning-acknowledgements|ipv4|routing-intent|hub-routing|inventory|application-inventory|application-admission|dns-admission|dns-workspace-admission|firewall-policy|firewall-policy-controls|firewall-proxy-endpoint|topology-limits|validation|p2s|p2s-admission|bgp|vnet-communities|random-id|workspace-capabilities|workspace-tabs|cloud[\\/](?:document-state|progress-status))\.ts$/,
+            test: /[\\/]src[\\/](?:model|er-locations-catalog|hub-route-selection|route-selection|vpn-sessions|vpn-nat|nva-backend-failure|azure-net[\\/]nva-interfaces|warning-acknowledgements|ipv4|routing-intent|hub-routing|inventory|application-inventory|application-admission|dns-admission|dns-workspace-admission|firewall-policy|firewall-policy-controls|firewall-proxy-endpoint|topology-limits|validation|p2s|p2s-admission|bgp|vnet-communities|random-id|workspace-capabilities|workspace-tabs|cloud[\\/](?:document-state|progress-status))\.ts$/,
             // These shared modules already load in every mode; keep optional dependencies lazy.
             includeDependenciesRecursively: false,
           }, {
