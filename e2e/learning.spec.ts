@@ -19,6 +19,15 @@ async function open(page: Page) {
   await expect(sidebar(page)).toBeVisible()
 }
 
+async function showLocalRouteGuidance(page: Page, language: 'en' | 'ja' = 'en') {
+  await learningOptions(page, language)
+  const navigation = sidebar(page).getByText(sidebarLabels.navigationHelp[language], { exact: true })
+  if (!await navigation.evaluate(element => (element.parentElement as HTMLDetailsElement).open)) await navigation.click()
+  const task = bundle.lessons[0].tasks[0]
+  const route = bundle.guidance.find(entry => task.guidanceIds.includes(entry.id) && entry.action === 'routes.open')!
+  await sidebar(page).getByTestId(`learning-guide-${route.id}`).click()
+}
+
 test('conceptual learning help retains status and practice guidance outside diagnostic explanations', async ({ page }) => {
   await open(page)
   await learningOptions(page)
@@ -190,8 +199,8 @@ test('exact subnet routes recover after closure, selection changes, movement and
   await open(page)
   await load(page)
   const original = (await saved(page)).document
-  const show = sidebar(page).getByRole('button', { name: sidebarLabels.show.en, exact: true })
-  await show.click()
+  const show = () => showLocalRouteGuidance(page)
+  await show()
   await expect(page.getByTestId('aznet-subnet-selector')).toHaveValue('app-work')
   const table = page.getByTestId('aznet-effective-route-table')
   await expect(table).toHaveAttribute('data-learning-anchor', guidanceAnchor('effective-table', 'app', 'app-work'))
@@ -199,11 +208,11 @@ test('exact subnet routes recover after closure, selection changes, movement and
   await expect.poll(async () => Math.abs((await cue(page).boundingBox())!.x - (await table.boundingBox())!.x)).toBeLessThan(3)
   await page.getByTestId('aznet-subnet-selector').selectOption('partner-work')
   await expect(cue(page)).toHaveCount(0)
-  await show.click()
+  await show()
   await expect(page.getByTestId('aznet-subnet-selector')).toHaveValue('app-work')
   await page.getByRole('button', { name: 'Close Effective routes', exact: true }).click()
   await expect(cue(page)).toHaveCount(0)
-  await show.click()
+  await show()
   await page.setViewportSize({ width: 1100, height: 850 })
   await expect.poll(async () => (await cue(page).boundingBox())!.width).toBeGreaterThan(10)
   expect((await saved(page)).document).toEqual(original)
@@ -368,7 +377,7 @@ test('Japanese dark reduced-motion narrow sidebar leaves the canvas usable and r
   expect(bounds.x).toBeGreaterThanOrEqual(0)
   expect(bounds.x + bounds.width).toBeLessThanOrEqual(390)
   expect(bounds.height).toBeLessThan(844 / 2)
-  await sidebar(page).getByRole('button', { name: sidebarLabels.show.ja, exact: true }).click()
+  await showLocalRouteGuidance(page, 'ja')
   await expect(cue(page)).toHaveCount(1)
   await sidebar(page).getByRole('button', { name: sidebarLabels.pause.ja, exact: true }).focus()
   await page.keyboard.press('Escape')
