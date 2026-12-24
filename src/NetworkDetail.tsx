@@ -480,7 +480,10 @@ export function NetworkDetail({ topology, owner, nvaBgpPeers, selectedId, select
             {workload.backingDeviceId && <p>{t('Existing router backing identity')}: <code>{workload.backingDeviceId}</code></p>}
             {topology.version === 2 && topology.vnets.flatMap(vnet => vnet.appliances)
               .filter(device => device.id === workload.backingDeviceId && device.interfaceRouting).map(device =>
-                <NvaGuestRoutes key={device.id} routing={device.interfaceRouting!} onChange={update => change(draft => {
+                <NvaGuestRoutes key={device.id} routing={device.interfaceRouting!}
+                  snat={topology.inventory?.routerSnatPolicies?.find(policy => policy.owner.kind === 'appliance' && policy.owner.id === device.id)}
+                  dnat={topology.inventory?.routerDnatPolicies?.find(policy => policy.owner.kind === 'appliance' && policy.owner.id === device.id)}
+                  onChange={update => change(draft => {
                   if (draft.version === 2) update(draft.vnets.flatMap(vnet => vnet.appliances).find(entry => entry.id === device.id)!.interfaceRouting!)
                 })} />)}
             {nics.filter((nic) => workload.nicIds.includes(nic.id)).map((nic) => <div key={nic.id}>
@@ -512,7 +515,8 @@ export function NetworkDetail({ topology, owner, nvaBgpPeers, selectedId, select
                   <strong>{t('Managed VNRA')}: {device.name}</strong> · <code>{device.privateIp}</code> · <code>{device.id}</code>
                   <button type="button" onClick={() => leaveFor(() => onApplianceAction(owner.id, device.id, 'configure'))}>{t('Configure Managed VNRA')}</button>
                   <button type="button" onClick={() => leaveFor(() => onApplianceAction(owner.id, device.id, 'routes'))}>{t('Inspect Appliance Subnet Effective Routes')}</button>
-                </div> : device.kind === 'azure-firewall' ? <Suspense fallback={null}><FirewallPolicyEditor topology={topology} applianceId={device.id} change={change} /></Suspense> : <>
+                </div> : device.kind === 'azure-firewall' ? <Suspense fallback={null}><FirewallPolicyEditor topology={topology} applianceId={device.id} change={change} /></Suspense>
+                  : device.interfaceRouting ? <p>{t('Interface-bound NAT is authored in native JSON. These declarations do not establish guest policy, readiness or live sessions.')}</p> : <>
                   <RouterSnatEditor topology={topology} owner={{ kind: 'appliance', id: device.id }} name={device.name}
                     kind="nva-snat" change={change} />
                   <DnatEditor topology={topology} owner={{ kind: 'appliance', id: device.id }} name={device.name}

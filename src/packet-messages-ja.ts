@@ -1,6 +1,19 @@
 import { registerJapaneseMessages } from './messages'
 
 registerJapaneseMessages({
+  'Ingress interface': '受信インターフェイス',
+  'Egress interface': '送信インターフェイス',
+  'Guest route': 'ゲスト経路',
+  'Explicit NVA guest SNAT to the selected original egress interface. IP forwarding alone never supplies this rule. Ports are illustrative.': '明示的な NVA ゲスト SNAT で、選択した元の送信インターフェイスに変換します。IP 転送だけでこのルールは有効になりません。ポートは例示です。',
+  'Declared no guest NAT: a WAN instance public IP cannot translate the preserved forwarded workload source.': 'ゲスト NAT なしと明示しています。WAN インスタンスのパブリック IP では、保持した中継ワークロードの送信元を変換できません。',
+  'Interface-aware NVA translation is unknown or its explicit policy does not bind the selected original egress interface; no primary-interface mapping is inferred.': 'インターフェイス対応 NVA の変換が不明、または明示したポリシーが選択した元の送信インターフェイスに対応していません。プライマリへの変換は推定しません。',
+  'Interface-aware public egress requires the original egress NIC/IP configuration and its one direct Standard public IP. NAT Gateway, public-LB and extra translation stages are not assessed.': 'インターフェイス対応のパブリック送信には、元の送信 NIC/IP 構成と、それに直接関連付けた 1 つの Standard パブリック IP が必要です。NAT Gateway、パブリック LB、追加の変換段階は評価しません。',
+  'Interface-aware guest DNAT is unknown or lacks its original ingress binding; no guest rule is inferred.': 'インターフェイス対応ゲスト DNAT が不明、または元の受信インターフェイスへの対応付けがありません。ゲスト ルールは推定しません。',
+  'Public DNAT requires the selected public IP on its declared original ingress NIC/IP configuration.': 'パブリック DNAT には、宣言した元の受信 NIC/IP 構成に選択したパブリック IP が必要です。',
+  'The declared guest source translation must use the independently selected egress interface; no primary-interface fallback is inferred.': '宣言したゲスト送信元変換は、独立して選択した送信インターフェイスを使う必要があります。プライマリへのフォールバックは推定しません。',
+  'Independent guest return routing does not select the original public ingress interface.': '独立したゲスト復路は、元のパブリック受信インターフェイスを選択しません。',
+  'Conditional response reverses the original ingress interface public-IP platform mapping only after independent guest and Azure return lookups.': '条件付き応答は、ゲストと Azure の復路を個別に検索した後にのみ、元の受信インターフェイスのパブリック IP プラットフォーム変換を逆転します。',
+  'Conditional response reverses the original WAN public-IP mapping; no new outbound permission is inferred.': '条件付き応答は元の WAN パブリック IP 変換を逆転します。新しい送信許可は推定しません。',
   'Site IP probes require a Full Hybrid topology.': 'サイト IP プローブには Full Hybrid トポロジーが必要です。',
   'Choose an original site for this IP probe; site ownership is missing or ambiguous.': 'この IP プローブの元のサイトを選択してください。サイトの所有関係が不明またはあいまいです。',
   'The probe IPv4 address must belong to the selected original site.': 'プローブの IPv4 アドレスは、選択した元のサイトに属している必要があります。',

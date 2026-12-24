@@ -3232,14 +3232,15 @@ function traceAzNetFlowCore(
           const loadBalancerOutbound = lbEndpoint && loadBalancerOutboundCandidates(topology, {
             workloadId: lbEndpoint.workload.id, nicId: lbEndpoint.nic.id, ipConfigurationId: lbEndpoint.config.id,
           }).some((candidate) => candidate.primaryKnown && !candidate.unsupported && candidate.lb.rulesStatus !== 'unknown' && candidate.pool.membersStatus !== 'unknown')
-          if (subnet.internetEgressStatus === 'unknown' && !natGateway && !instancePublicIp && !loadBalancerOutbound) {
+          const guestEgress = hops.some(hop => hop.nvaInterfaces?.egress?.subnetId === subnet.id && hop.vnetId === vnet.id)
+          if (subnet.internetEgressStatus === 'unknown' && !natGateway && !instancePublicIp && !loadBalancerOutbound && !guestEgress) {
             const reason = 'Captured Internet egress association is incomplete or unsupported; its absence is not proof of no outbound method.'
             pushHop({ nodeKind: 'subnet', nodeId: subnet.id, vnetId: vnet.id, nodeName: subnet.name, subnetId: subnet.id,
               action: 'subnet-lookup', matchedRoute: matched, detail: reason })
             return { source, destinationIp, destinationLabel: targetInfo.label, status: 'not-assessed', hops,
               traversedApplianceIds, traversedEdgeIds, traversedVnetIds, summaryReason: reason }
           }
-          if (subnet.defaultOutboundAccess === false && !natGateway && !instancePublicIp && !loadBalancerOutbound) {
+          if (subnet.defaultOutboundAccess === false && !natGateway && !instancePublicIp && !loadBalancerOutbound && !guestEgress) {
             pushHop({
               nodeKind: 'subnet',
               nodeId: subnet.id,
@@ -3272,7 +3273,7 @@ function traceAzNetFlowCore(
             subnetName: subnet.name,
             action: 'delivered',
             matchedRoute: matched,
-            detail: `Egresses directly to Internet from ${vnet.name}/${subnet.name} (${natGateway ? 'explicit NAT Gateway' : instancePublicIp ? 'explicit instance public IP' : loadBalancerOutbound ? 'Load Balancer outbound configuration (packet protocol not assessed)' : 'legacy default outbound access'}); this route probe does not assess translation or security.`,
+            detail: `Egresses directly to Internet from ${vnet.name}/${subnet.name} (${guestEgress ? 'declared guest egress interface; packet translation must be assessed separately' : natGateway ? 'explicit NAT Gateway' : instancePublicIp ? 'explicit instance public IP' : loadBalancerOutbound ? 'Load Balancer outbound configuration (packet protocol not assessed)' : 'legacy default outbound access'}); this route probe does not assess translation or security.`,
           })
           return {
             source,
@@ -3379,8 +3380,8 @@ function traceAzNetFlowCore(
         if (route.nextHopKind === 'drop') return stop('dropped-blackhole', `NVA guest route ${route.id} discards the packet.`, route.id)
         const egress = interfaces.find(ref => ref.id === route.egressInterfaceId)
         if (!egress) return stop('not-assessed', 'Original NVA guest-route egress interface is missing.', route.id)
-        if (!targetInfo.subnet || !targetInfo.vnet) {
-          return stop('not-assessed', 'Interface-aware NVA forwarding currently qualifies private subnet destinations only; NAT, gateway and Internet compositions are not assessed.', route.id)
+        if ((!targetInfo.subnet || !targetInfo.vnet) && (targetInfo.endpoint || privateDestination)) {
+          return stop('not-assessed', 'Interface-aware NVA forwarding qualifies owned private subnets or external public destinations only; gateway and overlay compositions are not assessed.', route.id)
         }
         pushHop({ nodeKind: 'appliance', nodeId: app.id, vnetId: vnet.id, nodeName: app.name,
           subnetId: ingress.subnetId, action: actionKind, nvaInterfaces: { ingress, egress, guestRouteId: route.id },

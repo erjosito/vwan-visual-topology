@@ -22,6 +22,19 @@ LAN/WAN NIC とサブネットの参照、およびコンパクトな **NVA の�
 ゲスト転送と NAT なしは明示した前提です。2 つの LB による HA、パブリック NAT、
 Gateway LB は対象外です。[契約の詳細（英語）](routing-reference.md#interface-aware-nva-private-transit)。
 
+ギャラリーの **TwoNics: ワークロード送信と独立したゲスト復路** は、WAN をプライマリとする
+1 台の元の LAN/WAN NVA を示します。**Windows workload → 外部 8.8.8.8 TCP 443** を
+追跡すると、ゲスト SNAT で中継ワークロードの送信元を WAN に変換し、その直接関連付けの
+パブリック IP で外部に変換します。診断用の `guest-return-blackhole` を有効にすると往路は維持されますが、
+独立して評価する復路は失敗します。再び無効にして、管理元 `203.0.113.10` から Windows の
+パブリック IP への RDP（直接 Internet 復路）と、`198.51.100.20` から NVA 経由の任意の
+`manual-rdp` DNAT を比較してください。手動ルールは明示した前提であり、元のテンプレートの
+Active-Active 専用 DNAT 自動設定ではありません。実際の受信/送信 NIC の NSG と変換前後の
+タプルを確認できます。NAT 宣言は読み取り専用で、ネイティブ JSON で作成します。
+不明なゲスト状態や送信構成のキャプチャは評価対象外です。NAT Gateway/パブリック LB との連鎖、
+2 つの LB による HA、Gateway LB、ゲスト準備状態、実際のセッションは対象外です。
+[TwoNics 契約（英語）](routing-reference.md#twonics-direct-wan-public-translation)。
+
 ---
 
 ## 目次

@@ -504,6 +504,11 @@ export function PacketFlowPanel({ topology, topologyRevision = 0, simulation, on
         {leg.reasons.map((reason) => <p key={reason}>{t(reason)}</p>)}
         <details><summary>{t('Routing evidence')} ({leg.steps.length})</summary>
           <ol>{leg.steps.slice(0, 100).map((step, index) => <li key={index}><code>{step.entity.kind}: {step.entity.id}</code>{' '}{t(step.evidence)}
+            {step.nvaInterfaces && <p data-testid="packet-nva-interfaces">
+              {t('Ingress interface')}: <code>{step.nvaInterfaces.ingress.id} · {step.nvaInterfaces.ingress.nicId}/{step.nvaInterfaces.ingress.ipConfigurationId}</code>
+              {step.nvaInterfaces.egress && <> → {t('Egress interface')}: <code>{step.nvaInterfaces.egress.id} · {step.nvaInterfaces.egress.nicId}/{step.nvaInterfaces.egress.ipConfigurationId}</code></>}
+              {step.nvaInterfaces.guestRouteId && <> · {t('Guest route')}: <code>{step.nvaInterfaces.guestRouteId}</code></>}
+            </p>}
             {step.tableId && <> · {t('Hub routing table')}: <code>{step.tableId}</code></>}
             {step.before && step.after && tupleText(step.before) !== tupleText(step.after) && <div data-testid="packet-step-tuples">
               <p>{t('Before translation')}: <code>{tupleText(step.before)}</code></p>

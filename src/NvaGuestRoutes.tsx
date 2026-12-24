@@ -1,10 +1,13 @@
 import type { AzAppliance } from './azure-net/model'
 import { t } from './i18n'
+import type { RouterSnatPolicy, RouterDnatPolicy } from './inventory'
 
 type GuestRouting = NonNullable<AzAppliance['interfaceRouting']>
 
-export function NvaGuestRoutes({ routing, onChange }: {
+export function NvaGuestRoutes({ routing, snat, dnat, onChange }: {
   routing: GuestRouting
+  snat?: RouterSnatPolicy
+  dnat?: RouterDnatPolicy
   onChange?: (update: (draft: GuestRouting) => void) => void
 }) {
   return <details data-testid="nva-guest-routes">
@@ -17,7 +20,19 @@ export function NvaGuestRoutes({ routing, onChange }: {
       }}>
       <option value="enabled">{t('Enabled')}</option><option value="disabled">{t('Disabled')}</option><option value="unknown">{t('Unknown')}</option>
     </select> : <strong>{t(routing.guestForwarding === 'enabled' ? 'Enabled' : routing.guestForwarding === 'disabled' ? 'Disabled' : 'Unknown')}</strong>}</label>
-    <p>{t('Guest translation')}: {t(routing.guestTranslation === 'none' ? 'Declared no NAT' : 'Unknown')}</p>
+    <p>{t('Guest translation')}: {t(routing.guestTranslation === 'none' ? 'Declared no NAT'
+      : routing.guestTranslation === 'declared' ? 'Explicit interface-bound NAT' : 'Unknown')}</p>
+    {(snat || dnat || routing.guestTranslation === 'declared') && <div data-testid="nva-guest-nat">
+      <p>{t('Interface-bound NAT is authored in native JSON. These declarations do not establish guest policy, readiness or live sessions.')}</p>
+      {snat?.kind === 'nva-snat' && <p><strong>SNAT</strong>: <code>{snat.sourcePrefixes.join(', ')} → {snat.destinationPrefixes.join(', ')}</code>
+        {' · '}{snat.protocol.toUpperCase()}{' · '}{t('Egress interface')}: <code>{snat.egressInterfaceId}</code>
+        {' · '}{t('Public IP')}: <code>{snat.publicIpIds.join(', ')}</code></p>}
+      {dnat?.kind === 'nva-dnat' && <><p><strong>DNAT</strong>: {t('Ingress interface')}: <code>{dnat.ingressInterfaceId}</code>
+        {' · '}{t('Guest DNAT source translation')}: <code>{dnat.sourceTranslation === 'interface' ? dnat.sourceTranslationInterfaceId : t('Preserve Internet client source')}</code>
+        {dnat.rulesStatus === 'unknown' && <> · {t('Unknown')}</>}</p>
+        <ul>{dnat.rules.map(rule => <li key={rule.id}><code>{rule.id}: {rule.protocol.toUpperCase()} {rule.publicIpId}:{rule.frontendPort}
+          {' → '}{'workloadId' in rule.target ? rule.target.workloadId : rule.target.serviceId}:{rule.translatedPort}</code></li>)}</ul></>}
+    </div>}
     <table><thead><tr><th>{t('Prefix')}</th><th>{t('Egress interface')}</th><th>{t('Enabled')}</th></tr></thead>
       <tbody>{routing.routes.map(route => {
         const egress = routing.interfaces.find(ref => ref.id === route.egressInterfaceId)

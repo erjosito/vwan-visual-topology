@@ -21,11 +21,12 @@ Declare `guestForwarding` as `enabled`, `disabled` or `unknown`, independently
 of Azure `enableIpForwarding` (which applies to all declared forwarding
 interfaces). Capture/import must not infer guest state, routes or translation
 from an image or Azure NIC settings. Declare `guestTranslation` as `none`
-only with explicit no-NAT knowledge; otherwise use `unknown`.
+only with explicit no-NAT knowledge, `declared` for explicit interface-bound
+inventory NAT policies, or `unknown` when the guest behavior is unknown.
 
 Guest `routes` have original `id`, `prefix`, `enabled`, and `nextHopKind`
 (`azure` or `drop`). An `azure` route requires `egressInterfaceId`; it hands
-the unchanged packet to Azure routing on that interface's subnet, not an
+the packet to Azure routing on that interface's subnet, not an
 arbitrary first NIC or the ingress subnet. No matching enabled guest route
 drops; equally specific alternatives are not assessed. These routes are
 guest-routing declarations, not subnet UDRs or BGP advertisements.
@@ -35,9 +36,9 @@ UDRs may target either declared interface. Native and packet hop
 Subnet/NIC NSGs evaluate ingress inbound and egress outbound separately, using
 the original or explicitly known translated tuple. Unknown guest translation
 does not establish outbound tuple certainty. Reverse routing is independent;
-one original VM failure blocks both interfaces. This slice qualifies private
-subnet transit only: guest NAT/public ingress/egress, BGP/VPN composition,
-dual-NIC HA ports and Gateway LB/VXLAN remain unassessed.
+one original VM failure blocks both interfaces. Owned private subnet transit
+and the direct-WAN public translation slice below are qualified; BGP/VPN,
+dual-NIC HA ports and Gateway LB/VXLAN composition remain unassessed.
 
 The **One NVA VM, two forwarding interfaces** gallery sample is an independently
 authored private-transit example, not a complete OPNazure deployment. VNet
@@ -46,6 +47,52 @@ shows declared LAN/WAN roles, and separates the compact **NVA guest routes**
 disclosure from Azure subnet route tables. Network configuration allows
 enabling/disabling its guest routes and guest forwarding; original interface
 references and route definitions are authored in native JSON.
+
+### TwoNics direct-WAN public translation
+
+The optional **TwoNics: workload egress and independent guest return** gallery
+loads `opnazure-twonics.json`, not a simplified NVA-originated egress example.
+It preserves the pinned OPNazure single VM's WAN-primary/LAN identities.
+`WindowsVMRouteThroughFirewall` is explicitly opted in. The Windows subnet's
+default UDR targets LAN, while a management-source `/32 → Internet` is more
+specific. Removing its subnet association retains the unused route table.
+
+Use the existing inventory NAT contracts with `guestTranslation: declared`:
+
+- `routerSnatPolicies[].kind: nva-snat` binds `egressInterfaceId`. Source,
+  destination and protocol selectors plus that actual guest egress must match.
+  Guest SNAT maps the **forwarded workload** to the selected interface private
+  address; the original NIC/IP configuration's directly associated Standard
+  static public IP provides the platform mapping. Conditional inverse mappings
+  are followed by an independent guest LPM and actual egress-subnet lookup to
+  the workload. Deleting its return route can break only the reply.
+- `routerDnatPolicies[].kind: nva-dnat` binds `ingressInterfaceId` and requires
+  the selected frontend on that exact original NIC/IP configuration.
+  `sourceTranslation: preserve` retains the Internet client. For explicit
+  source translation, `sourceTranslation: interface` additionally names
+  `sourceTranslationInterfaceId`, which must be the selected guest egress.
+  Platform public-to-private mapping occurs before guest DNAT; inbound
+  filtering sees the original WAN private destination and outbound filtering
+  sees the declared guest-translated tuple on the actual egress.
+- Response routing must reach that same original translation owner and select
+  its public ingress interface. A management exception that bypasses it is a
+  failed response, not an inferred symmetric session. Responses are conditional
+  on this exact new flow; NSG state does not establish guest NAT/session health.
+
+The source's `InboundDNATTargetIP` automation is **Active-Active-only**.
+The gallery `manual-rdp` is a separately authored optional guest port forward,
+not an assertion that TwoNics automatically deploys it. The original source
+also permits setup-only/no public IP; without a known direct WAN public
+binding this Phase 2 mapping remains unassessed. No guest behavior is captured
+from Azure inventory. More-specific egress UDRs still win and may block or loop.
+Unknown guest translation or capture associations cannot establish success.
+Interface-aware NAT Gateway/public-LB chains, dual-LB hashing, guest policy,
+vendor readiness and session continuity remain excluded. Bicep export is a
+network starter, **not an equivalent VM/NIC/guest deployment**.
+
+VNet detail shows compact read-only interface-bound NAT beside guest routes.
+Guest route/forwarding toggles remain supported; NAT declarations and original
+interface bindings are authored in native JSON, not the legacy NAT forms.
 
 ## Full Hybrid routing contexts
 

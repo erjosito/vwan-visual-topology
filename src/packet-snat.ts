@@ -21,6 +21,7 @@ function responseSteps(topology: InventoryTopology, trace: AzFlowTrace, tuple: F
   return { unknown: unknown >= 0, steps: (unknown >= 0 ? trace.hops.slice(0, unknown + 1) : trace.hops).map((hop, index): PacketStep => ({
     entity: { kind: hop.nodeKind, id: hop.nodeId, vnetId: hop.vnetId }, before: tuple, after: index === unknown ? null : tuple, evidence: hop.detail,
     ...(hop.matchedRoute ? { routeId: hop.matchedRoute.id } : {}), ...(hop.edgeId ? { edgeId: hop.edgeId } : {}),
+    ...(hop.nvaInterfaces ? { nvaInterfaces: hop.nvaInterfaces } : {}),
   })) }
 }
 
@@ -55,23 +56,39 @@ export function applyRouterSnat(topology: InventoryTopology, request: PacketRequ
   const owner = owners[0], policy = topology.inventory?.routerSnatPolicies?.find((policy) => policy.owner.kind === owner.kind && policy.owner.id === owner.id)
   const vnet = topology.version === 2 && owner.kind === 'appliance' ? topology.vnets.find((vnet) => vnet.appliances.some((device) => device.id === owner.id)) : undefined
   const appliance = vnet?.appliances.find((device) => device.id === owner.id)
+  const interfaceEvidence = !Array.isArray(forward.native)
+    ? forward.native.hops.find(hop => hop.nodeId === appliance?.id && hop.nvaInterfaces)?.nvaInterfaces : undefined
+  const egressInterface = interfaceEvidence?.egress
   if (appliance?.interfaceRouting) {
     if (!policy && appliance.interfaceRouting.guestTranslation === 'none' && request.target.kind !== 'external') {
       return { translation: 'none' }
     }
-    const routerIndex = forward.steps.findIndex(step => step.entity.kind === 'appliance' && step.entity.id === appliance.id)
-    if (routerIndex >= 0) forward.steps = forward.steps.map((step, index) => index > routerIndex ? { ...step,
-      uncertainty: { sourceAddressPrefixes: ['0.0.0.0/0'], destinationAddressPrefixes: ['0.0.0.0/0'],
-        sourcePorts: [0, 65535], destinationPorts: [0, 65535] },
-    } : step)
-    return unknown('Interface-aware NVA translation is unknown or outside the declared no-NAT private-transit scope; no primary-interface mapping is inferred.')
+    if (appliance.interfaceRouting.guestTranslation === 'unknown'
+      || appliance.interfaceRouting.guestTranslation === 'declared' && (!policy || policy.kind !== 'nva-snat'
+        || !egressInterface)) {
+      const routerIndex = forward.steps.findIndex(step => step.entity.kind === 'appliance' && step.entity.id === appliance.id)
+      if (routerIndex >= 0) forward.steps = forward.steps.map((step, index) => index > routerIndex ? { ...step,
+        uncertainty: { sourceAddressPrefixes: ['0.0.0.0/0'], destinationAddressPrefixes: ['0.0.0.0/0'],
+          sourcePorts: [0, 65535], destinationPorts: [0, 65535] },
+      } : step)
+      return unknown('Interface-aware NVA translation is unknown or its explicit policy does not bind the selected original egress interface; no primary-interface mapping is inferred.')
+    }
+    if (!policy) {
+      forward.routing = 'unreachable'
+      reply.routing = 'not-assessed'
+      forward.steps.push({ entity: { kind: 'appliance', id: appliance.id }, before: forward.tuple, after: null,
+        evidence: 'Declared no guest NAT: a WAN instance public IP cannot translate the preserved forwarded workload source.' })
+      return { translation: 'none', egress: 'blocked' }
+    }
   }
   if (!policy) return unknown('The selected router has no explicit SNAT declaration. Forwarding or IP forwarding alone does not establish NAT behavior.')
+  const routerAddress = egressInterface?.address ?? appliance?.privateIp
+  const routerSubnetId = egressInterface?.subnetId ?? appliance?.subnetId
   const gateway = request.target.kind === 'external' && vnet && appliance
-    ? natGatewayForSubnet(topology, { kind: 'vnet', id: vnet.id }, appliance.subnetId) : undefined
+    ? natGatewayForSubnet(topology, { kind: 'vnet', id: vnet.id }, routerSubnetId!) : undefined
   const original = forward.tuple
   if (request.target.kind === 'external' && appliance && vnet
-    && vnet.subnets.find((subnet) => subnet.id === appliance.subnetId)?.internetEgressStatus === 'unknown' && !gateway) {
+    && vnet.subnets.find((subnet) => subnet.id === routerSubnetId)?.internetEgressStatus === 'unknown' && !gateway) {
     return unknown('Captured router-subnet NAT association is unknown; a declared router public pool does not resolve its outbound precedence.')
   }
   if (gateway && policy.kind === 'firewall-network-rules' && policy.zoneRedundant !== false) {
@@ -81,6 +98,7 @@ export function applyRouterSnat(topology: InventoryTopology, request: PacketRequ
     ? firewallNetworkSnatExcluded(policy.privateRanges, original.destinationAddress)
     : !matches(policy.sourcePrefixes, original.sourceAddress) || !matches(policy.destinationPrefixes, original.destinationAddress)
       || policy.protocol !== 'any' && policy.protocol !== original.protocol
+      || !!appliance?.interfaceRouting && policy.egressInterfaceId !== egressInterface?.id
   if (excluded) {
     if (gateway && policy.kind === 'firewall-network-rules') return unknown('Custom Firewall no-SNAT exclusions combined with NAT Gateway are not assessed.')
     forward.reasons.push(policy.kind === 'firewall-network-rules'
@@ -92,6 +110,13 @@ export function applyRouterSnat(topology: InventoryTopology, request: PacketRequ
       evidence: 'No modeled public outbound mapping for the preserved forwarded source.' })
     reply.routing = 'not-assessed'
     return { translation: 'none', egress: 'blocked' }
+  }
+  if (appliance?.interfaceRouting && request.target.kind === 'external') {
+    const config = topology.inventory?.nics.find(nic => nic.id === egressInterface?.nicId)?.ipConfigurations
+      .find(config => config.id === egressInterface?.ipConfigurationId)
+    if (gateway || policy.publicIpIds.length !== 1 || config?.publicIpId !== policy.publicIpIds[0]) {
+      return unknown('Interface-aware public egress requires the original egress NIC/IP configuration and its one direct Standard public IP. NAT Gateway, public-LB and extra translation stages are not assessed.')
+    }
   }
   const source = request.source
   const endpoint = namedEndpoints(topology).find(({ workload, nic, config }) => workload.id === source.workloadId
@@ -107,10 +132,12 @@ export function applyRouterSnat(topology: InventoryTopology, request: PacketRequ
       sourcePorts: [0, 65535] } }); translated = next
   }
   if (request.target.kind !== 'external' || gateway || policy.kind === 'nva-snat') {
-    if (!appliance?.privateIp) return unknown('The original router private interface is unknown; a private translated tuple was not invented.')
-    translate(appliance.privateIp, { kind: 'appliance', id: owner.id }, policy.kind === 'firewall-network-rules'
+    if (!routerAddress) return unknown('The original router private interface is unknown; a private translated tuple was not invented.')
+    translate(routerAddress, { kind: 'appliance', id: owner.id }, policy.kind === 'firewall-network-rules'
       ? 'Firewall private SNAT/handoff uses the configured private interface as an illustrative representative, not a prediction of backend-instance allocation. No intermediate Firewall public NAT is applied.'
-      : 'Explicit NVA guest SNAT to its original private interface; IP forwarding alone never supplies this rule. Ports are illustrative.')
+      : egressInterface
+        ? 'Explicit NVA guest SNAT to the selected original egress interface. IP forwarding alone never supplies this rule. Ports are illustrative.'
+        : 'Explicit NVA guest SNAT to its original private interface; IP forwarding alone never supplies this rule. Ports are illustrative.')
   }
   if (request.target.kind === 'external') {
     let address: string | undefined
@@ -147,8 +174,8 @@ export function applyRouterSnat(topology: InventoryTopology, request: PacketRequ
   const back = topology.version === 1
     ? traceNodePath(topology, simulation as Simulation ?? simulate(topology), { kind: 'hub', id: owner.id }, original.sourceAddress)
     : traceAzNetFlow(topology, simulation as AzSimulationResult ?? simulateAzNet(topology),
-      vnet && appliance ? { kind: 'subnet', vnetId: vnet.id, subnetId: appliance.subnetId } : { kind: 'vwanHub', hubId: owner.id },
-      original.sourceAddress, appliance ? { sourceAddress: appliance.privateIp, sourceApplianceId: appliance.id } : undefined)
+      vnet && appliance ? { kind: 'subnet', vnetId: vnet.id, subnetId: routerSubnetId! } : { kind: 'vwanHub', hubId: owner.id },
+      original.sourceAddress, appliance ? { sourceAddress: routerAddress, sourceApplianceId: appliance.id } : undefined)
   let returnStatus: PacketLeg['routing'] = Array.isArray(back)
     ? !back.length || back.some((path) => path.status === 'unknown' || path.traceComplete === false) ? 'not-assessed'
       : back.every((path) => path.status === 'delivered' && path.termination === 'owner' && path.terminalKind === 'spoke'
@@ -177,7 +204,7 @@ export function applyRouterSnat(topology: InventoryTopology, request: PacketRequ
         { sourceAddress: original.destinationAddress })
       responseNative = inbound
       reachesTranslator = inbound.status === 'not-assessed' ? 'not-assessed' : inbound.status === 'delivered'
-        && inbound.hops.some((hop) => hop.action === 'delivered' && hop.vnetId === vnet.id && hop.subnetId === appliance.subnetId) ? 'reachable' : 'unreachable'
+        && inbound.hops.some((hop) => hop.action === 'delivered' && hop.vnetId === vnet.id && hop.subnetId === routerSubnetId) ? 'reachable' : 'unreachable'
       const evidence = responseSteps(topology, inbound, reverse(translated), owner)
       if (evidence.unknown) reachesTranslator = 'not-assessed'
       responseRouting.push(...evidence.steps)

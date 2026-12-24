@@ -12,6 +12,7 @@ export const AZURE_NET_SAMPLE_OPTIONS: readonly Pick<SampleGalleryEntry, 'id' | 
   { id: 'minimal-bgp-lpm', title: 'Why does BGP bypass a broader inspection route?', category: 'flagship' },
   { id: 'minimal-udr-next-hops', title: 'What does each configured UDR next hop do?', category: 'flagship' },
   { id: 'nva-dual-nic-private-transit', title: 'One NVA VM, two forwarding interfaces', category: 'validation' },
+  { id: 'opnazure-twonics', title: 'TwoNics: workload egress and independent guest return', category: 'validation' },
   { id: 'appgw-only', title: 'Basic Application Gateway', category: 'application-gateway' },
   { id: 'appgw-firewall-parallel', title: 'Application Gateway in parallel with Azure Firewall', category: 'application-gateway' },
   { id: 'appgw-behind-firewall', title: 'Application Gateway behind Azure Firewall', category: 'application-gateway' },

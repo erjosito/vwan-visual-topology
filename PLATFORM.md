@@ -673,7 +673,7 @@ tracks allowlisted Azure capture/import/Bicep and new graded-learning integratio
 References: [components](https://learn.microsoft.com/en-us/azure/load-balancer/components),
 [outbound rules](https://learn.microsoft.com/en-us/azure/load-balancer/outbound-rules).
 
-### Interface-aware NVA private transit (#750 Phase 1)
+### Interface-aware NVA private transit and TwoNics NAT (#750 Phases 1–2)
 
 Native v2 NVA VMs may opt into `interfaceRouting`; omission preserves legacy
 single-interface behavior. Its `interfaces` reference original backing
@@ -682,7 +682,7 @@ address stores or extra appliance VMs. The original appliance address/subnet
 must match a declared interface.
 
 Explicit `guestForwarding` (`enabled` / `disabled` / `unknown`) and
-`guestTranslation` (`none` / `unknown`) are authored guest assumptions, not
+`guestTranslation` (`none` / `declared` / `unknown`) are authored guest assumptions, not
 inferred from Azure IP forwarding or captured VM images. Enabled guest `routes`
 use LPM and select an original `egressInterfaceId` with `nextHopKind: azure`,
 or discard with `nextHopKind: drop`. Missing routes drop; equal-specificity
@@ -703,9 +703,32 @@ guest-route disclosure; configuration can toggle routes and guest forwarding.
 Native JSON retains all declarations. Bicep starters do not deploy equivalent
 VM/NIC/guest settings, and captures do not reconstruct guest state.
 
-This phase does **not** qualify public NAT/egress, BGP/overlay combinations,
-dual-NIC HA ports or Gateway LB/VXLAN service insertion. Those remain later
-#750 slices, not implied support from inventory retention.
+Phase 2 adds **opnazure-twonics.json**, preserving one original WAN-primary
+VM and its trusted LAN NIC. Windows routing through the firewall is explicitly
+opted in; detaching the route table leaves a created-but-unassociated table.
+The more-specific management-source Internet exception is evaluated independently.
+The sample's optional manual guest DNAT is **not** the source template's
+`InboundDNATTargetIP` automation (which is Active-Active-only).
+
+For `guestTranslation: declared`, existing `inventory.routerSnatPolicies`
+(`nva-snat`) must name `egressInterfaceId`; matching forwarded workload tuples
+use that actual private interface, followed by its one directly associated
+Standard static instance public IP. A public IP on the NVA does not translate
+an unchanged workload source. Existing `routerDnatPolicies` (`nva-dnat`) name
+`ingressInterfaceId`; optional `sourceTranslation: interface` additionally
+requires `sourceTranslationInterfaceId` matching the selected guest egress.
+Public platform mapping precedes guest DNAT; WAN inbound and LAN outbound NSGs
+use the appropriate pre/post-translation tuples. Conditional responses reverse
+only that flow's mappings and independently evaluate guest and Azure routing;
+a failed or bypassing reply is not optimistic success.
+
+Unknown guest translation/forwarding, unknown capture egress, ambiguous routes
+and missing original public mappings remain unassessed. Interface-bound NAT
+is read-only in the compact disclosure and authored in native JSON; legacy
+single-interface NAT forms are not offered for these appliances.
+This phase does **not** qualify interface-aware NAT Gateway/public-LB chains,
+BGP/overlay combinations, dual-NIC HA ports, Gateway LB/VXLAN, guest policy,
+OS readiness, CARP/pfsync/XMLRPC, observed health or session continuity.
 
 ### Bounded internal HA-ports NVA forwarding (#245)
 

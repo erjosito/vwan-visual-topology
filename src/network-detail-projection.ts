@@ -67,6 +67,8 @@ export type DetailTarget =
 export interface DetailEntity {
   nvaInterfaces?: NvaInterfaceEvidence[]
   nvaRouting?: AzAppliance['interfaceRouting']
+  nvaSnat?: import('./inventory').RouterSnatPolicy
+  nvaDnat?: import('./inventory').RouterDnatPolicy
   id: string
   name: string
   kind: 'nic' | 'appliance' | 'gateway' | 'route-server' | 'nat' | 'load-balancer' | 'private-endpoint' | 'application'
@@ -208,6 +210,8 @@ export function networkDetailProjection(topology: InventoryTopology, owner: Inve
     const app = vnet?.appliances.find(app => app.id === entity.id)
     if (app?.interfaceRouting && topology.version === 2 && vnet) {
       entity.nvaRouting = app.interfaceRouting
+      entity.nvaSnat = topology.inventory?.routerSnatPolicies?.find(policy => policy.owner.kind === 'appliance' && policy.owner.id === app.id)
+      entity.nvaDnat = topology.inventory?.routerDnatPolicies?.find(policy => policy.owner.kind === 'appliance' && policy.owner.id === app.id)
       for (const ref of nvaInterfaces(topology, vnet, app)) {
         const nicEntity = entities.find(entry => entry.kind === 'nic' && entry.id === ref.nicId)
         if (nicEntity) (nicEntity.nvaInterfaces ??= []).push(ref)

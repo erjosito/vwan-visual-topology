@@ -113,6 +113,11 @@ export function PacketFlowDiagram({ topology, result, onHighlight, summary = tru
             <p>{t('Original resource ID')}: <code>{step.entity.id}</code></p>
             {step.firewallPolicy && <FirewallPolicyMatch match={step.firewallPolicy} />}
             <p>{t(step.evidence)}</p>
+            {step.nvaInterfaces && <p>
+              {t('Ingress interface')}: <code>{step.nvaInterfaces.ingress.id} · {step.nvaInterfaces.ingress.nicId}/{step.nvaInterfaces.ingress.ipConfigurationId}</code>
+              {step.nvaInterfaces.egress && <> → {t('Egress interface')}: <code>{step.nvaInterfaces.egress.id} · {step.nvaInterfaces.egress.nicId}/{step.nvaInterfaces.egress.ipConfigurationId}</code></>}
+              {step.nvaInterfaces.guestRouteId && <> · {t('Guest route')}: <code>{step.nvaInterfaces.guestRouteId}</code></>}
+            </p>}
             {(step.routeId || step.tableId) && <small>{t('Routing evidence')}: <code>{step.tableId} {step.routeId}</code></small>}
             {!Array.isArray(leg.native) && leg.native?.hops.filter((hop) => hop.nodeId === step.entity.id
               && hop.matchedRoute?.id === step.routeId).slice(0, 1).map((hop) => <p key={hop.index}>
