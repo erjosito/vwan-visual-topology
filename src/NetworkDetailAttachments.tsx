@@ -49,9 +49,16 @@ export function NetworkDetailAttachments({ entities, workloads, relatedNics, sel
   const [page, setPage] = useState(0)
   const [pendingFocus, setPendingFocus] = useState<string>()
   const graph = useRef<HTMLDivElement>(null)
-  const currentEntities = useRef(entities)
-  useEffect(() => { currentEntities.current = entities }, [entities])
   const [edges, setEdges] = useState<{ key: string; path: string }[]>([])
+  const backingDevices = new Map(entities.filter(entity => entity.kind === 'appliance').map(entity => [entity.id, entity]))
+  const nestedDevice = (nic: DetailEntity) => {
+    const device = backingDevices.get(nic.backingDeviceId ?? '')
+    return subnetId && device?.nicIds?.length === 1 && device.subnetIds.length === 1 ? device : undefined
+  }
+  const roots = entities.filter(entity => !(subnetId && entity.kind === 'appliance'
+    && entities.some(nic => nic.kind === 'nic' && nic.backingDeviceId === entity.id)))
+  const currentEntities = useRef(roots)
+  useEffect(() => { currentEntities.current = roots }, [roots])
   useEffect(() => {
     if (!focusRequest) return
     const index = currentEntities.current.findIndex((entity) => `${entity.kind}:${entity.id}` === focusRequest.key)
@@ -60,13 +67,6 @@ export function NetworkDetailAttachments({ entities, workloads, relatedNics, sel
     setPage(Math.floor(index / 12))
     setPendingFocus(focusRequest.key)
   }, [focusRequest])
-  const backingDevices = new Map(entities.filter(entity => entity.kind === 'appliance').map(entity => [entity.id, entity]))
-  const nestedDevice = (nic: DetailEntity) => {
-    const device = backingDevices.get(nic.backingDeviceId ?? '')
-    return subnetId && device?.nicIds?.length === 1 && device.subnetIds.length === 1 ? device : undefined
-  }
-  const roots = entities.filter(entity => !(subnetId && entity.kind === 'appliance'
-    && entities.some(nic => nic.kind === 'nic' && nic.backingDeviceId === entity.id)))
   const matches = roots.filter((entity) => [entity.id, entity.name, ...entity.addresses,
     backingDevices.get(entity.backingDeviceId ?? '')?.name ?? '', entity.backingDeviceId ?? '',
     ...(backingDevices.get(entity.backingDeviceId ?? '')?.addresses ?? []),
