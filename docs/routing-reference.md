@@ -122,9 +122,8 @@ ties, and disclose that the real path and return-path symmetry are not assessed.
 The symmetry banner does not certify such paths. `symmetricInspection` still
 compares the two representative paths' modeled appliance sets; the pair's
 `representativePaths` flag discloses this limitation to headless consumers.
-Subnet effective-route visibility is a separate fidelity investigation (#596);
-this presentation change does not claim that every candidate is a native NIC
-effective-route row.
+Subnet effective routes are a forwarding projection, not a complete gateway
+candidate RIB (see [#596](https://github.com/erjosito/vwan-visual-topology/issues/596)).
 
 Sources: [ExpressRoute FAQ, technical details](https://learn.microsoft.com/en-us/azure/expressroute/expressroute-faqs#technical-details)
 and [VWAN ECMP prerequisites](https://learn.microsoft.com/en-us/azure/virtual-wan/virtual-wan-faq#does-expressroute-support-equal-cost-multi-path-ecmp-routing-in-virtual-wan).
@@ -176,9 +175,11 @@ Inactive and suppressed candidates explain why a route did not win.
 
 The subnet inspector is a **modeled subnet approximation**, not a captured Azure
 NIC table. Its compact primary columns show state, source, prefix and next hop.
-**Why?** opens per-prefix **Model evidence**: AS paths, transport/gateway
+**Why?** in the existing Next Hop cell opens per-prefix **Model evidence**:
+AS paths, transport/gateway
 provenance, selection reasons and navigation to the relevant gateway BGP tables.
-These details start collapsed rather than adding a permanent explanatory panel.
+These details start collapsed. The primary table has only State, Source, Prefix
+and Next Hop; there is no dedicated evidence column or repeated warning paragraph.
 Ordinary single-candidate active routes have no **Why?** control. It appears only
 when distinct same-prefix candidates provide selection evidence or an explicit
 invalidation/suppression reason needs explanation.
@@ -199,11 +200,19 @@ remain visible. The engine retains its original candidates and adds optional
 `controlPlaneAlternative` presentation metadata; headless forwarding consumers
 must continue using `active` and the normal lookup functions.
 
-Azure's [effective-route schema](https://learn.microsoft.com/javascript/api/@azure-rest/arm-network/effectiverouteoutput)
-contains `Active`/`Invalid`, source and next-hop fields, but no AS path. Exact NIC
-visibility of the particular losing ER/VPN or equal-ER alternatives still needs
-qualified live captures; the inspector does not present model evidence as such
-a capture. #596's presentation work does not establish that missing Azure fact.
+Azure's [effective-route API](https://learn.microsoft.com/rest/api/virtualnetwork/network-interfaces/get-effective-route-table)
+contains `Active`/`Invalid`, source and next-hop fields, but no AS path. Its
+[routing overview](https://learn.microsoft.com/azure/virtual-network/virtual-networks-udr-overview)
+explicitly retains invalid system routes overridden by UDRs. Do not equate these
+cross-source invalidations with less-preferred BGP paths at a gateway.
+The [dual-ER qualification](../verification/dual-er-private-peering.md) observed
+nonpreferred gateway candidates and multiple equal-cost NIC next hops. This
+does not establish every ER/VPN coexistence or ARS visibility case. The compact
+projection preserves selected ties and explanatory candidates without claiming
+to reproduce a literal NIC capture, physical MSEE next-hop multiplicity or
+unmeasured alternatives. AS paths, resource names and selection reasons in
+**Model evidence** remain model fields. No new Azure lab was run for this
+presentation-only follow-up; forwarding and learning evidence are unchanged.
 
 Follow the selected next hop through its own original subnet/router table.
 A correct spoke UDR cannot repair a missing appliance onward route or a missing
