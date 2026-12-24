@@ -3,6 +3,12 @@ import { workspaceCapabilitiesJa } from './workspace-capabilities-ja'
 
 // English source messages are stable catalog keys. Numbered slots contain opaque user data.
 export const ja: Record<string, string> = {
+  'Other configuration findings: {0} errors, {1} warnings, {2} info ({3} acknowledged)': 'その他の構成の指摘: エラー {0} 件、警告 {1} 件、情報 {2} 件 (確認済み {3} 件)',
+  'Global and unknown-metadata qualifications still apply. Zero affected pairs does not establish safety. Expand for all other findings.': '全体の制約と不明なメタデータに関する留保は引き続き適用されます。影響を受けるペアが 0 件でも安全とは限りません。展開してその他すべての指摘を確認してください。',
+  'Selected pair findings': '選択したペアの指摘',
+  'No findings associated with this representative pair. Other configuration qualifications and the analysis coverage above still apply.': 'この代表ペアに関連付けられた指摘はありません。他の構成上の留保と上記の分析範囲は引き続き適用されます。',
+  'Forward bypasses {0}.': '往路は {0} を迂回します。',
+  'Return bypasses {0}.': '復路は {0} を迂回します。',
   'Simulate VM failure of {0}': '{0} の VM 障害をシミュレート',
   'Restore VM {0}': '{0} の VM を復旧',
   'Simulated VM failure': 'シミュレートした VM 障害',

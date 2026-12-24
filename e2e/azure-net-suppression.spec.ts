@@ -56,6 +56,7 @@ for (const mode of ['full']) {
     await expect(siteBadge).toHaveAttribute('data-affected-pairs', '4')
     await siteBadge.focus()
     await page.keyboard.press('Enter')
+    await expect(page.getByTestId('aznet-diagnostic-group-other')).toHaveCount(0)
     const root = page.getByTestId('aznet-finding-asymmetric-firewall-bypass')
     await expect(root).toHaveCount(1)
     await expect(root.getByTestId('aznet-root-impact')).toContainText('4 affected flow pairs, 2 workload endpoints, 1 sites, 4 prefixes')
