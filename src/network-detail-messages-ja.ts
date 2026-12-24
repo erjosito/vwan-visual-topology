@@ -1,6 +1,14 @@
 import { registerJapaneseMessages } from './messages'
 
 registerJapaneseMessages({
+  'NVA guest routes': 'NVA のゲスト経路',
+  'Guest routes select an egress NIC; Azure routes and NSGs apply afterward. These are not UDRs or BGP advertisements.': 'ゲスト経路で送信 NIC を選択し、その後に Azure の経路と NSG を適用します。UDR や BGP 広告とは別の設定です。',
+  'Guest IP forwarding': 'ゲストの IP 転送',
+  'Guest translation': 'ゲストのアドレス変換',
+  'Declared no NAT': 'NAT なしと明示',
+  'Egress interface': '送信インターフェイス',
+  'Guest route': 'ゲスト経路',
+  'NVA interface': 'NVA インターフェイス',
   'Default outbound: disabled (private subnet). Explicit outbound is required for direct Internet egress.': '既定の送信: 無効 (プライベート サブネット)。直接インターネットに送信するには明示的な送信方法が必要です。',
   'Default outbound: explicitly enabled. Legacy implicit mapping is not a delivery guarantee.': '既定の送信: 明示的に有効。従来の暗黙的な変換は配信を保証しません。',
   'Default outbound: unspecified (legacy). The omitted value is preserved, not treated as an explicit true or false.': '既定の送信: 未指定 (従来)。省略された値を保持し、明示的な true または false として扱いません。',

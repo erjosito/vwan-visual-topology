@@ -673,6 +673,40 @@ tracks allowlisted Azure capture/import/Bicep and new graded-learning integratio
 References: [components](https://learn.microsoft.com/en-us/azure/load-balancer/components),
 [outbound rules](https://learn.microsoft.com/en-us/azure/load-balancer/outbound-rules).
 
+### Interface-aware NVA private transit (#750 Phase 1)
+
+Native v2 NVA VMs may opt into `interfaceRouting`; omission preserves legacy
+single-interface behavior. Its `interfaces` reference original backing
+workload/NIC/IP identities and optional LAN/WAN display roles, never duplicated
+address stores or extra appliance VMs. The original appliance address/subnet
+must match a declared interface.
+
+Explicit `guestForwarding` (`enabled` / `disabled` / `unknown`) and
+`guestTranslation` (`none` / `unknown`) are authored guest assumptions, not
+inferred from Azure IP forwarding or captured VM images. Enabled guest `routes`
+use LPM and select an original `egressInterfaceId` with `nextHopKind: azure`,
+or discard with `nextHopKind: drop`. Missing routes drop; equal-specificity
+alternatives and missing interface ownership remain unassessed.
+
+UDRs can resolve either original interface address. The selected egress
+subnet's Azure routes remain authoritative; route loops, forwarded peering
+gates and independent reverse lookup are retained. Native hops and packet
+steps expose `nvaInterfaces` (ingress, egress, guest route ID). Inbound and
+outbound subnet/NIC NSGs use their actual respective interfaces and tuples.
+Unknown guest translation does not certify post-guest tuple values. Whole-VM
+failure applies to both NICs.
+
+The localized private-transit gallery sample is tested from its shipped JSON
+through native forwarding, packet checks, worker/MCP and browser persistence.
+VNet detail shows one original VM, LAN/WAN NIC roles and a compact separate
+guest-route disclosure; configuration can toggle routes and guest forwarding.
+Native JSON retains all declarations. Bicep starters do not deploy equivalent
+VM/NIC/guest settings, and captures do not reconstruct guest state.
+
+This phase does **not** qualify public NAT/egress, BGP/overlay combinations,
+dual-NIC HA ports or Gateway LB/VXLAN service insertion. Those remain later
+#750 slices, not implied support from inventory retention.
+
 ### Bounded internal HA-ports NVA forwarding (#245)
 
 Native topology v2 and the platform's flow/route checks and packet predicates

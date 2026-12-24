@@ -7,6 +7,46 @@ specification or a deployed-version guarantee. Start with the
 The [capability map](capability-documentation-map.md) separates UI, headless,
 capture and export support.
 
+## Interface-aware NVA private transit
+
+An original native v2 `nva-vm` may opt into `interfaceRouting`. Each interface
+has a local `id`, optional `role` (`lan`, `wan`, `other`), and original
+`workloadId` / `nicId` / `ipConfigurationId` references. All references must
+belong to one workload backed by that appliance, in its original VNet, with
+known, unambiguous addresses. The legacy `subnetId` / `privateIp` must identify
+one declared interface; they are not the universal forwarding interface.
+Omitting the declaration preserves established single-interface behavior.
+
+Declare `guestForwarding` as `enabled`, `disabled` or `unknown`, independently
+of Azure `enableIpForwarding` (which applies to all declared forwarding
+interfaces). Capture/import must not infer guest state, routes or translation
+from an image or Azure NIC settings. Declare `guestTranslation` as `none`
+only with explicit no-NAT knowledge; otherwise use `unknown`.
+
+Guest `routes` have original `id`, `prefix`, `enabled`, and `nextHopKind`
+(`azure` or `drop`). An `azure` route requires `egressInterfaceId`; it hands
+the unchanged packet to Azure routing on that interface's subnet, not an
+arbitrary first NIC or the ingress subnet. No matching enabled guest route
+drops; equally specific alternatives are not assessed. These routes are
+guest-routing declarations, not subnet UDRs or BGP advertisements.
+
+UDRs may target either declared interface. Native and packet hop
+`nvaInterfaces` evidence identifies ingress, selected guest route and egress.
+Subnet/NIC NSGs evaluate ingress inbound and egress outbound separately, using
+the original or explicitly known translated tuple. Unknown guest translation
+does not establish outbound tuple certainty. Reverse routing is independent;
+one original VM failure blocks both interfaces. This slice qualifies private
+subnet transit only: guest NAT/public ingress/egress, BGP/VPN composition,
+dual-NIC HA ports and Gateway LB/VXLAN remain unassessed.
+
+The **One NVA VM, two forwarding interfaces** gallery sample is an independently
+authored private-transit example, not a complete OPNazure deployment. VNet
+detail preserves one original NVA VM with NIC/subnet attachment references,
+shows declared LAN/WAN roles, and separates the compact **NVA guest routes**
+disclosure from Azure subnet route tables. Network configuration allows
+enabling/disabling its guest routes and guest forwarding; original interface
+references and route definitions are authored in native JSON.
+
 ## Full Hybrid routing contexts
 
 | Document | Routing owner | Inspect |

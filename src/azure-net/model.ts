@@ -1,5 +1,5 @@
 import type { AzureImportInfo, HubRouteTable, HubRoutingConfiguration, InterWanVpn, LayoutMode, NodePosition, P2sClient, P2sGateway, Preference, RouteMap, RouteMapAssignment, VirtualWan } from '../model'
-import type { NetworkInventory } from '../inventory'
+import type { NetworkInventory, WorkloadIpReference } from '../inventory'
 import type { ApplicationInventory } from '../application'
 import { cidr, contains, ipv4 } from '../validation'
 import { validateAzSiteRouteMaps } from './route-maps'
@@ -173,6 +173,15 @@ export interface AzApplianceStaticRoute {
 }
 
 export interface AzAppliance {
+  interfaceRouting?: {
+    guestForwarding: 'enabled' | 'disabled' | 'unknown'
+    guestTranslation: 'none' | 'unknown'
+    interfaces: (WorkloadIpReference & { id: string; role?: 'lan' | 'wan' | 'other' })[]
+    routes: ({ id: string; prefix: string; enabled: boolean } & (
+      | { nextHopKind: 'azure'; egressInterfaceId: string }
+      | { nextHopKind: 'drop'; egressInterfaceId?: never }
+    ))[]
+  }
   id: string
   name: string
   kind: AzApplianceKind

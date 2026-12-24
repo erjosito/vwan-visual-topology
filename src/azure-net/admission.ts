@@ -101,6 +101,12 @@ const schema = object({
       ...named, kind: choice('azure-firewall', 'nva-vm', 'vnra'), subnetId: id, privateIp: text, enableIpForwarding: bool,
       staticRoutes: array(object({ id, prefix: text, nextHopKind: choice('subnet', 'gateway', 'appliance', 'internet', 'drop'), enabled: bool }, { nextHopIp: text })),
     }, {
+      interfaceRouting: object({
+        guestForwarding: choice('enabled', 'disabled', 'unknown'),
+        guestTranslation: choice('none', 'unknown'),
+        interfaces: array(object({ id, workloadId: id, nicId: id, ipConfigurationId: id }, { role: choice('lan', 'wan', 'other') })),
+        routes: array(object({ id, prefix, enabled: bool, nextHopKind: choice('azure', 'drop') }, { egressInterfaceId: id })),
+      }),
       asn, bgpEnabled: bool, vwanBgpEnabled: bool, inspectsTraffic: bool, simulatedVmFailure: bool, advertisedPrefixes: strings,
       advertisedRouteAttributes: array(object({ prefix: text }, { asPath: asns, communities: strings })),
     })),
